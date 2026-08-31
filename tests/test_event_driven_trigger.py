@@ -84,7 +84,7 @@ def test_classify_entity_prefers_explicit_config_and_patterns() -> None:
     assert coordinator._classify_entity("alarm_control_panel.home") == "security"  # noqa: SLF001
     assert coordinator._classify_entity("weather.home") == "weather"  # noqa: SLF001
     assert coordinator._classify_entity("sensor.stove_power") == "power_threshold"  # noqa: SLF001
-    assert coordinator._classify_entity("binary_sensor.room_presence") == "presence"  # noqa: SLF001
+    assert coordinator._classify_entity("binary_sensor.room_presence") == "room_occupancy"  # noqa: SLF001
     assert coordinator._classify_entity("sensor.studio_lux") is None  # noqa: SLF001
 
 
@@ -220,6 +220,34 @@ def test_state_changed_schedules_debounced_evaluation(monkeypatch: pytest.Monkey
     assert scheduled == [(5.0, scheduled[0][1])]
     assert coordinator._eval_pending is True  # noqa: SLF001
     assert coordinator._pending_eval_reasons == {"presence": "state_changed:person.stefano"}  # noqa: SLF001
+
+
+def test_room_occupancy_source_uses_short_debounce(monkeypatch: pytest.MonkeyPatch) -> None:
+    coordinator = _coordinator(
+        {
+            "rooms": [
+                {
+                    "room_id": "kitchen",
+                    "occupancy_sources": ["binary_sensor.kitchen_presence"],
+                }
+            ]
+        }
+    )
+    scheduled: list[tuple[float, object]] = []
+
+    def fake_call_later(hass, delay, callback):  # noqa: ANN001
+        scheduled.append((delay, callback))
+        return lambda: None
+
+    monkeypatch.setattr("custom_components.heima.coordinator.async_call_later", fake_call_later)
+
+    coordinator._on_state_changed(_FakeEvent("binary_sensor.kitchen_presence"))  # noqa: SLF001
+
+    assert scheduled == [(1.0, scheduled[0][1])]
+    assert coordinator._eval_pending is True  # noqa: SLF001
+    assert coordinator._pending_eval_reasons == {  # noqa: SLF001
+        "room_occupancy": "state_changed:binary_sensor.kitchen_presence"
+    }
 
 
 def test_security_state_changed_schedules_immediate_evaluation(

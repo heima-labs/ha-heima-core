@@ -123,6 +123,7 @@ _ANALYZE_INTERVAL_S = 6 * 60 * 60
 _PERIODIC_FALLBACK_S = 300
 _DEBOUNCE_BY_CLASS: dict[str, float] = {
     "presence": 5.0,
+    "room_occupancy": 1.0,
     "motion": 3.0,
     "door_window": 2.0,
     "power_threshold": 5.0,
@@ -1982,6 +1983,8 @@ class HeimaCoordinator(DataUpdateCoordinator[HeimaRuntimeState]):
 
     def _explicit_entity_class(self, entity_id: str) -> str | None:
         options = dict(self.entry.options)
+        if entity_id in self._configured_room_occupancy_entities(options):
+            return "room_occupancy"
         if entity_id in self._configured_presence_entities(options):
             return "presence"
         if entity_id == self._configured_security_state_entity(options):
@@ -2035,6 +2038,17 @@ class HeimaCoordinator(DataUpdateCoordinator[HeimaRuntimeState]):
         snapshot = getattr(getattr(self, "engine", None), "snapshot", None)
         occupied_rooms = set(getattr(snapshot, "occupied_rooms", []) or [])
         return bool(rooms & occupied_rooms)
+
+    def _configured_room_occupancy_entities(self, options: dict[str, Any]) -> set[str]:
+        entities: set[str] = set()
+        for room in options.get(OPT_ROOMS, []) or []:
+            if not isinstance(room, dict):
+                continue
+            for value in room_occupancy_source_entity_ids(room):
+                entity_id = str(value or "").strip().lower()
+                if entity_id:
+                    entities.add(entity_id)
+        return entities
 
     def _configured_presence_entities(self, options: dict[str, Any]) -> set[str]:
         entities: set[str] = set()
