@@ -246,7 +246,11 @@ class RoomSmartLightingAssistReaction(_BaseRoomLightingAssist):
         new_state = str(new_state or "").strip().lower()
         if not entity_id or new_state not in {"on", "off"}:
             return
-        if new_state == "off" and entity_id in self._active_profile_light_entities():
+        if (
+            new_state == "off"
+            and self._was_occupied
+            and entity_id in self._active_profile_light_entities()
+        ):
             self._clear_absence_sequence()
             self._manual_override_active = True
             self._manual_override_until = (

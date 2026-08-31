@@ -332,6 +332,7 @@ def test_smart_lighting_dispatcher_consumes_pending_apply_and_routes_external_ch
     engine.handle_smart_lighting_state_changed(owned_event)
     assert reaction.diagnostics()["manual_override_active"] is False
 
+    reaction.evaluate([_snapshot(occupied_rooms=["studio"], ts="2026-01-01T10:00:00+00:00")])
     external_event = SimpleNamespace(
         data={
             "entity_id": "light.studio_main",
@@ -341,6 +342,26 @@ def test_smart_lighting_dispatcher_consumes_pending_apply_and_routes_external_ch
     )
     engine.handle_smart_lighting_state_changed(external_event)
     assert reaction.diagnostics()["manual_override_active"] is True
+
+
+def test_external_light_off_while_absent_does_not_block_next_visit() -> None:
+    hass = MagicMock()
+    hass.states.get.side_effect = lambda eid: SimpleNamespace(state="off")
+    reaction = RoomSmartLightingAssistReaction(
+        hass=hass,
+        bucket_getter=lambda room_id, signal_name: "dark",
+        room_id="studio",
+        indoor_lux_signal="room_lux",
+        lux_on_buckets=["dark"],
+        entity_steps=[{"entity_id": "light.studio_main", "action": "on"}],
+    )
+
+    assert reaction.evaluate([_snapshot(occupied_rooms=["studio"], ts="2026-01-01T10:00:00+00:00")])
+    reaction.evaluate([_snapshot(occupied_rooms=[], ts="2026-01-01T10:01:00+00:00")])
+
+    reaction.handle_external_light_change("light.studio_main", "off")
+
+    assert reaction.diagnostics()["manual_override_active"] is False
 
 
 @pytest.mark.asyncio
