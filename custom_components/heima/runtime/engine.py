@@ -78,7 +78,7 @@ from .domains.heating import HeatingDomain, HeatingDomainResult
 from .domains.house_state import HouseStateDomain
 from .domains.lighting import LightingDomain, LightingDomainResult
 from .domains.occupancy import OccupancyDomain
-from .domains.people import PeopleDomain
+from .domains.people import PeopleDomain, PeopleResult
 from .domains.security import SecurityDomain, SecurityDomainResult
 from .domains.security_camera_evidence import (
     SecurityCameraEvidenceProvider,
@@ -1414,13 +1414,76 @@ class HeimaEngine:
         previous_house_state: str,
         anyone_home: bool,
         occupied_rooms: list[str],
+        allow_away_from_reliable_presence: bool = False,
     ) -> tuple[str, str]:
         if not self._recovery_active() or house_state != "away" or anyone_home or occupied_rooms:
+            return house_state, house_reason
+        if allow_away_from_reliable_presence:
             return house_state, house_reason
         fallback = self._recovery_house_state_fallback(previous_house_state)
         if fallback == "away":
             return house_state, house_reason
         return fallback, f"recovery_guard:no_away_from_sensor_silence:{house_reason}"
+
+    def _allow_recovery_away_from_people_absence(
+        self,
+        *,
+        options: dict[str, Any],
+        people_result: PeopleResult,
+    ) -> bool:
+        """Allow away during recovery when configured presence sources explicitly agree."""
+        if people_result.anyone_home or people_result.anon_home:
+            return False
+
+        counted_people = [
+            person
+            for person in list(options.get(OPT_PEOPLE_NAMED, []) or [])
+            if isinstance(person, dict)
+            and self._people_domain._presence_rule_counts_toward_aggregates(person)
+        ]
+        if not counted_people:
+            return False
+
+        group_trace = self._people_domain.group_presence_trace
+        for person in counted_people:
+            slug = str(person.get("slug") or "").strip()
+            method = str(person.get("presence_method") or "ha_person").strip()
+            if not slug or method != "quorum":
+                return False
+            if not self._presence_trace_is_reliable_absent(group_trace.get(f"person:{slug}")):
+                return False
+
+        anon_cfg = options.get(OPT_PEOPLE_ANON, {})
+        if isinstance(anon_cfg, dict) and bool(anon_cfg.get("enabled")):
+            if not self._presence_trace_is_reliable_absent(group_trace.get("anonymous")):
+                return False
+
+        return True
+
+    @staticmethod
+    def _presence_trace_is_reliable_absent(trace: Any) -> bool:
+        if not isinstance(trace, dict):
+            return False
+        if bool(trace.get("used_plugin_fallback")):
+            return False
+        fused = trace.get("fused_observation")
+        if not isinstance(fused, dict):
+            return False
+        if str(fused.get("state") or "").strip() != "off":
+            return False
+        if bool(fused.get("stale")) or not bool(fused.get("available", True)):
+            return False
+        observations = trace.get("source_observations")
+        if not isinstance(observations, list) or not observations:
+            return False
+        for observation in observations:
+            if not isinstance(observation, dict):
+                return False
+            if str(observation.get("state") or "").strip() != "off":
+                return False
+            if bool(observation.get("stale")) or not bool(observation.get("available", True)):
+                return False
+        return True
 
     def _recovery_house_state_fallback(self, previous_house_state: str) -> str:
         previous = str(previous_house_state or "").strip()
@@ -1815,6 +1878,10 @@ class HeimaEngine:
             previous_house_state=str(prev_house_state or ""),
             anyone_home=anyone_home,
             occupied_rooms=occupied_rooms,
+            allow_away_from_reliable_presence=self._allow_recovery_away_from_people_absence(
+                options=options,
+                people_result=people_result,
+            ),
         )
         recovery_house_state = self._recovery_house_state_diagnostics(
             raw_house_state=raw_house_state,

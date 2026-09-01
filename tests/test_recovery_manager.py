@@ -17,6 +17,7 @@ from custom_components.heima.runtime.contracts import (
     ApplyStep,
     admin_command_step_source,
 )
+from custom_components.heima.runtime.domains.people import PeopleResult
 from custom_components.heima.runtime.engine import HeimaEngine
 from custom_components.heima.runtime.manual_hold import ManualHoldReason, ManualHoldScope
 from custom_components.heima.runtime.plugin_contracts import InvariantViolation
@@ -750,6 +751,101 @@ def test_engine_recovery_guard_prefers_previous_non_away_house_state() -> None:
     )
 
     assert state == "home"
+
+
+def test_engine_recovery_guard_allows_away_with_reliable_quorum_absence() -> None:
+    hass = SimpleNamespace(states=_FakeStates(), bus=_FakeBus(), services=_FakeServices())
+    engine = HeimaEngine(hass=hass, entry=SimpleNamespace(entry_id="entry-a", options={}))
+    engine._runtime_context = {
+        "runtime.recovery.state": "degraded_recovery",
+        "runtime.recovery.active": True,
+    }
+
+    state, reason = engine._recovery_guard_house_state(
+        house_state="away",
+        house_reason="no_presence",
+        previous_house_state="unknown",
+        anyone_home=False,
+        occupied_rooms=[],
+        allow_away_from_reliable_presence=True,
+    )
+
+    assert state == "away"
+    assert reason == "no_presence"
+
+
+def test_engine_detects_reliable_quorum_absence_for_recovery_away() -> None:
+    hass = SimpleNamespace(states=_FakeStates(), bus=_FakeBus(), services=_FakeServices())
+    engine = HeimaEngine(hass=hass, entry=SimpleNamespace(entry_id="entry-a", options={}))
+    engine._people_domain._group_presence_trace = {
+        "person:stefano": {
+            "used_plugin_fallback": False,
+            "fused_observation": {"state": "off", "available": True, "stale": False},
+            "source_observations": [
+                {"state": "off", "available": True, "stale": False},
+            ],
+        },
+        "person:antonia": {
+            "used_plugin_fallback": False,
+            "fused_observation": {"state": "off", "available": True, "stale": False},
+            "source_observations": [
+                {"state": "off", "available": True, "stale": False},
+            ],
+        },
+    }
+
+    assert engine._allow_recovery_away_from_people_absence(
+        options={
+            "people_named": [
+                {"slug": "stefano", "presence_method": "quorum", "presence_rule": "resident"},
+                {"slug": "antonia", "presence_method": "quorum", "presence_rule": "resident"},
+            ],
+        },
+        people_result=PeopleResult(
+            home_people=[],
+            observer_home_people=[],
+            anon_home=False,
+            anon_confidence=0,
+            anon_source="disabled",
+            anon_weight=0,
+            anyone_home=False,
+            people_count=0,
+            people_home_list=[],
+        ),
+    )
+
+
+def test_engine_recovery_away_requires_available_quorum_absence() -> None:
+    hass = SimpleNamespace(states=_FakeStates(), bus=_FakeBus(), services=_FakeServices())
+    engine = HeimaEngine(hass=hass, entry=SimpleNamespace(entry_id="entry-a", options={}))
+    engine._people_domain._group_presence_trace = {
+        "person:stefano": {
+            "used_plugin_fallback": False,
+            "fused_observation": {"state": "off", "available": False, "stale": False},
+            "source_observations": [
+                {"state": "off", "available": False, "stale": False},
+            ],
+        }
+    }
+
+    assert not engine._allow_recovery_away_from_people_absence(
+        options={
+            "people_named": [
+                {"slug": "stefano", "presence_method": "quorum", "presence_rule": "resident"},
+            ],
+        },
+        people_result=PeopleResult(
+            home_people=[],
+            observer_home_people=[],
+            anon_home=False,
+            anon_confidence=0,
+            anon_source="disabled",
+            anon_weight=0,
+            anyone_home=False,
+            people_count=0,
+            people_home_list=[],
+        ),
+    )
 
 
 def test_engine_restores_heating_vacation_curve_runtime_from_checkpoint() -> None:
