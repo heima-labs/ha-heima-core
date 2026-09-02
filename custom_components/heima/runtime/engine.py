@@ -126,6 +126,7 @@ from .recovery import (
     CheckpointRecoveryStatus,
     CriticalEntityState,
     RecoveryContext,
+    RecoveryEntityRole,
     RecoveryEvaluationInput,
     RecoveryManager,
 )
@@ -1237,7 +1238,11 @@ class HeimaEngine:
         if not callable(state_getter):
             return ()
         entities: list[CriticalEntityState] = []
+        tracked_only = self._recovery_tracked_only_entity_ids()
         for entity_id in sorted(self._recovery_critical_entity_ids()):
+            recovery_role: RecoveryEntityRole = (
+                "tracked_only" if entity_id in tracked_only else "gating"
+            )
             state_obj = state_getter(entity_id)
             if state_obj is None:
                 entities.append(
@@ -1245,6 +1250,7 @@ class HeimaEngine:
                         entity_id=entity_id,
                         domain=entity_id.split(".", 1)[0],
                         state="unavailable",
+                        recovery_role=recovery_role,
                     )
                 )
                 continue
@@ -1258,6 +1264,7 @@ class HeimaEngine:
                     domain=entity_id.split(".", 1)[0],
                     state=str(getattr(state_obj, "state", "") or ""),
                     device_class=device_class,
+                    recovery_role=recovery_role,
                 )
             )
         return tuple(entities)
@@ -1329,6 +1336,67 @@ class HeimaEngine:
                         _add_entity_id(critical, entity_id)
 
         return critical
+
+    def _recovery_tracked_only_entity_ids(self) -> set[str]:
+        """Return critical entities that should not gate global recovery stabilization."""
+        options = dict(self._entry.options)
+        tracked_only: set[str] = set()
+
+        heating = options.get(OPT_HEATING, {})
+        if isinstance(heating, dict):
+            for key in (
+                "climate_entity",
+                "outdoor_temperature_entity",
+                "vacation_hours_from_start_entity",
+                "vacation_hours_to_end_entity",
+                "vacation_total_hours_entity",
+                "vacation_is_long_entity",
+            ):
+                _add_entity_id(tracked_only, heating.get(key))
+
+        security = options.get(OPT_SECURITY, {})
+        if isinstance(security, dict):
+            for source in _camera_evidence_source_items(security):
+                _add_entity_id(tracked_only, source.get("privacy_entity"))
+                _add_entity_id(tracked_only, source.get("manual_hold_entity"))
+
+        for opening in options.get(OPT_ROOM_OPENINGS, []) or []:
+            if isinstance(opening, dict):
+                _add_entity_id(tracked_only, opening.get("entity_id"))
+
+        for actuator in options.get(OPT_ROOM_ACTUATORS, []) or []:
+            if isinstance(actuator, dict):
+                _add_entity_id(tracked_only, actuator.get("entity_id"))
+
+        for room_map in options.get(OPT_LIGHTING_ROOMS, []) or []:
+            if not isinstance(room_map, dict):
+                continue
+            for entity_id in _entity_ids_from_value(room_map):
+                _add_entity_id(tracked_only, entity_id)
+            room_id = str(room_map.get("room_id") or "").strip()
+            if room_id:
+                for entity_id in self._lighting_domain.expected_room_light_entities(room_id):
+                    _add_entity_id(tracked_only, entity_id)
+
+        for zone in options.get(OPT_LIGHTING_ZONES, []) or []:
+            if not isinstance(zone, dict):
+                continue
+            for entity_id in _entity_ids_from_value(zone):
+                _add_entity_id(tracked_only, entity_id)
+
+        reactions = (options.get(OPT_REACTIONS, {}) or {}).get("configured") or {}
+        if isinstance(reactions, dict):
+            for reaction in reactions.values():
+                if not isinstance(reaction, dict):
+                    continue
+                for step in reaction.get("steps", []) or []:
+                    if not isinstance(step, dict):
+                        continue
+                    _add_entity_id(tracked_only, step.get("target"))
+                    for entity_id in _entity_ids_from_value(step.get("params", {})):
+                        _add_entity_id(tracked_only, entity_id)
+
+        return tracked_only
 
     def _checkpoint_recovery_status(self) -> CheckpointRecoveryStatus:
         store = self._runtime_checkpoint_store
@@ -2602,7 +2670,9 @@ class HeimaEngine:
             diagnostics = reaction.diagnostics()
         except Exception:
             return False
-        room_id = str(diagnostics.get("room_id") or "").strip() if isinstance(diagnostics, dict) else ""
+        room_id = (
+            str(diagnostics.get("room_id") or "").strip() if isinstance(diagnostics, dict) else ""
+        )
         if not room_id:
             return False
         room_cfg = self._room_configs().get(room_id)

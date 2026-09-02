@@ -118,14 +118,16 @@ class OccupancyDomain:
             )
             source_state = _compact_source_state(source_entities)
             state.set_sensor(source_key, source_state)
-            state.set_sensor_attributes(
-                source_key,
-                {
-                    "source_entities": list(source_entities),
-                    "source_count": len(source_entities),
-                    "full_source": ",".join(source_entities),
-                },
-            )
+            set_sensor_attributes = getattr(state, "set_sensor_attributes", None)
+            if callable(set_sensor_attributes):
+                set_sensor_attributes(
+                    source_key,
+                    {
+                        "source_entities": list(source_entities),
+                        "source_count": len(source_entities),
+                        "full_source": ",".join(source_entities),
+                    },
+                )
             if prev_value != is_occupied:
                 state.set_sensor(f"heima_occupancy_{room_id}_last_change", now)
             self._occupancy_room_trace[str(room_id)] = occ_trace

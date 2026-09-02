@@ -25,6 +25,7 @@ RecoveryReason = Literal[
 ]
 
 CheckpointDifferenceKind = Literal["unknown_during_downtime", "power_restore_candidate"]
+RecoveryEntityRole = Literal["gating", "tracked_only"]
 
 # device_class values for event-driven entities with no meaningful "at rest" available state.
 # These are tracked-only: they never gate recovery stabilization on their own. See "Gating vs.
@@ -40,6 +41,7 @@ class CriticalEntityState:
     state: str
     domain: str = ""
     device_class: str = ""
+    recovery_role: RecoveryEntityRole = "gating"
 
     @property
     def available(self) -> bool:
@@ -48,13 +50,16 @@ class CriticalEntityState:
     @property
     def gating(self) -> bool:
         """Whether this entity's availability counts toward the recovery ratio."""
-        return self.device_class not in TRACKED_ONLY_DEVICE_CLASSES
+        return (
+            self.recovery_role == "gating" and self.device_class not in TRACKED_ONLY_DEVICE_CLASSES
+        )
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "entity_id": self.entity_id,
             "domain": self.domain,
             "device_class": self.device_class,
+            "recovery_role": self.recovery_role,
             "state": self.state,
             "available": self.available,
             "gating": self.gating,

@@ -239,6 +239,7 @@ def test_engine_marks_invalid_checkpoint_unusable() -> None:
 def test_engine_detects_online_power_recovery_with_configured_targets() -> None:
     states = _FakeStates()
     for entity_id, state in {
+        "alarm_control_panel.home": "unavailable",
         "binary_sensor.camera_motion": "off",
         "climate.boiler": "unavailable",
         "switch.camera_privacy": "unavailable",
@@ -253,12 +254,13 @@ def test_engine_detects_online_power_recovery_with_configured_targets() -> None:
             options={
                 "heating": {"climate_entity": "climate.boiler"},
                 "security": {
+                    "security_state_entity": "alarm_control_panel.home",
                     "camera_evidence_sources": [
                         {
                             "motion_entity": "binary_sensor.camera_motion",
                             "privacy_entity": "switch.camera_privacy",
                         }
-                    ]
+                    ],
                 },
                 "reactions": {
                     "configured": {
@@ -287,6 +289,7 @@ def test_engine_detects_online_power_recovery_with_configured_targets() -> None:
         entity.entity_id for entity in engine._recovery_manager.context.critical_entities
     }
     assert {
+        "alarm_control_panel.home",
         "binary_sensor.camera_motion",
         "climate.boiler",
         "switch.camera_privacy",
@@ -294,6 +297,7 @@ def test_engine_detects_online_power_recovery_with_configured_targets() -> None:
     }.issubset(critical_ids)
     assert "recovery.stabilization" in engine.scheduled_runtime_jobs()
 
+    states.set("alarm_control_panel.home", "disarmed")
     states.set("climate.boiler", "heat")
     states.set("switch.camera_privacy", "on")
     states.set("switch.pump", "off")
@@ -304,6 +308,12 @@ def test_engine_detects_online_power_recovery_with_configured_targets() -> None:
 
     states.set("switch.pump", "unavailable")
     states.set("switch.camera_privacy", "unavailable")
+    engine._compute_recovery_context()
+
+    assert engine._runtime_context["runtime.recovery.state"] == "recovery_settling"
+    assert engine._runtime_context["runtime.recovery.reason"] == "critical_entities_restored"
+
+    states.set("alarm_control_panel.home", "unavailable")
     engine._compute_recovery_context()
 
     assert engine._runtime_context["runtime.recovery.state"] == "power_recovery"
@@ -344,7 +354,7 @@ def test_engine_excludes_motion_device_class_from_recovery_ratio() -> None:
     assert entities["binary_sensor.camera_motion"].available is False
 
 
-def test_engine_counts_missing_critical_entities_as_unavailable() -> None:
+def test_engine_tracks_missing_scoped_entities_without_global_recovery() -> None:
     states = _FakeStates(
         {
             "binary_sensor.camera_motion": SimpleNamespace(state="off", attributes={}),
@@ -386,12 +396,58 @@ def test_engine_counts_missing_critical_entities_as_unavailable() -> None:
     engine._compute_recovery_context()
 
     context = engine._recovery_manager.context
-    assert context.state == "power_recovery"
-    assert context.critical_entity_count == 3
-    assert context.unavailable_count == 2
+    assert context.state == "normal"
+    assert context.critical_entity_count == 1
+    assert context.unavailable_count == 0
     missing = {entity.entity_id: entity for entity in context.critical_entities}
     assert missing["switch.camera_privacy"].state == "unavailable"
+    assert missing["switch.camera_privacy"].recovery_role == "tracked_only"
+    assert missing["switch.camera_privacy"].gating is False
     assert missing["switch.pump"].state == "unavailable"
+    assert missing["switch.pump"].recovery_role == "tracked_only"
+    assert missing["switch.pump"].gating is False
+
+
+def test_engine_keeps_scoped_lighting_targets_out_of_global_recovery_ratio() -> None:
+    states = _FakeStates(
+        {
+            "binary_sensor.kitchen_presence": SimpleNamespace(
+                state="off", attributes={"device_class": "occupancy"}
+            ),
+        }
+    )
+    hass = SimpleNamespace(states=states, bus=_FakeBus(), services=_FakeServices())
+    engine = HeimaEngine(
+        hass=hass,
+        entry=SimpleNamespace(
+            entry_id="entry-a",
+            options={
+                "rooms": [
+                    {
+                        "id": "cucina",
+                        "occupancy_sources": ["binary_sensor.kitchen_presence"],
+                    }
+                ],
+                "lighting_rooms": [
+                    {
+                        "room_id": "cucina",
+                        "entity_ids": ["light.cucina"],
+                    }
+                ],
+            },
+        ),
+    )
+    engine._startup_recovery_pending = False
+
+    engine._compute_recovery_context()
+
+    context = engine._recovery_manager.context
+    assert context.state == "normal"
+    entities = {entity.entity_id: entity for entity in context.critical_entities}
+    assert entities["binary_sensor.kitchen_presence"].gating is False
+    assert entities["light.cucina"].state == "unavailable"
+    assert entities["light.cucina"].recovery_role == "tracked_only"
+    assert entities["light.cucina"].gating is False
 
 
 @pytest.mark.asyncio
@@ -1321,7 +1377,7 @@ def test_recovery_manager_enters_degraded_after_stabilization_window_elapsed() -
 
 def test_engine_schedules_degraded_timeout_job() -> None:
     states = _FakeStates()
-    for entity_id in ("switch.a", "switch.b", "switch.c"):
+    for entity_id in ("input_boolean.a", "input_boolean.b", "input_boolean.c"):
         states.set(entity_id, "unavailable")
     hass = SimpleNamespace(states=states, bus=_FakeBus(), services=_FakeServices())
     engine = HeimaEngine(
@@ -1329,31 +1385,10 @@ def test_engine_schedules_degraded_timeout_job() -> None:
         entry=SimpleNamespace(
             entry_id="entry-a",
             options={
-                "reactions": {
-                    "configured": {
-                        "a": {
-                            "steps": [
-                                {
-                                    "domain": "switch",
-                                    "target": "switch.a",
-                                    "action": "switch.turn_off",
-                                    "params": {"entity_id": "switch.a"},
-                                },
-                                {
-                                    "domain": "switch",
-                                    "target": "switch.b",
-                                    "action": "switch.turn_off",
-                                    "params": {"entity_id": "switch.b"},
-                                },
-                                {
-                                    "domain": "switch",
-                                    "target": "switch.c",
-                                    "action": "switch.turn_off",
-                                    "params": {"entity_id": "switch.c"},
-                                },
-                            ]
-                        }
-                    }
+                "house_signals": {
+                    "vacation_mode": "input_boolean.a",
+                    "guest_mode": "input_boolean.b",
+                    "sleep_window": "input_boolean.c",
                 }
             },
         ),

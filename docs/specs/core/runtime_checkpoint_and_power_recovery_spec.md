@@ -248,18 +248,39 @@ Critical entities split into two roles:
 - **Tracked-only**: remains part of the critical entity set for checkpoint differences,
   observability, and diagnostic events, but never blocks or delays recovery on its own.
 
-An entity is tracked-only, not gating, when its HA `device_class` is `motion`, `occupancy`, or
-`presence`. These are event-driven signals with no meaningful "at rest" available state — they
-are expected to report `unavailable` until their first real-world trigger after a restart, and
-that alone must not be read as a system health problem.
+Global recovery gating is capability-oriented, not a raw count of every configured entity. Heima
+must answer "which decisions are currently unsafe?" rather than "are all configured entities fully
+initialized?"
 
-This classification is static and derived from `device_class` at evaluation time; it does not
-depend on an entity's history within the current recovery episode. A tracked-only entity that
-stays unavailable indefinitely remains visible via checkpoint differences and recovery
-diagnostics — it is simply excluded from the ratio that gates stabilization.
+An entity is tracked-only, not gating, when it belongs to one of these categories:
 
-All other critical entities keep today's behavior unchanged: unavailable counts immediately,
-no grace period.
+- HA event-driven signals whose `device_class` is `motion`, `occupancy`, or `presence`. These
+  signals may have no meaningful "at rest" available state and may remain `unknown`/`unavailable`
+  until their first real-world trigger after a restart.
+- Scoped apply dependencies such as configured light/switch/climate targets, camera privacy
+  switches, manual-hold helpers, room actuators, room openings, and reaction step targets. These
+  entities gate only the specific capability/action that needs them.
+- Optional evidence and context entities that improve inference but are not required for a safe
+  global house-state decision.
+
+Tracked-only does not mean ignored. These entities must remain visible in checkpoint differences,
+admin observability, and diagnostics. If a scoped target is unavailable, the apply layer must block
+or defer only the affected step/capability until its own inputs are stable.
+
+Global gating is reserved for dependencies whose absence makes Heima's global runtime state unsafe
+to trust, such as configured house-state signal entities, configured people presence sources used
+for house occupancy, alarm/security state entities, and other explicitly global control-plane
+inputs.
+
+Startup-first-observation behavior:
+
+- An entity that has not emitted a reliable post-startup state may be reported as
+  `pending_initial_observation` in diagnostics.
+- `pending_initial_observation` for tracked-only entities must not by itself enter or prolong
+  `degraded_recovery`.
+- Once a tracked-only entity becomes available at least once, later long-lived unavailability should
+  remain visible as a scoped warning/finding, but still must not globally block unrelated
+  capabilities.
 
 ## Runtime Checkpoint Contract
 
