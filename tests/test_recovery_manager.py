@@ -105,6 +105,15 @@ class _FakeReactionWithId(HeimaReaction):
         return self._reaction_id
 
 
+class _FakeRoomReaction(_FakeReactionWithId):
+    def __init__(self, reaction_id: str, room_id: str) -> None:
+        super().__init__(reaction_id)
+        self._room_id = room_id
+
+    def diagnostics(self) -> dict:
+        return {"room_id": self._room_id}
+
+
 def test_recovery_manager_starts_normal_with_no_critical_entities() -> None:
     manager = RecoveryManager()
 
@@ -621,6 +630,83 @@ def test_engine_allows_camera_privacy_policy_during_recovery_when_security_is_st
     )
 
     assert filtered.steps[0].blocked_by == ""
+
+
+def test_engine_suppresses_camera_privacy_during_recovery_until_target_exists() -> None:
+    hass = SimpleNamespace(states=_FakeStates(), bus=_FakeBus(), services=_FakeServices())
+    engine = HeimaEngine(
+        hass=hass,
+        entry=SimpleNamespace(
+            entry_id="entry-a",
+            options={
+                "security": {
+                    "camera_evidence_sources": [
+                        {"privacy_entity": "switch.camera_privacy"},
+                    ],
+                },
+                "reactions": {
+                    "configured": {
+                        "privacy": {
+                            "reaction_type": "alarm_state_action",
+                            "source_template_id": "security.camera_privacy_policy",
+                            "steps": [
+                                {
+                                    "domain": "switch",
+                                    "target": "switch.camera_privacy",
+                                    "action": "switch.turn_off",
+                                    "params": {"entity_id": "switch.camera_privacy"},
+                                }
+                            ],
+                        }
+                    }
+                },
+            },
+        ),
+    )
+    engine._runtime_context = {
+        "runtime.recovery.state": "power_recovery",
+        "runtime.recovery.active": True,
+    }
+
+    assert engine._reaction_evaluation_suppressed_during_recovery("privacy")
+
+
+def test_engine_allows_room_smart_lighting_evaluation_during_recovery_when_inputs_stable() -> None:
+    states = _FakeStates(
+        {
+            "binary_sensor.kitchen_presence": SimpleNamespace(state="on", attributes={}),
+        }
+    )
+    hass = SimpleNamespace(states=states, bus=_FakeBus(), services=_FakeServices())
+    engine = HeimaEngine(
+        hass=hass,
+        entry=SimpleNamespace(
+            entry_id="entry-a",
+            options={
+                "rooms": [
+                    {
+                        "room_id": "kitchen",
+                        "occupancy_mode": "derived",
+                        "occupancy_sources": ["binary_sensor.kitchen_presence"],
+                    }
+                ],
+                "reactions": {
+                    "configured": {
+                        "kitchen_light": {
+                            "reaction_type": "room_smart_lighting_assist",
+                        }
+                    }
+                },
+            },
+        ),
+    )
+    engine._reactions = [_FakeRoomReaction("kitchen_light", "kitchen")]
+    engine._runtime_context = {
+        "runtime.recovery.state": "degraded_recovery",
+        "runtime.recovery.active": True,
+    }
+
+    assert not engine._reaction_evaluation_suppressed_during_recovery("kitchen_light")
 
 
 def test_engine_allows_room_smart_lighting_during_recovery_when_room_inputs_stable() -> None:

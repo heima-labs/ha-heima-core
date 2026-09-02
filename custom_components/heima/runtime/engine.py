@@ -2561,7 +2561,61 @@ class HeimaEngine:
             return False
         cfg = self._configured_reaction_config(reaction_id)
         if cfg.get("source_template_id") == "security.camera_privacy_policy":
+            return not self._camera_privacy_reaction_inputs_ready(cfg)
+        if str(cfg.get("reaction_type") or "").strip() == "room_smart_lighting_assist":
+            return not self._room_lighting_reaction_inputs_ready(reaction_id)
+        return True
+
+    def _camera_privacy_reaction_inputs_ready(self, cfg: dict[str, Any]) -> bool:
+        security = self._entry.options.get(OPT_SECURITY, {})
+        if not isinstance(security, dict):
             return False
+        security_entity = str(security.get("security_state_entity") or "").strip()
+        if security_entity:
+            security_obj = self._hass.states.get(security_entity)
+            security_state = str(getattr(security_obj, "state", "") or "").strip().lower()
+            if security_obj is None or security_state in {"", "unknown", "unavailable"}:
+                return False
+        privacy_entities = {
+            str(source.get("privacy_entity") or "").strip()
+            for source in _camera_evidence_source_items(security)
+        }
+        for step in list(cfg.get("steps") or []):
+            if not isinstance(step, dict):
+                continue
+            target = str(
+                step.get("target") or step.get("params", {}).get("entity_id") or ""
+            ).strip()
+            if target not in privacy_entities:
+                continue
+            state_obj = self._hass.states.get(target)
+            raw_state = str(getattr(state_obj, "state", "") or "").strip().lower()
+            if state_obj is not None and raw_state not in {"", "unknown", "unavailable"}:
+                return True
+        return False
+
+    def _room_lighting_reaction_inputs_ready(self, reaction_id: str) -> bool:
+        reaction = next((item for item in self._reactions if item.reaction_id == reaction_id), None)
+        if reaction is None:
+            return False
+        try:
+            diagnostics = reaction.diagnostics()
+        except Exception:
+            return False
+        room_id = str(diagnostics.get("room_id") or "").strip() if isinstance(diagnostics, dict) else ""
+        if not room_id:
+            return False
+        room_cfg = self._room_configs().get(room_id)
+        if not isinstance(room_cfg, dict):
+            return False
+        source_entities = room_occupancy_source_entity_ids(room_cfg)
+        if not source_entities:
+            return False
+        for entity_id in source_entities:
+            state_obj = self._hass.states.get(entity_id)
+            raw_state = str(getattr(state_obj, "state", "") or "").strip().lower()
+            if state_obj is None or raw_state in {"", "unknown", "unavailable"}:
+                return False
         return True
 
     def _maybe_create_runtime_confirmation_request(
@@ -2937,7 +2991,11 @@ class HeimaEngine:
             str(source.get("privacy_entity") or "").strip()
             for source in _camera_evidence_source_items(security)
         }
-        return step.target in privacy_entities
+        if step.target not in privacy_entities:
+            return False
+        state_obj = self._hass.states.get(step.target)
+        raw_state = str(getattr(state_obj, "state", "") or "").strip().lower()
+        return state_obj is not None and raw_state not in {"", "unknown", "unavailable"}
 
     def _room_lighting_step_allowed_during_recovery(self, step: ApplyStep) -> bool:
         if step.domain != "lighting" or step.action not in {"light.turn_on", "light.turn_off"}:
