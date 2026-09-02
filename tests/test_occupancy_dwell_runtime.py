@@ -66,6 +66,34 @@ def _engine(states: _MutableStates, options: dict) -> HeimaEngine:
     return engine
 
 
+def test_room_occupancy_source_state_is_compact_when_many_sources():
+    sources = [f"binary_sensor.garage_camera_{idx}_motion_alarm" for idx in range(12)]
+    states = _MutableStates({entity_id: "off" for entity_id in sources})
+    engine = _engine(
+        states,
+        {
+            "rooms": [
+                {
+                    "room_id": "garage",
+                    "occupancy_mode": "derived",
+                    "occupancy_sources": sources,
+                    "logic": "any_of",
+                    "on_dwell_s": 0,
+                    "off_dwell_s": 0,
+                }
+            ]
+        },
+    )
+
+    engine._compute_snapshot(reason="test")
+
+    assert engine.state.get_sensor("heima_occupancy_garage_source") == "multiple:12"
+    attrs = engine.state.get_sensor_attributes("heima_occupancy_garage_source")
+    assert attrs is not None
+    assert attrs["source_entities"] == sources
+    assert attrs["source_count"] == 12
+
+
 @pytest.mark.asyncio
 async def test_room_on_dwell_delays_transition_from_off_to_on(monkeypatch):
     t = 0.0

@@ -24,6 +24,7 @@ from .events import EventsDomain
 
 _LOGGER = logging.getLogger(__name__)
 _OCCUPANCY_SIGNAL_MIN_CONFIDENCE = 0.70
+_MAX_HA_STATE_LEN = 255
 
 
 @dataclass(frozen=True)
@@ -109,11 +110,21 @@ class OccupancyDomain:
                 )
             prev_value = state.get_binary(f"heima_occupancy_{room_id}")
             state.set_binary(f"heima_occupancy_{room_id}", is_occupied)
-            state.set_sensor(
-                f"heima_occupancy_{room_id}_source",
-                "none"
+            source_key = f"heima_occupancy_{room_id}_source"
+            source_entities = (
+                []
                 if self._room_occupancy_mode(room) == "none"
-                else ",".join(room_occupancy_source_entity_ids(room)),
+                else room_occupancy_source_entity_ids(room)
+            )
+            source_state = _compact_source_state(source_entities)
+            state.set_sensor(source_key, source_state)
+            state.set_sensor_attributes(
+                source_key,
+                {
+                    "source_entities": list(source_entities),
+                    "source_count": len(source_entities),
+                    "full_source": ",".join(source_entities),
+                },
             )
             if prev_value != is_occupied:
                 state.set_sensor(f"heima_occupancy_{room_id}_last_change", now)
@@ -528,3 +539,12 @@ class OccupancyDomain:
     def _reset_persistent_room_condition(self, room_id: str) -> None:
         self._occupancy_room_no_home_since.pop(room_id, None)
         self._occupancy_room_no_home_emitted.discard(room_id)
+
+
+def _compact_source_state(source_entities: list[str]) -> str:
+    if not source_entities:
+        return "none"
+    joined = ",".join(source_entities)
+    if len(joined) <= _MAX_HA_STATE_LEN:
+        return joined
+    return f"multiple:{len(source_entities)}"

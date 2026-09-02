@@ -42,7 +42,7 @@ from ..const import (
 )
 from ..entities.registry import build_registry
 from ..models import HeimaOptions
-from ..room_sources import room_all_source_entity_ids
+from ..room_sources import room_all_source_entity_ids, room_occupancy_source_entity_ids
 from ..room_topology import TopologyGraphCache
 from .activity_detectors import build_activity_detectors
 from .analyzers.base import ReactionProposal
@@ -2916,12 +2916,19 @@ class HeimaEngine:
         if reaction is None:
             return False
         cfg = self._configured_reaction_config(reaction.reaction_id)
-        if cfg.get("source_template_id") != "security.camera_privacy_policy":
+        if cfg.get("source_template_id") == "security.camera_privacy_policy":
+            return self._camera_privacy_step_allowed_during_recovery(step, snapshot)
+        if str(cfg.get("reaction_type") or "").strip() == "room_smart_lighting_assist":
+            return self._room_lighting_step_allowed_during_recovery(step)
+        return False
+
+    def _camera_privacy_step_allowed_during_recovery(
+        self, step: ApplyStep, snapshot: DecisionSnapshot
+    ) -> bool:
+        if step.domain != "switch" or not step.action.startswith("switch."):
             return False
         security_state = str(snapshot.security_state or "").strip()
         if security_state in {"", "unknown", "unavailable"}:
-            return False
-        if step.domain != "switch" or not step.action.startswith("switch."):
             return False
         security = self._entry.options.get(OPT_SECURITY, {})
         if not isinstance(security, dict):
@@ -2931,6 +2938,31 @@ class HeimaEngine:
             for source in _camera_evidence_source_items(security)
         }
         return step.target in privacy_entities
+
+    def _room_lighting_step_allowed_during_recovery(self, step: ApplyStep) -> bool:
+        if step.domain != "lighting" or step.action not in {"light.turn_on", "light.turn_off"}:
+            return False
+        room_id = self._infer_step_room_id(step) or str(step.target or "").strip()
+        if not room_id:
+            return False
+        room_configs = self._room_configs()
+        room_cfg = room_configs.get(room_id)
+        if not isinstance(room_cfg, dict):
+            return False
+        source_entities = room_occupancy_source_entity_ids(room_cfg)
+        if not source_entities:
+            return False
+        for entity_id in source_entities:
+            state_obj = self._hass.states.get(entity_id)
+            raw_state = str(getattr(state_obj, "state", "") or "").strip().lower()
+            if state_obj is None or raw_state in {"", "unknown", "unavailable"}:
+                return False
+        light_entity = str(step.params.get("entity_id") or "").strip()
+        if not light_entity.startswith("light."):
+            return False
+        state_obj = self._hass.states.get(light_entity)
+        raw_state = str(getattr(state_obj, "state", "") or "").strip().lower()
+        return state_obj is not None and raw_state not in {"", "unknown", "unavailable"}
 
     def _dispatch_manual_hold_filter(self, plan: ApplyPlan) -> ApplyPlan:
         filtered: list[ApplyStep] = []

@@ -623,6 +623,110 @@ def test_engine_allows_camera_privacy_policy_during_recovery_when_security_is_st
     assert filtered.steps[0].blocked_by == ""
 
 
+def test_engine_allows_room_smart_lighting_during_recovery_when_room_inputs_stable() -> None:
+    states = _FakeStates(
+        {
+            "binary_sensor.kitchen_presence": SimpleNamespace(state="on", attributes={}),
+            "light.kitchen": SimpleNamespace(state="off", attributes={}),
+        }
+    )
+    hass = SimpleNamespace(states=states, bus=_FakeBus(), services=_FakeServices())
+    engine = HeimaEngine(
+        hass=hass,
+        entry=SimpleNamespace(
+            entry_id="entry-a",
+            options={
+                "rooms": [
+                    {
+                        "room_id": "kitchen",
+                        "occupancy_mode": "derived",
+                        "occupancy_sources": ["binary_sensor.kitchen_presence"],
+                    }
+                ],
+                "reactions": {
+                    "configured": {
+                        "kitchen_light": {
+                            "reaction_type": "room_smart_lighting_assist",
+                        }
+                    }
+                },
+            },
+        ),
+    )
+    step = ApplyStep(
+        domain="lighting",
+        target="kitchen",
+        action="light.turn_on",
+        params={"entity_id": "light.kitchen"},
+        source="reaction:kitchen_light",
+        recovery_policy="allow_when_inputs_stable",
+    )
+    engine._reactions = [_FakeReactionWithId("kitchen_light")]
+    engine._runtime_context = {
+        "runtime.recovery.state": "degraded_recovery",
+        "runtime.recovery.active": True,
+    }
+
+    filtered = engine._dispatch_recovery_apply_filter(
+        ApplyPlan(steps=[step]),
+        DecisionSnapshot.empty(),
+    )
+
+    assert filtered.steps[0].blocked_by == ""
+
+
+def test_engine_blocks_room_smart_lighting_during_recovery_when_room_sensor_unavailable() -> None:
+    states = _FakeStates(
+        {
+            "binary_sensor.kitchen_presence": SimpleNamespace(state="unavailable", attributes={}),
+            "light.kitchen": SimpleNamespace(state="off", attributes={}),
+        }
+    )
+    hass = SimpleNamespace(states=states, bus=_FakeBus(), services=_FakeServices())
+    engine = HeimaEngine(
+        hass=hass,
+        entry=SimpleNamespace(
+            entry_id="entry-a",
+            options={
+                "rooms": [
+                    {
+                        "room_id": "kitchen",
+                        "occupancy_mode": "derived",
+                        "occupancy_sources": ["binary_sensor.kitchen_presence"],
+                    }
+                ],
+                "reactions": {
+                    "configured": {
+                        "kitchen_light": {
+                            "reaction_type": "room_smart_lighting_assist",
+                        }
+                    }
+                },
+            },
+        ),
+    )
+    step = ApplyStep(
+        domain="lighting",
+        target="kitchen",
+        action="light.turn_on",
+        params={"entity_id": "light.kitchen"},
+        source="reaction:kitchen_light",
+        recovery_policy="allow_when_inputs_stable",
+    )
+    engine._reactions = [_FakeReactionWithId("kitchen_light")]
+    engine._runtime_context = {
+        "runtime.recovery.state": "degraded_recovery",
+        "runtime.recovery.active": True,
+    }
+
+    filtered = engine._dispatch_recovery_apply_filter(
+        ApplyPlan(steps=[step]),
+        DecisionSnapshot.empty(),
+    )
+
+    assert filtered.steps[0].blocked_by == "recovery:degraded_recovery"
+
+
 def test_engine_rejects_forged_admin_command_string_during_recovery() -> None:
     hass = SimpleNamespace(states=_FakeStates(), bus=_FakeBus(), services=_FakeServices())
     engine = HeimaEngine(hass=hass, entry=SimpleNamespace(entry_id="entry-a", options={}))

@@ -468,7 +468,7 @@ def test_normalize_reaction_options_payload_preserves_alarm_state_action_envelop
             "target": "switch.interna_privacy",
             "action": "switch.turn_off",
             "params": {"entity_id": "switch.interna_privacy"},
-            "recovery_policy": "block",
+            "recovery_policy": "allow_when_inputs_stable",
         }
     ]
     assert "unknown_editor_field" not in cfg

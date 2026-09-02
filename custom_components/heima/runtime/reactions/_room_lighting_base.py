@@ -155,6 +155,7 @@ class _BaseRoomLightingAssist(HeimaReaction):
                         action="light.turn_on",
                         params=params,
                         reason=f"{reason_prefix}:{self._reaction_id}",
+                        recovery_policy="allow_when_inputs_stable",
                     )
                 )
             else:
@@ -165,6 +166,7 @@ class _BaseRoomLightingAssist(HeimaReaction):
                         action="light.turn_off",
                         params={"entity_id": entity_id},
                         reason=f"{reason_prefix}:{self._reaction_id}",
+                        recovery_policy="allow_when_inputs_stable",
                     )
                 )
         return steps

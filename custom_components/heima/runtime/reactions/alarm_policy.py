@@ -174,6 +174,12 @@ def normalize_alarm_state_action_config(cfg: dict[str, Any]) -> dict[str, Any]:
     for field in _ALARM_STATE_ACTION_ENVELOPE_FIELDS:
         if field in cfg:
             normalized[field] = cfg[field]
+    if normalized.get("source_template_id") == "security.camera_privacy_policy":
+        normalized["steps"] = [
+            {**step, "recovery_policy": "allow_when_inputs_stable"}
+            for step in list(normalized.get("steps") or [])
+            if isinstance(step, dict)
+        ]
     return normalized
 
 
