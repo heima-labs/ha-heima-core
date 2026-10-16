@@ -8,7 +8,13 @@
 > integration tests; revisit on observed operational delays. This supersedes the
 > earlier mass-eviction gate. No latency threshold or Pi certification is implied.
 
-> Latest implementation — 2026-10-16: approved incremental overflow indexes implemented
+> Latest implementation — 2026-10-16: accounted continuity watermark SQL,
+> parent `86f3542`, committed with this checkpoint (use Git for hash). Read
+> testing/SQLITE_CONTINUITY_WATERMARK.md and its mutant review. Full suite 2,198 passed.
+> SQL advances only from explicit complete-prefix proof, never regresses, and exposes
+> exact replay as no-op. Trusted inventory/receipts and common writer host remain next.
+
+> Previous implementation — 2026-10-16: approved incremental overflow indexes implemented
 > and verified on parent `e1c6de4`; committed with this checkpoint (use Git for hash).
 > Read testing/INCREMENTAL_OVERFLOW.md and its mutant review. Full suite 2,156 passed.
 > Repeated 32 MiB saturation: ~0.031 ms per admission; mass budget shrink still costs

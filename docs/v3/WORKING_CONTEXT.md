@@ -8,7 +8,13 @@
 > integration tests; revisit on observed operational delays. This supersedes the
 > earlier mass-eviction gate. No latency threshold or Pi certification is implied.
 
-> Latest implementation — 2026-10-16: approved incremental overflow indexes implemented
+> Latest implementation — 2026-10-16: accounted continuity watermark SQL,
+> parent `86f3542`, committed with this checkpoint (use Git for hash). Read
+> testing/SQLITE_CONTINUITY_WATERMARK.md and its mutant review. Full suite 2,198 passed.
+> SQL advances only from explicit complete-prefix proof, never regresses, and exposes
+> exact replay as no-op. Trusted inventory/receipts and common writer host remain next.
+
+> Previous implementation — 2026-10-16: approved incremental overflow indexes implemented
 > and verified on parent `e1c6de4`; committed with this checkpoint (use Git for hash).
 > Read testing/INCREMENTAL_OVERFLOW.md and its mutant review. Full suite 2,156 passed.
 > Repeated 32 MiB saturation: ~0.031 ms per admission; mass budget shrink still costs
@@ -2959,3 +2965,53 @@ and matched writer receipts. Proceed toward the common writer host and durable
 latest-value validity/recovery before live wiring. Carry the accepted mass-eviction
 limitation into future integration measurements; do not reopen optimization without
 new evidence or developer instruction.
+
+## Current task — accounted continuity watermark SQL, 2026-10-16
+
+Parent 86f3542; planning 907fdf2 clean/read-only. Implement a bounded prerequisite
+for persistence integration: singleton canonical observed-at watermark SQL and pure
+composition through the existing complete-prefix accounting gate (L0 §4.4, stored
+projection §4.1, ordinary writer §4.2). Explicit end barrier/ranges come from the
+future trusted owner. Preserve conservative gaps, no-op health exclusions, and
+single serialized SQLiteTransactionWriter COMMIT publication. No independent receipt
+inventory, global closure, baseline recovery or live recurrence wiring is inferred.
+Expected files: storage/sqlite_continuity_watermark.py, real SQL tests, mutation
+supplement/evidence/config and handoff. Tests must cover complete/unknown/unresolved
+inventory, empty periods, independent audit holes, monotonicity, replay and rollback.
+
+## Checkpoint — accounted continuity watermark SQL, 2026-10-16
+
+Parent 86f3542, planning 907fdf2 clean/read-only. Added
+storage/sqlite_continuity_watermark.py: explicit-transaction singleton schema,
+frozen write/result, monotonic canonical observation update, exact no-op replay,
+corrupt-storage rejection, and compose_accounted_watermark via existing complete
+prefix gate. No accounting sequence is persisted as cross-run proof. Reused the
+WAL/FULL writer; result publication waits for COMMIT. advanced concerns only this
+operation, not other writes in a composed transaction or health recovery.
+
+New on-disk tests cover inventory/outcome/audit-hole/producer-blocker tables, empty
+period, watermark±1 µs, malformed metadata, rollback with cycle facts/marker,
+uncertain successful COMMIT/reopen/replay, one-slot schema and generated monotonic
+maximum property. Review found a new uncommitted-code barrier re-read bug: its
+regression failed before capturing one owned barrier for both gate and write.
+No prior production bug or new product policy claimed.
+
+Evidence: testing/SQLITE_CONTINUITY_WATERMARK.md and its mutant review. Final mirror
+suite 2,198 passed (seed3145). Final actual-worktree suite: 2,198 passed in
+15.29 s, no Hypothesis fallback warnings (storage in /private/tmp). Ruff lint/format
+130 files, mypy 49 sources and diff check pass in the actual worktree.
+Mutmut 72/52 killed/20 reviewed equivalents, no timeout/error; 9 supplementary
+semantic/decorator/schema seeds killed, clean baseline. Permanent scope adds new
+module. No planning/HA/dependency/V2 change, live tests, push or deployment. The
+accepted mass-eviction limitation remains deferred. Commit verified block with
+its evidence and handoff under standing developer authorization.
+
+### Exact next action
+
+Build matched common writer dispatch/settlement and complete accounting inventory
+covering accepted facts plus independent audit/continuity/loss obligations. Existing
+watermark composer trusts that explicit evidence and cannot issue its own receipts.
+Add durable source-ref/loss/global-invalidation storage and latest-value validity/
+recovery before live HA wiring. Use one existing system 60-second recurrence for
+watermark/clock checks when integrated; no new timer or probe policy. A watermark
+never closes a global epoch, heals loss coverage or recovers an unseeded baseline.
