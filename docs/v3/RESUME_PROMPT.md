@@ -1,10 +1,10 @@
 # Prompt to resume V3 implementation
 
-> Latest checkpoint — 2026-10-16: live index/order committed as `816e784`.
-> Upstream remains `47a4dd4`; no push requested in this task.
-> New state-transition buffer retention slice is uncommitted and unpushed.
-> Read final checkpoint and testing/STATE_BUFFER.md plus STATE_BUFFER_MUTANTS.md.
-> 1731 V3 tests, Ruff and mypy pass. Queue / frozen-view integration still pending.
+> Latest checkpoint — 2026-10-16: state buffer committed/pushed as `2e51cee`.
+> HEAD and origin/feat/v3-implementation matched after the requested push.
+> New retry-queue budget/accounting/priority helpers are uncommitted and unpushed.
+> Read final checkpoint and testing/RETRY_QUEUE_POLICY.md plus mutant review.
+> 1775 V3 tests, Ruff and mypy pass. Operational queue/overflow recovery still pending.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.

@@ -187,3 +187,13 @@ sparse predecessors, explicit maintenance and immutable snapshots. Evidence:
 The buffer consumes trusted accepted state transitions; raw records do not certify
 observation completeness. Frozen views, event streams and queue publication remain
 separate integrations.
+
+
+### Retry queue sizing and eviction priority
+
+`runtime/test_retry_queue_policy.py` checks exact byte capacity, canonical full-
+fact/order accounting, FIFO priority tiers, protected latest states/boundaries and
+repeated events. Evidence: [RETRY_QUEUE_POLICY](../../docs/v3/testing/RETRY_QUEUE_POLICY.md)
+and [mutants](../../docs/v3/testing/RETRY_QUEUE_POLICY_MUTANTS.md). Supplements:
+`.venv-v3/bin/python tests/v3/mutation_retry_queue_policy.py`.
+Pure mechanisms only: not queue admission, loss metadata or writer acknowledgement.

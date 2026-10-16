@@ -1,10 +1,10 @@
 # V3 implementation working context
 
-> Latest checkpoint — 2026-10-16: live index/order committed as `816e784`.
-> Upstream remains `47a4dd4`; no push requested in this task.
-> New state-transition buffer retention slice is uncommitted and unpushed.
-> Read final checkpoint and testing/STATE_BUFFER.md plus STATE_BUFFER_MUTANTS.md.
-> 1731 V3 tests, Ruff and mypy pass. Queue / frozen-view integration still pending.
+> Latest checkpoint — 2026-10-16: state buffer committed/pushed as `2e51cee`.
+> HEAD and origin/feat/v3-implementation matched after the requested push.
+> New retry-queue budget/accounting/priority helpers are uncommitted and unpushed.
+> Read final checkpoint and testing/RETRY_QUEUE_POLICY.md plus mutant review.
+> 1775 V3 tests, Ruff and mypy pass. Operational queue/overflow recovery still pending.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -2329,3 +2329,75 @@ an unbounded interim journal or treat queue admission as durable acknowledgement
 Events, typed requirement staging and FrozenHistoryView remain later integrations;
 raw buffer snapshots must not be exposed as proof of history completeness.
 Planning remains Claude-owned; no new clarification is pending from this slice.
+
+
+## Active slice — retry queue pure mechanisms
+
+Committed state buffer as `2e51cee` and pushed branch at developer request. Local
+HEAD and origin/feat/v3-implementation match. Plan in testing/RETRY_QUEUE_POLICY.md
+before implementation: exact budget, canonical fact/order bytes and overflow
+priority partition. No live queue admission until loss accounting/recovery and
+writer-retry ownership are integrated. Planning read-only, no new product policy.
+
+
+## Latest checkpoint — retry queue pure mechanisms, 2026-10-16
+
+Committed state buffer as `2e51cee`, signed off, and pushed `feat/v3-implementation`
+to origin at developer request. Verified local HEAD and remote tracking ref both
+`2e51ceef6f12769da61d1c8418d7909bfc3026f7`; worktree clean before new slice. This
+push includes previous local commits `4cef5a9` and `816e784`. Planning remained
+read-only at `aa4455a` with Claude's CA4-106 L6/L8/navigation edits; owning L0 is
+unchanged. Read L0 §4.0/§4.1/§4.2/§4.4/§4.6/§9/§10/§13. Before-code impact in
+testing/RETRY_QUEUE_POLICY.md.
+
+Added runtime/retry_queue_policy.py with pure helpers for the future queue:
+- retry_queue_budget accepts normalized positive enforceable memory-limit bytes
+  or None. Capacity is max(32 MiB, limit/20), floored only to indivisible bytes;
+  source records floor or memory_limit using the exact rational comparison.
+  No probe, ambient resource lookup or implicit mutable budget. Future health
+  owner invokes this only on snapshot publication; reduction alone discards nothing.
+- queued_fact_bytes serializes the complete immutable HouseFact and AppendOrder
+  envelope for exact UTF-8 accounting. It neither admits nor authorizes a fact,
+  and is an internal queue representation, not SQL schema or HouseFact fields.
+  Future queue must additionally count continuity/loss metadata/reserved marker.
+- RetryEvictionCandidate describes transient index metadata. Priority partition
+  returns order references: superseded state entries FIFO, events FIFO, then a
+  separate protected tier (latest state per WHAT+WHERE plus continuity boundaries)
+  FIFO. No event payload equality/deduplication. Only global overflow may consume
+  the protected tier, with loss declaration/invalidation supplied by its owner.
+  Duplicate/backward positions and invalid kinds/keys rejected. Linear partition
+  is a pure calculation, not required implementation of HA admission or a hardware
+  timing claim; concrete queue may maintain indexes incrementally.
+
+44 focused / 1775 full V3 tests pass, seed 3145. Ruff lint/format 97 files, mypy
+37 sources, diff checks pass. Decision tables for exact budget source/capacity and
+state/event/boundary classification; byte/order/key boundaries. Three seeded
+properties: exact Fraction capacity, exhaustive FIFO partition preserving latest
+states/event multiplicity, canonical Unicode full-fact round trips. No compound
+Boolean decision (MC/DC N/A). Fresh mutmut 141: 93 killed, 48 reviewed generic-prose
+equivalents; zero errors/timeouts/skips/untested/interrupted. All 14 semantic seeds
+killed on clean 44-test baseline; exact diffs in RETRY_QUEUE_POLICY_MUTANTS.md.
+Permanent scope 31 modules. Initial focused fixture erroneously fed an already-
+frozen payload back to the input builder; corrected the test's input to declared
+JSON-compatible data. No production defect or spec contradiction was found.
+
+New source/tests/supplement/config/evidence/handoff remain uncommitted and unpushed.
+No new dependency, public HA contract, durable schema, or product/Git/deploy policy.
+No operational queue, loss/gap marker storage, byte-reserve enforcement, in-flight
+batch reconciliation, receipt, global invalidation, re-seed/closure or fact SQL
+implemented. Existing acceptance/current index and short-term buffer unchanged;
+they are not yet wired together with a durable queue. No live/HA/crash/performance
+verification claimed.
+
+### Exact next action
+
+Review/commit the queue-helper slice if requested. Re-read current L0 §4.2/§4.4/
+§4.6 before building the bounded queue container. Define concrete canonical loss
+metadata/global marker representation and account its reserved bytes before
+ordinary eviction; preserve stable in-flight batch identity so late receipts
+cannot resurrect dropped baselines or advance an invalid watermark. Use tier
+indexes if needed for slow hardware; no full scan on every ordinary append.
+A failed batch retains order for retry, and global invalidation/recovery needs
+fresh per-key producer assertions plus matched durable receipts. Do not connect
+ordinary live acceptance to an unbounded or overflow-incomplete interim queue.
+Planning is Claude-owned; no new clarification pending from these pure helpers.
