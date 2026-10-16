@@ -634,3 +634,15 @@ latest-value validity or writer host/HA wiring yet. Pair this fact boundary with
 complete independent durability accounting; do not relabel an ordinal as a global
 sequence or a durable/fresh-HA proof. Preserve no-payload-journal design and automatic
 verified commits; push/deploy/merge remain separate.
+
+## Latest next action — matched accounting inventory, 2026-10-16
+
+Read the final WORKING_CONTEXT checkpoint and testing/LAYER01_REVIEW_ACCOUNTING.md.
+The critical review of committed Layer 0/1 paths found no new confirmed defect.
+The compact process-local inventory now binds fact/audit/continuity/loss obligation
+IDs to exact writer settlement and projects mixed matched resolutions as accounted
+ranges without retaining every successful item. It does not issue full-producer,
+SQL-truth, HA-intake, loss-boundary or recovery proof. Next compose actual
+idempotent SQL obligations and durable source-ref/loss/invalidation metadata,
+then integrate watermark-owner settlement and prefix retirement before live HA
+wiring. Preserve automatic verified commits; push/merge/deploy remain separate.

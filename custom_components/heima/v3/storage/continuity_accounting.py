@@ -35,21 +35,22 @@ class DurabilityRange:
     """Inclusive sequence range with one verified accounting outcome.
 
     written means every item committed; loss_declared means every item's loss has
-    a durable declaration, not that its payload was written. The future owner must
-    obtain matched receipts before constructing either resolved outcome. A range
+    a durable declaration, not that its payload was written. accounted means every
+    item has one of those two matched durable outcomes, possibly mixed. The owner
+    must obtain matched receipts before constructing any resolved outcome. A range
     cannot be inferred from the minimum and maximum of sparse acknowledgements.
     """
 
     first_sequence: int
     last_sequence: int
-    outcome: Literal["pending", "written", "loss_pending", "loss_declared"]
+    outcome: Literal["pending", "written", "loss_pending", "loss_declared", "accounted"]
 
     def __post_init__(self) -> None:
         _sequence(self.first_sequence, 1)
         _sequence(self.last_sequence, self.first_sequence)
         if type(self.outcome) is not str:
             raise TypeError("Durability outcome must be text")
-        if self.outcome not in ("pending", "written", "loss_pending", "loss_declared"):
+        if self.outcome not in ("pending", "written", "loss_pending", "loss_declared", "accounted"):
             raise ValueError("Unknown durability outcome")
 
 

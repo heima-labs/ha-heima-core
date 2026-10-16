@@ -1,5 +1,21 @@
 # V3 implementation working context
 
+## Task scope — critical review and matched accounting inventory, 2026-10-16
+
+Review the committed Layer 0/1 foundation against current planning, then build a
+compact coordinator-owned inventory for accepted fact, independent-audit and
+continuity/loss obligations. Resolve inventory entries only from an exact writer
+attempt/completion whose trusted SQL callback returned the same membership before
+COMMIT. Keep historical completeness gated on an explicit full producer inventory;
+do not infer it from fact append ordinals or a successful SQLite transaction alone.
+Review and test the slice before committing. No HA lifecycle, recovery or schema
+change is authorized by this accounting slice.
+
+> Latest implementation — 2026-10-16: critical review and compact matched
+> accounting inventory completed and verified; see the final checkpoint below and
+> testing/LAYER01_REVIEW_ACCOUNTING.md. Full V3 suite 2,248 passed. Real SQL
+> composition, producer completeness and HA lifecycle remain next.
+
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
 > Latest decision — 2026-10-16: developer accepts mass eviction as a known,
@@ -3095,3 +3111,39 @@ Final actual-worktree verification: 2,236 tests passed in 16.56 s, seed3145;
 Hypothesis storage redirected to /private/tmp, no fallback warnings. Ruff lint/
 format 133 files, mypy 50 sources and git diff --check passed. Only the listed
 host/tests/evidence/config/handoff files changed. No push/deployment.
+
+## Checkpoint — critical review and compact matched accounting, 2026-10-16
+
+Implementation parent `16d3b70`; planning `dfa779f` clean/read-only, map check:
+8 layers, 133 contracts, 112 CA4 issues, 0 open. Risk-focused review of L1 fact/
+state construction and L0 queue/cycle/continuity/SQL/writer found no new confirmed
+defect in committed paths. See testing/LAYER01_REVIEW_ACCOUNTING.md for scope and
+the accepted mass-eviction limitation; no live HA or hardware evidence was inferred.
+
+Added storage/accounting_inventory.py: process-local accepted obligation IDs for
+fact, independent audit, continuity and loss; original writer-attempt binding and
+exact pre-COMMIT SQL membership check; resolution only after matched settlement.
+Only pending IDs are retained. Resolved spans project as a new internal
+DurabilityRange `accounted` status (written or loss-declared, possibly mixed),
+with no false per-item `written` claim. Sparse pending items split spans; a trusted
+future watermark owner can retire only a wholly resolved prefix after its own
+durable receipt. No payload journal, SQL schema or HA entry point was added.
+
+Focused inventory/continuity tests 78 passed. Final actual-worktree V3 suite:
+2,248 passed in 11.36 s. Ruff lint and format pass on 135 files; mypy passes on
+51 sources; git diff --check passes. Mutation review:
+434 generated, 315 killed, 119 reviewed equivalents, zero timeout/error/no-test;
+the one non-equivalent sparse-range survivor was killed by a regression rerun.
+Five-method evidence and limitations are in the review note. Existing V2 and
+planning were not edited; no push/deploy.
+
+### Exact next action
+
+Compose real idempotent fact plus independent audit/continuity/loss SQL under one
+trusted transaction callback and matched accounting attempt. Ensure each admission
+path registers its obligation and that a producer-complete barrier is explicit.
+Implement durable source-ref/loss/global-invalidation storage and watermark-owner
+settlement/retirement before live HA wiring; then latest-value validity/recovery.
+The generic inventory alone cannot certify a SQL callback's truthfulness or a full
+producer/HA intake. Continue measuring accepted mass-eviction latency in later
+integration tests.
