@@ -197,3 +197,14 @@ repeated events. Evidence: [RETRY_QUEUE_POLICY](../../docs/v3/testing/RETRY_QUEU
 and [mutants](../../docs/v3/testing/RETRY_QUEUE_POLICY_MUTANTS.md). Supplements:
 `.venv-v3/bin/python tests/v3/mutation_retry_queue_policy.py`.
 Pure mechanisms only: not queue admission, loss metadata or writer acknowledgement.
+
+
+### Bounded pending facts and writer prefix
+
+`runtime/test_pending_facts.py` exercises canonical preparation, byte capacity /
+metadata reserve, single writer prefix, failure retention, partial success and
+stale/foreign lease rejection. Evidence: [PENDING_FACTS](../../docs/v3/testing/PENDING_FACTS.md)
+and [mutants](../../docs/v3/testing/PENDING_FACT_MUTANTS.md). Supplements:
+`.venv-v3/bin/python tests/v3/mutation_pending_facts.py`.
+Capacity exhaustion is an internal signal; no automatic drops, loss/recovery
+controller, complete-cycle proof or SQLite acknowledgement protocol is wired yet.

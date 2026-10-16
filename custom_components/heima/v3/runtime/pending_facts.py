@@ -1,0 +1,186 @@
+"""Bounded pending-fact storage and prefix handoff, before overflow integration."""
+
+from dataclasses import dataclass
+
+from ..contracts.fact_state import fact_identity_key
+from ..contracts.fact_types import FactEmissionKind
+from ..contracts.house_facts import HouseFact
+from ..contracts.instants import EvidenceInstant
+from .retry_queue_policy import RetryEvictionCandidate, queued_fact_bytes
+from .state_acceptance import AppendOrder
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class PreparedPendingFact:
+    fact: HouseFact
+    candidate: RetryEvictionCandidate
+    encoded: bytes
+
+    def __init__(self) -> None:
+        raise TypeError("Use prepare_pending_fact with an admitted immutable fact")
+
+    @property
+    def byte_size(self) -> int:
+        return len(self.encoded)
+
+
+def prepare_pending_fact(
+    fact: HouseFact, order: AppendOrder, kind: FactEmissionKind
+) -> PreparedPendingFact:
+    """Prepare bytes once; caller owns source/generation/kind admission.
+
+    Event-family append-once checks remain upstream; arbitrary repeated events
+    are not deduplicated. No enqueue, receipt, state comparison or I/O occurs.
+    """
+    if type(kind) is not str:
+        raise TypeError("Pending fact kind must be a primitive string")
+    if kind not in ("state", "event"):
+        raise ValueError("Pending facts require state or event kind")
+    encoded = queued_fact_bytes(fact, order)
+    candidate = RetryEvictionCandidate(
+        order, kind, fact_identity_key(fact) if kind == "state" else None
+    )
+    prepared = object.__new__(PreparedPendingFact)
+    object.__setattr__(prepared, "fact", fact)
+    object.__setattr__(prepared, "candidate", candidate)
+    object.__setattr__(prepared, "encoded", encoded)
+    return prepared
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class PendingFactLease:
+    """An in-memory prefix identity, never proof of cycle/storage completion."""
+
+    items: tuple[PreparedPendingFact, ...]
+    byte_size: int
+
+    def __init__(self) -> None:
+        raise TypeError("Lease a pending prefix through its owning container")
+
+
+def _positive_capacity(capacity_bytes: int) -> None:
+    if type(capacity_bytes) is not int:
+        raise TypeError("Pending capacity requires integer bytes")
+    if capacity_bytes <= 0:
+        raise ValueError("Pending capacity must be positive")
+
+
+class BoundedPendingFacts:
+    """Serialized coordinator-owned storage, not an overflow-complete queue.
+
+    Capacity comes from the published retry budget; reserved bytes come from the
+    future continuity/global-marker owner. Failed capacity checks retain nothing
+    and must be handled by that owner before connecting ordinary live admission.
+    In-flight facts remain counted. No automatic eviction or worker-thread access.
+    """
+
+    def __init__(self, *, capacity_bytes: int, reserved_bytes: int) -> None:
+        _positive_capacity(capacity_bytes)
+        if type(reserved_bytes) is not int:
+            raise TypeError("Metadata reserve requires integer bytes")
+        if reserved_bytes < 0:
+            raise ValueError("Metadata reserve cannot be negative")
+        if reserved_bytes > capacity_bytes:
+            raise ValueError("Initial metadata reserve exceeds capacity")
+        self._capacity = capacity_bytes
+        self._reserve = reserved_bytes
+        self._items: dict[AppendOrder, PreparedPendingFact] = {}
+        self._bytes = 0
+        self._last: tuple[AppendOrder, EvidenceInstant] | None = None
+        self._active: PendingFactLease | None = None
+
+    @property
+    def queued_bytes(self) -> int:
+        return self._bytes
+
+    @property
+    def capacity_bytes(self) -> int:
+        return self._capacity
+
+    @property
+    def reserved_bytes(self) -> int:
+        return self._reserve
+
+    @property
+    def pending_orders(self) -> tuple[AppendOrder, ...]:
+        return tuple(self._items)
+
+    def publish_capacity(self, capacity_bytes: int) -> None:
+        """Apply the latest health-derived budget, without retroactive discards."""
+        _positive_capacity(capacity_bytes)
+        self._capacity = capacity_bytes
+
+    def try_append(self, item: PreparedPendingFact) -> bool:
+        """Return False if overflow handling is needed; never silently lose data.
+
+        This signal is not the whole §4.6 admission policy. Keep it inside the
+        future queue controller, which must account losses and global invalidation.
+        """
+        if type(item) is not PreparedPendingFact:
+            raise TypeError("Pending storage requires a prepared fact")
+        order = item.candidate.order
+        position = (order.cycle_id, order.ordinal)
+        if self._last is not None:
+            before, previous_when = self._last
+            if position <= (before.cycle_id, before.ordinal):
+                raise ValueError("Pending append positions must increase strictly")
+            if order.cycle_id == before.cycle_id:
+                if item.fact.when != previous_when:
+                    raise ValueError("One cycle must have one instant")
+            elif item.fact.when <= previous_when:
+                raise ValueError("A later cycle must have a later instant")
+        if self._bytes + self._reserve + item.byte_size > self._capacity:
+            return False
+        self._items[order] = item
+        self._bytes += item.byte_size
+        self._last = (order, item.fact.when)
+        return True
+
+    def lease_through(self, end: AppendOrder) -> PendingFactLease:
+        """Hand off a prefix; owner chooses its full completed cycle boundary.
+
+        No record is removed. Only one writer prefix may be active. A lease does
+        not group cycles or create/acknowledge a CycleCommitMarker.
+        """
+        if self._active is not None:
+            raise RuntimeError("A pending prefix is already in flight")
+        if type(end) is not AppendOrder:
+            raise TypeError("Pending prefix end requires AppendOrder")
+        if end not in self._items:
+            raise KeyError(end)
+        selected: list[PreparedPendingFact] = []
+        size = 0
+        for order, item in self._items.items():
+            selected.append(item)
+            size += item.byte_size
+            if order == end:
+                break
+        lease = object.__new__(PendingFactLease)
+        object.__setattr__(lease, "items", tuple(selected))
+        object.__setattr__(lease, "byte_size", size)
+        self._active = lease
+        return lease
+
+    def _require_lease(self, lease: PendingFactLease) -> None:
+        if type(lease) is not PendingFactLease:
+            raise TypeError("Pending completion requires a prefix lease")
+        if lease is not self._active:
+            raise RuntimeError("Pending prefix lease is not current")
+
+    def retry(self, lease: PendingFactLease) -> None:
+        """Release a failed/uncertain writer attempt, retaining its ordered facts."""
+        self._require_lease(lease)
+        self._active = None
+
+    def acknowledge(self, lease: PendingFactLease) -> None:
+        """Bookkeeping after durable success; only the trusted host may call this.
+
+        SQLiteTransactionWriter returns after COMMIT; its future host must dispatch
+        that success back to this serialized coordinator. No durability is inferred
+        from this method's argument or from queue/lease construction.
+        """
+        self._require_lease(lease)
+        for item in lease.items:
+            del self._items[item.candidate.order]
+        self._bytes -= lease.byte_size
+        self._active = None

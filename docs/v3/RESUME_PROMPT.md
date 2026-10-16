@@ -1,10 +1,10 @@
 # Prompt to resume V3 implementation
 
-> Latest checkpoint — 2026-10-16: state buffer committed/pushed as `2e51cee`.
-> HEAD and origin/feat/v3-implementation matched after the requested push.
-> New retry-queue budget/accounting/priority helpers are uncommitted and unpushed.
-> Read final checkpoint and testing/RETRY_QUEUE_POLICY.md plus mutant review.
-> 1775 V3 tests, Ruff and mypy pass. Operational queue/overflow recovery still pending.
+> Latest checkpoint — 2026-10-16: retry policy committed as `7c5eec0`.
+> Upstream remains `2e51cee`; no push requested this turn.
+> New bounded pending-fact / writer-prefix slice is uncommitted and unpushed.
+> Read final checkpoint and testing/PENDING_FACTS.md plus PENDING_FACT_MUTANTS.md.
+> 1809 V3 tests, Ruff/mypy pass. Overflow markers/controller and writer host remain pending.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.

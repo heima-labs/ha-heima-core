@@ -1,10 +1,10 @@
 # V3 implementation working context
 
-> Latest checkpoint — 2026-10-16: state buffer committed/pushed as `2e51cee`.
-> HEAD and origin/feat/v3-implementation matched after the requested push.
-> New retry-queue budget/accounting/priority helpers are uncommitted and unpushed.
-> Read final checkpoint and testing/RETRY_QUEUE_POLICY.md plus mutant review.
-> 1775 V3 tests, Ruff and mypy pass. Operational queue/overflow recovery still pending.
+> Latest checkpoint — 2026-10-16: retry policy committed as `7c5eec0`.
+> Upstream remains `2e51cee`; no push requested this turn.
+> New bounded pending-fact / writer-prefix slice is uncommitted and unpushed.
+> Read final checkpoint and testing/PENDING_FACTS.md plus PENDING_FACT_MUTANTS.md.
+> 1809 V3 tests, Ruff/mypy pass. Overflow markers/controller and writer host remain pending.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -2401,3 +2401,77 @@ A failed batch retains order for retry, and global invalidation/recovery needs
 fresh per-key producer assertions plus matched durable receipts. Do not connect
 ordinary live acceptance to an unbounded or overflow-incomplete interim queue.
 Planning is Claude-owned; no new clarification pending from these pure helpers.
+
+
+## Active slice — bounded pending facts / writer prefix handoff
+
+Committed retry policy helpers as `7c5eec0`; no push requested. Planning read-only
+`aa4455a` now includes CA4-107 untracked review (L8 suggestions, no L0 impact).
+Before-code plan in testing/PENDING_FACTS.md. Build bounded pending fact storage,
+explicit capacity-exhaustion signal and one identity-fenced writer prefix. Keep
+live acceptance unwired until loss/global overflow accounting is implemented.
+
+
+## Latest checkpoint — bounded pending facts / writer prefix, 2026-10-16
+
+Committed verified retry policy helpers as `7c5eec0` at developer request; no push.
+Upstream remains `2e51cee`. Planning remains read-only at `aa4455a`, with Claude's
+CA4-106 and new CA4-107 review/navigation/L6/L8 work (configuration suggestions);
+no owning L0 change. Read L0 §4.0/§4.1/§4.2/§4.4/§4.6 and existing transaction
+writer: SQLiteTransactionWriter.run returns only after COMMIT. Before-code plan
+and five-method evidence in testing/PENDING_FACTS.md.
+
+New runtime/pending_facts.py:
+- prepare_pending_fact takes a trusted admitted HouseFact, assigned AppendOrder
+  and explicit state/event kind. Reuses queued_fact_bytes and RetryEvictionCandidate;
+  only state extracts FactIdentityKey. Prepared immutable canonical bytes are shared
+  across retries; no event payload deduplication, source/generation authority granted.
+- BoundedPendingFacts holds an ordered dictionary and exact queued-byte counter.
+  Capacity and reserved metadata bytes are explicit dependencies; production owner
+  derives capacity from published retry budget. Tiny test capacities are mechanism
+  fixtures, not new operational defaults. A failed capacity check returns False,
+  retains no input and consumes no position. This is not product admission policy.
+- Published lower capacity discards nothing. Successful append requires strictly
+  increasing order and coherent cycle instant; only order/instant metadata survive
+  retirement, not a historical payload journal. Ordinary append does no scan or I/O.
+- One immutable prefix lease at a time, ending at an existing order. In-flight
+  data remain queued/counted; later appends remain after prefix acknowledgement.
+  Failure releases lease only; a retry creates another identity. Equal-valued old,
+  foreign and completed leases cannot remove pending work. Encoded bytes/facts are
+  not copied or serialized again during handoff/retry.
+- acknowledge is trusted-host bookkeeping after durable success, not proof derived
+  from a constructed lease. Host must return to serialized coordinator after writer
+  COMMIT. No worker mutates the container. Lease end is not a full-cycle certificate.
+
+34 focused / 1809 full V3 tests pass (seed 3145); Ruff lint/format 100 files, mypy
+38 sources, diff checks pass. Capacity/reserve/lease decision tables; ±1 byte and
+cycle/order/prefix boundaries. One seeded generated append/ack/retry/resize sequence
+preserves exact pending bytes/order/multiplicity. MC/DC N/A: sequential single-
+condition guards. Fresh mutmut 199: 130 killed, 69 reviewed equivalent error-detail
+changes (68 prose, 1 KeyError argument); zero errors/timeouts/skips/untested/
+interrupted. All 13 semantic supplements killed with clean 34-test baseline;
+exact diffs/proofs in PENDING_FACT_MUTANTS.md. Permanent scope 32 modules.
+Initial fixture assumed two differently sized payloads fit the smaller capacity;
+fixed fixture capacity, production unchanged. No implementation bug/spec conflict
+found. No dependencies, HA public contract, SQL schema or product/Git/deploy policy.
+
+New source/tests/supplement/config/evidence/handoff remain uncommitted and unpushed.
+No automatic discard API, continuity/loss/global marker representation or reserve
+sizing, overflow controller, baseline invalidation/recovery/closure, family-specific
+append-once checks, completed-cycle grouping/marker SQL, asynchronous writer host,
+receipt proof or HA integration added. Container is not connected to live acceptance;
+False must be handled by the future overflow owner before that integration.
+No HA/crash/disk/performance claim. The short-term/current components are unchanged.
+
+### Exact next action
+
+Review/commit pending-fact slice if requested. Read current L0 §4.4/§4.6 before
+implementing canonical stream/global loss metadata and reserve sizing, then the
+bounded overflow controller. Explicitly resolve lifetime/accounting of an in-flight
+writer prefix when new losses are declared; its stable attempt identity and late
+receipt must not certify discarded baselines or an obsolete continuity boundary.
+Only after this controller handles oversized/new/protected items and all metadata
+bytes should live state acceptance publish to buffer + queue. Cycle end must
+atomically persist facts plus CycleCommitMarker; trusted host acknowledges only
+after COMMIT. Do not silently map capacity failure to loss or queue acceptance to
+recovery. Planning remains Claude-owned, no new clarification pending in this slice.
