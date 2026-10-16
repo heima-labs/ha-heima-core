@@ -1,5 +1,6 @@
 """Proof matching and real SQLite atomic receipt/slot behavior."""
 
+import asyncio
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
@@ -7,14 +8,22 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.fact_sources import FactSource
+from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.instants import format_instant
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.fact_retry_queue import FactRetryQueue
 from custom_components.heima.v3.runtime.intake_evidence import HAIntakeCollector
+from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
 from custom_components.heima.v3.runtime.queue_loss import (
+    GLOBAL_LOSS_RESERVE_BYTES,
+    LossStreamBinding,
     extend_global_loss,
     open_global_loss,
 )
@@ -298,6 +307,100 @@ def test_second_epoch_can_open_after_close_and_old_replay_cannot_hide_it(tmp_pat
     with pytest.raises(ValueError, match="another epoch"):
         owner.run(operation)
     assert rows(path) == original
+
+
+@pytest.mark.parametrize("fail_close", [False, True])
+async def test_held_close_commit_forks_later_loss_and_opens_before_fact_leases(
+    tmp_path, fail_close
+):
+    path = tmp_path / "closure-race.db"
+    where = Location("casa")
+    source = FactSource("sensor", "sensor.a", None, None, None, "heima", "origin")
+    queue = FactRetryQueue(
+        (LossStreamBinding("state.a", "state", "signal.a", where),),
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES,
+    )
+
+    def fact(cycle_id):
+        value = build_house_fact(
+            fact_type="signal.a",
+            value="x" * 500,
+            where=where,
+            when=at(cycle_id),
+            source=source,
+            confidence=1,
+        ).fact
+        return prepare_pending_fact(value, AppendOrder(cycle_id, 1), "state")
+
+    queue.admit(fact(5))
+    old = queue.global_loss
+
+    def setup():
+        owner = writer(path)
+        owner.run(GlobalEpochWrite("epoch", old))
+        owner.close()
+
+    await asyncio.to_thread(setup)
+    queue.acknowledge(queue.lease_through(AppendOrder(5, 1)))
+    intake, snapshot = proof()
+    operation = candidate(intake=intake, snapshot=snapshot, expected_loss=old)
+    queue.begin_global_closure(snapshot.completed, old)
+
+    entered, release = Event(), Event()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+
+    def held_close(connection):
+        changed = operation(connection)
+        entered.set()
+        assert release.wait(5)
+        if fail_close:
+            raise RuntimeError("injected close failure")
+        return TransactionResult(changed, changed)
+
+    try:
+        close_attempt = host.dispatch("closure", held_close, write_pending=True)
+        assert await asyncio.to_thread(entered.wait, 5)
+        queue.admit(fact(11))
+        assert queue.closing_global_loss is old
+        assert queue.global_loss.first_lost_at == at(11)
+        with pytest.raises(RuntimeError, match="Closure"):
+            queue.lease_through(AppendOrder(11, 1))
+        release.set()
+        close_completion = await host.wait(close_attempt)
+        assert (close_completion.error is not None) is fail_close
+        host.settle(close_attempt, close_completion, retained=True)
+        if fail_close:
+            with pytest.raises(RuntimeError, match="Closure"):
+                queue.lease_through(AppendOrder(11, 1))
+            retry = host.dispatch(
+                "closure",
+                lambda connection: TransactionResult(operation(connection), True),
+                write_pending=True,
+                retry_failed=True,
+            )
+            retry_completion = await host.wait(retry)
+            assert retry_completion.error is None
+            host.settle(retry, retry_completion, retained=True)
+        queue.complete_global_closure()
+        with pytest.raises(RuntimeError, match="opening"):
+            queue.lease_through(AppendOrder(11, 1))
+        opening = queue.lease_new_epoch_opening()
+        next_epoch = GlobalEpochWrite("next", opening.global_loss)
+        open_attempt = host.dispatch(
+            "opening",
+            lambda connection: TransactionResult(next_epoch(connection), True),
+            write_pending=True,
+        )
+        open_completion = await host.wait(open_attempt)
+        assert open_completion.error is None
+        host.settle(open_attempt, open_completion, retained=False)
+        queue.acknowledge(opening)
+    finally:
+        release.set()
+        await host.aclose()
+    epochs, receipts = rows(path)
+    assert epochs[0][6] is None and epochs[1][6] == 1
+    assert receipts == (operation.receipt,)
 
 
 def test_closure_needs_transaction_and_factory(tmp_path):

@@ -18,7 +18,11 @@ from custom_components.heima.v3.runtime.pending_facts import (
 )
 from custom_components.heima.v3.runtime.queue_loss import GLOBAL_LOSS_RESERVE_BYTES as RESERVE
 from custom_components.heima.v3.runtime.queue_loss import LossStreamBinding, StreamQueueLoss
-from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
+from custom_components.heima.v3.runtime.state_acceptance import (
+    AppendOrder,
+    StateAcceptanceCoordinator,
+)
+from custom_components.heima.v3.runtime.state_producers import PreparedStateProducerGeneration
 
 WHERE = Location("casa")
 SOURCE = FactSource("sensor", "sensor.a", None, None, None, "heima", "origin")
@@ -58,6 +62,18 @@ def marker_size(ref="state.a"):
 
 def orders(*ns):
     return tuple(AppendOrder(n, 1) for n in ns)
+
+
+def completed(n, ordinals=0):
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(
+        lambda: generation, lambda _: None, last_cycle_id=n - 1
+    )
+    cycle = coordinator.begin_cycle(instant(n), "closure")
+    coordinator.capture_input_barrier(cycle)
+    for _ in range(ordinals):
+        coordinator.allocate_order(cycle)
+    return coordinator.complete_cycle(cycle)
 
 
 @pytest.mark.parametrize("offset,kept", [(-1, False), (0, True), (1, True)])
@@ -179,6 +195,114 @@ def test_same_instant_additional_global_loss_is_dirty_even_if_value_equal():
     q.admit(item(1, ordinal=2, kind="event"))
     assert q.global_loss == before
     assert q.lease_through(AppendOrder(1, 2)).global_loss is q.global_loss
+
+
+def test_closure_cut_keeps_later_overflow_in_a_new_global_epoch():
+    q = queue(RESERVE)
+    q.admit(item(1))
+    old = q.global_loss
+    q.acknowledge(q.lease_through(AppendOrder(1, 1)))
+    q.begin_global_closure(completed(2, 1), old)
+    assert q.admit(item(3, kind="event")).discarded == orders(3)
+    assert q.global_loss.first_lost_at == instant(3)
+    assert q.global_loss.invalidation_order == AppendOrder(3, 1)
+    with pytest.raises(RuntimeError):
+        q.lease_through(AppendOrder(3, 1))
+    q.complete_global_closure()
+    with pytest.raises(RuntimeError):
+        q.lease_through(AppendOrder(3, 1))
+    opening = q.lease_new_epoch_opening()
+    assert opening.lease is None and opening.global_loss is q.global_loss
+    q.acknowledge(opening)
+    assert q.global_loss is not None
+
+
+def test_closure_cannot_start_with_unsettled_prefix_or_active_attempt():
+    q = queue(RESERVE)
+    q.admit(item(1))
+    old = q.global_loss
+    q.acknowledge(q.lease_through(AppendOrder(1, 1)))
+    q.publish_capacity(100_000)
+    q.admit(item(2))
+    with pytest.raises(ValueError):
+        q.begin_global_closure(completed(2, 1), old)
+    active = q.lease_through(AppendOrder(2, 1))
+    with pytest.raises(RuntimeError):
+        q.begin_global_closure(completed(2, 1), old)
+    q.acknowledge(active)
+    q.begin_global_closure(completed(2, 1), old)
+
+
+def test_closure_requires_durable_old_marker_and_later_completed_cycle():
+    q = queue(RESERVE)
+    q.admit(item(1))
+    old = q.global_loss
+    with pytest.raises(ValueError, match="acknowledged"):
+        q.begin_global_closure(completed(2), old)
+    q.acknowledge(q.lease_through(AppendOrder(1, 1)))
+    with pytest.raises(ValueError, match="follow global invalidation"):
+        q.begin_global_closure(completed(1, 1), old)
+    q.begin_global_closure(completed(2), old)
+
+
+def test_ordinary_later_eviction_becomes_global_and_facts_wait_for_opening():
+    q = queue(RESERVE)
+    q.admit(item(1))
+    old = q.global_loss
+    q.acknowledge(q.lease_through(AppendOrder(1, 1)))
+    a, newer = item(3), item(4)
+    q.publish_capacity(RESERVE + a.byte_size + marker_size())
+    q.begin_global_closure(completed(2), old)
+    q.admit(a)
+    outcome = q.admit(newer)
+    assert outcome.discarded == orders(3)
+    assert q.pending_orders == orders(4)
+    assert q.stream_losses == ()
+    assert q.global_loss.first_lost_at == instant(3)
+    assert q.global_loss.invalidation_order == AppendOrder(4, 1)
+    q.complete_global_closure()
+    with pytest.raises(RuntimeError):
+        q.lease_through(AppendOrder(4, 1))
+    opening = q.lease_new_epoch_opening()
+    assert opening.lease is None
+    q.retry(opening)
+    with pytest.raises(RuntimeError):
+        q.lease_through(AppendOrder(4, 1))
+    opening = q.lease_new_epoch_opening()
+    q.acknowledge(opening)
+    assert q.lease_through(AppendOrder(4, 1)).lease.items == (newer,)
+
+
+def test_closure_rejects_late_prefix_admission_and_requires_commit_settlement():
+    q = queue(RESERVE)
+    q.admit(item(1))
+    old = q.global_loss
+    q.acknowledge(q.lease_through(AppendOrder(1, 1)))
+    q.begin_global_closure(completed(2, 1), old)
+    with pytest.raises(ValueError):
+        q.admit(item(2))
+    with pytest.raises(RuntimeError):
+        q.begin_global_closure(completed(3), old)
+    with pytest.raises(RuntimeError):
+        q.lease_new_epoch_opening()
+    q.complete_global_closure()
+    assert q.global_loss is None
+
+
+@settings(max_examples=30, deadline=None)
+@given(st.integers(min_value=3, max_value=100), st.sampled_from(("state", "event")))
+def test_generated_later_loss_never_extends_closing_epoch(cycle_id, kind):
+    q = queue(RESERVE)
+    q.admit(item(1))
+    old = q.global_loss
+    q.acknowledge(q.lease_through(AppendOrder(1, 1)))
+    q.begin_global_closure(completed(2), old)
+    q.admit(item(cycle_id, kind=kind))
+    assert q.closing_global_loss is old
+    assert q.global_loss is not old
+    assert q.global_loss.first_lost_at == instant(cycle_id)
+    assert q.global_loss.invalidation_order == AppendOrder(cycle_id, 1)
+    assert q.accounted_bytes <= q.capacity_bytes
 
 
 def test_stream_attempt_followed_by_global_collapse_cannot_erase_new_epoch():

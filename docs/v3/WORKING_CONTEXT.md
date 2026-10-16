@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-17: CA4-117 append cut implemented in the fact
+> queue and tested with a held SQLite closure COMMIT. See final checkpoint and
+> `testing/GLOBAL_CLOSURE_CUT.md`. Full producer/HA composition and restart
+> coverage remain pending.
+
 ## Task scope — critical review and matched accounting inventory, 2026-10-16
 
 Review the committed Layer 0/1 foundation against current planning, then build a
@@ -3408,3 +3413,33 @@ Obtain the product decision between the append-boundary cut and literal
 same-epoch semantics, then implement the selected owner protocol with forced
 interleaving/crash tests before live closure dispatch. Until then, keep the
 closure SQL unconnected and publish no global coverage from it.
+
+## Checkpoint — CA4-117 append cut, 2026-10-17
+
+Planning HEAD `9b93c16`, clean/read-only, approved the two CA4-117 ordering
+conditions in Layer 0 §4.6. Implementation parent `3ab41ce` was clean. The
+fact queue now cuts at an original completed-cycle boundary only with an idle
+owner, acknowledged old global marker and no pending fact through B. Admission
+of later work continues. Its first later loss, including ordinary stream
+eviction, creates a separate global epoch; facts cannot lease during the close
+or before a marker-only new opening is acknowledged. A failed/uncertain close
+retains the cut for exact SQL retry. This does not block admission.
+
+A forced SQLite worker interleaving held the closing transaction while the
+queue lost a later fact. It verified old closure receipt, separate new open
+slot, opening order, and the rollback/retry branch. Runtime tests also cover
+retained later facts, zero/one append boundaries, at-B rejection and opening
+retry. See `testing/GLOBAL_CLOSURE_CUT.md` for five-method evidence and limits.
+Final full V3 suite: 2,365 passed with seed 3145; four targeted mutants killed;
+Ruff lint/format and mypy on 57 source files passed; diff check passed.
+No live HA adapter or coverage publication was added. Full producer inventory,
+matched accounting to the closure operation, stable new epoch ID, continuity
+watermark, interruption-gap restart and diagnostics still need composition.
+
+### Exact next action
+
+Build the coordinator-owned composition that passes the *same* completed-cycle
+snapshot to the queue cut and closure SQL, settles the old close and new opening
+from exact writer attempts, and persists loss/continuity metadata before later
+fact batches. Test a real restart after closure COMMIT but before the new opening.
+Until that composition exists, do not publish historical completeness.

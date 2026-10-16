@@ -1,4 +1,4 @@
-"""Exact durable global-gap closure primitive; live admission fencing is external."""
+"""Exact durable global-gap closure primitive; append-cut ownership is external."""
 
 from dataclasses import dataclass
 from sqlite3 import Connection
@@ -34,9 +34,10 @@ def prepare_global_queue_closure_schema(connection: Connection) -> None:
 class GlobalEpochClosureWrite:
     """Immutable SQL operation made from matched intake and accounted append proof.
 
-    The producer must serialize or fence *new in-memory overflow* until COMMIT.
-    The SQL compare-and-set checks persisted loss only; this object alone is not
-    a live closure authorization or a coverage watermark.
+    The producer must cut the fully accounted append boundary before dispatch.
+    Later overflow belongs to a new epoch opened after this COMMIT. The SQL
+    compare-and-set checks persisted loss only; this object alone is not a
+    live closure authorization or a coverage watermark.
     """
 
     epoch_id: str
@@ -114,8 +115,9 @@ def compose_global_epoch_closure(
 ) -> GlobalEpochClosureWrite:
     """Capture one accountable completed-cycle boundary for an exact SQL CAS.
 
-    Recompose after any changed global loss. The caller still owes a live
-    admission fence covering preparation through commit and matched settlement.
+    Recompose after any changed loss at or before the completed boundary. The
+    caller still owes a coordinator-owned append cut before dispatch and matched
+    settlement. Admission of later work does not wait for this COMMIT.
     """
     _epoch_id(epoch_id)
     _epoch_id(accounting_run_id)
