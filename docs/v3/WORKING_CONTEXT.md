@@ -3304,3 +3304,38 @@ the same inventory's settled full prefix, then check no further global loss
 occurred while establishing that boundary. Persist closure identity and
 accounting acknowledgement atomically while clearing the open global slot;
 continue durable per-key baseline validity/recovery.
+
+## Checkpoint — durable global closure primitive, 2026-10-16
+
+Implementation parent `53532eb`; planning HEAD `03c7595`, clean/read-only.
+Planning Layer 0 §4.6 remains authoritative. Added
+`storage/sqlite_global_queue_closure.py`: composition requires the original
+complete intake barrier in the completed-cycle append snapshot, an intake
+after invalidation and every known loss, and the same inventory's fully
+accounted prefix. The SQL operation compares the entire persisted open epoch
+and atomically stores an intake/accounting receipt while clearing its open
+slot. Exact replay is inert; changed/foreign epochs and mismatched or damaged
+receipts reject. Rollback leaves both receipt and open slot unchanged. Tests
+include a real matched writer receipt for a later same-cycle DAG append.
+
+This is an internal storage primitive, **not live global closure or a coverage
+claim**. A concurrent in-memory queue overflow can arise after composition and
+before SQL commit; the persisted CAS cannot detect it. The future queue owner
+must provide a nonblocking loss/closure fence covering that interval and the
+crash window. HA freshness, active generation, full producer inventory,
+truthful matched SQL receipts and per-key baseline validity also remain owner
+work. See `testing/GLOBAL_QUEUE_CLOSURE.md` for five-method evidence and exact
+limits. No planning/V2 edit or live HA/hardware test.
+
+Focused tests: 17 passed. Final full V3 suite: 2,337 passed, seed 3145;
+Ruff lint/format on 145 files, mypy on 56 sources, `git diff --check` pass.
+Mutation in an isolated copy: 151 generated, 116 killed, 35 reviewed
+equivalents; no timeout/error.
+
+### Exact next action
+
+Design the queue-owner loss/closure fence so admissions remain nonblocking
+while a new overflow cannot be hidden by an in-flight close, including restart
+after an uncertain commit. Then connect the closure primitive to exact matched
+durable accounting and continue per-key baseline invalidation/recovery. Do not
+publish global coverage from this primitive alone.

@@ -1,0 +1,326 @@
+"""Proof matching and real SQLite atomic receipt/slot behavior."""
+
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from functools import partial
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from custom_components.heima.v3.contracts.instants import format_instant
+from custom_components.heima.v3.runtime.intake_evidence import HAIntakeCollector
+from custom_components.heima.v3.runtime.queue_loss import (
+    extend_global_loss,
+    open_global_loss,
+)
+from custom_components.heima.v3.runtime.state_acceptance import (
+    AppendOrder,
+    StateAcceptanceCoordinator,
+)
+from custom_components.heima.v3.runtime.state_producers import (
+    PreparedStateProducerGeneration,
+)
+from custom_components.heima.v3.storage.accounting_inventory import (
+    AccountedSQLResult,
+    AccountingInventory,
+    AccountingResolution,
+)
+from custom_components.heima.v3.storage.cycle_append_accounting import (
+    CycleAppendAccounting,
+)
+from custom_components.heima.v3.storage.sqlite_global_queue_closure import (
+    GlobalEpochClosureWrite,
+    compose_global_epoch_closure,
+    prepare_global_queue_closure_schema,
+)
+from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
+    GlobalEpochWrite,
+    prepare_global_queue_loss_schema,
+)
+from custom_components.heima.v3.storage.sqlite_transactions import (
+    SQLiteTransactionWriter,
+)
+from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost, TransactionResult
+
+START = datetime(2026, 10, 16, tzinfo=UTC)
+
+
+def at(second):
+    return format_instant(START + timedelta(seconds=second))
+
+
+def loss():
+    return open_global_loss(at(1), at(2), at(5), AppendOrder(5, 3))
+
+
+def proof(*, when=10, with_pending=False, after_intake=False):
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None, last_cycle_id=5)
+    cycle = coordinator.begin_cycle(at(when), "closure")
+    inventory = AccountingInventory()
+    appends = CycleAppendAccounting(inventory, cycle.cycle_id)
+    if with_pending and not after_intake:
+        appends.register_append(coordinator.allocate_order(cycle), "fact")
+    barrier = coordinator.capture_input_barrier(cycle)
+    collector = HAIntakeCollector(
+        cycle_id=cycle.cycle_id,
+        generation_id="generation",
+        staged_binding_ids=("sensor",),
+    )
+    collector.record(cycle_id=cycle.cycle_id, binding_id="sensor", available=False)
+    intake = collector.seal(barrier, source_health_valid=True)
+    if with_pending and after_intake:
+        appends.register_append(coordinator.allocate_order(cycle), "fact")
+    snapshot = appends.seal(coordinator.complete_cycle(cycle))
+    return intake, snapshot
+
+
+def candidate(*, epoch_id="epoch", intake=None, snapshot=None, expected_loss=None, **kwargs):
+    if intake is None or snapshot is None:
+        intake, snapshot = proof()
+    return compose_global_epoch_closure(
+        epoch_id=epoch_id,
+        expected_loss=loss() if expected_loss is None else expected_loss,
+        intake=intake,
+        snapshot=snapshot,
+        accounting_run_id="run-1",
+        previously_accounted_through=0,
+        inventory_complete=kwargs.get("inventory_complete", True),
+        producer_blocked_at=kwargs.get("producer_blocked_at"),
+    )
+
+
+def writer(path):
+    owner = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+
+    def schema(connection):
+        prepare_global_queue_loss_schema(connection)
+        prepare_global_queue_closure_schema(connection)
+
+    owner.run(schema)
+    return owner
+
+
+def rows(path):
+    with closing(sqlite3.connect(path, autocommit=True)) as connection:
+        epochs = tuple(
+            connection.execute("SELECT * FROM global_queue_loss_epochs_v1 ORDER BY epoch_id")
+        )
+        receipts = tuple(
+            connection.execute("SELECT * FROM global_queue_loss_closures_v1 ORDER BY epoch_id")
+        )
+    return epochs, receipts
+
+
+def test_closure_receipt_and_open_slot_commit_atomically_and_replay(tmp_path):
+    path = tmp_path / "closure.db"
+    owner = writer(path)
+    owner.run(GlobalEpochWrite("epoch", loss()))
+    operation = candidate()
+    assert type(operation) is GlobalEpochClosureWrite
+    assert owner.run(operation) is True
+    assert owner.run(operation) is False
+    owner.close()
+    again = writer(path)
+    assert again.run(operation) is False
+    epochs, receipts = rows(path)
+    assert epochs == (("epoch", at(1), at(2), at(5), 5, 3, None),)
+    assert receipts == (operation.receipt,)
+    later_intake, later_snapshot = proof(when=11)
+    with pytest.raises(ValueError, match="different or missing"):
+        again.run(candidate(intake=later_intake, snapshot=later_snapshot))
+    assert rows(path) == (epochs, receipts)
+
+
+@pytest.mark.parametrize("pending_after_intake", [False, True])
+def test_unsettled_append_on_either_side_of_intake_prevents_closure(
+    pending_after_intake,
+):
+    intake, snapshot = proof(with_pending=True, after_intake=pending_after_intake)
+    with pytest.raises(ValueError, match="unaccounted"):
+        candidate(intake=intake, snapshot=snapshot)
+
+
+def test_wrong_intake_barrier_and_incomplete_inventory_prevent_closure():
+    intake, snapshot = proof()
+    foreign_intake, _ = proof()
+    with pytest.raises(ValueError, match="original barrier"):
+        candidate(intake=foreign_intake, snapshot=snapshot)
+    with pytest.raises(ValueError, match="unaccounted"):
+        candidate(intake=intake, snapshot=snapshot, inventory_complete=False)
+    with pytest.raises(ValueError, match="unaccounted"):
+        candidate(intake=intake, snapshot=snapshot, producer_blocked_at=at(10))
+
+
+async def test_later_dag_append_needs_matched_receipt_before_closure(tmp_path):
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None, last_cycle_id=5)
+    cycle = coordinator.begin_cycle(at(10), "closure")
+    inventory = AccountingInventory()
+    appends = CycleAppendAccounting(inventory, cycle.cycle_id)
+    barrier = coordinator.capture_input_barrier(cycle)
+    collector = HAIntakeCollector(
+        cycle_id=cycle.cycle_id, generation_id="generation", staged_binding_ids=()
+    )
+    intake = collector.seal(barrier, source_health_valid=True)
+    item = appends.register_append(coordinator.allocate_order(cycle), "fact")
+    snapshot = appends.seal(coordinator.complete_cycle(cycle))
+    assert intake.barrier.max_append_ordinal == 0
+    assert snapshot.completed.max_append_ordinal == 1
+    with pytest.raises(ValueError, match="unaccounted"):
+        candidate(intake=intake, snapshot=snapshot)
+
+    path = tmp_path / "accounted.db"
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    resolution = (AccountingResolution(item, "written"),)
+
+    def write(connection):
+        connection.execute("CREATE TABLE durable_fact (id INTEGER PRIMARY KEY)").close()
+        connection.execute("INSERT INTO durable_fact VALUES (1)").close()
+        return TransactionResult(AccountedSQLResult(resolution), True)
+
+    try:
+        attempt = inventory.dispatch(host, "fact", resolution, write)
+        completion = await host.wait(attempt)
+        inventory.settle(host, attempt, completion, retained=True)
+    finally:
+        await host.aclose()
+    assert candidate(intake=intake, snapshot=snapshot).receipt[4] == 1
+
+
+@pytest.mark.parametrize("when", [2, 5])
+def test_intake_at_or_before_known_loss_or_invalidation_rejects(when):
+    intake, snapshot = proof(when=when)
+    with pytest.raises(ValueError, match="follow every known global loss"):
+        candidate(intake=intake, snapshot=snapshot)
+
+
+def test_intake_equal_to_later_loss_rejects_independently_of_invalidation():
+    intake, snapshot = proof(when=8)
+    later_loss = extend_global_loss(loss(), at(1), at(8))
+    with pytest.raises(ValueError, match="follow every known global loss"):
+        candidate(intake=intake, snapshot=snapshot, expected_loss=later_loss)
+
+
+def test_intake_in_invalidation_cycle_rejects():
+    intake, snapshot = proof()
+    with pytest.raises(ValueError, match="follow global invalidation cycle"):
+        candidate(
+            intake=intake,
+            snapshot=snapshot,
+            expected_loss=replace(loss(), invalidation_order=AppendOrder(6, 1)),
+        )
+
+
+def test_persisted_loss_change_rejects_stale_closure_without_receipt(tmp_path):
+    path = tmp_path / "closure.db"
+    owner = writer(path)
+    owner.run(GlobalEpochWrite("epoch", loss()))
+    operation = candidate()
+    owner.run(GlobalEpochWrite("epoch", extend_global_loss(loss(), at(1), at(7))))
+    original = rows(path)
+    with pytest.raises(ValueError, match="changed"):
+        owner.run(operation)
+    assert rows(path) == original
+
+
+def test_missing_epoch_and_other_open_epoch_reject_without_receipt(tmp_path):
+    path = tmp_path / "closure.db"
+    owner = writer(path)
+    operation = candidate()
+    with pytest.raises(ValueError, match="changed or another"):
+        owner.run(operation)
+    assert rows(path) == ((), ())
+    owner = writer(path)
+    owner.run(GlobalEpochWrite("other", loss()))
+    original = rows(path)
+    with pytest.raises(ValueError, match="changed or another"):
+        owner.run(operation)
+    assert rows(path) == original
+
+
+@pytest.mark.parametrize("damage", ["missing_receipt", "premature_receipt"])
+def test_inconsistent_durable_slot_and_receipt_reject(tmp_path, damage):
+    path = tmp_path / "closure.db"
+    owner = writer(path)
+    owner.run(GlobalEpochWrite("epoch", loss()))
+    operation = candidate()
+    if damage == "missing_receipt":
+        owner.run(
+            lambda connection: connection.execute(
+                "UPDATE global_queue_loss_epochs_v1 SET open_slot = NULL"
+            ).close()
+        )
+        match = "different or missing"
+    else:
+        owner.run(
+            lambda connection: connection.execute(
+                "INSERT INTO global_queue_loss_closures_v1 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                operation.receipt,
+            ).close()
+        )
+        match = "invalid closure state"
+    original = rows(path)
+    with pytest.raises(ValueError, match=match):
+        owner.run(operation)
+    assert rows(path) == original
+
+
+def test_transaction_failure_rolls_back_receipt_and_open_slot(tmp_path):
+    path = tmp_path / "closure.db"
+    owner = writer(path)
+    owner.run(GlobalEpochWrite("epoch", loss()))
+    operation = candidate()
+
+    def failing_batch(connection):
+        operation(connection)
+        raise RuntimeError("next write failed")
+
+    with pytest.raises(RuntimeError, match="next write failed"):
+        owner.run(failing_batch)
+    assert rows(path) == ((("epoch", at(1), at(2), at(5), 5, 3, 1),), ())
+
+
+def test_second_epoch_can_open_after_close_and_old_replay_cannot_hide_it(tmp_path):
+    path = tmp_path / "closure.db"
+    owner = writer(path)
+    owner.run(GlobalEpochWrite("epoch", loss()))
+    operation = candidate()
+    owner.run(operation)
+    owner.run(GlobalEpochWrite("next", loss()))
+    original = rows(path)
+    with pytest.raises(ValueError, match="another epoch"):
+        owner.run(operation)
+    assert rows(path) == original
+
+
+def test_closure_needs_transaction_and_factory(tmp_path):
+    with pytest.raises(TypeError, match="Build a closure"):
+        GlobalEpochClosureWrite()
+    path = tmp_path / "closure.db"
+    writer(path).close()
+    with (
+        closing(sqlite3.connect(path, autocommit=True)) as connection,
+        pytest.raises(RuntimeError, match="explicit transaction"),
+    ):
+        candidate()(connection)
+
+
+@settings(max_examples=20, deadline=None)
+@given(st.integers(min_value=6, max_value=100))
+def test_property_fresh_later_cycle_closes_once_and_replays(when):
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "closure.db"
+        owner = writer(path)
+        owner.run(GlobalEpochWrite("epoch", loss()))
+        intake, snapshot = proof(when=when)
+        operation = candidate(intake=intake, snapshot=snapshot)
+        assert owner.run(operation) is True
+        assert owner.run(operation) is False
+        assert rows(path)[1] == (operation.receipt,)
+        owner.close()
