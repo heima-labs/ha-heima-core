@@ -3222,3 +3222,44 @@ per-key baseline invalidation, then compose fact, independent audit,
 continuity and loss writes in one trusted callback tied to exact accounting
 obligations. Establish a complete producer barrier and watermark-owner matched
 settlement before any live HA wiring or historical proof claim.
+
+## Current task — full-cycle append obligation inventory
+
+Planning Layer 0 §§4.2, 4.4 and 4.6 require the closure boundary to include
+later same-cycle DAG facts, not merely the intake ordinal. Before closure SQL,
+add a coordinator-owned registration path that assigns one accounting item to
+each accepted append position and seals only against the true completed-cycle
+maximum. Reuse the existing complete-prefix accounting gate for matched durable
+outcomes, keeping independent audits/continuity/loss in the same inventory.
+This is an internal prerequisite; it does not certify a fresh HA intake or
+authorize global closure. Expected files: append-accounting module, focused
+behavioral tests, five-method evidence, mutation scope and handoff.
+
+## Checkpoint — full-cycle append accounting, 2026-10-16
+
+Implementation parent `47d14bd`; planning `8ac56eb` clean/read-only. Added
+`storage/cycle_append_accounting.py`: synchronous registration of each accepted
+fact or append-positioned audit at its original coordinator order, with an
+accounting item from the existing shared inventory. Registration is contiguous
+and duplicate-free; failed registration creates no obligation. Seal requires
+the real completed-cycle maximum, including later DAG appends beyond intake,
+and captures the full process-local accounting sequence. Independent audits,
+continuity and loss declarations must be registered in that same inventory.
+The snapshot delegates matched durable prefix checking to the existing gate;
+it cannot prove HA freshness, producer completeness or global closure by itself.
+
+Real SQLite/writer-host tests verify that facts, independent audits, a lost
+fact and its loss declaration become accounted only after exact matched
+receipts. Final V3 suite: 2,298 passed, seed 3145; Ruff lint/format on 141
+files, mypy on 54 sources, diff check pass. Mutation: 146 generated, 93 killed,
+49 reviewed equivalent survivors and 4 reviewed equivalent no-test constructor
+mutations; no timeout/error. Five-method evidence and design limits are in
+`testing/CYCLE_APPEND_ACCOUNTING.md`. No planning/V2 edits or live HA test.
+
+### Exact next action
+
+Build the fresh complete HA-intake evidence owner using staged binding/source
+health results, then combine it with this full-cycle append snapshot and matched
+accounting/queue-loss state. Only then issue a closure candidate and persist its
+intake identity/accounting acknowledgement atomically while clearing the global
+open slot. Continue durable per-key baseline invalidation and recovery.
