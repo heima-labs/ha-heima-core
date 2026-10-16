@@ -259,3 +259,13 @@ persistence-predicate MC/DC and seeded operation histories. Evidence:
 [mutants](../../docs/v3/testing/RUNTIME_HEALTH_MUTANTS.md). Semantic supplements:
 `.venv-v3/bin/python tests/v3/mutation_runtime_health.py`.
 Host actual-write/activation wiring and Layer6/8 consumers remain unimplemented.
+
+### Atomic cycle facts and marker SQL
+
+`storage/test_sqlite_cycle_batch.py` uses real on-disk WAL/FULL transactions to
+verify inline facts/marker atomicity, exact replay and conflicts, namespace
+isolation, pre-COMMIT rollback and composition with clock-gap metadata. Evidence:
+[SQLITE_CYCLE_BATCH](../../docs/v3/testing/SQLITE_CYCLE_BATCH.md) and
+[mutants](../../docs/v3/testing/SQLITE_CYCLE_BATCH_MUTANTS.md). Supplements:
+`.venv-v3/bin/python tests/v3/mutation_sqlite_cycle_batch.py`.
+Full-cycle sealing/continuity/validity and live host wiring are not inferred.

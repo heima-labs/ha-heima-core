@@ -2,11 +2,10 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: CA4-109/110 runtime health implemented against
-> planning `907fdf2` (clean, read-only); prior source `7c77c49`.
-> Read final WORKING_CONTEXT, testing/RUNTIME_HEALTH.md and RUNTIME_HEALTH_MUTANTS.md.
-> Clarification RUNTIME_HEALTH_CA4109.md is RESOLVED. No Layer6/8/SQL-host wiring.
-> This verified code/evidence/handoff block is committed together; use Git for hash.
+> Latest checkpoint — 2026-10-16: atomic cycle facts/marker SQLite block
+> committed with this checkpoint (use Git for hash), source parent `e63e59f`.
+> Planning `907fdf2` remains clean/read-only. Read testing/SQLITE_CYCLE_BATCH.md
+> and SQLITE_CYCLE_BATCH_MUTANTS.md. No live cycle/queue/HA host wiring yet.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -582,3 +581,14 @@ ordered actual-write outcomes/retained-work releases and explicit manifest state
 observe only outside cycles, retry original immutable occurrence. Continue the
 full-cycle persistence/continuity/audit host work. Commit each verified block under
 the standing developer instruction; push/deploy/merge still need separate authority.
+
+## Latest next action — atomic cycle fact SQL
+
+Read final WORKING_CONTEXT and SQLITE_CYCLE_BATCH evidence. Facts plus cycle marker
+can commit atomically; exact replay is explicit no-op. No source/HA dispatcher or
+full-cycle sealing owner yet. Next compose accepted facts/audits/continuity/loss
+metadata under a genuine full end-of-cycle boundary and implement remaining latest
+index/validity/ref mapping before live wiring. Treat result as a candidate until
+writer.run returns; classify health outcomes at host level, never in SQL. Do not
+infer complete history/recovered baseline/clean shutdown from a cycle marker.
+Commit each verified block per standing developer instruction.

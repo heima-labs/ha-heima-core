@@ -2,11 +2,10 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: CA4-109/110 runtime health implemented against
-> planning `907fdf2` (clean, read-only); prior source `7c77c49`.
-> Read final WORKING_CONTEXT, testing/RUNTIME_HEALTH.md and RUNTIME_HEALTH_MUTANTS.md.
-> Clarification RUNTIME_HEALTH_CA4109.md is RESOLVED. No Layer6/8/SQL-host wiring.
-> This verified code/evidence/handoff block is committed together; use Git for hash.
+> Latest checkpoint — 2026-10-16: atomic cycle facts/marker SQLite block
+> committed with this checkpoint (use Git for hash), source parent `e63e59f`.
+> Planning `907fdf2` remains clean/read-only. Read testing/SQLITE_CYCLE_BATCH.md
+> and SQLITE_CYCLE_BATCH_MUTANTS.md. No live cycle/queue/HA host wiring yet.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -2744,3 +2743,48 @@ cycles; do not expose them to resolvers/policies/ApplyStep. Persist source refs,
 loss/invalidation metadata and full-cycle markers atomically and fence baseline
 validity/recovery before connecting fact admission to HA. No additional CA4-110
 clarification remains. Keep all five test techniques and automatic verified commits.
+
+## Checkpoint — atomic cycle facts and marker SQL, 2026-10-16
+
+Parent e63e59f; planning 907fdf2 clean/read-only. Added the exact two-field
+CycleCommitMarker with canonical EvidenceInstant/primitive integer/bounded flat
+projection validation. Added sqlite_cycle_batch schema staging and composable
+CycleFactBatchWrite, sharing prepared immutable facts (no payload re-encoding).
+
+Versioned internal tables store full inline canonical fact/order bytes plus kind
+by explicit run/cycle/ordinal namespace, and marker by run/cycle. SQL parameters
+bind namespace as data. Every batch validates same cycle, strictly increasing
+ordinals and one fact instant; gaps in ordinals may reflect already accounted loss.
+completed_at is passed explicitly, not silently equated with the fact instant.
+
+New cycle rows and marker commit together through SQLiteTransactionWriter.run;
+SQL operation neither commits nor acknowledges the queue. Empty cycle writes its
+marker. Exact entire-batch replay returns inserted=False; altered completion time,
+fact bytes/kind/count, or existing unmarked rows reject without mutation. Candidate
+result is publishable only after COMMIT. inserted describes only this operation;
+composed transactions may separately mutate metadata and health host must account
+for that. No health outcome is reported from inside SQL or inferred from a replay.
+
+Evidence: testing/SQLITE_CYCLE_BATCH.md and SQLITE_CYCLE_BATCH_MUTANTS.md, real
+on-disk SQLite/WAL/FULL, before-marker and pre-COMMIT rollback, reopen, exact retry,
+namespace collision isolation, clock-gap composition, generated transaction cases
+and five-technique review. No production bug fix; mutation review strengthened
+exact projection keys and envelope boundaries. No dependency/HA contract change,
+V2 migration, planning edit, push or deployment. Source/evidence/handoff committed
+under the standing developer instruction.
+
+### Exact next action
+
+Implement coordinator full-cycle sealing and complete transaction composition:
+accepted state/event and audit facts plus continuity/loss declarations, run namespace
+and full end boundary. This SQL tuple alone cannot prove a complete sealed cycle;
+never publish a marker using just the intake max ordinal or a partial queue prefix.
+Add durable latest-value index/query/retention/decoding, stable source-ref mapping,
+loss/global-invalidation storage and baseline validity fencing before live writes.
+Build one dedicated writer host, dispatch bounded immutable refs, release/ack only
+after actual COMMIT, classify actual-write outcomes for PersistenceHealth/health
+tracker outside cycles and preserve strict receipt identity/order. Read/no-op
+commits/closed refusals are not health recovery; per-cycle marker success alone
+never proves observation continuity, global closure or a valid recovered key.
+Clean-shutdown single-use marker/bootstrap hydration remain future. Keep five-method
+verification and automatic commits; push/deploy remain separately authorized.
