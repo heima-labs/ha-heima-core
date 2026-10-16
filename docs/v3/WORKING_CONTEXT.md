@@ -3,8 +3,7 @@
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
 > Latest checkpoint — 2026-10-16: overflow decision committed as `74e7d08`;
-> pending-fact pressure snapshots and revision fences committed with this checkpoint
-> (use Git for hash). Upstream remains `2e51cee`; no push requested.
+> pending-fact pressure snapshots and revision fences committed as `4bb9480`. Upstream remains `2e51cee`; no push requested.
 > Read testing/PENDING_FENCES.md and PENDING_FENCES_MUTANTS.md.
 > Overflow application, joint marker fencing and durable recovery remain pending.
 
@@ -2598,7 +2597,8 @@ runner selectors updated for inserted revision rotations; baseline semantics and
 source behavior unchanged. No SQL/HA/dependency/product contract change.
 
 Planning `aa4455a` remains read-only, including Claude's CA4-106/107 changes and
-untracked CA4-108 review. No push or deploy. Critical review follows source commit.
+untracked CA4-108 review. No push or deploy. Post-commit critical review completed: no defect found in the bounded API.
+See testing/PENDING_FENCES_REVIEW.md for the combined-sequence result and limits.
 
 ### Exact next action
 

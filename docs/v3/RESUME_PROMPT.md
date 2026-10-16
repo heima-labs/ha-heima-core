@@ -3,7 +3,7 @@
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
 > Latest checkpoint — 2026-10-16: overflow decision `74e7d08`; pending snapshot
-> fences committed with this checkpoint (read Git). Upstream `2e51cee`, no push.
+> fences committed as `4bb9480`; critical review completed. Upstream `2e51cee`, no push.
 > Read final WORKING_CONTEXT and testing/PENDING_FENCES.md plus mutant review.
 > Joint marker/pending fencing and live overflow application remain pending.
 
@@ -546,6 +546,6 @@ completed verified block automatically; push/merge/deploy require separate autho
 Read the last WORKING_CONTEXT checkpoint and PENDING_FENCES evidence. Pending queue
 snapshots now have revision identity checks. Next: joint ownership with stream/
 global markers and safe in-flight payload lifetime/accounting, before any discard
-API. No live overflow, SQL or recovery integration yet. The developer requested
-critical review after this code commit. Automatic verified commits remain approved;
+API. No live overflow, SQL or recovery integration yet. Post-commit critical review of `4bb9480` completed with no defect found; see
+PENDING_FENCES_REVIEW.md for evidence and remaining integration limits. Automatic verified commits remain approved;
 push/merge/deploy separate.
