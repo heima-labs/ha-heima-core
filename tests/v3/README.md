@@ -219,3 +219,14 @@ Evidence: [QUEUE_LOSS](../../docs/v3/testing/QUEUE_LOSS.md) and
 `.venv-v3/bin/python tests/v3/mutation_queue_loss.py`.
 Only value mechanics: staging-ref persistence, overflow selection/application,
 writer receipts and global recovery/closure remain future integrations.
+
+### Complete overflow admission decision
+
+`runtime/test_overflow_admission.py` checks the pure bounded admission plan,
+all eviction tiers, oversized input, marker growth, global invalidation and exact
+byte accounting. Decision tables, boundaries, MC/DC and seeded properties are
+mapped in [OVERFLOW_ADMISSION](../../docs/v3/testing/OVERFLOW_ADMISSION.md);
+[mutation review](../../docs/v3/testing/OVERFLOW_ADMISSION_MUTANTS.md) records the
+scoped campaign and 13 semantic supplements. Run supplements with
+`.venv-v3/bin/python tests/v3/mutation_overflow_admission.py`.
+No live pending-fact mutation, writer lease or recovery is implied by this plan.

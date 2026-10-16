@@ -2,11 +2,11 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: pending facts committed as `d848c1f`.
-> Upstream remains `2e51cee`; no push requested this turn.
-> New queue-loss marker slice is uncommitted and unpushed.
-> Read final checkpoint and testing/QUEUE_LOSS.md plus QUEUE_LOSS_MUTANTS.md.
-> 1864 V3 tests, Ruff/mypy pass. Overflow controller / durable mapping / receipts pending.
+> Latest checkpoint — 2026-10-16: canonical queue-loss markers and automatic
+> commit rule committed as `7aa70ac`; overflow admission decision committed with
+> this checkpoint (use `git log -1`). Upstream remains `2e51cee`; no push requested.
+> Read the final checkpoint and testing/OVERFLOW_ADMISSION.md plus its mutant review.
+> Live queue application, in-flight reconciliation and durable recovery remain pending.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -2549,3 +2549,35 @@ only when ordinary and irreducible overflow, oversized items and all metadata ar
 handled; use no second payload journal or full recovery snapshot. Queue admission
 and marker construction never recover a key. Planning remains Claude-owned;
 no new clarification pending from these value helpers.
+
+
+## Checkpoint — overflow admission decision, 2026-10-16
+
+Previous marker/instruction block committed as `7aa70ac`. This code, tests and
+handoff are committed together under the standing automatic-commit instruction;
+use Git for the resulting hash. No push, planning edits or deploy.
+
+Implemented `runtime/overflow_admission.py`: immutable queue index, real prepared-
+fact bridge, complete pure admission plan with canonical marker accounting and
+one fixed reserve. Covers superseded-state/event FIFO, irreducible protected loss,
+metadata collapse, oversized incoming records and independent history/invalidation
+advancement. Returns order references, not a second payload journal. No production
+callers yet; existing pending-fact storage/leases remain unchanged.
+
+Five-method evidence and exact commands: `testing/OVERFLOW_ADMISSION.md` and
+`testing/OVERFLOW_ADMISSION_MUTANTS.md`. Full suite and tool results recorded there.
+No new dependency, SQL schema, HA public contract or product rule. No new spec
+clarification found. Planning HEAD `aa4455a`, Claude's CA4-106/107 L6/L8/navigation
+changes remain untouched.
+
+### Exact next action
+
+Re-read current L0 §4.2/§4.4/§4.6 and inspect pending_facts/queue_loss/overflow_admission
+before designing version-fenced live application. Define snapshot identity,
+in-flight payload lifetime/accounting, dropped-order reconciliation and stale
+receipt handling before adding a discard API. Wire admission only when the
+complete ordinary/global path and metadata accounting are supported; capacity
+False is not a declared loss. Persist/ref-resolve staged bindings before durable
+acknowledgement. Queue plans/markers never validate disk current, advance a durable
+watermark or prove recovery. Per-key baseline proof, global closure, atomic cycle
+marker SQL and HA integration remain future work. Commit each verified block.

@@ -2,11 +2,11 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: pending facts committed as `d848c1f`.
-> Upstream remains `2e51cee`; no push requested this turn.
-> New queue-loss marker slice is uncommitted and unpushed.
-> Read final checkpoint and testing/QUEUE_LOSS.md plus QUEUE_LOSS_MUTANTS.md.
-> 1864 V3 tests, Ruff/mypy pass. Overflow controller / durable mapping / receipts pending.
+> Latest checkpoint — 2026-10-16: canonical queue-loss markers and automatic
+> commit rule committed as `7aa70ac`; overflow admission decision committed with
+> this checkpoint (use `git log -1`). Upstream remains `2e51cee`; no push requested.
+> Read the final checkpoint and testing/OVERFLOW_ADMISSION.md plus its mutant review.
+> Live queue application, in-flight reconciliation and durable recovery remain pending.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -531,3 +531,13 @@ review fixes when requested. Continue request-scoped observation assessment only
 from explicit endpoint/trust/durability inputs; do not infer empty history or continuity
 from missing metadata. Preserve interval-only CronEntry and no generic weekly lifecycle.
 Git/deploy proposals remain pending developer review.
+
+## Latest next action — overflow admission decision
+
+The pure overflow decision is implemented and committed with the latest checkpoint.
+Read WORKING_CONTEXT's final section and testing/OVERFLOW_ADMISSION.md plus the
+mutant review. Next: version-fenced application to the live queue, including
+in-flight lifetime/accounting and stale writer receipts. Do not expose a discard
+API or wire admission before that complete path is defined and verified. Durable
+bindings, per-key recovery, closure, SQL and HA wiring remain pending. Commit every
+completed verified block automatically; push/merge/deploy require separate authority.
