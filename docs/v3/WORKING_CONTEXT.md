@@ -8,7 +8,13 @@
 > integration tests; revisit on observed operational delays. This supersedes the
 > earlier mass-eviction gate. No latency threshold or Pi certification is implied.
 
-> Latest implementation — 2026-10-16: accounted continuity watermark SQL,
+> Latest implementation — 2026-10-16: dedicated SQLite worker and matched
+> settlement, parent `5397c0c`, committed with this checkpoint (use Git for hash).
+> Read testing/WRITER_HOST.md and WRITER_HOST_MUTANTS.md. Full suite 2,236 passed.
+> One active request, shielded waits, explicit retry after failure, CA4-110 outcomes
+> from current owner retention. Complete accounting inventory/HA lifecycle remain next.
+
+> Previous implementation — 2026-10-16: accounted continuity watermark SQL,
 > parent `86f3542`, committed with this checkpoint (use Git for hash). Read
 > testing/SQLITE_CONTINUITY_WATERMARK.md and its mutant review. Full suite 2,198 passed.
 > SQL advances only from explicit complete-prefix proof, never regresses, and exposes
@@ -2771,7 +2777,7 @@ clarification remains. Keep all five test techniques and automatic verified comm
 
 ## Checkpoint — atomic cycle facts and marker SQL, 2026-10-16
 
-Parent e63e59f; planning 907fdf2 clean/read-only. Added the exact two-field
+Parent e63e59f; planning HEAD 907fdf2, read-only (initially clean; final CA4-111 UI/accessibility edits dirty). Added the exact two-field
 CycleCommitMarker with canonical EvidenceInstant/primitive integer/bounded flat
 projection validation. Added sqlite_cycle_batch schema staging and composable
 CycleFactBatchWrite, sharing prepared immutable facts (no payload re-encoding).
@@ -2816,7 +2822,7 @@ verification and automatic commits; push/deploy remain separately authorized.
 
 ## Checkpoint — final cycle append boundary, 2026-10-16
 
-Parent f1f561e; planning 907fdf2 clean/read-only, no spec changes. Added the exact
+Parent f1f561e; planning HEAD 907fdf2, read-only (initially clean; final CA4-111 UI/accessibility edits dirty), no spec changes. Added the exact
 CycleInputBarrier shape with primitive/canonical/flat projection validation.
 StateAcceptanceCoordinator remains the sole fact/event append-order allocator.
 capture_input_barrier freezes it once after intake and returns the same object on
@@ -2892,8 +2898,8 @@ code block under standing authorization.
 
 ## Checkpoint — approved incremental overflow indexes, 2026-10-16
 
-Developer approved the metadata-memory tradeoff. Parent e1c6de4, planning 907fdf2
-read-only. Added eviction_index.py (latest-state refs, event ordered set, indexed
+Developer approved the metadata-memory tradeoff. Parent e1c6de4, planning HEAD 907fdf2
+read-only (final CA4-111 UI/accessibility edits dirty). Added eviction_index.py (latest-state refs, event ordered set, indexed
 superseded min-heap); updated pending_facts.py (ordered storage and validated delta)
 and fact_retry_queue.py (lazy priority planning, eager index cleanup on drop/ack).
 overflow_admission.py now shares one policy engine between indexed owner and the
@@ -2968,7 +2974,7 @@ new evidence or developer instruction.
 
 ## Current task — accounted continuity watermark SQL, 2026-10-16
 
-Parent 86f3542; planning 907fdf2 clean/read-only. Implement a bounded prerequisite
+Parent 86f3542; planning HEAD 907fdf2, read-only (initially clean; final CA4-111 UI/accessibility edits dirty). Implement a bounded prerequisite
 for persistence integration: singleton canonical observed-at watermark SQL and pure
 composition through the existing complete-prefix accounting gate (L0 §4.4, stored
 projection §4.1, ordinary writer §4.2). Explicit end barrier/ranges come from the
@@ -2981,7 +2987,7 @@ inventory, empty periods, independent audit holes, monotonicity, replay and roll
 
 ## Checkpoint — accounted continuity watermark SQL, 2026-10-16
 
-Parent 86f3542, planning 907fdf2 clean/read-only. Added
+Parent 86f3542, planning HEAD 907fdf2, read-only (initially clean; final CA4-111 UI/accessibility edits dirty). Added
 storage/sqlite_continuity_watermark.py: explicit-transaction singleton schema,
 frozen write/result, monotonic canonical observation update, exact no-op replay,
 corrupt-storage rejection, and compose_accounted_watermark via existing complete
@@ -3015,3 +3021,77 @@ Add durable source-ref/loss/global-invalidation storage and latest-value validit
 recovery before live HA wiring. Use one existing system 60-second recurrence for
 watermark/clock checks when integrated; no new timer or probe policy. A watermark
 never closes a global epoch, heals loss coverage or recovers an unseeded baseline.
+
+## Current task — single writer host and matched settlement, 2026-10-16
+
+Parent 5397c0c; planning HEAD 907fdf2, read-only (initially clean; final CA4-111 UI/accessibility edits dirty). Build one dedicated thread over the
+existing SQLiteTransactionWriter and one active request, no executor backlog/payload
+queue. Immutable typed transaction results report whole-transaction mutation status.
+Match actual post-COMMIT/failure results to factory-only attempt identity; waiting
+cancellation must not cancel a transaction. Settle on the owning coordinator with
+current retained-work state, yielding CA4-110 outcomes to PersistenceHealth. Reads,
+no-op commits and already-closed refusals yield no health outcome. No automatic
+retry; explicit retry opens a fresh connection for the next pending operation.
+No global shutdown recovery, complete accounting inventory, global closure or live
+HA lifecycle wiring. Expected files: storage/writer_host.py, async real SQL tests,
+mutation/evidence/config/handoff. Verify five techniques and commit completed block.
+
+## Checkpoint — dedicated writer and matched settlement, 2026-10-16
+
+Parent 5397c0c; planning HEAD 907fdf2, read-only (initially clean; final CA4-111 UI/accessibility edits dirty). Added storage/writer_host.py:
+one explicit factory/worker and one unsettled request, frozen typed transaction
+results and factory-only attempt/completion identities. Busy guards prevent another
+executor/payload backlog. SQL callbacks validate envelope/mutation declaration before
+COMMIT. Immutable prepared refs remain owned by existing queues, no payload journal.
+
+Shielded waits keep a cancelled waiter's transaction/handle alive. Settlement on the
+owning loop requires the exact current handle and completed future result, with
+current owner-retained-work state; it yields CA4-110 DurableWriteOutcome or None.
+Setup failure with pending writes counts failed; exceptions through the primitive
+are conservatively uncertain. Read/no-op/closed refusal exclusions preserved.
+No automatic retry: retry_failed explicitly opens fresh connection. Close runs on
+worker, is shielded/rejoinable, and never joins its thread on the coordinator.
+
+Real SQL tests couple FactRetryQueue original bytes/marker to matched success and
+owner ack; uncertain COMMIT/exact replay and real later write to PersistenceHealth;
+overflow/failed payload retention at settlement; cancellation, rollback, BaseException,
+foreign/early/copied/duplicate receipts, worker capacity, loop ownership and close.
+38 focused tests. Existing primitives/queue/health rules unchanged. No new dependency,
+schema, HA API, timing threshold, retry cadence, worker per request or planning edits.
+
+Evidence in testing/WRITER_HOST.md and WRITER_HOST_MUTANTS.md. Mirror full suite:
+2,236 passed in 15.98 s (seed3145), including the final 38 host tests.
+Ruff lint/format 133 files; mypy 50 sources. Mutation final status 317/216 killed/
+101 reviewed equivalents, zero timeout/error, plus 11 semantic/decorator seeds killed. One test-wait timeout was resolved by bounding test events
+and rerunning the mutant. Initial Hypothesis fixture parameter issue corrected before
+green baseline. No prior-production defect claimed. No live HA/Pi/push/deploy; mass
+latency decision unchanged. Verified code/evidence/handoff committed automatically.
+
+### Exact next action
+
+Connect complete accounting obligations (accepted facts and independent audits,
+continuity/loss records) to matched settlements before advancing watermark or proving
+full recovery boundaries. The host does not know payload membership or issue complete
+prefix proof: callback authors must report whole-transaction mutation, owners must
+feed health and acknowledge only their matched committed work. Add durable source-ref/
+loss/global invalidation and latest-value validity/recovery ownership before live HA
+wiring. Actual lifecycle must settle and await/rejoin aclose; no clean-shutdown marker,
+Layer6/8 health publication or automatic retry/probe is introduced by this host.
+
+New-slice startup correction: reproduced thread-start failure retaining an orphan
+WorkItem before fixing it. Failed submission now cancels queued callbacks/payloads,
+closes the host permanently, and returns one matched failed completion only when a
+durable write was pending; bare setup yields no health outcome. Close startup
+failure likewise stops admission. Original domain queue work remains with its owner.
+A fresh host is required after executor-start failure. This differs from explicit
+retry_failed reconnect after an ordinary database failure. No production regression
+or retry policy change is claimed.
+
+Final planning check: HEAD still 907fdf2, now dirty only CA4-111 Layer8 phone/
+accessibility/map-list text plus registry/backlog/review. Read owning Layer8 diff;
+no Layer0 writer/health/accounting change or contradiction. Planning remains read-only.
+
+Final actual-worktree verification: 2,236 tests passed in 16.56 s, seed3145;
+Hypothesis storage redirected to /private/tmp, no fallback warnings. Ruff lint/
+format 133 files, mypy 50 sources and git diff --check passed. Only the listed
+host/tests/evidence/config/handoff files changed. No push/deployment.

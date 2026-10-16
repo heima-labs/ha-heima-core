@@ -8,7 +8,13 @@
 > integration tests; revisit on observed operational delays. This supersedes the
 > earlier mass-eviction gate. No latency threshold or Pi certification is implied.
 
-> Latest implementation — 2026-10-16: accounted continuity watermark SQL,
+> Latest implementation — 2026-10-16: dedicated SQLite worker and matched
+> settlement, parent `5397c0c`, committed with this checkpoint (use Git for hash).
+> Read testing/WRITER_HOST.md and WRITER_HOST_MUTANTS.md. Full suite 2,236 passed.
+> One active request, shielded waits, explicit retry after failure, CA4-110 outcomes
+> from current owner retention. Complete accounting inventory/HA lifecycle remain next.
+
+> Previous implementation — 2026-10-16: accounted continuity watermark SQL,
 > parent `86f3542`, committed with this checkpoint (use Git for hash). Read
 > testing/SQLITE_CONTINUITY_WATERMARK.md and its mutant review. Full suite 2,198 passed.
 > SQL advances only from explicit complete-prefix proof, never regresses, and exposes

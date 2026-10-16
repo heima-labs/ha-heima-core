@@ -1,0 +1,240 @@
+"""One dedicated SQLite worker and matched settlement on its owning event loop."""
+
+import asyncio
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from functools import partial
+from sqlite3 import Connection
+from typing import cast
+
+from ..runtime.persistence_health import DurableWriteOutcome, DurableWriteResult
+from .sqlite_transactions import SQLiteTransactionWriter
+
+
+@dataclass(frozen=True, slots=True)
+class TransactionResult[T]:
+    """Trusted SQL composition reports mutation of the entire transaction.
+
+    value must be an immutable domain result, never a cursor/connection/HA object.
+    mutated includes all composed writes, not only the last operation's flag.
+    Schema staging must likewise report its actual work; no-op/read results use False.
+    """
+
+    value: T
+    mutated: bool
+
+    def __post_init__(self) -> None:
+        if type(self.mutated) is not bool:
+            raise TypeError("Transaction mutation status requires a boolean")
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class WriterCompletion[T]:
+    """Worker outcome, delivered only after run returns or raises; not a queue ack."""
+
+    value: T | None
+    error: BaseException | None
+    outcome: DurableWriteResult | None
+    _token: object
+
+    def __init__(self) -> None:
+        raise TypeError("Writer completions belong to their host")
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class WriterAttempt[T]:
+    """Original attempt handle; future stays private and is shielded from cancellation."""
+
+    kind: str
+    _token: object
+    _future: asyncio.Future[WriterCompletion[T]]
+
+    def __init__(self) -> None:
+        raise TypeError("Dispatch attempts through the writer host")
+
+
+def _completion[T](
+    token: object, value: T | None, error: BaseException | None, outcome: DurableWriteResult | None
+) -> WriterCompletion[T]:
+    result = object.__new__(WriterCompletion)
+    object.__setattr__(result, "value", value)
+    object.__setattr__(result, "error", error)
+    object.__setattr__(result, "outcome", outcome)
+    object.__setattr__(result, "_token", token)
+    return result
+
+
+class SQLiteWriterHost:
+    """Single coordinator/loop and one dedicated worker, with no admission backlog.
+
+    open_writer runs only on the worker and supplies explicit path/timeout settings.
+    Dispatch only immutable trusted SQL operations using original bounded queue refs.
+    The owner must settle before dispatching another request. No automatic retry,
+    callback publication, queue acknowledgement, health transition or watermark proof.
+    """
+
+    def __init__(self, open_writer: Callable[[], SQLiteTransactionWriter]) -> None:
+        if not callable(open_writer):
+            raise TypeError("Writer host requires an explicit connection factory")
+        self._loop = asyncio.get_running_loop()
+        self._open_writer = open_writer
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="heima-v3-sqlite")
+        self._active: WriterAttempt[object] | None = None
+        self._close_future: asyncio.Future[None] | None = None
+        # These two fields are accessed only by the dedicated worker.
+        self._writer: SQLiteTransactionWriter | None = None
+        self._failed = False
+
+    def _assert_loop(self) -> None:
+        if asyncio.get_running_loop() is not self._loop:
+            raise RuntimeError("Writer host belongs to another coordinator loop")
+
+    @property
+    def active(self) -> WriterAttempt[object] | None:
+        self._assert_loop()
+        return self._active
+
+    def dispatch[T](
+        self,
+        kind: str,
+        operation: Callable[[Connection], TransactionResult[T]],
+        *,
+        write_pending: bool,
+        retry_failed: bool = False,
+    ) -> WriterAttempt[T]:
+        self._assert_loop()
+        if self._close_future is not None:
+            raise RuntimeError("Writer host is closing or closed")
+        if self._active is not None:
+            raise RuntimeError("Writer host already has an unsettled attempt")
+        # write_pending must be true for any operation that may mutate, including
+        # uncertain-commit retries that can resolve to an exact no-op.
+        # Reuse CA4-110 kind validation without inventing a new kind vocabulary.
+        DurableWriteOutcome(kind, "failed", False)
+        if not callable(operation):
+            raise TypeError("Writer operation must be callable")
+        if type(write_pending) is not bool:
+            raise TypeError("Pending write status requires a boolean")
+        if type(retry_failed) is not bool:
+            raise TypeError("Explicit retry status requires a boolean")
+        token = object()
+        try:
+            future = self._submit(
+                partial(self._execute, token, operation, write_pending, retry_failed)
+            )
+        except RuntimeError as error:
+            # A pending write could not even start its worker/setup. Preserve one
+            # matched failure for normal coordinator settlement, not an orphan.
+            future = self._loop.create_future()
+            future.set_result(_completion(token, None, error, "failed" if write_pending else None))
+        attempt = object.__new__(WriterAttempt)
+        object.__setattr__(attempt, "kind", kind)
+        object.__setattr__(attempt, "_token", token)
+        object.__setattr__(attempt, "_future", future)
+        self._active = cast(WriterAttempt[object], attempt)
+        return attempt
+
+    def _submit[T](self, operation: Callable[[], T]) -> asyncio.Future[T]:
+        try:
+            return self._loop.run_in_executor(self._executor, operation)
+        except RuntimeError:
+            # submit queues before starting the first thread. A startup failure
+            # must not leave a hidden write for a later successful submission.
+            self._close_future = self._loop.create_future()
+            self._close_future.set_result(None)
+            self._executor.shutdown(wait=False, cancel_futures=True)
+            raise
+
+    def _execute[T](
+        self,
+        token: object,
+        operation: Callable[[Connection], TransactionResult[T]],
+        write_pending: bool,
+        retry_failed: bool,
+    ) -> WriterCompletion[T]:
+        if self._failed:
+            if not retry_failed:
+                return _completion(
+                    token, None, RuntimeError("SQLite writer is closed after failure"), None
+                )
+            self._failed = False
+        entered_transaction = False
+        try:
+            if self._writer is None:
+                self._writer = self._open_writer()
+            entered_transaction = True
+
+            def checked(connection: Connection) -> TransactionResult[T]:
+                result = operation(connection)
+                if type(result) is not TransactionResult:
+                    raise TypeError("Writer operation requires a transaction result")
+                TransactionResult.__post_init__(result)
+                if result.mutated and not write_pending:
+                    raise ValueError("A read-only request cannot report a durable mutation")
+                return result
+
+            result = self._writer.run(checked)
+        except BaseException as error:
+            self._failed = True
+            self._writer = None
+            outcome: DurableWriteResult | None = None
+            if write_pending:
+                outcome = "uncertain" if entered_transaction else "failed"
+            return _completion(token, None, error, outcome)
+        return _completion(token, result.value, None, "committed" if result.mutated else None)
+
+    def _require_attempt(self, attempt: WriterAttempt[object]) -> None:
+        self._assert_loop()
+        if type(attempt) is not WriterAttempt:
+            raise TypeError("Writer settlement requires an attempt")
+        if attempt is not self._active:
+            raise RuntimeError("Writer attempt is no longer current")
+
+    async def wait[T](self, attempt: WriterAttempt[T]) -> WriterCompletion[T]:
+        self._require_attempt(cast(WriterAttempt[object], attempt))
+        return await asyncio.shield(attempt._future)
+
+    def settle[T](
+        self, attempt: WriterAttempt[T], completion: WriterCompletion[T], *, retained: bool
+    ) -> DurableWriteOutcome | None:
+        """Match exact result; caller supplies current owner retention, without await.
+
+        Feed the returned outcome to PersistenceHealth on the same coordinator.
+        Only a successful completion authorizes the owner's matching queue ack;
+        None can mean a successful no-op or a refusal/read failure: inspect error.
+        """
+        self._require_attempt(cast(WriterAttempt[object], attempt))
+        if type(retained) is not bool:
+            raise TypeError("Current retained-work state requires a boolean")
+        if type(completion) is not WriterCompletion:
+            raise TypeError("Writer settlement requires its completion")
+        if completion._token is not attempt._token:
+            raise RuntimeError("Writer completion belongs to another attempt")
+        if not attempt._future.done():
+            raise RuntimeError("Writer transaction has not completed")
+        if attempt._future.result() is not completion:
+            raise RuntimeError("Writer completion is not the original result")
+        outcome = None
+        if completion.outcome is not None:
+            outcome = DurableWriteOutcome(attempt.kind, completion.outcome, retained)
+        self._active = None
+        return outcome
+
+    def _close_worker(self) -> None:
+        if self._writer is not None:
+            self._writer.close()
+            self._writer = None
+
+    async def aclose(self) -> None:
+        """Close only after explicit settlement; cancelled waiters can await again."""
+        self._assert_loop()
+        if self._active is not None:
+            raise RuntimeError("Settle the active writer attempt before closing")
+        if self._close_future is None:
+            self._close_future = self._submit(self._close_worker)
+        try:
+            await asyncio.shield(self._close_future)
+        finally:
+            if self._close_future.done():
+                self._executor.shutdown(wait=False)
