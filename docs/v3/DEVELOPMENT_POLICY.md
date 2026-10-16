@@ -1,6 +1,6 @@
 # V3 implementation policy
 
-Status: mixed. The user approved the five-method testing requirement and the contract-preserving code rules in `CODE_RULES.md`. The Git and deployment sections below are proposals awaiting developer review; they are not binding merely by appearing here. Source-of-truth statements reflect the V3 specifications. Record new decisions in `WORKING_CONTEXT.md`.
+Status: mixed. The user approved the five-method testing requirement and the contract-preserving code rules in `CODE_RULES.md`. The developer approved automatic commits after each completed, verified code block on 2026-10-16. Other Git and deployment rules below remain proposals awaiting review; they are not binding merely by appearing here. Source-of-truth statements reflect the V3 specifications. Record new decisions in `WORKING_CONTEXT.md`.
 
 ## Sources and scope
 
@@ -42,7 +42,11 @@ its function scope needs targeted supplementary mutation evidence. Numerical
 coverage/mutation thresholds remain undecided. The HA integration release and
 its harness are selected at the HA-adapter phase, not inherited from V2's pins.
 
-## Git — proposal pending developer review
+## Approved automatic commits — 2026-10-16
+
+At the developer's explicit instruction, commit each completed and verified code block with its tests, evidence and handoff before reporting completion. This is standing authorization; do not ask again. Preserve unrelated changes. It does not authorize automatic push, merge or deployment. Do not commit unfinished or failing work as completed.
+
+## Other Git rules — proposals pending developer review
 
 - Use only `feat/v3-implementation` and short task branches from it for V3 code. Inspect `git status` before edits. Preserve unrelated local changes; do not reset, clean, or overwrite them.
 - Keep commits scoped and reviewable, with English messages and DCO sign-off (`git commit -s`), consistent with `CONTRIBUTING.md`. Commit only after the slice and its context update are coherent. Never commit secrets, HA tokens, observability dumps, runtime databases, or generated caches.

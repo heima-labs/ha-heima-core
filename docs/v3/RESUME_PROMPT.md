@@ -1,10 +1,12 @@
 # Prompt to resume V3 implementation
 
-> Latest checkpoint — 2026-10-16: retry policy committed as `7c5eec0`.
+> Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
+
+> Latest checkpoint — 2026-10-16: pending facts committed as `d848c1f`.
 > Upstream remains `2e51cee`; no push requested this turn.
-> New bounded pending-fact / writer-prefix slice is uncommitted and unpushed.
-> Read final checkpoint and testing/PENDING_FACTS.md plus PENDING_FACT_MUTANTS.md.
-> 1809 V3 tests, Ruff/mypy pass. Overflow markers/controller and writer host remain pending.
+> New queue-loss marker slice is uncommitted and unpushed.
+> Read final checkpoint and testing/QUEUE_LOSS.md plus QUEUE_LOSS_MUTANTS.md.
+> 1864 V3 tests, Ruff/mypy pass. Overflow controller / durable mapping / receipts pending.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.

@@ -5,7 +5,7 @@ This worktree is for implementing Heima V3 on branch `feat/v3-implementation`. I
 ## Read at the start of every task or resumed session
 
 1. Read `docs/v3/WORKING_CONTEXT.md` for the last verified state, decisions, current task, and next step.
-2. Read `docs/v3/CODE_RULES.md` and `docs/v3/DEVELOPMENT_POLICY.md`. The code and five-method testing rules are approved; Git and deployment sections are proposals pending developer review.
+2. Read `docs/v3/CODE_RULES.md` and `docs/v3/DEVELOPMENT_POLICY.md`. The code and five-method testing rules are approved. The developer also requires a commit after every completed, verified code block (2026-10-16); commit its tests/evidence/handoff together without asking again. Other Git and deployment rules remain proposals pending review.
 3. Read `docs/v3/RESUME_PROMPT.md` when resuming from another chat or a compacted context.
 4. For the specific behavior being implemented, read the *current working copy* in `../ha-heima-component-v3-planning`: first `AGENTS.md`, `docs/specs/v3/contract_registry.json`, and `docs/specs/v3/spec_workflow.md`, then the owning authoritative layer contract (currently Layer 0–6 and Layer 8) and its dependency closure. Check that worktree's Git status and HEAD each session. Its committed specs are currently newer than this branch's checkout; its layer specs are authoritative, its recap and architecture overview are orientation, and its backlog records decisions and issue status.
 
@@ -31,3 +31,7 @@ Follow approved rules and the current user instruction. Do not treat a proposed 
 10. Keep patches focused; do not mix unrelated refactors with features or fixes.
 11. Before completion, inspect the diff, run formatting, linting, type checking and relevant tests, and report any validation that could not run.
 12. Never change public Home Assistant contracts accidentally; review identifiers, entities, configuration, states, attributes, services/actions, diagnostics, and persisted schemas explicitly.
+
+## Approved automatic commit rule (2026-10-16)
+
+After completing and verifying each code block, create its focused commit, including relevant tests, evidence and updated handoff, before reporting completion. Do not leave a completed block uncommitted or ask for commit authorization again. Preserve unrelated changes. Do not commit unfinished or failing work as complete. Push, merge and deployment are separate actions requiring their own authorization.

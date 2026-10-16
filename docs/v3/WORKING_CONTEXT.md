@@ -1,10 +1,12 @@
 # V3 implementation working context
 
-> Latest checkpoint — 2026-10-16: retry policy committed as `7c5eec0`.
+> Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
+
+> Latest checkpoint — 2026-10-16: pending facts committed as `d848c1f`.
 > Upstream remains `2e51cee`; no push requested this turn.
-> New bounded pending-fact / writer-prefix slice is uncommitted and unpushed.
-> Read final checkpoint and testing/PENDING_FACTS.md plus PENDING_FACT_MUTANTS.md.
-> 1809 V3 tests, Ruff/mypy pass. Overflow markers/controller and writer host remain pending.
+> New queue-loss marker slice is uncommitted and unpushed.
+> Read final checkpoint and testing/QUEUE_LOSS.md plus QUEUE_LOSS_MUTANTS.md.
+> 1864 V3 tests, Ruff/mypy pass. Overflow controller / durable mapping / receipts pending.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -2475,3 +2477,75 @@ bytes should live state acceptance publish to buffer + queue. Cycle end must
 atomically persist facts plus CycleCommitMarker; trusted host acknowledges only
 after COMMIT. Do not silently map capacity failure to loss or queue acceptance to
 recovery. Planning remains Claude-owned, no new clarification pending in this slice.
+
+
+## Active slice — bounded canonical queue loss markers
+
+Committed pending facts as `d848c1f`; no push. Plan in testing/QUEUE_LOSS.md before
+code. Implement stream loss merging and global historical/invalidation boundaries,
+with canonical bounded projections and explicit staged stream refs. Overflow
+controller and in-flight eviction remain dependent work; no live integration.
+
+
+## Latest checkpoint — canonical queue loss markers, 2026-10-16
+
+Committed bounded pending facts as `d848c1f` at developer request; no push.
+Upstream remains `2e51cee`. Planning `aa4455a` read-only, unchanged dirty CA4-106/
+107 L6/L8/navigation scope. Read L0 §4.0/§4.1/§4.4/§4.6/§10/§13 and L1 §3
+PersistedProjection. Before-code impact in testing/QUEUE_LOSS.md.
+
+New runtime/queue_loss.py implements bounded value mechanics:
+- LossStreamBinding is immutable staging metadata mapping a supplied stable
+  stream_ref to kind/WHAT/WHERE; owns a base Location snapshot. Ref is an internal
+  metadata indirection, not a new fact identity or authority token. Staging table
+  validation requires a bijection; equivalent duplicates are harmless, aliases /
+  reused refs for another stream rejected. State/event stream kinds stay distinct.
+- Flat stream marker projection references that id, avoiding a copy of arbitrarily
+  long Location identifiers into 8 KiB runtime metadata. Staging proves the ref fits
+  a full-shape marker using canonical instant lengths. Future owner must persist
+  and preserve mappings across generations/restarts before/with referencing markers;
+  neither allocation nor persistence/lookup is implemented here.
+- fact_queue_loss validates the pre-resolved kind and WHAT/WHERE without patterns,
+  keeps only discarded when, and retains no fact values/evidence/provenance in the
+  marker. merge_stream_losses keeps one earliest/latest extent for that ref.
+- GlobalQueueLoss keeps first/latest historical loss separate from invalidated_at
+  and AppendOrder. Opening folds replaced stream markers, including earlier starts.
+  Ordinary extension leaves invalidation unchanged; explicit advancement enforces
+  coherent non-regressing cycle/order boundaries, with same-boundary idempotence.
+  last_lost_at never closes the epoch or acknowledges a baseline.
+- Projections use existing immutable depth-two / 8 KiB / numeric validation.
+  GLOBAL_LOSS_RESERVE_BYTES reuses MAX_PAYLOAD_BYTES (8 KiB), not a new operational
+  quota. Actual global bytes draw from that reserve, not an additional double charge.
+  Ordinary stream markers count additionally until replaced by the global marker.
+
+55 focused / 1864 full V3 tests pass (seed3145); Ruff lint/format103 files, mypy39
+sources, diff checks pass. Decision tables and byte/time/order/location boundaries;
+MC/DC for both existing-and-incompatible mapping checks (new F/T→False, duplicate
+T/F→False, conflict T/T→True), full pairs in QUEUE_LOSS.md. Two seeded merge/extent/
+invalidation properties. Fresh mutmut335:215killed,120reviewed generic-prose
+equivalents; zero errors/timeouts/skips/untested/interrupted. All14 semantic
+supplements killed on clean55-test baseline; exact diffs in QUEUE_LOSS_MUTANTS.md.
+Normal scope33modules. Initial review found test gaps for zone_id preservation and
+global opening with loss exactly at detection; added these plus distinct-room
+binding cases. Correct production behavior unchanged. No dependency/SQL schema/
+HA public contract/product/Git/deploy policy change or hardware/HA/crash claim.
+
+New source/tests/supplement/config/evidence/handoff are uncommitted and unpushed.
+No discard application, marker container, durable ref map, reserve deployment,
+in-flight lease eviction reconciliation, validity receipts, per-key baseline
+recovery, global closure, cycle marker SQL or HA publication integrated. Existing
+pending storage/live current/short-term buffer unchanged and not wired together.
+
+### Exact next action
+
+Review/commit marker slice if requested. Re-read current L0 §4.2/§4.4/§4.6, then
+implement the bounded overflow controller applying retry_eviction_priority with
+these canonical marker bytes, staged refs and fixed reserve. Define how its marker
+state and in-flight writer prefix are accounted and reconciled before adding any
+discard API; a late receipt must not validate a superseded invalidation generation
+or obsolete continuity boundary. Persist/ref-resolve bindings before acknowledging
+loss metadata. Never map capacity False to undeclared loss. Connect live admission
+only when ordinary and irreducible overflow, oversized items and all metadata are
+handled; use no second payload journal or full recovery snapshot. Queue admission
+and marker construction never recover a key. Planning remains Claude-owned;
+no new clarification pending from these value helpers.

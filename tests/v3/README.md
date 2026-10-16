@@ -208,3 +208,14 @@ and [mutants](../../docs/v3/testing/PENDING_FACT_MUTANTS.md). Supplements:
 `.venv-v3/bin/python tests/v3/mutation_pending_facts.py`.
 Capacity exhaustion is an internal signal; no automatic drops, loss/recovery
 controller, complete-cycle proof or SQLite acknowledgement protocol is wired yet.
+
+
+### Queue loss markers
+
+`runtime/test_queue_loss.py` checks bounded stream loss coalescing, stable staged
+reference bijections and global historical/invalidation boundary separation.
+Evidence: [QUEUE_LOSS](../../docs/v3/testing/QUEUE_LOSS.md) and
+[mutants](../../docs/v3/testing/QUEUE_LOSS_MUTANTS.md). Supplements:
+`.venv-v3/bin/python tests/v3/mutation_queue_loss.py`.
+Only value mechanics: staging-ref persistence, overflow selection/application,
+writer receipts and global recovery/closure remain future integrations.
