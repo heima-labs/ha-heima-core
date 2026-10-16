@@ -3,9 +3,12 @@
 from dataclasses import dataclass
 from sqlite3 import Connection
 
+from ..contracts.cycle_barrier import CycleInputBarrier
 from ..contracts.cycle_commit import CycleCommitMarker
+from ..contracts.instants import EvidenceInstant
 from ..contracts.payloads import freeze_persisted_projection
 from ..runtime.pending_facts import PreparedPendingFact
+from ..runtime.state_acceptance import CompletedCycleBoundary
 
 
 def _transaction(connection: Connection) -> None:
@@ -141,3 +144,36 @@ class CycleFactBatchWrite:
             (self.run_id, self.marker.cycle_id, self.marker.completed_at),
         ).close()
         return CycleBatchResult(self.run_id, self.marker, True)
+
+
+def compose_loss_free_cycle(
+    run_id: str,
+    completed: CompletedCycleBoundary,
+    items: tuple[PreparedPendingFact, ...],
+    *,
+    completed_at: EvidenceInstant,
+) -> CycleFactBatchWrite:
+    """Compose a sealed allocator boundary only when every append is present.
+
+    A gap requires future loss/audit continuity composition, not a fabricated
+    success. No queue mutation, source authority, write or receipt is produced.
+    """
+    if type(completed) is not CompletedCycleBoundary:
+        raise TypeError("Cycle composition requires the coordinator's full completion boundary")
+    intake = completed.input_barrier
+    if type(intake) is not CycleInputBarrier:
+        raise TypeError("Completed cycle requires a concrete intake barrier")
+    CycleInputBarrier.__post_init__(intake)
+    # Defensive validation also avoids iterating a huge fabricated ordinal range.
+    final = CycleInputBarrier(intake.cycle_id, intake.when, completed.max_append_ordinal)
+    if final.max_append_ordinal < intake.max_append_ordinal:
+        raise ValueError("Full cycle boundary cannot precede its intake")
+    operation = CycleFactBatchWrite(run_id, CycleCommitMarker(intake.cycle_id, completed_at), items)
+    if len(items) != final.max_append_ordinal:
+        raise ValueError("Loss-free cycle must include every allocated append")
+    for ordinal, item in enumerate(items, 1):
+        if item.candidate.order.ordinal != ordinal:
+            raise ValueError("Loss-free cycle append sequence has an omission")
+        if item.fact.when != intake.when:
+            raise ValueError("Cycle fact instant differs from its coordinator boundary")
+    return operation

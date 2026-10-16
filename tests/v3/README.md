@@ -269,3 +269,13 @@ isolation, pre-COMMIT rollback and composition with clock-gap metadata. Evidence
 [mutants](../../docs/v3/testing/SQLITE_CYCLE_BATCH_MUTANTS.md). Supplements:
 `.venv-v3/bin/python tests/v3/mutation_sqlite_cycle_batch.py`.
 Full-cycle sealing/continuity/validity and live host wiring are not inferred.
+
+### Full-cycle append sealing
+
+`runtime/test_cycle_seal.py` reuses the existing state-generation fixture builders
+and verifies stable intake, late appends, successful/abort completion, generation/
+reentry/foreign guards, exact loss-free SQL composition and generated allocation
+coverage. Evidence: [CYCLE_SEAL](../../docs/v3/testing/CYCLE_SEAL.md) and
+[mutants](../../docs/v3/testing/CYCLE_SEAL_MUTANTS.md). Supplements:
+`.venv-v3/bin/python tests/v3/mutation_cycle_seal.py`.
+Allocator completion does not prove forwarding, HA freshness or durable coverage.

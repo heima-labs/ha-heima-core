@@ -2,10 +2,11 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: atomic cycle facts/marker SQLite block
-> committed with this checkpoint (use Git for hash), source parent `e63e59f`.
-> Planning `907fdf2` remains clean/read-only. Read testing/SQLITE_CYCLE_BATCH.md
-> and SQLITE_CYCLE_BATCH_MUTANTS.md. No live cycle/queue/HA host wiring yet.
+> Latest checkpoint — 2026-10-16: full-cycle append sealing/loss-free composition
+> committed with this checkpoint (use Git for hash), parent `f1f561e`.
+> Planning `907fdf2` clean/read-only. Read testing/CYCLE_SEAL.md and CYCLE_SEAL_MUTANTS.md.
+> This is an allocator completion boundary, not HA intake/forwarding/durability proof.
+> Independent audit/continuity/loss accounting and writer host/live wiring remain pending.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -592,3 +593,14 @@ index/validity/ref mapping before live wiring. Treat result as a candidate until
 writer.run returns; classify health outcomes at host level, never in SQL. Do not
 infer complete history/recovered baseline/clean shutdown from a cycle marker.
 Commit each verified block per standing developer instruction.
+
+## Latest next action — full-cycle append sealing
+
+Read the final WORKING_CONTEXT and CYCLE_SEAL evidence. The existing coordinator
+now freezes intake once, seals its final append ordinal and prevents late mutation.
+Loss-free SQL composition verifies complete ordinal coverage with original refs.
+No full audit/continuity inventory, loss-proof composition, source-ref mapping,
+latest-value validity or writer host/HA wiring yet. Pair this fact boundary with
+complete independent durability accounting; do not relabel an ordinal as a global
+sequence or a durable/fresh-HA proof. Preserve no-payload-journal design and automatic
+verified commits; push/deploy/merge remain separate.

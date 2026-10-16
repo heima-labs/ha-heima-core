@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.cycle_barrier import CycleInputBarrier
 from ..contracts.fact_state import (
     FactChangeFingerprint,
     FactIdentityKey,
@@ -62,6 +63,21 @@ class StateCycleContext:
         raise TypeError("Begin a cycle through StateAcceptanceCoordinator")
 
 
+@dataclass(frozen=True, slots=True, init=False)
+class CompletedCycleBoundary:
+    """Final allocator position from successful coordinator completion.
+
+    Not proof that the owner forwarded every fact, that intake is a complete fresh
+    HA read, or that any storage/loss/coverage/baseline has been acknowledged.
+    """
+
+    input_barrier: CycleInputBarrier
+    max_append_ordinal: int
+
+    def __init__(self) -> None:
+        raise TypeError("Complete a cycle through its owning coordinator")
+
+
 @dataclass(frozen=True, slots=True)
 class _CurrentState:
     transition: AcceptedStateTransition
@@ -96,6 +112,7 @@ class StateAcceptanceCoordinator:
         self._last_when: EvidenceInstant | None = None
         self._cycle: StateCycleContext | None = None
         self._ordinal = 0
+        self._input_barrier: CycleInputBarrier | None = None
         self._busy = False
         self._current: dict[FactIdentityKey, _CurrentState] = {}
 
@@ -156,11 +173,35 @@ class StateAcceptanceCoordinator:
             self._require_current(cycle)
             return self._allocate_order(cycle)
 
+    def capture_input_barrier(self, cycle: StateCycleContext) -> CycleInputBarrier:
+        """Freeze after intake, before later DAG facts; repeated capture is stable."""
+        with self._mutation():
+            self._require_current(cycle)
+            if self._input_barrier is None:
+                self._input_barrier = CycleInputBarrier(cycle.cycle_id, cycle.when, self._ordinal)
+            return self._input_barrier
+
+    def complete_cycle(self, cycle: StateCycleContext) -> CompletedCycleBoundary:
+        """Phase owner declares completion; close allocation at its final position."""
+        with self._mutation():
+            self._require_current(cycle)
+            if self._input_barrier is None:
+                raise RuntimeError("Successful completion requires a captured intake barrier")
+            # Validate final metadata before closing. No payload history is retained.
+            CycleInputBarrier(cycle.cycle_id, cycle.when, self._ordinal)
+            completed = object.__new__(CompletedCycleBoundary)
+            object.__setattr__(completed, "input_barrier", self._input_barrier)
+            object.__setattr__(completed, "max_append_ordinal", self._ordinal)
+            self._cycle = None
+            self._input_barrier = None
+            return completed
+
     def end_cycle(self, cycle: StateCycleContext) -> None:
         """Close even after a generation failure; this creates no durable marker."""
         with self._mutation():
             self._require_open(cycle)
             self._cycle = None
+            self._input_barrier = None
 
     def current(self, key: FactIdentityKey) -> AcceptedStateTransition | None:
         if type(key) is not FactIdentityKey:

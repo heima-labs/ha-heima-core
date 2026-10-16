@@ -2,10 +2,11 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: atomic cycle facts/marker SQLite block
-> committed with this checkpoint (use Git for hash), source parent `e63e59f`.
-> Planning `907fdf2` remains clean/read-only. Read testing/SQLITE_CYCLE_BATCH.md
-> and SQLITE_CYCLE_BATCH_MUTANTS.md. No live cycle/queue/HA host wiring yet.
+> Latest checkpoint — 2026-10-16: full-cycle append sealing/loss-free composition
+> committed with this checkpoint (use Git for hash), parent `f1f561e`.
+> Planning `907fdf2` clean/read-only. Read testing/CYCLE_SEAL.md and CYCLE_SEAL_MUTANTS.md.
+> This is an allocator completion boundary, not HA intake/forwarding/durability proof.
+> Independent audit/continuity/loss accounting and writer host/live wiring remain pending.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -2788,3 +2789,51 @@ commits/closed refusals are not health recovery; per-cycle marker success alone
 never proves observation continuity, global closure or a valid recovered key.
 Clean-shutdown single-use marker/bootstrap hydration remain future. Keep five-method
 verification and automatic commits; push/deploy remain separately authorized.
+
+## Checkpoint — final cycle append boundary, 2026-10-16
+
+Parent f1f561e; planning 907fdf2 clean/read-only, no spec changes. Added the exact
+CycleInputBarrier shape with primitive/canonical/flat projection validation.
+StateAcceptanceCoordinator remains the sole fact/event append-order allocator.
+capture_input_barrier freezes it once after intake and returns the same object on
+repeated calls, even after later state/event appends. complete_cycle requires that
+capture and the current cycle/generation, validates final metadata, closes allocation
+and returns factory-only frozen CompletedCycleBoundary with the original intake
+and final ordinal. Both normal and abort closes clear intake for the next cycle;
+end_cycle still returns no certificate and permits cleanup after generation failure.
+No payload history or completion journal added; capture/seal are O(1) metadata work.
+
+Added compose_loss_free_cycle to existing SQL module: only full completion shape,
+exact ordinals 1..final with same cycle/instant and original prepared tuple qualify.
+Intake-only objects, omitted late facts/audits, shifted/gapped tuples or allocated
+but unforwarded reservations reject before SQL. completed_at remains caller input.
+Composition uses O(n) in provided refs, no huge range/set allocation or new payload
+copy; storage operation/schema semantics from f1f561e unchanged.
+
+This seals allocator positions when trusted phase owner declares evaluation done;
+it cannot prove correct phase scheduling, original payload authority/forwarding,
+fresh complete HA intake, external audit/continuity inventory, acknowledged loss,
+watermark/baseline recovery, global closure or clean shutdown. The loss-free path
+must not waive a missing ordinal. Context must not confuse full fact ordinal with
+the separate ContinuityAccountingBarrier sequence for all durability obligations.
+
+Evidence: testing/CYCLE_SEAL.md and CYCLE_SEAL_MUTANTS.md. Full/targeted suites,
+Ruff/format/mypy, real SQL cycle composition and old/new semantic mutations verified.
+Initial fixture omitted the event correlation_id; corrected fixture before the
+green mutation baseline. No production bug fix or new product choice. Existing
+mutation source selector for end_cycle narrowed after adding a second normal close;
+the intended old lifecycle defect is unchanged. No dependency/HA/schema changes,
+planning edits, push or deploy. Verified code/evidence/handoff committed automatically.
+
+### Exact next action
+
+Pair completed full append boundaries with a complete continuity accounting inventory
+(all accepted facts plus independently queued audits and continuity metadata). Add
+durable source-ref/loss/global-invalidation storage and matched transaction receipts
+before supporting gapped-cycle composition. Never infer written from discarded or
+from intake-only max ordinal. Add common dedicated writer dispatch/settlement and
+latest-value validity/query/retention ownership before live queue/HA wiring. Report
+actual mutating-write outcomes to PersistenceHealth and health tracker outside
+cycles; keep no-op/read/closed-refusal exclusions. Completion is not a durable
+receipt or fresh HA barrier. Clean shutdown/hydration/re-seed/closure remain future.
+Read current specs/dependencies and verify/commit each bounded block automatically.

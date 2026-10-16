@@ -64,8 +64,8 @@ MUTATIONS = (
     ),
     (
         "close_keeps_cycle_open",
-        "self._cycle = None",
-        "self._cycle = cycle",
+        "self._require_open(cycle)\n            self._cycle = None",
+        "self._require_open(cycle)\n            self._cycle = cycle",
         "test_time_and_correlation_only_preserve_original_current_without_new_order",
     ),
     (
