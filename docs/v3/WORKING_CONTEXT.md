@@ -3147,3 +3147,36 @@ settlement/retirement before live HA wiring; then latest-value validity/recovery
 The generic inventory alone cannot certify a SQL callback's truthfulness or a full
 producer/HA intake. Continue measuring accepted mass-eviction latency in later
 integration tests.
+
+## Current task — durable ordinary queue-loss metadata
+
+Owning contract: planning Layer 0 §§4.4, 4.6 and runtime queue-loss binding.
+Implement a transaction-composable, durable bijection from `stream_ref` to
+kind/WHAT/WHERE and append ordinary stream loss intervals. Exact replay is a
+no-op; an extended pending interval may overlap a prior uncertain commit, with
+coverage taking their union. A marker requires a binding in the same or an earlier
+committed transaction. Verify rollback, replay and real SQLite persistence before
+matched accounting integration. Expected files: sqlite_queue_loss.py, focused
+storage tests, five-method evidence and handoff. Global epochs, callback membership,
+watermark retirement and live HA admission remain next dependent blocks.
+
+## Checkpoint — durable ordinary stream loss SQL, 2026-10-16
+
+Planning HEAD `dfa779f`; its worktree gained unrelated Layer 8/CA4-113 edits
+during this task, so it remained read-only. Added `storage/sqlite_queue_loss.py`
+with two versioned tables and transaction-composable operations. Stream bindings
+are durable and bijective across exact replay/restart. Ordinary stream loss
+intervals require the binding in the same or an earlier transaction; exact
+replay is a no-op and an extended uncertain interval appends an overlapping
+row for later union. No SQL receipt, watermark or global invalidation is
+inferred from these candidate operation results. Focused real-SQL tests cover
+rollback, conflict, replay, long location keys and extreme instants. Evidence
+is in `testing/SQLITE_QUEUE_LOSS.md`; mutation scope added to pyproject.
+
+### Exact next action
+
+Design and implement durable global overflow opening/advancement/closure and
+per-key baseline invalidation, then compose fact, independent audit,
+continuity and loss writes in one trusted callback tied to exact accounting
+obligations. Establish a complete producer barrier and watermark-owner matched
+settlement before any live HA wiring or historical proof claim.
