@@ -2,11 +2,17 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
+> Latest decision — 2026-10-16: developer accepts mass eviction as a known,
+> nonblocking project limitation. Keep the current implementation; do not optimize
+> mass removal further now. Measure duration/frequency during HA and slower-hardware
+> integration tests; revisit on observed operational delays. This supersedes the
+> earlier mass-eviction gate. No latency threshold or Pi certification is implied.
+
 > Latest implementation — 2026-10-16: approved incremental overflow indexes implemented
 > and verified on parent `e1c6de4`; committed with this checkpoint (use Git for hash).
 > Read testing/INCREMENTAL_OVERFLOW.md and its mutant review. Full suite 2,156 passed.
 > Repeated 32 MiB saturation: ~0.031 ms per admission; mass budget shrink still costs
-> ~307 ms locally. Next resolve mass-eviction latency before live HA wiring.
+> ~307 ms locally. The subsequent approved decision accepts this known limitation.
 
 > Previous review — 2026-10-16, code HEAD `e1c6de4`: confirmed P1 in synchronous
 > overflow admission (~2.87 s per event at the 32 MiB queue budget on this arm64 host).

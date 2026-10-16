@@ -2,11 +2,17 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
+> Latest decision — 2026-10-16: developer accepts mass eviction as a known,
+> nonblocking project limitation. Keep the current implementation; do not optimize
+> mass removal further now. Measure duration/frequency during HA and slower-hardware
+> integration tests; revisit on observed operational delays. This supersedes the
+> earlier mass-eviction gate. No latency threshold or Pi certification is implied.
+
 > Latest implementation — 2026-10-16: approved incremental overflow indexes implemented
 > and verified on parent `e1c6de4`; committed with this checkpoint (use Git for hash).
 > Read testing/INCREMENTAL_OVERFLOW.md and its mutant review. Full suite 2,156 passed.
 > Repeated 32 MiB saturation: ~0.031 ms per admission; mass budget shrink still costs
-> ~307 ms locally. Next resolve mass-eviction latency before live HA wiring.
+> ~307 ms locally. The subsequent approved decision accepts this known limitation.
 
 > Previous review — 2026-10-16, code HEAD `e1c6de4`: confirmed P1 in synchronous
 > overflow admission (~2.87 s per event at the 32 MiB queue budget on this arm64 host).
@@ -2922,3 +2928,34 @@ metadata, active-lease safety and serialized ownership. Present any needed produ
 choice before changing semantics. No live queue/HA wiring until this concern is
 resolved. Common writer host, independent audit/continuity/loss durability inventory,
 latest-value validity and recovery remain the subsequent integration work.
+
+## Decision — defer further mass-eviction optimization, 2026-10-16
+
+Developer explicitly agreed to keep the current implementation at 5639c41. The
+repeated saturation defect is corrected. Destructive budget shrink/mass removal
+is expected to be uncommon; extra implementation complexity is not justified by
+the present local ~307 ms measurement. Treat it as a known limitation, not a gate
+blocking subsequent development/integration. This supersedes the preceding exact
+next action and the earlier requirement to resolve it before live HA wiring.
+
+During future HA and slower-hardware integration tests, measure duration and
+frequency, including repeated budget oscillations. Revisit optimization only if
+operational delays are observed. Do not infer a Raspberry Pi bound, a one-time
+frequency guarantee, a new numerical latency threshold or complete §4.6 compliance
+from this decision. Eviction priorities, budget and loss/durability guarantees
+remain authoritative and unchanged. No chunked processing/concurrency/new structures
+are approved or needed now.
+
+Documentation-only update to WORKING_CONTEXT, RESUME_PROMPT and review/evidence
+notes. No source or test change; diff check only this turn, no runtime/mutation
+rerun. Prior 2,156-test and tooling/mutation evidence belongs to 5639c41. No planning
+edit, push or deployment.
+
+### Exact next action
+
+Resume the bounded persistence integration work: pair full-cycle append seals with
+independent audit/continuity/loss accounting, define durable source-ref/loss storage
+and matched writer receipts. Proceed toward the common writer host and durable
+latest-value validity/recovery before live wiring. Carry the accepted mass-eviction
+limitation into future integration measurements; do not reopen optimization without
+new evidence or developer instruction.

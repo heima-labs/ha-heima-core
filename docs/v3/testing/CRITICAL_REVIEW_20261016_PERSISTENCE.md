@@ -122,3 +122,12 @@ techniques recorded. Review/handoff docs are included in the automatic code comm
 The original finding remains valid for e1c6de4. Repeated 32 MiB pressure now measures
 ~0.031 ms locally. Mass removal remains an open latency concern (~307 ms for a
 64 MiB -> 32 MiB budget reduction); this is not full HA/Pi responsiveness evidence.
+
+## Subsequent developer decision — 2026-10-16
+
+Further mass-eviction optimization is deferred. Keep 5639c41; the local ~307 ms
+budget-shrink measurement is an accepted known limitation, not an integration
+blocker. Future HA/slower-hardware tests will assess duration and frequency; revisit
+if operational delays are observed. No source change, new latency threshold,
+Raspberry Pi guarantee or altered eviction/loss policy is implied. See the latest
+WORKING_CONTEXT decision for the next persistence task.

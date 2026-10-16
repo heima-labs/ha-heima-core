@@ -121,10 +121,14 @@ Mass loss remains visible:
   79,166 discards, **307.32 ms**; 78,980 remain and accounted bytes = 33,554,027.
   This run overlapped final checks; treat timings as indicative, not a certified bound.
 
-Thus the repeated queue-wide saturation defect is corrected, but synchronous mass
-removal is still a latency concern before live HA wiring. Do not claim full §4.6
-responsiveness or slow-hardware certification. Resolving mass-eviction/reclamation
-latency is the next bounded task; no unapproved time budget or altered drop rule.
+The repeated queue-wide saturation defect is corrected. After reviewing the mass
+removal measurement, the developer explicitly accepted it as a known limitation
+and deferred further optimization (2026-10-16). It does not block subsequent
+implementation/integration. Keep the current code and measure duration/frequency
+in future HA and slower-hardware tests, including possible budget oscillation.
+Revisit only on concrete operational delays. No numerical time budget, changed
+drop rule, Raspberry Pi bound or full §4.6 responsiveness certification follows.
+This decision supersedes the earlier mass-eviction gate in the implementation handoff.
 
 Reproduce local steady pressure and synthetic mass loss with:
 `.venv-v3/bin/python -m tests.v3.benchmark_incremental_overflow`.
