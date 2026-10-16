@@ -2,10 +2,11 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: overflow decision committed as `74e7d08`;
-> pending-fact pressure snapshots and revision fences committed as `4bb9480`. Upstream remains `2e51cee`; no push requested.
-> Read testing/PENDING_FENCES.md and PENDING_FENCES_MUTANTS.md.
-> Overflow application, joint marker fencing and durable recovery remain pending.
+> Latest checkpoint — 2026-10-16: source parent `b8374a1`; FactRetryQueue,
+> atomic fact/marker admission and in-flight reconciliation committed with this
+> checkpoint (use Git for hash). Upstream remains `2e51cee`, no push requested.
+> Read testing/FACT_RETRY_QUEUE.md and FACT_RETRY_QUEUE_MUTANTS.md.
+> Full cycle/boundary/audit SQL, diagnostics host, baseline recovery and HA remain pending.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -2612,3 +2613,51 @@ in-memory lease/snapshot as a durability receipt or a per-key recovery proof.
 Persist staged refs, loss boundaries, invalidation and full-cycle markers with
 proper acknowledgement ordering before live integration. Keep five-method tests
 and commit every completed verified block. No new spec clarification identified.
+
+## Checkpoint — joint fact retry ownership, 2026-10-16
+
+Parent `b8374a1`. Added FactRetryQueue over the existing one-payload pending store.
+Finite staged bindings, ordinary O(1) append, pressure-time pure plan applied in
+one serialized call, exact marker reserve/global collapse, consumed discarded
+high-water, one shared worker attempt and identity-based marker reconciliation.
+No exposed prepare/apply gap: marker state cannot change between selection and
+application. Internal primitive validates snapshot/order/retention/bytes before
+mutation, preserving all prior snapshot rejection guarantees.
+
+Pending acknowledgement now removes only surviving leased records. Retry does not
+resurrect discarded work. Stream marker growth stays pending after an older ack;
+global ack cleans its exact version without clearing the open epoch or validating
+any key. Metadata reserve is updated after marker acknowledgement. Prefix lookup
+stops at the requested boundary, without allocating the whole queue index.
+
+The logical §4.6 queue byte budget is enforced at admission. One active lease may
+still reference discarded payload objects until worker completion; their canonical
+bytes are separately visible as detached_in_flight_bytes. No copies/second journal,
+no claim those objects were physically freed, no new worker before settlement.
+Host must release completed attempts/views. Resident memory is not proved capped
+by the logical byte budget. No RSS or hardware throughput benchmark claimed.
+
+Evidence: testing/FACT_RETRY_QUEUE.md and FACT_RETRY_QUEUE_MUTANTS.md. Corrected
+a newly introduced numeric-sentinel error only after reproducing failure for a
+valid cycle -2; retained order validation now uses an explicit absent predecessor.
+Updated pre-existing semantic mutation targets where implementation changed;
+their intended faults and baseline assertions are preserved.
+
+Planning HEAD `aa4455a` remains read-only. Claude's current dirty changes include
+CA4-106..109, L0 §10.1/§13 health occurrences, L6/L8/architecture/registry/backlog.
+CA4-109 does not change queue semantics; health occurrence implementation is future.
+No V2 migration, dependency change, push, deploy or public HA/schema change.
+This verified code/tests/evidence/handoff block is committed automatically.
+
+### Exact next action
+
+Implement full per-cycle persistence and continuity/audit boundary ownership before
+connecting this fact container to live state acceptance. Durable stream-ref mapping
+must precede or accompany markers; retain full-cycle marker atomicity and order loss
+metadata before/with retained records. Add host diagnostics (including discarded
+counts), one dedicated writer dispatch/settlement, baseline validity fencing,
+progressive fair re-seed and closure accounting; do not use a queue attempt as
+proof of durable baseline/coverage. Adapt boundary/audit ownership to the same
+budget rather than wiring a fact-only path prematurely. Respect logical versus
+pinned worker memory accounting. Read current planning dependencies first; then
+complete a bounded slice, verify all five techniques and commit automatically.

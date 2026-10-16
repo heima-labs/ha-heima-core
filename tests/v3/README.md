@@ -239,3 +239,13 @@ operation sequences. Evidence: [PENDING_FENCES](../../docs/v3/testing/PENDING_FE
 and [mutation review](../../docs/v3/testing/PENDING_FENCES_MUTANTS.md).
 Run `.venv-v3/bin/python tests/v3/mutation_pending_snapshot.py` for semantic seeds.
 These checks do not apply an overflow plan or acknowledge storage.
+
+### Joint fact retry queue ownership
+
+`runtime/test_fact_retry_queue.py` checks ordinary/global overflow, marker growth
+while writing, stale/foreign/duplicate acknowledgements, detached shared payloads,
+metadata reserve and high-water preservation, generated partition/byte invariants
+and no scan on ordinary append. Evidence: [FACT_RETRY_QUEUE](../../docs/v3/testing/FACT_RETRY_QUEUE.md)
+and [mutation review](../../docs/v3/testing/FACT_RETRY_QUEUE_MUTANTS.md).
+Run `.venv-v3/bin/python tests/v3/mutation_fact_retry_queue.py` for semantic seeds.
+Fact container only: full-cycle/boundary/audit SQL and HA integration remain future.

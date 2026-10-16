@@ -149,18 +149,74 @@ class BoundedPendingFacts:
         if view._revision is not self._revision:
             raise RuntimeError("Pending decision snapshot is no longer current")
 
+    @property
+    def detached_in_flight_bytes(self) -> int:
+        """Canonical bytes pinned only by the one worker lease; O(lease size)."""
+        if self._active is None:
+            return 0
+        return sum(
+            item.byte_size for item in self._active.items if item.candidate.order not in self._items
+        )
+
+    def _set_metadata_reserve(self, reserved_bytes: int) -> None:
+        # Only the joint queue owner calls this after computing marker bytes.
+        if type(reserved_bytes) is not int:
+            raise TypeError("Metadata reserve requires integer bytes")
+        if reserved_bytes < 0:
+            raise ValueError("Metadata reserve cannot be negative")
+        self._reserve = reserved_bytes
+        self._revision = object()
+
+    def _retain_after_overflow(
+        self,
+        view: PendingFactSnapshot,
+        incoming: PreparedPendingFact,
+        retained: tuple[AppendOrder, ...],
+        *,
+        reserved_bytes: int,
+    ) -> None:
+        """Internal joint-owner application, never a public loss declaration.
+
+        Caller computed complete loss metadata; order is revalidated here.
+        Validate all replacement state before mutation. Keep the active worker lease
+        alive; completion reconciles only its surviving records. Never await here.
+        """
+        self.require_snapshot(view)
+        self._validate_append(incoming)
+        if type(retained) is not tuple:
+            raise TypeError("Overflow retention requires an immutable order tuple")
+        if type(reserved_bytes) is not int:
+            raise TypeError("Metadata reserve requires integer bytes")
+        if reserved_bytes < 0:
+            raise ValueError("Metadata reserve cannot be negative")
+        available = {item.candidate.order: item for item in (*view.items, incoming)}
+        chosen = {}
+        previous: tuple[int, int] | None = None
+        for order in retained:
+            if type(order) is not AppendOrder:
+                raise TypeError("Overflow retention requires AppendOrder")
+            position = (order.cycle_id, order.ordinal)
+            if previous is not None:
+                if position <= previous:
+                    raise ValueError("Overflow retention must preserve strict order")
+            chosen[order] = available[order]
+            previous = position
+        byte_size = sum(item.byte_size for item in chosen.values())
+        if byte_size + reserved_bytes > self._capacity:
+            raise ValueError("Overflow retention exceeds queue capacity")
+        self._items = chosen
+        self._bytes = byte_size
+        self._reserve = reserved_bytes
+        self._last = (incoming.candidate.order, incoming.fact.when)
+        self._revision = object()
+
     def publish_capacity(self, capacity_bytes: int) -> None:
         """Apply the latest health-derived budget, without retroactive discards."""
         _positive_capacity(capacity_bytes)
         self._capacity = capacity_bytes
         self._revision = object()
 
-    def try_append(self, item: PreparedPendingFact) -> bool:
-        """Return False if overflow handling is needed; never silently lose data.
-
-        This signal is not the whole §4.6 admission policy. Keep it inside the
-        future queue controller, which must account losses and global invalidation.
-        """
+    def _validate_append(self, item: PreparedPendingFact) -> None:
         if type(item) is not PreparedPendingFact:
             raise TypeError("Pending storage requires a prepared fact")
         order = item.candidate.order
@@ -174,6 +230,15 @@ class BoundedPendingFacts:
                     raise ValueError("One cycle must have one instant")
             elif item.fact.when <= previous_when:
                 raise ValueError("A later cycle must have a later instant")
+
+    def try_append(self, item: PreparedPendingFact) -> bool:
+        """Return False if overflow handling is needed; never silently lose data.
+
+        This signal is not the whole §4.6 admission policy. Keep it inside the
+        future queue controller, which must account losses and global invalidation.
+        """
+        self._validate_append(item)
+        order = item.candidate.order
         if self._bytes + self._reserve + item.byte_size > self._capacity:
             return False
         self._items[order] = item
@@ -181,6 +246,17 @@ class BoundedPendingFacts:
         self._last = (order, item.fact.when)
         self._revision = object()
         return True
+
+    def prefix_end_at_or_before(self, end: AppendOrder) -> AppendOrder | None:
+        """Find a retained prefix without materializing the whole pending index."""
+        if type(end) is not AppendOrder:
+            raise TypeError("Pending prefix boundary requires AppendOrder")
+        selected = None
+        for order in self._items:
+            if (order.cycle_id, order.ordinal) > (end.cycle_id, end.ordinal):
+                break
+            selected = order
+        return selected
 
     def lease_through(self, end: AppendOrder) -> PendingFactLease:
         """Hand off a prefix; owner chooses its full completed cycle boundary.
@@ -229,7 +305,8 @@ class BoundedPendingFacts:
         """
         self._require_lease(lease)
         for item in lease.items:
-            del self._items[item.candidate.order]
-        self._bytes -= lease.byte_size
+            retained = self._items.pop(item.candidate.order, None)
+            if retained is not None:
+                self._bytes -= retained.byte_size
         self._active = None
         self._revision = object()

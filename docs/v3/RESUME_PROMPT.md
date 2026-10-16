@@ -2,10 +2,11 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: overflow decision `74e7d08`; pending snapshot
-> fences committed as `4bb9480`; critical review completed. Upstream `2e51cee`, no push.
-> Read final WORKING_CONTEXT and testing/PENDING_FENCES.md plus mutant review.
-> Joint marker/pending fencing and live overflow application remain pending.
+> Latest checkpoint — 2026-10-16: FactRetryQueue and shared-worker reconciliation
+> committed with the latest checkpoint (use Git). Previous parent `b8374a1`.
+> Read final WORKING_CONTEXT and testing/FACT_RETRY_QUEUE.md plus mutant review.
+> Logical bytes are bounded; detached lease refs are separately reported.
+> Full cycle/boundary/audit SQL, recovery and HA wiring remain pending. No push.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -549,3 +550,15 @@ global markers and safe in-flight payload lifetime/accounting, before any discar
 API. No live overflow, SQL or recovery integration yet. Post-commit critical review of `4bb9480` completed with no defect found; see
 PENDING_FENCES_REVIEW.md for evidence and remaining integration limits. Automatic verified commits remain approved;
 push/merge/deploy separate.
+
+## Latest next action — fact retry queue ownership
+
+Read the last WORKING_CONTEXT checkpoint. FactRetryQueue now applies complete
+fact-only overflow with marker ownership and reconciles the one active writer
+attempt without reviving discarded data or clearing newer marker versions. Its
+acknowledgement is trusted host bookkeeping, never baseline/closure proof. Next:
+full per-cycle SQL, stream refs and continuity/audit ownership, host diagnostics
+and dispatch, then validity/recovery, before live integration. Account separately
+for detached payloads still held by a worker. Do not create another fact journal.
+Current planning dirty CA4-109 adds L0 health occurrences; no queue rule changed.
+Commit each verified block; push/merge/deploy require separate authorization.

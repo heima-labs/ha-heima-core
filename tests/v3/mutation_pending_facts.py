@@ -40,8 +40,8 @@ MUTATIONS = (
     ),
     (
         "ack_clears_later_items",
-        "del self._items[item.candidate.order]",
-        "self._items.clear()",
+        "retained = self._items.pop(item.candidate.order, None)",
+        "self._items.clear()\n            retained = None",
         "test_ack_prefix_keeps_later_pending_and_new_appends_counted_while_writer_runs",
     ),
     (
@@ -64,13 +64,13 @@ MUTATIONS = (
     ),
     (
         "forget_retired_high_water",
-        "self._bytes -= lease.byte_size\n        self._active = None",
-        "self._bytes -= lease.byte_size\n        self._last = None\n        self._active = None",
+        "self._bytes -= retained.byte_size\n        self._active = None\n        self._revision = object()",
+        "self._bytes -= retained.byte_size\n        self._last = None\n        self._active = None\n        self._revision = object()",
         "test_ack_retains_only_high_water_metadata_and_rejects_old_order_after_empty",
     ),
     (
         "ack_wrong_byte_total",
-        "self._bytes -= lease.byte_size",
+        "self._bytes -= retained.byte_size",
         "self._bytes = 0",
         "test_ack_prefix_keeps_later_pending_and_new_appends_counted_while_writer_runs",
     ),
@@ -82,8 +82,8 @@ MUTATIONS = (
     ),
     (
         "budget_update_evicts_pending",
-        "self._capacity = capacity_bytes\n        self._revision = object()\n\n    def try_append",
-        "self._capacity = capacity_bytes\n        self._items.clear()\n        self._bytes = 0\n        self._revision = object()\n\n    def try_append",
+        "self._capacity = capacity_bytes\n        self._revision = object()\n\n    def _validate_append",
+        "self._capacity = capacity_bytes\n        self._items.clear()\n        self._bytes = 0\n        self._revision = object()\n\n    def _validate_append",
         "test_new_budget_does_not_retroactively_drop_or_acknowledge_anything",
     ),
 )

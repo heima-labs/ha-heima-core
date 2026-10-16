@@ -46,8 +46,8 @@ MUTATIONS = (
     ),
     (
         "omit_invalidation_6",
-        "self._bytes -= lease.byte_size\n        self._active = None\n        self._revision = object()",
-        "self._bytes -= lease.byte_size\n        self._active = None",
+        "self._bytes -= retained.byte_size\n        self._active = None\n        self._revision = object()",
+        "self._bytes -= retained.byte_size\n        self._active = None",
         "test_every_successful_mutation_rejects_previous_decision",
     ),
     (
