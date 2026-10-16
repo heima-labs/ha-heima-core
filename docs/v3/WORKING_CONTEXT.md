@@ -3263,3 +3263,44 @@ health results, then combine it with this full-cycle append snapshot and matched
 accounting/queue-loss state. Only then issue a closure candidate and persist its
 intake identity/accounting acknowledgement atomically while clearing the global
 open slot. Continue durable per-key baseline invalidation and recovery.
+
+## Current task — complete intake evidence boundary
+
+Planning Layer 0 §§4.4 and 4.6 require a fresh HA intake with valid source
+health and one explicit availability result for every staged read binding before
+global closure. No Layer 2 read-binding registry or HA intake adapter exists yet
+in this implementation worktree. Add a pure collector tied to one cycle and
+generation that validates exact staged-binding membership and produces a bounded
+identity for later closure composition. Keep adapter freshness and active
+generation verification as explicit integration duties; do not label a bare
+`CycleInputBarrier` complete. Expected files: runtime intake evidence, focused
+tests, mutation/evidence/config/handoff.
+
+## Checkpoint — complete intake evidence boundary, 2026-10-16
+
+Implementation parent `6a4e7c8`; planning HEAD `03c7595`, clean/read-only.
+Planning changes since the prior task concerned Layer 8 diagnostics and did
+not change the owning Layer 0 intake/closure contract. Added
+`runtime/intake_evidence.py`: a one-shot collector tied to a cycle and staged
+generation, with exactly one explicit boolean availability for every declared
+read binding. Valid source health and matching intake barrier issue a compact
+fingerprinted evidence value; failure consumes the collector. Unavailable
+individual channels count as results. Raw HA values are not retained.
+The adapter must still prove fresh HA origin, active generation and complete
+staged read-binding inventory; these are trusted integration inputs, not
+properties inferred from a barrier or this pure collector. No durable global
+closure or HA wiring was added.
+
+Focused evidence and five-method mutation review are in
+`testing/INTAKE_EVIDENCE.md`. Final V3 suite: 2,320 passed, seed 3145;
+Ruff lint/format on 143 files, mypy on 55 sources, `git diff --check` pass.
+Mutation: 166 generated, 98 killed, 68 reviewed equivalents, zero timeout/
+error/no-test. No planning/V2 edits or live HA/hardware intake.
+
+### Exact next action
+
+Match this intake evidence to the original completed-cycle append snapshot and
+the same inventory's settled full prefix, then check no further global loss
+occurred while establishing that boundary. Persist closure identity and
+accounting acknowledgement atomically while clearing the open global slot;
+continue durable per-key baseline validity/recovery.
