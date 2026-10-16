@@ -1,5 +1,7 @@
 """Bounded pending-fact storage and prefix handoff, before overflow integration."""
 
+from collections import OrderedDict
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from ..contracts.fact_state import fact_identity_key
@@ -104,7 +106,7 @@ class BoundedPendingFacts:
             raise ValueError("Initial metadata reserve exceeds capacity")
         self._capacity = capacity_bytes
         self._reserve = reserved_bytes
-        self._items: dict[AppendOrder, PreparedPendingFact] = {}
+        self._items: OrderedDict[AppendOrder, PreparedPendingFact] = OrderedDict()
         self._bytes = 0
         self._last: tuple[AppendOrder, EvidenceInstant] | None = None
         self._active: PendingFactLease | None = None
@@ -190,7 +192,7 @@ class BoundedPendingFacts:
         if reserved_bytes < 0:
             raise ValueError("Metadata reserve cannot be negative")
         available = {item.candidate.order: item for item in (*view.items, incoming)}
-        chosen = {}
+        chosen: OrderedDict[AppendOrder, PreparedPendingFact] = OrderedDict()
         previous: tuple[int, int] | None = None
         for order in retained:
             if type(order) is not AppendOrder:
@@ -209,6 +211,70 @@ class BoundedPendingFacts:
         self._reserve = reserved_bytes
         self._last = (incoming.candidate.order, incoming.fact.when)
         self._revision = object()
+
+    def _contains(self, order: AppendOrder) -> bool:
+        return order in self._items
+
+    def _item(self, order: AppendOrder) -> PreparedPendingFact:
+        return self._items[order]
+
+    def _ordered_items(self) -> Iterator[PreparedPendingFact]:
+        # Serialized owner only; finish planning before any mutation.
+        return iter(self._items.values())
+
+    def _apply_loss_delta(
+        self,
+        incoming: PreparedPendingFact,
+        discarded: tuple[AppendOrder, ...],
+        *,
+        retained: bool,
+        payload_bytes: int,
+        reserved_bytes: int,
+    ) -> tuple[PreparedPendingFact, ...]:
+        """Internal joint-owner delta; validate affected refs before any mutation.
+
+        No snapshot/rebuild of retained records. The active lease pins its original
+        tuple; later settlement still reconciles only surviving pending references.
+        """
+        self._validate_append(incoming)
+        if type(discarded) is not tuple:
+            raise TypeError("Discard delta requires immutable orders")
+        if type(retained) is not bool:
+            raise TypeError("Retention requires a boolean")
+        if type(payload_bytes) is not int:
+            raise TypeError("Payload bytes require an integer")
+        if type(reserved_bytes) is not int:
+            raise TypeError("Metadata reserve requires integer bytes")
+        if reserved_bytes < 0:
+            raise ValueError("Metadata reserve cannot be negative")
+        seen: set[AppendOrder] = set()
+        removed = []
+        for order in discarded:
+            if type(order) is not AppendOrder:
+                raise TypeError("Discard delta requires AppendOrder")
+            if order in seen:
+                raise ValueError("Discard delta repeats an order")
+            seen.add(order)
+            if order != incoming.candidate.order:
+                removed.append(self._items[order])
+        if retained == (incoming.candidate.order in seen):
+            raise ValueError("Incoming retention conflicts with discarded orders")
+        actual = self._bytes - sum(item.byte_size for item in removed)
+        if retained:
+            actual += incoming.byte_size
+        if payload_bytes != actual:
+            raise ValueError("Discard delta has inconsistent payload accounting")
+        if actual + reserved_bytes > self._capacity:
+            raise ValueError("Discard delta exceeds queue capacity")
+        for item in removed:
+            del self._items[item.candidate.order]
+        if retained:
+            self._items[incoming.candidate.order] = incoming
+        self._bytes = actual
+        self._reserve = reserved_bytes
+        self._last = (incoming.candidate.order, incoming.fact.when)
+        self._revision = object()
+        return tuple(removed)
 
     def publish_capacity(self, capacity_bytes: int) -> None:
         """Apply the latest health-derived budget, without retroactive discards."""

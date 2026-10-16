@@ -1,10 +1,12 @@
 """Serialized fact/overflow owner; no SQL, cycle completion or baseline authority."""
 
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from ..contracts.instants import EvidenceInstant
 from ..contracts.location import Location
-from .overflow_admission import overflow_fact_entry, plan_overflow_admission
+from .eviction_index import FactEvictionIndex
+from .overflow_admission import OverflowEntry, _staged_fact_entry, plan_indexed_overflow
 from .pending_facts import BoundedPendingFacts, PendingFactLease, PreparedPendingFact
 from .queue_loss import (
     GLOBAL_LOSS_RESERVE_BYTES,
@@ -55,6 +57,7 @@ class FactRetryQueue:
         self._pending = BoundedPendingFacts(
             capacity_bytes=capacity_bytes, reserved_bytes=GLOBAL_LOSS_RESERVE_BYTES
         )
+        self._index = FactEvictionIndex()
         self._streams: dict[str, StreamQueueLoss] = {}
         self._stream_bytes = 0
         self._global: GlobalQueueLoss | None = None
@@ -108,38 +111,62 @@ class FactRetryQueue:
             raise TypeError("Queue admission requires a prepared fact")
         binding = self._bindings[(item.candidate.kind, item.fact.fact_type, item.fact.where)]
         if self._pending.try_append(item):
+            self._index.add(item)
             self._last = (item.candidate.order, item.fact.when)
             return FactQueueAdmission(True, ())
-        view = self._pending.snapshot()
-        entries = tuple(
-            overflow_fact_entry(
-                self._bindings[(old.candidate.kind, old.fact.fact_type, old.fact.where)], old
-            )
-            for old in view.items
-        )
-        plan = plan_overflow_admission(
-            entries,
-            overflow_fact_entry(binding, item),
-            capacity_bytes=view.capacity_bytes,
-            stream_losses=self.stream_losses,
+        include = item.byte_size <= self.capacity_bytes - GLOBAL_LOSS_RESERVE_BYTES
+        incoming = _staged_fact_entry(binding, item)
+        plan = plan_indexed_overflow(
+            incoming,
+            payload_bytes=self._pending.queued_bytes,
+            capacity_bytes=self.capacity_bytes,
+            stream_losses=self._streams,
+            stream_loss_bytes=self._stream_bytes,
             global_loss=self._global,
+            superseded_states=self._entries(self._index.superseded(item, include), item),
+            events=self._entries(self._index.events(item, include), item),
+            all_entries=self._all_entries(),
         )
-        streams = {marker.stream_ref: marker for marker in plan.stream_losses}
-        dirty = self._global_dirty
-        if plan.global_loss is not self._global:
-            dirty = True
-        self._pending._retain_after_overflow(
-            view,
+        removed = self._pending._apply_loss_delta(
             item,
-            plan.retained,
+            plan.discarded,
+            retained=plan.retained_incoming,
+            payload_bytes=plan.payload_bytes,
             reserved_bytes=GLOBAL_LOSS_RESERVE_BYTES + plan.stream_loss_bytes,
         )
-        self._streams = streams
+        if plan.retained_incoming:
+            self._index.add(item)
+        for old in removed:
+            self._index.remove(old)
+        if plan.replace_streams:
+            self._streams.clear()
+        for marker in plan.stream_updates:
+            self._streams[marker.stream_ref] = marker
         self._stream_bytes = plan.stream_loss_bytes
+        if plan.global_loss is not self._global:
+            self._global_dirty = True
         self._global = plan.global_loss
-        self._global_dirty = dirty
         self._last = (item.candidate.order, item.fact.when)
-        return FactQueueAdmission(item.candidate.order in plan.retained, plan.discarded)
+        return FactQueueAdmission(plan.retained_incoming, plan.discarded)
+
+    def _entry(self, item: PreparedPendingFact) -> OverflowEntry:
+        return _staged_fact_entry(
+            self._bindings[(item.candidate.kind, item.fact.fact_type, item.fact.where)], item
+        )
+
+    def _entries(
+        self, orders: Iterable[AppendOrder], incoming: PreparedPendingFact
+    ) -> Iterator[OverflowEntry]:
+        for order in orders:
+            item = incoming if order == incoming.candidate.order else self._pending._item(order)
+            yield self._entry(item)
+
+    def _all_entries(self) -> Iterator[OverflowEntry]:
+        # Global fallback drops oldest protected work. A non-oversized incoming
+        # item fits by itself once older work/stream markers are removed, so it
+        # can never be reached in this final tier. Oversized input is handled first.
+        for item in self._pending._ordered_items():
+            yield self._entry(item)
 
     def lease_through(self, end: AppendOrder) -> FactQueueAttempt:
         """Capture one prefix plus all pending loss markers for ordered persistence.
@@ -187,6 +214,11 @@ class FactRetryQueue:
         """Trusted success bookkeeping; no baseline validity or closure receipt."""
         self._require_attempt(attempt)
         if attempt.lease is not None:
+            for item in attempt.lease.items:
+                # A worker can still hold items removed by overflow. Its late
+                # success must not remove a different index entry or revive loss.
+                if self._pending._contains(item.candidate.order):
+                    self._index.remove(item)
             self._pending.acknowledge(attempt.lease)
         for marker in attempt.stream_losses:
             if self._streams.get(marker.stream_ref) is marker:

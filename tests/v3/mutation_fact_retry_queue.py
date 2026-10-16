@@ -102,8 +102,8 @@ MUTATIONS = (
     (
         "forget_discarded_highwater",
         "pending_facts.py",
-        "self._last = (incoming.candidate.order, incoming.fact.when)",
-        "self._last = None",
+        "self._last = (incoming.candidate.order, incoming.fact.when)\n        self._revision = object()\n        return tuple(removed)",
+        "self._last = None\n        self._revision = object()\n        return tuple(removed)",
         "test_discarded_input_consumes_high_water_and_rejects_reuse",
     ),
     (

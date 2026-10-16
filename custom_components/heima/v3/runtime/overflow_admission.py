@@ -1,5 +1,6 @@
 """Pure bounded-overflow decision; applying it to a writer lease is separate."""
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from ..contracts.instants import EvidenceInstant, parse_instant
@@ -10,10 +11,7 @@ from .queue_loss import (
     LossStreamBinding,
     StreamQueueLoss,
     advance_global_invalidation,
-    extend_global_loss,
     fact_queue_loss,
-    merge_stream_losses,
-    open_global_loss,
 )
 from .retry_queue_policy import RetryEvictionCandidate, retry_eviction_priority
 from .state_acceptance import AppendOrder
@@ -87,61 +85,185 @@ class OverflowAdmissionPlan:
         return self.payload_bytes + self.stream_loss_bytes + GLOBAL_LOSS_RESERVE_BYTES
 
 
+def _staged_fact_entry(binding: LossStreamBinding, item: PreparedPendingFact) -> OverflowEntry:
+    """Internal trusted-owner view, after binding lookup and prepared admission.
+
+    PreparedPendingFact has already validated order/time/kind. Installed bindings
+    prove the complete marker reference fits, and lookup proves stream identity.
+    Do not serialize a hypothetical loss for a record that may remain queued.
+    """
+    entry = object.__new__(OverflowEntry)
+    object.__setattr__(entry, "candidate", item.candidate)
+    object.__setattr__(entry, "when", item.fact.when)
+    object.__setattr__(entry, "byte_size", item.byte_size)
+    object.__setattr__(entry, "stream_ref", binding.stream_ref)
+    object.__setattr__(entry, "loss_start", item.fact.when)
+    return entry
+
+
 class _LossAccounting:
-    """One calculation's local loss accumulator; never retained by the live queue."""
+    """Local range overlay; serialize final changed markers once per decision.
+
+    Canonical EvidenceInstant strings have fixed byte width, so extending a range
+    cannot change an existing stream marker's size. Only a newly affected stream
+    needs sizing. No mutation of the owner's published marker objects occurs.
+    """
 
     def __init__(
-        self, streams: tuple[StreamQueueLoss, ...], global_loss: GlobalQueueLoss | None
+        self,
+        streams: Mapping[str, StreamQueueLoss],
+        stream_bytes: int,
+        global_loss: GlobalQueueLoss | None,
     ) -> None:
-        if type(streams) is not tuple:
-            raise TypeError("Loss snapshot must be immutable")
-        if global_loss is not None:
-            if type(global_loss) is not GlobalQueueLoss:
-                raise TypeError("Global loss snapshot requires GlobalQueueLoss")
-        if global_loss is not None and streams:
-            raise ValueError("A global epoch replaces pending stream loss markers")
+        self.original = streams
+        self.updates: dict[str, tuple[EvidenceInstant, EvidenceInstant]] = {}
+        self.byte_size = stream_bytes
+        self.replace_streams = False
         self.global_loss = global_loss
-        self.streams: dict[str, StreamQueueLoss] = {}
-        self.byte_size = 0
-        for marker in streams:
-            if type(marker) is not StreamQueueLoss:
-                raise TypeError("Stream loss snapshot requires stream markers")
-            if marker.stream_ref in self.streams:
-                raise ValueError("Stream loss snapshot repeats a reference")
-            self.streams[marker.stream_ref] = marker
-            self.byte_size += len(marker.projection().canonical_bytes)
+        self.has_global = global_loss is not None
+        self.global_changed = False
+        self.first = None if global_loss is None else global_loss.first_lost_at
+        self.last = None if global_loss is None else global_loss.last_lost_at
+        self.invalidation = None if global_loss is None else global_loss.invalidated_at
+        self.order = None if global_loss is None else global_loss.invalidation_order
 
     def ordinary(self, entry: OverflowEntry) -> None:
-        if self.global_loss is not None:
-            self.global_loss = extend_global_loss(self.global_loss, entry.loss_start, entry.when)
+        if self.has_global:
+            assert self.first is not None and self.last is not None
+            self.first = min(self.first, entry.loss_start)
+            self.last = max(self.last, entry.when)
+            self.global_changed = True
             return
-        assert entry.stream_ref is not None  # Only state/event tiers call this.
-        marker = StreamQueueLoss(entry.stream_ref, entry.loss_start, entry.when)
-        previous = self.streams.get(entry.stream_ref)
-        if previous is not None:
-            self.byte_size -= len(previous.projection().canonical_bytes)
-            marker = merge_stream_losses(previous, marker)
-        self.streams[entry.stream_ref] = marker
-        self.byte_size += len(marker.projection().canonical_bytes)
+        assert entry.stream_ref is not None
+        previous = self.updates.get(entry.stream_ref)
+        if previous is None:
+            original = self.original.get(entry.stream_ref)
+            if original is None:
+                marker = StreamQueueLoss(entry.stream_ref, entry.loss_start, entry.when)
+                self.byte_size += len(marker.projection().canonical_bytes)
+                previous = (entry.loss_start, entry.when)
+            else:
+                previous = (original.first_lost_at, original.last_lost_at)
+        self.updates[entry.stream_ref] = (
+            min(previous[0], entry.loss_start),
+            max(previous[1], entry.when),
+        )
 
     def irreducible(
         self, first: EvidenceInstant, last: EvidenceInstant, detection: OverflowEntry
     ) -> None:
-        if self.global_loss is None:
-            self.global_loss = open_global_loss(
-                first,
-                last,
-                detection.when,
-                detection.candidate.order,
-                replaced_losses=tuple(self.streams.values()),
-            )
+        if self.has_global:
+            assert self.first is not None and self.last is not None
+            first, last = min(first, self.first), max(last, self.last)
         else:
-            extended = extend_global_loss(self.global_loss, first, last)
-            self.global_loss = advance_global_invalidation(
-                extended, detection.when, detection.candidate.order
-            )
-        self.streams.clear()
+            for marker in self.original.values():
+                first = min(first, marker.first_lost_at)
+                last = max(last, marker.last_lost_at)
+            for bounds in self.updates.values():
+                first, last = min(first, bounds[0]), max(last, bounds[1])
+        self.first, self.last = first, last
+        self.invalidation, self.order = detection.when, detection.candidate.order
+        self.has_global = True
+        self.global_changed = True
+        self.updates.clear()
+        self.replace_streams = True
         self.byte_size = 0
+
+    def finish_global(self) -> GlobalQueueLoss | None:
+        if not self.global_changed:
+            return self.global_loss
+        assert self.first is not None and self.last is not None
+        assert self.invalidation is not None and self.order is not None
+        return GlobalQueueLoss(self.first, self.last, self.invalidation, self.order)
+
+    def finish_streams(self) -> tuple[StreamQueueLoss, ...]:
+        return tuple(
+            StreamQueueLoss(ref, first, last) for ref, (first, last) in self.updates.items()
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class OverflowAdmissionDelta:
+    """Trusted serialized-owner result: changed refs/markers, never all survivors."""
+
+    retained_incoming: bool
+    discarded: tuple[AppendOrder, ...]
+    stream_updates: tuple[StreamQueueLoss, ...]
+    replace_streams: bool
+    global_loss: GlobalQueueLoss | None
+    payload_bytes: int
+    stream_loss_bytes: int
+
+
+def plan_indexed_overflow(
+    incoming: OverflowEntry,
+    *,
+    payload_bytes: int,
+    capacity_bytes: int,
+    stream_losses: Mapping[str, StreamQueueLoss],
+    stream_loss_bytes: int,
+    global_loss: GlobalQueueLoss | None,
+    superseded_states: Iterable[OverflowEntry],
+    events: Iterable[OverflowEntry],
+    all_entries: Iterable[OverflowEntry],
+) -> OverflowAdmissionDelta:
+    """Shared overflow policy over lazy, validated indexes owned by the caller.
+
+    Priority iterators include eligible non-oversized input; all_entries needs
+    only older pending records (a non-oversized input fits alone). All indexes
+    must stay stable until this synchronous decision returns. Unlike
+    the public snapshot wrapper, this internal owner interface does not rescan
+    staged bindings, all pending metadata or all existing loss markers.
+    """
+    losses = _LossAccounting(stream_losses, stream_loss_bytes, global_loss)
+    if global_loss is not None:
+        advance_global_invalidation(global_loss, incoming.when, incoming.candidate.order)
+    oversized = incoming.byte_size > capacity_bytes - GLOBAL_LOSS_RESERVE_BYTES
+    discarded: list[AppendOrder] = []
+    if oversized:
+        discarded.append(incoming.candidate.order)
+        if incoming.candidate.kind == "event":
+            losses.ordinary(incoming)
+        else:
+            losses.irreducible(incoming.loss_start, incoming.when, incoming)
+    else:
+        payload_bytes += incoming.byte_size
+    for tier in (superseded_states, events):
+        candidates = iter(tier)
+        while payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES > capacity_bytes:
+            entry = next(candidates, None)
+            if entry is None:
+                break
+            payload_bytes -= entry.byte_size
+            discarded.append(entry.candidate.order)
+            losses.ordinary(entry)
+    if payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES > capacity_bytes:
+        if not losses.has_global:
+            if losses.original or losses.updates:
+                bounds = next(iter(losses.updates.values()), None)
+                if bounds is None:
+                    seed = next(iter(losses.original.values()))
+                    bounds = (seed.first_lost_at, seed.last_lost_at)
+                losses.irreducible(bounds[0], bounds[1], incoming)
+    if payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES > capacity_bytes:
+        removed = set(discarded)
+        candidates = iter(all_entries)
+        while payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES > capacity_bytes:
+            entry = next(candidates)
+            if entry.candidate.order in removed:
+                continue
+            payload_bytes -= entry.byte_size
+            discarded.append(entry.candidate.order)
+            losses.irreducible(entry.loss_start, entry.when, incoming)
+    return OverflowAdmissionDelta(
+        incoming.candidate.order not in discarded,
+        tuple(discarded),
+        losses.finish_streams(),
+        losses.replace_streams,
+        losses.finish_global(),
+        payload_bytes,
+        losses.byte_size,
+    )
 
 
 def _validate_entries(entries: tuple[OverflowEntry, ...]) -> None:
@@ -182,54 +304,52 @@ def plan_overflow_admission(
     if type(pending) is not tuple:
         raise TypeError("Pending overflow snapshot must be immutable")
     _validate_entries((*pending, incoming))
-    losses = _LossAccounting(stream_losses, global_loss)
-    for marker in stream_losses:
-        if marker.last_lost_at > incoming.when:
-            raise ValueError("Pending loss cannot be from a future cycle")
+    if type(stream_losses) is not tuple:
+        raise TypeError("Loss snapshot must be immutable")
     if global_loss is not None:
+        if type(global_loss) is not GlobalQueueLoss:
+            raise TypeError("Global loss snapshot requires GlobalQueueLoss")
+        if stream_losses:
+            raise ValueError("A global epoch replaces pending stream loss markers")
         if global_loss.last_lost_at > incoming.when:
             raise ValueError("Global loss cannot be from a future cycle")
-        # Validate the supplied coordinator boundary without adopting this new
-        # invalidation unless an irreducible loss actually occurs below.
-        advance_global_invalidation(global_loss, incoming.when, incoming.candidate.order)
+    streams: dict[str, StreamQueueLoss] = {}
+    for marker in stream_losses:
+        if type(marker) is not StreamQueueLoss:
+            raise TypeError("Stream loss snapshot requires stream markers")
+        if marker.stream_ref in streams:
+            raise ValueError("Stream loss snapshot repeats a reference")
+        if marker.last_lost_at > incoming.when:
+            raise ValueError("Pending loss cannot be from a future cycle")
+        streams[marker.stream_ref] = marker
     remaining = {entry.candidate.order: entry for entry in pending}
-    payload_bytes = sum(entry.byte_size for entry in pending)
-    discarded: list[AppendOrder] = []
-    if incoming.byte_size > capacity_bytes - GLOBAL_LOSS_RESERVE_BYTES:
-        discarded.append(incoming.candidate.order)
-        if incoming.candidate.kind == "event":
-            losses.ordinary(incoming)
-        else:
-            losses.irreducible(incoming.loss_start, incoming.when, incoming)
-    else:
+    candidates = dict(remaining)
+    if incoming.byte_size <= capacity_bytes - GLOBAL_LOSS_RESERVE_BYTES:
+        candidates[incoming.candidate.order] = incoming
+    priority = retry_eviction_priority(tuple(entry.candidate for entry in candidates.values()))
+    delta = plan_indexed_overflow(
+        incoming,
+        payload_bytes=sum(entry.byte_size for entry in pending),
+        capacity_bytes=capacity_bytes,
+        stream_losses=streams,
+        stream_loss_bytes=sum(len(m.projection().canonical_bytes) for m in stream_losses),
+        global_loss=global_loss,
+        superseded_states=(candidates[order] for order in priority.superseded_states),
+        events=(candidates[order] for order in priority.events),
+        all_entries=candidates.values(),
+    )
+    if delta.retained_incoming:
         remaining[incoming.candidate.order] = incoming
-        payload_bytes += incoming.byte_size
-    priority = retry_eviction_priority(tuple(entry.candidate for entry in remaining.values()))
-    for tier in (priority.superseded_states, priority.events):
-        for order in tier:
-            if payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES <= capacity_bytes:
-                break
-            entry = remaining.pop(order)
-            payload_bytes -= entry.byte_size
-            discarded.append(order)
-            losses.ordinary(entry)
-    if payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES > capacity_bytes:
-        if losses.global_loss is None:
-            if losses.streams:
-                first_marker = next(iter(losses.streams.values()))
-                losses.irreducible(first_marker.first_lost_at, first_marker.last_lost_at, incoming)
-    while payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES > capacity_bytes:
-        # Ordinary tiers are exhausted; every remaining item is now protected.
-        order = next(iter(remaining))
-        entry = remaining.pop(order)
-        payload_bytes -= entry.byte_size
-        discarded.append(order)
-        losses.irreducible(entry.loss_start, entry.when, incoming)
+    for order in delta.discarded:
+        remaining.pop(order, None)
+    if delta.replace_streams:
+        streams.clear()
+    streams.update((marker.stream_ref, marker) for marker in delta.stream_updates)
     return OverflowAdmissionPlan(
         tuple(remaining),
-        tuple(discarded),
-        tuple(losses.streams[ref] for ref in sorted(losses.streams)),
-        losses.global_loss,
-        payload_bytes,
-        losses.byte_size,
+        delta.discarded,
+        tuple(streams[ref] for ref in sorted(streams)),
+        delta.global_loss,
+        delta.payload_bytes,
+        delta.stream_loss_bytes,
     )

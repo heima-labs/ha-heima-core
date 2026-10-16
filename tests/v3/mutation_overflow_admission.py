@@ -34,14 +34,14 @@ MUTATIONS = (
     ),
     (
         "swap_ordinary_tiers",
-        "for tier in (priority.superseded_states, priority.events):",
-        "for tier in (priority.events, priority.superseded_states):",
+        "for tier in (superseded_states, events):",
+        "for tier in (events, superseded_states):",
         "test_superseded_states_are_dropped_before_older_events_and_latest_remains",
     ),
     (
         "ignore_marker_cost_during_ordinary_selection",
-        "if payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES <= capacity_bytes:",
-        "if payload_bytes + GLOBAL_LOSS_RESERVE_BYTES <= capacity_bytes:",
+        "while payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES > capacity_bytes:\n            entry = next(candidates, None)",
+        "while payload_bytes + GLOBAL_LOSS_RESERVE_BYTES > capacity_bytes:\n            entry = next(candidates, None)",
         "test_capacity_boundary_includes_existing_loss_and_reserve_once",
     ),
     (
@@ -52,8 +52,8 @@ MUTATIONS = (
     ),
     (
         "ordinary_global_loss_advances_invalidation",
-        "self.global_loss = extend_global_loss(self.global_loss, entry.loss_start, entry.when)",
-        "self.global_loss = advance_global_invalidation(extend_global_loss(self.global_loss, entry.loss_start, entry.when), entry.when, entry.candidate.order)",
+        "self.global_changed = True\n            return",
+        "self.global_changed = True\n            self.invalidation, self.order = entry.when, entry.candidate.order\n            return",
         "test_global_epoch_ordinary_loss_extends_without_invalidating_again",
     ),
     (
@@ -70,8 +70,8 @@ MUTATIONS = (
     ),
     (
         "ignore_replaced_loss_markers",
-        "replaced_losses=tuple(self.streams.values()),",
-        "replaced_losses=(),",
+        "for marker in self.original.values():",
+        "for marker in ():",
         "test_global_replacement_preserves_old_stream_loss_start_and_keeps_remaining_boundaries",
     ),
     (
@@ -82,9 +82,9 @@ MUTATIONS = (
     ),
     (
         "keep_old_stream_markers_after_global_opening",
-        "self.streams.clear()",
-        "pass",
-        "test_marker_growth_can_require_global_without_dropping_a_latest_state",
+        "self.replace_streams = True",
+        "self.replace_streams = False",
+        "test_global_replacement_preserves_old_stream_loss_start_and_keeps_remaining_boundaries",
     ),
 )
 

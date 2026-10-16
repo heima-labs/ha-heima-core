@@ -2,7 +2,19 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: full-cycle append sealing/loss-free composition
+> Latest implementation — 2026-10-16: approved incremental overflow indexes implemented
+> and verified on parent `e1c6de4`; committed with this checkpoint (use Git for hash).
+> Read testing/INCREMENTAL_OVERFLOW.md and its mutant review. Full suite 2,156 passed.
+> Repeated 32 MiB saturation: ~0.031 ms per admission; mass budget shrink still costs
+> ~307 ms locally. Next resolve mass-eviction latency before live HA wiring.
+
+> Previous review — 2026-10-16, code HEAD `e1c6de4`: confirmed P1 in synchronous
+> overflow admission (~2.87 s per event at the 32 MiB queue budget on this arm64 host).
+> Read testing/CRITICAL_REVIEW_20261016_PERSISTENCE.md and the final WORKING_CONTEXT
+> checkpoint for the pre-fix measurements. The incremental checkpoint above
+> supersedes its pending-work state; mass-eviction latency remains open.
+
+> Previous implementation checkpoint — 2026-10-16: full-cycle append sealing/loss-free composition
 > committed with this checkpoint (use Git for hash), parent `f1f561e`.
 > Planning `907fdf2` clean/read-only. Read testing/CYCLE_SEAL.md and CYCLE_SEAL_MUTANTS.md.
 > This is an allocator completion boundary, not HA intake/forwarding/durability proof.
@@ -2837,3 +2849,76 @@ actual mutating-write outcomes to PersistenceHealth and health tracker outside
 cycles; keep no-op/read/closed-refusal exclusions. Completion is not a durable
 receipt or fresh HA barrier. Clean shutdown/hydration/re-seed/closure remain future.
 Read current specs/dependencies and verify/commit each bounded block automatically.
+
+## Checkpoint — critical persistence review, 2026-10-16
+
+Reviewed e1c6de4 and recent queue/health/atomic-cycle/sealing commits against clean
+read-only planning 907fdf2. One confirmed P1: synchronous overflow admission rebuilds
+all queued metadata and serializes loss markers twice per pending fact. At the real
+32 MiB budget, 79,144 tiny events produce ~2.87 seconds per new overflowing admission
+on this native arm64 host. Deterministic 5,000-record probe: 10,008 marker projections
+for one admission. See testing/CRITICAL_REVIEW_20261016_PERSISTENCE.md for source
+locations, reproduction, evidence, scope and limitations. No other confirmed
+functional defect found in the reviewed primitives; missing shared host/recovery
+integration remains pending, not completed by these commits.
+
+Full suite rerun: 2,130 passed (11.04 s), with Hypothesis in-memory-db fallback
+warnings under sandbox. Ruff lint/format (123 files) and mypy (47 sources) passed.
+No source/test edits or fresh mutation campaign; no HA/Pi benchmark, planning edit,
+push or deploy. Review/handoff documentation is uncommitted; code remains e1c6de4.
+
+### Exact next action
+
+Fix P1 overflow CPU cost before live coordinator/HA wiring. First add a failing
+structural regression, preserve staged validation/loss/priority/lease identity,
+reduce per-admission queue-wide reconstruction and marker serialization, and repeat
+full-budget pressure measurements plus five-method verification. Do not assume
+removing duplicate serialization alone resolves the repeated full scans. Continue
+independent durable accounting/host/validity work after this gate. No new spec or
+numerical latency policy was approved by the review. Commit each completed verified
+code block under standing authorization.
+
+## Checkpoint — approved incremental overflow indexes, 2026-10-16
+
+Developer approved the metadata-memory tradeoff. Parent e1c6de4, planning 907fdf2
+read-only. Added eviction_index.py (latest-state refs, event ordered set, indexed
+superseded min-heap); updated pending_facts.py (ordered storage and validated delta)
+and fact_retry_queue.py (lazy priority planning, eager index cleanup on drop/ack).
+overflow_admission.py now shares one policy engine between indexed owner and the
+existing fully validated snapshot wrapper. Changed stream ranges/global extent
+are accumulated locally and serialized at completion; no hypothetical marker per
+retained fact. No additional payload journal, worker or dependency.
+
+Three regressions failed before the fix as expected. Added incremental properties,
+exact-fit event/legacy retention/zero-reserve/revision/heap/drain tests and bulk
+marker-serialization checks. Preserved FIFO priorities, protected-state/global
+fallback, loss ranges/invalidation, marker version identity, high-water fencing and
+single active writer lifetime. Public queue/lease semantics are unchanged. Updated
+old semantic mutation selectors for refactored code, not their intended defects.
+Permanent mutmut scope adds the new index; benchmark script is explicit local use.
+
+Evidence: testing/INCREMENTAL_OVERFLOW.md and INCREMENTAL_OVERFLOW_MUTANTS.md.
+Final gates repeated in actual implementation worktree: 2,156 V3 tests pass
+(15.53 s, seed3145), Ruff lint/format (127 files) and mypy (48 sources) pass.
+Hypothesis storage was redirected to /private/tmp; no database-fallback warnings. Final mutmut: 1,276/979 killed/297 inspected equivalents,
+no timeouts/errors. Supplementary seeds 13+15+4 killed. 10,000 differential admissions
+match pre-fix planner (seed41046). 32 MiB/79,144 events: steady pressure median
+0.0313 ms vs previous 2,871.87 ms. This is native arm64 local evidence, not Pi/HA.
+
+A real-sized 64 MiB -> 32 MiB budget reduction still discards 79,166 records in
+~307 ms (indicative measurement). Synthetic reserve-only collapse: ~237 ms. The
+repeated full-queue reconstruction defect is corrected; synchronous mass eviction
+and object reclamation remain open latency concerns. Do not claim complete §4.6
+responsiveness or slow-hardware certification. No numerical time budget approved.
+Review docs from the preceding turn are included with this verified code block.
+No planning/V2 edits, public HA/schema change, push or deploy. Automatic signed
+commit follows verification; use Git for hash and actual status on resumption.
+
+### Exact next action
+
+Resolve mass-eviction/reclamation latency under large new items and budget shrink,
+preserving the same approved drop order, exact loss and byte accounting, bounded
+metadata, active-lease safety and serialized ownership. Present any needed product
+choice before changing semantics. No live queue/HA wiring until this concern is
+resolved. Common writer host, independent audit/continuity/loss durability inventory,
+latest-value validity and recovery remain the subsequent integration work.

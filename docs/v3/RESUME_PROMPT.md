@@ -2,7 +2,19 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: full-cycle append sealing/loss-free composition
+> Latest implementation — 2026-10-16: approved incremental overflow indexes implemented
+> and verified on parent `e1c6de4`; committed with this checkpoint (use Git for hash).
+> Read testing/INCREMENTAL_OVERFLOW.md and its mutant review. Full suite 2,156 passed.
+> Repeated 32 MiB saturation: ~0.031 ms per admission; mass budget shrink still costs
+> ~307 ms locally. Next resolve mass-eviction latency before live HA wiring.
+
+> Previous review — 2026-10-16, code HEAD `e1c6de4`: confirmed P1 in synchronous
+> overflow admission (~2.87 s per event at the 32 MiB queue budget on this arm64 host).
+> Read testing/CRITICAL_REVIEW_20261016_PERSISTENCE.md and the final WORKING_CONTEXT
+> checkpoint for the pre-fix measurements. The incremental checkpoint above
+> supersedes its pending-work state; mass-eviction latency remains open.
+
+> Previous implementation checkpoint — 2026-10-16: full-cycle append sealing/loss-free composition
 > committed with this checkpoint (use Git for hash), parent `f1f561e`.
 > Planning `907fdf2` clean/read-only. Read testing/CYCLE_SEAL.md and CYCLE_SEAL_MUTANTS.md.
 > This is an allocator completion boundary, not HA intake/forwarding/durability proof.
