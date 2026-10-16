@@ -2,11 +2,11 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: FactRetryQueue and shared-worker reconciliation
-> committed with the latest checkpoint (use Git). Previous parent `b8374a1`.
-> Read final WORKING_CONTEXT and testing/FACT_RETRY_QUEUE.md plus mutant review.
-> Logical bytes are bounded; detached lease refs are separately reported.
-> Full cycle/boundary/audit SQL, recovery and HA wiring remain pending. No push.
+> Latest checkpoint — 2026-10-16: CA4-109/110 runtime health implemented against
+> planning `907fdf2` (clean, read-only); prior source `7c77c49`.
+> Read final WORKING_CONTEXT, testing/RUNTIME_HEALTH.md and RUNTIME_HEALTH_MUTANTS.md.
+> Clarification RUNTIME_HEALTH_CA4109.md is RESOLVED. No Layer6/8/SQL-host wiring.
+> This verified code/evidence/handoff block is committed together; use Git for hash.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -562,3 +562,23 @@ and dispatch, then validity/recovery, before live integration. Account separatel
 for detached payloads still held by a worker. Do not create another fact journal.
 Current planning dirty CA4-109 adds L0 health occurrences; no queue rule changed.
 Commit each verified block; push/merge/deploy require separate authorization.
+
+## Latest next action — CA4-109 stopped at specification review
+
+Implementation HEAD 7c77c49 unchanged. Planning e170995 read-only, clean. Read
+clarifications/RUNTIME_HEALTH_CA4109.md: exact persistence-failure recovery criterion
+is missing, and the operation_id formula aliases distinct returning cause changes
+in one episode. Both need Claude's normative clarification before health code.
+Review/handoff docs uncommitted, following supplied no-commit instruction. Resource
+telemetry is not runtime error; activation is not implemented. Only formula
+reproducer ran; no new full suite/mutation/gates. Prior 1988-test baseline stands.
+
+## Latest next action — runtime health CA4-110 implemented
+
+Read final WORKING_CONTEXT and RUNTIME_HEALTH evidence. Both CA4-109 blockers are
+resolved by planning 907fdf2. Health contract/tracker and persistence owner exist,
+but no SQL host, activation, Layer6/8 delivery or HA wiring. Future host supplies
+ordered actual-write outcomes/retained-work releases and explicit manifest state;
+observe only outside cycles, retry original immutable occurrence. Continue the
+full-cycle persistence/continuity/audit host work. Commit each verified block under
+the standing developer instruction; push/deploy/merge still need separate authority.

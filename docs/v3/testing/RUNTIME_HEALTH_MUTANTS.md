@@ -1,0 +1,143 @@
+# Runtime health CA4-109/110 mutation review — 2026-10-16
+
+Python 3.14.5, existing pinned mutmut. Isolated copy, temporarily scope
+`[tool.mutmut].only_mutate` to contracts/runtime_health.py,
+runtime/runtime_health.py and runtime/persistence_health.py.
+Command `.venv-v3/bin/mutmut run --max-children 4`; inspect results/show for every
+survivor. Restore permanent scope afterwards. Initial 244: 149 killed, 95 survived.
+Added the concrete invalid uppercase-X digest case, closing that validation gap;
+correct production code unchanged. Strengthened the exact-transition-2 retry test
+through the actual last_occurrence getter. Fresh final **244 completed, 150 killed,
+94 survived**, zero error/timeout/skipped/untested/interrupted. Every final ID
+matched to its reviewed diff; no new unexplained survivor.
+
+## Equivalent survivors
+
+92 mutate only the human-readable argument of the same exception class. Verified
+unchanged rejection/branch/side effects/result. No normative prose contract or
+caller string matching exists; asserting capitalization/decorations/None would
+not test runtime health semantics. Exact IDs relative to custom_components.heima.v3:
+
+```text
+contracts.runtime_health.x__identity_text__mutmut_3
+contracts.runtime_health.x__identity_text__mutmut_4
+contracts.runtime_health.x__identity_text__mutmut_5
+contracts.runtime_health.x__identity_text__mutmut_6
+contracts.runtime_health.x__identity_text__mutmut_8
+contracts.runtime_health.x__identity_text__mutmut_9
+contracts.runtime_health.x__identity_text__mutmut_10
+contracts.runtime_health.x__identity_text__mutmut_11
+contracts.runtime_health.x__sequence__mutmut_3
+contracts.runtime_health.x__sequence__mutmut_4
+contracts.runtime_health.x__sequence__mutmut_5
+contracts.runtime_health.x__sequence__mutmut_6
+contracts.runtime_health.x__sequence__mutmut_9
+contracts.runtime_health.x__sequence__mutmut_10
+contracts.runtime_health.x__sequence__mutmut_11
+contracts.runtime_health.x__sequence__mutmut_12
+contracts.runtime_health.x_canonical_error_causes__mutmut_3
+contracts.runtime_health.x_canonical_error_causes__mutmut_4
+contracts.runtime_health.x_canonical_error_causes__mutmut_5
+contracts.runtime_health.x_canonical_error_causes__mutmut_6
+contracts.runtime_health.x_canonical_error_causes__mutmut_9
+contracts.runtime_health.x_canonical_error_causes__mutmut_10
+contracts.runtime_health.x_canonical_error_causes__mutmut_11
+contracts.runtime_health.x_canonical_error_causes__mutmut_12
+contracts.runtime_health.x_canonical_error_causes__mutmut_14
+contracts.runtime_health.x_canonical_error_causes__mutmut_15
+contracts.runtime_health.x_canonical_error_causes__mutmut_16
+contracts.runtime_health.x_canonical_error_causes__mutmut_17
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_4
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_5
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_6
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_7
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_12
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_13
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_14
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_15
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_19
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_20
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_21
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_22
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_24
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_25
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_26
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_27
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_31
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_32
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_33
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_34
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_36
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_37
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_38
+contracts.runtime_health.xǁRuntimeHealthOccurrenceǁ__post_init____mutmut_39
+runtime.persistence_health.x__write_kind__mutmut_3
+runtime.persistence_health.x__write_kind__mutmut_4
+runtime.persistence_health.x__write_kind__mutmut_5
+runtime.persistence_health.x__write_kind__mutmut_6
+runtime.persistence_health.x__write_kind__mutmut_8
+runtime.persistence_health.x__write_kind__mutmut_9
+runtime.persistence_health.x__write_kind__mutmut_10
+runtime.persistence_health.x__write_kind__mutmut_11
+runtime.persistence_health.xǁDurableWriteOutcomeǁ__post_init____mutmut_4
+runtime.persistence_health.xǁDurableWriteOutcomeǁ__post_init____mutmut_5
+runtime.persistence_health.xǁDurableWriteOutcomeǁ__post_init____mutmut_6
+runtime.persistence_health.xǁDurableWriteOutcomeǁ__post_init____mutmut_7
+runtime.persistence_health.xǁDurableWriteOutcomeǁ__post_init____mutmut_15
+runtime.persistence_health.xǁDurableWriteOutcomeǁ__post_init____mutmut_16
+runtime.persistence_health.xǁDurableWriteOutcomeǁ__post_init____mutmut_17
+runtime.persistence_health.xǁDurableWriteOutcomeǁ__post_init____mutmut_18
+runtime.persistence_health.xǁDurableWriteOutcomeǁ__post_init____mutmut_21
+runtime.persistence_health.xǁDurableWriteOutcomeǁ__post_init____mutmut_22
+runtime.persistence_health.xǁDurableWriteOutcomeǁ__post_init____mutmut_23
+runtime.persistence_health.xǁDurableWriteOutcomeǁ__post_init____mutmut_24
+runtime.persistence_health.xǁPersistenceHealthǁ__init____mutmut_3
+runtime.persistence_health.xǁPersistenceHealthǁ__init____mutmut_4
+runtime.persistence_health.xǁPersistenceHealthǁ__init____mutmut_5
+runtime.persistence_health.xǁPersistenceHealthǁ__init____mutmut_6
+runtime.persistence_health.xǁPersistenceHealthǁrecord__mutmut_4
+runtime.persistence_health.xǁPersistenceHealthǁrecord__mutmut_5
+runtime.persistence_health.xǁPersistenceHealthǁrecord__mutmut_6
+runtime.persistence_health.xǁPersistenceHealthǁrecord__mutmut_7
+runtime.persistence_health.xǁPersistenceHealthǁ_require_kind__mutmut_3
+runtime.persistence_health.xǁPersistenceHealthǁ_require_kind__mutmut_4
+runtime.persistence_health.xǁPersistenceHealthǁ_require_kind__mutmut_5
+runtime.persistence_health.xǁPersistenceHealthǁ_require_kind__mutmut_6
+runtime.runtime_health.xǁRuntimeHealthTrackerǁobserve__mutmut_3
+runtime.runtime_health.xǁRuntimeHealthTrackerǁobserve__mutmut_4
+runtime.runtime_health.xǁRuntimeHealthTrackerǁobserve__mutmut_5
+runtime.runtime_health.xǁRuntimeHealthTrackerǁobserve__mutmut_6
+runtime.runtime_health.xǁRuntimeHealthTrackerǁobserve__mutmut_9
+runtime.runtime_health.xǁRuntimeHealthTrackerǁobserve__mutmut_10
+runtime.runtime_health.xǁRuntimeHealthTrackerǁobserve__mutmut_11
+runtime.runtime_health.xǁRuntimeHealthTrackerǁobserve__mutmut_12
+```
+
+Two local equivalents:
+
+- `contracts.runtime_health.x__identity_text__mutmut_12`: validates canonical JSON
+  for None instead of value. Primitive type and nonempty checks still run. The
+  run_id path subsequently canonicalizes the complete [run_id, sequence], rejecting
+  unpaired surrogates anyway. The occurrence operation_id path checks exact length
+  and lowercase ASCII hex next: every admitted digest is canonical JSON text, and
+  noncanonical strings reject as ValueError either way. Both call paths preserve
+  admitted values, exception classes and state. No other caller exists.
+- `runtime.runtime_health.xǁRuntimeHealthTrackerǁ__init____mutmut_5`: constructor's
+  run-id validation computes the unused hash at sequence 2 instead of 1. Both
+  constants are valid; run-id validation is identical, the return is unused, and
+  the actual emitted sequence is independently initialized to zero. No effect on
+  any transition, run identity, exception or result.
+
+## Semantic supplements
+
+`mutation_runtime_health.py`: **10/10 killed** on final tests, green baseline,
+expected named pytest exit-1 failures only (collection/no-selection errors rejected).
+Frozen/slots for both records (four), copied rather than identical retry occurrence,
+sequence removed from identity, reverse canonical order, clearing retained failed
+kinds on unrelated success, clearing latest-failure state on owner release, and
+non-outcomes treated as recovery. Disposable source copies only.
+
+The consumer Protocol has no executable delivery body; no consumer/host/SQL/HA
+mutation evidence is claimed. No arbitrary score gate is introduced. New contract
+identity/validation and state machines are covered; future dispatch ordering,
+actual-operation classification, activation and consumer I/O remain integration work.

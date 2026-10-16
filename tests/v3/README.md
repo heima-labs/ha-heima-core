@@ -249,3 +249,13 @@ and no scan on ordinary append. Evidence: [FACT_RETRY_QUEUE](../../docs/v3/testi
 and [mutation review](../../docs/v3/testing/FACT_RETRY_QUEUE_MUTANTS.md).
 Run `.venv-v3/bin/python tests/v3/mutation_fact_retry_queue.py` for semantic seeds.
 Fact container only: full-cycle/boundary/audit SQL and HA integration remain future.
+
+### Runtime health CA4-109/110
+
+`runtime/test_runtime_health.py` checks the cause transition table, exact canonical
+identity/validation, both §13 write/identity scenarios, independent cause effects,
+persistence-predicate MC/DC and seeded operation histories. Evidence:
+[RUNTIME_HEALTH](../../docs/v3/testing/RUNTIME_HEALTH.md) and
+[mutants](../../docs/v3/testing/RUNTIME_HEALTH_MUTANTS.md). Semantic supplements:
+`.venv-v3/bin/python tests/v3/mutation_runtime_health.py`.
+Host actual-write/activation wiring and Layer6/8 consumers remain unimplemented.

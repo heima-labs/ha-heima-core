@@ -2,11 +2,11 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: source parent `b8374a1`; FactRetryQueue,
-> atomic fact/marker admission and in-flight reconciliation committed with this
-> checkpoint (use Git for hash). Upstream remains `2e51cee`, no push requested.
-> Read testing/FACT_RETRY_QUEUE.md and FACT_RETRY_QUEUE_MUTANTS.md.
-> Full cycle/boundary/audit SQL, diagnostics host, baseline recovery and HA remain pending.
+> Latest checkpoint — 2026-10-16: CA4-109/110 runtime health implemented against
+> planning `907fdf2` (clean, read-only); prior source `7c77c49`.
+> Read final WORKING_CONTEXT, testing/RUNTIME_HEALTH.md and RUNTIME_HEALTH_MUTANTS.md.
+> Clarification RUNTIME_HEALTH_CA4109.md is RESOLVED. No Layer6/8/SQL-host wiring.
+> This verified code/evidence/handoff block is committed together; use Git for hash.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -2661,3 +2661,86 @@ proof of durable baseline/coverage. Adapt boundary/audit ownership to the same
 budget rather than wiring a fact-only path prematurely. Respect logical versus
 pinned worker memory accounting. Read current planning dependencies first; then
 complete a bounded slice, verify all five techniques and commit automatically.
+
+## Checkpoint — CA4-109 pre-code review, 2026-10-16
+
+Read supplied CA4-109 prompt and current planning e170995 (clean), AGENTS/workflow/
+registry, L0 §10.1/§13 and relevant §4.1/4.4/4.5/4.7, CA4-109 review/backlog,
+L6 §4.3/§11 and L8 §10.3 context. Reviewed transaction writer, fact retry queue,
+pending facts, planner/loss values, continuity accounting, generation records and
+producer fences. No authoritative persistence-error owner or composed manifest
+activation implementation exists. Proposed coordinator owner:
+`runtime/persistence_health.py` fed by actual host write outcomes; not implemented.
+Resource RuntimeHealthSnapshot references are correct, no naming fix needed.
+Overflow/gap diagnostics must remain independent degradation.
+
+Stopped before runtime code per the supplied prompt's ambiguity rule:
+
+1. L0 §10.1/§13 and L6 §11 do not select the exact successful operation that clears
+   persistence_write_failing (real write vs empty/read-only commit, connection
+   recreation, failed work retry vs another write). Do not invent this criterion.
+2. The §10.1 operation_id formula collides for repeated causes_changed to the same
+   cause set within one still-open episode. This contradicts per-transition
+   occurrences and outbox uniqueness §4.5/L6 §4.3. Exact formula reproducer confirmed
+   transitions 2 and 4 have identical IDs. No tracker code used/added.
+
+Prompt, review, scenarios and reproduction evidence:
+`clarifications/RUNTIME_HEALTH_CA4109.md`. Planning untouched. Only documentation
+changed, uncommitted; no completed code block in this stopped review. Follow the
+supplied task's no-commit instruction. No new gates run; last code evidence still
+1988 tests at 7c77c49. No Layer 6/8 code, schema or HA change.
+
+### Exact next action
+
+Give Claude RUNTIME_HEALTH_CA4109.md and wait for normative clarification/commit.
+Then re-read current owning/dependent sections, implement health contract/tracker
+and agreed actual-write outcome ownership with five-method evidence. Keep manifest
+activation an explicit tested input until its real owner exists. Do not infer
+health from retry calls, overflow, backlog or incomplete observation. The prior
+queue/cycle persistence next steps remain valid after this directed CA4-109 task.
+
+## Checkpoint — CA4-109/110 runtime health, 2026-10-16
+
+Planning 907fdf2 is clean and read-only; both blockers in RUNTIME_HEALTH_CA4109.md
+resolved and marked historical. Runtime error causes remain closed and separate
+from resource telemetry, overflow/gaps and degradation diagnostics.
+
+Added contracts/runtime_health.py: immutable RuntimeHealthOccurrence with canonical
+nonempty causes, transition_sequence, exact SHA-256 domain/[run_id, sequence] ID,
+EvidenceInstant validation, canonical builder and read-only consumer Protocol.
+RuntimeHealthTracker owns one run's transition count/current causes/latest occurrence;
+identical input emits nothing, restored carries last causes, return to old causes
+gets a new ID. A consumer retains the original immutable occurrence for exact retry;
+only the latest is kept by tracker (no delivery journal). Host supplies fresh run_id.
+
+Added runtime/persistence_health.py: one authoritative persistence failure owner,
+finite injected write-kind inventory, typed DurableWriteOutcome(kind,outcome,retained)
+and None for explicit non-outcomes. Uncertainty counts as failure. Actual commits
+clear the latest-failure flag and that kind; release removes only retained failed
+work. No inference from queue.retry, backlog, overflow or lost observation proof.
+The two-condition OR has MC/DC evidence; source is payload-free and has no I/O.
+
+No authoritative composed activation or shared persistence dispatch/settlement host
+exists yet. no_active_manifest remains an explicit tested bool. Write outcomes
+and retained-work releases are tested directly; future host must classify actual
+mutating transactions (including needed setup), order settlements once and sample
+tracker after changes. SQL primitive unchanged; no Layer6/8 implementation. Consumers
+will receive occurrences outside cycles; causes_changed is audit only in Layer6.
+
+Evidence and commands: testing/RUNTIME_HEALTH.md and RUNTIME_HEALTH_MUTANTS.md.
+Prior uncommitted review/handoff incorporated as relevant history, not overwritten.
+No new dependency, schema/HA public contract change, planning edit, push or deploy.
+The developer's standing automatic-commit instruction authorizes this verified block;
+source/tests/evidence and handoff are committed together without requesting it again.
+
+### Exact next action
+
+Continue full-cycle persistence/continuity-audit ownership and the common dedicated
+writer host from the fact-queue checkpoint. At host integration, report only actual
+durable-write outcomes (not reads, bare setup, empty commits or closed refusals),
+release failed-kind state when its owner ceases retention, then observe health with
+actual manifest activation state. Deliver returned occurrences read-only outside
+cycles; do not expose them to resolvers/policies/ApplyStep. Persist source refs,
+loss/invalidation metadata and full-cycle markers atomically and fence baseline
+validity/recovery before connecting fact admission to HA. No additional CA4-110
+clarification remains. Keep all five test techniques and automatic verified commits.
