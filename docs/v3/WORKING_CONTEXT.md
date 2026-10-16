@@ -3160,6 +3160,48 @@ matched accounting integration. Expected files: sqlite_queue_loss.py, focused
 storage tests, five-method evidence and handoff. Global epochs, callback membership,
 watermark retirement and live HA admission remain next dependent blocks.
 
+## Current task — durable open global overflow epoch
+
+Planning Layer 0 §4.6 requires the global loss extent and separate baseline
+invalidation position to be durable before facts relying on them. Add an
+explicitly identified, single-open-epoch SQL row with exact replay and monotonic
+extension/advancement. Preserve the opening identity across retry/restart; reject
+another open epoch and changed data under an existing position. Exercise real
+SQLite transaction composition and rollback. Do not infer closure from this row:
+§4.6 requires fresh complete HA intake plus full-cycle accounting, whose owner
+is still absent. Expected files: global loss SQL, tests, evidence, handoff.
+
+## Checkpoint — durable open global overflow epoch, 2026-10-16
+
+Implementation parent `c6cfedf`; planning HEAD `8ac56eb`, clean/read-only.
+Planning changes since the last task concerned Layer 8 guided startup and did
+not alter the owning Layer 0 contract. Added `storage/sqlite_global_queue_loss.py`:
+one stable owner-assigned epoch id, a unique open slot, persistent first/last
+loss and separate invalidation instant/append position. Exact replay is a
+no-op; extent extension and invalidation advancement are monotonic. A different
+open id, a closed id, regression or conflicting instant is rejected. The SQL
+operation validates the stored epoch before extending it; corrupt durable
+instants cannot become a base for new proof. It does not close an epoch or
+certify baseline recovery. Transaction composition and rollback, restart
+persistence and closed-slot behavior are covered by real SQLite tests.
+
+Final actual-worktree suite: 2,284 passed, seed 3145. Ruff lint/format passed
+on 139 files, mypy on 53 sources, `git diff --check` passed. Isolated mutation
+campaign on final source: 149 generated, 121 killed, 28 reviewed equivalent,
+zero timeout/error; equality-boundary and stored-corruption survivors were
+killed by new tests. Five
+techniques and design limits are in `testing/SQLITE_GLOBAL_QUEUE_LOSS.md`.
+No planning or V2 edit, push, deploy, or live HA test.
+
+### Exact next action
+
+Define a trusted full-cycle/HA-intake closure owner and typed proof that all
+accepted fact, independent audit and continuity/loss obligations through its
+append boundary have matched durable outcomes. Then atomically store closure
+identity/accounting and clear the open slot; continue per-key latest-value
+invalidation/recovery storage. Connect the concrete transaction composer and
+watermark retirement only after producer-complete accounting is established.
+
 ## Checkpoint — durable ordinary stream loss SQL, 2026-10-16
 
 Planning HEAD `dfa779f`; its worktree gained unrelated Layer 8/CA4-113 edits
