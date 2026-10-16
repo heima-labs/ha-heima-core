@@ -78,6 +78,17 @@ class GlobalEpochWrite:
             1,
         )
         if not rows:
+            cursor = connection.execute(
+                """SELECT invalidation_cycle_id, invalidation_ordinal
+                   FROM global_queue_loss_epochs_v1
+                   ORDER BY invalidation_cycle_id DESC, invalidation_ordinal DESC LIMIT 1"""
+            )
+            try:
+                previous = cursor.fetchone()
+            finally:
+                cursor.close()
+            if previous is not None and (expected[4], expected[5]) <= previous:
+                raise ValueError("New global epoch must follow every earlier invalidation")
             connection.execute(
                 """INSERT INTO global_queue_loss_epochs_v1
                    (epoch_id, first_lost_at, last_lost_at, invalidated_at,

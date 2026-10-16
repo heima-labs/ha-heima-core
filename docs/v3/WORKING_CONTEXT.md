@@ -3339,3 +3339,43 @@ while a new overflow cannot be hidden by an in-flight close, including restart
 after an uncertain commit. Then connect the closure primitive to exact matched
 durable accounting and continue per-key baseline invalidation/recovery. Do not
 publish global coverage from this primitive alone.
+
+## Checkpoint — durable per-key baseline validity, 2026-10-17
+
+Implementation parent `3fbb573`; planning HEAD `03c7595`, clean/read-only.
+Layer 0 §4.6 still owns global closure and per-key recovery. The previous
+closure SQL compare-and-set cannot detect a new *in-memory* overflow while its
+worker commit is in flight; a single process-local version check does not close
+that race. No live closure wiring or coverage publication was added.
+
+Added `storage/sqlite_baseline_validity.py`: one compact key-to-cycle-fact
+reference for the latest acknowledged seed, with exact state fact bytes and
+cycle marker checked before write. A seed must follow the latest persisted
+global invalidation. The read check compares each key against the latest
+durable invalidation; further invalidation or a newer global epoch makes old
+seeds noncurrent without scanning all keys. Older late acknowledgements cannot
+roll a newer seed back. No second fact payload queue or live-state mutation.
+Hardened `GlobalEpochWrite` so each newly opened epoch has a later invalidation
+position than prior epochs; this preserves a single latest generation. Updated
+the affected earlier storage fixtures to use genuinely later epochs.
+
+The future owner must compose seed metadata with its cycle fact batch in the
+same transaction and acknowledge both only after the matched writer COMMIT;
+calling the seed primitive after an older fact commit alone is not sufficient
+to claim the specified atomic baseline recovery. Fresh producer authority,
+fair capacity-aware scheduling, the global closure admission/crash fence and
+coverage integration remain outstanding. See `testing/BASELINE_VALIDITY.md`.
+No planning/V2 edit or live HA/hardware test.
+
+Focused storage tests: 55 passed; final full V3 suite: 2,357 passed, seed 3145.
+Ruff lint/format on 147 files, mypy on
+57 sources, `git diff --check` pass. Mutation in an isolated copy: 300
+generated, 245 killed, 55 reviewed equivalents; no timeout/error.
+
+### Exact next action
+
+Build the coordinator-owned transactional composition that binds cycle facts,
+loss declarations, baseline validity and exact accounting receipts to the
+same ordered write. Resolve the nonblocking global closure fence, including
+overflow during commit and restart after uncertain outcomes, before invoking
+the closure SQL or publishing historical completeness.

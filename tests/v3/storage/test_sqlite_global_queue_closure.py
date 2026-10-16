@@ -292,7 +292,8 @@ def test_second_epoch_can_open_after_close_and_old_replay_cannot_hide_it(tmp_pat
     owner.run(GlobalEpochWrite("epoch", loss()))
     operation = candidate()
     owner.run(operation)
-    owner.run(GlobalEpochWrite("next", loss()))
+    later = open_global_loss(at(12), at(12), at(12), AppendOrder(7, 1))
+    owner.run(GlobalEpochWrite("next", later))
     original = rows(path)
     with pytest.raises(ValueError, match="another epoch"):
         owner.run(operation)

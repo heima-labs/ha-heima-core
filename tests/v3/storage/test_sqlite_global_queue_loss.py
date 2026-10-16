@@ -159,13 +159,28 @@ def test_closed_slot_is_never_reopened_by_replay(tmp_path):
     with pytest.raises(ValueError, match="closed"):
         owner.run(GlobalEpochWrite("one", marker()))
     again = writer(path)
-    assert again.run(GlobalEpochWrite("two", marker())) is True
+    later = open_global_loss(at(8), at(8), at(9), AppendOrder(6, 1))
+    assert again.run(GlobalEpochWrite("two", later)) is True
     assert rows(path) == (
         ("one", at(1), at(2), at(5), 5, 3, None),
-        ("two", at(1), at(2), at(5), 5, 3, 1),
+        ("two", at(8), at(8), at(9), 6, 1, 1),
     )
     with pytest.raises(ValueError, match="Another global epoch"):
         again.run(GlobalEpochWrite("one", marker()))
+
+
+def test_new_epoch_after_closed_slot_can_advance_within_same_cycle(tmp_path):
+    path = tmp_path / "v3.db"
+    owner = writer(path)
+    owner.run(GlobalEpochWrite("one", marker()))
+    owner.run(
+        lambda connection: connection.execute(
+            "UPDATE global_queue_loss_epochs_v1 SET open_slot = NULL WHERE epoch_id = 'one'"
+        ).close()
+    )
+    later = open_global_loss(at(5), at(5), at(5), AppendOrder(5, 4))
+    assert owner.run(GlobalEpochWrite("two", later))
+    assert rows(path)[-1][-3:] == (5, 4, 1)
 
 
 @pytest.mark.parametrize(
