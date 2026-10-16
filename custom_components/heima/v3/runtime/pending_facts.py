@@ -58,6 +58,26 @@ class PendingFactLease:
         raise TypeError("Lease a pending prefix through its owning container")
 
 
+@dataclass(frozen=True, slots=True, init=False)
+class PendingFactSnapshot:
+    """Pressure-time view, not a lease or durable receipt.
+
+    Items share the original prepared facts. last_accepted survives a drained
+    queue; lease identifies in-flight references still included in queued_bytes.
+    """
+
+    items: tuple[PreparedPendingFact, ...]
+    queued_bytes: int
+    capacity_bytes: int
+    reserved_bytes: int
+    last_accepted: tuple[AppendOrder, EvidenceInstant] | None
+    lease: PendingFactLease | None
+    _revision: object
+
+    def __init__(self) -> None:
+        raise TypeError("Take a pressure snapshot through its owning container")
+
+
 def _positive_capacity(capacity_bytes: int) -> None:
     if type(capacity_bytes) is not int:
         raise TypeError("Pending capacity requires integer bytes")
@@ -88,6 +108,7 @@ class BoundedPendingFacts:
         self._bytes = 0
         self._last: tuple[AppendOrder, EvidenceInstant] | None = None
         self._active: PendingFactLease | None = None
+        self._revision = object()
 
     @property
     def queued_bytes(self) -> int:
@@ -105,10 +126,34 @@ class BoundedPendingFacts:
     def pending_orders(self) -> tuple[AppendOrder, ...]:
         return tuple(self._items)
 
+    def snapshot(self) -> PendingFactSnapshot:
+        """Allocate an O(n) reference view only when the coordinator needs one."""
+        view = object.__new__(PendingFactSnapshot)
+        object.__setattr__(view, "items", tuple(self._items.values()))
+        object.__setattr__(view, "queued_bytes", self._bytes)
+        object.__setattr__(view, "capacity_bytes", self._capacity)
+        object.__setattr__(view, "reserved_bytes", self._reserve)
+        object.__setattr__(view, "last_accepted", self._last)
+        object.__setattr__(view, "lease", self._active)
+        object.__setattr__(view, "_revision", self._revision)
+        return view
+
+    def require_snapshot(self, view: PendingFactSnapshot) -> None:
+        """Reject foreign/stale views; no awaiting is safe before future mutation.
+
+        This fences only this container, not separate loss metadata or durable
+        validity. A complete admission owner must fence their joint state too.
+        """
+        if type(view) is not PendingFactSnapshot:
+            raise TypeError("Pending decision requires a concrete snapshot")
+        if view._revision is not self._revision:
+            raise RuntimeError("Pending decision snapshot is no longer current")
+
     def publish_capacity(self, capacity_bytes: int) -> None:
         """Apply the latest health-derived budget, without retroactive discards."""
         _positive_capacity(capacity_bytes)
         self._capacity = capacity_bytes
+        self._revision = object()
 
     def try_append(self, item: PreparedPendingFact) -> bool:
         """Return False if overflow handling is needed; never silently lose data.
@@ -134,6 +179,7 @@ class BoundedPendingFacts:
         self._items[order] = item
         self._bytes += item.byte_size
         self._last = (order, item.fact.when)
+        self._revision = object()
         return True
 
     def lease_through(self, end: AppendOrder) -> PendingFactLease:
@@ -159,6 +205,7 @@ class BoundedPendingFacts:
         object.__setattr__(lease, "items", tuple(selected))
         object.__setattr__(lease, "byte_size", size)
         self._active = lease
+        self._revision = object()
         return lease
 
     def _require_lease(self, lease: PendingFactLease) -> None:
@@ -171,6 +218,7 @@ class BoundedPendingFacts:
         """Release a failed/uncertain writer attempt, retaining its ordered facts."""
         self._require_lease(lease)
         self._active = None
+        self._revision = object()
 
     def acknowledge(self, lease: PendingFactLease) -> None:
         """Bookkeeping after durable success; only the trusted host may call this.
@@ -184,3 +232,4 @@ class BoundedPendingFacts:
             del self._items[item.candidate.order]
         self._bytes -= lease.byte_size
         self._active = None
+        self._revision = object()

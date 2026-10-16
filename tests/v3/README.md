@@ -230,3 +230,12 @@ mapped in [OVERFLOW_ADMISSION](../../docs/v3/testing/OVERFLOW_ADMISSION.md);
 scoped campaign and 13 semantic supplements. Run supplements with
 `.venv-v3/bin/python tests/v3/mutation_overflow_admission.py`.
 No live pending-fact mutation, writer lease or recovery is implied by this plan.
+
+### Pressure snapshot revision fences
+
+`runtime/test_pending_snapshot.py` checks immutable shared-object snapshots,
+foreign/stale decision rejection, every queue/lease/budget transition and generated
+operation sequences. Evidence: [PENDING_FENCES](../../docs/v3/testing/PENDING_FENCES.md)
+and [mutation review](../../docs/v3/testing/PENDING_FENCES_MUTANTS.md).
+Run `.venv-v3/bin/python tests/v3/mutation_pending_snapshot.py` for semantic seeds.
+These checks do not apply an overflow plan or acknowledge storage.

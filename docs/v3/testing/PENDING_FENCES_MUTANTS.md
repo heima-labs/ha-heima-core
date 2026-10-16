@@ -1,0 +1,121 @@
+# Pending snapshot mutation review — 2026-10-16
+
+Python 3.14.5, existing pinned mutmut. Isolated source copy, temporary
+`[tool.mutmut].only_mutate = ["custom_components/heima/v3/runtime/pending_facts.py"]`;
+`.venv-v3/bin/mutmut run --max-children 4`. Restore permanent scope afterwards.
+Whole module mutated, including existing queue behavior. Initial: 279 completed,
+196 killed, 83 survived. Inspected all survivor diffs with mutmut show: two
+non-equivalent survivors replaced the initial token or the post-retry token with
+None. Added cross-owner **empty** snapshots and repeated post-retry snapshot
+checks. Correct production source unchanged; these kill the two mutant defects.
+Fresh final: **279 completed, 198 killed, 81 survived**, zero error/timeout/skipped/
+untested/interrupted. Final survivor set checked against every inspected diff.
+
+## Surviving equivalents
+
+All 81 change only prose of a TypeError/ValueError/RuntimeError while leaving its
+class, decision, side effects and return unchanged. No prose contract exists for
+these errors. Tests assert meaningful rejection/exception class; matching
+capitalization/decorations/None arguments would not test an admitted contract.
+Exact IDs (prefix `custom_components.heima.v3.runtime.pending_facts.`):
+
+```text
+xǁPreparedPendingFactǁ__init____mutmut_1
+xǁPreparedPendingFactǁ__init____mutmut_2
+xǁPreparedPendingFactǁ__init____mutmut_3
+xǁPreparedPendingFactǁ__init____mutmut_4
+x_prepare_pending_fact__mutmut_3
+x_prepare_pending_fact__mutmut_4
+x_prepare_pending_fact__mutmut_5
+x_prepare_pending_fact__mutmut_6
+x_prepare_pending_fact__mutmut_12
+x_prepare_pending_fact__mutmut_13
+x_prepare_pending_fact__mutmut_14
+x_prepare_pending_fact__mutmut_15
+xǁPendingFactLeaseǁ__init____mutmut_1
+xǁPendingFactLeaseǁ__init____mutmut_2
+xǁPendingFactLeaseǁ__init____mutmut_3
+xǁPendingFactLeaseǁ__init____mutmut_4
+xǁPendingFactSnapshotǁ__init____mutmut_1
+xǁPendingFactSnapshotǁ__init____mutmut_2
+xǁPendingFactSnapshotǁ__init____mutmut_3
+xǁPendingFactSnapshotǁ__init____mutmut_4
+x__positive_capacity__mutmut_3
+x__positive_capacity__mutmut_4
+x__positive_capacity__mutmut_5
+x__positive_capacity__mutmut_6
+x__positive_capacity__mutmut_9
+x__positive_capacity__mutmut_10
+x__positive_capacity__mutmut_11
+x__positive_capacity__mutmut_12
+xǁBoundedPendingFactsǁ__init____mutmut_4
+xǁBoundedPendingFactsǁ__init____mutmut_5
+xǁBoundedPendingFactsǁ__init____mutmut_6
+xǁBoundedPendingFactsǁ__init____mutmut_7
+xǁBoundedPendingFactsǁ__init____mutmut_10
+xǁBoundedPendingFactsǁ__init____mutmut_11
+xǁBoundedPendingFactsǁ__init____mutmut_12
+xǁBoundedPendingFactsǁ__init____mutmut_13
+xǁBoundedPendingFactsǁ__init____mutmut_15
+xǁBoundedPendingFactsǁ__init____mutmut_16
+xǁBoundedPendingFactsǁ__init____mutmut_17
+xǁBoundedPendingFactsǁ__init____mutmut_18
+xǁBoundedPendingFactsǁrequire_snapshot__mutmut_3
+xǁBoundedPendingFactsǁrequire_snapshot__mutmut_4
+xǁBoundedPendingFactsǁrequire_snapshot__mutmut_5
+xǁBoundedPendingFactsǁrequire_snapshot__mutmut_6
+xǁBoundedPendingFactsǁrequire_snapshot__mutmut_8
+xǁBoundedPendingFactsǁrequire_snapshot__mutmut_9
+xǁBoundedPendingFactsǁrequire_snapshot__mutmut_10
+xǁBoundedPendingFactsǁrequire_snapshot__mutmut_11
+xǁBoundedPendingFactsǁtry_append__mutmut_3
+xǁBoundedPendingFactsǁtry_append__mutmut_4
+xǁBoundedPendingFactsǁtry_append__mutmut_5
+xǁBoundedPendingFactsǁtry_append__mutmut_6
+xǁBoundedPendingFactsǁtry_append__mutmut_12
+xǁBoundedPendingFactsǁtry_append__mutmut_13
+xǁBoundedPendingFactsǁtry_append__mutmut_14
+xǁBoundedPendingFactsǁtry_append__mutmut_15
+xǁBoundedPendingFactsǁtry_append__mutmut_18
+xǁBoundedPendingFactsǁtry_append__mutmut_19
+xǁBoundedPendingFactsǁtry_append__mutmut_20
+xǁBoundedPendingFactsǁtry_append__mutmut_21
+xǁBoundedPendingFactsǁtry_append__mutmut_23
+xǁBoundedPendingFactsǁtry_append__mutmut_24
+xǁBoundedPendingFactsǁtry_append__mutmut_25
+xǁBoundedPendingFactsǁtry_append__mutmut_26
+xǁBoundedPendingFactsǁlease_through__mutmut_2
+xǁBoundedPendingFactsǁlease_through__mutmut_3
+xǁBoundedPendingFactsǁlease_through__mutmut_4
+xǁBoundedPendingFactsǁlease_through__mutmut_5
+xǁBoundedPendingFactsǁlease_through__mutmut_8
+xǁBoundedPendingFactsǁlease_through__mutmut_9
+xǁBoundedPendingFactsǁlease_through__mutmut_10
+xǁBoundedPendingFactsǁlease_through__mutmut_11
+xǁBoundedPendingFactsǁlease_through__mutmut_13
+xǁBoundedPendingFactsǁ_require_lease__mutmut_3
+xǁBoundedPendingFactsǁ_require_lease__mutmut_4
+xǁBoundedPendingFactsǁ_require_lease__mutmut_5
+xǁBoundedPendingFactsǁ_require_lease__mutmut_6
+xǁBoundedPendingFactsǁ_require_lease__mutmut_8
+xǁBoundedPendingFactsǁ_require_lease__mutmut_9
+xǁBoundedPendingFactsǁ_require_lease__mutmut_10
+xǁBoundedPendingFactsǁ_require_lease__mutmut_11
+```
+
+## Supplementary semantic mutations
+
+`mutation_pending_snapshot.py`: **10/10 killed**, covering snapshot frozen/slots,
+omitted revision rotation after all five mutation paths (capacity, append, lease,
+retry, acknowledgement), foreign acceptance, zero byte reporting, lost high-water.
+Baseline green, expected named pytest test failed with exit 1 for each seed;
+collection/no-selection failures do not count.
+
+Existing `mutation_pending_facts.py`: **13/13 killed**. Updated source-text targets
+where inserted revision rotations changed the surrounding text, preserving their
+original intended faults. Re-ran after final changes; no baseline regression.
+Both runners mutate isolated disposable copies, not production code.
+
+Full/focused evidence is in PENDING_FENCES.md. No arbitrary mutation score gate is
+introduced. This does not test live plan application, a joint loss-marker revision,
+in-flight payload release, worker dispatch, SQL durability or HA lifecycle.

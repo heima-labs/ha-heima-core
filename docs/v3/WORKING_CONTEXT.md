@@ -2,11 +2,11 @@
 
 > Standing developer instruction (2026-10-16): commit every completed, verified code block, with tests/evidence/handoff, before ending the task. No repeated commit approval is needed. Push/merge/deploy remain separate.
 
-> Latest checkpoint — 2026-10-16: canonical queue-loss markers and automatic
-> commit rule committed as `7aa70ac`; overflow admission decision committed with
-> this checkpoint (use `git log -1`). Upstream remains `2e51cee`; no push requested.
-> Read the final checkpoint and testing/OVERFLOW_ADMISSION.md plus its mutant review.
-> Live queue application, in-flight reconciliation and durable recovery remain pending.
+> Latest checkpoint — 2026-10-16: overflow decision committed as `74e7d08`;
+> pending-fact pressure snapshots and revision fences committed with this checkpoint
+> (use Git for hash). Upstream remains `2e51cee`; no push requested.
+> Read testing/PENDING_FENCES.md and PENDING_FENCES_MUTANTS.md.
+> Overflow application, joint marker fencing and durable recovery remain pending.
 
 > **Current state — 2026-10-15, CA4-101:** CronEntry is interval-only. Use
 > next_weekly_occurrence(pattern,now,zone) for civil occurrences, not plan_weekly_job.
@@ -2581,3 +2581,34 @@ False is not a declared loss. Persist/ref-resolve staged bindings before durable
 acknowledgement. Queue plans/markers never validate disk current, advance a durable
 watermark or prove recovery. Per-key baseline proof, global closure, atomic cycle
 marker SQL and HA integration remain future work. Commit each verified block.
+
+## Checkpoint — pending snapshot fences, 2026-10-16
+
+Previous block `74e7d08`. This verified block is committed automatically with its
+handoff. Added factory-only frozen/slotted PendingFactSnapshot, sharing original
+prepared facts and active lease identity. Captures exact bytes/capacity/reserve and
+last accepted high-water even after drain. require_snapshot checks the opaque
+per-container revision token. Every successful append/budget publication/lease/
+retry/acknowledgement rotates it; reads, capacity False and rejected operations do
+not. No per-append scan: snapshot O(n) on demand, freshness and rotation O(1).
+
+Evidence: testing/PENDING_FENCES.md and PENDING_FENCES_MUTANTS.md; full suite,
+Ruff/format/mypy and old/new semantic mutation seeds verified. Existing mutation
+runner selectors updated for inserted revision rotations; baseline semantics and
+source behavior unchanged. No SQL/HA/dependency/product contract change.
+
+Planning `aa4455a` remains read-only, including Claude's CA4-106/107 changes and
+untracked CA4-108 review. No push or deploy. Critical review follows source commit.
+
+### Exact next action
+
+Build joint admission ownership over pending snapshot plus marker state and ref
+bindings, then define the lifetime/accounting of evicted records still referenced
+by a worker before implementing atomic application. Snapshot validation alone is
+not a complete overflow controller: callers must not yield between validation and
+mutation, and separate marker/global state needs the same joint revision fence.
+There is still no discard API and live overflow remains unwired. Do not treat an
+in-memory lease/snapshot as a durability receipt or a per-key recovery proof.
+Persist staged refs, loss boundaries, invalidation and full-cycle markers with
+proper acknowledgement ordering before live integration. Keep five-method tests
+and commit every completed verified block. No new spec clarification identified.

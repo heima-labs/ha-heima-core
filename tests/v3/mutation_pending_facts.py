@@ -46,8 +46,8 @@ MUTATIONS = (
     ),
     (
         "retry_discards_pending",
-        "self._require_lease(lease)\n        self._active = None\n\n    def acknowledge",
-        "self._require_lease(lease)\n        self._items.clear()\n        self._bytes = 0\n        self._active = None\n\n    def acknowledge",
+        "self._require_lease(lease)\n        self._active = None\n        self._revision = object()\n\n    def acknowledge",
+        "self._require_lease(lease)\n        self._items.clear()\n        self._bytes = 0\n        self._active = None\n        self._revision = object()\n\n    def acknowledge",
         "test_failure_keeps_ordered_facts_and_new_attempt_rejects_old_equal_lease",
     ),
     (
@@ -58,8 +58,8 @@ MUTATIONS = (
     ),
     (
         "uncount_inflight_bytes",
-        "self._active = lease\n        return lease",
-        "self._active = lease\n        self._bytes -= size\n        return lease",
+        "self._active = lease\n        self._revision = object()\n        return lease",
+        "self._active = lease\n        self._bytes -= size\n        self._revision = object()\n        return lease",
         "test_every_transition_and_repeated_event_is_preserved_in_one_instant",
     ),
     (
@@ -82,8 +82,8 @@ MUTATIONS = (
     ),
     (
         "budget_update_evicts_pending",
-        "self._capacity = capacity_bytes\n\n    def try_append",
-        "self._capacity = capacity_bytes\n        self._items.clear()\n        self._bytes = 0\n\n    def try_append",
+        "self._capacity = capacity_bytes\n        self._revision = object()\n\n    def try_append",
+        "self._capacity = capacity_bytes\n        self._items.clear()\n        self._bytes = 0\n        self._revision = object()\n\n    def try_append",
         "test_new_budget_does_not_retroactively_drop_or_acknowledge_anything",
     ),
 )
