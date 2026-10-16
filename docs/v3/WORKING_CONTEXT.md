@@ -3379,3 +3379,32 @@ loss declarations, baseline validity and exact accounting receipts to the
 same ordered write. Resolve the nonblocking global closure fence, including
 overflow during commit and restart after uncertain outcomes, before invoking
 the closure SQL or publishing historical completeness.
+
+## Review checkpoint — overflow during global-close COMMIT, 2026-10-17
+
+Implementation HEAD `4e074d8` clean at start. Planning HEAD `a48a7a1`
+clean/read-only; intervening Layer 6 preferences do not change Layer 0 §4.6.
+The user explicitly asked to address overflow during closure COMMIT while
+admission remains nonblocking. A deterministic local probe with the real fact
+queue and SQLite writer held the close transaction, admitted a new overflowing
+fact on the coordinator thread, then let the old close commit. The queue's loss
+advanced to `(11, 1)` while the durable epoch slot became NULL with one closure
+receipt. The stored CAS sees only the earlier persisted loss. No live HA test.
+
+`reviews/GLOBAL_CLOSURE_COMMIT_RACE_20261017.md` records the trace and crash
+window: a process-local version check after COMMIT cannot repair a crash before
+the new loss write. A finalization transaction moves, but does not eliminate,
+that interval. Under a strict same-epoch-open rule, serializing admission with
+SQLite COMMIT would let storage block admission. A boundary-position cut can
+keep admission nonblocking and use a new epoch plus the unadvanced continuity
+watermark/process-interruption gap to preserve conservative reads, but needs
+approval because §4.6 presently says a further loss while closure is being
+established leaves the original global gap open. No runtime code or spec was
+changed and no full suite/mutation was rerun for this document-only review.
+
+### Exact next action
+
+Obtain the product decision between the append-boundary cut and literal
+same-epoch semantics, then implement the selected owner protocol with forced
+interleaving/crash tests before live closure dispatch. Until then, keep the
+closure SQL unconnected and publish no global coverage from it.
