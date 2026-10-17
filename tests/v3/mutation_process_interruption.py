@@ -85,6 +85,34 @@ MUTATIONS = (
         "FROM process_interruptions_v1\n               WHERE start_at IS NULL OR start_at < '2027'\n               ORDER BY interruption_id",
         "history_read_does_not_skip_malformed",
     ),
+    (
+        "ignore_orderly_stop",
+        "sqlite_process_interruption.py",
+        "if start_at is None or stop[0] >= start_at:",
+        "if False:",
+        "orderly_stop_is_consumed_atomically",
+    ),
+    (
+        "reuse_consumed_stop",
+        "sqlite_process_interruption.py",
+        'connection.execute(\n                "DELETE FROM orderly_observation_stops_v1 WHERE slot = 1"\n            ).close()',
+        "pass  # stop was not consumed",
+        "orderly_stop_is_consumed_atomically",
+    ),
+    (
+        "prefer_stale_stop",
+        "sqlite_process_interruption.py",
+        "if start_at is None or stop[0] >= start_at:",
+        "if True:",
+        "stale_stop_cannot_override",
+    ),
+    (
+        "write_stop_over_open_gap",
+        "sqlite_process_interruption.py",
+        'raise ValueError("Orderly stop cannot replace an open interruption")',
+        "pass  # open gap ignored",
+        "orderly_stop_rejects_open_gap",
+    ),
 )
 
 

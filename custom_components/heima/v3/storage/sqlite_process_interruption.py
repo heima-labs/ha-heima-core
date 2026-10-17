@@ -4,7 +4,10 @@ from dataclasses import dataclass
 from sqlite3 import Connection
 
 from ..contracts.instants import EvidenceInstant, parse_instant
+from ..contracts.payloads import freeze_persisted_projection
 from ..runtime.intake_evidence import CompleteIntakeEvidence
+from .accounting_inventory import OrderlyDrainProof
+from .continuity_accounting import ContinuityAccountingBarrier
 
 
 def _transaction(connection: Connection) -> None:
@@ -40,6 +43,88 @@ def prepare_process_interruption_schema(connection: Connection) -> None:
             availability_fingerprint TEXT NOT NULL
         ) STRICT"""
     ).close()
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS orderly_observation_stops_v1 (
+            slot INTEGER PRIMARY KEY CHECK(slot = 1),
+            run_id TEXT NOT NULL CHECK(run_id <> ''),
+            stopped_at TEXT NOT NULL,
+            through_sequence INTEGER NOT NULL CHECK(through_sequence >= 0)
+        ) STRICT"""
+    ).close()
+
+
+@dataclass(frozen=True, slots=True)
+class OrderlyObservationStopResult:
+    stopped_at: EvidenceInstant
+    recorded: bool
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class RecordOrderlyObservationStop:
+    """One final process stop from a frozen all-written drain proof."""
+
+    run_id: str
+    proof: OrderlyDrainProof
+
+    def __init__(self) -> None:
+        raise TypeError("Compose an orderly stop from a drain proof")
+
+    def __call__(self, connection: Connection) -> OrderlyObservationStopResult:
+        _transaction(connection)
+        barrier = self.proof.barrier
+        cursor = connection.execute(
+            "SELECT interruption_id FROM process_interruptions_v1 WHERE open_slot = 1"
+        )
+        try:
+            if cursor.fetchone() is not None:
+                raise ValueError("Orderly stop cannot replace an open interruption")
+        finally:
+            cursor.close()
+        cursor = connection.execute(
+            "SELECT observed_at FROM continuity_watermark_v1 WHERE slot = 1"
+        )
+        try:
+            watermark = cursor.fetchone()
+        finally:
+            cursor.close()
+        if watermark is not None:
+            parse_instant(watermark[0])
+            if barrier.observed_at < watermark[0]:
+                raise ValueError("Orderly stop precedes the durable watermark")
+        identity = (self.run_id, barrier.observed_at, barrier.through_sequence)
+        cursor = connection.execute(
+            "SELECT run_id, stopped_at, through_sequence FROM orderly_observation_stops_v1 WHERE slot = 1"
+        )
+        try:
+            stored = cursor.fetchone()
+        finally:
+            cursor.close()
+        if stored is not None:
+            if stored != identity:
+                raise ValueError("Orderly stop conflicts with another final barrier")
+            return OrderlyObservationStopResult(barrier.observed_at, False)
+        connection.execute(
+            "INSERT INTO orderly_observation_stops_v1 VALUES (1, ?, ?, ?)", identity
+        ).close()
+        return OrderlyObservationStopResult(barrier.observed_at, True)
+
+
+def compose_orderly_observation_stop(
+    run_id: str, proof: OrderlyDrainProof
+) -> RecordOrderlyObservationStop:
+    if type(run_id) is not str or not run_id:
+        raise ValueError("Orderly stop requires a nonempty run ID")
+    freeze_persisted_projection({"run_id": run_id})
+    if type(proof) is not OrderlyDrainProof:
+        raise TypeError("Orderly stop requires a concrete all-written drain proof")
+    barrier = proof.barrier
+    if type(barrier) is not ContinuityAccountingBarrier:
+        raise TypeError("Orderly stop requires a concrete accounting barrier")
+    ContinuityAccountingBarrier.__post_init__(barrier)
+    operation = object.__new__(RecordOrderlyObservationStop)
+    object.__setattr__(operation, "run_id", run_id)
+    object.__setattr__(operation, "proof", proof)
+    return operation
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,8 +145,8 @@ class ProcessInterruptionOpening:
 
 
 @dataclass(frozen=True, slots=True)
-class OpenHardCrashInterruption:
-    """Open once at startup, reading the last acknowledged watermark in SQL.
+class OpenStartupInterruption:
+    """Open once at startup from a valid stop or the last durable watermark.
 
     The caller must run this before historical reads can report complete. A
     missing watermark is an unknown start, never a fabricated observation time.
@@ -86,6 +171,14 @@ class OpenHardCrashInterruption:
             )
             if open_slot != 1 or closed_at is not None or closed_cycle_id is not None:
                 raise ValueError("Invalid open process interruption")
+            cursor = connection.execute("SELECT slot FROM orderly_observation_stops_v1")
+            try:
+                if cursor.fetchone() is not None:
+                    raise ValueError(
+                        "An open interruption conflicts with an orderly stop"
+                    )
+            finally:
+                cursor.close()
             return ProcessInterruptionOpening(interruption_id, start_at, False)
         cursor = connection.execute(
             "SELECT observed_at FROM continuity_watermark_v1 WHERE slot = 1"
@@ -98,6 +191,24 @@ class OpenHardCrashInterruption:
         if start_at is not None:
             parse_instant(start_at)
         cursor = connection.execute(
+            "SELECT stopped_at FROM orderly_observation_stops_v1 WHERE slot = 1"
+        )
+        try:
+            stop = cursor.fetchone()
+        finally:
+            cursor.close()
+        if stop is not None:
+            try:
+                parse_instant(stop[0])
+                if start_at is None or stop[0] >= start_at:
+                    start_at = stop[0]
+            except (TypeError, ValueError):
+                # A malformed stop is uncertain; use the hard-crash boundary.
+                pass
+            connection.execute(
+                "DELETE FROM orderly_observation_stops_v1 WHERE slot = 1"
+            ).close()
+        cursor = connection.execute(
             "INSERT INTO process_interruptions_v1 (start_at, open_slot) VALUES (?, 1)",
             (start_at,),
         )
@@ -108,6 +219,10 @@ class OpenHardCrashInterruption:
         if interruption_id is None:
             raise RuntimeError("Process interruption insert returned no durable ID")
         return ProcessInterruptionOpening(interruption_id, start_at, True)
+
+
+# Retain the internal name used by the earlier hard-crash-only slice.
+OpenHardCrashInterruption = OpenStartupInterruption
 
 
 @dataclass(frozen=True, slots=True)

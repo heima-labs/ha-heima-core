@@ -3576,3 +3576,27 @@ Bind this proof to a durable observation-stop record and consume it atomically
 when startup opens the next interruption. Ensure the marker is matched to its
 own final barrier and cannot be reused after an uncertain startup. Keep the
 independent single-use `CleanShutdownMarker` separate.
+
+## Checkpoint — durable orderly observation stop, 2026-10-17
+
+Implementation parent `66a8370`, planning `9b93c16` clean/read-only. Added a
+single-slot orderly observation stop from the all-written drain proof. Exact
+replay is a no-op; conflicting stop, open process gap, or stop before the
+durable watermark rejects. Startup opening atomically consumes a valid stop
+and uses it as the next gap start; malformed/stale/absent stop falls back to
+the hard-crash watermark. Opening rollback preserves the marker, while a
+post-COMMIT replay sees the already-open gap. `OpenStartupInterruption` is the
+new name; `OpenHardCrashInterruption` remains an internal alias. This marker
+does not affect the separate previous-cycle `CleanShutdownMarker`.
+See `testing/ORDERLY_OBSERVATION_STOP.md`. Full V3 suite: 2,400 passed, seed
+3145; 15 process-gap mutants killed. Ruff, format, mypy on 61 sources and
+diff check passed. No planning/V2 edit or live HA test.
+
+### Exact next action
+
+Wire the startup/open, fresh-intake close and orderly-stop operations to one
+real HA lifecycle coordinator with admission frozen during drain. Establish
+the active-generation/source-health provenance of HA intake before closure,
+then compose process, clock, queue and required-stream coverage with records
+and retention in the full historical reader. Keep incomplete/unknown results
+until every required boundary is durably acknowledged.

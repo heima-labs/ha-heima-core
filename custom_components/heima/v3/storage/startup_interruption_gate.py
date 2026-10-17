@@ -8,7 +8,7 @@ from ..runtime.persistence_health import DurableWriteOutcome
 from .process_interruption_history import ReadProcessInterruptionCoverage
 from .sqlite_process_interruption import (
     CloseProcessInterruption,
-    OpenHardCrashInterruption,
+    OpenStartupInterruption,
     ProcessInterruptionClosure,
     ProcessInterruptionOpening,
 )
@@ -169,7 +169,7 @@ class StartupInterruptionGate:
     ) -> WriterAttempt[ProcessInterruptionOpening]:
         if self._opening is not None or self._active is not None:
             raise RuntimeError("Startup interruption is ready or already dispatched")
-        operation = OpenHardCrashInterruption()
+        operation = OpenStartupInterruption()
 
         def write(connection):
             result = operation(connection)

@@ -15,6 +15,7 @@ from custom_components.heima.v3.contracts.cycle_barrier import CycleInputBarrier
 from custom_components.heima.v3.contracts.history_intervals import HistoryInterval
 from custom_components.heima.v3.contracts.observation import ObservationCoverage
 from custom_components.heima.v3.runtime.intake_evidence import HAIntakeCollector
+from custom_components.heima.v3.storage.accounting_inventory import AccountingInventory
 from custom_components.heima.v3.storage.process_interruption_history import (
     ReadProcessInterruptionCoverage,
 )
@@ -26,6 +27,7 @@ from custom_components.heima.v3.storage.sqlite_process_interruption import (
     CloseProcessInterruption,
     OpenHardCrashInterruption,
     ProcessInterruptionClosure,
+    compose_orderly_observation_stop,
     prepare_process_interruption_schema,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import (
@@ -65,6 +67,115 @@ def intake(cycle_id: int, second: int, generation: str = "generation"):
     return collector.seal(
         CycleInputBarrier(cycle_id, instant(second), 0), source_health_valid=True
     )
+
+
+def drained_stop(second: int):
+    inventory = AccountingInventory()
+    inventory.freeze_orderly_drain(instant(second))
+    proof = inventory.require_written_drain(
+        inventory_complete=True, producer_blocked_at=None
+    )
+    return compose_orderly_observation_stop("run-one", proof)
+
+
+def test_orderly_stop_is_consumed_atomically_by_startup_opening(tmp_path):
+    path = tmp_path / "orderly-stop.db"
+    owner = writer(path)
+    owner.run(ContinuityWatermarkWrite(instant(4)))
+    stop = drained_stop(7)
+    assert owner.run(stop).recorded
+    assert not owner.run(stop).recorded
+    owner.close()
+    reopened = writer(path)
+    first = reopened.run(OpenHardCrashInterruption())
+    assert first.start_at == instant(7)
+    assert not reopened.run(OpenHardCrashInterruption()).opened
+    reopened.close()
+    with closing(connect(path, autocommit=True)) as connection:
+        assert (
+            tuple(connection.execute("SELECT * FROM orderly_observation_stops_v1"))
+            == ()
+        )
+
+
+def test_failed_stop_write_falls_back_to_hard_crash_watermark(tmp_path):
+    path = tmp_path / "failed-stop.db"
+    owner = writer(path)
+    owner.run(ContinuityWatermarkWrite(instant(4)))
+    stop = drained_stop(7)
+
+    def fail(connection):
+        stop(connection)
+        raise RuntimeError("rollback stop")
+
+    with pytest.raises(RuntimeError, match="rollback stop"):
+        owner.run(fail)
+    reopened = writer(path)
+    assert reopened.run(OpenHardCrashInterruption()).start_at == instant(4)
+    reopened.close()
+
+
+def test_stale_stop_cannot_override_a_later_durable_watermark(tmp_path):
+    path = tmp_path / "stale-stop.db"
+    owner = writer(path)
+    owner.run(ContinuityWatermarkWrite(instant(4)))
+    owner.run(drained_stop(7))
+    owner.run(ContinuityWatermarkWrite(instant(8)))
+    owner.close()
+    reopened = writer(path)
+    assert reopened.run(OpenHardCrashInterruption()).start_at == instant(8)
+    reopened.close()
+
+
+def test_opening_rollback_keeps_orderly_stop_for_next_startup(tmp_path):
+    path = tmp_path / "stop-consumption-rollback.db"
+    owner = writer(path)
+    owner.run(ContinuityWatermarkWrite(instant(4)))
+    owner.run(drained_stop(7))
+
+    def fail_after_open(connection):
+        OpenHardCrashInterruption()(connection)
+        raise RuntimeError("opening rollback")
+
+    with pytest.raises(RuntimeError, match="opening rollback"):
+        owner.run(fail_after_open)
+    assert rows(path) == ()
+    reopened = writer(path)
+    assert reopened.run(OpenHardCrashInterruption()).start_at == instant(7)
+    reopened.close()
+
+
+def test_orderly_stop_rejects_open_gap_and_different_replay(tmp_path):
+    path = tmp_path / "stop-conflict.db"
+    owner = writer(path)
+    stop = drained_stop(7)
+    assert owner.run(stop).recorded
+    other = compose_orderly_observation_stop("run-two", stop.proof)
+    with pytest.raises(ValueError, match="conflicts"):
+        owner.run(other)
+    owner = writer(path)
+    owner.run(OpenHardCrashInterruption())
+    with pytest.raises(ValueError, match="open interruption"):
+        owner.run(drained_stop(8))
+
+
+@settings(max_examples=20, deadline=None)
+@given(st.integers(min_value=0, max_value=99))
+def test_orderly_stop_requires_at_least_the_durable_watermark(second):
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "stop-boundary.db"
+        owner = writer(path)
+        owner.run(ContinuityWatermarkWrite(instant(second + 1)))
+        with pytest.raises(ValueError, match="precedes"):
+            owner.run(drained_stop(second))
+        owner = writer(path)
+        assert owner.run(drained_stop(second + 1)).recorded
+        owner.close()
+        reopened = writer(path)
+        assert reopened.run(OpenHardCrashInterruption()).start_at == instant(second + 1)
+        reopened.close()
 
 
 def test_closure_is_durable_exact_replay_and_rejects_different_intake(tmp_path):
