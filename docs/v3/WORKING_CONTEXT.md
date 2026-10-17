@@ -3509,3 +3509,25 @@ HA intake snapshot, then connect its open/close gate to historical coverage.
 Add the orderly-stop boundary separately, and bind post-B loss declarations to
 accounting before allowing the continuity watermark to pass them. Do not
 publish historical completeness until those paths are composed.
+
+## Checkpoint — durable process interruption closure, 2026-10-17
+
+Implementation parent `2f17683`, planning `9b93c16` clean/read-only. Added
+atomic SQL closure from an immutable complete-intake identity, exact replay,
+conflict and newer-gap rejection. The startup gate now waits for matched closure
+settlement and projects its open/closed process gap into historical coverage,
+while requiring caller-supplied trust for all other metadata. A null start
+remains unknown for reads touching the pre-closure interval. Tests cover
+rollback, lost post-COMMIT acknowledgement, temporal boundary, stale replay,
+and historical projection. See `testing/PROCESS_INTERRUPTION_CLOSURE.md`.
+The future HA adapter still must prove the intake was newly completed from the
+active generation; no HA lifecycle or historical read is wired. Full V3 suite:
+2,386 passed, seed 3145; seven targeted mutants killed. Ruff, mypy and diff
+check verified with this checkpoint. No planning/V2 edit or live HA test.
+
+### Exact next action
+
+Wire the fresh HA intake provenance and startup gate to the real historical
+reader before it can publish completeness. Implement orderly-stop boundary and
+post-B loss declaration accounting separately; neither is implied by process
+closure alone.

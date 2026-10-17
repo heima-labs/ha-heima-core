@@ -11,15 +11,22 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.cycle_barrier import CycleInputBarrier
+from custom_components.heima.v3.contracts.history_intervals import HistoryInterval
+from custom_components.heima.v3.runtime.intake_evidence import HAIntakeCollector
 from custom_components.heima.v3.storage.sqlite_continuity_watermark import (
     ContinuityWatermarkWrite,
     prepare_continuity_watermark_schema,
 )
 from custom_components.heima.v3.storage.sqlite_process_interruption import (
+    CloseProcessInterruption,
     OpenHardCrashInterruption,
+    ProcessInterruptionClosure,
     prepare_process_interruption_schema,
 )
-from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from custom_components.heima.v3.storage.sqlite_transactions import (
+    SQLiteTransactionWriter,
+)
 from custom_components.heima.v3.storage.startup_interruption_gate import (
     StartupInterruptionGate,
 )
@@ -41,6 +48,88 @@ def rows(path: Path):
                 "SELECT interruption_id, start_at, open_slot FROM process_interruptions_v1"
             )
         )
+
+
+def intake(cycle_id: int, second: int, generation: str = "generation"):
+    collector = HAIntakeCollector(
+        cycle_id=cycle_id, generation_id=generation, staged_binding_ids=("sensor",)
+    )
+    collector.record(cycle_id=cycle_id, binding_id="sensor", available=False)
+    return collector.seal(
+        CycleInputBarrier(cycle_id, instant(second), 0), source_health_valid=True
+    )
+
+
+def test_closure_is_durable_exact_replay_and_rejects_different_intake(tmp_path):
+    path = tmp_path / "close.db"
+    owner = writer(path)
+    owner.run(ContinuityWatermarkWrite(instant(4)))
+    opening = owner.run(OpenHardCrashInterruption())
+    candidate = CloseProcessInterruption(opening, intake(6, 7))
+    assert owner.run(candidate).closed
+    assert not owner.run(candidate).closed
+    with pytest.raises(ValueError, match="different|conflict"):
+        owner.run(CloseProcessInterruption(opening, intake(6, 7, "other")))
+    owner.close()
+    with closing(connect(path, autocommit=True)) as connection:
+        assert tuple(
+            connection.execute(
+                "SELECT start_at, closed_at, closed_cycle_id, open_slot FROM process_interruptions_v1"
+            )
+        ) == ((instant(4), instant(7), 6, None),)
+
+
+def test_failed_closure_rolls_back_and_unknown_start_can_close(tmp_path):
+    path = tmp_path / "rollback.db"
+    owner = writer(path)
+    opening = owner.run(OpenHardCrashInterruption())
+    candidate = CloseProcessInterruption(opening, intake(6, 7))
+
+    def fail_after_close(connection):
+        candidate(connection)
+        raise RuntimeError("rollback")
+
+    with pytest.raises(RuntimeError, match="rollback"):
+        owner.run(fail_after_close)
+    assert rows(path) == ((opening.interruption_id, None, 1),)
+    owner = writer(path)
+    assert owner.run(candidate).closed
+    owner.close()
+
+
+def test_old_closure_cannot_replay_while_a_new_interruption_is_open(tmp_path):
+    path = tmp_path / "new-gap.db"
+    owner = writer(path)
+    owner.run(ContinuityWatermarkWrite(instant(4)))
+    first = owner.run(OpenHardCrashInterruption())
+    old_close = CloseProcessInterruption(first, intake(6, 7))
+    assert owner.run(old_close).closed
+    owner.run(ContinuityWatermarkWrite(instant(8)))
+    newer = owner.run(OpenHardCrashInterruption())
+    with pytest.raises(ValueError, match="another open gap"):
+        owner.run(old_close)
+    owner.close()
+    assert rows(path) == (
+        (first.interruption_id, instant(4), None),
+        (newer.interruption_id, instant(8), 1),
+    )
+
+
+@settings(max_examples=20, deadline=None)
+@given(st.integers(min_value=0, max_value=100))
+def test_closure_requires_intake_after_known_opening(second):
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as directory:
+        owner = writer(Path(directory) / "boundary.db")
+        owner.run(ContinuityWatermarkWrite(instant(second)))
+        opening = owner.run(OpenHardCrashInterruption())
+        with pytest.raises(ValueError):
+            owner.run(CloseProcessInterruption(opening, intake(6, second)))
+        assert owner.run(
+            CloseProcessInterruption(opening, intake(6, second + 1))
+        ).closed
+        owner.close()
 
 
 def test_hard_crash_opening_uses_last_durable_watermark_and_replays(tmp_path):
@@ -207,5 +296,125 @@ async def test_gate_reconciles_postcommit_lost_ack_with_same_opening(tmp_path):
         gate.settle(host, retry, replayed)
         assert gate.require_durable_opening().interruption_id == 1
         assert await asyncio.to_thread(rows, path) == existing
+    finally:
+        await host.aclose()
+
+
+async def test_closure_gate_waits_for_commit_and_replays_after_lost_ack(tmp_path):
+    path = tmp_path / "closure-gate.db"
+
+    def setup():
+        owner = writer(path)
+        owner.run(ContinuityWatermarkWrite(instant(4)))
+        owner.close()
+
+    await asyncio.to_thread(setup)
+    lose_close_ack = [True]
+
+    class LostCloseAckWriter(SQLiteTransactionWriter):
+        def run(self, operation):
+            result = super().run(operation)
+            if lose_close_ack[0] and isinstance(
+                getattr(result, "value", None), ProcessInterruptionClosure
+            ):
+                lose_close_ack[0] = False
+                self.close()
+                raise RuntimeError("closure COMMIT acknowledgement lost")
+            return result
+
+    host = SQLiteWriterHost(partial(LostCloseAckWriter, path, busy_timeout_ms=0))
+    gate = StartupInterruptionGate()
+    snapshot = intake(6, 7)
+    try:
+        with pytest.raises(RuntimeError, match="not durable"):
+            gate.require_durable_closure()
+        opening_attempt = gate.dispatch(host)
+        opening_done = await host.wait(opening_attempt)
+        gate.settle(host, opening_attempt, opening_done)
+        first = gate.dispatch_close(host, snapshot)
+        uncertain = await host.wait(first)
+        assert isinstance(uncertain.error, RuntimeError)
+        gate.settle_close(host, first, uncertain)
+        with pytest.raises(RuntimeError, match="not durable"):
+            gate.require_durable_closure()
+        retry = gate.dispatch_close(host, snapshot, retry_failed=True)
+        done = await host.wait(retry)
+        assert done.error is None and not done.value.closed
+        gate.settle_close(host, retry, done)
+        assert gate.require_durable_closure().closed_at == instant(7)
+        with pytest.raises(RuntimeError, match="ready"):
+            gate.dispatch_close(host, snapshot)
+    finally:
+        await host.aclose()
+
+
+async def test_process_coverage_stays_incomplete_until_matched_closure(tmp_path):
+    path = tmp_path / "coverage.db"
+
+    def setup():
+        owner = writer(path)
+        owner.run(ContinuityWatermarkWrite(instant(4)))
+        owner.close()
+
+    await asyncio.to_thread(setup)
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    gate = StartupInterruptionGate()
+    before = HistoryInterval(instant(4), instant(6), True, True)
+    after = HistoryInterval(instant(7), instant(8), True, True)
+    try:
+        with pytest.raises(RuntimeError, match="not durable"):
+            gate.assess_process_coverage(before, metadata_trustworthy=True)
+        opening_attempt = gate.dispatch(host)
+        opening_done = await host.wait(opening_attempt)
+        gate.settle(host, opening_attempt, opening_done)
+        assert (
+            gate.assess_process_coverage(before, metadata_trustworthy=True).status
+            == "incomplete"
+        )
+        assert (
+            gate.assess_process_coverage(after, metadata_trustworthy=True).status
+            == "incomplete"
+        )
+        close_attempt = gate.dispatch_close(host, intake(6, 7))
+        close_done = await host.wait(close_attempt)
+        gate.settle_close(host, close_attempt, close_done)
+        assert gate.assess_process_coverage(
+            before, metadata_trustworthy=True
+        ).reasons == ("process_interruption",)
+        assert (
+            gate.assess_process_coverage(after, metadata_trustworthy=True).status
+            == "complete"
+        )
+        assert gate.assess_process_coverage(
+            after, metadata_trustworthy=False
+        ).reasons == ("continuity_metadata_unknown",)
+    finally:
+        await host.aclose()
+
+
+async def test_unknown_opening_boundary_remains_unknown_before_closure(tmp_path):
+    path = tmp_path / "unknown-coverage.db"
+    await asyncio.to_thread(lambda: writer(path).close())
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    gate = StartupInterruptionGate()
+    before = HistoryInterval(instant(4), instant(6), True, True)
+    after = HistoryInterval(instant(7), instant(8), True, True)
+    try:
+        opening_attempt = gate.dispatch(host)
+        opening_done = await host.wait(opening_attempt)
+        gate.settle(host, opening_attempt, opening_done)
+        assert gate.assess_process_coverage(
+            before, metadata_trustworthy=True
+        ).reasons == ("continuity_metadata_unknown",)
+        close_attempt = gate.dispatch_close(host, intake(6, 7))
+        close_done = await host.wait(close_attempt)
+        gate.settle_close(host, close_attempt, close_done)
+        assert gate.assess_process_coverage(
+            before, metadata_trustworthy=True
+        ).reasons == ("continuity_metadata_unknown",)
+        assert (
+            gate.assess_process_coverage(after, metadata_trustworthy=True).status
+            == "complete"
+        )
     finally:
         await host.aclose()
