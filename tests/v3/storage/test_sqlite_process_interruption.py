@@ -13,7 +13,11 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.cycle_barrier import CycleInputBarrier
 from custom_components.heima.v3.contracts.history_intervals import HistoryInterval
+from custom_components.heima.v3.contracts.observation import ObservationCoverage
 from custom_components.heima.v3.runtime.intake_evidence import HAIntakeCollector
+from custom_components.heima.v3.storage.process_interruption_history import (
+    ReadProcessInterruptionCoverage,
+)
 from custom_components.heima.v3.storage.sqlite_continuity_watermark import (
     ContinuityWatermarkWrite,
     prepare_continuity_watermark_schema,
@@ -30,7 +34,10 @@ from custom_components.heima.v3.storage.sqlite_transactions import (
 from custom_components.heima.v3.storage.startup_interruption_gate import (
     StartupInterruptionGate,
 )
-from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost
+from custom_components.heima.v3.storage.writer_host import (
+    SQLiteWriterHost,
+    TransactionResult,
+)
 from tests.v3.storage.test_continuity_accounting import instant
 
 
@@ -337,6 +344,18 @@ async def test_closure_gate_waits_for_commit_and_replays_after_lost_ack(tmp_path
         gate.settle_close(host, first, uncertain)
         with pytest.raises(RuntimeError, match="not durable"):
             gate.require_durable_closure()
+        after = HistoryInterval(instant(7), instant(8), True, True)
+        read = gate.history_read(after, metadata_trustworthy=True)
+        read_attempt = host.dispatch(
+            "process_interruption",
+            lambda connection: TransactionResult(read(connection), False),
+            write_pending=False,
+            retry_failed=True,
+        )
+        read_done = await host.wait(read_attempt)
+        assert read_done.error is None
+        host.settle(read_attempt, read_done, retained=False)
+        assert read_done.value.reasons == ("process_interruption",)
         retry = gate.dispatch_close(host, snapshot, retry_failed=True)
         done = await host.wait(retry)
         assert done.error is None and not done.value.closed
@@ -418,3 +437,120 @@ async def test_unknown_opening_boundary_remains_unknown_before_closure(tmp_path)
         )
     finally:
         await host.aclose()
+
+
+async def test_history_read_keeps_gaps_from_prior_restarts(tmp_path):
+    path = tmp_path / "history.db"
+
+    def setup():
+        owner = writer(path)
+        owner.run(ContinuityWatermarkWrite(instant(4)))
+        first = owner.run(OpenHardCrashInterruption())
+        owner.run(CloseProcessInterruption(first, intake(6, 7)))
+        owner.run(ContinuityWatermarkWrite(instant(8)))
+        second = owner.run(OpenHardCrashInterruption())
+        owner.run(CloseProcessInterruption(second, intake(7, 11)))
+        owner.run(ContinuityWatermarkWrite(instant(12)))
+        owner.close()
+
+    await asyncio.to_thread(setup)
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    gate = StartupInterruptionGate()
+    try:
+        with pytest.raises(RuntimeError, match="not durable"):
+            gate.history_read(
+                HistoryInterval(instant(5), instant(6), True, True),
+                metadata_trustworthy=True,
+            )
+        opening_attempt = gate.dispatch(host)
+        opening_done = await host.wait(opening_attempt)
+        gate.settle(host, opening_attempt, opening_done)
+
+        async def coverage(start, end):
+            operation = gate.history_read(
+                HistoryInterval(instant(start), instant(end), True, True),
+                metadata_trustworthy=True,
+            )
+            attempt = host.dispatch(
+                "process_interruption",
+                lambda connection: TransactionResult(operation(connection), False),
+                write_pending=False,
+            )
+            completion = await host.wait(attempt)
+            assert completion.error is None
+            host.settle(attempt, completion, retained=False)
+            return completion.value
+
+        assert (await coverage(5, 6)).reasons == ("process_interruption",)
+        assert (await coverage(9, 10)).reasons == ("process_interruption",)
+        assert (await coverage(7, 7)).status == "complete"
+        assert (await coverage(12, 13)).reasons == ("process_interruption",)
+    finally:
+        await host.aclose()
+
+
+@settings(max_examples=20, deadline=None)
+@given(st.integers(min_value=0, max_value=95))
+def test_history_read_preserves_both_closed_gap_endpoints(second):
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as directory:
+        owner = writer(Path(directory) / "history-boundary.db")
+        owner.run(ContinuityWatermarkWrite(instant(second)))
+        first = owner.run(OpenHardCrashInterruption())
+        owner.run(CloseProcessInterruption(first, intake(6, second + 1)))
+        owner.run(ContinuityWatermarkWrite(instant(second + 3)))
+        current = owner.run(OpenHardCrashInterruption())
+        complete = ObservationCoverage("complete", (), None)
+
+        def read(request):
+            return owner.run(
+                ReadProcessInterruptionCoverage(request, current, None, complete, True)
+            )
+
+        at_open = HistoryInterval(instant(second), instant(second), True, True)
+        at_close = HistoryInterval(instant(second + 1), instant(second + 1), True, True)
+        assert read(at_open).reasons == ("process_interruption",)
+        assert read(at_close).status == "complete"
+        owner.close()
+
+
+def test_history_read_rejects_stale_gate_when_newer_gap_is_open(tmp_path):
+    path = tmp_path / "stale-history.db"
+    owner = writer(path)
+    owner.run(ContinuityWatermarkWrite(instant(4)))
+    old = owner.run(OpenHardCrashInterruption())
+    old_closure = owner.run(CloseProcessInterruption(old, intake(6, 7)))
+    owner.run(ContinuityWatermarkWrite(instant(8)))
+    owner.run(OpenHardCrashInterruption())
+    read = ReadProcessInterruptionCoverage(
+        HistoryInterval(instant(7), instant(7), True, True),
+        old,
+        old_closure,
+        ObservationCoverage("complete", (), None),
+        True,
+    )
+    assert owner.run(read).reasons == ("continuity_metadata_unknown",)
+    owner.close()
+
+
+def test_history_read_does_not_skip_malformed_out_of_range_metadata(tmp_path):
+    path = tmp_path / "malformed-history.db"
+    owner = writer(path)
+    current = owner.run(OpenHardCrashInterruption())
+    owner.run(
+        lambda connection: connection.execute(
+            """INSERT INTO process_interruptions_v1
+               (start_at, closed_at, closed_cycle_id) VALUES ('z', 'zz', 9)"""
+        ).close()
+    )
+    read = ReadProcessInterruptionCoverage(
+        HistoryInterval(instant(7), instant(8), True, True),
+        current,
+        None,
+        ObservationCoverage("complete", (), None),
+        True,
+    )
+    read_result = owner.run(read)
+    assert read_result.reasons == ("continuity_metadata_unknown",)
+    owner.close()

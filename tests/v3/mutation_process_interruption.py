@@ -57,6 +57,34 @@ MUTATIONS = (
         "pass  # closure forgotten",
         "closure_gate_waits_for_commit",
     ),
+    (
+        "ignore_prior_restarts",
+        "process_interruption_history.py",
+        "if interruption_id == self.opening.interruption_id:",
+        "if True:",
+        "history_read_keeps_gaps_from_prior_restarts",
+    ),
+    (
+        "trust_uncertain_current_close",
+        "process_interruption_history.py",
+        "return combine_observation_coverage(self.current_coverage, (prior,))",
+        "return prior",
+        "closure_gate_waits_for_commit",
+    ),
+    (
+        "ignore_foreign_open_gap",
+        "process_interruption_history.py",
+        "                    trustworthy = False\n                    continue\n                if closed_at is None",
+        "                    continue\n                if closed_at is None",
+        "history_read_rejects_stale_gate",
+    ),
+    (
+        "skip_malformed_out_of_range",
+        "process_interruption_history.py",
+        "FROM process_interruptions_v1\n               ORDER BY interruption_id",
+        "FROM process_interruptions_v1\n               WHERE start_at IS NULL OR start_at < '2027'\n               ORDER BY interruption_id",
+        "history_read_does_not_skip_malformed",
+    ),
 )
 
 

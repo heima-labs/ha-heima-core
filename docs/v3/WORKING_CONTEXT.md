@@ -3531,3 +3531,26 @@ Wire the fresh HA intake provenance and startup gate to the real historical
 reader before it can publish completeness. Implement orderly-stop boundary and
 post-B loss declaration accounting separately; neither is implied by process
 closure alone.
+
+## Checkpoint — persisted process interruption history, 2026-10-17
+
+Implementation parent `03a3689`, planning `9b93c16` clean/read-only. Added
+`storage/process_interruption_history.py` and a gate-prepared process-scope SQL
+read. It evaluates older persisted interruptions as well as the current
+opening/closure; an uncertain current closure remains open until matched
+settlement. A stale gate or malformed boundary yields unknown metadata. The
+reader validates all stored timestamps before retaining only intersecting gaps,
+so lexical SQL filtering cannot hide corruption. See
+`testing/PROCESS_INTERRUPTION_HISTORY.md` for scenarios and five-method evidence.
+No full `HistoricalReadResult` or HA intake adapter exists yet. The compact
+inventory's `accounted` ranges may contain declared loss and cannot alone
+prove the all-written drain needed for an orderly observation stop. Full V3
+suite: 2,390 passed, seed 3145; 11 targeted mutants killed. Ruff, format,
+mypy on 61 sources and diff check passed. No planning/V2 edit or live HA test.
+
+### Exact next action
+
+Develop a drain proof that distinguishes written items from declared loss,
+then record and consume the separate orderly observation stop. Build the real
+HA intake adapter and full historical reader only with active-generation and
+source-health provenance; preserve the startup gate before completeness.

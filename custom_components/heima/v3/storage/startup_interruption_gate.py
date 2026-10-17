@@ -5,6 +5,7 @@ from ..contracts.observation import ObservationCoverage
 from ..contracts.observation_gaps import ObservationGap, assess_observation_coverage
 from ..runtime.intake_evidence import CompleteIntakeEvidence
 from ..runtime.persistence_health import DurableWriteOutcome
+from .process_interruption_history import ReadProcessInterruptionCoverage
 from .sqlite_process_interruption import (
     CloseProcessInterruption,
     OpenHardCrashInterruption,
@@ -92,6 +93,18 @@ class StartupInterruptionGate:
             gaps = ()
         return assess_observation_coverage(
             request, gaps, metadata_trustworthy=metadata_trustworthy
+        )
+
+    def history_read(
+        self, request: HistoryInterval, *, metadata_trustworthy: bool
+    ) -> ReadProcessInterruptionCoverage:
+        """Prepare a bounded SQL read of current and earlier process gaps."""
+        opening = self.require_durable_opening()
+        current = self.assess_process_coverage(
+            request, metadata_trustworthy=metadata_trustworthy
+        )
+        return ReadProcessInterruptionCoverage(
+            request, opening, self._closure, current, metadata_trustworthy
         )
 
     def dispatch_close(
