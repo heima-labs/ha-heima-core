@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-17: hard-crash startup interruption opening and
+> matched writer gate added. See final checkpoint and
+> `testing/PROCESS_INTERRUPTION_STARTUP.md`. Fresh-intake closure, orderly stop,
+> historical read wiring and loss/watermark composition remain next.
+
 > Latest checkpoint — 2026-10-17: matched CA4-117 close/open sequence composed
 > from one complete snapshot, queue cut and SQLite writer settlement. See final
 > checkpoint and `testing/GLOBAL_CLOSURE_SEQUENCE.md`. Startup interruption,
@@ -3476,3 +3481,31 @@ acknowledged continuity watermark before historical reads, including the window
 after a closed old epoch but before a new opening. Then compose the new loss
 declaration with the common accounting inventory/watermark owner and wire the
 sequence to the real HA lifecycle; keep global coverage unpublished until then.
+
+## Checkpoint — hard-crash startup interruption opening, 2026-10-17
+
+Implementation parent `8c5b7f0`, clean; planning `9b93c16`, clean/read-only.
+Added `storage/sqlite_process_interruption.py`: one open process gap is inserted
+from the last durable continuity watermark read in the same SQL transaction.
+No watermark leaves a null/unknown start. Repeated startup/replay preserves the
+first gap's ID and start, including after watermark advancement. Added
+`storage/startup_interruption_gate.py`: a fresh gate refuses durable opening
+access until its exact worker attempt settles after COMMIT. Rollback keeps it
+closed; a lost post-COMMIT acknowledgement is reconciled by exact replay.
+
+The CA4-117 database-reopen test now runs startup opening after the old global
+epoch closes and before the new opening, obtaining an interruption start before
+the lost item. The operation is hard-crash only. No orderly-stop preference,
+fresh-intake closure, historical read adapter or HA lifecycle wiring exists;
+the future reader must require the gate and treat null start as unknown.
+See `testing/PROCESS_INTERRUPTION_STARTUP.md`. Full V3 suite: 2,379 passed,
+seed 3145; four targeted mutants killed; Ruff lint/format on 154 files,
+mypy on 60 sources and diff check passed. No planning/V2 edit or live HA test.
+
+### Exact next action
+
+Implement durable closure of the process interruption from one newly completed
+HA intake snapshot, then connect its open/close gate to historical coverage.
+Add the orderly-stop boundary separately, and bind post-B loss declarations to
+accounting before allowing the continuity watermark to pass them. Do not
+publish historical completeness until those paths are composed.

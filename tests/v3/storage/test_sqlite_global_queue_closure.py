@@ -56,6 +56,10 @@ from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
     GlobalEpochWrite,
     prepare_global_queue_loss_schema,
 )
+from custom_components.heima.v3.storage.sqlite_process_interruption import (
+    OpenHardCrashInterruption,
+    prepare_process_interruption_schema,
+)
 from custom_components.heima.v3.storage.sqlite_transactions import (
     SQLiteTransactionWriter,
 )
@@ -474,6 +478,16 @@ async def test_reopened_database_keeps_watermark_behind_unopened_later_loss(tmp_
     assert epochs == (("epoch", None),)
     assert receipt == (1,)
     assert watermark[0] < at(11)
+
+    def startup_opening():
+        owner = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+        owner.run(prepare_process_interruption_schema)
+        result = owner.run(OpenHardCrashInterruption())
+        owner.close()
+        return result
+
+    opened = await asyncio.to_thread(startup_opening)
+    assert opened.opened and opened.start_at == at(4)
 
 
 async def test_sequence_reopens_same_epoch_when_loss_grows_during_opening(tmp_path):
