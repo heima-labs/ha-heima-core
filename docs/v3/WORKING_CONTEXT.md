@@ -3624,3 +3624,26 @@ admission ownership to the drain so inventory completeness and no later writes
 are established. Until both are true, the gate cannot certify an actual HA
 startup or shutdown. Then connect the full historical reader with all required
 gap scopes, records and retention.
+
+## Checkpoint — staged Layer-2 read binding inventory, 2026-10-18
+
+Implementation parent `9c7152d`, planning `9b93c16` clean/read-only. Added
+`runtime/read_binding_inventory.py` with the three Layer-2 §3 `ReadBinding`
+shapes and immutable candidate Sensor inventory. Its membership is by stable
+Sensor ID, so multiple Sensor paths can share one HA entity. Identifiers,
+source tags, nested paths, immutable tuple membership and duplicate IDs are
+validated. This is candidate staging data, not an active-generation or fresh
+HA-read certificate; no closure path consumes it yet. See
+`testing/READ_BINDING_INVENTORY.md` for five-method evidence. Full V3 suite:
+2,419 passed, seed 3145; four of four targeted mutants killed. Ruff, format,
+mypy on 62 sources and diff check passed. No planning/V2 edit or live HA test.
+
+### Exact next action
+
+Connect the candidate inventory to an actual Layer-2 generation activation
+owner. Build the HA adapter that reads each active binding anew from HA's
+in-memory state/pre-DAG calendar extraction, runs its Layer-2 interpretation,
+checks source health and a generation fence, and then seals one collector with
+an explicit result for every Sensor. Only that provenance may feed process-gap
+closure or global-overflow closure. The producer admission/drain ownership and
+full historical reader remain subsequent integration work.
