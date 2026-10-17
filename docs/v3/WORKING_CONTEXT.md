@@ -3600,3 +3600,27 @@ the active-generation/source-health provenance of HA intake before closure,
 then compose process, clock, queue and required-stream coverage with records
 and retention in the full historical reader. Keep incomplete/unknown results
 until every required boundary is durably acknowledged.
+
+## Checkpoint — process-local continuity gate through stop, 2026-10-18
+
+Implementation parent `f7f395b`, planning `9b93c16` clean/read-only. Extended
+`StartupInterruptionGate` to require a durable closure and a final instant no
+earlier than that closure before freezing its
+accounting inventory, block historical reads during drain, dispatch the
+all-written orderly stop, and publish it only after matched writer settlement.
+An uncertain post-COMMIT stop is replayed with the same operation and a fresh
+proof check. The next startup already consumes its durable stop atomically.
+See `testing/PROCESS_CONTINUITY_GATE.md` for five-method evidence and scope.
+Full V3 suite: 2,403 passed, seed 3145; 19/19 targeted process-gap mutants
+killed. Ruff, format, mypy on 61 sources and diff check passed. No planning/V2
+edit or live HA test.
+
+### Exact next action
+
+Build the HA lifecycle adapter that snapshots the active Layer 2 `ReadBinding`
+inventory, reads every binding freshly from HA with source-health/generation
+provenance, and hands a complete intake to closure. Connect real producer
+admission ownership to the drain so inventory completeness and no later writes
+are established. Until both are true, the gate cannot certify an actual HA
+startup or shutdown. Then connect the full historical reader with all required
+gap scopes, records and retention.

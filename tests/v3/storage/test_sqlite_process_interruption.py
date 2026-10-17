@@ -26,6 +26,7 @@ from custom_components.heima.v3.storage.sqlite_continuity_watermark import (
 from custom_components.heima.v3.storage.sqlite_process_interruption import (
     CloseProcessInterruption,
     OpenHardCrashInterruption,
+    OrderlyObservationStopResult,
     ProcessInterruptionClosure,
     compose_orderly_observation_stop,
     prepare_process_interruption_schema,
@@ -598,6 +599,170 @@ async def test_history_read_keeps_gaps_from_prior_restarts(tmp_path):
         assert (await coverage(12, 13)).reasons == ("process_interruption",)
     finally:
         await host.aclose()
+
+
+async def test_gate_orders_open_close_drain_and_stop(tmp_path):
+    path = tmp_path / "lifecycle-gate.db"
+
+    def setup():
+        owner = writer(path)
+        owner.run(ContinuityWatermarkWrite(instant(4)))
+        owner.close()
+
+    await asyncio.to_thread(setup)
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    gate = StartupInterruptionGate()
+    inventory = AccountingInventory()
+    request = HistoryInterval(instant(8), instant(9), True, True)
+    try:
+        with pytest.raises(RuntimeError, match="closure"):
+            gate.begin_orderly_drain(inventory, "run-one", instant(8))
+        first = gate.dispatch(host)
+        gate.settle(host, first, await host.wait(first))
+        with pytest.raises(RuntimeError, match="closure"):
+            gate.begin_orderly_drain(inventory, "run-one", instant(8))
+        close = gate.dispatch_close(host, intake(6, 7))
+        gate.settle_close(host, close, await host.wait(close))
+        assert (
+            gate.assess_process_coverage(request, metadata_trustworthy=True).status
+            == "complete"
+        )
+        with pytest.raises(ValueError, match="before durable closure"):
+            gate.begin_orderly_drain(inventory, "run-one", instant(6))
+        with pytest.raises(ValueError, match="Instant must"):
+            gate.begin_orderly_drain(inventory, "run-one", "0")
+        barrier = gate.begin_orderly_drain(inventory, "run-one", instant(8))
+        assert barrier.observed_at == instant(8)
+        with pytest.raises(RuntimeError, match="drain"):
+            gate.history_read(request, metadata_trustworthy=True)
+        with pytest.raises(RuntimeError, match="not durable"):
+            gate.require_durable_stop()
+        attempt = gate.dispatch_stop(
+            host, inventory_complete=True, producer_blocked_at=None
+        )
+        done = await host.wait(attempt)
+        assert done.error is None and done.value.recorded
+        gate.settle_stop(host, attempt, done)
+        assert gate.require_durable_stop().stopped_at == instant(8)
+        with pytest.raises(RuntimeError, match="ready"):
+            gate.dispatch_stop(host, inventory_complete=True, producer_blocked_at=None)
+        with pytest.raises(RuntimeError, match="frozen"):
+            inventory.register("fact")
+    finally:
+        await host.aclose()
+
+    def reopen():
+        reopened = writer(path)
+        result = reopened.run(OpenHardCrashInterruption())
+        reopened.close()
+        return result
+
+    assert (await asyncio.to_thread(reopen)).start_at == instant(8)
+
+
+async def test_gate_stop_reconciles_lost_commit_ack(tmp_path):
+    path = tmp_path / "stop-lost-ack.db"
+
+    def setup():
+        owner = writer(path)
+        owner.run(ContinuityWatermarkWrite(instant(4)))
+        owner.close()
+
+    await asyncio.to_thread(setup)
+    lose_stop_ack = [True]
+
+    class LostStopAckWriter(SQLiteTransactionWriter):
+        def run(self, operation):
+            result = super().run(operation)
+            if lose_stop_ack[0] and isinstance(
+                getattr(result, "value", None), OrderlyObservationStopResult
+            ):
+                lose_stop_ack[0] = False
+                self.close()
+                raise RuntimeError("stop COMMIT acknowledgement lost")
+            return result
+
+    host = SQLiteWriterHost(partial(LostStopAckWriter, path, busy_timeout_ms=0))
+    gate = StartupInterruptionGate()
+    inventory = AccountingInventory()
+    try:
+        opening = gate.dispatch(host)
+        gate.settle(host, opening, await host.wait(opening))
+        closure = gate.dispatch_close(host, intake(6, 7))
+        gate.settle_close(host, closure, await host.wait(closure))
+        gate.begin_orderly_drain(inventory, "run-one", instant(8))
+        first = gate.dispatch_stop(
+            host, inventory_complete=True, producer_blocked_at=None
+        )
+        uncertain = await host.wait(first)
+        assert isinstance(uncertain.error, RuntimeError)
+        gate.settle_stop(host, first, uncertain)
+        with pytest.raises(RuntimeError, match="not durable"):
+            gate.require_durable_stop()
+
+        def stored_stop():
+            with closing(connect(path, autocommit=True)) as connection:
+                return tuple(
+                    connection.execute(
+                        "SELECT stopped_at FROM orderly_observation_stops_v1"
+                    )
+                )
+
+        assert await asyncio.to_thread(stored_stop) == ((instant(8),),)
+        with pytest.raises(RuntimeError, match="not complete"):
+            gate.dispatch_stop(
+                host,
+                inventory_complete=False,
+                producer_blocked_at=None,
+                retry_failed=True,
+            )
+        retry = gate.dispatch_stop(
+            host, inventory_complete=True, producer_blocked_at=None, retry_failed=True
+        )
+        replayed = await host.wait(retry)
+        assert replayed.error is None and not replayed.value.recorded
+        gate.settle_stop(host, retry, replayed)
+        assert gate.require_durable_stop().stopped_at == instant(8)
+        assert await asyncio.to_thread(stored_stop) == ((instant(8),),)
+    finally:
+        await host.aclose()
+
+
+@settings(max_examples=10, deadline=None)
+@given(
+    st.integers(min_value=0, max_value=25),
+    st.integers(min_value=0, max_value=25),
+)
+def test_orderly_drain_closes_all_historical_intervals(first, second):
+    from tempfile import TemporaryDirectory
+
+    async def scenario(path):
+        def setup():
+            owner = writer(path)
+            owner.run(ContinuityWatermarkWrite(instant(4)))
+            owner.close()
+
+        await asyncio.to_thread(setup)
+        host = SQLiteWriterHost(
+            partial(SQLiteTransactionWriter, path, busy_timeout_ms=0)
+        )
+        gate = StartupInterruptionGate()
+        try:
+            opening = gate.dispatch(host)
+            gate.settle(host, opening, await host.wait(opening))
+            closure = gate.dispatch_close(host, intake(6, 7))
+            gate.settle_close(host, closure, await host.wait(closure))
+            gate.begin_orderly_drain(AccountingInventory(), "run-one", instant(8))
+            request = HistoryInterval(
+                instant(min(first, second)), instant(max(first, second)), True, True
+            )
+            with pytest.raises(RuntimeError, match="during orderly drain"):
+                gate.history_read(request, metadata_trustworthy=True)
+        finally:
+            await host.aclose()
+
+    with TemporaryDirectory() as directory:
+        asyncio.run(scenario(Path(directory) / "drain-read.db"))
 
 
 @settings(max_examples=20, deadline=None)

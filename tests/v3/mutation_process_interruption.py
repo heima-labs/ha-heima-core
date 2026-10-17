@@ -113,6 +113,34 @@ MUTATIONS = (
         "pass  # open gap ignored",
         "orderly_stop_rejects_open_gap",
     ),
+    (
+        "drain_before_durable_closure",
+        "startup_interruption_gate.py",
+        'if self._closure is None:\n            raise RuntimeError("Orderly drain requires durable interruption closure")',
+        "if False:\n            pass",
+        "gate_orders_open_close_drain_and_stop",
+    ),
+    (
+        "drain_timestamp_precedes_closure",
+        "startup_interruption_gate.py",
+        "if observed_at < self._closure.closed_at:",
+        "if False:",
+        "gate_orders_open_close_drain_and_stop",
+    ),
+    (
+        "read_during_orderly_drain",
+        "startup_interruption_gate.py",
+        'if self._drain_inventory is not None:\n            raise RuntimeError("Historical reads are closed during orderly drain")',
+        "if False:\n            pass",
+        "gate_orders_open_close_drain_and_stop",
+    ),
+    (
+        "forget_durable_stop",
+        "startup_interruption_gate.py",
+        "self._stop = completion.value",
+        "pass  # stop result forgotten",
+        "gate_stop_reconciles_lost_commit_ack",
+    ),
 )
 
 
