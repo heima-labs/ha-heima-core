@@ -3554,3 +3554,25 @@ Develop a drain proof that distinguishes written items from declared loss,
 then record and consume the separate orderly observation stop. Build the real
 HA intake adapter and full historical reader only with active-generation and
 source-health provenance; preserve the startup gate before completeness.
+
+## Checkpoint — compact all-written orderly drain proof, 2026-10-17
+
+Implementation parent `d88959c`, planning `9b93c16` clean/read-only. The
+accounting inventory now freezes admission at a final process-local barrier,
+retains the first matched loss-declared sequence across range retirement, and
+issues a factory-only all-written drain proof only after all obligations are
+settled, the producer inventory is affirmed complete, and no blocker remains.
+A failed/rolled-back loss write does not taint the drain; a later matched
+written retry can finish it. No stop marker is written and no HA lifecycle
+freeze is wired; the owner must still establish complete registration and
+truthful SQL membership. See `testing/ORDERLY_DRAIN_PROOF.md`.
+Full V3 suite: 2,394 passed, seed 3145; five targeted mutants killed. Ruff,
+format, mypy on 61 sources and diff check passed. No planning/V2 edit or live
+HA test.
+
+### Exact next action
+
+Bind this proof to a durable observation-stop record and consume it atomically
+when startup opens the next interruption. Ensure the marker is matched to its
+own final barrier and cannot be reused after an uncertain startup. Keep the
+independent single-use `CleanShutdownMarker` separate.

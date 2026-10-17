@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from sqlite3 import Connection
 from typing import Literal
 
-from ..contracts.instants import EvidenceInstant
+from ..contracts.instants import EvidenceInstant, parse_instant
 from ..runtime.persistence_health import DurableWriteOutcome
 from .continuity_accounting import ContinuityAccountingBarrier, DurabilityRange
 from .writer_host import (
@@ -57,6 +57,20 @@ class AccountedSQLResult:
             AccountingResolution.__post_init__(resolution)
 
 
+@dataclass(frozen=True, slots=True, init=False)
+class OrderlyDrainProof:
+    """Frozen final boundary whose accepted obligations all settled as written.
+
+    This is process-local evidence, not an observation-stop write or an HA
+    lifecycle proof. The owner still supplies complete producer inventory.
+    """
+
+    barrier: ContinuityAccountingBarrier
+
+    def __init__(self) -> None:
+        raise TypeError("Orderly drain proof belongs to its accounting inventory")
+
+
 class AccountingInventory:
     """Track only pending identifiers, never payloads; one matched write.
 
@@ -71,7 +85,11 @@ class AccountingInventory:
         self._items: dict[int, AccountingItem] = {}
         self._through_sequence = 0
         self._retired_through = 0
-        self._active: tuple[SQLiteWriterHost, WriterAttempt[AccountedSQLResult]] | None = None
+        self._first_loss_declared_sequence: int | None = None
+        self._drain_barrier: ContinuityAccountingBarrier | None = None
+        self._active: (
+            tuple[SQLiteWriterHost, WriterAttempt[AccountedSQLResult]] | None
+        ) = None
 
     @property
     def through_sequence(self) -> int:
@@ -82,6 +100,8 @@ class AccountingInventory:
         return self._retired_through
 
     def register(self, kind: AccountingKind) -> AccountingItem:
+        if self._drain_barrier is not None:
+            raise RuntimeError("Accounting admission is frozen for orderly drain")
         if type(kind) is not str:
             raise TypeError("Accounting kind must be text")
         if kind not in ("fact", "audit", "continuity", "loss"):
@@ -94,11 +114,15 @@ class AccountingInventory:
         self._through_sequence = sequence
         return item
 
-    def _require_resolutions(self, resolutions: tuple[AccountingResolution, ...]) -> None:
+    def _require_resolutions(
+        self, resolutions: tuple[AccountingResolution, ...]
+    ) -> None:
         if type(resolutions) is not tuple:
             raise TypeError("Attempt membership requires an immutable tuple")
         if not resolutions:
-            raise ValueError("An accounted attempt must resolve at least one obligation")
+            raise ValueError(
+                "An accounted attempt must resolve at least one obligation"
+            )
         seen: set[int] = set()
         for resolution in resolutions:
             AccountingResolution.__post_init__(resolution)
@@ -147,7 +171,9 @@ class AccountingInventory:
                 raise ValueError("SQL membership differs from the accepted attempt")
             return result
 
-        attempt = host.dispatch(write_kind, checked, write_pending=True, retry_failed=retry_failed)
+        attempt = host.dispatch(
+            write_kind, checked, write_pending=True, retry_failed=retry_failed
+        )
         self._active = (host, attempt)
         return attempt
 
@@ -160,7 +186,11 @@ class AccountingInventory:
         retained: bool,
     ) -> DurableWriteOutcome | None:
         """Resolve only the original attempt after the host verifies its completion."""
-        if self._active is None or self._active[0] is not host or self._active[1] is not attempt:
+        if (
+            self._active is None
+            or self._active[0] is not host
+            or self._active[1] is not attempt
+        ):
             raise RuntimeError("Accounting attempt is not current")
         outcome = host.settle(attempt, completion, retained=retained)
         if completion.error is None:
@@ -168,12 +198,57 @@ class AccountingInventory:
             if type(result) is not AccountedSQLResult:
                 raise RuntimeError("Successful accounted writer lost its membership")
             for resolution in result.resolutions:
+                if resolution.outcome == "loss_declared":
+                    sequence = resolution.item.sequence
+                    if (
+                        self._first_loss_declared_sequence is None
+                        or sequence < self._first_loss_declared_sequence
+                    ):
+                        self._first_loss_declared_sequence = sequence
                 del self._items[resolution.item.sequence]
         self._active = None
         return outcome
 
     def barrier(self, observed_at: EvidenceInstant) -> ContinuityAccountingBarrier:
         return ContinuityAccountingBarrier(self.through_sequence, observed_at)
+
+    def freeze_orderly_drain(
+        self, observed_at: EvidenceInstant
+    ) -> ContinuityAccountingBarrier:
+        """Stop accepting obligations at the owner's final observation barrier."""
+        if self._drain_barrier is not None:
+            raise RuntimeError("Orderly drain is already frozen")
+        barrier = self.barrier(observed_at)
+        self._drain_barrier = barrier
+        return barrier
+
+    def require_written_drain(
+        self, *, inventory_complete: bool, producer_blocked_at: EvidenceInstant | None
+    ) -> OrderlyDrainProof:
+        """Issue proof only after every frozen obligation has a written receipt.
+
+        An earlier declared loss remains disqualifying after range retirement.
+        This cannot discover omitted producers or verify a false SQL callback;
+        the coordinator must supply those separate ownership guarantees.
+        """
+        barrier = self._drain_barrier
+        if barrier is None:
+            raise RuntimeError("Orderly drain has not been frozen")
+        if type(inventory_complete) is not bool:
+            raise TypeError("Orderly drain completeness must be boolean")
+        if producer_blocked_at is not None:
+            parse_instant(producer_blocked_at)
+        if self._items or self._active is not None:
+            raise RuntimeError("Orderly drain still has pending obligations")
+        if self._first_loss_declared_sequence is not None:
+            raise RuntimeError("Orderly drain includes declared loss")
+        if not inventory_complete:
+            raise RuntimeError("Orderly drain inventory is not complete")
+        if producer_blocked_at is not None:
+            raise RuntimeError("Orderly drain has a blocked producer")
+        proof = object.__new__(OrderlyDrainProof)
+        object.__setattr__(proof, "barrier", barrier)
+        return proof
 
     def retire_accounted_through(self, sequence: int) -> None:
         """Prune only a resolved prefix after its matched durable watermark.
@@ -205,10 +280,14 @@ class AccountingInventory:
                 and ranges[-1].last_sequence == sequence - 1
             ):
                 preceding = ranges[-1]
-                ranges[-1] = DurabilityRange(preceding.first_sequence, sequence, "pending")
+                ranges[-1] = DurabilityRange(
+                    preceding.first_sequence, sequence, "pending"
+                )
             else:
                 ranges.append(DurabilityRange(sequence, sequence, "pending"))
             next_sequence = sequence + 1
         if next_sequence <= self.through_sequence:
-            ranges.append(DurabilityRange(next_sequence, self.through_sequence, "accounted"))
+            ranges.append(
+                DurabilityRange(next_sequence, self.through_sequence, "accounted")
+            )
         return tuple(ranges)
