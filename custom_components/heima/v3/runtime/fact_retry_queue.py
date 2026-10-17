@@ -108,6 +108,10 @@ class FactRetryQueue:
     def closing_global_loss(self) -> GlobalQueueLoss | None:
         return None if self._closing is None else self._closing[1]
 
+    @property
+    def new_epoch_opening_required(self) -> bool:
+        return self._opening_required
+
     def begin_global_closure(
         self, boundary: CompletedCycleBoundary, expected: GlobalQueueLoss
     ) -> None:

@@ -42,6 +42,11 @@ from custom_components.heima.v3.storage.accounting_inventory import (
 from custom_components.heima.v3.storage.cycle_append_accounting import (
     CycleAppendAccounting,
 )
+from custom_components.heima.v3.storage.global_closure_sequence import GlobalClosureSequence
+from custom_components.heima.v3.storage.sqlite_continuity_watermark import (
+    ContinuityWatermarkWrite,
+    prepare_continuity_watermark_schema,
+)
 from custom_components.heima.v3.storage.sqlite_global_queue_closure import (
     GlobalEpochClosureWrite,
     compose_global_epoch_closure,
@@ -126,6 +131,31 @@ def rows(path):
     return epochs, receipts
 
 
+def queue_with_open_epoch():
+    where = Location("casa")
+    source = FactSource("sensor", "sensor.a", None, None, None, "heima", "origin")
+    queue = FactRetryQueue(
+        (LossStreamBinding("state.a", "state", "signal.a", where),),
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES,
+    )
+
+    def fact(cycle_id):
+        value = build_house_fact(
+            fact_type="signal.a",
+            value="x" * 500,
+            where=where,
+            when=at(cycle_id),
+            source=source,
+            confidence=1,
+        ).fact
+        return prepare_pending_fact(value, AppendOrder(cycle_id, 1), "state")
+
+    queue.admit(fact(5))
+    old = queue.global_loss
+    queue.acknowledge(queue.lease_through(AppendOrder(5, 1)))
+    return queue, old, fact
+
+
 def test_closure_receipt_and_open_slot_commit_atomically_and_replay(tmp_path):
     path = tmp_path / "closure.db"
     owner = writer(path)
@@ -164,6 +194,355 @@ def test_wrong_intake_barrier_and_incomplete_inventory_prevent_closure():
         candidate(intake=intake, snapshot=snapshot, inventory_complete=False)
     with pytest.raises(ValueError, match="unaccounted"):
         candidate(intake=intake, snapshot=snapshot, producer_blocked_at=at(10))
+
+
+def test_sequence_rejects_unaccounted_snapshot_before_cutting_queue():
+    queue = FactRetryQueue(
+        (LossStreamBinding("state.a", "state", "signal.a", Location("casa")),),
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES,
+    )
+    intake, snapshot = proof(with_pending=True)
+    with pytest.raises(ValueError, match="unaccounted"):
+        GlobalClosureSequence(
+            queue,
+            epoch_id="epoch",
+            expected_loss=loss(),
+            intake=intake,
+            snapshot=snapshot,
+            accounting_run_id="run-1",
+            previously_accounted_through=0,
+            inventory_complete=True,
+            producer_blocked_at=None,
+        )
+    assert queue.closing_global_loss is None
+
+
+@settings(max_examples=20, deadline=None)
+@given(st.booleans(), st.booleans(), st.booleans())
+def test_sequence_cuts_only_a_complete_unblocked_accounted_prefix(
+    inventory_complete, with_pending, producer_blocked
+):
+    queue, old, _ = queue_with_open_epoch()
+    intake, snapshot = proof(with_pending=with_pending)
+    kwargs = dict(
+        epoch_id="epoch",
+        expected_loss=old,
+        intake=intake,
+        snapshot=snapshot,
+        accounting_run_id="run-1",
+        previously_accounted_through=0,
+        inventory_complete=inventory_complete,
+        producer_blocked_at=at(10) if producer_blocked else None,
+    )
+    eligible = inventory_complete and not with_pending and not producer_blocked
+    if eligible:
+        GlobalClosureSequence(queue, **kwargs)
+        assert queue.closing_global_loss is old
+    else:
+        with pytest.raises(ValueError, match="unaccounted"):
+            GlobalClosureSequence(queue, **kwargs)
+        assert queue.closing_global_loss is None
+
+
+async def test_sequence_binds_accounted_cut_to_exact_close_then_open(tmp_path):
+    path = tmp_path / "sequence.db"
+    queue, old, fact = queue_with_open_epoch()
+    intake, snapshot = proof()
+    sequence = GlobalClosureSequence(
+        queue,
+        epoch_id="epoch",
+        expected_loss=old,
+        intake=intake,
+        snapshot=snapshot,
+        accounting_run_id="run-1",
+        previously_accounted_through=0,
+        inventory_complete=True,
+        producer_blocked_at=None,
+    )
+    assert queue.closing_global_loss is old
+
+    def setup():
+        owner = writer(path)
+        owner.run(GlobalEpochWrite("epoch", old))
+        owner.close()
+
+    await asyncio.to_thread(setup)
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    try:
+        close = sequence.dispatch_close(host)
+        queue.admit(fact(11))
+        assert sequence.opening_required
+        with pytest.raises(RuntimeError, match="settled close"):
+            sequence.dispatch_new_opening(host, "next")
+        completion = await host.wait(close)
+        assert completion.error is None
+        sequence.settle_close(host, close, completion, retained=True)
+        assert (await asyncio.to_thread(rows, path))[0] == (
+            ("epoch", at(5), at(5), at(5), 5, 1, None),
+        )
+        with pytest.raises(RuntimeError, match="opening"):
+            queue.lease_through(AppendOrder(11, 1))
+        with pytest.raises(ValueError, match="distinct ID"):
+            sequence.dispatch_new_opening(host, "epoch")
+        opening = sequence.dispatch_new_opening(host, "next")
+        with pytest.raises(ValueError, match="cannot change"):
+            sequence.dispatch_new_opening(host, "different")
+        opened = await host.wait(opening)
+        assert opened.error is None
+        sequence.settle_new_opening(host, opening, opened, retained=False)
+        assert not sequence.opening_required
+        assert (await asyncio.to_thread(rows, path))[0][1] == (
+            "next",
+            at(11),
+            at(11),
+            at(11),
+            11,
+            1,
+            1,
+        )
+    finally:
+        await host.aclose()
+
+
+async def test_sequence_retries_uncertain_close_before_new_epoch(tmp_path):
+    path = tmp_path / "uncertain-sequence.db"
+    queue, old, fact = queue_with_open_epoch()
+    intake, snapshot = proof()
+    sequence = GlobalClosureSequence(
+        queue,
+        epoch_id="epoch",
+        expected_loss=old,
+        intake=intake,
+        snapshot=snapshot,
+        accounting_run_id="run-1",
+        previously_accounted_through=0,
+        inventory_complete=True,
+        producer_blocked_at=None,
+    )
+
+    def setup():
+        owner = writer(path)
+        owner.run(GlobalEpochWrite("epoch", old))
+        owner.close()
+
+    await asyncio.to_thread(setup)
+    fail_once = [True]
+
+    class FailingCloseWriter(SQLiteTransactionWriter):
+        def run(self, operation):
+            if fail_once[0]:
+                fail_once[0] = False
+
+                def rolled_back(connection):
+                    operation(connection)
+                    raise RuntimeError("injected uncertain close")
+
+                return super().run(rolled_back)
+            return super().run(operation)
+
+    host = SQLiteWriterHost(partial(FailingCloseWriter, path, busy_timeout_ms=0))
+    try:
+        first = sequence.dispatch_close(host)
+        queue.admit(fact(11))
+        failed = await host.wait(first)
+        assert isinstance(failed.error, RuntimeError)
+        sequence.settle_close(host, first, failed, retained=True)
+        assert queue.closing_global_loss is old
+        with pytest.raises(RuntimeError, match="settled close"):
+            sequence.dispatch_new_opening(host, "next")
+        retry = sequence.dispatch_close(host, retry_failed=True)
+        committed = await host.wait(retry)
+        assert committed.error is None
+        sequence.settle_close(host, retry, committed, retained=True)
+        opening = sequence.dispatch_new_opening(host, "next")
+        opened = await host.wait(opening)
+        assert opened.error is None
+        sequence.settle_new_opening(host, opening, opened, retained=False)
+        assert not sequence.opening_required
+    finally:
+        await host.aclose()
+    epochs, receipts = await asyncio.to_thread(rows, path)
+    assert epochs[0][6] is None and epochs[1][6] == 1
+    assert len(receipts) == 1
+
+
+async def test_sequence_replays_close_after_lost_postcommit_ack(tmp_path):
+    path = tmp_path / "committed-uncertain.db"
+    queue, old, fact = queue_with_open_epoch()
+    intake, snapshot = proof()
+    sequence = GlobalClosureSequence(
+        queue,
+        epoch_id="epoch",
+        expected_loss=old,
+        intake=intake,
+        snapshot=snapshot,
+        accounting_run_id="run-1",
+        previously_accounted_through=0,
+        inventory_complete=True,
+        producer_blocked_at=None,
+    )
+
+    def setup():
+        owner = writer(path)
+        owner.run(GlobalEpochWrite("epoch", old))
+        owner.close()
+
+    await asyncio.to_thread(setup)
+    lose_ack = [True]
+
+    class LostAckWriter(SQLiteTransactionWriter):
+        def run(self, operation):
+            result = super().run(operation)
+            if lose_ack[0]:
+                lose_ack[0] = False
+                self.close()
+                raise RuntimeError("postcommit acknowledgement lost")
+            return result
+
+    host = SQLiteWriterHost(partial(LostAckWriter, path, busy_timeout_ms=0))
+    try:
+        first = sequence.dispatch_close(host)
+        queue.admit(fact(11))
+        uncertain = await host.wait(first)
+        assert isinstance(uncertain.error, RuntimeError)
+        sequence.settle_close(host, first, uncertain, retained=True)
+        epochs, receipts = await asyncio.to_thread(rows, path)
+        assert epochs == (("epoch", at(5), at(5), at(5), 5, 1, None),)
+        assert len(receipts) == 1
+        assert queue.closing_global_loss is old
+        retry = sequence.dispatch_close(host, retry_failed=True)
+        replayed = await host.wait(retry)
+        assert replayed.error is None and replayed.value is False
+        sequence.settle_close(host, retry, replayed, retained=True)
+        opening = sequence.dispatch_new_opening(host, "next")
+        opened = await host.wait(opening)
+        sequence.settle_new_opening(host, opening, opened, retained=False)
+        assert not sequence.opening_required
+    finally:
+        await host.aclose()
+
+
+async def test_reopened_database_keeps_watermark_behind_unopened_later_loss(tmp_path):
+    path = tmp_path / "restart-window.db"
+    queue, old, fact = queue_with_open_epoch()
+    intake, snapshot = proof()
+    sequence = GlobalClosureSequence(
+        queue,
+        epoch_id="epoch",
+        expected_loss=old,
+        intake=intake,
+        snapshot=snapshot,
+        accounting_run_id="run-1",
+        previously_accounted_through=0,
+        inventory_complete=True,
+        producer_blocked_at=None,
+    )
+
+    def setup():
+        owner = writer(path)
+        owner.run(prepare_continuity_watermark_schema)
+        owner.run(ContinuityWatermarkWrite(at(4)))
+        owner.run(GlobalEpochWrite("epoch", old))
+        owner.close()
+
+    await asyncio.to_thread(setup)
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    try:
+        close = sequence.dispatch_close(host)
+        queue.admit(fact(11))
+        committed = await host.wait(close)
+        sequence.settle_close(host, close, committed, retained=True)
+        assert sequence.opening_required
+    finally:
+        await host.aclose()
+
+    def read_after_restart():
+        with closing(sqlite3.connect(path, autocommit=True)) as connection:
+            watermark = connection.execute(
+                "SELECT observed_at FROM continuity_watermark_v1 WHERE slot = 1"
+            ).fetchone()
+            epochs = tuple(
+                connection.execute("SELECT epoch_id, open_slot FROM global_queue_loss_epochs_v1")
+            )
+            receipt = connection.execute(
+                "SELECT COUNT(*) FROM global_queue_loss_closures_v1"
+            ).fetchone()
+            return watermark, epochs, receipt
+
+    watermark, epochs, receipt = await asyncio.to_thread(read_after_restart)
+    assert watermark == (at(4),)
+    assert epochs == (("epoch", None),)
+    assert receipt == (1,)
+    assert watermark[0] < at(11)
+
+
+async def test_sequence_reopens_same_epoch_when_loss_grows_during_opening(tmp_path):
+    path = tmp_path / "growing-opening.db"
+    queue, old, fact = queue_with_open_epoch()
+    intake, snapshot = proof()
+    sequence = GlobalClosureSequence(
+        queue,
+        epoch_id="epoch",
+        expected_loss=old,
+        intake=intake,
+        snapshot=snapshot,
+        accounting_run_id="run-1",
+        previously_accounted_through=0,
+        inventory_complete=True,
+        producer_blocked_at=None,
+    )
+
+    def setup():
+        owner = writer(path)
+        owner.run(GlobalEpochWrite("epoch", old))
+        owner.close()
+
+    await asyncio.to_thread(setup)
+    entered, release = Event(), Event()
+
+    class HoldingOpeningWriter(SQLiteTransactionWriter):
+        calls = 0
+
+        def run(self, operation):
+            self.calls += 1
+            if self.calls == 2:
+
+                def held(connection):
+                    result = operation(connection)
+                    entered.set()
+                    assert release.wait(5)
+                    return result
+
+                return super().run(held)
+            return super().run(operation)
+
+    host = SQLiteWriterHost(partial(HoldingOpeningWriter, path, busy_timeout_ms=0))
+    try:
+        close = sequence.dispatch_close(host)
+        queue.admit(fact(11))
+        committed = await host.wait(close)
+        sequence.settle_close(host, close, committed, retained=True)
+        first_opening = sequence.dispatch_new_opening(host, "next")
+        assert await asyncio.to_thread(entered.wait, 5)
+        queue.admit(fact(12))
+        assert sequence.opening_required
+        release.set()
+        first_completion = await host.wait(first_opening)
+        assert first_completion.error is None
+        sequence.settle_new_opening(host, first_opening, first_completion, retained=True)
+        assert sequence.opening_required
+        with pytest.raises(RuntimeError, match="opening"):
+            queue.lease_through(AppendOrder(12, 1))
+        second_opening = sequence.dispatch_new_opening(host, "next")
+        second_completion = await host.wait(second_opening)
+        assert second_completion.error is None
+        sequence.settle_new_opening(host, second_opening, second_completion, retained=False)
+        assert not sequence.opening_required
+    finally:
+        release.set()
+        await host.aclose()
+    epochs, _ = await asyncio.to_thread(rows, path)
+    assert epochs[1] == ("next", at(11), at(12), at(12), 12, 1, 1)
 
 
 async def test_later_dag_append_needs_matched_receipt_before_closure(tmp_path):

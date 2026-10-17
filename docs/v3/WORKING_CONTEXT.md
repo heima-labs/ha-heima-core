@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-17: matched CA4-117 close/open sequence composed
+> from one complete snapshot, queue cut and SQLite writer settlement. See final
+> checkpoint and `testing/GLOBAL_CLOSURE_SEQUENCE.md`. Startup interruption,
+> live HA wiring and complete loss/watermark accounting remain next.
+
 > Latest checkpoint — 2026-10-17: CA4-117 append cut implemented in the fact
 > queue and tested with a held SQLite closure COMMIT. See final checkpoint and
 > `testing/GLOBAL_CLOSURE_CUT.md`. Full producer/HA composition and restart
@@ -3443,3 +3448,31 @@ snapshot to the queue cut and closure SQL, settles the old close and new opening
 from exact writer attempts, and persists loss/continuity metadata before later
 fact batches. Test a real restart after closure COMMIT but before the new opening.
 Until that composition exists, do not publish historical completeness.
+
+## Checkpoint — matched global close/open sequence, 2026-10-17
+
+Implementation parent `0750f87`, clean; planning `9b93c16`, clean/read-only.
+Added `storage/global_closure_sequence.py`: it composes the proof-bearing close
+before cutting the same `FullCycleAppendSnapshot.completed` boundary in the
+queue. One host dispatch/settlement owns the exact old close; failures keep the
+cut, and a post-COMMIT lost acknowledgement resolves by exact replay. After
+settlement it leases a marker-only new opening with an ID stable across retries.
+A further loss while opening is in flight keeps facts gated and extends that
+same durable new epoch before facts become leaseable. No admission waits on SQL.
+
+SQLite worker tests cover successful close/open, rollback retry, post-COMMIT
+lost acknowledgement, and marker growth during opening. A reopened database
+after old close but before new opening shows one closed old epoch, no new epoch,
+and a last durable watermark before the later loss. This is storage-state
+evidence, **not** a implemented startup interruption or coverage projection.
+See `testing/GLOBAL_CLOSURE_SEQUENCE.md` for five-method evidence. Full V3 suite:
+2,372 passed, seed 3145; four targeted mutants killed; Ruff lint/format,
+mypy on 58 sources and diff check passed. No planning/V2 edit or live HA test.
+
+### Exact next action
+
+Add startup recovery that durably opens a process interruption from the last
+acknowledged continuity watermark before historical reads, including the window
+after a closed old epoch but before a new opening. Then compose the new loss
+declaration with the common accounting inventory/watermark owner and wire the
+sequence to the real HA lifecycle; keep global coverage unpublished until then.
