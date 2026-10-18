@@ -3810,3 +3810,23 @@ interpretation with explicit unit contracts, then stage complete Sensor
 definitions and their cross-layer dependencies before activating a real
 composed generation. The process gap remains open until producer/HA authority
 and full intake proofs are in place.
+
+## Checkpoint — Layer-2 quantitative interpretation, 2026-10-19
+
+Continued from committed `a7642bd`. Added `runtime/numeric_interpretation.py`:
+strict ASCII-decimal/non-boolean finite numeric parsing, a frozen core unit
+registry, exact source/canonical pair and conversion-ref staging, numeric
+output, and total ordered bucket interpretation. Invalid raw or converted
+numbers become unavailable with a diagnostic; malformed configuration rejects
+staging. This module does not validate a Sensor's HA state-unit metadata,
+attribute binding authority, numeric bounds, source age, or typed consumers.
+Those must be checked when complete Sensor definitions are staged; no
+configuration manifest or HA intake was activated.
+
+Full V3 suite: 2,543 passed, seed 3145. Ruff lint and touched-file format
+passed; mypy found no issues in 70 sources; diff check passed. Three targeted
+numeric mutants killed. Five-method evidence:
+`testing/NUMERIC_INTERPRETATION.md`. No live HA test, planning/V2 edit, push
+or deployment. Next: stage complete Layer-2 Sensor definitions with binding/
+interpretation compatibility and HA source-unit checks, then resolve claims,
+spatial references and downstream dependencies in the composed generation.
