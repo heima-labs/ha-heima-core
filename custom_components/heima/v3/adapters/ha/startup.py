@@ -1,0 +1,86 @@
+"""HA lifecycle boundary for the durable V3 process interruption opening."""
+
+from pathlib import Path
+from sqlite3 import Connection
+
+from ...storage.sqlite_continuity_watermark import prepare_continuity_watermark_schema
+from ...storage.sqlite_process_interruption import prepare_process_interruption_schema
+from ...storage.sqlite_transactions import SQLiteTransactionWriter
+from ...storage.startup_interruption_gate import StartupInterruptionGate
+from ...storage.writer_host import SQLiteWriterHost, TransactionResult
+
+_REQUIRED_TABLES = frozenset(
+    {
+        "continuity_watermark_v1",
+        "process_interruptions_v1",
+        "process_interruption_closures_v1",
+        "orderly_observation_stops_v1",
+    }
+)
+
+
+def _prepare_startup_schema(connection: Connection) -> TransactionResult[None]:
+    present = frozenset(
+        row[0] for row in connection.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")
+    )
+    prepare_continuity_watermark_schema(connection)
+    prepare_process_interruption_schema(connection)
+    return TransactionResult(None, not _REQUIRED_TABLES.issubset(present))
+
+
+class HAStartupRuntime:
+    """Own one serialized writer and its matched startup opening on the HA loop.
+
+    No intake or historical read is exposed until later cycle ownership exists.
+    Closing this object only releases the worker; it cannot claim an orderly
+    observation stop without a proved producer drain.
+    """
+
+    def __init__(self, host: SQLiteWriterHost, gate: StartupInterruptionGate) -> None:
+        self._host = host
+        self._gate = gate
+
+    @property
+    def interruption_id(self) -> int:
+        return self._gate.require_durable_opening().interruption_id
+
+    async def aclose(self) -> None:
+        await self._host.aclose()
+
+
+async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStartupRuntime:
+    """Prepare continuity schema and durably open the current process gap."""
+    if not isinstance(path, Path):
+        raise TypeError("V3 database path must be a Path")
+    host = SQLiteWriterHost(lambda: SQLiteTransactionWriter(path, busy_timeout_ms=busy_timeout_ms))
+    try:
+        schema_attempt = host.dispatch(
+            "process_interruption", _prepare_startup_schema, write_pending=True
+        )
+        schema_completion = await host.wait(schema_attempt)
+        host.settle(
+            schema_attempt,
+            schema_completion,
+            retained=schema_completion.error is not None,
+        )
+        if schema_completion.error is not None:
+            raise RuntimeError(
+                "V3 startup schema could not be committed"
+            ) from schema_completion.error
+
+        gate = StartupInterruptionGate()
+        opening_attempt = gate.dispatch(host)
+        opening_completion = await host.wait(opening_attempt)
+        gate.settle(host, opening_attempt, opening_completion)
+        if opening_completion.error is not None:
+            raise RuntimeError(
+                "V3 startup interruption could not be committed"
+            ) from opening_completion.error
+        return HAStartupRuntime(host, gate)
+    except BaseException:
+        active = host.active
+        if active is not None:
+            completion = await host.wait(active)
+            host.settle(active, completion, retained=completion.error is not None)
+        await host.aclose()
+        raise

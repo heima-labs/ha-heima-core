@@ -1,0 +1,9 @@
+{
+  "domain": "heima_v3_lab",
+  "name": "Heima V3 Lab Probe",
+  "version": "0.1.0",
+  "documentation": "https://github.com/StefanoIOD/ha-heima-component",
+  "requirements": [],
+  "dependencies": ["heima"],
+  "codeowners": []
+}

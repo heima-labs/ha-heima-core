@@ -1,0 +1,8 @@
+{
+  "domain": "heima",
+  "name": "Heima V3",
+  "version": "3.0.0-dev",
+  "documentation": "https://github.com/StefanoIOD/ha-heima-component",
+  "requirements": ["rfc8785==0.1.4"],
+  "codeowners": []
+}

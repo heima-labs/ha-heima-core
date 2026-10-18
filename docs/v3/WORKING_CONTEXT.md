@@ -3723,3 +3723,26 @@ implement KeywordClassifier/CalendarInterpretation and Layer-0's ready
 one validated generation before binding the HA reader to a composed-cycle
 lease and authoritative source health. Do not use intake to close durable gaps
 until that complete provenance is proven in an isolated HA harness.
+
+## Checkpoint — real HA V3 bootstrap, 2026-10-18
+
+User redirected work to completing Layer 0/1 against real HA. Added an isolated
+HA 2026.6.3 Docker lab on port 18823, a V3 HA manifest/root setup, and a
+bootstrap owner that prepares continuity/process schema through the SQLite
+writer and durably opens the process interruption before exposing runtime state.
+The root integration closes only the worker on HA stop; it does not claim an
+orderly observation stop without a producer drain. HA installed pinned rfc8785
+after the live first-load failure exposed its missing manifest declaration.
+Live restart reused the one open gap, and a test-only HA component confirmed
+state, attribute and missing-entity reads from actual HA State objects. See
+`testing/HA_REAL_BOOTSTRAP.md`. Full V3 suite: 2,456 passed; two targeted
+mutants killed; Ruff, format and mypy passed. The isolated lab remains running.
+
+Layer 0/1 are still incomplete. No durable composed-generation manifest, active
+Sensor registry, authoritative source health/cycle lease, full producer
+admission/drain, historical reader, or end-to-end close exists. Do not feed a
+collector-made `CompleteIntakeEvidence` directly to durable closure as if this
+HA bootstrap had certified it. Next: implement the durable composed-generation
+activation and cycle-held Layer-2 Sensor inventory, then read the complete
+inventory from this HA lab and bind its health/lease proof to closure. Review
+producer drain before claiming orderly shutdown. No V2 deployment or push.

@@ -1,0 +1,17 @@
+# Isolated V3 Home Assistant lab
+
+The pinned local image is Home Assistant 2026.6.3. This Compose project uses
+port 18823 and its own `config` directory. It does not use the V2 test instance.
+
+Run `docker compose -f tests/v3/live_ha/compose.yaml up -d`, then inspect
+`docker compose -f tests/v3/live_ha/compose.yaml logs homeassistant`.
+Home Assistant loads `heima:` from `configuration.yaml`; the V3 bootstrap opens
+`/config/heima_v3.sqlite3` durably. The database and HA-generated configuration
+remain ignored. The test-only `heima_v3_lab` component checks state, attribute and
+missing-entity reads against the real HA State registry, then writes the log marker
+`HEIMA_V3_LAB_BINDING_READER_PASS`. It creates one disposable probe sensor.
+The Heima integration itself exposes no entities or commands and does not close
+the interruption: generation and intake ownership are pending.
+
+To stop the lab, run `docker compose -f tests/v3/live_ha/compose.yaml stop`.
+Do not reuse the V2 instance or its data for V3 validation.
