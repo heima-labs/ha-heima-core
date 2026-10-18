@@ -3746,3 +3746,27 @@ HA bootstrap had certified it. Next: implement the durable composed-generation
 activation and cycle-held Layer-2 Sensor inventory, then read the complete
 inventory from this HA lab and bind its health/lease proof to closure. Review
 producer drain before claiming orderly shutdown. No V2 deployment or push.
+
+## Checkpoint — atomic composed-generation SQL, 2026-10-18
+
+Continued the user-directed Layer 0/1 and real-HA path from `b5651a7`.
+Planning `9b93c16` clean/read-only; L0 §4.7 and L2 §2.5 checked. Added
+`storage/sqlite_composed_generation.py`: append-only manifest/layer records,
+exact five-reference resolution, latest-parent CAS, nondecreasing effective
+time, exact replay, immutable canonical definition bytes and same-transaction
+owning-layer invalidation callbacks. Conflicts and failed callbacks roll back.
+HA startup prepares both schema tables, without creating a synthetic manifest.
+Live HA 2026.6.3 restart showed both tables, zero manifests and interruption 1
+still open. See `testing/COMPOSED_GENERATION_SQL.md` for limits and five-method
+evidence. Full V3 suite: 2,475 passed; 5 targeted mutants killed; Ruff and
+mypy on 68 sources passed. No planning/V2 edit or push.
+
+This is storage mechanism, not a completed composition activation. Layer-specific
+staging/validation, actual fingerprints, impact confirmation, authenticated
+actor, cycle-clock provenance, a trusted SQL receipt, bootstrap decode and
+all-layer pointer swap remain missing. Do not treat a public manifest value or
+SQL operation as an active generation. Next: add a strict bootstrap read and
+rebuild path for all layer records, then a cycle-held activation owner that
+accepts only a matched durable commit; connect HA intake only after complete
+Layer-2 Sensor staging and source-health authority exist. Process closure and
+orderly shutdown remain blocked until their producer/accounting proofs exist.

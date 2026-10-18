@@ -27,6 +27,9 @@ async def test_fresh_start_opens_one_durable_process_gap(tmp_path):
             assert connection.execute(
                 "SELECT name FROM sqlite_schema WHERE name = 'continuity_watermark_v1'"
             ).fetchone() == ("continuity_watermark_v1",)
+            assert connection.execute(
+                "SELECT name FROM sqlite_schema WHERE name = 'composed_generations_v1'"
+            ).fetchone() == ("composed_generations_v1",)
     finally:
         await owner.aclose()
 
