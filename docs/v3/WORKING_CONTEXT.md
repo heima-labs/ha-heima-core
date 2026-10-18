@@ -3647,3 +3647,27 @@ checks source health and a generation fence, and then seals one collector with
 an explicit result for every Sensor. Only that provenance may feed process-gap
 closure or global-overflow closure. The producer admission/drain ownership and
 full historical reader remain subsequent integration work.
+
+## Checkpoint — active-inventory intake coordination, 2026-10-18
+
+Implementation parent `244ae6b`, planning `9b93c16` clean/read-only. Added
+`runtime/active_intake.py` around the staged read inventory and existing
+`HAIntakeCollector`. It samples source health before/after, asks the supplied
+reader once per Sensor, records explicit unavailable results, and rejects a
+visible active pointer change before sealing. A same-ID replacement fails.
+The supplied current-inventory/read/health ports are not yet connected to a
+durable composed-generation owner or HA; the check is no atomic cycle lease or
+proof of fresh HA data. See `testing/ACTIVE_INTAKE_COORDINATION.md` for limits
+and five-method evidence. Full V3 suite: 2,429 passed, seed 3145; five of five
+targeted mutants killed. Ruff, format, mypy on 63 sources and diff check
+passed. No planning/V2 edit or live HA test.
+
+### Exact next action
+
+Implement the HA read adapter for state and attribute bindings from HA's
+in-memory State registry, plus Layer-0 pre-DAG calendar `active_now` extraction;
+feed raw values through each staged Layer-2 interpretation to the coordinator.
+Connect source-health and active inventory ports to the composed activation
+owner with a cycle-held view. Do not hand the resulting intake to durable
+closure until those provenance and lease conditions are established. Then
+connect admission/drain ownership and the full historical reader.
