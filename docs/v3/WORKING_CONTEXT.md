@@ -3671,3 +3671,30 @@ Connect source-health and active inventory ports to the composed activation
 owner with a cycle-held view. Do not hand the resulting intake to durable
 closure until those provenance and lease conditions are established. Then
 connect admission/drain ownership and the full historical reader.
+
+## Checkpoint — HA in-memory binding reader, 2026-10-18
+
+Implementation parent `8f4e75b`, planning `9b93c16` clean/read-only. Added
+`adapters/ha/binding_reader.py`: state and attribute bindings read their
+declared path through an HA State-registry-shaped port on every Sensor read.
+Missing/unreadable paths yield explicit unavailable without interpretation;
+present raw values go to the supplied Layer-2 interpretation port. A calendar
+binding requires a separate ready `active_now` extraction port; absent port
+aborts, failed extraction is unavailable, and successful empty windows reach
+interpretation. This adapter can feed `collect_active_intake`, but the V3 test
+environment lacks Home Assistant and tests use fake State objects. Neither
+interpretation registration, calendar cache, source-health authority nor the
+composed generation lease is wired. See `testing/HA_BINDING_READER.md` for
+five-method evidence. Full V3 suite: 2,439 passed, seed 3145; six of six
+targeted mutants killed. Ruff, format, mypy on 64 sources and diff check
+passed. No planning/V2 edit or live HA test.
+
+### Exact next action
+
+Implement or connect Layer-2 interpretation for the staged Sensor definitions
+and Layer-0's ready calendar `active_now` extraction. Bind those to a composed
+generation owner that holds a stable cycle view and supplies authoritative
+source health; then exercise the complete intake with real HA State objects in
+an isolated V3 HA test harness. Only after that provenance is verified should
+the intake feed durable process/global-gap closure. Producer admission/drain
+ownership and the full historical reader remain further integration work.
