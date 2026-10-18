@@ -3789,3 +3789,24 @@ outside this slice. Three targeted read-integrity mutants were killed. See
 property evidence. Next: implement real Layer-2–6 candidate validators and
 cross-layer staging before any HA generation is activated or its startup gap
 is closed.
+
+## Checkpoint — Layer-2 calendar interpretation, 2026-10-19
+
+Planning `9b93c16` clean/read-only; implementation parent `95677ab` clean.
+Added `runtime/calendar_interpretation.py`: a staged immutable keyword classifier
+uses NFKC, casefold and whitespace collapse; it rejects incomplete priority,
+empty keyword lists, any normalized-empty keyword and category values outside
+Layer-1's HouseFact value domain. `CalendarInterpretation` classifies only
+Layer-0-supplied active `CalendarWindow` summaries, returns unavailable for no
+match, and diagnoses invalid runtime input. A test routes the tuple through the
+HA binding-reader port without querying HA's state registry. This is genuine
+Layer-2 interpretation, not a Sensor generation or manifest activation.
+
+Full V3 suite: 2,503 passed, seed 3145. Ruff lint, touched-file format,
+mypy on 69 sources and diff check passed. Three targeted mutants killed.
+Five-method evidence: `testing/CALENDAR_INTERPRETATION.md`. No live HA test,
+planning edit, V2 edit, push or deployment. Next: finish strict numeric/bucket
+interpretation with explicit unit contracts, then stage complete Sensor
+definitions and their cross-layer dependencies before activating a real
+composed generation. The process gap remains open until producer/HA authority
+and full intake proofs are in place.
