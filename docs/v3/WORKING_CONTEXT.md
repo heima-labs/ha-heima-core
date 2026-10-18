@@ -3770,3 +3770,22 @@ rebuild path for all layer records, then a cycle-held activation owner that
 accepts only a matched durable commit; connect HA intake only after complete
 Layer-2 Sensor staging and source-health authority exist. Process closure and
 orderly shutdown remain blocked until their producer/accounting proofs exist.
+## Checkpoint — strict composed-generation bootstrap read, 2026-10-19
+
+HA startup now reads the latest durable manifest and its five referenced layer
+records on the existing serialized SQLite worker, after opening the process gap.
+The read rejects duplicate JSON keys, noncanonical bytes, malformed manifest
+fields, inconsistent indexed metadata, absent layer records and mismatched layer
+fingerprints. An empty history yields no candidate; a corrupt latest manifest
+fails startup rather than falling back to an older generation. The resulting
+`UnvalidatedComposition` is detached storage evidence only. No Layer-2–6 semantic
+staging, impact classification, cycle pointer swap, or intake authority is implied.
+
+Focused read/HA tests: 19 passed. Full V3 suite: 2,489 passed (seed 3145).
+Ruff lint and mypy passed. Formatting passed on all five touched Python files;
+the repository-wide format check still reports 17 previously unformatted files
+outside this slice. Three targeted read-integrity mutants were killed. See
+`testing/COMPOSED_GENERATION_READ.md` for decision-table, boundary, MC/DC and
+property evidence. Next: implement real Layer-2–6 candidate validators and
+cross-layer staging before any HA generation is activated or its startup gap
+is closed.

@@ -3,6 +3,10 @@
 from pathlib import Path
 from sqlite3 import Connection
 
+from ...storage.read_composed_generation import (
+    UnvalidatedComposition,
+    read_latest_composed_generation,
+)
 from ...storage.sqlite_composed_generation import prepare_composed_generation_schema
 from ...storage.sqlite_continuity_watermark import prepare_continuity_watermark_schema
 from ...storage.sqlite_process_interruption import prepare_process_interruption_schema
@@ -40,9 +44,20 @@ class HAStartupRuntime:
     observation stop without a proved producer drain.
     """
 
-    def __init__(self, host: SQLiteWriterHost, gate: StartupInterruptionGate) -> None:
+    def __init__(
+        self,
+        host: SQLiteWriterHost,
+        gate: StartupInterruptionGate,
+        stored_composition: UnvalidatedComposition | None,
+    ) -> None:
         self._host = host
         self._gate = gate
+        self._stored_composition = stored_composition
+
+    @property
+    def stored_composition(self) -> UnvalidatedComposition | None:
+        """Persistence snapshot only; callers must stage all layers before activation."""
+        return self._stored_composition
 
     @property
     def interruption_id(self) -> int:
@@ -80,7 +95,20 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
             raise RuntimeError(
                 "V3 startup interruption could not be committed"
             ) from opening_completion.error
-        return HAStartupRuntime(host, gate)
+        read_attempt = host.dispatch(
+            "configuration_read",
+            lambda connection: TransactionResult(
+                read_latest_composed_generation(connection), False
+            ),
+            write_pending=False,
+        )
+        read_completion = await host.wait(read_attempt)
+        host.settle(read_attempt, read_completion, retained=False)
+        if read_completion.error is not None:
+            raise RuntimeError(
+                "V3 stored configuration could not be read"
+            ) from read_completion.error
+        return HAStartupRuntime(host, gate, read_completion.value)
     except BaseException:
         active = host.active
         if active is not None:

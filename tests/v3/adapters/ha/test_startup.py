@@ -12,6 +12,16 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.adapters.ha import startup
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.generations import (
+    ComposedGenerationManifest,
+    LayerGenerationRef,
+)
+from custom_components.heima.v3.contracts.instants import EvidenceInstant
+from custom_components.heima.v3.storage.sqlite_composed_generation import (
+    ComposedGenerationWrite,
+    stage_layer_record,
+)
+from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 
 
 @pytest.mark.asyncio
@@ -20,6 +30,7 @@ async def test_fresh_start_opens_one_durable_process_gap(tmp_path):
     owner = await start_ha_runtime(path)
     try:
         assert owner.interruption_id == 1
+        assert owner.stored_composition is None
         with sqlite3.connect(path) as connection:
             assert connection.execute(
                 "SELECT interruption_id, start_at, open_slot FROM process_interruptions_v1"
@@ -32,6 +43,69 @@ async def test_fresh_start_opens_one_durable_process_gap(tmp_path):
             ).fetchone() == ("composed_generations_v1",)
     finally:
         await owner.aclose()
+
+
+@pytest.mark.asyncio
+async def test_restart_reads_persisted_candidate_without_activating_it(tmp_path):
+    path = tmp_path / "v3.sqlite3"
+    first = await start_ha_runtime(path)
+    await first.aclose()
+    refs = tuple(
+        LayerGenerationRef(f"layer{number}", f"generation-{number}", f"fingerprint-{number}")
+        for number in range(2, 7)
+    )
+    manifest = ComposedGenerationManifest(
+        "composition-1",
+        None,
+        refs,
+        "impact",
+        (),
+        "system",
+        EvidenceInstant("2026-10-18T12:00:00.000000+00:00"),
+    )
+
+    def persist_candidate():
+        writer = SQLiteTransactionWriter(path, busy_timeout_ms=5000)
+        try:
+            writer.run(
+                ComposedGenerationWrite(
+                    manifest,
+                    tuple(stage_layer_record(ref, {"id": ref.generation_id}) for ref in refs),
+                    (),
+                )
+            )
+        finally:
+            writer.close()
+
+    await asyncio.to_thread(persist_candidate)
+    restarted = await start_ha_runtime(path)
+    try:
+        assert restarted.interruption_id == 1
+        assert restarted.stored_composition is not None
+        assert restarted.stored_composition.manifest == manifest
+        assert tuple(layer.ref for layer in restarted.stored_composition.layers) == refs
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
+async def test_restart_rejects_corrupt_persisted_composition(tmp_path):
+    path = tmp_path / "v3.sqlite3"
+    first = await start_ha_runtime(path)
+    await first.aclose()
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            """INSERT INTO composed_generations_v1
+               (composed_generation_id, previous_composed_generation_id,
+                manifest_bytes, effective_at)
+               VALUES ('broken', NULL, x'7b7d', '2026-10-18T12:00:00.000000+00:00')"""
+        )
+    with pytest.raises(RuntimeError, match="stored configuration could not be read"):
+        await start_ha_runtime(path)
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT interruption_id, open_slot FROM process_interruptions_v1"
+        ).fetchall() == [(1, 1)]
 
 
 @pytest.mark.asyncio
