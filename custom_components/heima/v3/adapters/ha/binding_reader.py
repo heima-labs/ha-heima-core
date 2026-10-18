@@ -33,6 +33,7 @@ class RawBindingInput:
 
 type InterpretSensorInput = Callable[[StagedSensorRead, object], bool]
 type CalendarActiveNow = Callable[[str], RawBindingInput | None]
+type CheckStateSource = Callable[[StagedSensorRead, HAStateView], bool]
 
 
 class HABindingReader:
@@ -49,6 +50,7 @@ class HABindingReader:
         interpret: InterpretSensorInput,
         *,
         calendar_active_now: CalendarActiveNow | None = None,
+        check_state_source: CheckStateSource | None = None,
     ) -> None:
         if not callable(states.get):
             raise TypeError("HA state registry requires an in-memory get operation")
@@ -56,9 +58,12 @@ class HABindingReader:
             raise TypeError("HA binding reader requires an interpretation port")
         if calendar_active_now is not None and not callable(calendar_active_now):
             raise TypeError("Calendar active_now port must be callable")
+        if check_state_source is not None and not callable(check_state_source):
+            raise TypeError("HA source check port must be callable")
         self._states = states
         self._interpret = interpret
         self._calendar_active_now = calendar_active_now
+        self._check_state_source = check_state_source
 
     def read_sensor(self, sensor: StagedSensorRead) -> bool:
         if type(sensor) is not StagedSensorRead:
@@ -79,6 +84,12 @@ class HABindingReader:
                 raise TypeError("HA State.state must be a string")
             if state.state in ("unknown", "unavailable"):
                 return False
+            if self._check_state_source is not None:
+                source_ok = self._check_state_source(sensor, state)
+                if type(source_ok) is not bool:
+                    raise TypeError("HA source check must return a boolean")
+                if not source_ok:
+                    return False
             if type(binding) is StateReadBinding:
                 raw = RawBindingInput(state.state)
             elif type(binding) is AttributeReadBinding:

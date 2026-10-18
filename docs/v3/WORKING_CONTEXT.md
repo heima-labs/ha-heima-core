@@ -3830,3 +3830,27 @@ numeric mutants killed. Five-method evidence:
 or deployment. Next: stage complete Layer-2 Sensor definitions with binding/
 interpretation compatibility and HA source-unit checks, then resolve claims,
 spatial references and downstream dependencies in the composed generation.
+
+## Checkpoint — Sensor input staging and live HA unit gate, 2026-10-19
+
+Continued from `3fddeb7`, with planning `9b93c16` clean/read-only. Added
+`runtime/sensor_input_staging.py`: binding and interpretation are paired at
+staging, quantitative paths require a staged unit contract, HA-state authority
+checks the declared/source unit against staged HA metadata, and declared
+attribute authority requires an attribute binding. `HABindingReader` now runs
+an optional current-State source check before raw interpretation, refusing a
+changed/missing quantitative HA unit. The test-only V3 HA component exercised
+this with actual HA State objects: `20.5 °C` decoded, changed `68 °F` refused.
+The isolated HA 2026.6.3 log showed
+`HEIMA_V3_LAB_NUMERIC_UNIT_GATE_PASS` and the prior binding-reader marker.
+Read-only DB inspection: zero manifests; process gap `(1, 1)` still open.
+
+Full V3 suite: 2,560 passed, seed 3145. Ruff lint, touched-file format, mypy
+on 71 sources and diff check passed. Four targeted mutants killed. Five-method
+evidence and exact limitations: `testing/SENSOR_INPUT_STAGING.md`.
+This is a validated input candidate, not a full Sensor/RegistryGeneration:
+Room/Zone/Topology, producer claims, physical-evidence rules, bounds/age,
+source-shape diagnostics and downstream dependencies remain. No composed
+manifest was created, no intake was admitted, and no gap was closed. Next:
+stage complete Sensor definitions and the Layer-2 registry against candidate
+spatial inventories, then build cross-layer validation before activation.
