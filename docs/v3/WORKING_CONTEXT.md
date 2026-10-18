@@ -3698,3 +3698,28 @@ source health; then exercise the complete intake with real HA State objects in
 an isolated V3 HA test harness. Only after that provenance is verified should
 the intake feed durable process/global-gap closure. Producer admission/drain
 ownership and the full historical reader remain further integration work.
+
+## Checkpoint — Layer-2 exact mapping interpretation, 2026-10-18
+
+Implementation parent `89be171`, planning `9b93c16` clean/read-only. Added
+`runtime/mapping_interpretation.py`: configured outputs are Layer-1-validated
+and deeply frozen during staging, while runtime exact-string lookup returns
+the mapped value, an explicit default, or unavailable under `NO_DEFAULT`.
+`default=None` is an available null value. Non-string raw input returns
+unavailable with a type diagnostic marker. The result is prepared value
+evidence, not a full `HouseFact`; interpretation registry, numeric/bucket/
+calendar variants, Sensor provenance and diagnostic delivery remain unwired.
+See `testing/MAPPING_INTERPRETATION.md` for five-method evidence. Full V3
+suite: 2,451 passed, seed 3145; seven of seven targeted mutants killed.
+Ruff, format, mypy on 65 sources and diff check passed. No planning/V2 edit
+or live HA test.
+
+### Exact next action
+
+Implement the strict numeric parser and Numeric/Bucket interpretation from
+Layer 2 §4, including staged unit-contract conversion and thresholds. Then
+implement KeywordClassifier/CalendarInterpretation and Layer-0's ready
+`active_now` extraction. Stage each Sensor's binding and interpretation as
+one validated generation before binding the HA reader to a composed-cycle
+lease and authoritative source health. Do not use intake to close durable gaps
+until that complete provenance is proven in an isolated HA harness.
