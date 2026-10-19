@@ -4011,3 +4011,15 @@ accepted facts, append accounting, retry queue and exact SQLite settlement;
 retain explicit failure when overflow/audit/continuity cannot yet be fully
 accounted. Do not infer producer completeness or clean shutdown from cycle
 table existence.
+
+## Checkpoint — Layer-0/1 cycle owner boundary, 2026-10-19
+
+`testing/LAYER01_CYCLE_OWNER_HANDOFF.md` maps the existing coordinator,
+queue, accounting and SQLite responsibilities to the required admission,
+transaction and receipt order. It records the failure matrix and three bounded
+code blocks. This is a design handoff only: no new runtime behavior or test
+result is claimed. The first block must bind every accepted append to one
+accounting item before queue handoff and fail closed on admission errors. A
+loss-free fact batch cannot authorize watermark advancement, complete intake,
+orderly stop or process/global-gap closure. The worktree remains scoped to V3;
+planning and V2 were not edited.
