@@ -1,0 +1,253 @@
+# Heima V3 — piano di sviluppo per dipendenze
+
+Stato verificato il 2026-10-19: implementazione `feat/v3-implementation` a
+`96f7a12`, working tree pulito; specifiche autorevoli in
+`../ha-heima-component-v3-planning` a `9b93c16`, working tree pulito. La
+[review preliminare](testing/V3_FULL_REVIEW_20261019.md) conserva i rilievi
+raccolti ma il suo ordine di sviluppo è superato. Le specifiche normative sono
+il registro e i contratti Layer 0–6/8 del worktree di planning; un checkpoint o
+una suite verde non sostituisce l'accettazione del contratto.
+
+## Stato reale e regole di avanzamento
+
+- Esistono primitive Layer 0/1, schema SQLite e un owner di ciclo limitato a
+  batch di fact senza perdite. Sono candidati Room, Zone, Topology e Sensor.
+  Il bootstrap HA apre prudentemente un gap di processo. Non esiste un manifest
+  attivo; nessuna fonte HA alimenta ancora un ciclo completo e durevole.
+- Lo schema delle tabelle per fact, clock, perdita e baseline è preparato al
+  bootstrap, ma questo non prova che le rispettive obbligazioni siano composte
+  e scritte. L'owner corrente rifiuta eventi, cicli vuoti, audit e perdita.
+- La collisione tra nomi espliciti di Opening è corretta. Resta aperta la
+  verifica dei nomi effettivi composti con i fallback delle lingue distribuite.
+- Una lettura HA isolata può verificare l'adapter prima dell'attivazione, ma
+  **non** è una prova di ciclo attivo, intake completo o chiusura del gap.
+- I candidati restano distinti dalla configurazione attiva. Nessun record
+  fittizio sostituisce una definizione Layer 2–6 realmente staged e validata.
+  Chiusura del gap e completezza storica richiedono inventario completo dei
+  produttori attivi, fresh intake autentico, obbligazioni durabili e prova di
+  generazione composta attiva.
+
+Per ogni blocco comportamentale: ricostruire il requisito nel planning corrente,
+scrivere prima una regressione che fallisce per i bug, documentare decision
+table, boundary value analysis, MC/DC, proprietà e mutazioni pertinenti;
+eseguire test mirati, suite V3 completa, Ruff lint e format, mypy, `git diff
+--check`, review del diff e aggiornare `WORKING_CONTEXT.md` ed evidenze.
+Completare un blocco verificato con commit DCO. Le prove live usano soltanto
+l'istanza HA V3 isolata. Niente modifiche V2, push, merge o deployment impliciti.
+
+## Fase A — completare la base Layer 0/1
+
+### A1. Owner di ammissione e inventario completo — **prossimo blocco**
+
+- **Dipende da:** owner fact-only, `StateAcceptanceCoordinator`,
+  `CycleAppendAccounting`, `FactRetryQueue`, `SQLiteWriterHost`.
+- **Motivo:** oggi un COMMIT di fact/marker non include eventi, audit
+  indipendenti, cicli vuoti o l'intero set di produttori. Non può certificare
+  una sorgente o un ciclo completo (Layer 0 §§4.1, 4.4, 4.6; Layer 1 §3).
+- **Risultato:** un'unica ammissione coordinata assegna append order, registra
+  l'obbligazione prima della coda e conserva errori e mancati produttori come
+  impedimenti espliciti. L'inventario dei produttori è tipizzato e proviene
+  solo da una generazione validata; in sua assenza la prova resta incompleta.
+- **Accettazione:** nessun append/audit/evento ammesso è omesso; i cicli
+  realmente vuoti hanno un confine verificabile; nessun successo fact-only
+  concede `inventory_complete`, watermark o chiusura del gap.
+- **Test necessari:** matrice state/event/empty/audit e ammissione fallita;
+  confini ordine/zero/ultimo append; MC/DC della completezza; proprietà di
+  conservazione delle obbligazioni; mutanti che omettono una registrazione o
+  accettano un inventario parziale. SQLite reale per i receipt successivi.
+- **Sblocca:** A2 e la prova di ciclo completo, ancora senza intake HA.
+
+### A2. Persistenza atomica, overflow e receipt esatti
+
+- **Dipende da:** A1 e tabelle già create al bootstrap.
+- **Motivo:** perdite di coda, invalidazione delle baseline, audit e continuità
+  devono restare coerenti con fact e marker anche se un write è in volo
+  (Layer 0 §§4.1, 4.4, 4.6).
+- **Risultato:** owner della transazione e dei retry compone le scritture
+  richieste, tratta perdita originale e loss metadata separatamente, conferma
+  soltanto il membership del callback SQL abbinato al COMMIT originale.
+- **Accettazione:** errore, cancellazione, overflow protetto e COMMIT incerto
+  non fanno avanzare queue ack o watermark; il replay usa gli stessi riferimenti
+  ed è idempotente; un nuovo loss non viene cancellato da un write precedente.
+- **Test necessari:** SQLite reale con writer trattenuto e failpoint
+  prima/durante/dopo COMMIT; confini budget e ordini concorrenti; MC/DC dei
+  gate receipt; proprietà di non-regressione e replay; mutanti su membership,
+  ordine e loss. Misurare il costo della mass eviction nel laboratorio senza
+  introdurre una soglia non approvata.
+- **Sblocca:** A3, shutdown verificabile e continuità durabile.
+
+### A3. Watermark, coverage e lettura storica Layer 0/1
+
+- **Dipende da:** A1–A2.
+- **Motivo:** gli SQL di processo, clock, stream e queue esistono in parte,
+  ma nessun reader compone tutte le cause di incompletezza con i record
+  trattenuti (Layer 0 §§4.1, 4.3–4.4).
+- **Risultato:** watermark da prefisso contabilizzato completo; lettura
+  storica unica per record, retention, process gap, clock gap, queue/global
+  loss, stream validity e baseline. Il dato non dimostrato rimane `unknown`.
+- **Accettazione:** nessuna query attraversa un gap dichiarando copertura
+  completa; troncamento, limiti temporali e replay sono coerenti; un ciclo
+  senza tutti i produttori non avanza il watermark.
+- **Test necessari:** tabella di combinazioni di gap e retention; limiti
+  inclusivi/esclusivi; MC/DC dei predicati completezza; proprietà di monotonia
+  e di impossibilità di "resuscitare" record invalidati; mutanti di clipping,
+  watermark e unione delle cause; SQLite su disco e riavvio.
+- **Sblocca:** una verifica storica end to end quando esisterà intake attivo.
+
+### A4. Ciclo runtime, clock, recovery e stop ordinato
+
+- **Dipende da:** A1–A3; il collegamento a produttori reali segue B1/C3.
+- **Motivo:** le primitive temporali e di interruzione non hanno ancora un
+  owner lifecycle che controlli intake, valutazione, drain, chiusura e stop
+  (Layer 0 §§3.5, 4.1, 4.4, 7–9).
+- **Risultato:** runner Layer 0/1 con un solo cycle instant e generazione
+  trattenuta per ciclo, `previous_cycle` e current view senza letture miste;
+  restart/clock discontinuity conservativi; stop pulito soltanto dopo drain
+  e prova di durabilità. Le funzioni dipendenti da Layer 5/6 rimangono
+  esplicitamente non accettate fino alla fase D.
+- **Accettazione:** nessun cambio di generazione a metà ciclo; nessun gap
+  chiuso da un semplice marker; crash e stop incompleto riaprono/servono
+  copertura incompleta; nessun I/O bloccante sull'event loop HA.
+- **Test necessari:** matrice start/stop/crash/restart, clock forward/back,
+  empty/busy cycle; limiti delle finestre e del drain; MC/DC di clean stop;
+  proprietà di snapshot e idempotenza; mutanti dei fence; process kill reale
+  attorno ai confini SQLite.
+- **Sblocca:** collegamento al vero adapter HA e milestone M1.
+
+**Milestone M1:** meccanismi Layer 0/1 con invarianti e persistenza verificati
+in isolamento. Non equivale ancora a "funzionanti con HA reale" e non chiude
+nessun gap: manca una sorgente attiva validata.
+
+## Fase B — attraversare il confine HA con il minimo Layer 2 necessario
+
+### B1. Ingresso Sensor reale da HA V3 isolato
+
+- **Dipende da:** M1; candidati Sensor/Room/Zone/Topology, senza attivarli.
+- **Motivo:** Layer 0/1 non può provare fresh intake con porte di test inventate.
+  Occorre un ingresso Layer 2 autentico prima del resto dei registry (Layer 2
+  §§3.1–3.3, 4; Layer 1 §§3–4).
+- **Risultato:** adapter per HA State/attribute/calendar e interpretazione
+  Sensor in `HouseFact`/`Provenance`, con unità, età, bounds, unavailable,
+  source-shape drift e diagnostica. La prova usa oggetti HA reali nel lab.
+- **Accettazione:** dati assenti, stantii, non numerici, fuori bounds o
+  incompatibili producono l'esito prescritto; lettura corrente HA non viene
+  spacciata per misura nuova del dispositivo; candidate config non diventa
+  attiva tramite il probe.
+- **Test necessari:** tabella sorgente/shape/validità; età e bounds ±epsilon;
+  MC/DC dei gate di disponibilità; proprietà di unità/provenienza; mutanti;
+  probe e scenario live nella sola istanza HA V3 isolata.
+- **Sblocca:** il percorso dati reale verso il runner, condizionato a un
+  manifest valido; rende misurabile il gap tra M1 e M2.
+
+**Milestone M2 (parziale):** Layer 0/1 e Layer 2 minimo elaborano input HA
+reali nel laboratorio, ma senza manifest attivo non dichiarano ciclo attivo,
+fresh intake completo o storico completo.
+
+## Fase C — generazione composta valida prima dell'attivazione
+
+### C1. Completare Layer 2 RegistryGeneration
+
+- **Dipende da:** B1 e candidati spaziali esistenti.
+- **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e
+  Actuator e la validazione dei nomi effettivi sono ancora assenti (Layer 1
+  §§6–7; Layer 2 §§2.3–2.7, 3–6).
+- **Risultato:** staging immutabile di Room/Zone/Topology/Sensor/Fusion/Actuator,
+  DAG, formule, unicità, riferimenti e fingerprint semantici. I nomi Opening
+  effettivi usano i renderer/locale realmente distribuiti.
+- **Accettazione:** ogni produttore e canale è enumerabile e univoco; riferimenti
+  inesistenti, cicli, collisioni explicit/fallback e claim incompatibili sono
+  rifiutati. Nulla viene attivato dal solo staging.
+- **Test necessari:** matrici di tipi e dipendenze, cardinalità e limiti dei
+  nomi, MC/DC di validazione, proprietà DAG/unicità, mutanti su collisioni e
+  fingerprint; test con casi HA rappresentativi.
+- **Sblocca:** inventario autorevole per A1/A4 e dipendenze Layer 3–6.
+
+### C2. Staging reale Layer 3–6 e impatto cross-layer
+
+- **Dipende da:** C1, contratti Layer 3–6 correnti.
+- **Motivo:** la specifica Layer 0 §4.7 richiede riferimenti validati per tutti
+  i layer della composizione, non segnaposto. Le interfacce L0 per outbox,
+  hold e recovery vanno verificate contro i rispettivi consumatori.
+- **Risultato:** definizioni e validatori reali per Learning, Semantic,
+  Action/Reaction e Notification; verifica riferimenti, dipendenze e impatto
+  delle modifiche in una candidata composta.
+- **Accettazione:** nessun layer richiesto è una definizione fittizia; ogni
+  riferimento risolve e ogni incompatibilità blocca lo staging; il candidato
+  resta distinto dall'attivo e da uno stato "complete" non dimostrato.
+- **Test necessari:** matrice modifiche compatibili/breaking e riferimenti;
+  limiti di cardinalità/tempi; MC/DC dei gate d'impatto; proprietà di
+  determinismo della validazione; mutanti sui riferimenti; suite V3 completa.
+- **Sblocca:** C3.
+
+### C3. Commit atomico e attivazione della generazione composta
+
+- **Dipende da:** C1–C2, A4 e controllo actor/preview/confirmation.
+- **Motivo:** lo storage del manifest da solo non garantisce validazione
+  semantica, base CAS o swap al confine del ciclo (Layer 0 §4.7; Layer 2 §2.5).
+- **Risultato:** staging, preview d'impatto, actor autenticato, conferma del
+  fingerprint, CAS della base, transazione SQLite atomica e puntatore attivo
+  scambiato al cycle boundary; restart ricostruisce tutti i layer.
+- **Accettazione:** manifest attivo contiene soltanto definizioni reali e
+  validate; un fallimento lascia precedente generazione e pointer invariati;
+  nessun ciclo legge un mix di generazioni.
+- **Test necessari:** decision table autorizzazione/CAS/impact; confini
+  effective_at; MC/DC dei gate; proprietà di atomicità e idempotenza; mutanti
+  su pointer e receipt; crash/restart SQLite e prova sull'HA V3 isolato.
+- **Sblocca:** inventario attivo certificabile e milestone M3.
+
+**Milestone M3:** prima generazione composta Layer 2–6 valida e attiva.
+Questo è il prerequisito, non la prova, dell'intake HA completo.
+
+## Fase D — completamento end to end e chiusura dei gap
+
+### D1. Ciclo attivo HA, intake completo e storico
+
+- **Dipende da:** M3, A1–A4 e B1.
+- **Motivo:** solo il manifest attivo può determinare il set completo di
+  binding e produttori di ogni ciclo (Layer 0 §§4.1, 4.4, 4.6–4.7).
+- **Risultato:** lease della generazione, fresh read di tutti i binding attivi,
+  valutazione completa, accounting di fact/audit/loss, COMMIT e historical
+  assessment. La chiusura process/global è una transizione separata.
+- **Accettazione:** fonte mancante, drift, perdita, writer incerto o produttore
+  non contabilizzato impediscono la chiusura; fresh intake valido e ogni
+  obbligazione durabile possono chiudere il gap al confine previsto. Il reader
+  racconta la stessa copertura dopo restart.
+- **Test necessari:** istanza HA V3 isolata con manifest reale, state/
+  attribute/calendar, stall del writer, overflow, cambio generazione,
+  shutdown e hard kill prima/durante/dopo COMMIT; decision table dei motivi
+  di incompletezza, boundary temporali, MC/DC, proprietà di monotonia,
+  mutanti sull'autorità di intake. Raccogliere DB e log diagnostici del lab.
+- **Sblocca:** milestone M4, Layer 0/1 funzionanti con HA reale e una
+  generazione composta valida; solo qui il gap di processo può essere chiuso
+  se tutte le prove concrete sono soddisfatte.
+
+### D2. Obbligazioni Layer 0 trasversali e accettazione completa
+
+- **Dipende da:** D1 e implementazioni reali Layer 5/6.
+- **Motivo:** outbox di notifiche, hold/divergence, Recovery/Checkpoint,
+  observer e health richiedono produttori e consumatori effettivi; non si
+  possono dichiarare completi con il solo percorso Sensor (Layer 0 §§4.5,
+  4.8, 5–10).
+- **Risultato:** integrazione dei contratti trasversali, restart/replay e
+  diagnostica; matrice di accettazione Layer 0/1 e Layer 2–6 aggiornata.
+- **Accettazione:** ogni contratto richiesto ha owner, scenario positivo e
+  negativo, prova di durabilità dove prescritta; eventuali decisioni CA4
+  aperte restano esplicite e bloccano solo il comportamento dipendente.
+- **Test necessari:** cinque tecniche su ogni nuovo comportamento; suite V3,
+  Ruff, mypy, format, diff, mutazioni mirate e scenari HA/restart richiesti.
+- **Sblocca:** una dichiarazione circoscritta e verificabile di conformità V3.
+
+## Prossime azioni eseguibili
+
+1. **A1:** definire la matrice delle obbligazioni (state, event, audit,
+   continuity, empty cycle, producer missing), poi aggiungere una regressione
+   fallente e un'estensione piccola dell'owner. Conservare `inventory_complete`
+   come prova assente finché manca la generazione validata.
+2. **A2:** comporre perdita/baseline/receipt in SQLite, con in-flight overflow e
+   replay dopo COMMIT incerto. Nessun watermark prima del prefisso completo.
+3. **A3–A4:** reader storico e lifecycle/stop/crash Layer 0/1. Solo dopo questi
+   blocchi passare a B1, l'adapter HA reale minimo.
+
+Ogni azione si chiude separatamente con evidenze e commit DCO. Prima di
+implementare una nuova regola, ricontrollare HEAD/status del planning e la
+dependency closure del contratto interessato.

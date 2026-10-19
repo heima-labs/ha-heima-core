@@ -4059,3 +4059,17 @@ Next: compose actual accepted audit/loss/continuity obligations and exact
 receipts with the fact owner. Do not expose a complete accounting proof or
 advance the watermark until every producer and independent obligation is
 covered. The active-manifest and fresh-HA-intake prerequisites remain absent.
+
+## Checkpoint — corrected dependency plan, 2026-10-19
+
+The developer confirmed the sequence that finishes Layer 0/1 foundations before
+full Layer 2–6 staging. `DEVELOPMENT_PLAN.md` is the current, detailed plan;
+the order in `testing/V3_FULL_REVIEW_20261019.md` is superseded. Verified Git
+state before this documentation edit: implementation `96f7a12` clean, planning
+`9b93c16` clean. This block changes documentation only; it does not rerun the
+2,658-test baseline recorded above, run live HA, create an active manifest or
+close a gap. Exact next code action: A1, extend the fact-only cycle owner to a
+complete admission/obligation inventory with explicit fail-closed producer
+authority, first adding a regression for omitted event/audit/empty-cycle work.
+Then A2 durable loss/receipt composition, A3 historical coverage and A4 cycle
+lifecycle; only afterward B1 real HA Sensor ingress and C1–C3 composition.
