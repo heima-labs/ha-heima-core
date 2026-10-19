@@ -7,6 +7,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from mutation_result import require_behavioral_kill
+
 MUTATIONS = (
     (
         "accept_unknown_room",
@@ -22,7 +24,7 @@ MUTATIONS = (
     ),
     (
         "accept_passage_observation",
-        '            if matched_opening.kind == "passage":',
+        '            if matched_opening.type == "passage":',
         "            if False:",
         "related_opening_requires",
     ),
@@ -31,6 +33,12 @@ MUTATIONS = (
         "        if not 0 <= self.reliability <= 1:",
         "        if False:",
         "reliability_rejects",
+    ),
+    (
+        "accept_mismatched_spatial_snapshot",
+        "    if zones.rooms is not rooms or topology.rooms is not rooms:",
+        "    if False:",
+        "spatial_candidates_must_share",
     ),
 )
 
@@ -58,6 +66,11 @@ def main() -> None:
             "-q",
         ]
         environment = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+        baseline = subprocess.run(
+            command, cwd=work, env=environment, capture_output=True, text=True, check=False
+        )
+        if baseline.returncode != 0:
+            raise SystemExit("Mutation baseline failed:\n" + baseline.stdout + baseline.stderr)
         source = work / relative
         for name, target, replacement, selected in MUTATIONS:
             if original.count(target) != 1:
@@ -71,8 +84,7 @@ def main() -> None:
                 text=True,
                 check=False,
             )
-            if result.returncode == 0:
-                raise SystemExit(f"Sensor mutant survived: {name}")
+            require_behavioral_kill(result, name)
             print(f"killed: {name}")
             source.write_text(original)
 

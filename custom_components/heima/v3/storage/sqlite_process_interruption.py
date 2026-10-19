@@ -166,17 +166,13 @@ class OpenStartupInterruption:
         if len(open_rows) > 1:
             raise ValueError("Multiple open process interruptions")
         if open_rows:
-            interruption_id, start_at, closed_at, closed_cycle_id, open_slot = (
-                open_rows[0]
-            )
+            interruption_id, start_at, closed_at, closed_cycle_id, open_slot = open_rows[0]
             if open_slot != 1 or closed_at is not None or closed_cycle_id is not None:
                 raise ValueError("Invalid open process interruption")
             cursor = connection.execute("SELECT slot FROM orderly_observation_stops_v1")
             try:
                 if cursor.fetchone() is not None:
-                    raise ValueError(
-                        "An open interruption conflicts with an orderly stop"
-                    )
+                    raise ValueError("An open interruption conflicts with an orderly stop")
             finally:
                 cursor.close()
             return ProcessInterruptionOpening(interruption_id, start_at, False)
@@ -202,12 +198,10 @@ class OpenStartupInterruption:
                 parse_instant(stop[0])
                 if start_at is None or stop[0] >= start_at:
                     start_at = stop[0]
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 # A malformed stop is uncertain; use the hard-crash boundary.
                 pass
-            connection.execute(
-                "DELETE FROM orderly_observation_stops_v1 WHERE slot = 1"
-            ).close()
+            connection.execute("DELETE FROM orderly_observation_stops_v1 WHERE slot = 1").close()
         cursor = connection.execute(
             "INSERT INTO process_interruptions_v1 (start_at, open_slot) VALUES (?, 1)",
             (start_at,),
@@ -244,18 +238,14 @@ class CloseProcessInterruption:
     opening: ProcessInterruptionOpening
     intake: CompleteIntakeEvidence
 
-    def __init__(
-        self, opening: ProcessInterruptionOpening, intake: CompleteIntakeEvidence
-    ) -> None:
+    def __init__(self, opening: ProcessInterruptionOpening, intake: CompleteIntakeEvidence) -> None:
         if type(opening) is not ProcessInterruptionOpening:
             raise TypeError("Closure requires a durable process opening")
         ProcessInterruptionOpening.__post_init__(opening)
         if type(intake) is not CompleteIntakeEvidence:
             raise TypeError("Closure requires complete intake evidence")
         if opening.start_at is not None and intake.barrier.when <= opening.start_at:
-            raise ValueError(
-                "Closure intake must follow the process interruption start"
-            )
+            raise ValueError("Closure intake must follow the process interruption start")
         object.__setattr__(self, "opening", opening)
         object.__setattr__(self, "intake", intake)
 
@@ -282,9 +272,7 @@ class CloseProcessInterruption:
         finally:
             cursor.close()
         if len(rows) != 1 or rows[0][0] != opening.interruption_id:
-            raise ValueError(
-                "Process interruption closure conflicts with another open gap"
-            )
+            raise ValueError("Process interruption closure conflicts with another open gap")
         _, start_at, closed_at, closed_cycle_id, open_slot = rows[0]
         if start_at != opening.start_at:
             raise ValueError("Process interruption start changed")
@@ -304,9 +292,7 @@ class CloseProcessInterruption:
                 or closed_cycle_id != barrier.cycle_id
                 or receipt != identity
             ):
-                raise ValueError(
-                    "Process interruption closure conflicts with a different intake"
-                )
+                raise ValueError("Process interruption closure conflicts with a different intake")
             return ProcessInterruptionClosure(
                 opening.interruption_id, barrier.when, barrier.cycle_id, False
             )

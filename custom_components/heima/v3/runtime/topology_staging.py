@@ -64,6 +64,7 @@ class ResolvedConnection:
 
 @dataclass(frozen=True, slots=True, init=False)
 class StagedTopology:
+    rooms: StagedRoomInventory
     openings: tuple[Opening, ...]
     connections: tuple[ResolvedConnection, ...]
     by_opening_id: Mapping[str, Opening]
@@ -127,6 +128,7 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
             exposure[opening.room_id].add(opening.orientation)
         by_id[opening.opening_id] = opening
     result = object.__new__(StagedTopology)
+    object.__setattr__(result, "rooms", rooms)
     object.__setattr__(result, "openings", tuple(sorted(openings, key=lambda o: o.opening_id)))
     object.__setattr__(
         result, "connections", tuple(sorted(connections, key=lambda c: c.opening_id))

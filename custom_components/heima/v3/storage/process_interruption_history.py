@@ -54,7 +54,7 @@ class ReadProcessInterruptionCoverage:
                     if closed_at is not None:
                         try:
                             parse_instant(closed_at)
-                        except (TypeError, ValueError):
+                        except TypeError, ValueError:
                             trustworthy = False
                     if self.closure is not None and (
                         closed_at != self.closure.closed_at
@@ -90,7 +90,7 @@ class ReadProcessInterruptionCoverage:
                             "process_interruption",
                         )
                     )
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     trustworthy = False
         finally:
             cursor.close()

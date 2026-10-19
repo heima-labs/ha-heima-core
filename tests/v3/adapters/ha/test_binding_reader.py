@@ -42,17 +42,11 @@ def sensor(binding):
 
 
 def test_state_and_attribute_read_their_declared_raw_paths():
-    states = FakeStates(
-        {"climate.room": FakeState("heat", {"temperature": 19.5, "empty": None})}
-    )
+    states = FakeStates({"climate.room": FakeState("heat", {"temperature": 19.5, "empty": None})})
     seen = []
-    reader = HABindingReader(
-        states, lambda item, raw: seen.append((item.sensor_id, raw)) or True
-    )
+    reader = HABindingReader(states, lambda item, raw: seen.append((item.sensor_id, raw)) or True)
     assert reader.read_sensor(sensor(StateReadBinding("climate.room")))
-    assert reader.read_sensor(
-        sensor(AttributeReadBinding("climate.room", "temperature"))
-    )
+    assert reader.read_sensor(sensor(AttributeReadBinding("climate.room", "temperature")))
     assert reader.read_sensor(sensor(AttributeReadBinding("climate.room", "empty")))
     assert seen == [("one", "heat"), ("one", 19.5), ("one", None)]
     assert states.calls == ["climate.room"] * 3
@@ -131,9 +125,7 @@ def test_reader_can_supply_complete_mixed_intake_to_existing_coordinator():
         "generation-1",
         (
             StagedSensorRead("state", StateReadBinding("climate.room")),
-            StagedSensorRead(
-                "attribute", AttributeReadBinding("climate.room", "temperature")
-            ),
+            StagedSensorRead("attribute", AttributeReadBinding("climate.room", "temperature")),
         ),
     )
     states = FakeStates({"climate.room": FakeState("heat", {})})

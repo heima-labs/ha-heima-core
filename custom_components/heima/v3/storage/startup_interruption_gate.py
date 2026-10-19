@@ -35,9 +35,9 @@ class StartupInterruptionGate:
     """
 
     def __init__(self) -> None:
-        self._active: (
-            tuple[SQLiteWriterHost, WriterAttempt[ProcessInterruptionOpening]] | None
-        ) = None
+        self._active: tuple[SQLiteWriterHost, WriterAttempt[ProcessInterruptionOpening]] | None = (
+            None
+        )
         self._opening: ProcessInterruptionOpening | None = None
         self._closing: (
             tuple[
@@ -112,9 +112,7 @@ class StartupInterruptionGate:
             producer_blocked_at=producer_blocked_at,
         )
         if self._stop_operation is None:
-            self._stop_operation = compose_orderly_observation_stop(
-                self._drain_run_id, proof
-            )
+            self._stop_operation = compose_orderly_observation_stop(self._drain_run_id, proof)
         elif self._stop_operation.proof.barrier is not proof.barrier:
             raise RuntimeError("Orderly stop retry has a different final barrier")
         operation = self._stop_operation
@@ -141,17 +139,14 @@ class StartupInterruptionGate:
             or self._stopping[1] is not attempt
         ):
             raise RuntimeError("Orderly stop attempt is not current")
-        outcome = host.settle(
-            attempt, completion, retained=completion.error is not None
-        )
+        outcome = host.settle(attempt, completion, retained=completion.error is not None)
         self._stopping = None
         if completion.error is None:
             if type(completion.value) is not OrderlyObservationStopResult:
                 raise RuntimeError("Orderly stop lost its SQL result")
             if (
                 self._stop_operation is None
-                or completion.value.stopped_at
-                != self._stop_operation.proof.barrier.observed_at
+                or completion.value.stopped_at != self._stop_operation.proof.barrier.observed_at
             ):
                 raise RuntimeError("Orderly stop result does not match the drain")
             self._stop = completion.value
@@ -168,14 +163,11 @@ class StartupInterruptionGate:
             raise TypeError("Continuity metadata trust must be boolean")
         closure = self._closure
         if opening.start_at is None:
-            unknown_affects_request = (
-                closure is None or request.start < closure.closed_at
-            )
+            unknown_affects_request = closure is None or request.start < closure.closed_at
             return assess_observation_coverage(
                 request,
                 (),
-                metadata_trustworthy=metadata_trustworthy
-                and not unknown_affects_request,
+                metadata_trustworthy=metadata_trustworthy and not unknown_affects_request,
             )
         gaps: tuple[ObservationGap, ...]
         if closure is not None:
@@ -194,18 +186,14 @@ class StartupInterruptionGate:
             )
         else:
             gaps = ()
-        return assess_observation_coverage(
-            request, gaps, metadata_trustworthy=metadata_trustworthy
-        )
+        return assess_observation_coverage(request, gaps, metadata_trustworthy=metadata_trustworthy)
 
     def history_read(
         self, request: HistoryInterval, *, metadata_trustworthy: bool
     ) -> ReadProcessInterruptionCoverage:
         """Prepare a bounded SQL read of current and earlier process gaps."""
         opening = self.require_durable_opening()
-        current = self.assess_process_coverage(
-            request, metadata_trustworthy=metadata_trustworthy
-        )
+        current = self.assess_process_coverage(request, metadata_trustworthy=metadata_trustworthy)
         return ReadProcessInterruptionCoverage(
             request, opening, self._closure, current, metadata_trustworthy
         )
@@ -220,9 +208,7 @@ class StartupInterruptionGate:
         if self._opening is None:
             raise RuntimeError("Process interruption opening is not durable")
         if self._closure is not None or self._closing is not None:
-            raise RuntimeError(
-                "Process interruption closure is ready or already dispatched"
-            )
+            raise RuntimeError("Process interruption closure is ready or already dispatched")
         operation = CloseProcessInterruption(self._opening, intake)
 
         def write(connection):
@@ -241,16 +227,10 @@ class StartupInterruptionGate:
         attempt: WriterAttempt[ProcessInterruptionClosure],
         completion: WriterCompletion[ProcessInterruptionClosure],
     ) -> DurableWriteOutcome | None:
-        if (
-            self._closing is None
-            or self._closing[0] is not host
-            or self._closing[1] is not attempt
-        ):
+        if self._closing is None or self._closing[0] is not host or self._closing[1] is not attempt:
             raise RuntimeError("Process interruption closure attempt is not current")
         operation = self._closing[2]
-        outcome = host.settle(
-            attempt, completion, retained=completion.error is not None
-        )
+        outcome = host.settle(attempt, completion, retained=completion.error is not None)
         self._closing = None
         if completion.error is None:
             if type(completion.value) is not ProcessInterruptionClosure:
@@ -261,9 +241,7 @@ class StartupInterruptionGate:
                 or completion.value.closed_at != expected.when
                 or completion.value.closed_cycle_id != expected.cycle_id
             ):
-                raise RuntimeError(
-                    "Process interruption closure result does not match intake"
-                )
+                raise RuntimeError("Process interruption closure result does not match intake")
             self._closure = completion.value
         return outcome
 
@@ -290,15 +268,9 @@ class StartupInterruptionGate:
         attempt: WriterAttempt[ProcessInterruptionOpening],
         completion: WriterCompletion[ProcessInterruptionOpening],
     ) -> DurableWriteOutcome | None:
-        if (
-            self._active is None
-            or self._active[0] is not host
-            or self._active[1] is not attempt
-        ):
+        if self._active is None or self._active[0] is not host or self._active[1] is not attempt:
             raise RuntimeError("Startup interruption attempt is not current")
-        outcome = host.settle(
-            attempt, completion, retained=completion.error is not None
-        )
+        outcome = host.settle(attempt, completion, retained=completion.error is not None)
         self._active = None
         if completion.error is None:
             if type(completion.value) is not ProcessInterruptionOpening:

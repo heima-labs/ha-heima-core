@@ -25,3 +25,17 @@ This is not a complete `RegistryGeneration`: Zone and Topology declarations are 
 - **Mutation:** `tests/v3/mutation_sensor_staging.py` killed four targeted mutants: accepting an unknown room, duplicate Sensor id, passage observation and out-of-range reliability.
 
 The Room presentation-name helper is reused for explicit Sensor names; effective live HA entity names remain outside the staging comparison, per Layer 2 §2.7.
+
+## Follow-up: authentic spatial candidates (2026-10-19)
+
+The later candidate now requires `StagedZoneInventory` and `StagedTopology`
+built from the identical `StagedRoomInventory` object. The old free-form zone-id
+set and `CandidateOpeningReference` were removed. Tests vary the Zone and
+Topology snapshot independently while holding the Sensor constant, reject an
+unregistered Zone, and accept a registered Zone and owner-room window. The
+missing/registered and same/different snapshot pairs supply decision and MC/DC
+evidence; empty inventory, absent Opening, passage and owner-room boundaries
+remain covered. The generated Sensor-claim property still runs with seed 3145.
+`mutation_sensor_staging.py` now has a fifth targeted mutant for a mismatched
+spatial snapshot; all five cause pytest test failures under the corrected
+mutation-result gate. This remains candidate staging, with no active manifest.

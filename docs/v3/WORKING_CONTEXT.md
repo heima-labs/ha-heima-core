@@ -3937,3 +3937,39 @@ format check reported four older files; no live HA/crash test or V2/planning
 edit was made. Next: replace Sensor candidate zone-id/opening declarations
 with authenticated `StagedZoneInventory` and `StagedTopology` inputs, then
 continue Layer-2 fusion and cross-layer staging. No manifest or gap closure.
+
+## Checkpoint — review correction and evidence baseline, 2026-10-19
+
+The developer approved a corrected dependency order: stabilize existing defects
+and evidence, then complete Layer 0/1 contracts and real HA cycle ownership;
+implement only the Layer-2 ingress needed for that HA boundary before building
+the complete Layer-2–6 composition. The prior review document is marked
+preliminary; its ordering is not the current plan. Planning remains at
+`9b93c16`, read-only. An Opening effective-name collision remains a demonstrated
+staging defect; composed names require a renderer/locale source before this can
+be called fully fixed. No candidate has been activated and no process gap closed.
+
+The previously uncommitted Sensor follow-up now requires staged Zone and
+Topology objects that share the identical staged Room inventory, replacing
+free-form spatial declarations. The focused tests cover mismatched snapshots,
+registered/unregistered Zones and owner-room Openings. Evidence is appended to
+`testing/SENSOR_CANDIDATE_STAGING.md`.
+
+Ten targeted mutation scripts now verify a green unmutated baseline and require
+an actual pytest test failure rather than accepting any nonzero exit. Their 34
+existing application mutants passed this stricter gate; four isolated gate
+mutants were killed after the tests were strengthened. Evidence and remaining
+limits: `testing/MUTATION_EVIDENCE_GATE.md`. Ruff format was applied to the
+V3 tree, including older format-only files. Final full V3 suite: 2,632 passed
+(seed 3145); Ruff lint and full format passed on 202 files, mypy passed on 75
+sources, and diff check passed. The format-only diff has no intended runtime
+behavior change; no live HA or process-kill test ran in this block.
+AST comparison against HEAD found the 16 format-only Python files unchanged
+semantically; the remaining Python edits are the documented Sensor and test-gate
+changes.
+
+Exact next action after this verified block: finish Layer 0/1 dependency
+closure, starting from full-producer admission/accounting and cycle persistence
+ownership; keep candidates inactive and historical coverage incomplete. Resolve
+Opening names as a separate complete contract slice with actual shipped-locale
+rendering, not by assuming an invented fallback string.

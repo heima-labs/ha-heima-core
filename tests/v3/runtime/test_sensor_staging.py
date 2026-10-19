@@ -21,10 +21,11 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
 from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import (
-    CandidateOpeningReference,
     SensorDefinition,
     stage_sensor_candidates,
 )
+from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
+from custom_components.heima.v3.runtime.zone_staging import Zone, stage_zones
 
 
 def _rooms():
@@ -59,12 +60,13 @@ def _numeric(sensor_id="temperature"):
     )
 
 
-def _stage(*sensors, openings=(), zone_ids=frozenset()):
+def _stage(*sensors, openings=()):
+    rooms = _rooms()
     return stage_sensor_candidates(
         tuple(sensors),
-        rooms=_rooms(),
-        zone_ids=zone_ids,
-        openings=openings,
+        rooms=rooms,
+        zones=stage_zones((), (), rooms=rooms),
+        topology=stage_topology(openings, rooms=rooms),
     )
 
 
@@ -125,17 +127,17 @@ def test_reliability_accepts_both_endpoints_and_interior():
     [
         ((), Location("room", room_id="living"), "not registered"),
         (
-            (CandidateOpeningReference("window-1", "living", "passage"),),
+            (Opening("window-1", "living", "passage", other_side="bed"),),
             Location("room", room_id="living"),
             "passage",
         ),
         (
-            (CandidateOpeningReference("window-1", "living", "window"),),
+            (Opening("window-1", "living", "window"),),
             Location("room", room_id="bed"),
             "Sensor room",
         ),
         (
-            (CandidateOpeningReference("window-1", "living", "window"),),
+            (Opening("window-1", "living", "window"),),
             Location("casa"),
             "Sensor room",
         ),
@@ -154,8 +156,47 @@ def test_related_window_is_accepted_at_its_owner_room():
         "window.contact",
         related_opening_id="window-1",
     )
-    opening = CandidateOpeningReference("window-1", "living", "window")
+    opening = Opening("window-1", "living", "window")
     assert _stage(sensor, openings=(opening,)).by_id[sensor.sensor_id] == sensor
+
+
+def test_spatial_candidates_must_share_one_staged_room_snapshot():
+    rooms = _rooms()
+    different_rooms = _rooms()
+    sensor = SensorDefinition(_mapped(), Location("casa"), "fact.one")
+    with pytest.raises(ValueError, match="share one Room inventory"):
+        stage_sensor_candidates(
+            (sensor,),
+            rooms=rooms,
+            zones=stage_zones((), (), rooms=different_rooms),
+            topology=stage_topology((), rooms=rooms),
+        )
+    with pytest.raises(ValueError, match="share one Room inventory"):
+        stage_sensor_candidates(
+            (sensor,),
+            rooms=rooms,
+            zones=stage_zones((), (), rooms=rooms),
+            topology=stage_topology((), rooms=different_rooms),
+        )
+
+
+def test_zone_scoped_sensor_resolves_only_from_staged_zone_inventory():
+    rooms = _rooms()
+    sensor = SensorDefinition(_mapped(), Location("zone", zone_id="sleep"), "fact.one")
+    with pytest.raises(ValueError, match="zone is not registered"):
+        stage_sensor_candidates(
+            (sensor,),
+            rooms=rooms,
+            zones=stage_zones((), (), rooms=rooms),
+            topology=stage_topology((), rooms=rooms),
+        )
+    staged = stage_sensor_candidates(
+        (sensor,),
+        rooms=rooms,
+        zones=stage_zones((Zone("sleep", "Sleep", frozenset({"bed"})),), (), rooms=rooms),
+        topology=stage_topology((), rooms=rooms),
+    )
+    assert staged.by_id[sensor.sensor_id] is sensor
 
 
 def test_physical_evidence_requires_exact_namespace_scope_and_explicit_policy():

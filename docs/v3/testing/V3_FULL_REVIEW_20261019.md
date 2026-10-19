@@ -1,4 +1,12 @@
-# V3 critical review — 2026-10-19
+# Preliminary V3 review — 2026-10-19
+
+This is an earlier, incomplete checkpoint. Its claim below to cover the full
+implementation and its dependency plan are superseded by the later critical
+review shared with the developer on 2026-10-19. That review demonstrated an
+Opening-name collision defect, an invalid mutation-kill classifier, and a
+repository-wide formatting failure; it also reordered implementation to finish
+Layer 0/1 before the complete Layer 2–6 composition. Do not use this document
+as an acceptance report or as the current development order.
 
 Implementation: `feat/v3-implementation` at `b064f60`, clean at review start.
 Authority: planning `feat/v3-planning` at `9b93c16`, clean. Read its registry,

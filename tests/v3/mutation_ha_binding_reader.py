@@ -54,9 +54,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="heima-ha-binding-mutations-") as directory:
         work = Path(directory)
         for name in ("custom_components", "tests"):
-            shutil.copytree(
-                root / name, work / name, ignore=shutil.ignore_patterns("__pycache__")
-            )
+            shutil.copytree(root / name, work / name, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copyfile(root / "pytest-v3.ini", work / "pytest-v3.ini")
         command = [
             sys.executable,
@@ -85,9 +83,7 @@ def main() -> None:
             check=False,
         )
         if baseline.returncode != 0:
-            raise SystemExit(
-                "HA binding baseline failed:\n" + baseline.stdout + baseline.stderr
-            )
+            raise SystemExit("HA binding baseline failed:\n" + baseline.stdout + baseline.stderr)
         source = work / relative
         for name, target, replacement, expected in MUTATIONS:
             if original.count(target) != 1:
@@ -103,11 +99,7 @@ def main() -> None:
             )
             if result.returncode != 1 or expected not in result.stdout:
                 raise SystemExit(
-                    "HA binding mutation survived: "
-                    + name
-                    + "\n"
-                    + result.stdout
-                    + result.stderr
+                    "HA binding mutation survived: " + name + "\n" + result.stdout + result.stderr
                 )
             print(name + ": killed by " + expected)
             source.write_text(original)

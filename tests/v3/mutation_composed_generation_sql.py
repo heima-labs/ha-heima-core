@@ -7,6 +7,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from mutation_result import require_behavioral_kill
+
 MUTATIONS = (
     (
         "accept_stale_base",
@@ -84,8 +86,7 @@ def main() -> None:
                 text=True,
                 check=False,
             )
-            if result.returncode == 0:
-                raise SystemExit(f"Composition SQL mutant survived: {name}")
+            require_behavioral_kill(result, name)
             print(f"killed: {name}")
         source.write_text(original)
 

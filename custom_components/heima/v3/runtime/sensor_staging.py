@@ -19,9 +19,10 @@ from .producer_staging import (
 from .read_binding_inventory import AttributeReadBinding, StateReadBinding
 from .room_staging import StagedRoomInventory, presentation_name_key
 from .sensor_input_staging import StagedSensorInput
+from .topology_staging import StagedTopology
+from .zone_staging import StagedZoneInventory
 
 type PhysicalEvidenceAdmission = Literal["immediate", "corroborating"]
-type OpeningKind = Literal["door", "window", "door_window", "passage"]
 _SENSOR_OWNER = "layer2.registry"
 
 
@@ -40,26 +41,6 @@ def _finite_number(value: object) -> bool:
         return isfinite(float(cast(int | float, value)))
     except OverflowError:
         return False
-
-
-@dataclass(frozen=True, slots=True)
-class CandidateOpeningReference:
-    """Resolved shape supplied by future staged Topology, not Topology proof."""
-
-    opening_id: str
-    room_id: str
-    kind: OpeningKind
-
-    def __post_init__(self) -> None:
-        _identifier(self.opening_id, "Opening id")
-        _identifier(self.room_id, "Opening room id")
-        if type(self.kind) is not str or self.kind not in (
-            "door",
-            "window",
-            "door_window",
-            "passage",
-        ):
-            raise ValueError("Unknown candidate Opening kind")
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,23 +139,15 @@ def stage_sensor_candidates(
     sensors: tuple[SensorDefinition, ...],
     *,
     rooms: StagedRoomInventory,
-    zone_ids: frozenset[str],
-    openings: tuple[CandidateOpeningReference, ...],
+    zones: StagedZoneInventory,
+    topology: StagedTopology,
 ) -> SensorCandidate:
     if type(sensors) is not tuple or type(rooms) is not StagedRoomInventory:
         raise TypeError("Sensor staging needs immutable definitions and staged Rooms")
-    if type(zone_ids) is not frozenset or type(openings) is not tuple:
-        raise TypeError("Sensor staging needs immutable spatial declarations")
-    opening_by_id: dict[str, CandidateOpeningReference] = {}
-    for opening in openings:
-        if type(opening) is not CandidateOpeningReference:
-            raise TypeError("Candidate opening must be a concrete reference")
-        opening.__post_init__()
-        if opening.opening_id in opening_by_id:
-            raise ValueError("Duplicate candidate Opening id")
-        if opening.room_id not in rooms.room_ids:
-            raise ValueError("Candidate Opening room is not registered")
-        opening_by_id[opening.opening_id] = opening
+    if type(zones) is not StagedZoneInventory or type(topology) is not StagedTopology:
+        raise TypeError("Sensor staging needs staged Zones and Topology")
+    if zones.rooms is not rooms or topology.rooms is not rooms:
+        raise ValueError("Sensor spatial candidates must share one Room inventory")
     by_id: dict[str, SensorDefinition] = {}
     name_keys: set[tuple[Location, str]] = set()
     claims: list[StaticStateClaim] = []
@@ -186,10 +159,10 @@ def stage_sensor_candidates(
             raise ValueError("Duplicate Sensor id")
         _physical_evidence(sensor)
         if sensor.related_opening_id is not None:
-            matched_opening = opening_by_id.get(sensor.related_opening_id)
+            matched_opening = topology.by_opening_id.get(sensor.related_opening_id)
             if matched_opening is None:
                 raise ValueError("Related Opening is not registered")
-            if matched_opening.kind == "passage":
+            if matched_opening.type == "passage":
                 raise ValueError("A passage has no state to observe")
             if sensor.where != Location("room", room_id=matched_opening.room_id):
                 raise ValueError("Related Opening must belong to the Sensor room")
@@ -208,7 +181,7 @@ def stage_sensor_candidates(
         type_claims=type_claims,
         state_claims=tuple(claims),
         room_ids=rooms.room_ids,
-        zone_ids=zone_ids,
+        zone_ids=zones.zone_ids,
     )
     result = object.__new__(SensorCandidate)
     object.__setattr__(result, "sensors", sensors)

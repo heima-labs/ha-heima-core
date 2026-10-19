@@ -34,9 +34,7 @@ def test_exact_key_takes_precedence_over_explicit_fallback():
 def test_no_default_differs_from_an_explicit_null_default():
     partial = stage_mapping_interpretation({})
     missing = partial.decode("other")
-    assert (
-        not missing.available and missing.value is None and missing.diagnostic is None
-    )
+    assert not missing.available and missing.value is None and missing.diagnostic is None
     total = stage_mapping_interpretation({}, default=None)
     null_value = total.decode("other")
     assert null_value.available and null_value.value.value is None
@@ -45,9 +43,7 @@ def test_no_default_differs_from_an_explicit_null_default():
 
 @pytest.mark.parametrize("raw", [None, 1, True, 1.0, ["on"]])
 def test_nonstring_raw_input_cannot_be_coerced_to_a_mapping_key(raw):
-    mapping = stage_mapping_interpretation(
-        {"1": "one", "True": "true"}, default="fallback"
-    )
+    mapping = stage_mapping_interpretation({"1": "one", "True": "true"}, default="fallback")
     result = mapping.decode(raw)
     assert not result.available
     assert result.value is None
@@ -99,19 +95,12 @@ def test_mapping_can_drive_the_ha_binding_reader_availability_port():
 
     reader = HABindingReader(States(), lambda _, raw: mapping.decode(raw).available)
     assert (
-        reader.read_sensor(
-            StagedSensorRead("one", StateReadBinding("binary_sensor.one"))
-        )
-        is False
+        reader.read_sensor(StagedSensorRead("one", StateReadBinding("binary_sensor.one"))) is False
     )
 
 
 @settings(max_examples=30, deadline=None)
-@given(
-    st.dictionaries(
-        st.text(alphabet="abc", min_size=1, max_size=5), st.booleans(), max_size=12
-    )
-)
+@given(st.dictionaries(st.text(alphabet="abc", min_size=1, max_size=5), st.booleans(), max_size=12))
 def test_property_every_staged_key_keeps_its_value_and_unmapped_is_unavailable(values):
     mapping = stage_mapping_interpretation(values)
     for key, expected in values.items():

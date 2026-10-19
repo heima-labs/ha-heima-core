@@ -45,14 +45,10 @@ def main() -> None:
     root = Path(__file__).resolve().parents[2]
     relative = Path("custom_components/heima/v3/runtime/active_intake.py")
     original = (root / relative).read_text()
-    with tempfile.TemporaryDirectory(
-        prefix="heima-active-intake-mutations-"
-    ) as directory:
+    with tempfile.TemporaryDirectory(prefix="heima-active-intake-mutations-") as directory:
         work = Path(directory)
         for name in ("custom_components", "tests"):
-            shutil.copytree(
-                root / name, work / name, ignore=shutil.ignore_patterns("__pycache__")
-            )
+            shutil.copytree(root / name, work / name, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copyfile(root / "pytest-v3.ini", work / "pytest-v3.ini")
         command = [
             sys.executable,
@@ -81,9 +77,7 @@ def main() -> None:
             check=False,
         )
         if baseline.returncode != 0:
-            raise SystemExit(
-                "Active-intake baseline failed:\n" + baseline.stdout + baseline.stderr
-            )
+            raise SystemExit("Active-intake baseline failed:\n" + baseline.stdout + baseline.stderr)
         source = work / relative
         for name, target, replacement, expected in MUTATIONS:
             if original.count(target) != 1:

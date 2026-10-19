@@ -18,12 +18,8 @@ def test_inventory_keeps_one_result_identity_per_sensor_not_per_entity():
     inventory = StagedReadBindingInventory(
         "generation-1",
         (
-            StagedSensorRead(
-                "temperature", AttributeReadBinding("climate.room", "temperature")
-            ),
-            StagedSensorRead(
-                "action", AttributeReadBinding("climate.room", "hvac_action")
-            ),
+            StagedSensorRead("temperature", AttributeReadBinding("climate.room", "temperature")),
+            StagedSensorRead("action", AttributeReadBinding("climate.room", "hvac_action")),
             StagedSensorRead("state", StateReadBinding("climate.room")),
             StagedSensorRead("calendar", CalendarWindowReadBinding("calendar.home")),
         ),
@@ -112,13 +108,10 @@ def test_identifiers_require_primitive_text(factory, args):
 
 
 @settings(max_examples=30, deadline=None)
-@given(
-    st.lists(st.text(alphabet="abc", min_size=1, max_size=5), unique=True, max_size=15)
-)
+@given(st.lists(st.text(alphabet="abc", min_size=1, max_size=5), unique=True, max_size=15))
 def test_property_every_distinct_sensor_remains_in_inventory(ids):
     sensors = tuple(
-        StagedSensorRead(sensor_id, StateReadBinding("sensor.shared"))
-        for sensor_id in ids
+        StagedSensorRead(sensor_id, StateReadBinding("sensor.shared")) for sensor_id in ids
     )
     inventory = StagedReadBindingInventory("generation-1", sensors)
     assert inventory.binding_ids == tuple(ids)

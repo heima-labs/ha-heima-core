@@ -33,18 +33,14 @@ NOW = "2026-10-16T10:00:00.000000+00:00"
 
 def host(path):
     with closing(connect(path, autocommit=True)) as connection:
-        connection.execute(
-            "CREATE TABLE obligations (sequence INTEGER PRIMARY KEY, outcome TEXT)"
-        )
+        connection.execute("CREATE TABLE obligations (sequence INTEGER PRIMARY KEY, outcome TEXT)")
     return SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
 
 
 def rows(path):
     with closing(connect(path, autocommit=True)) as connection:
         return tuple(
-            connection.execute(
-                "SELECT sequence, outcome FROM obligations ORDER BY sequence"
-            )
+            connection.execute("SELECT sequence, outcome FROM obligations ORDER BY sequence")
         )
 
 
@@ -94,9 +90,7 @@ async def test_fact_audit_and_loss_require_independent_matched_receipts(tmp_path
         assert not accounted(inventory)  # SQLite has not issued a matched receipt.
         completion, outcome = await settle(inventory, writer, attempt)
         assert completion.error is None and outcome.outcome == "committed"
-        assert [
-            (r.first_sequence, r.last_sequence, r.outcome) for r in inventory.ranges()
-        ] == [
+        assert [(r.first_sequence, r.last_sequence, r.outcome) for r in inventory.ranges()] == [
             (1, 1, "accounted"),
             (2, 3, "pending"),
         ]
@@ -145,9 +139,7 @@ async def test_orderly_drain_distinguishes_written_from_retired_loss(tmp_path):
         with pytest.raises(RuntimeError, match="frozen"):
             inventory.register("fact")
         with pytest.raises(RuntimeError, match="pending"):
-            inventory.require_written_drain(
-                inventory_complete=True, producer_blocked_at=None
-            )
+            inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None)
         resolutions = (
             AccountingResolution(fact, "loss_declared"),
             AccountingResolution(audit, "written"),
@@ -157,9 +149,7 @@ async def test_orderly_drain_distinguishes_written_from_retired_loss(tmp_path):
         inventory.retire_accounted_through(2)
         assert inventory.ranges() == () and accounted(inventory, previous=2)
         with pytest.raises(RuntimeError, match="loss"):
-            inventory.require_written_drain(
-                inventory_complete=True, producer_blocked_at=None
-            )
+            inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None)
     finally:
         await writer.aclose()
 
@@ -180,22 +170,14 @@ async def test_orderly_drain_issues_proof_only_after_matched_written_settlement(
         )
         attempt = inventory.dispatch(writer, "facts", resolutions, write(resolutions))
         with pytest.raises(RuntimeError, match="pending"):
-            inventory.require_written_drain(
-                inventory_complete=True, producer_blocked_at=None
-            )
+            inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None)
         await settle(inventory, writer, attempt)
         inventory.retire_accounted_through(2)
         with pytest.raises(RuntimeError, match="complete"):
-            inventory.require_written_drain(
-                inventory_complete=False, producer_blocked_at=None
-            )
+            inventory.require_written_drain(inventory_complete=False, producer_blocked_at=None)
         with pytest.raises(RuntimeError, match="blocked"):
-            inventory.require_written_drain(
-                inventory_complete=True, producer_blocked_at=NOW
-            )
-        proof = inventory.require_written_drain(
-            inventory_complete=True, producer_blocked_at=None
-        )
+            inventory.require_written_drain(inventory_complete=True, producer_blocked_at=NOW)
+        proof = inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None)
         assert type(proof) is OrderlyDrainProof
         assert proof.barrier.through_sequence == 2 and proof.barrier.observed_at == NOW
         assert rows(path) == ((1, "written"), (2, "written"))
@@ -215,13 +197,9 @@ async def test_orderly_drain_failed_loss_write_can_retry_as_written(tmp_path):
         completion, _ = await settle(inventory, writer, attempt)
         assert isinstance(completion.error, RuntimeError)
         with pytest.raises(RuntimeError, match="pending"):
-            inventory.require_written_drain(
-                inventory_complete=True, producer_blocked_at=None
-            )
+            inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None)
         written = (AccountingResolution(fact, "written"),)
-        retry = inventory.dispatch(
-            writer, "facts", written, write(written), retry_failed=True
-        )
+        retry = inventory.dispatch(writer, "facts", written, write(written), retry_failed=True)
         await settle(inventory, writer, retry)
         assert (
             inventory.require_written_drain(
@@ -237,9 +215,7 @@ async def test_orderly_drain_failed_loss_write_can_retry_as_written(tmp_path):
 def test_orderly_empty_boundary_and_invalid_inputs():
     inventory = AccountingInventory()
     with pytest.raises(RuntimeError, match="not been frozen"):
-        inventory.require_written_drain(
-            inventory_complete=True, producer_blocked_at=None
-        )
+        inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None)
     with pytest.raises(ValueError):
         inventory.freeze_orderly_drain("invalid")
     barrier = inventory.freeze_orderly_drain(NOW)
@@ -249,9 +225,7 @@ def test_orderly_empty_boundary_and_invalid_inputs():
     with pytest.raises(TypeError):
         inventory.require_written_drain(inventory_complete=1, producer_blocked_at=None)
     assert (
-        inventory.require_written_drain(
-            inventory_complete=True, producer_blocked_at=None
-        ).barrier
+        inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None).barrier
         is barrier
     )
 
@@ -271,9 +245,7 @@ async def test_failed_sql_and_membership_mismatch_leave_inventory_pending(tmp_pa
             writer, "facts", resolutions, write(resolutions, reported=resolutions[:1])
         )
         completion, outcome = await settle(inventory, writer, attempt)
-        assert (
-            isinstance(completion.error, ValueError) and outcome.outcome == "uncertain"
-        )
+        assert isinstance(completion.error, ValueError) and outcome.outcome == "uncertain"
         assert rows(path) == () and not accounted(inventory)
         # Ordinary dispatch must not reconnect a failed writer by default.
         attempt = inventory.dispatch(writer, "facts", resolutions, write(resolutions))
@@ -288,10 +260,7 @@ async def test_failed_sql_and_membership_mismatch_leave_inventory_pending(tmp_pa
             retry_failed=True,
         )
         completion, outcome = await settle(inventory, writer, attempt)
-        assert (
-            isinstance(completion.error, RuntimeError)
-            and outcome.outcome == "uncertain"
-        )
+        assert isinstance(completion.error, RuntimeError) and outcome.outcome == "uncertain"
         assert rows(path) == () and not accounted(inventory)
         attempt = inventory.dispatch(
             writer, "facts", resolutions, write(resolutions), retry_failed=True
@@ -303,9 +272,7 @@ async def test_failed_sql_and_membership_mismatch_leave_inventory_pending(tmp_pa
 
 
 @pytest.mark.parametrize("mismatch", ["outcome", "identity", "order"])
-async def test_sql_membership_must_match_original_items_and_dispositions(
-    tmp_path, mismatch
-):
+async def test_sql_membership_must_match_original_items_and_dispositions(tmp_path, mismatch):
     path = tmp_path / "inventory.db"
     writer = host(path)
     inventory = AccountingInventory()
@@ -325,9 +292,7 @@ async def test_sql_membership_must_match_original_items_and_dispositions(
     else:
         reported = tuple(reversed(expected))
     try:
-        attempt = inventory.dispatch(
-            writer, "facts", expected, write(expected, reported=reported)
-        )
+        attempt = inventory.dispatch(writer, "facts", expected, write(expected, reported=reported))
         completion, _ = await settle(inventory, writer, attempt)
         assert isinstance(completion.error, ValueError)
         assert rows(path) == () and not accounted(inventory)
@@ -401,12 +366,8 @@ async def test_resolved_prefix_retires_after_trusted_watermark_and_sequence_neve
             inventory.retire_accounted_through(2)
         assert inventory.retired_through == 0  # Rejection is atomic.
         inventory.retire_accounted_through(1)
-        inventory.retire_accounted_through(
-            1
-        )  # Repeated durable-prefix notification is harmless.
-        assert (
-            inventory.retired_through == 1 and inventory.ranges()[0].first_sequence == 2
-        )
+        inventory.retire_accounted_through(1)  # Repeated durable-prefix notification is harmless.
+        assert inventory.retired_through == 1 and inventory.ranges()[0].first_sequence == 2
         assert not accounted(inventory, previous=1)
         third = inventory.register("continuity")
         assert third.sequence == 3 and second.sequence == 2
@@ -431,9 +392,7 @@ async def test_sparse_middle_receipt_preserves_both_pending_neighbors(tmp_path):
         resolution = (AccountingResolution(middle, "written"),)
         attempt = inventory.dispatch(writer, "audit", resolution, write(resolution))
         await settle(inventory, writer, attempt)
-        assert [
-            (r.first_sequence, r.last_sequence, r.outcome) for r in inventory.ranges()
-        ] == [
+        assert [(r.first_sequence, r.last_sequence, r.outcome) for r in inventory.ranges()] == [
             (1, 1, "pending"),
             (2, 2, "accounted"),
             (3, 3, "pending"),
@@ -493,16 +452,13 @@ async def test_generated_mixed_membership_resolves_exactly_once_on_disk(records)
         writer = host(path)
         inventory = AccountingInventory()
         resolutions = tuple(
-            AccountingResolution(inventory.register(kind), outcome)
-            for kind, outcome in records
+            AccountingResolution(inventory.register(kind), outcome) for kind, outcome in records
         )
         try:
             assert inventory.through_sequence == len(records)
             assert accounted(inventory) is (not records)
             if resolutions:
-                attempt = inventory.dispatch(
-                    writer, "facts", resolutions, write(resolutions)
-                )
+                attempt = inventory.dispatch(writer, "facts", resolutions, write(resolutions))
                 await settle(inventory, writer, attempt)
             assert accounted(inventory)
             inventory.freeze_orderly_drain(NOW)
@@ -516,9 +472,7 @@ async def test_generated_mixed_membership_resolves_exactly_once_on_disk(records)
                     inventory.require_written_drain(
                         inventory_complete=True, producer_blocked_at=None
                     )
-            assert (
-                inventory._items == {}
-            )  # Resolved work cannot accumulate as a second queue.
+            assert inventory._items == {}  # Resolved work cannot accumulate as a second queue.
             assert len(inventory.ranges()) <= 1
             assert rows(path) == tuple(
                 (sequence, outcome) for sequence, (_, outcome) in enumerate(records, 1)

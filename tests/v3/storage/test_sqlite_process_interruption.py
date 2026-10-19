@@ -65,17 +65,13 @@ def intake(cycle_id: int, second: int, generation: str = "generation"):
         cycle_id=cycle_id, generation_id=generation, staged_binding_ids=("sensor",)
     )
     collector.record(cycle_id=cycle_id, binding_id="sensor", available=False)
-    return collector.seal(
-        CycleInputBarrier(cycle_id, instant(second), 0), source_health_valid=True
-    )
+    return collector.seal(CycleInputBarrier(cycle_id, instant(second), 0), source_health_valid=True)
 
 
 def drained_stop(second: int):
     inventory = AccountingInventory()
     inventory.freeze_orderly_drain(instant(second))
-    proof = inventory.require_written_drain(
-        inventory_complete=True, producer_blocked_at=None
-    )
+    proof = inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None)
     return compose_orderly_observation_stop("run-one", proof)
 
 
@@ -93,10 +89,7 @@ def test_orderly_stop_is_consumed_atomically_by_startup_opening(tmp_path):
     assert not reopened.run(OpenHardCrashInterruption()).opened
     reopened.close()
     with closing(connect(path, autocommit=True)) as connection:
-        assert (
-            tuple(connection.execute("SELECT * FROM orderly_observation_stops_v1"))
-            == ()
-        )
+        assert tuple(connection.execute("SELECT * FROM orderly_observation_stops_v1")) == ()
 
 
 def test_failed_stop_write_falls_back_to_hard_crash_watermark(tmp_path):
@@ -245,9 +238,7 @@ def test_closure_requires_intake_after_known_opening(second):
         opening = owner.run(OpenHardCrashInterruption())
         with pytest.raises(ValueError):
             owner.run(CloseProcessInterruption(opening, intake(6, second)))
-        assert owner.run(
-            CloseProcessInterruption(opening, intake(6, second + 1))
-        ).closed
+        assert owner.run(CloseProcessInterruption(opening, intake(6, second + 1))).closed
         owner.close()
 
 
@@ -499,26 +490,19 @@ async def test_process_coverage_stays_incomplete_until_matched_closure(tmp_path)
         opening_done = await host.wait(opening_attempt)
         gate.settle(host, opening_attempt, opening_done)
         assert (
-            gate.assess_process_coverage(before, metadata_trustworthy=True).status
-            == "incomplete"
+            gate.assess_process_coverage(before, metadata_trustworthy=True).status == "incomplete"
         )
-        assert (
-            gate.assess_process_coverage(after, metadata_trustworthy=True).status
-            == "incomplete"
-        )
+        assert gate.assess_process_coverage(after, metadata_trustworthy=True).status == "incomplete"
         close_attempt = gate.dispatch_close(host, intake(6, 7))
         close_done = await host.wait(close_attempt)
         gate.settle_close(host, close_attempt, close_done)
-        assert gate.assess_process_coverage(
-            before, metadata_trustworthy=True
-        ).reasons == ("process_interruption",)
-        assert (
-            gate.assess_process_coverage(after, metadata_trustworthy=True).status
-            == "complete"
+        assert gate.assess_process_coverage(before, metadata_trustworthy=True).reasons == (
+            "process_interruption",
         )
-        assert gate.assess_process_coverage(
-            after, metadata_trustworthy=False
-        ).reasons == ("continuity_metadata_unknown",)
+        assert gate.assess_process_coverage(after, metadata_trustworthy=True).status == "complete"
+        assert gate.assess_process_coverage(after, metadata_trustworthy=False).reasons == (
+            "continuity_metadata_unknown",
+        )
     finally:
         await host.aclose()
 
@@ -534,19 +518,16 @@ async def test_unknown_opening_boundary_remains_unknown_before_closure(tmp_path)
         opening_attempt = gate.dispatch(host)
         opening_done = await host.wait(opening_attempt)
         gate.settle(host, opening_attempt, opening_done)
-        assert gate.assess_process_coverage(
-            before, metadata_trustworthy=True
-        ).reasons == ("continuity_metadata_unknown",)
+        assert gate.assess_process_coverage(before, metadata_trustworthy=True).reasons == (
+            "continuity_metadata_unknown",
+        )
         close_attempt = gate.dispatch_close(host, intake(6, 7))
         close_done = await host.wait(close_attempt)
         gate.settle_close(host, close_attempt, close_done)
-        assert gate.assess_process_coverage(
-            before, metadata_trustworthy=True
-        ).reasons == ("continuity_metadata_unknown",)
-        assert (
-            gate.assess_process_coverage(after, metadata_trustworthy=True).status
-            == "complete"
+        assert gate.assess_process_coverage(before, metadata_trustworthy=True).reasons == (
+            "continuity_metadata_unknown",
         )
+        assert gate.assess_process_coverage(after, metadata_trustworthy=True).status == "complete"
     finally:
         await host.aclose()
 
@@ -623,10 +604,7 @@ async def test_gate_orders_open_close_drain_and_stop(tmp_path):
             gate.begin_orderly_drain(inventory, "run-one", instant(8))
         close = gate.dispatch_close(host, intake(6, 7))
         gate.settle_close(host, close, await host.wait(close))
-        assert (
-            gate.assess_process_coverage(request, metadata_trustworthy=True).status
-            == "complete"
-        )
+        assert gate.assess_process_coverage(request, metadata_trustworthy=True).status == "complete"
         with pytest.raises(ValueError, match="before durable closure"):
             gate.begin_orderly_drain(inventory, "run-one", instant(6))
         with pytest.raises(ValueError, match="Instant must"):
@@ -637,9 +615,7 @@ async def test_gate_orders_open_close_drain_and_stop(tmp_path):
             gate.history_read(request, metadata_trustworthy=True)
         with pytest.raises(RuntimeError, match="not durable"):
             gate.require_durable_stop()
-        attempt = gate.dispatch_stop(
-            host, inventory_complete=True, producer_blocked_at=None
-        )
+        attempt = gate.dispatch_stop(host, inventory_complete=True, producer_blocked_at=None)
         done = await host.wait(attempt)
         assert done.error is None and done.value.recorded
         gate.settle_stop(host, attempt, done)
@@ -691,9 +667,7 @@ async def test_gate_stop_reconciles_lost_commit_ack(tmp_path):
         closure = gate.dispatch_close(host, intake(6, 7))
         gate.settle_close(host, closure, await host.wait(closure))
         gate.begin_orderly_drain(inventory, "run-one", instant(8))
-        first = gate.dispatch_stop(
-            host, inventory_complete=True, producer_blocked_at=None
-        )
+        first = gate.dispatch_stop(host, inventory_complete=True, producer_blocked_at=None)
         uncertain = await host.wait(first)
         assert isinstance(uncertain.error, RuntimeError)
         gate.settle_stop(host, first, uncertain)
@@ -703,9 +677,7 @@ async def test_gate_stop_reconciles_lost_commit_ack(tmp_path):
         def stored_stop():
             with closing(connect(path, autocommit=True)) as connection:
                 return tuple(
-                    connection.execute(
-                        "SELECT stopped_at FROM orderly_observation_stops_v1"
-                    )
+                    connection.execute("SELECT stopped_at FROM orderly_observation_stops_v1")
                 )
 
         assert await asyncio.to_thread(stored_stop) == ((instant(8),),)
@@ -743,9 +715,7 @@ def test_orderly_drain_closes_all_historical_intervals(first, second):
             owner.close()
 
         await asyncio.to_thread(setup)
-        host = SQLiteWriterHost(
-            partial(SQLiteTransactionWriter, path, busy_timeout_ms=0)
-        )
+        host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
         gate = StartupInterruptionGate()
         try:
             opening = gate.dispatch(host)

@@ -146,14 +146,10 @@ MUTATIONS = (
 
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
-    with tempfile.TemporaryDirectory(
-        prefix="heima-process-gap-mutations-"
-    ) as directory:
+    with tempfile.TemporaryDirectory(prefix="heima-process-gap-mutations-") as directory:
         work = Path(directory)
         for name in ("custom_components", "tests"):
-            shutil.copytree(
-                root / name, work / name, ignore=shutil.ignore_patterns("__pycache__")
-            )
+            shutil.copytree(root / name, work / name, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copyfile(root / "pytest-v3.ini", work / "pytest-v3.ini")
         command = [
             sys.executable,
@@ -182,9 +178,7 @@ def main() -> None:
             text=True,
         )
         if baseline.returncode != 0:
-            raise SystemExit(
-                "Process-gap baseline failed:\n" + baseline.stdout + baseline.stderr
-            )
+            raise SystemExit("Process-gap baseline failed:\n" + baseline.stdout + baseline.stderr)
         for name, filename, target, replacement, expected in MUTATIONS:
             relative = Path("custom_components/heima/v3/storage") / filename
             source = work / relative
@@ -202,11 +196,7 @@ def main() -> None:
             )
             if result.returncode != 1 or expected not in result.stdout:
                 raise SystemExit(
-                    "Process-gap mutation survived: "
-                    + name
-                    + "\n"
-                    + result.stdout
-                    + result.stderr
+                    "Process-gap mutation survived: " + name + "\n" + result.stdout + result.stderr
                 )
             print(name + ": killed by " + expected)
             source.write_text(original)

@@ -44,14 +44,10 @@ MUTATIONS = (
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
     relative = Path("custom_components/heima/v3/storage/accounting_inventory.py")
-    with tempfile.TemporaryDirectory(
-        prefix="heima-orderly-drain-mutations-"
-    ) as directory:
+    with tempfile.TemporaryDirectory(prefix="heima-orderly-drain-mutations-") as directory:
         work = Path(directory)
         for name in ("custom_components", "tests"):
-            shutil.copytree(
-                root / name, work / name, ignore=shutil.ignore_patterns("__pycache__")
-            )
+            shutil.copytree(root / name, work / name, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copyfile(root / "pytest-v3.ini", work / "pytest-v3.ini")
         command = [
             sys.executable,
@@ -80,9 +76,7 @@ def main() -> None:
             text=True,
         )
         if baseline.returncode != 0:
-            raise SystemExit(
-                "Orderly drain baseline failed:\n" + baseline.stdout + baseline.stderr
-            )
+            raise SystemExit("Orderly drain baseline failed:\n" + baseline.stdout + baseline.stderr)
         source = work / relative
         original = (root / relative).read_text()
         for name, target, replacement, expected in MUTATIONS:

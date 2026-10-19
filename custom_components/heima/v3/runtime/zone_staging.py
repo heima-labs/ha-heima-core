@@ -50,6 +50,7 @@ class ZoneRoleBinding:
 
 @dataclass(frozen=True, slots=True, init=False)
 class StagedZoneInventory:
+    rooms: StagedRoomInventory
     zones: tuple[Zone, ...]
     roles: tuple[ZoneRoleBinding, ...]
     by_id: Mapping[str, Zone]
@@ -106,6 +107,7 @@ def stage_zones(
                 raise ValueError("Thermal envelope contains an exterior Room")
             thermal = target_zone.room_ids
     result = object.__new__(StagedZoneInventory)
+    object.__setattr__(result, "rooms", rooms)
     object.__setattr__(result, "zones", zones)
     object.__setattr__(result, "roles", roles)
     object.__setattr__(result, "by_id", MappingProxyType(by_id))

@@ -7,6 +7,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from mutation_result import require_behavioral_kill
+
 MUTATIONS = (
     (
         "accept_unknown_ha_area",
@@ -52,6 +54,11 @@ def main() -> None:
             "-q",
         ]
         environment = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+        baseline = subprocess.run(
+            command, cwd=work, env=environment, capture_output=True, text=True, check=False
+        )
+        if baseline.returncode != 0:
+            raise SystemExit("Mutation baseline failed:\n" + baseline.stdout + baseline.stderr)
         source = work / relative
         for name, target, replacement, selected in MUTATIONS:
             if original.count(target) != 1:
@@ -65,8 +72,7 @@ def main() -> None:
                 text=True,
                 check=False,
             )
-            if result.returncode == 0:
-                raise SystemExit(f"Room mutant survived: {name}")
+            require_behavioral_kill(result, name)
             print(f"killed: {name}")
             source.write_text(original)
 

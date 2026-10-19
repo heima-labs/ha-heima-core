@@ -87,9 +87,7 @@ class AccountingInventory:
         self._retired_through = 0
         self._first_loss_declared_sequence: int | None = None
         self._drain_barrier: ContinuityAccountingBarrier | None = None
-        self._active: (
-            tuple[SQLiteWriterHost, WriterAttempt[AccountedSQLResult]] | None
-        ) = None
+        self._active: tuple[SQLiteWriterHost, WriterAttempt[AccountedSQLResult]] | None = None
 
     @property
     def through_sequence(self) -> int:
@@ -114,15 +112,11 @@ class AccountingInventory:
         self._through_sequence = sequence
         return item
 
-    def _require_resolutions(
-        self, resolutions: tuple[AccountingResolution, ...]
-    ) -> None:
+    def _require_resolutions(self, resolutions: tuple[AccountingResolution, ...]) -> None:
         if type(resolutions) is not tuple:
             raise TypeError("Attempt membership requires an immutable tuple")
         if not resolutions:
-            raise ValueError(
-                "An accounted attempt must resolve at least one obligation"
-            )
+            raise ValueError("An accounted attempt must resolve at least one obligation")
         seen: set[int] = set()
         for resolution in resolutions:
             AccountingResolution.__post_init__(resolution)
@@ -171,9 +165,7 @@ class AccountingInventory:
                 raise ValueError("SQL membership differs from the accepted attempt")
             return result
 
-        attempt = host.dispatch(
-            write_kind, checked, write_pending=True, retry_failed=retry_failed
-        )
+        attempt = host.dispatch(write_kind, checked, write_pending=True, retry_failed=retry_failed)
         self._active = (host, attempt)
         return attempt
 
@@ -186,11 +178,7 @@ class AccountingInventory:
         retained: bool,
     ) -> DurableWriteOutcome | None:
         """Resolve only the original attempt after the host verifies its completion."""
-        if (
-            self._active is None
-            or self._active[0] is not host
-            or self._active[1] is not attempt
-        ):
+        if self._active is None or self._active[0] is not host or self._active[1] is not attempt:
             raise RuntimeError("Accounting attempt is not current")
         outcome = host.settle(attempt, completion, retained=retained)
         if completion.error is None:
@@ -212,9 +200,7 @@ class AccountingInventory:
     def barrier(self, observed_at: EvidenceInstant) -> ContinuityAccountingBarrier:
         return ContinuityAccountingBarrier(self.through_sequence, observed_at)
 
-    def freeze_orderly_drain(
-        self, observed_at: EvidenceInstant
-    ) -> ContinuityAccountingBarrier:
+    def freeze_orderly_drain(self, observed_at: EvidenceInstant) -> ContinuityAccountingBarrier:
         """Stop accepting obligations at the owner's final observation barrier."""
         if self._drain_barrier is not None:
             raise RuntimeError("Orderly drain is already frozen")
@@ -280,14 +266,10 @@ class AccountingInventory:
                 and ranges[-1].last_sequence == sequence - 1
             ):
                 preceding = ranges[-1]
-                ranges[-1] = DurabilityRange(
-                    preceding.first_sequence, sequence, "pending"
-                )
+                ranges[-1] = DurabilityRange(preceding.first_sequence, sequence, "pending")
             else:
                 ranges.append(DurabilityRange(sequence, sequence, "pending"))
             next_sequence = sequence + 1
         if next_sequence <= self.through_sequence:
-            ranges.append(
-                DurabilityRange(next_sequence, self.through_sequence, "accounted")
-            )
+            ranges.append(DurabilityRange(next_sequence, self.through_sequence, "accounted"))
         return tuple(ranges)
