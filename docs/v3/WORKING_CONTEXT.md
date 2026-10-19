@@ -4263,3 +4263,26 @@ selected owner mutants remain killed. No live HA/process-kill test ran. This
 does not handle later in-flight eviction or multi-cycle settlement. Exact next
 action remains a wider coordinator combining prior-cycle SQL probe with the
 original fact dispositions for exact and absent old writes.
+
+## Checkpoint — A2 in-flight old-fact reconciliation, 2026-10-19
+
+After clean `732341e`, `storage/inflight_eviction_owner.py` now connects the
+two-cycle held-writer scenario to original accounting obligations. It probes
+exact versus absent first-cycle durability after a failed/uncertain receipt,
+rechecks that result atomically with the follow-up stream loss and cycle SQL,
+and resolves each original fact as written or loss-declared only after matched
+COMMIT. Old success retains the newer loss marker; old absence writes an empty
+old cycle marker. Partial old eviction and independent audit fail closed.
+Changed files: the new owner, storage test and mutation runner,
+`testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`, plan, this context and resume
+prompt. Initial regression failed at import. Seven focused and 2,737 full V3
+tests passed (seed 3145); Ruff lint/touched format, mypy on 79 sources, diff
+check and seven selected mutants passed. A cancelled probe wait resumes the
+same shielded worker completion rather than orphaning the host. No live HA or
+process-kill test ran.
+This owner covers only two fact-only cycles, full first-cycle eviction after
+old failure, stream loss and one follow-up attempt. Global loss, partial old
+batch, later cycles, uncertain follow-up retry, baseline/audit composition
+and bounded metadata remain; no active producer, watermark or gap authority.
+Exact next step: generalize the owner through those A2 branches, retaining
+the old probe and exact accounting membership in each retry path.

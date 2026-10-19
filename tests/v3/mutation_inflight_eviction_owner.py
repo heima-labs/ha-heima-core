@@ -1,0 +1,107 @@
+"""Selected A2 in-flight owner probe, membership and queue-ack mutations."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from mutation_result import require_behavioral_kill
+
+MUTATIONS = (
+    (
+        "lose_cancelled_probe_handle",
+        "self._probe_active = probe",
+        "pass",
+        "cancelled_probe_wait_resumes_same_worker_completion",
+    ),
+    (
+        "force_exact_prior_probe",
+        "probe_cycle_batch(connection, prior_cycle), False",
+        '"exact", False',
+        "evicted_old_fact_uses_probed_durability",
+    ),
+    (
+        "omit_absent_old_marker",
+        'if prior_status == "absent":',
+        "if False:",
+        "evicted_old_fact_uses_probed_durability",
+    ),
+    (
+        "claim_lost_old_fact_written",
+        '"written" if prior_status == "exact" else "loss_declared",',
+        '"written" if prior_status == "exact" else "written",',
+        "evicted_old_fact_uses_probed_durability",
+    ),
+    (
+        "accept_partial_old_eviction",
+        "if not self._loss_items or any(not record.discarded for record in self._old_facts):",
+        "if False:",
+        "failed_old_write_refuses_a_partially_evicted",
+    ),
+    (
+        "ignore_independent_audit",
+        "if self._inventory.through_sequence != expected:",
+        "if False:",
+        "independent_audit_blocks_inflight",
+    ),
+    (
+        "omit_followup_queue_ack",
+        "if completion.error is None:\n            self._queue.acknowledge(queue_attempt)\n            self._committed = True",
+        "if completion.error is None:\n            pass\n            self._committed = True",
+        "evicted_old_fact_uses_probed_durability",
+    ),
+)
+
+
+def main() -> None:
+    root = Path(__file__).resolve().parents[2]
+    relative = Path("custom_components/heima/v3/storage/inflight_eviction_owner.py")
+    original = (root / relative).read_text()
+    with tempfile.TemporaryDirectory(prefix="heima-v3-inflight-owner-mutants-") as directory:
+        work = Path(directory)
+        for name in ("custom_components", "tests"):
+            shutil.copytree(root / name, work / name, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copyfile(root / "pytest-v3.ini", work / "pytest-v3.ini")
+        command = [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            "no:cacheprovider",
+            "-c",
+            "pytest-v3.ini",
+            "tests/v3/storage/test_inflight_eviction_owner.py",
+            "--hypothesis-seed=3145",
+            "-x",
+            "-q",
+        ]
+        environment = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+        baseline = subprocess.run(
+            command, cwd=work, env=environment, capture_output=True, text=True, check=False
+        )
+        if baseline.returncode != 0:
+            raise SystemExit(
+                "In-flight owner mutation baseline failed:\n" + baseline.stdout + baseline.stderr
+            )
+        source = work / relative
+        for name, target, replacement, selected in MUTATIONS:
+            if original.count(target) != 1:
+                raise SystemExit(f"In-flight owner mutation target changed: {name}")
+            source.write_text(original.replace(target, replacement, 1))
+            result = subprocess.run(
+                [*command, "-k", selected],
+                cwd=work,
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            require_behavioral_kill(result, name)
+            print(f"killed: {name}")
+            source.write_text(original)
+
+
+if __name__ == "__main__":
+    main()

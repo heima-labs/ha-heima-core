@@ -696,3 +696,16 @@ The owner also has a post-COMMIT lost-receipt regression: an uncertain host
 result retains obligations and queue work; exact no-op replay settles them.
 Seven focused and 2,730 full tests pass. This does not yet cover an eviction
 that occurs while the older uncertain writer is in flight.
+
+## Latest next action — A2 in-flight eviction settlement, 2026-10-19
+
+`InFlightEvictionOwner` now handles two completed fact-only cycles when the
+newer admission evicts every original fact of an uncertain older write. It
+probes exact versus absent durability, rechecks inside the follow-up SQL
+transaction and settles original fact/loss/marker obligations from the matched
+receipt. Seven focused and 2,737 full tests, Ruff, mypy, diff and seven selected
+mutants passed; see `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. Next:
+generalize the coordinator to partially retained old batches, further cycles,
+global loss and follow-up uncertain retry; then compose baseline, audit and
+continuity obligations without false active-producer authority. Planning
+remains clean at `bea1204`; commit each verified block, no push/merge/deploy.

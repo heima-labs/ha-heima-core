@@ -1,0 +1,444 @@
+"""A2 settlement of an original in-flight fact after later queue eviction."""
+
+import asyncio
+import sqlite3
+from functools import partial
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event
+from unittest.mock import patch
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+import custom_components.heima.v3.storage.inflight_eviction_owner as owner_module
+from custom_components.heima.v3.contracts.fact_sources import FactSource
+from custom_components.heima.v3.contracts.house_facts import build_house_fact
+from custom_components.heima.v3.contracts.instants import EvidenceInstant
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.fact_retry_queue import FactRetryQueue
+from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
+from custom_components.heima.v3.runtime.queue_loss import (
+    GLOBAL_LOSS_RESERVE_BYTES,
+    LossStreamBinding,
+    StreamQueueLoss,
+)
+from custom_components.heima.v3.runtime.state_acceptance import StateAcceptanceCoordinator
+from custom_components.heima.v3.runtime.state_producers import PreparedStateProducerGeneration
+from custom_components.heima.v3.storage.accounting_inventory import AccountingInventory
+from custom_components.heima.v3.storage.inflight_eviction_owner import InFlightEvictionOwner
+from custom_components.heima.v3.storage.sqlite_cycle_batch import prepare_cycle_batch_schema
+from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
+    prepare_global_queue_loss_schema,
+)
+from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import QueueAttemptBatchWrite
+from custom_components.heima.v3.storage.sqlite_queue_loss import prepare_queue_loss_schema
+from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost
+
+WHERE = Location("casa")
+BINDINGS = (LossStreamBinding("state.signal", "state", "signal", WHERE),)
+
+
+def _item(coordinator, cycle, value):
+    fact = build_house_fact(
+        fact_type="signal",
+        value=value,
+        where=WHERE,
+        when=cycle.when,
+        source=FactSource("sensor", "sensor.a", correlation_id="origin"),
+        confidence=1,
+    ).fact
+    return prepare_pending_fact(fact, coordinator.allocate_order(cycle), "state")
+
+
+def _complete(coordinator, cycle):
+    coordinator.capture_input_barrier(cycle)
+    return coordinator.complete_cycle(cycle)
+
+
+def _schema(path):
+    with sqlite3.connect(path) as connection:
+        connection.execute("BEGIN")
+        prepare_cycle_batch_schema(connection)
+        prepare_queue_loss_schema(connection)
+        prepare_global_queue_loss_schema(connection)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("old_result", ["absent", "exact", "success"])
+async def test_evicted_old_fact_uses_probed_durability_for_exact_accounting(
+    tmp_path, monkeypatch, old_result
+):
+    path = tmp_path / "evicted.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    old_cycle = coordinator.begin_cycle(
+        EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+    )
+    old_fact = _item(coordinator, old_cycle, "old")
+    old_done = _complete(coordinator, old_cycle)
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", old_fact.fact.when, old_fact.fact.when)
+        .projection()
+        .canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + marker_bytes
+    )
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
+    started, release = Event(), Event()
+    original_write = QueueAttemptBatchWrite.__call__
+    original_run = SQLiteTransactionWriter.run
+    writes = 0
+
+    def held_first_write(self, connection):
+        nonlocal writes
+        writes += 1
+        if writes == 1:
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError("held old write was not released")
+            if old_result == "absent":
+                raise RuntimeError("old write failed before COMMIT")
+        return original_write(self, connection)
+
+    first_run = True
+
+    def lose_old_receipt(self, operation):
+        nonlocal first_run
+        result = original_run(self, operation)
+        if first_run and old_result == "exact":
+            first_run = False
+            self.close()
+            raise RuntimeError("old receipt lost after COMMIT")
+        first_run = False
+        return result
+
+    try:
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_first_write)
+        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_old_receipt)
+        owner.admit_old(old_fact)
+        owner.seal_old(old_done, completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"))
+        old_attempt = owner.dispatch_old()
+        assert await asyncio.to_thread(started.wait, 5)
+        next_cycle = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        )
+        new_fact = _item(coordinator, next_cycle, "new")
+        owner.admit_next(new_fact)
+        owner.seal_next(
+            _complete(coordinator, next_cycle),
+            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+        )
+        assert queue.pending_orders == (new_fact.candidate.order,)
+        release.set()
+        old_completion = await host.wait(old_attempt)
+        assert (old_completion.error is None) == (old_result == "success")
+        owner.settle_old(old_attempt, old_completion)
+        assert inventory.ranges()[-1].outcome == "pending"
+        next_attempt = await owner.dispatch_next()
+        next_completion = await host.wait(next_attempt)
+        assert next_completion.error is None
+        assert next_completion.value is not None
+        old_result_value = (
+            old_completion.value if old_result == "success" else next_completion.value
+        )
+        assert old_result_value is not None
+        assert old_result_value.resolutions[0].outcome == (
+            "loss_declared" if old_result == "absent" else "written"
+        )
+        assert queue.pending_orders == (new_fact.candidate.order,)
+        owner.settle_next(next_attempt, next_completion)
+        assert queue.pending_orders == ()
+        assert queue.stream_losses == ()
+        assert inventory.ranges()[0].outcome == "accounted"
+        assert owner._old_batch is None
+        assert owner._old_facts == []
+        assert owner._next_facts == []
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT cycle_id FROM cycle_facts_v1 ORDER BY cycle_id"
+            ).fetchall() == ([(2,)] if old_result == "absent" else [(1,), (2,)])
+            assert connection.execute(
+                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+            ).fetchall() == [(1,), (2,)]
+            assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
+                1,
+            )
+    finally:
+        release.set()
+        if host.active is not None:
+            attempt = host.active
+            completion = await host.wait(attempt)
+            host.settle(attempt, completion, retained=True)
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_failed_old_write_refuses_a_partially_evicted_original_cycle(tmp_path, monkeypatch):
+    path = tmp_path / "partial.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    old_cycle = coordinator.begin_cycle(
+        EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+    )
+    first = _item(coordinator, old_cycle, "one")
+    second = _item(coordinator, old_cycle, "two")
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", first.fact.when, first.fact.when)
+        .projection()
+        .canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 2 * first.byte_size + marker_bytes
+    )
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
+
+    def fail_old_write(_self, _connection):
+        raise RuntimeError("old write failed before COMMIT")
+
+    try:
+        owner.admit_old(first)
+        owner.admit_old(second)
+        owner.seal_old(
+            _complete(coordinator, old_cycle),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_old_write)
+        old_attempt = owner.dispatch_old()
+        next_cycle = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        )
+        newer = _item(coordinator, next_cycle, "new")
+        owner.admit_next(newer)
+        assert queue.pending_orders == (second.candidate.order, newer.candidate.order)
+        owner.seal_next(
+            _complete(coordinator, next_cycle),
+            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+        )
+        old_completion = await host.wait(old_attempt)
+        owner.settle_old(old_attempt, old_completion)
+        with pytest.raises(RuntimeError, match="every original fact evicted"):
+            await owner.dispatch_next()
+        assert host.active is None
+        assert inventory.ranges()[0].outcome == "pending"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (0,)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_independent_audit_blocks_inflight_reconciliation(tmp_path, monkeypatch):
+    path = tmp_path / "audit.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    old_cycle = coordinator.begin_cycle(
+        EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+    )
+    old_fact = _item(coordinator, old_cycle, "old")
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", old_fact.fact.when, old_fact.fact.when)
+        .projection()
+        .canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + marker_bytes
+    )
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
+
+    def fail_old_write(_self, _connection):
+        raise RuntimeError("old write failed before COMMIT")
+
+    try:
+        owner.admit_old(old_fact)
+        owner.seal_old(
+            _complete(coordinator, old_cycle),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_old_write)
+        old_attempt = owner.dispatch_old()
+        next_cycle = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        )
+        newer = _item(coordinator, next_cycle, "new")
+        owner.admit_next(newer)
+        owner.seal_next(
+            _complete(coordinator, next_cycle),
+            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+        )
+        old_completion = await host.wait(old_attempt)
+        owner.settle_old(old_attempt, old_completion)
+        inventory.register("audit")
+        with pytest.raises(RuntimeError, match="independent obligation"):
+            await owner.dispatch_next()
+        assert host.active is None
+        assert queue.stream_losses
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@given(st.integers(min_value=1, max_value=5))
+@settings(max_examples=5, deadline=None)
+async def test_failed_old_batch_and_any_next_cycle_length_resolve_each_original_once(count):
+    with TemporaryDirectory(prefix="heima-a2-inflight-owner-") as directory:
+        path = Path(directory) / "inflight.sqlite3"
+        _schema(path)
+        generation = object.__new__(PreparedStateProducerGeneration)
+        coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+        old_cycle = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+        )
+        old_fact = _item(coordinator, old_cycle, "old")
+        marker_bytes = len(
+            StreamQueueLoss("state.signal", old_fact.fact.when, old_fact.fact.when)
+            .projection()
+            .canonical_bytes
+        )
+        queue = FactRetryQueue(
+            BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + marker_bytes
+        )
+        inventory = AccountingInventory()
+        host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+        owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
+        started, release = Event(), Event()
+
+        def held_fail(_self, _connection):
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError("held old write was not released")
+            raise RuntimeError("before COMMIT")
+
+        try:
+            owner.admit_old(old_fact)
+            owner.seal_old(
+                _complete(coordinator, old_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+            )
+            with patch.object(QueueAttemptBatchWrite, "__call__", held_fail):
+                old_attempt = owner.dispatch_old()
+                assert await asyncio.to_thread(started.wait, 5)
+                next_cycle = coordinator.begin_cycle(
+                    EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+                )
+                next_facts = tuple(
+                    _item(coordinator, next_cycle, f"n{i:02d}") for i in range(count)
+                )
+                for fact in next_facts:
+                    owner.admit_next(fact)
+                owner.seal_next(
+                    _complete(coordinator, next_cycle),
+                    completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+                )
+                assert queue.pending_orders == (next_facts[-1].candidate.order,)
+                release.set()
+                old_completion = await host.wait(old_attempt)
+                owner.settle_old(old_attempt, old_completion)
+            next_attempt = await owner.dispatch_next()
+            completion = await host.wait(next_attempt)
+            assert completion.error is None
+            assert completion.value is not None
+            assert [
+                resolution.outcome for resolution in completion.value.resolutions[: count + 2]
+            ] == ["loss_declared", "written", *(["loss_declared"] * (count - 1)), "written"]
+            owner.settle_next(next_attempt, completion)
+            assert inventory.through_sequence == 2 * count + 3
+            assert inventory.ranges()[0].outcome == "accounted"
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT cycle_id, ordinal FROM cycle_facts_v1"
+                ).fetchall() == [(2, count)]
+                assert connection.execute(
+                    "SELECT count(*) FROM stream_queue_losses_v1"
+                ).fetchone() == (1,)
+        finally:
+            release.set()
+            await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_probe_wait_resumes_same_worker_completion(tmp_path, monkeypatch):
+    path = tmp_path / "cancelled-probe.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    old_cycle = coordinator.begin_cycle(
+        EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+    )
+    old_fact = _item(coordinator, old_cycle, "old")
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", old_fact.fact.when, old_fact.fact.when)
+        .projection()
+        .canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + marker_bytes
+    )
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
+    original_probe = owner_module.probe_cycle_batch
+    probe_started, release_probe = Event(), Event()
+
+    def fail_old(_self, _connection):
+        raise RuntimeError("before COMMIT")
+
+    def held_probe(connection, batch):
+        probe_started.set()
+        if not release_probe.wait(5):
+            raise TimeoutError("held probe was not released")
+        return original_probe(connection, batch)
+
+    try:
+        owner.admit_old(old_fact)
+        owner.seal_old(
+            _complete(coordinator, old_cycle),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        with patch.object(QueueAttemptBatchWrite, "__call__", fail_old):
+            old_attempt = owner.dispatch_old()
+            next_cycle = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            new_fact = _item(coordinator, next_cycle, "new")
+            owner.admit_next(new_fact)
+            owner.seal_next(
+                _complete(coordinator, next_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            old_completion = await host.wait(old_attempt)
+            owner.settle_old(old_attempt, old_completion)
+        monkeypatch.setattr(owner_module, "probe_cycle_batch", held_probe)
+        first_waiter = asyncio.create_task(owner.dispatch_next())
+        assert await asyncio.to_thread(probe_started.wait, 5)
+        original_attempt = owner._probe_active
+        first_waiter.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first_waiter
+        assert host.active is original_attempt
+        assert queue.pending_orders == (new_fact.candidate.order,)
+        assert inventory.ranges()[0].outcome == "pending"
+        release_probe.set()
+        followup = await owner.dispatch_next()
+        completion = await host.wait(followup)
+        assert completion.error is None
+        owner.settle_next(followup, completion)
+        assert owner._probe_active is None
+        assert inventory.ranges()[0].outcome == "accounted"
+    finally:
+        release_probe.set()
+        await host.aclose()

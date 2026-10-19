@@ -1,0 +1,397 @@
+"""Reconcile an evicted first-cycle fact while its SQLite write was in flight."""
+
+import asyncio
+from dataclasses import dataclass
+from typing import Literal
+
+from ..contracts.cycle_commit import CycleCommitMarker
+from ..contracts.instants import EvidenceInstant
+from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
+from ..runtime.pending_facts import PreparedPendingFact
+from ..runtime.persistence_health import DurableWriteOutcome
+from ..runtime.queue_loss import LossStreamBinding, validate_loss_stream_bindings
+from ..runtime.state_acceptance import AppendOrder, CompletedCycleBoundary
+from .accounting_inventory import (
+    AccountedSQLResult,
+    AccountingInventory,
+    AccountingItem,
+    AccountingResolution,
+)
+from .cycle_append_accounting import CycleAppendAccounting
+from .sqlite_cycle_batch import CycleFactBatchWrite, probe_cycle_batch
+from .sqlite_queue_attempt_batch import QueueAttemptBatchWrite
+from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
+
+
+@dataclass(slots=True)
+class _AcceptedFact:
+    order: AppendOrder
+    when: EvidenceInstant
+    binding: LossStreamBinding
+    obligation: AccountingItem
+    prepared: PreparedPendingFact | None
+    discarded: bool = False
+
+
+class InFlightEvictionOwner:
+    """Settle two completed fact-only cycles after first-cycle in-flight loss.
+
+    The first cycle must be loss-free at dispatch. Later admission may evict its
+    leased facts while the worker runs. If that worker fails, every first-cycle
+    fact must have been evicted: the old batch is then probed as exact or absent
+    before the next accounted transaction. Other shapes fail closed. This owner
+    grants no active-source, independent-audit, intake or coverage authority.
+    """
+
+    def __init__(
+        self,
+        queue: FactRetryQueue,
+        inventory: AccountingInventory,
+        host: SQLiteWriterHost,
+        bindings: tuple[LossStreamBinding, ...],
+        *,
+        run_id: str,
+    ) -> None:
+        if type(queue) is not FactRetryQueue or type(inventory) is not AccountingInventory:
+            raise TypeError("In-flight owner requires its concrete queue and inventory")
+        if type(host) is not SQLiteWriterHost:
+            raise TypeError("In-flight owner requires its serialized writer host")
+        validate_loss_stream_bindings(bindings)
+        if type(run_id) is not str or not run_id:
+            raise ValueError("In-flight owner requires a nonempty run id")
+        if queue.pending_orders or queue.stream_losses or queue.global_loss is not None:
+            raise RuntimeError("In-flight owner requires an empty fact queue")
+        self._queue = queue
+        self._inventory = inventory
+        self._host = host
+        self._bindings = bindings
+        self._run_id = run_id
+        self._start_sequence = inventory.through_sequence
+        self._old_appends: CycleAppendAccounting | None = None
+        self._old_facts: list[_AcceptedFact] = []
+        self._old_index: dict[AppendOrder, int] = {}
+        self._old_batch: CycleFactBatchWrite | None = None
+        self._old_marker_item: AccountingItem | None = None
+        self._old_active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
+        self._old_settled = False
+        self._old_failed = False
+        self._probe_active: WriterAttempt[Literal["absent", "exact"]] | None = None
+        self._next_appends: CycleAppendAccounting | None = None
+        self._next_facts: list[_AcceptedFact] = []
+        self._next_index: dict[AppendOrder, int] = {}
+        self._next_marker: CycleCommitMarker | None = None
+        self._next_marker_item: AccountingItem | None = None
+        self._loss_items: list[AccountingItem] = []
+        self._next_active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
+        self._next_attempted = False
+        self._blocked = False
+        self._committed = False
+
+    def _binding(self, prepared: PreparedPendingFact) -> LossStreamBinding:
+        for binding in self._bindings:
+            if (binding.kind, binding.fact_type, binding.where) == (
+                prepared.candidate.kind,
+                prepared.fact.fact_type,
+                prepared.fact.where,
+            ):
+                return binding
+        raise ValueError("In-flight fact has no staged source binding")
+
+    def admit_old(self, prepared: PreparedPendingFact) -> None:
+        """Register the first-cycle fact before queue admission."""
+        if self._blocked or self._old_batch is not None or self._old_active is not None:
+            raise RuntimeError("First-cycle admission is blocked or sealed")
+        try:
+            if type(prepared) is not PreparedPendingFact:
+                raise TypeError("First-cycle admission requires an original prepared fact")
+            binding = self._binding(prepared)
+            order = prepared.candidate.order
+            if self._old_appends is None:
+                self._old_appends = CycleAppendAccounting(self._inventory, order.cycle_id)
+            obligation = self._old_appends.register_append(order, "fact")
+            self._old_index[order] = len(self._old_facts)
+            self._old_facts.append(
+                _AcceptedFact(order, prepared.fact.when, binding, obligation, prepared)
+            )
+            if self._queue.admit(prepared).discarded:
+                raise RuntimeError("First cycle must be loss-free before dispatch")
+        except Exception:
+            self._blocked = True
+            raise
+
+    def seal_old(self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant) -> None:
+        if self._blocked or self._old_batch is not None:
+            raise RuntimeError("First cycle is blocked or already sealed")
+        try:
+            if self._old_appends is None:
+                raise RuntimeError("First cycle needs an accepted fact")
+            self._old_appends.seal(completed)
+            if any(record.when != completed.input_barrier.when for record in self._old_facts):
+                raise ValueError("First-cycle fact instant differs from cycle instant")
+            marker = CycleCommitMarker(completed.input_barrier.cycle_id, completed_at)
+            prepared = tuple(record.prepared for record in self._old_facts)
+            if any(item is None for item in prepared):
+                raise RuntimeError("First-cycle fact was discarded before dispatch")
+            self._old_batch = CycleFactBatchWrite(
+                self._run_id, marker, tuple(item for item in prepared if item is not None)
+            )
+            self._old_marker_item = self._inventory.register("continuity")
+        except Exception:
+            self._blocked = True
+            raise
+
+    def _require_owned_inventory(self, *, include_next_marker: bool) -> None:
+        expected = self._start_sequence + len(self._old_facts) + 1
+        if include_next_marker:
+            expected += len(self._next_facts) + len(self._loss_items) + 1
+        if self._inventory.through_sequence != expected:
+            raise RuntimeError("In-flight cycles have an independent obligation")
+
+    def dispatch_old(self) -> WriterAttempt[AccountedSQLResult]:
+        if self._blocked or self._old_batch is None or self._old_active is not None:
+            raise RuntimeError("First cycle cannot dispatch")
+        self._require_owned_inventory(include_next_marker=False)
+        queue_attempt = self._queue.lease_through(self._old_facts[-1].order)
+        try:
+            lease = queue_attempt.lease
+            if (
+                lease is None
+                or len(lease.items) != len(self._old_facts)
+                or any(
+                    actual is not record.prepared
+                    for actual, record in zip(lease.items, self._old_facts, strict=True)
+                )
+            ):
+                raise RuntimeError("First-cycle queue lease differs from accepted facts")
+            if queue_attempt.stream_losses or queue_attempt.global_loss is not None:
+                raise RuntimeError("First-cycle write cannot omit an existing loss marker")
+            write = QueueAttemptBatchWrite(queue_attempt, self._bindings, (self._old_batch,))
+            assert self._old_marker_item is not None
+            resolutions = tuple(
+                AccountingResolution(record.obligation, "written") for record in self._old_facts
+            ) + (AccountingResolution(self._old_marker_item, "written"),)
+
+            def operation(connection):
+                changed = write(connection)
+                return TransactionResult(AccountedSQLResult(resolutions), changed)
+
+            attempt = self._inventory.dispatch(self._host, "facts", resolutions, operation)
+        except Exception:
+            self._queue.retry(queue_attempt)
+            raise
+        self._old_active = (attempt, queue_attempt)
+        return attempt
+
+    def admit_next(self, prepared: PreparedPendingFact) -> None:
+        """Keep registering next-cycle facts while the first worker runs."""
+        if self._blocked or self._old_active is None or self._next_marker is not None:
+            raise RuntimeError("Next-cycle admission needs the active old write")
+        try:
+            if type(prepared) is not PreparedPendingFact:
+                raise TypeError("Next-cycle admission requires an original prepared fact")
+            binding = self._binding(prepared)
+            order = prepared.candidate.order
+            if self._next_appends is None:
+                if order.cycle_id <= self._old_facts[-1].order.cycle_id:
+                    raise ValueError("Next cycle must follow the first cycle")
+                self._next_appends = CycleAppendAccounting(self._inventory, order.cycle_id)
+            obligation = self._next_appends.register_append(order, "fact")
+            self._next_index[order] = len(self._next_facts)
+            self._next_facts.append(
+                _AcceptedFact(order, prepared.fact.when, binding, obligation, prepared)
+            )
+            admission = self._queue.admit(prepared)
+            for discarded in admission.discarded:
+                if discarded in self._old_index:
+                    record = self._old_facts[self._old_index.pop(discarded)]
+                    record.prepared = None
+                    record.discarded = True
+                elif discarded in self._next_index:
+                    record = self._next_facts[self._next_index.pop(discarded)]
+                    record.prepared = None
+                    record.discarded = True
+                else:
+                    raise RuntimeError("Overflow discarded an unowned queue fact")
+            if admission.discarded:
+                self._loss_items.append(self._inventory.register("loss"))
+        except Exception:
+            self._blocked = True
+            raise
+
+    def seal_next(
+        self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant
+    ) -> None:
+        if self._blocked or self._next_marker is not None or self._next_appends is None:
+            raise RuntimeError("Next cycle is blocked, empty or already sealed")
+        try:
+            self._next_appends.seal(completed)
+            if any(record.when != completed.input_barrier.when for record in self._next_facts):
+                raise ValueError("Next-cycle fact instant differs from cycle instant")
+            self._next_marker = CycleCommitMarker(completed.input_barrier.cycle_id, completed_at)
+            self._next_marker_item = self._inventory.register("continuity")
+        except Exception:
+            self._blocked = True
+            raise
+
+    def settle_old(
+        self,
+        attempt: WriterAttempt[AccountedSQLResult],
+        completion: WriterCompletion[AccountedSQLResult],
+    ) -> DurableWriteOutcome | None:
+        if self._old_active is None or self._old_active[0] is not attempt:
+            raise RuntimeError("First-cycle writer attempt is not current")
+        outcome = self._inventory.settle(
+            self._host, attempt, completion, retained=completion.error is not None
+        )
+        queue_attempt = self._old_active[1]
+        self._old_active = None
+        self._old_settled = True
+        self._old_failed = completion.error is not None
+        if self._old_failed:
+            self._queue.retry(queue_attempt)
+        else:
+            self._queue.acknowledge(queue_attempt)
+            self._old_batch = None
+            for record in self._old_facts:
+                record.prepared = None
+            self._old_index.clear()
+        return outcome
+
+    def _require_loss_coverage(self, attempt: FactQueueAttempt) -> None:
+        if attempt.global_loss is not None:
+            raise RuntimeError("This in-flight owner does not handle a global overflow epoch")
+        for record in (*self._old_facts, *self._next_facts):
+            if not record.discarded:
+                continue
+            if not any(
+                loss.stream_ref == record.binding.stream_ref
+                and loss.first_lost_at <= record.when <= loss.last_lost_at
+                for loss in attempt.stream_losses
+            ):
+                raise RuntimeError("Evicted fact lacks its durable stream loss marker")
+
+    async def dispatch_next(self) -> WriterAttempt[AccountedSQLResult]:
+        """Probe the failed old cycle, then recheck it in the new write transaction."""
+        if (
+            self._blocked
+            or not self._old_settled
+            or self._next_marker is None
+            or self._next_attempted
+            or self._committed
+        ):
+            raise RuntimeError("Next cycle cannot reconcile")
+        self._require_owned_inventory(include_next_marker=True)
+        if not self._loss_items or any(not record.discarded for record in self._old_facts):
+            if self._old_failed:
+                raise RuntimeError("Failed old cycle needs every original fact evicted")
+            if not self._loss_items:
+                raise RuntimeError("In-flight reconciliation needs an overflow loss")
+        prior_status: Literal["absent", "exact"] | None = None
+        prior_cycle = self._old_batch if self._old_failed else None
+        if prior_cycle is not None:
+            probe = self._probe_active
+            if probe is None:
+                probe = self._host.dispatch(
+                    "facts",
+                    lambda connection: TransactionResult(
+                        probe_cycle_batch(connection, prior_cycle), False
+                    ),
+                    write_pending=False,
+                    retry_failed=True,
+                )
+                self._probe_active = probe
+            try:
+                completion = await self._host.wait(probe)
+            except asyncio.CancelledError:
+                # The shielded worker still owns this attempt; the next call
+                # resumes its exact completion before dispatching new SQL.
+                raise
+            self._host.settle(probe, completion, retained=True)
+            self._probe_active = None
+            if completion.error is not None:
+                raise RuntimeError("Original cycle durability probe failed") from completion.error
+            prior_status = completion.value
+        self._require_owned_inventory(include_next_marker=True)
+        queue_attempt = self._queue.lease_through(self._next_facts[-1].order)
+        try:
+            leased = () if queue_attempt.lease is None else queue_attempt.lease.items
+            expected_retained = tuple(
+                record.prepared for record in self._next_facts if record.prepared is not None
+            )
+            if len(leased) != len(expected_retained) or any(
+                actual is not expected
+                for actual, expected in zip(leased, expected_retained, strict=True)
+            ):
+                raise RuntimeError("Next-cycle lease differs from accepted retained facts")
+            if not queue_attempt.stream_losses:
+                raise RuntimeError("Next-cycle attempt omitted its loss declaration")
+            self._require_loss_coverage(queue_attempt)
+            next_batch = CycleFactBatchWrite(self._run_id, self._next_marker, leased)
+            batches: tuple[CycleFactBatchWrite, ...] = (next_batch,)
+            if prior_status == "absent":
+                assert prior_cycle is not None
+                batches = (CycleFactBatchWrite(self._run_id, prior_cycle.marker, ()), next_batch)
+            write = QueueAttemptBatchWrite(
+                queue_attempt,
+                self._bindings,
+                batches,
+                prior_cycle=prior_cycle,
+                prior_status=prior_status,
+            )
+            resolutions: tuple[AccountingResolution, ...] = ()
+            if self._old_failed:
+                assert self._old_marker_item is not None
+                resolutions = tuple(
+                    AccountingResolution(
+                        record.obligation,
+                        "written" if prior_status == "exact" else "loss_declared",
+                    )
+                    for record in self._old_facts
+                ) + (AccountingResolution(self._old_marker_item, "written"),)
+            resolutions += tuple(
+                AccountingResolution(
+                    record.obligation,
+                    "loss_declared" if record.discarded else "written",
+                )
+                for record in self._next_facts
+            )
+            resolutions += tuple(AccountingResolution(item, "written") for item in self._loss_items)
+            assert self._next_marker_item is not None
+            resolutions += (AccountingResolution(self._next_marker_item, "written"),)
+
+            def operation(connection):
+                changed = write(connection)
+                return TransactionResult(AccountedSQLResult(resolutions), changed)
+
+            attempt = self._inventory.dispatch(self._host, "facts", resolutions, operation)
+        except Exception:
+            self._queue.retry(queue_attempt)
+            raise
+        self._next_active = (attempt, queue_attempt)
+        self._next_attempted = True
+        return attempt
+
+    def settle_next(
+        self,
+        attempt: WriterAttempt[AccountedSQLResult],
+        completion: WriterCompletion[AccountedSQLResult],
+    ) -> DurableWriteOutcome | None:
+        if self._next_active is None or self._next_active[0] is not attempt:
+            raise RuntimeError("Next-cycle writer attempt is not current")
+        outcome = self._inventory.settle(
+            self._host, attempt, completion, retained=completion.error is not None
+        )
+        queue_attempt = self._next_active[1]
+        self._next_active = None
+        if completion.error is None:
+            self._queue.acknowledge(queue_attempt)
+            self._committed = True
+            self._old_batch = None
+            self._old_facts.clear()
+            self._next_facts.clear()
+            self._old_index.clear()
+            self._next_index.clear()
+        else:
+            self._queue.retry(queue_attempt)
+            self._blocked = True  # A later uncertain reconciliation needs a fresh proof path.
+        return outcome

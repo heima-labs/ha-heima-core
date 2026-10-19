@@ -118,10 +118,14 @@ la perdita dopo un receipt incerto; rigetta risultati parziali o cambiati.
 Un terzo sottoblocco, `OverflowCycleOwner`, contabilizza un singolo ciclo con
 overflow precedente al dispatch: registra fact, perdita e marker, verifica la
 lease originale e riconosce la coda soltanto dopo il settlement abbinato.
-Evidenza in `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Resta il coordinamento
-di piu cicli e dell'overflow sorto mentre un write e in volo, con probe del
-receipt incerto e risoluzione delle obbligazioni originali. Nessuno di questi
-sottoblocchi da autorita ai produttori o completezza all'inventario A1.
+Evidenza in `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Il quarto sottoblocco
+collega due cicli fact-only quando il secondo scarta un fact del primo write
+ancora in volo: probe exact/absent, disposizione originale e settlement
+abbinato sono verificati in `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`.
+Restano generalizzazione a piu cicli, evizione parziale del vecchio batch,
+overflow globale, retry incerto del follow-up e coordinamento con audit e
+baseline. Nessuno di questi sottoblocchi da autorita ai produttori o
+completezza all'inventario A1.
 
 - **Dipende da:** meccanismo di admission/accounting A1 già verificato e tabelle
   create al bootstrap; l'autorità completa dei produttori resta un gate D1.
