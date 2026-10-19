@@ -3992,3 +3992,22 @@ state coordinator, queue, accounting inventory and serialized writer. First
 record the exact producer/SQL/receipt sequence and failure matrix, then
 implement one bounded vertical slice. No intake authority or gap closure until
 the full producer inventory and real HA source proof exist.
+
+## Checkpoint — Layer-0 cycle schema at HA bootstrap, 2026-10-19
+
+The startup schema transaction now prepares the existing cycle fact and
+commit-marker tables along with continuity and configuration tables. A fresh
+startup regression first failed because both cycle tables were absent. Restart
+repairs either missing cycle table without changing the one open process gap;
+an injected schema failure rolls back table creation and opens no gap. Evidence:
+`testing/HA_REAL_BOOTSTRAP.md`. Ten focused startup tests, 2,642 full V3 tests
+(seed 3145), three targeted startup mutants, Ruff lint and full format on 202
+files, mypy on 75 sources and diff check passed. No live HA restart ran in this
+slice. This only prepares storage; no fact was written, no manifest activated,
+no intake accepted and no historical gap closed.
+
+Next: implement the bounded loss-free cycle persistence owner connecting
+accepted facts, append accounting, retry queue and exact SQLite settlement;
+retain explicit failure when overflow/audit/continuity cannot yet be fully
+accounted. Do not infer producer completeness or clean shutdown from cycle
+table existence.

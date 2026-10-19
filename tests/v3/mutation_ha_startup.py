@@ -22,6 +22,12 @@ MUTATIONS = (
         "        host.settle(opening_attempt, opening_completion, retained=False)",
         "fresh_start_opens_one_durable_process_gap",
     ),
+    (
+        "omit_cycle_fact_schema",
+        "    prepare_cycle_batch_schema(connection)",
+        "    pass  # mutant omits durable cycle tables",
+        "fresh_start_opens_one_durable_process_gap",
+    ),
 )
 
 

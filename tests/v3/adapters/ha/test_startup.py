@@ -41,6 +41,14 @@ async def test_fresh_start_opens_one_durable_process_gap(tmp_path):
             assert connection.execute(
                 "SELECT name FROM sqlite_schema WHERE name = 'composed_generations_v1'"
             ).fetchone() == ("composed_generations_v1",)
+            assert {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_schema WHERE name IN "
+                    "('cycle_facts_v1', 'cycle_commit_markers_v1')"
+                )
+            } == {"cycle_facts_v1", "cycle_commit_markers_v1"}
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (0,)
     finally:
         await owner.aclose()
 
@@ -125,6 +133,57 @@ async def test_unclean_restart_reuses_one_open_gap(tmp_path):
             ).fetchone() == (1,)
     finally:
         await restarted.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing_table", ["cycle_facts_v1", "cycle_commit_markers_v1"])
+async def test_restart_restores_each_missing_cycle_table_without_closing_gap(
+    tmp_path, missing_table
+):
+    path = tmp_path / "v3.sqlite3"
+    first = await start_ha_runtime(path)
+    await first.aclose()
+    with sqlite3.connect(path) as connection:
+        connection.execute(f"DROP TABLE {missing_table}")
+    restarted = await start_ha_runtime(path)
+    try:
+        assert restarted.interruption_id == 1
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT name FROM sqlite_schema WHERE name = ?", (missing_table,)
+            ).fetchone() == (missing_table,)
+            assert connection.execute(
+                "SELECT count(*) FROM process_interruption_closures_v1"
+            ).fetchone() == (0,)
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
+async def test_failed_cycle_schema_prepare_does_not_open_a_process_gap(tmp_path, monkeypatch):
+    path = tmp_path / "v3.sqlite3"
+    original = startup.prepare_cycle_batch_schema
+
+    def fail_after_prepare(connection):
+        original(connection)
+        raise RuntimeError("injected cycle schema failure")
+
+    monkeypatch.setattr(startup, "prepare_cycle_batch_schema", fail_after_prepare)
+    with pytest.raises(RuntimeError, match="schema could not be committed"):
+        await start_ha_runtime(path)
+    with sqlite3.connect(path) as connection:
+        assert (
+            connection.execute(
+                "SELECT name FROM sqlite_schema WHERE name = 'cycle_facts_v1'"
+            ).fetchone()
+            is None
+        )
+        assert (
+            connection.execute(
+                "SELECT name FROM sqlite_schema WHERE name = 'process_interruptions_v1'"
+            ).fetchone()
+            is None
+        )
 
 
 @pytest.mark.asyncio

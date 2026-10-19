@@ -9,6 +9,7 @@ from ...storage.read_composed_generation import (
 )
 from ...storage.sqlite_composed_generation import prepare_composed_generation_schema
 from ...storage.sqlite_continuity_watermark import prepare_continuity_watermark_schema
+from ...storage.sqlite_cycle_batch import prepare_cycle_batch_schema
 from ...storage.sqlite_process_interruption import prepare_process_interruption_schema
 from ...storage.sqlite_transactions import SQLiteTransactionWriter
 from ...storage.startup_interruption_gate import StartupInterruptionGate
@@ -22,6 +23,8 @@ _REQUIRED_TABLES = frozenset(
         "orderly_observation_stops_v1",
         "layer_generations_v1",
         "composed_generations_v1",
+        "cycle_facts_v1",
+        "cycle_commit_markers_v1",
     }
 )
 
@@ -33,6 +36,7 @@ def _prepare_startup_schema(connection: Connection) -> TransactionResult[None]:
     prepare_continuity_watermark_schema(connection)
     prepare_process_interruption_schema(connection)
     prepare_composed_generation_schema(connection)
+    prepare_cycle_batch_schema(connection)
     return TransactionResult(None, not _REQUIRED_TABLES.issubset(present))
 
 
