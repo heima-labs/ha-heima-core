@@ -37,7 +37,7 @@ l'istanza HA V3 isolata. Niente modifiche V2, push, merge o deployment impliciti
 
 ## Fase A — completare la base Layer 0/1
 
-### A1. Owner di ammissione e inventario completo — **prossimo blocco**
+### A1. Owner di ammissione e inventario completo — **in corso**
 
 - **Dipende da:** owner fact-only, `StateAcceptanceCoordinator`,
   `CycleAppendAccounting`, `FactRetryQueue`, `SQLiteWriterHost`.
@@ -56,6 +56,11 @@ l'istanza HA V3 isolata. Niente modifiche V2, push, merge o deployment impliciti
   conservazione delle obbligazioni; mutanti che omettono una registrazione o
   accettano un inventario parziale. SQLite reale per i receipt successivi.
 - **Sblocca:** A2 e la prova di ciclo completo, ancora senza intake HA.
+
+Primo sottoblocco completato: il fact-only owner rifiuta un'obbligazione
+indipendente registrata prima del seal o prima del dispatch; evidenza in
+`testing/A1_INDEPENDENT_OBLIGATION.md`. Restano admission event/audit, ciclo
+vuoto e autorità del set completo di produttori.
 
 ### A2. Persistenza atomica, overflow e receipt esatti
 

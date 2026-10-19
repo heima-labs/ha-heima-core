@@ -244,6 +244,81 @@ async def test_unregistered_final_append_cannot_be_written_as_complete_cycle(tmp
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("audit_position", ["before", "between", "after"])
+async def test_independent_audit_cannot_be_omitted_from_cycle_batch(tmp_path, audit_position):
+    path = tmp_path / "cycle.sqlite3"
+    owner, queue, inventory, host = _owner(path)
+    coordinator, cycle = _cycle()
+    try:
+        if audit_position == "before":
+            inventory.register("audit")
+        owner.admit_state(_transition(coordinator, cycle, "first"))
+        if audit_position == "between":
+            inventory.register("audit")
+        owner.admit_state(_transition(coordinator, cycle, "second"))
+        if audit_position == "after":
+            inventory.register("audit")
+        coordinator.capture_input_barrier(cycle)
+        with pytest.raises(RuntimeError, match="independent obligation"):
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        assert len(queue.pending_orders) == 2
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (0,)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_independent_audit_after_seal_blocks_dispatch(tmp_path):
+    path = tmp_path / "cycle.sqlite3"
+    owner, queue, inventory, host = _owner(path)
+    coordinator, cycle = _cycle()
+    try:
+        owner.admit_state(_transition(coordinator, cycle, "first"))
+        coordinator.capture_input_barrier(cycle)
+        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        inventory.register("audit")
+        with pytest.raises(RuntimeError, match="independent obligation"):
+            owner.dispatch()
+        assert len(queue.pending_orders) == 1
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (0,)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@given(count=st.integers(min_value=1, max_value=5), audit_offset=st.integers(0, 5))
+@settings(max_examples=15, deadline=None)
+async def test_any_independent_audit_position_prevents_fact_only_commit(count, audit_offset):
+    with TemporaryDirectory(prefix="heima-a1-audit-") as directory:
+        path = Path(directory) / "cycle.sqlite3"
+        owner, _, inventory, host = _owner(path)
+        coordinator, cycle = _cycle()
+        position = audit_offset % (count + 1)
+        try:
+            for index in range(count + 1):
+                if index == position:
+                    inventory.register("audit")
+                if index < count:
+                    owner.admit_state(_transition(coordinator, cycle, f"value-{index}"))
+            coordinator.capture_input_barrier(cycle)
+            with pytest.raises(RuntimeError, match="independent obligation"):
+                owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+            assert inventory.ranges()[0].outcome == "pending"
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT count(*) FROM cycle_commit_markers_v1"
+                ).fetchone() == (0,)
+        finally:
+            await host.aclose()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("offset", [-1, 0, 1])
 async def test_queue_capacity_boundary_is_fail_closed(tmp_path, offset):
     coordinator, cycle = _cycle()

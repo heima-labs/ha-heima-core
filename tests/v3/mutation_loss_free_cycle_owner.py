@@ -28,6 +28,18 @@ MUTATIONS = (
         "            pass",
         "completed_cycle_writes_exact_fact_prefix",
     ),
+    (
+        "omit_independent_obligation_at_seal",
+        "        self._require_only_owned_obligations()\n        if not self._items:",
+        "        if not self._items:",
+        "independent_audit_cannot_be_omitted",
+    ),
+    (
+        "omit_independent_obligation_at_dispatch",
+        "        self._require_only_owned_obligations()\n        queue_attempt =",
+        "        queue_attempt =",
+        "independent_audit_after_seal",
+    ),
 )
 
 

@@ -44,12 +44,18 @@ class LossFreeCycleOwner:
         self._host = host
         self._run_id = run_id
         self._appends = CycleAppendAccounting(inventory, cycle_id)
+        self._starting_sequence = inventory.through_sequence
         self._items: list[PreparedPendingFact] = []
         self._resolutions: list[AccountingResolution] = []
         self._operation: CycleFactBatchWrite | None = None
         self._active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
         self._blocked = False
         self._committed = False
+
+    def _require_only_owned_obligations(self) -> None:
+        """A fact-only transaction must not leave a same-cycle item behind."""
+        if self._inventory.through_sequence != self._starting_sequence + len(self._resolutions):
+            raise RuntimeError("Loss-free cycle has an independent obligation")
 
     def admit_state(self, transition: AcceptedStateTransition) -> None:
         """Register before queue handoff on the coordinator thread, without await."""
@@ -75,6 +81,7 @@ class LossFreeCycleOwner:
         """Require one complete nonempty queue prefix before the SQL attempt."""
         if self._blocked or self._operation is not None or self._committed:
             raise RuntimeError("Cycle is blocked or already sealed")
+        self._require_only_owned_obligations()
         if not self._items:
             raise RuntimeError("Empty-cycle persistence requires a later continuity owner")
         if self._queue.stream_losses or self._queue.global_loss is not None:
@@ -91,6 +98,7 @@ class LossFreeCycleOwner:
         """Lease original refs; SQL checks exact accounting membership before COMMIT."""
         if self._operation is None or self._committed or self._active is not None:
             raise RuntimeError("Cycle is unsealed, committed or already dispatched")
+        self._require_only_owned_obligations()
         queue_attempt = self._queue.lease_through(self._items[-1].candidate.order)
         if queue_attempt.stream_losses or queue_attempt.global_loss is not None:
             self._queue.retry(queue_attempt)

@@ -4073,3 +4073,18 @@ complete admission/obligation inventory with explicit fail-closed producer
 authority, first adding a regression for omitted event/audit/empty-cycle work.
 Then A2 durable loss/receipt composition, A3 historical coverage and A4 cycle
 lifecycle; only afterward B1 real HA Sensor ingress and C1–C3 composition.
+
+## Checkpoint — A1 independent-obligation guard, 2026-10-19
+
+The first A1 correction is in `storage/loss_free_cycle_owner.py`: a fact-only
+cycle now refuses seal and dispatch if a separately registered obligation
+appears in its shared accounting inventory. The regression failed before the
+fix for audit inserted before, between and after fact admissions. Evidence:
+`testing/A1_INDEPENDENT_OBLIGATION.md`; 15 focused and 2,663 full V3 tests
+passed (seed 3145), five targeted mutants killed, Ruff lint/full format on
+205 files, mypy on 76 sources and diff check passed. No live HA, process-kill,
+V2 or planning edit occurred. This is only a fail-closed guard: no event or
+independent-audit writer, empty-cycle persistence, authenticated complete
+producer inventory or intake proof exists yet. Next A1 action: design and
+test the accepted event/audit admission path and exact writer obligation,
+then handle truly empty cycles. Keep the process gap open.
