@@ -4224,3 +4224,27 @@ resolve original `AccountingItem` obligations, settle writer attempts or ack
 the queue. A1 producer/audit completeness and the active manifest remain open.
 Exact next action: connect original fact/loss obligations to this SQL path in
 a matched settlement owner; do not grant prefix, watermark or closure proof.
+
+## Checkpoint — A2 pre-dispatch overflow settlement, 2026-10-19
+
+After clean `3fd2f2c`, `storage/overflow_cycle_owner.py` now owns original
+fact, loss and continuity identifiers for one completed cycle whose queue
+overflows before dispatch. It binds exactly retained leased objects and loss
+coverage to `QueueAttemptBatchWrite`, resolves membership only from the matched
+successful writer completion, and then acknowledges the original queue attempt.
+A failed worker leaves identifiers and queue work pending for exact retry. A
+discarded fact's payload reference is released immediately; only order,
+instant, binding and accounting identifier remain until settlement. It
+refuses independent audit and no-loss paths. The first regression failed on
+missing module. New files are that owner, its storage tests and mutation
+runner, and `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`; plan and handoff update.
+Six focused and 2,729 full V3 tests passed (seed 3145); Ruff lint and touched
+format, mypy on 78 sources, diff check and six selected mutants passed. No
+live HA or process-kill test ran. This is not a complete A2 owner: multiple
+cycles, later in-flight eviction and uncertain prior COMMIT still need a
+matched accounting coordinator. Pending accounting identifiers still grow
+until settlement; bounded coordinator memory is not yet proven. A1 active
+producers, independent audits and
+complete intake remain unavailable; no prefix/watermark/closure proof issued.
+Exact next action: compose the old-cycle probe with original fact obligation
+dispositions in a wider owner, covering both exact and absent old results.

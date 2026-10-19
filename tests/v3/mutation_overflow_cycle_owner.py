@@ -1,0 +1,101 @@
+"""Selected A2 overflow-owner obligation and receipt mutations."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from mutation_result import require_behavioral_kill
+
+MUTATIONS = (
+    (
+        "misreport_lost_fact_as_written",
+        '"loss_declared" if record.prepared is None else "written",',
+        '"written" if record.prepared is None else "written",',
+        "overflow_resolves_original_fact",
+    ),
+    (
+        "retain_discarded_payload",
+        "self._facts[self._fact_index.pop(discarded)].prepared = None",
+        "self._facts[self._fact_index.pop(discarded)].prepared = prepared",
+        "overflow_resolves_original_fact",
+    ),
+    (
+        "omit_queue_ack",
+        "            self._queue.acknowledge(queue_attempt)",
+        "            pass",
+        "overflow_resolves_original_fact",
+    ),
+    (
+        "omit_loss_obligation",
+        '                self._loss_items.append(self._inventory.register("loss"))',
+        "                pass",
+        "overflow_resolves_original_fact",
+    ),
+    (
+        "ack_failed_writer",
+        "        if completion.error is None:",
+        "        if True:",
+        "precommit_failure_preserves_original_membership",
+    ),
+    (
+        "ignore_independent_audit",
+        "        if self._inventory.through_sequence != (",
+        "        if False and self._inventory.through_sequence != (",
+        "independent_audit_obligation_refuses",
+    ),
+)
+
+
+def main() -> None:
+    root = Path(__file__).resolve().parents[2]
+    relative = Path("custom_components/heima/v3/storage/overflow_cycle_owner.py")
+    original = (root / relative).read_text()
+    with tempfile.TemporaryDirectory(prefix="heima-v3-overflow-owner-mutants-") as directory:
+        work = Path(directory)
+        for name in ("custom_components", "tests"):
+            shutil.copytree(root / name, work / name, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copyfile(root / "pytest-v3.ini", work / "pytest-v3.ini")
+        command = [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-p",
+            "no:cacheprovider",
+            "-c",
+            "pytest-v3.ini",
+            "tests/v3/storage/test_overflow_cycle_owner.py",
+            "--hypothesis-seed=3145",
+            "-x",
+            "-q",
+        ]
+        environment = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+        baseline = subprocess.run(
+            command, cwd=work, env=environment, capture_output=True, text=True, check=False
+        )
+        if baseline.returncode != 0:
+            raise SystemExit(
+                "Overflow owner mutation baseline failed:\n" + baseline.stdout + baseline.stderr
+            )
+        source = work / relative
+        for name, target, replacement, selected in MUTATIONS:
+            if original.count(target) != 1:
+                raise SystemExit(f"Overflow owner mutation target changed: {name}")
+            source.write_text(original.replace(target, replacement, 1))
+            result = subprocess.run(
+                [*command, "-k", selected],
+                cwd=work,
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            require_behavioral_kill(result, name)
+            print(f"killed: {name}")
+            source.write_text(original)
+
+
+if __name__ == "__main__":
+    main()

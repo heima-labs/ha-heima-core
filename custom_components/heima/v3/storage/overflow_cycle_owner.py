@@ -1,0 +1,224 @@
+"""One completed overflow cycle with matched fact, loss and marker settlement."""
+
+from dataclasses import dataclass
+
+from ..contracts.cycle_commit import CycleCommitMarker
+from ..contracts.instants import EvidenceInstant
+from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
+from ..runtime.pending_facts import PreparedPendingFact
+from ..runtime.persistence_health import DurableWriteOutcome
+from ..runtime.queue_loss import LossStreamBinding, validate_loss_stream_bindings
+from ..runtime.state_acceptance import AppendOrder, CompletedCycleBoundary
+from .accounting_inventory import (
+    AccountedSQLResult,
+    AccountingInventory,
+    AccountingItem,
+    AccountingResolution,
+)
+from .cycle_append_accounting import CycleAppendAccounting
+from .sqlite_cycle_batch import CycleFactBatchWrite
+from .sqlite_queue_attempt_batch import QueueAttemptBatchWrite
+from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
+
+
+@dataclass(slots=True)
+class _FactObligation:
+    order: AppendOrder
+    when: EvidenceInstant
+    binding: LossStreamBinding
+    item: AccountingItem
+    prepared: PreparedPendingFact | None
+
+
+class OverflowCycleOwner:
+    """Account a loss-bearing cycle before queue ack, without coverage authority.
+
+    This owner starts with an empty fact queue and accepts one completed cycle.
+    Source and buffer admission belong to the caller. It refuses independent
+    obligations and later-cycle admission; those need a wider coordinator. A
+    failed worker can retry the same retained snapshot, but an intervening
+    admission or uncertain older cycle is outside this owner's scope.
+    """
+
+    def __init__(
+        self,
+        queue: FactRetryQueue,
+        inventory: AccountingInventory,
+        host: SQLiteWriterHost,
+        bindings: tuple[LossStreamBinding, ...],
+        *,
+        run_id: str,
+        epoch_id: str | None = None,
+    ) -> None:
+        if type(queue) is not FactRetryQueue or type(inventory) is not AccountingInventory:
+            raise TypeError("Overflow owner requires its concrete queue and inventory")
+        if type(host) is not SQLiteWriterHost:
+            raise TypeError("Overflow owner requires its serialized writer host")
+        validate_loss_stream_bindings(bindings)
+        if type(run_id) is not str or not run_id:
+            raise ValueError("Overflow owner requires a nonempty run id")
+        if queue.pending_orders or queue.stream_losses or queue.global_loss is not None:
+            raise RuntimeError("Overflow owner requires an empty fact queue")
+        self._queue = queue
+        self._inventory = inventory
+        self._host = host
+        self._bindings = bindings
+        self._run_id = run_id
+        self._epoch_id = epoch_id
+        self._start_sequence = inventory.through_sequence
+        self._appends: CycleAppendAccounting | None = None
+        self._facts: list[_FactObligation] = []
+        self._fact_index: dict[AppendOrder, int] = {}
+        self._loss_items: list[AccountingItem] = []
+        self._marker_item: AccountingItem | None = None
+        self._marker: CycleCommitMarker | None = None
+        self._blocked = False
+        self._committed = False
+        self._active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
+
+    def admit_prepared(self, prepared: PreparedPendingFact) -> None:
+        """Register the original fact before handing it to the bounded queue."""
+        if self._blocked or self._marker is not None or self._committed:
+            raise RuntimeError("Overflow admission is blocked or sealed")
+        try:
+            if type(prepared) is not PreparedPendingFact:
+                raise TypeError("Overflow admission requires an original prepared fact")
+            order = prepared.candidate.order
+            binding = next(
+                (
+                    candidate
+                    for candidate in self._bindings
+                    if (candidate.kind, candidate.fact_type, candidate.where)
+                    == (prepared.candidate.kind, prepared.fact.fact_type, prepared.fact.where)
+                ),
+                None,
+            )
+            if binding is None:
+                raise ValueError("Overflow fact has no staged source binding")
+            if self._appends is None:
+                self._appends = CycleAppendAccounting(self._inventory, order.cycle_id)
+            obligation = self._appends.register_append(order, "fact")
+            self._fact_index[order] = len(self._facts)
+            self._facts.append(
+                _FactObligation(order, prepared.fact.when, binding, obligation, prepared)
+            )
+            admission = self._queue.admit(prepared)
+            if admission.discarded:
+                for discarded in admission.discarded:
+                    self._facts[self._fact_index.pop(discarded)].prepared = None
+                self._loss_items.append(self._inventory.register("loss"))
+        except Exception:
+            self._blocked = True
+            raise
+
+    def seal(self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant) -> None:
+        """Account the full allocator boundary, including discarded positions."""
+        if self._blocked or self._marker is not None or self._committed:
+            raise RuntimeError("Overflow cycle is blocked or already sealed")
+        try:
+            if self._appends is None:
+                raise RuntimeError("Use the loss-free owner for an empty cycle")
+            self._appends.seal(completed)
+            if any(record.when != completed.input_barrier.when for record in self._facts):
+                raise ValueError("Accepted fact instant differs from cycle instant")
+            self._marker = CycleCommitMarker(completed.input_barrier.cycle_id, completed_at)
+            self._marker_item = self._inventory.register("continuity")
+        except Exception:
+            self._blocked = True
+            raise
+
+    def _require_owned_inventory(self) -> None:
+        if self._inventory.through_sequence != (
+            self._start_sequence + len(self._facts) + len(self._loss_items) + 1
+        ):
+            raise RuntimeError("Overflow cycle has an independent obligation")
+
+    def _require_loss_coverage(self, attempt: FactQueueAttempt) -> None:
+        for record in self._facts:
+            if record.prepared is not None:
+                continue
+            when = record.when
+            global_loss = attempt.global_loss
+            globally_covered = (
+                global_loss is not None
+                and global_loss.first_lost_at <= when <= global_loss.last_lost_at
+            )
+            stream_ref = record.binding.stream_ref
+            stream_covered = any(
+                loss.stream_ref == stream_ref and loss.first_lost_at <= when <= loss.last_lost_at
+                for loss in attempt.stream_losses
+            )
+            if not (globally_covered or stream_covered):
+                raise RuntimeError("Discarded fact lacks its durable loss marker")
+
+    def dispatch(self, *, retry_failed: bool = False) -> WriterAttempt[AccountedSQLResult]:
+        """Bind exact fact/loss/marker membership to one original queue lease."""
+        if self._blocked or self._marker is None or self._committed or self._active is not None:
+            raise RuntimeError("Overflow cycle cannot dispatch")
+        self._require_owned_inventory()
+        if not self._loss_items:
+            raise RuntimeError("Use the loss-free owner when no overflow occurred")
+        end = self._facts[-1].order
+        queue_attempt = self._queue.lease_through(end)
+        try:
+            leased = () if queue_attempt.lease is None else queue_attempt.lease.items
+            expected_retained = tuple(
+                record.prepared for record in self._facts if record.prepared is not None
+            )
+            if len(leased) != len(expected_retained) or any(
+                actual is not expected
+                for actual, expected in zip(leased, expected_retained, strict=True)
+            ):
+                raise RuntimeError("Queue lease differs from accepted retained facts")
+            if not queue_attempt.stream_losses and queue_attempt.global_loss is None:
+                raise RuntimeError("Overflow queue attempt omitted its loss marker")
+            self._require_loss_coverage(queue_attempt)
+            batch = CycleFactBatchWrite(self._run_id, self._marker, leased)
+            write = QueueAttemptBatchWrite(
+                queue_attempt,
+                self._bindings,
+                (batch,),
+                epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,
+            )
+            resolutions = tuple(
+                AccountingResolution(
+                    record.item,
+                    "loss_declared" if record.prepared is None else "written",
+                )
+                for record in self._facts
+            ) + tuple(AccountingResolution(item, "written") for item in self._loss_items)
+            assert self._marker_item is not None
+            resolutions += (AccountingResolution(self._marker_item, "written"),)
+
+            def operation(connection):
+                changed = write(connection)
+                return TransactionResult(AccountedSQLResult(resolutions), changed)
+
+            attempt = self._inventory.dispatch(
+                self._host, "facts", resolutions, operation, retry_failed=retry_failed
+            )
+        except Exception:
+            self._queue.retry(queue_attempt)
+            raise
+        self._active = (attempt, queue_attempt)
+        return attempt
+
+    def settle(
+        self,
+        attempt: WriterAttempt[AccountedSQLResult],
+        completion: WriterCompletion[AccountedSQLResult],
+    ) -> DurableWriteOutcome | None:
+        """Acknowledge only the exact successful host completion."""
+        if self._active is None or self._active[0] is not attempt:
+            raise RuntimeError("Overflow writer attempt is not current")
+        outcome = self._inventory.settle(
+            self._host, attempt, completion, retained=completion.error is not None
+        )
+        queue_attempt = self._active[1]
+        self._active = None
+        if completion.error is None:
+            self._queue.acknowledge(queue_attempt)
+            self._committed = True
+        else:
+            self._queue.retry(queue_attempt)
+        return outcome

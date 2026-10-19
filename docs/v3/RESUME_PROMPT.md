@@ -678,3 +678,16 @@ and an empty cycle marker. Next: an owner that durably declares the loss and
 resolves the original obligation through exact writer settlement. Do not grant
 active producer, complete-intake,
 watermark or gap-closure proof. Commit each verified block; no push/merge/deploy.
+
+## Latest next action — A2 pre-dispatch overflow owner, 2026-10-19
+
+`OverflowCycleOwner` now registers and settles original fact/loss/continuity
+obligations for one completed cycle with overflow before dispatch. It rejects
+independent audit, no-loss use and external completeness claims. Six focused
+and 2,729 full V3 tests, Ruff, mypy, diff and six selected mutants passed;
+see `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Planning remains `bea1204`.
+Next: a wider owner for multiple completed cycles and an in-flight eviction
+after an uncertain old write, using the atomic prior-cycle probe to choose
+written versus loss-declared membership. Keep active producer, audit, intake,
+watermark and gap-closure proof open. Commit each verified block; no push,
+merge or deployment.
