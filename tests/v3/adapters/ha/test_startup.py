@@ -49,6 +49,22 @@ async def test_fresh_start_opens_one_durable_process_gap(tmp_path):
                 )
             } == {"cycle_facts_v1", "cycle_commit_markers_v1"}
             assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (0,)
+            assert {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_schema WHERE name IN "
+                    "('clock_gap_boundaries_v1', 'loss_stream_bindings_v1', "
+                    "'stream_queue_losses_v1', 'global_queue_loss_epochs_v1', "
+                    "'global_queue_loss_closures_v1', 'state_baseline_seeds_v1')"
+                )
+            } == {
+                "clock_gap_boundaries_v1",
+                "loss_stream_bindings_v1",
+                "stream_queue_losses_v1",
+                "global_queue_loss_epochs_v1",
+                "global_queue_loss_closures_v1",
+                "state_baseline_seeds_v1",
+            }
     finally:
         await owner.aclose()
 
@@ -136,8 +152,20 @@ async def test_unclean_restart_reuses_one_open_gap(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("missing_table", ["cycle_facts_v1", "cycle_commit_markers_v1"])
-async def test_restart_restores_each_missing_cycle_table_without_closing_gap(
+@pytest.mark.parametrize(
+    "missing_table",
+    [
+        "cycle_facts_v1",
+        "cycle_commit_markers_v1",
+        "clock_gap_boundaries_v1",
+        "loss_stream_bindings_v1",
+        "stream_queue_losses_v1",
+        "global_queue_loss_epochs_v1",
+        "global_queue_loss_closures_v1",
+        "state_baseline_seeds_v1",
+    ],
+)
+async def test_restart_restores_each_missing_persistence_table_without_closing_gap(
     tmp_path, missing_table
 ):
     path = tmp_path / "v3.sqlite3"

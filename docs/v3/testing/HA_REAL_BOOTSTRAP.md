@@ -62,3 +62,21 @@ needed before the Layer-0 cycle persistence owner can write facts.
 
 Focused startup tests: 10 passed. Final full-suite and static gate results are
 recorded in `WORKING_CONTEXT.md`. No live HA restart was run for this follow-up.
+
+## Follow-up: remaining Layer-0 continuity tables (2026-10-19)
+
+The same startup transaction now prepares the already implemented clock-gap,
+stream/global queue loss, global closure and state-baseline tables. A fresh
+startup regression first failed with all six absent. Each table is included in
+the schema-completeness check, and a parameterized restart test drops each one
+independently, then verifies repair without closing the process gap. The
+existing post-prepare exception test still verifies rollback of the entire
+schema transaction. This is storage readiness only: no loss marker, baseline,
+clock gap or closure is fabricated.
+
+The decision table is fresh/complete/one table missing/schema failure. The
+missing-table parameterization supplies the independent membership conditions
+for MC/DC; empty rows and one omitted table are the boundaries. The generated
+1–5 restart property exercises the expanded schema. Two new mutations omit
+loss-stream and baseline preparation; both must fail the fresh-start test
+under the corrected mutation classifier. Full gates are in `WORKING_CONTEXT.md`.

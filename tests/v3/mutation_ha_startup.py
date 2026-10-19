@@ -28,6 +28,18 @@ MUTATIONS = (
         "    pass  # mutant omits durable cycle tables",
         "fresh_start_opens_one_durable_process_gap",
     ),
+    (
+        "omit_queue_loss_schema",
+        "    prepare_queue_loss_schema(connection)",
+        "    pass  # mutant omits loss stream tables",
+        "fresh_start_opens_one_durable_process_gap",
+    ),
+    (
+        "omit_baseline_schema",
+        "    prepare_baseline_validity_schema(connection)",
+        "    pass  # mutant omits baseline references",
+        "fresh_start_opens_one_durable_process_gap",
+    ),
 )
 
 

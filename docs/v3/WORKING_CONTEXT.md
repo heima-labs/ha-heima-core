@@ -4042,3 +4042,20 @@ Next: expand the same owner to events, independent audit and durable loss/
 validity/continuity composition. Verify in-flight overflow and crash windows
 before any accounted-prefix proof or HA lifecycle wiring. Keep the isolated
 HA process gap open and do not infer active configuration from test values.
+
+## Checkpoint — Layer-0 continuity schema at HA bootstrap, 2026-10-19
+
+The startup schema transaction now also prepares clock-gap, stream/global loss,
+global closure and baseline-reference tables already implemented in storage.
+The fresh-start regression first failed with all six absent. Restart repairs
+each individually without closing the open process gap; schema failure still
+rolls back. Evidence: `testing/HA_REAL_BOOTSTRAP.md`. Sixteen focused startup
+tests and 2,658 full V3 tests passed (seed 3145); five targeted startup
+mutants killed, Ruff lint/full format passed on 205 files, mypy on 76 sources
+and diff check passed. No live HA restart ran in this slice. No loss, seed,
+clock gap or closure row is created by schema preparation.
+
+Next: compose actual accepted audit/loss/continuity obligations and exact
+receipts with the fact owner. Do not expose a complete accounting proof or
+advance the watermark until every producer and independent obligation is
+covered. The active-manifest and fresh-HA-intake prerequisites remain absent.
