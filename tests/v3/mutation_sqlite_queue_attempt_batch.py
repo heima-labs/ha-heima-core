@@ -11,6 +11,30 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "accept_uncovered_prior_loss",
+        "if not (globally_covered or stream_covered):",
+        "if False:",
+        "absent_prior_cycle_requires_loss_marker",
+    ),
+    (
+        "skip_prior_atomic_recheck",
+        "if observed != self.prior_status:",
+        "if False:",
+        "changed_prior_cycle_probe_aborts",
+    ),
+    (
+        "ignore_cycle_order",
+        "if previous_cycle is not None and batch.marker.cycle_id <= previous_cycle:",
+        "if False:",
+        "multi_cycle_queue_snapshot_rejects",
+    ),
+    (
+        "omit_later_cycle_write",
+        "changed = batch(connection).inserted or changed",
+        "changed = (batch(connection).inserted or changed) if batch is self.cycle_batches[0] else changed",
+        "one_queue_lease_can_commit_two_completed_cycles",
+    ),
+    (
         "accept_equal_copy",
         "actual is not expected",
         "False",

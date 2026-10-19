@@ -670,8 +670,11 @@ A1/A2 plan. Planning was clean/read-only at `bea1204`. A captured queue
 attempt now has one atomic SQLite compositor for bindings, stream/global loss,
 cycle facts/marker and baseline seeds. Eight focused and 2,715 full tests,
 Ruff, mypy, diff and four selected mutations passed. It is not yet connected
-to complete A1 accounting or a matched queue-ack owner. Next: regression for
-a failed/uncertain in-flight write whose leased fact is discarded, then an
-owner that durably declares its loss and resolves the original obligation
-through exact writer settlement. Do not grant active producer, complete-intake,
+to complete A1 accounting or a matched queue-ack owner. The multi-cycle lease
+and uncertain older-write regression now passes: 2,723 V3 tests, Ruff, mypy,
+diff and 13+8 selected mutations. The follow-up SQLite transaction re-probes
+the original cycle as exact or absent; the absent branch requires loss coverage
+and an empty cycle marker. Next: an owner that durably declares the loss and
+resolves the original obligation through exact writer settlement. Do not grant
+active producer, complete-intake,
 watermark or gap-closure proof. Commit each verified block; no push/merge/deploy.

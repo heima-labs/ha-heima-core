@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from sqlite3 import Connection
+from typing import Literal
 
 from ..contracts.cycle_barrier import CycleInputBarrier
 from ..contracts.cycle_commit import CycleCommitMarker
@@ -144,6 +145,49 @@ class CycleFactBatchWrite:
             (self.run_id, self.marker.cycle_id, self.marker.completed_at),
         ).close()
         return CycleBatchResult(self.run_id, self.marker, True)
+
+
+def probe_cycle_batch(
+    connection: Connection, operation: CycleFactBatchWrite
+) -> Literal["absent", "exact"]:
+    """Read a prior cycle transaction without writing an evicted fact again.
+
+    Only an exact batch proves the earlier fact/marker write. Absence permits a
+    separate loss-declaration path; partial or conflicting rows fail closed.
+    The caller must still bind the probe to the original worker outcome and
+    settle its accounting obligations through a matched trusted callback.
+    """
+    if type(operation) is not CycleFactBatchWrite:
+        raise TypeError("Cycle probe requires the original batch write")
+    CycleFactBatchWrite.__post_init__(operation)
+    _transaction(connection)
+    cursor = connection.execute(
+        """SELECT completed_at FROM cycle_commit_markers_v1
+           WHERE run_id = ? AND cycle_id = ?""",
+        (operation.run_id, operation.marker.cycle_id),
+    )
+    try:
+        stored_marker = cursor.fetchone()
+    finally:
+        cursor.close()
+    cursor = connection.execute(
+        """SELECT ordinal, kind, fact_bytes FROM cycle_facts_v1
+           WHERE run_id = ? AND cycle_id = ? ORDER BY ordinal""",
+        (operation.run_id, operation.marker.cycle_id),
+    )
+    try:
+        stored_facts = tuple(cursor)
+    finally:
+        cursor.close()
+    if stored_marker is None and not stored_facts:
+        return "absent"
+    expected = tuple(
+        (item.candidate.order.ordinal, item.candidate.kind, item.encoded)
+        for item in operation.items
+    )
+    if stored_marker == (operation.marker.completed_at,) and stored_facts == expected:
+        return "exact"
+    raise ValueError("Cycle probe found conflicting or partial durable rows")
 
 
 def compose_loss_free_cycle(

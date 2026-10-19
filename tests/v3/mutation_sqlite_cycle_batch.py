@@ -9,6 +9,20 @@ from pathlib import Path
 
 MUTATIONS = (
     (
+        "probe_ignores_fact_payload",
+        "storage/sqlite_cycle_batch.py",
+        "stored_facts == expected",
+        "True",
+        "read_only_cycle_probe_distinguishes",
+    ),
+    (
+        "probe_treats_orphan_as_absent",
+        "storage/sqlite_cycle_batch.py",
+        "if stored_marker is None and not stored_facts:",
+        "if stored_marker is None:",
+        "cycle_probe_rejects_orphan_fact",
+    ),
+    (
         "CycleCommitMarker_frozen",
         "contracts/cycle_commit.py",
         "@dataclass(frozen=True, slots=True)\nclass CycleCommitMarker:",

@@ -112,7 +112,10 @@ Primo sottoblocco completato: `QueueAttemptBatchWrite` compone SQL atomico
 da uno snapshot originale della coda per bindings, loss stream/global, fact e
 marker di ciclo, e seed di baseline. I test con writer trattenuto coprono
 perdite sorte durante un write precedente; evidenza in
-`testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`. Resta da collegare ammissione,
+`testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`. Il secondo sottoblocco gestisce
+lease con piu cicli e sonda il ciclo precedente nella transazione che dichiara
+la perdita dopo un receipt incerto; rigetta risultati parziali o cambiati.
+Resta da collegare ammissione,
 obbligazioni A1 e settlement esatto; questo valore SQL non dà da solo un
 receipt contabile o un ack della coda.
 

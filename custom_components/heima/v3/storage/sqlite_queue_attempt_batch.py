@@ -2,12 +2,13 @@
 
 from dataclasses import dataclass
 from sqlite3 import Connection
+from typing import Literal
 
 from ..runtime.fact_retry_queue import FactQueueAttempt
 from ..runtime.pending_facts import PendingFactLease
 from ..runtime.queue_loss import LossStreamBinding, validate_loss_stream_bindings
 from .sqlite_baseline_validity import BaselineSeedWrite
-from .sqlite_cycle_batch import CycleFactBatchWrite
+from .sqlite_cycle_batch import CycleFactBatchWrite, probe_cycle_batch
 from .sqlite_global_queue_loss import GlobalEpochWrite, _epoch_id
 from .sqlite_queue_loss import LossBindingWrite, StreamLossWrite
 
@@ -23,32 +24,44 @@ class QueueAttemptBatchWrite:
 
     attempt: FactQueueAttempt
     bindings: tuple[LossStreamBinding, ...]
-    cycle_batch: CycleFactBatchWrite | None
+    cycle_batches: tuple[CycleFactBatchWrite, ...]
     epoch_id: str | None = None
     seeds: tuple[BaselineSeedWrite, ...] = ()
+    prior_cycle: CycleFactBatchWrite | None = None
+    prior_status: Literal["absent", "exact"] | None = None
 
     def __post_init__(self) -> None:
         if type(self.attempt) is not FactQueueAttempt:
             raise TypeError("Queue batch requires an original fact-queue attempt")
         validate_loss_stream_bindings(self.bindings)
-        if self.cycle_batch is not None:
-            if type(self.cycle_batch) is not CycleFactBatchWrite:
-                raise TypeError("Queue batch requires a concrete cycle write")
-            CycleFactBatchWrite.__post_init__(self.cycle_batch)
+        if type(self.cycle_batches) is not tuple:
+            raise TypeError("Queue cycle batches require an immutable tuple")
+        previous_cycle = None
+        run_id = None
+        for batch in self.cycle_batches:
+            if type(batch) is not CycleFactBatchWrite:
+                raise TypeError("Queue batch requires concrete cycle writes")
+            CycleFactBatchWrite.__post_init__(batch)
+            if previous_cycle is not None and batch.marker.cycle_id <= previous_cycle:
+                raise ValueError("Queue cycle batches must keep strict cycle order")
+            if run_id is not None and batch.run_id != run_id:
+                raise ValueError("One queue attempt cannot mix run ids")
+            previous_cycle = batch.marker.cycle_id
+            run_id = batch.run_id
         lease = self.attempt.lease
         if lease is not None and type(lease) is not PendingFactLease:
             raise TypeError("Queue batch requires a concrete fact lease")
         leased = () if lease is None else lease.items
+        scheduled = tuple(item for batch in self.cycle_batches for item in batch.items)
         if leased:
-            if self.cycle_batch is None or len(self.cycle_batch.items) != len(leased):
-                raise ValueError("Cycle batch must contain every leased fact")
+            if len(scheduled) != len(leased):
+                raise ValueError("Cycle batches must contain every leased fact")
             if any(
-                actual is not expected
-                for actual, expected in zip(self.cycle_batch.items, leased, strict=True)
+                actual is not expected for actual, expected in zip(scheduled, leased, strict=True)
             ):
-                raise ValueError("Cycle batch differs from original leased references")
-        elif self.cycle_batch is not None and self.cycle_batch.items:
-            raise ValueError("Cycle batch cannot write facts absent from the lease")
+                raise ValueError("Cycle batches differ from original leased references")
+        elif scheduled:
+            raise ValueError("Cycle batches cannot write facts absent from the lease")
         if self.attempt.global_loss is None:
             if self.epoch_id is not None:
                 raise ValueError("Epoch id requires a global marker")
@@ -62,27 +75,75 @@ class QueueAttemptBatchWrite:
         if any(loss.stream_ref not in bound_refs for loss in self.attempt.stream_losses):
             raise ValueError("Stream loss has no staged source binding")
         if (
-            self.cycle_batch is None
+            not self.cycle_batches
             and not self.attempt.stream_losses
             and self.attempt.global_loss is None
         ):
             raise ValueError("Marker-only queue batch requires a loss marker")
         if type(self.seeds) is not tuple:
             raise TypeError("Baseline seeds require an immutable tuple")
-        if self.seeds and self.cycle_batch is None:
+        if self.seeds and not self.cycle_batches:
             raise ValueError("Baseline seed requires its cycle batch")
         for seed in self.seeds:
             if type(seed) is not BaselineSeedWrite:
                 raise TypeError("Baseline seeds require concrete writes")
             BaselineSeedWrite.__post_init__(seed)
-            assert self.cycle_batch is not None
-            if seed.run_id != self.cycle_batch.run_id or not any(
-                seed.item is item for item in self.cycle_batch.items
+            if not any(
+                seed.run_id == batch.run_id and seed.item is item
+                for batch in self.cycle_batches
+                for item in batch.items
             ):
                 raise ValueError("Baseline seed must reference a leased fact in this batch")
+        if (self.prior_cycle is None) != (self.prior_status is None):
+            raise ValueError("Prior cycle and expected status must be supplied together")
+        if self.prior_cycle is not None:
+            if type(self.prior_cycle) is not CycleFactBatchWrite:
+                raise TypeError("Prior cycle probe requires its original batch")
+            CycleFactBatchWrite.__post_init__(self.prior_cycle)
+            if self.prior_status not in ("absent", "exact"):
+                raise ValueError("Unknown prior cycle status")
+            if self.prior_status == "absent":
+                if not any(
+                    batch.run_id == self.prior_cycle.run_id
+                    and batch.marker == self.prior_cycle.marker
+                    and not batch.items
+                    for batch in self.cycle_batches
+                ):
+                    raise ValueError("Absent prior cycle needs its empty durable marker")
+                if not self.prior_cycle.items:
+                    raise ValueError("Loss reconciliation needs prior accepted facts")
+                global_loss = self.attempt.global_loss
+                for item in self.prior_cycle.items:
+                    when = item.fact.when
+                    globally_covered = (
+                        global_loss is not None
+                        and global_loss.first_lost_at <= when <= global_loss.last_lost_at
+                    )
+                    stream_ref = next(
+                        (
+                            binding.stream_ref
+                            for binding in self.bindings
+                            if (binding.kind, binding.fact_type, binding.where)
+                            == (item.candidate.kind, item.fact.fact_type, item.fact.where)
+                        ),
+                        None,
+                    )
+                    stream_covered = any(
+                        loss.stream_ref == stream_ref
+                        and loss.first_lost_at <= when <= loss.last_lost_at
+                        for loss in self.attempt.stream_losses
+                    )
+                    if not (globally_covered or stream_covered):
+                        raise ValueError(
+                            "Absent prior fact has no matching durable loss declaration"
+                        )
 
     def __call__(self, connection: Connection) -> bool:
         self.__post_init__()
+        if self.prior_cycle is not None:
+            observed = probe_cycle_batch(connection, self.prior_cycle)
+            if observed != self.prior_status:
+                raise ValueError("Prior cycle changed before loss reconciliation")
         changed = LossBindingWrite(self.bindings)(connection)
         marker = self.attempt.global_loss
         if marker is not None:
@@ -90,8 +151,8 @@ class QueueAttemptBatchWrite:
             changed = GlobalEpochWrite(self.epoch_id, marker)(connection) or changed
         if self.attempt.stream_losses:
             changed = StreamLossWrite(self.attempt.stream_losses)(connection) or changed
-        if self.cycle_batch is not None:
-            changed = self.cycle_batch(connection).inserted or changed
+        for batch in self.cycle_batches:
+            changed = batch(connection).inserted or changed
         for seed in self.seeds:
             changed = seed(connection) or changed
         return changed

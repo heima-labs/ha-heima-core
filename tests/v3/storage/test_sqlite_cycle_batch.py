@@ -26,6 +26,7 @@ from custom_components.heima.v3.storage.sqlite_cycle_batch import (
     CycleBatchResult,
     CycleFactBatchWrite,
     prepare_cycle_batch_schema,
+    probe_cycle_batch,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 
@@ -88,6 +89,38 @@ def test_new_cycle_and_exact_retry_have_explicit_mutation_status(tmp_path, count
         retry = db.run(op)
         assert retry.inserted is False and retry.marker == op.marker
         assert read(path) == before
+    finally:
+        db.close()
+
+
+def test_read_only_cycle_probe_distinguishes_absent_exact_and_conflict(tmp_path):
+    path = tmp_path / "probe.db"
+    original = batch()
+    db = writer(path)
+    try:
+        assert db.run(lambda connection: probe_cycle_batch(connection, original)) == "absent"
+        db.run(original)
+        assert db.run(lambda connection: probe_cycle_batch(connection, original)) == "exact"
+        conflicting = batch((item(value="changed"),))
+        with pytest.raises(ValueError, match="conflicting"):
+            db.run(lambda connection: probe_cycle_batch(connection, conflicting))
+    finally:
+        db.close()
+
+
+def test_cycle_probe_rejects_orphan_fact_without_commit_marker(tmp_path):
+    path = tmp_path / "orphan-probe.db"
+    original = batch()
+    db = writer(path)
+    try:
+        db.run(
+            lambda connection: connection.execute(
+                "INSERT INTO cycle_facts_v1 (run_id, cycle_id, ordinal, kind, fact_bytes) VALUES (?, ?, ?, ?, ?)",
+                ("run-A", 1, 1, "state", original.items[0].encoded),
+            ).close()
+        )
+        with pytest.raises(ValueError, match="conflicting or partial"):
+            db.run(lambda connection: probe_cycle_batch(connection, original))
     finally:
         db.close()
 

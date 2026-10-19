@@ -4204,3 +4204,23 @@ and settlement owner over the original queue attempt and `AccountingInventory`,
 first testing a failed or uncertain in-flight write whose fact was discarded.
 It must durably declare that loss and resolve its original obligation before
 any prefix, gap or watermark proof. Keep the process gap open.
+
+## Checkpoint — A2 multi-cycle and uncertain prior cycle, 2026-10-19
+
+After `7f03104`, the queue-attempt compositor accepts ordered cycle batches
+whose flattened prepared references exactly match one lease. A read-only
+`probe_cycle_batch` distinguishes exact prior durability from complete absence
+and rejects partial/conflicting rows. A follow-up loss transaction atomically
+rechecks an uncertain old cycle before writing; when the old batch is absent,
+it requires an empty marker and loss coverage for each evicted original fact.
+The old fact is never replayed from a detached lease. Changed files: the two
+SQLite modules, their storage tests, two mutation runners, the A2 evidence,
+plan, this context and resume prompt. Initial regressions failed on the old
+single-cycle API and missing probe. Final full V3 suite: 2,723 passed (seed
+3145); Ruff lint and touched-file format, mypy on 77 sources and diff check
+passed. Selected cycle and compositor mutation suites killed 13 and 8 mutants.
+No live HA or process-kill test ran. This block is SQL safety only: it does not
+resolve original `AccountingItem` obligations, settle writer attempts or ack
+the queue. A1 producer/audit completeness and the active manifest remain open.
+Exact next action: connect original fact/loss obligations to this SQL path in
+a matched settlement owner; do not grant prefix, watermark or closure proof.

@@ -33,6 +33,7 @@ from custom_components.heima.v3.storage.sqlite_baseline_validity import (
 from custom_components.heima.v3.storage.sqlite_cycle_batch import (
     CycleFactBatchWrite,
     prepare_cycle_batch_schema,
+    probe_cycle_batch,
 )
 from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
     prepare_global_queue_loss_schema,
@@ -85,7 +86,7 @@ def test_queue_batch_requires_original_leased_reference(cycle):
     equal_copy = prepare_pending_fact(item.fact, item.candidate.order, "state")
     assert equal_copy == item and equal_copy is not item
     with pytest.raises(ValueError, match="original leased references"):
-        QueueAttemptBatchWrite(attempt, BINDINGS, _cycle(cycle, equal_copy))
+        QueueAttemptBatchWrite(attempt, BINDINGS, (_cycle(cycle, equal_copy),))
 
 
 def test_marker_only_batch_requires_epoch_and_registered_stream():
@@ -94,8 +95,8 @@ def test_marker_only_batch_requires_epoch_and_registered_stream():
     global_queue.admit(lost)
     global_attempt = global_queue.lease_through(lost.candidate.order)
     with pytest.raises(ValueError, match="stable epoch id"):
-        QueueAttemptBatchWrite(global_attempt, BINDINGS, None)
-    assert QueueAttemptBatchWrite(global_attempt, BINDINGS, None, epoch_id="epoch-1")
+        QueueAttemptBatchWrite(global_attempt, BINDINGS, ())
+    assert QueueAttemptBatchWrite(global_attempt, BINDINGS, (), epoch_id="epoch-1")
 
     a, b = _item(1, 1, "a"), _item(2, 1, "b")
     stream_queue = FactRetryQueue(
@@ -111,7 +112,7 @@ def test_marker_only_batch_requires_epoch_and_registered_stream():
     attempt = stream_queue.lease_through(b.candidate.order)
     assert attempt.stream_losses
     with pytest.raises(ValueError, match="no staged source binding"):
-        QueueAttemptBatchWrite(attempt, (), _cycle(2, b))
+        QueueAttemptBatchWrite(attempt, (), (_cycle(2, b),))
 
 
 def test_exact_queue_snapshot_replay_is_a_sql_noop(tmp_path):
@@ -121,7 +122,7 @@ def test_exact_queue_snapshot_replay_is_a_sql_noop(tmp_path):
     queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
     queue.admit(item)
     attempt = queue.lease_through(item.candidate.order)
-    write = QueueAttemptBatchWrite(attempt, BINDINGS, _cycle(1, item))
+    write = QueueAttemptBatchWrite(attempt, BINDINGS, (_cycle(1, item),))
     writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
     try:
         assert writer.run(write) is True
@@ -129,6 +130,91 @@ def test_exact_queue_snapshot_replay_is_a_sql_noop(tmp_path):
     finally:
         writer.close()
     with sqlite3.connect(path) as connection:
+        assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (1,)
+
+
+def test_one_queue_lease_can_commit_two_completed_cycles(tmp_path):
+    path = tmp_path / "two-cycles.sqlite3"
+    _schema(path)
+    first, second = _item(1, 1, "first"), _item(2, 1, "second")
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    queue.admit(first)
+    queue.admit(second)
+    attempt = queue.lease_through(second.candidate.order)
+    write = QueueAttemptBatchWrite(
+        attempt, BINDINGS, cycle_batches=(_cycle(1, first), _cycle(2, second))
+    )
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        assert writer.run(write) is True
+    finally:
+        writer.close()
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+        ).fetchall() == [(1,), (2,)]
+
+
+def test_multi_cycle_queue_snapshot_rejects_order_run_and_omission():
+    first, second = _item(1, 1, "first"), _item(2, 1, "second")
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    queue.admit(first)
+    queue.admit(second)
+    attempt = queue.lease_through(second.candidate.order)
+    with pytest.raises(ValueError, match="strict cycle order"):
+        QueueAttemptBatchWrite(attempt, BINDINGS, (_cycle(2, second), _cycle(1, first)))
+    with pytest.raises(ValueError, match="mix run ids"):
+        QueueAttemptBatchWrite(
+            attempt,
+            BINDINGS,
+            (_cycle(1, first), replace(_cycle(2, second), run_id="other")),
+        )
+    with pytest.raises(ValueError, match="every leased fact"):
+        QueueAttemptBatchWrite(attempt, BINDINGS, (_cycle(1, first),))
+
+
+def test_absent_prior_cycle_requires_loss_marker_for_each_original_fact():
+    old, current = _item(1, 1, "old"), _item(2, 1, "current")
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    queue.admit(current)
+    attempt = queue.lease_through(current.candidate.order)
+    with pytest.raises(ValueError, match="no matching durable loss declaration"):
+        QueueAttemptBatchWrite(
+            attempt,
+            BINDINGS,
+            (_cycle(1), _cycle(2, current)),
+            prior_cycle=_cycle(1, old),
+            prior_status="absent",
+        )
+
+
+def test_changed_prior_cycle_probe_aborts_loss_write_atomically(tmp_path):
+    path = tmp_path / "changed-prior.sqlite3"
+    _schema(path)
+    old, current = _item(1, 1, "old"), _item(2, 1, "current")
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", old.fact.when, old.fact.when).projection().canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + current.byte_size + marker_bytes,
+    )
+    queue.admit(old)
+    queue.admit(current)
+    attempt = queue.lease_through(current.candidate.order)
+    write = QueueAttemptBatchWrite(
+        attempt,
+        BINDINGS,
+        (_cycle(1), _cycle(2, current)),
+        prior_cycle=_cycle(1, old),
+        prior_status="absent",
+    )
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    writer.run(_cycle(1, old))  # Simulate a previously lost success receipt.
+    with pytest.raises(ValueError, match="changed before loss reconciliation"):
+        writer.run(write)
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (0,)
         assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (1,)
 
 
@@ -150,7 +236,7 @@ def test_invalid_seed_rolls_back_global_marker_and_fact_batch(tmp_path):
     write = QueueAttemptBatchWrite(
         attempt,
         BINDINGS,
-        _cycle(2, fresh),
+        (_cycle(2, fresh),),
         epoch_id="epoch-1",
         seeds=(BaselineSeedWrite("epoch-1", wrong_marker, "run", fresh),),
     )
@@ -182,7 +268,7 @@ async def test_late_overflow_survives_prior_in_flight_receipt(tmp_path, first_wr
     old = queue.lease_through(a.candidate.order)
     started, release = Event(), Event()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
-    first_write = QueueAttemptBatchWrite(old, BINDINGS, _cycle(1, a))
+    first_write = QueueAttemptBatchWrite(old, BINDINGS, (_cycle(1, a),))
 
     def held_write(connection):
         started.set()
@@ -210,7 +296,7 @@ async def test_late_overflow_survives_prior_in_flight_receipt(tmp_path, first_wr
             queue.acknowledge(old)
         assert queue.stream_losses  # Earlier receipt cannot clear later loss.
         later = queue.lease_through(c.candidate.order)
-        second_write = QueueAttemptBatchWrite(later, BINDINGS, _cycle(2, b, c))
+        second_write = QueueAttemptBatchWrite(later, BINDINGS, (_cycle(2, b, c),))
         second = host.dispatch(
             "facts",
             lambda connection: TransactionResult(None, second_write(connection)),
@@ -251,7 +337,7 @@ async def test_global_opening_and_fresh_baseline_are_atomic_with_their_batches(t
     opening = queue.lease_through(lost.candidate.order)
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     try:
-        opening_write = QueueAttemptBatchWrite(opening, BINDINGS, None, epoch_id="epoch-1")
+        opening_write = QueueAttemptBatchWrite(opening, BINDINGS, (), epoch_id="epoch-1")
         first = host.dispatch(
             "facts",
             lambda connection: TransactionResult(None, opening_write(connection)),
@@ -266,7 +352,7 @@ async def test_global_opening_and_fresh_baseline_are_atomic_with_their_batches(t
         queue.admit(fresh)
         seed = BaselineSeedWrite("epoch-1", marker, "run", fresh)
         next_attempt = queue.lease_through(fresh.candidate.order)
-        write = QueueAttemptBatchWrite(next_attempt, BINDINGS, _cycle(2, fresh), seeds=(seed,))
+        write = QueueAttemptBatchWrite(next_attempt, BINDINGS, (_cycle(2, fresh),), seeds=(seed,))
         second = host.dispatch(
             "facts",
             lambda connection: TransactionResult(None, write(connection)),
@@ -296,7 +382,7 @@ async def test_global_marker_extended_during_write_needs_a_second_commit(tmp_pat
     assert old_marker is not None
     started, release = Event(), Event()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
-    first_write = QueueAttemptBatchWrite(older, BINDINGS, None, epoch_id="epoch-1")
+    first_write = QueueAttemptBatchWrite(older, BINDINGS, (), epoch_id="epoch-1")
 
     def held_write(connection):
         started.set()
@@ -316,7 +402,7 @@ async def test_global_marker_extended_during_write_needs_a_second_commit(tmp_pat
         queue.acknowledge(older)
         assert queue.global_loss is not None
         newer = queue.lease_through(second_lost.candidate.order)
-        write = QueueAttemptBatchWrite(newer, BINDINGS, None, epoch_id="epoch-1")
+        write = QueueAttemptBatchWrite(newer, BINDINGS, (), epoch_id="epoch-1")
         second = host.dispatch(
             "facts",
             lambda connection: TransactionResult(None, write(connection)),
@@ -330,6 +416,110 @@ async def test_global_marker_extended_during_write_needs_a_second_commit(tmp_pat
             assert connection.execute(
                 "SELECT last_lost_at, invalidation_cycle_id FROM global_queue_loss_epochs_v1"
             ).fetchone() == (second_lost.fact.when, 2)
+    finally:
+        release.set()
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("commit_before_lost_receipt", [False, True])
+async def test_evicted_fact_uncertain_receipt_is_probed_without_replay(
+    tmp_path, commit_before_lost_receipt
+):
+    path = tmp_path / "uncertain.sqlite3"
+    _schema(path)
+    old_fact, newer_fact = _item(1, 1, "old"), _item(2, 1, "new")
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", old_fact.fact.when, old_fact.fact.when)
+        .projection()
+        .canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + marker_bytes,
+    )
+    queue.admit(old_fact)
+    leased = queue.lease_through(old_fact.candidate.order)
+    started, release = Event(), Event()
+    original_write = QueueAttemptBatchWrite(leased, BINDINGS, (_cycle(1, old_fact),))
+
+    lose_once = {"pending": True}
+
+    class UncertainWriter(SQLiteTransactionWriter):
+        def run(self, operation):
+            result = super().run(operation)
+            if commit_before_lost_receipt and lose_once["pending"]:
+                lose_once["pending"] = False
+                self.close()
+                raise RuntimeError("receipt lost after COMMIT")
+            return result
+
+    host = SQLiteWriterHost(partial(UncertainWriter, path, busy_timeout_ms=0))
+
+    def held_write(connection):
+        started.set()
+        if not release.wait(5):
+            raise TimeoutError("held writer was not released")
+        if not commit_before_lost_receipt:
+            raise RuntimeError("write failed before COMMIT")
+        return TransactionResult(None, original_write(connection))
+
+    try:
+        dispatched = host.dispatch("facts", held_write, write_pending=True)
+        assert await asyncio.to_thread(started.wait, 5)
+        assert queue.admit(newer_fact).discarded == (old_fact.candidate.order,)
+        release.set()
+        completion = await host.wait(dispatched)
+        assert completion.error is not None
+        host.settle(dispatched, completion, retained=True)
+        queue.retry(leased)
+        probe = host.dispatch(
+            "facts",
+            lambda connection: TransactionResult(
+                probe_cycle_batch(connection, _cycle(1, old_fact)), False
+            ),
+            write_pending=False,
+            retry_failed=True,
+        )
+        result = await host.wait(probe)
+        assert result.error is None
+        assert result.value == ("exact" if commit_before_lost_receipt else "absent")
+        host.settle(probe, result, retained=False)
+        assert queue.pending_orders == (newer_fact.candidate.order,)
+        assert queue.stream_losses  # Probe does not erase uncommitted loss metadata.
+        next_attempt = queue.lease_through(newer_fact.candidate.order)
+        batches = (
+            (_cycle(2, newer_fact),)
+            if commit_before_lost_receipt
+            else (_cycle(1), _cycle(2, newer_fact))
+        )
+        write = QueueAttemptBatchWrite(
+            next_attempt,
+            BINDINGS,
+            batches,
+            prior_cycle=_cycle(1, old_fact),
+            prior_status="exact" if commit_before_lost_receipt else "absent",
+        )
+        followup = host.dispatch(
+            "facts",
+            lambda connection: TransactionResult(None, write(connection)),
+            write_pending=True,
+        )
+        followup_completion = await host.wait(followup)
+        assert followup_completion.error is None
+        host.settle(followup, followup_completion, retained=False)
+        queue.acknowledge(next_attempt)
+        with sqlite3.connect(path) as connection:
+            facts = connection.execute(
+                "SELECT cycle_id FROM cycle_facts_v1 ORDER BY cycle_id"
+            ).fetchall()
+            assert facts == ([(1,), (2,)] if commit_before_lost_receipt else [(2,)])
+            assert connection.execute(
+                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+            ).fetchall() == [(1,), (2,)]
+            assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
+                1,
+            )
     finally:
         release.set()
         await host.aclose()
