@@ -68,9 +68,18 @@ Il percorso storage per eventi già preparati è ora presente e verificato in
 attivo, con deduplicazione specifica della famiglia, e la scrittura delle
 obbligazioni di audit indipendenti; A1 non è concluso.
 
+**Confine di dipendenza:** A2 usa il meccanismo A1 già verificato e continua a
+fallire chiuso per audit e produttori non dimostrati. L'accettazione finale
+dell'inventario A1 richiede C3 (generazione Layer 2–6 valida e attiva) e D1
+(fresh intake e set completo dei produttori). Gli audit di outbox e hold
+richiedono i rispettivi owner reali; non si costruiscono record segnaposto per
+anticipare questa prova. Questo non anticipa lo sviluppo dei Layer 3–6: i
+meccanismi di persistenza Layer 0/1 proseguono in A2–A4.
+
 ### A2. Persistenza atomica, overflow e receipt esatti
 
-- **Dipende da:** A1 e tabelle già create al bootstrap.
+- **Dipende da:** meccanismo di admission/accounting A1 già verificato e tabelle
+  create al bootstrap; l'autorità completa dei produttori resta un gate D1.
 - **Motivo:** perdite di coda, invalidazione delle baseline, audit e continuità
   devono restare coerenti con fact e marker anche se un write è in volo
   (Layer 0 §§4.1, 4.4, 4.6).

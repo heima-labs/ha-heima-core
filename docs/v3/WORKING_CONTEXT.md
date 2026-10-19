@@ -4122,3 +4122,19 @@ inventory or fresh-intake proof exists. Exact next A1 action: bind event
 preparation to a genuine active-generation producer owner and account
 independent audit with its actual SQL write, without claiming completeness
 until the full composed producer inventory is available. Keep gaps open.
+
+## A1 authority dependency audit — 2026-10-19
+
+After the event batch commit, inspected `runtime/state_producers.py`,
+`runtime/producer_staging.py` and the owning Layer-0 event/hold/outbox
+contracts. The current prepared generation binds only fixed state producers;
+there is no event runtime owner, independent audit/outbox writer or active
+five-layer manifest from which a complete producer inventory could be
+derived. Unit fixtures use structural manifests and cannot establish active
+authority. `DEVELOPMENT_PLAN.md` now records the precise gate: continue A2–A4
+using fail-closed A1 mechanics, then complete source/inventory authority only
+with C3/D1 and real producer owners. This checkpoint changes documentation
+only and claims no new runtime or test result. Exact next code action: A2,
+compose actual queue-loss and baseline-validity obligations with the cycle
+owner and matched SQLite receipts, beginning with an in-flight overflow
+regression. Do not close process/global gaps or advance a watermark.
