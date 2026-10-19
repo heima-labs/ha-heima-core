@@ -3973,3 +3973,22 @@ closure, starting from full-producer admission/accounting and cycle persistence
 ownership; keep candidates inactive and historical coverage incomplete. Resolve
 Opening names as a separate complete contract slice with actual shipped-locale
 rendering, not by assuming an invented fallback string.
+
+## Checkpoint — explicit Opening-name collision regression, 2026-10-19
+
+Planning `9b93c16` remains authoritative/read-only. Three regressions first
+failed on committed Topology staging because same-Room explicit names collided
+after trim/casefold or Unicode NFC yet were accepted. `stage_topology` now
+rejects those duplicates while allowing the same name in distinct Rooms.
+Evidence: `testing/TOPOLOGY_STAGING.md`; 18 focused and 2,639 full V3 tests
+passed (seed 3145), four targeted Topology mutants killed, Ruff lint and full
+format passed on 202 files, mypy on 75 sources and diff check passed. No live
+HA or process-kill test ran. The complete effective-name rule remains open for
+composed fallback names and explicit/fallback collisions in shipped locales;
+do not call Topology staging fully conformant yet.
+
+Next: build the Layer-0/1 cycle persistence admission owner from the existing
+state coordinator, queue, accounting inventory and serialized writer. First
+record the exact producer/SQL/receipt sequence and failure matrix, then
+implement one bounded vertical slice. No intake authority or gap closure until
+the full producer inventory and real HA source proof exist.

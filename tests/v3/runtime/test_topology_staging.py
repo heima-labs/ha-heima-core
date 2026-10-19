@@ -68,6 +68,69 @@ def test_duplicate_id_rejected_and_empty_topology_keeps_all_room_views():
     assert empty.exposure_by_room == {key: () for key in _rooms().room_ids}
 
 
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [(" Exit ", "exit"), ("Café", "Cafe\u0301"), ("NORTH", "north")],
+)
+def test_explicit_opening_names_collide_within_owner_room(left, right):
+    with pytest.raises(ValueError, match="Duplicate Opening display name"):
+        stage_topology(
+            (
+                Opening("a", "inside", "door", display_name=left),
+                Opening("b", "inside", "window", display_name=right),
+            ),
+            rooms=_rooms(),
+        )
+
+
+def test_same_explicit_opening_name_in_different_rooms_is_valid():
+    staged = stage_topology(
+        (
+            Opening("a", "inside", "door", display_name="Exit"),
+            Opening("b", "garage", "door", display_name=" exit "),
+        ),
+        rooms=_rooms(),
+    )
+    assert len(staged.openings) == 2
+
+
+def test_distinct_explicit_opening_names_in_one_room_are_valid():
+    staged = stage_topology(
+        (
+            Opening("a", "inside", "door", display_name="Entrance"),
+            Opening("b", "inside", "window", display_name="Window"),
+        ),
+        rooms=_rooms(),
+    )
+    assert len(staged.openings) == 2
+
+
+def test_explicit_opening_name_length_boundary():
+    assert (
+        len(
+            stage_topology(
+                (Opening("a", "inside", "door", display_name="x" * 64),), rooms=_rooms()
+            ).openings
+        )
+        == 1
+    )
+    with pytest.raises(ValueError, match="64 Unicode characters"):
+        Opening("a", "inside", "door", display_name="x" * 65)
+
+
+@given(st.text(alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ", min_size=1, max_size=10))
+@settings(max_examples=30, derandomize=True)
+def test_ascii_case_variants_of_explicit_opening_names_always_collide(name):
+    with pytest.raises(ValueError, match="Duplicate Opening display name"):
+        stage_topology(
+            (
+                Opening("a", "inside", "door", display_name=name),
+                Opening("b", "inside", "window", display_name=name.lower()),
+            ),
+            rooms=_rooms(),
+        )
+
+
 def test_passage_and_door_can_cross_floors_but_passage_never_faces_exterior():
     staged = stage_topology(
         (

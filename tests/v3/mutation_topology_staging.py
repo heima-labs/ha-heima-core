@@ -28,6 +28,12 @@ MUTATIONS = (
         "            pass",
         "connections_and_exposure",
     ),
+    (
+        "ignore_explicit_name_collision",
+        "            if name_key in explicit_names:",
+        "            if False:",
+        "explicit_opening_names_collide",
+    ),
 )
 
 

@@ -91,6 +91,7 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
     enclosure = {room.room_id: room.enclosure for room in rooms.rooms}
     floors = {room.room_id: room.floor for room in rooms.rooms}
     by_id: dict[str, Opening] = {}
+    explicit_names: set[tuple[str, str]] = set()
     connections: list[ResolvedConnection] = []
     exposure: dict[str, set[str]] = {room_id: set() for room_id in rooms.room_ids}
     for opening in openings:
@@ -101,6 +102,14 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
             raise ValueError("Duplicate Opening id")
         if opening.room_id not in enclosure:
             raise ValueError("Opening owner Room is unregistered")
+        if opening.display_name is not None:
+            name_key = (
+                opening.room_id,
+                presentation_name_key(opening.display_name, explicit=True),
+            )
+            if name_key in explicit_names:
+                raise ValueError("Duplicate Opening display name within owner Room")
+            explicit_names.add(name_key)
         other = opening.other_side
         if other != "outside" and other not in enclosure:
             raise ValueError("Opening other-side Room is unregistered")
