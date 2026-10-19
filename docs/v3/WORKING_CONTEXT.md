@@ -3854,3 +3854,20 @@ source-shape diagnostics and downstream dependencies remain. No composed
 manifest was created, no intake was admitted, and no gap was closed. Next:
 stage complete Sensor definitions and the Layer-2 registry against candidate
 spatial inventories, then build cross-layer validation before activation.
+
+## Checkpoint — Layer-2 Room candidate inventory, 2026-10-19
+
+Continued from `7afdee8`, planning `9b93c16` clean/read-only. Added
+`runtime/room_staging.py`: immutable Room definitions keep floor/enclosure
+in Heima; candidate staging checks linked HA areas against an explicit area
+snapshot, unique Room and area ids, required explicit names without an area,
+and effective-name collisions after trim/NFC/casefold. No live HA lookup is
+performed in evaluation. This is a Room candidate inventory, not the full
+Layer-2 RegistryGeneration or an active composed manifest.
+
+Full V3 suite: 2,576 passed, seed 3145. Ruff lint, touched-file format,
+mypy on 72 sources and diff check passed. Three targeted mutants killed.
+Five-method evidence: `testing/ROOM_STAGING.md`. No live HA test for this
+slice, planning/V2 edit, push or deployment. Next: stage Sensor definitions
+against this Room inventory and candidate Zone/Topology declarations, then
+compose producer claims and downstream references before activation.
