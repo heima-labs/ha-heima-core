@@ -12,8 +12,8 @@ from mutation_result import require_behavioral_kill
 MUTATIONS = (
     (
         "ignore_overflow",
-        "            if admission.discarded:",
-        "            if False:",
+        "        if admission.discarded:",
+        "        if False:",
         "overflow_blocks_fact_only_commit",
     ),
     (
@@ -57,6 +57,18 @@ MUTATIONS = (
         "            if self._queue.global_loss is not None:",
         "            if False:",
         "empty_cycle_rejects_loss",
+    ),
+    (
+        "accept_state_as_prepared_event",
+        '            if prepared.candidate.kind != "event":',
+        "            if False:",
+        "state_fact_cannot_enter_prepared_event_path",
+    ),
+    (
+        "drop_prepared_event_before_accounting",
+        '                raise ValueError("Cycle event admission requires event semantics")\n            self._admit_prepared(prepared)',
+        '                raise ValueError("Cycle event admission requires event semantics")\n            pass',
+        "prepared_events_join_state_cycle",
     ),
 )
 

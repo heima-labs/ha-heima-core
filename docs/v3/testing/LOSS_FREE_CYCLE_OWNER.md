@@ -14,8 +14,10 @@ The owner refuses overflow, existing loss markers, foreign queue prefixes,
 missing append positions and independent obligations that it cannot write.
 It now accepts a genuinely completed cycle with zero fact appends, recording
 one accounted `CycleCommitMarker` through the same matched SQLite worker.
-It handles only state facts and does
-not own source/generation authority, HA intake, events, audits, durability
+It now also accepts an event fact already prepared by its producer, preserving
+every occurrence; see `A1_EVENT_BATCH.md`. It does
+not own source/generation authority, HA intake, event-family deduplication,
+independent audits, durability
 watermark, baseline validity, historical completeness or gap closure. It is
 not yet connected to HA and cannot be used alone as the full runtime owner.
 

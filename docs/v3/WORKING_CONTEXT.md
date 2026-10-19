@@ -4104,3 +4104,21 @@ planning edit occurred. The marker is not a complete intake, producer,
 watermark or gap-closure proof. Next A1 action: implement event and audit
 admission from genuine producer owners and the complete producer inventory;
 keep A2 loss composition and HA activation separate.
+
+## Checkpoint — A1 prepared event-fact batch path, 2026-10-19
+
+`storage/loss_free_cycle_owner.py` now accepts producer-prepared event facts,
+registers each append before queue handoff and writes repeated occurrences in
+original order with state facts and the cycle marker. A new mixed-cycle
+regression failed first because the event method was absent. Wrong type/kind,
+ordinal gap, overflow and closed owner fail closed; SQLite lock and
+lost-after-COMMIT receipt preserve exact event retry. Evidence:
+`testing/A1_EVENT_BATCH.md`; 32 focused and 2,680 full V3 tests passed
+(seed 3145), ten targeted mutants killed, Ruff lint/full format on 205 files,
+mypy on 76 sources and diff check passed. No HA live, process-kill, V2 or
+planning edit. This is storage admission only: no producer-authenticated
+event port, family-specific deduplication, independent audit writer, active
+inventory or fresh-intake proof exists. Exact next A1 action: bind event
+preparation to a genuine active-generation producer owner and account
+independent audit with its actual SQL write, without claiming completeness
+until the full composed producer inventory is available. Keep gaps open.

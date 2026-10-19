@@ -16,9 +16,9 @@ from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, Wri
 
 
 class LossFreeCycleOwner:
-    """Bind one accepted state cycle to its exact queue and SQLite attempt.
+    """Bind accepted state/event appends to their exact queue and SQLite attempt.
 
-    This narrow owner cannot handle overflow, events or independent audit.
+    This narrow owner cannot handle overflow or independent audit.
     A refusal leaves the process gap open and issues no coverage,
     producer-completeness, orderly-stop or watermark proof. The caller retains
     the coordinator's active-generation and buffer-forwarding duties.
@@ -68,16 +68,37 @@ class LossFreeCycleOwner:
                 raise TypeError("Cycle owner needs an accepted state transition")
             AcceptedStateTransition.__post_init__(transition)
             prepared = prepare_pending_fact(transition.fact, transition.order, "state")
-            obligation = self._appends.register_append(transition.order, "fact")
-            self._items.append(prepared)
-            self._resolutions.append(AccountingResolution(obligation, "written"))
-            admission = self._queue.admit(prepared)
-            if admission.discarded:
-                self._blocked = True
-                raise RuntimeError("Loss-free cycle cannot admit an overflowed fact")
+            self._admit_prepared(prepared)
         except Exception:
             self._blocked = True
             raise
+
+    def admit_prepared_event(self, prepared: PreparedPendingFact) -> None:
+        """Forward a producer-authorized event; this owner grants no source authority.
+
+        The producer must already have checked its active claim, source, event
+        family deduplication and short-term buffer delivery. This method only
+        preserves one prepared event's original order and durable identity.
+        """
+        if self._blocked or self._operation is not None or self._committed:
+            raise RuntimeError("Cycle admission is blocked or closed")
+        try:
+            if type(prepared) is not PreparedPendingFact:
+                raise TypeError("Cycle event admission requires a prepared fact")
+            if prepared.candidate.kind != "event":
+                raise ValueError("Cycle event admission requires event semantics")
+            self._admit_prepared(prepared)
+        except Exception:
+            self._blocked = True
+            raise
+
+    def _admit_prepared(self, prepared: PreparedPendingFact) -> None:
+        obligation = self._appends.register_append(prepared.candidate.order, "fact")
+        self._items.append(prepared)
+        self._resolutions.append(AccountingResolution(obligation, "written"))
+        admission = self._queue.admit(prepared)
+        if admission.discarded:
+            raise RuntimeError("Loss-free cycle cannot admit an overflowed fact")
 
     def seal(self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant) -> None:
         """Require the complete queue prefix and account the cycle marker."""

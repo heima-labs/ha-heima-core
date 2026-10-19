@@ -65,7 +65,10 @@ def _transition(coordinator, cycle, value):
 
 def _owner(path, *, capacity=GLOBAL_LOSS_RESERVE_BYTES + 100_000):
     queue = FactRetryQueue(
-        (LossStreamBinding("state.signal", "state", "signal", WHERE),),
+        (
+            LossStreamBinding("state.signal", "state", "signal", WHERE),
+            LossStreamBinding("event.audit", "event", "audit.lifecycle", WHERE),
+        ),
         capacity_bytes=capacity,
     )
     inventory = AccountingInventory()
@@ -76,6 +79,169 @@ def _owner(path, *, capacity=GLOBAL_LOSS_RESERVE_BYTES + 100_000):
         inventory,
         host,
     )
+
+
+def _event(coordinator, cycle, value):
+    fact = build_house_fact(
+        fact_type="audit.lifecycle",
+        value=value,
+        where=WHERE,
+        when=WHEN,
+        source=FactSource("system", "layer0.audit", correlation_id="origin"),
+        confidence=1,
+    ).fact
+    return prepare_pending_fact(fact, coordinator.allocate_order(cycle), "event")
+
+
+@pytest.mark.asyncio
+async def test_prepared_events_join_state_cycle_without_deduplicating_occurrences(tmp_path):
+    path = tmp_path / "cycle.sqlite3"
+    owner, queue, inventory, host = _owner(path)
+    coordinator, cycle = _cycle()
+    try:
+        owner.admit_state(_transition(coordinator, cycle, "first"))
+        owner.admit_prepared_event(_event(coordinator, cycle, "same"))
+        owner.admit_prepared_event(_event(coordinator, cycle, "same"))
+        coordinator.capture_input_barrier(cycle)
+        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        attempt = owner.dispatch()
+        completion = await host.wait(attempt)
+        assert completion.error is None
+        owner.settle(attempt, completion)
+        assert queue.pending_orders == ()
+        assert inventory.through_sequence == 4  # three appends and the marker
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT ordinal, kind FROM cycle_facts_v1 ORDER BY ordinal"
+            ).fetchall() == [(1, "state"), (2, "event"), (3, "event")]
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@given(kinds=st.lists(st.sampled_from(("state", "event")), min_size=1, max_size=5))
+@settings(max_examples=12, deadline=None)
+async def test_mixed_append_kinds_keep_every_original_order(kinds):
+    with TemporaryDirectory(prefix="heima-a1-events-") as directory:
+        path = Path(directory) / "cycle.sqlite3"
+        owner, _, inventory, host = _owner(path)
+        coordinator, cycle = _cycle()
+        try:
+            for index, kind in enumerate(kinds):
+                if kind == "state":
+                    owner.admit_state(_transition(coordinator, cycle, f"value-{index}"))
+                else:
+                    owner.admit_prepared_event(_event(coordinator, cycle, "same"))
+            coordinator.capture_input_barrier(cycle)
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+            attempt = owner.dispatch()
+            completion = await host.wait(attempt)
+            assert completion.error is None
+            owner.settle(attempt, completion)
+            assert inventory.through_sequence == len(kinds) + 1
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT ordinal, kind FROM cycle_facts_v1 ORDER BY ordinal"
+                ).fetchall() == list(enumerate(kinds, 1))
+        finally:
+            await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_state_fact_cannot_enter_prepared_event_path(tmp_path):
+    path = tmp_path / "cycle.sqlite3"
+    owner, _, inventory, host = _owner(path)
+    coordinator, cycle = _cycle()
+    try:
+        state = _transition(coordinator, cycle, "first")
+        prepared = prepare_pending_fact(state.fact, state.order, "state")
+        with pytest.raises(ValueError, match="event semantics"):
+            owner.admit_prepared_event(prepared)
+        coordinator.capture_input_barrier(cycle)
+        with pytest.raises(RuntimeError, match="blocked"):
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        assert inventory.through_sequence == 0
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid", [None, object()])
+async def test_nonprepared_event_blocks_cycle(tmp_path, invalid):
+    owner, _, inventory, host = _owner(tmp_path / "cycle.sqlite3")
+    coordinator, cycle = _cycle()
+    try:
+        with pytest.raises(TypeError, match="prepared fact"):
+            owner.admit_prepared_event(invalid)
+        coordinator.capture_input_barrier(cycle)
+        with pytest.raises(RuntimeError, match="blocked"):
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        assert inventory.through_sequence == 0
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["blocked", "sealed", "committed"])
+async def test_prepared_event_cannot_enter_closed_cycle(tmp_path, phase):
+    owner, queue, inventory, host = _owner(tmp_path / "cycle.sqlite3")
+    coordinator, cycle = _cycle()
+    event = _event(coordinator, cycle, "first")
+    try:
+        if phase == "blocked":
+            with pytest.raises(ValueError, match="event semantics"):
+                owner.admit_prepared_event(
+                    prepare_pending_fact(event.fact, event.candidate.order, "state")
+                )
+        else:
+            owner.admit_prepared_event(event)
+            coordinator.capture_input_barrier(cycle)
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+            if phase == "committed":
+                attempt = owner.dispatch()
+                completion = await host.wait(attempt)
+                assert completion.error is None
+                owner.settle(attempt, completion)
+        before = (inventory.through_sequence, queue.pending_orders)
+        with pytest.raises(RuntimeError, match="blocked or closed"):
+            owner.admit_prepared_event(event)
+        assert (inventory.through_sequence, queue.pending_orders) == before
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_prepared_event_order_gap_blocks_cycle(tmp_path):
+    owner, _, inventory, host = _owner(tmp_path / "cycle.sqlite3")
+    coordinator, cycle = _cycle()
+    try:
+        coordinator.allocate_order(cycle)
+        with pytest.raises(ValueError, match="without gaps"):
+            owner.admit_prepared_event(_event(coordinator, cycle, "late"))
+        assert inventory.through_sequence == 0
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_prepared_event_overflow_retains_accounting_obligation(tmp_path):
+    path = tmp_path / "cycle.sqlite3"
+    owner, queue, inventory, host = _owner(path, capacity=GLOBAL_LOSS_RESERVE_BYTES)
+    coordinator, cycle = _cycle()
+    try:
+        with pytest.raises(RuntimeError, match="overflowed fact"):
+            owner.admit_prepared_event(_event(coordinator, cycle, "event"))
+        assert inventory.ranges()[0].outcome == "pending"
+        assert queue.global_loss is not None
+        coordinator.capture_input_barrier(cycle)
+        with pytest.raises(RuntimeError, match="blocked"):
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (0,)
+    finally:
+        await host.aclose()
 
 
 @pytest.mark.asyncio
@@ -114,15 +280,17 @@ async def test_completed_cycle_writes_exact_fact_prefix_and_marker(count):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.parametrize("kind", ["state", "event", "empty"])
 async def test_locked_sqlite_retains_original_queue_and_accounting_for_explicit_retry(
-    tmp_path, empty
+    tmp_path, kind
 ):
     path = tmp_path / "cycle.sqlite3"
     owner, queue, inventory, host = _owner(path)
     coordinator, cycle = _cycle()
-    if not empty:
+    if kind == "state":
         owner.admit_state(_transition(coordinator, cycle, "first"))
+    elif kind == "event":
+        owner.admit_prepared_event(_event(coordinator, cycle, "first"))
     coordinator.capture_input_barrier(cycle)
     owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
     lock = sqlite3.connect(path, isolation_level=None)
@@ -132,7 +300,7 @@ async def test_locked_sqlite_retains_original_queue_and_accounting_for_explicit_
         failure = await host.wait(attempt)
         assert failure.error is not None
         owner.settle(attempt, failure)
-        assert len(queue.pending_orders) == (0 if empty else 1)
+        assert len(queue.pending_orders) == (0 if kind == "empty" else 1)
         assert inventory.ranges()[0].outcome == "pending"
     finally:
         lock.execute("ROLLBACK")
@@ -144,15 +312,15 @@ async def test_locked_sqlite_retains_original_queue_and_accounting_for_explicit_
         owner.settle(retry, success)
         with sqlite3.connect(path) as connection:
             assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (
-                0 if empty else 1,
+                0 if kind == "empty" else 1,
             )
     finally:
         await host.aclose()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("empty", [False, True])
-async def test_post_commit_lost_receipt_replays_exact_cycle_once(tmp_path, empty):
+@pytest.mark.parametrize("kind", ["state", "event", "empty"])
+async def test_post_commit_lost_receipt_replays_exact_cycle_once(tmp_path, kind):
     path = tmp_path / "cycle.sqlite3"
     with sqlite3.connect(path) as connection:
         connection.execute("BEGIN")
@@ -170,14 +338,19 @@ async def test_post_commit_lost_receipt_replays_exact_cycle_once(tmp_path, empty
 
     host = SQLiteWriterHost(partial(LostReceiptWriter, path, busy_timeout_ms=0))
     queue = FactRetryQueue(
-        (LossStreamBinding("state.signal", "state", "signal", WHERE),),
+        (
+            LossStreamBinding("state.signal", "state", "signal", WHERE),
+            LossStreamBinding("event.audit", "event", "audit.lifecycle", WHERE),
+        ),
         capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000,
     )
     inventory = AccountingInventory()
     owner = LossFreeCycleOwner(queue, inventory, host, run_id="run", cycle_id=1)
     coordinator, cycle = _cycle()
-    if not empty:
+    if kind == "state":
         owner.admit_state(_transition(coordinator, cycle, "first"))
+    elif kind == "event":
+        owner.admit_prepared_event(_event(coordinator, cycle, "first"))
     coordinator.capture_input_barrier(cycle)
     owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
     try:
@@ -185,7 +358,7 @@ async def test_post_commit_lost_receipt_replays_exact_cycle_once(tmp_path, empty
         uncertain = await host.wait(first)
         assert uncertain.error is not None
         owner.settle(first, uncertain)
-        assert len(queue.pending_orders) == (0 if empty else 1)
+        assert len(queue.pending_orders) == (0 if kind == "empty" else 1)
         assert inventory.ranges()[0].outcome == "pending"
         with sqlite3.connect(path) as connection:
             assert connection.execute(
@@ -198,7 +371,7 @@ async def test_post_commit_lost_receipt_replays_exact_cycle_once(tmp_path, empty
         assert queue.pending_orders == ()
         with sqlite3.connect(path) as connection:
             assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (
-                0 if empty else 1,
+                0 if kind == "empty" else 1,
             )
     finally:
         await host.aclose()

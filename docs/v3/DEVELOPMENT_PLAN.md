@@ -61,8 +61,12 @@ Primi sottoblocchi completati: il fact-only owner rifiuta un'obbligazione
 indipendente registrata prima del seal o prima del dispatch e registra un
 marker contabilizzato anche per un ciclo completato senza nuove fact;
 evidenze in `testing/A1_INDEPENDENT_OBLIGATION.md` e
-`testing/A1_EMPTY_CYCLE_MARKER.md`. Restano admission event/audit e autorità
-del set completo di produttori.
+`testing/A1_EMPTY_CYCLE_MARKER.md`.
+
+Il percorso storage per eventi già preparati è ora presente e verificato in
+`testing/A1_EVENT_BATCH.md`. Resta l'ammissione autentica da un produttore
+attivo, con deduplicazione specifica della famiglia, e la scrittura delle
+obbligazioni di audit indipendenti; A1 non è concluso.
 
 ### A2. Persistenza atomica, overflow e receipt esatti
 
