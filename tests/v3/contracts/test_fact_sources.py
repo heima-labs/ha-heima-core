@@ -16,6 +16,8 @@ from custom_components.heima.v3.contracts.fact_sources import (
     ApplyStepSource,
     FactSource,
     FactSourceFingerprint,
+    UserActor,
+    control_actor_for_source,
     fact_source_fingerprint,
     validate_runtime_source_shape,
 )
@@ -27,7 +29,7 @@ FACT_KINDS = (
     "semantic_resolver",
     "reaction",
     "admin_command",
-    "resident_response",
+    "user_response",
     "timeout",
     "recovery",
     "system",
@@ -37,13 +39,61 @@ FACT_KINDS = (
 ACTION_KINDS = (
     "reaction",
     "admin_command",
-    "resident_response",
+    "user_response",
     "timeout",
     "recovery",
     "system",
     "test",
 )
-ACTORS = ("ha_admin", "resident", "heima", "scheduler", "service", "system", "test", "unknown")
+ACTORS = ("user", "physical", "heima", "scheduler", "service", "system", "test", "unknown")
+
+
+@pytest.mark.parametrize("cls", [FactSource, ApplyStepSource])
+@pytest.mark.parametrize("actor", ["user", "physical", "heima"])
+@pytest.mark.parametrize("has_user", [False, True])
+def test_user_actor_presence_matches_actor_type(cls, actor, has_user):
+    person = UserActor("resident", False) if has_user else None
+    if (actor == "user") == has_user:
+        assert source(cls, actor_type=actor, user_actor=person).user_actor == person
+    else:
+        with pytest.raises(ValueError):
+            source(cls, actor_type=actor, user_actor=person)
+
+
+@pytest.mark.parametrize(
+    ("role", "admin", "expected"),
+    [
+        ("resident", False, "resident"),
+        ("resident", True, "resident"),
+        ("guest", True, "guest"),
+        ("none", False, "device"),
+        ("none", True, "administrator"),
+    ],
+)
+def test_control_actor_derives_from_verified_axes(role, admin, expected):
+    assert (
+        control_actor_for_source(source(actor_type="user", user_actor=UserActor(role, admin)))
+        == expected
+    )
+
+
+def test_physical_control_actor_has_no_user():
+    assert (
+        control_actor_for_source(source(kind="user_response", actor_type="physical")) == "physical"
+    )
+
+
+@given(st.sampled_from(["resident", "guest", "none"]), st.booleans(), st.text())
+def test_control_actor_ignores_correlation_identity(role, admin, correlation):
+    first = source(actor_type="user", user_actor=UserActor(role, admin))
+    second = replace(first, source_id="different", correlation_id=correlation)
+    assert control_actor_for_source(first) == control_actor_for_source(second)
+
+
+@pytest.mark.parametrize("role,admin", [("unknown", False), ("resident", 1)])
+def test_user_actor_rejects_invalid_axes(role, admin):
+    with pytest.raises((TypeError, ValueError)):
+        UserActor(role, admin)
 
 
 def source(cls=FactSource, **changes):
@@ -72,7 +122,8 @@ def test_fact_only_and_archive_kinds_are_never_action_sources(kind):
 @pytest.mark.parametrize("cls", [FactSource, ApplyStepSource])
 @pytest.mark.parametrize("actor", ACTORS)
 def test_exact_actor_vocabulary_without_person_identity(cls, actor):
-    assert source(cls, actor_type=actor).actor_type == actor
+    kwargs = {"user_actor": UserActor("resident", False)} if actor == "user" else {}
+    assert source(cls, actor_type=actor, **kwargs).actor_type == actor
     names = {field.name for field in fields(cls)}
     assert not names.intersection({"actor_ref", "user_id", "trusted", "token", "raw_payload"})
 
@@ -211,7 +262,7 @@ def test_runtime_shape_requires_typed_source(value):
 
 
 def test_structurally_valid_admin_fields_are_data_without_an_authority_claim():
-    value = source(kind="admin_command", actor_type="ha_admin")
+    value = source(kind="admin_command", actor_type="user", user_actor=UserActor("none", True))
     # The future HA boundary must assign these from verified inputs. This API only
     # checks shape and data mode; it does not return a principal, grant or capability.
     assert validate_runtime_source_shape(value) is None
@@ -222,6 +273,7 @@ def test_structurally_valid_admin_fields_are_data_without_an_authority_claim():
         "configuration_fingerprint",
         "route_fingerprint",
         "actor_type",
+        "user_actor",
         "correlation_id",
     }
     assert not hasattr(value, "trusted")

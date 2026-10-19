@@ -118,18 +118,19 @@ class SensorCandidate:
 
 def _physical_evidence(sensor: SensorDefinition) -> None:
     parts = sensor.fact_type.split(".")
-    reserved = len(parts) >= 2 and parts[0] in ("occupancy", "presence") and parts[1] == "evidence"
+    if len(parts) >= 2 and parts[:2] == ["presence", "evidence"]:
+        raise ValueError("Household person evidence is core-derived")
+    reserved = len(parts) >= 2 and parts[:2] == ["occupancy", "evidence"]
     if not reserved:
         if sensor.physical_evidence_admission is not None or sensor.correlation_group is not None:
             raise ValueError("Non-evidence Sensor cannot declare physical evidence policy")
         return
     if len(parts) != 4 or parts[3] != sensor.sensor_id or "." in sensor.sensor_id:
         raise ValueError("Physical evidence namespace must end in the stable Sensor id")
-    required_scope = "room" if parts[0] == "occupancy" else "casa"
-    if sensor.where.scope != required_scope:
+    if sensor.where.scope not in ("room", "casa"):
         raise ValueError("Physical evidence has the wrong Location scope")
-    if "person" in parts[2]:
-        raise ValueError("Person classification needs a reviewed normalization contract")
+    if parts[2] == "person":
+        raise ValueError("HA Person evidence is core-derived")
     if sensor.physical_evidence_admission not in ("immediate", "corroborating"):
         raise ValueError("Physical evidence needs explicit admission")
     _identifier(sensor.correlation_group, "Physical evidence correlation group")

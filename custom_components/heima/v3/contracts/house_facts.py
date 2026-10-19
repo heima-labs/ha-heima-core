@@ -107,6 +107,7 @@ def build_house_fact(
         source.route_fingerprint,
         source.actor_type,
         source.correlation_id,
+        source.user_actor,
     )
     canonical_json_bytes(owned_source)
     prepared_value = freeze_house_fact_value(value)

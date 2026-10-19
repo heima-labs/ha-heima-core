@@ -224,7 +224,7 @@ def test_physical_evidence_requires_exact_namespace_scope_and_explicit_policy():
         _stage(
             SensorDefinition(
                 _mapped("pir_a"),
-                Location("casa"),
+                Location("zone", zone_id="sleep"),
                 valid.fact_type,
                 physical_evidence_admission="immediate",
                 correlation_group="pir",
@@ -242,15 +242,22 @@ def test_physical_evidence_requires_exact_namespace_scope_and_explicit_policy():
         )
 
 
-def test_person_evidence_waits_for_explicit_normalization_contract():
+def test_casa_occupancy_evidence_admits_explicit_policy():
     sensor = SensorDefinition(
         _mapped("camera"),
         Location("casa"),
-        "presence.evidence.vision_person.camera",
+        "occupancy.evidence.vision_person.camera",
         physical_evidence_admission="corroborating",
         correlation_group="camera",
     )
-    with pytest.raises(ValueError, match="reviewed normalization"):
+    assert _stage(sensor).by_id["camera"] is sensor
+
+
+def test_household_person_evidence_is_reserved_for_core_derivation():
+    sensor = SensorDefinition(
+        _mapped("camera"), Location("casa"), "presence.evidence.person.camera"
+    )
+    with pytest.raises(ValueError, match="core-derived"):
         _stage(sensor)
 
 

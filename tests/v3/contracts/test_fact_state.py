@@ -68,7 +68,7 @@ def test_identity_and_state_decision_table(overrides, identity_changed, state_ch
         ("kind", "analyzer"),
         ("source_id", "sensor.b"),
         ("source_type", "humidity"),
-        ("actor_type", "resident"),
+        ("actor_type", "physical"),
         ("configuration_fingerprint", None),
         ("route_fingerprint", None),
     ],

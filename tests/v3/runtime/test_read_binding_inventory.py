@@ -85,6 +85,12 @@ def test_wrong_source_is_rejected(factory, args):
         factory(*args)
 
 
+@pytest.mark.parametrize("entity_id", ["sensor.events", "calendar", "calendar.", "calendar..bad"])
+def test_calendar_binding_requires_a_calendar_entity(entity_id):
+    with pytest.raises(ValueError, match="calendar.* entity"):
+        CalendarWindowReadBinding(entity_id)
+
+
 def test_foreign_binding_and_mutated_nested_value_reject_at_staging():
     with pytest.raises(TypeError, match="concrete read binding"):
         StagedSensorRead("sensor", object())

@@ -11,7 +11,7 @@ FactSourceKind = Literal[
     "semantic_resolver",
     "reaction",
     "admin_command",
-    "resident_response",
+    "user_response",
     "timeout",
     "recovery",
     "system",
@@ -21,15 +21,15 @@ FactSourceKind = Literal[
 ApplyStepSourceKind = Literal[
     "reaction",
     "admin_command",
-    "resident_response",
+    "user_response",
     "timeout",
     "recovery",
     "system",
     "test",
 ]
 FactSourceActorType = Literal[
-    "ha_admin",
-    "resident",
+    "user",
+    "physical",
     "heima",
     "scheduler",
     "service",
@@ -37,6 +37,19 @@ FactSourceActorType = Literal[
     "test",
     "unknown",
 ]
+HouseholdRole = Literal["resident", "guest", "none"]
+ControlActor = Literal["resident", "guest", "device", "administrator", "physical"]
+
+
+@dataclass(frozen=True, slots=True)
+class UserActor:
+    household_role: HouseholdRole
+    ha_admin: bool
+
+    def __post_init__(self) -> None:
+        _closed(self.household_role, get_args(HouseholdRole))
+        if type(self.ha_admin) is not bool:
+            raise TypeError("HA administrator flag must be boolean")
 
 
 def _text(value: object, *, optional: bool = False) -> None:
@@ -75,6 +88,7 @@ class FactSource:
     route_fingerprint: str | None = None
     actor_type: FactSourceActorType = "heima"
     correlation_id: str = field(default_factory=lambda: str(uuid4()))
+    user_actor: UserActor | None = None
 
     def __post_init__(self) -> None:
         _closed(self.kind, get_args(FactSourceKind))
@@ -83,6 +97,7 @@ class FactSource:
         )
         _text(self.route_fingerprint, optional=True)
         _text(self.correlation_id)
+        _user_actor(self.actor_type, self.user_actor)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +110,7 @@ class ApplyStepSource:
     configuration_fingerprint: str | None = None
     actor_type: FactSourceActorType = "heima"
     correlation_id: str = field(default_factory=lambda: str(uuid4()))
+    user_actor: UserActor | None = None
 
     def __post_init__(self) -> None:
         _closed(self.kind, get_args(ApplyStepSourceKind))
@@ -102,6 +118,35 @@ class ApplyStepSource:
             self.source_id, self.source_type, self.configuration_fingerprint, self.actor_type
         )
         _text(self.correlation_id)
+        _user_actor(self.actor_type, self.user_actor)
+
+
+def _user_actor(actor_type: FactSourceActorType, actor: UserActor | None) -> None:
+    if actor is not None:
+        if type(actor) is not UserActor:
+            raise TypeError("User actor requires a UserActor")
+        UserActor.__post_init__(actor)
+    if (actor_type == "user") != (actor is not None):
+        raise ValueError("UserActor is required exactly for user provenance")
+
+
+def control_actor_for_source(source: FactSource | ApplyStepSource) -> ControlActor:
+    """Project verified provenance to the coarse manual-control actor class."""
+    if type(source) not in (FactSource, ApplyStepSource):
+        raise TypeError("Control actor requires a typed source")
+    if isinstance(source, FactSource):
+        FactSource.__post_init__(source)
+    else:
+        ApplyStepSource.__post_init__(source)
+    if source.actor_type == "physical":
+        return "physical"
+    if source.actor_type != "user":
+        raise ValueError("Only verified user or physical sources identify manual control")
+    actor = source.user_actor
+    assert actor is not None
+    if actor.household_role in ("resident", "guest"):
+        return actor.household_role
+    return "administrator" if actor.ha_admin else "device"
 
 
 @dataclass(frozen=True, slots=True)

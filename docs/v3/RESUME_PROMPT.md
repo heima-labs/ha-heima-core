@@ -646,3 +646,19 @@ SQL-truth, HA-intake, loss-boundary or recovery proof. Next compose actual
 idempotent SQL obligations and durable source-ref/loss/invalidation metadata,
 then integrate watermark-owner settlement and prefix retirement before live HA
 wiring. Preserve automatic verified commits; push/merge/deploy remain separate.
+
+## Latest next action — CA4-118–126 alignment, 2026-10-19
+
+Read the final WORKING_CONTEXT checkpoint, `DEVELOPMENT_PLAN.md`,
+`testing/PEOPLE_MODEL_ALIGNMENT.md` and
+`reviews/PEOPLE_MODEL_SPEC_REVIEW_20261019.md`. Planning was clean/read-only
+at `bea1204`; its structural checker passed (8 layers, 149 contracts, 126
+issues, 102 reviews). Existing source contracts, manual-control claim,
+occupancy evidence scopes and calendar-domain staging are aligned; 2,707 V3
+tests, Ruff lint/format, mypy, diff check and selected mutation suites passed.
+No new Person/household/policy subsystem or live HA test exists. Six ranked
+spec findings need developer decisions before dependent people-model producers.
+Next code step is A2: write an in-flight overflow regression, then compose
+matched queue-loss and baseline-validity SQL obligations without closing the
+process gap or claiming a complete active producer inventory. Commit each
+completed verified block; no push, merge or deployment.

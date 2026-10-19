@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts import fact_sources
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
-from custom_components.heima.v3.contracts.fact_sources import ApplyStepSource, FactSource
+from custom_components.heima.v3.contracts.fact_sources import ApplyStepSource, FactSource, UserActor
 from custom_components.heima.v3.contracts.house_facts import (
     FactBuildResult,
     HouseFact,
@@ -291,6 +291,17 @@ def test_builder_propagates_causal_id_without_using_uuid_safety_net(monkeypatch)
 
     monkeypatch.setattr(fact_sources, "uuid4", forbidden)
     assert build(source=source).fact.how.source.correlation_id == "causal-origin"
+
+
+def test_builder_preserves_verified_user_actor_axes():
+    actor = UserActor("resident", True)
+    source = FactSource("user_response", "actuator.a", actor_type="user", user_actor=actor)
+    fact = build(source=source).fact
+    assert fact.how.source.user_actor == actor
+    assert json.loads(house_fact_canonical_bytes(fact))["how"]["source"]["user_actor"] == {
+        "ha_admin": True,
+        "household_role": "resident",
+    }
 
 
 @pytest.mark.parametrize(

@@ -19,7 +19,7 @@ from custom_components.heima.v3.runtime.producer_staging import (
 # Independent normative fixture: additions/removals/owner or kind changes must be reviewed.
 RESERVATIONS = (
     ("manual_hold.lifecycle", "layer0.divergence_hold", "event"),
-    ("actuator.resident_control", "layer0.resident_control_ingress", "event"),
+    ("actuator.manual_control", "layer0.manual_control_ingress", "event"),
     ("actuator.channel_state.*", "layer0.channel_observation", "state"),
     ("actuator.correction", "layer5.correction_attribution", "event"),
     ("actuator.target_lifecycle", "layer5.target_evidence", "event"),

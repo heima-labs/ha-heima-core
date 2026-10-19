@@ -16,7 +16,7 @@ MUTATIONS = (
     ),
     (
         "omit_core_2",
-        '    FactTypeClaim("actuator.resident_control", "layer0.resident_control_ingress", "event"),\n',
+        '    FactTypeClaim("actuator.manual_control", "layer0.manual_control_ingress", "event"),\n',
         "",
         "test_exact_core_reservations_always_included",
     ),

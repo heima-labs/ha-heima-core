@@ -445,11 +445,10 @@ Layer-2/5 dependencies and reviews CA4-89/91/92/95. Planning clean, read-only.
   failed_guard_capabilities remains flat capability_id tuple. Latest retained, default
   14-day retention for superseded records. Removal/invalidation emits available=False;
   next evaluation of a valid successor recovers current state (Layer 5 §5.2/CA4-95).
-- CA4-86, Layer 0 §§5/5.1.3/7.4.1: all three Initial-V3 response owners allow resident
-  and ha_admin. Non-admin response maps to resident_response/resident; verified HA
-  admin response to admin_command/ha_admin. actor_ref is verified HA user id, only
-  governance, not FactSource/ApplyStep operational payloads. Account category is not
-  household membership; owning consent boundary still checks membership.
+- Historical CA4-86 response taxonomy was superseded by CA4-118: current Layer 0
+  §5 records a verified `UserActor` with independent household role and HA
+  administrator axes, and a response uses the `user_response` kind. Attributable
+  actor references stay in governance, not operational provenance.
 - CA4-87, Layer 0 §4.7: accepting learned Reaction proposal creates configuration via
   composed commit with empty impact. Atomic transaction includes its review transition,
   manifest, layer records and invalidations; catalog edits explicitly in this path.
@@ -4138,3 +4137,42 @@ only and claims no new runtime or test result. Exact next code action: A2,
 compose actual queue-loss and baseline-validity obligations with the cycle
 owner and matched SQLite receipts, beginning with an in-flight overflow
 regression. Do not close process/global gaps or advance a watermark.
+
+## Checkpoint — CA4-118–126 review and existing-code alignment, 2026-10-19
+
+Planning worktree checked clean/read-only at `bea1204`. The authoritative Layer
+0, 2–6 and 8 contracts, CA4-118–126 reviews and registry were reviewed.
+`docs/v3/reviews/PEOPLE_MODEL_SPEC_REVIEW_20261019.md` ranks two P1 and four
+P2 findings for developer decision: calendar-horizon arithmetic; Layer-6
+reachability at recovery response/restart; Layer-2 evidence namespace conflict;
+person-classification staging proof; historical/live egress mismatch; and
+physical-adapter forgery acceptance. Planning structural checker passed:
+8 layers, 149 contracts, 126 issues (0 open), 102 reviewed slices. No
+planning file changed.
+
+Existing code now uses `user_response`, `user`/`physical`, `UserActor` and
+deterministic `ControlActor`; source shapes require `UserActor` exactly for a
+user. HouseFact copying preserves it. The reserved manual-control claim uses
+the new name. Sensor staging admits occupancy evidence at room or casa and
+reserves household person evidence for the future core producer. The calendar
+read binding validates the `calendar.*` domain; the active-now classifier is
+unchanged and no §2.9 horizon producer was added. Changed code/tests are
+`contracts/fact_sources.py`, `contracts/house_facts.py`,
+`runtime/producer_staging.py`, `runtime/sensor_staging.py`,
+`runtime/read_binding_inventory.py`, their matching tests and four mutation
+runners; documentation is this context, `RESUME_PROMPT.md`,
+`DEVELOPMENT_PLAN.md`, the review and `testing/PEOPLE_MODEL_ALIGNMENT.md`.
+
+Regression tests failed before the relevant changes. Final 2,707-test V3
+suite passed (seed 3145); Ruff lint/format on 205 files, mypy on 76 sources,
+and diff check passed. Targeted mutations killed 20 source, 12 HouseFact, 7 Sensor, 5
+read-binding, 23 producer and 3 unchanged calendar-classifier variants.
+No live HA, process-kill or deployment test ran. Source shape is not trusted
+ingress proof; Person registry, household presence/context, Layer 4–6 behavior
+and Layer 8 UI remain dependency-ordered future work in `DEVELOPMENT_PLAN.md`.
+
+Exact next implementation step: continue A2, beginning with an in-flight
+overflow regression and matched queue-loss/baseline-validity SQL obligations.
+Do not implement the new people/guest producers until the report's relevant
+spec decisions are resolved. Keep the process gap open; do not infer producer
+completeness or ingress authority from these source types.

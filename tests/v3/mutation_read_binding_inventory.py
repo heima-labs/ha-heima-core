@@ -9,6 +9,12 @@ from pathlib import Path
 
 MUTATIONS = (
     (
+        "allow_noncalendar_entity",
+        'if fullmatch(r"calendar\\.[a-z0-9_]+", self.entity_id) is None:',
+        "if False:",
+        "calendar_binding_requires_a_calendar_entity",
+    ),
+    (
         "allow_duplicate_sensor",
         "if sensor.sensor_id in seen:",
         "if False:",

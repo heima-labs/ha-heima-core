@@ -9,6 +9,12 @@ from pathlib import Path
 
 MUTATIONS = (
     (
+        "drop_user_actor_during_copy",
+        "        source.user_actor,",
+        "        None,",
+        "test_builder_preserves_verified_user_actor_axes",
+    ),
+    (
         "HouseFact_frozen",
         "@dataclass(frozen=True, slots=True, init=False, eq=False)\nclass HouseFact:",
         "@dataclass(frozen=False, slots=True, init=False, eq=False)\nclass HouseFact:",

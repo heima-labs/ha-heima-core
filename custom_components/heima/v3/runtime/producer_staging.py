@@ -15,7 +15,7 @@ from ..contracts.location import Location, location_key_json
 
 CORE_FACT_TYPE_CLAIMS: Final = (
     FactTypeClaim("manual_hold.lifecycle", "layer0.divergence_hold", "event"),
-    FactTypeClaim("actuator.resident_control", "layer0.resident_control_ingress", "event"),
+    FactTypeClaim("actuator.manual_control", "layer0.manual_control_ingress", "event"),
     FactTypeClaim("actuator.channel_state.*", "layer0.channel_observation", "state"),
     FactTypeClaim("actuator.correction", "layer5.correction_attribution", "event"),
     FactTypeClaim("actuator.target_lifecycle", "layer5.target_evidence", "event"),

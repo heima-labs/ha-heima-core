@@ -1,6 +1,7 @@
 """Immutable Layer-2 read paths prepared by a candidate registry generation."""
 
 from dataclasses import dataclass
+from re import fullmatch
 from typing import Literal
 
 from ..contracts.canonical_json import canonical_json_bytes
@@ -46,6 +47,8 @@ class CalendarWindowReadBinding:
 
     def __post_init__(self) -> None:
         _identifier(self.entity_id, "Calendar entity id")
+        if fullmatch(r"calendar\.[a-z0-9_]+", self.entity_id) is None:
+            raise ValueError("Calendar binding requires a calendar.* entity")
         if self.source != "calendar_windows":
             raise ValueError("Calendar binding has the wrong source")
 

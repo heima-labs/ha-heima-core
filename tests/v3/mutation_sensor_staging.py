@@ -11,6 +11,18 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "accept_casa_evidence_as_wrong_scope",
+        '    if sensor.where.scope not in ("room", "casa"):',
+        '    if sensor.where.scope != "room":',
+        "casa_occupancy_evidence_admits",
+    ),
+    (
+        "accept_user_staged_presence_evidence",
+        '    if len(parts) >= 2 and parts[:2] == ["presence", "evidence"]:',
+        "    if False:",
+        "household_person_evidence_is_reserved",
+    ),
+    (
         "accept_unknown_room",
         "        room_ids=rooms.room_ids,",
         '        room_ids=rooms.room_ids | frozenset({"attic"}),',

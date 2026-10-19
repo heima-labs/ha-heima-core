@@ -1,8 +1,37 @@
 # Heima V3 — piano di sviluppo per dipendenze
 
-Stato verificato il 2026-10-19: implementazione `feat/v3-implementation` a
-`96f7a12`, working tree pulito; specifiche autorevoli in
-`../ha-heima-component-v3-planning` a `9b93c16`, working tree pulito. La
+## Integrazione CA4-118–126 — ordine delle dipendenze (2026-10-19)
+
+Queste voci sono lavoro futuro, non sottosistemi implementati in questo blocco.
+La [review delle specifiche](reviews/PEOPLE_MODEL_SPEC_REVIEW_20261019.md)
+registra le decisioni ancora necessarie; non anticiparne l'esito nel codice.
+
+1. **Base Layer 0/1 e ingressi autenticati:** completare A1–A4 sotto, poi
+   l'assegnazione verificata di `UserActor` al confine HA, il controllo delle
+   richieste e l'adapter manuale con prova non falsificabile. I tipi di
+   provenienza e i claim staged sono allineati, ma non danno autorità.
+2. **Registry Layer 2:** comporre `Person`, Sensors di persona e la fusione
+   `presence.household` insieme alla casa `occupancy.physical`; aggiungere il
+   produttore dichiarato `household.guest_stay`/`household.planned_absence`, i
+   calendar requirement e le dichiarazioni persistenti. Chiudere prima i
+   rilievi sulla namespace evidenza e sulla prova della classificazione.
+3. **Semantica Layer 4 e apprendimento Layer 3:** risolvere in ordine
+   `occupancy`, `presence`, `occupied_without_residents`; usare le due facts di
+   contesto per censura storica ed astensione live, dopo la decisione sulla
+   differenza tra slot e subject.
+4. **Programmi Layer 5:** integrare consenso dei residenti, controllo manuale,
+   pausa dei programmi di assenza, traiettoria comfort, simulazione presenza e
+   `safety.posture_check` solo dopo le facts upstream. Risolvere il limite
+   dei 14 giorni e dei parametri di recupero prima dell'attivazione.
+5. **Delivery Layer 6 e UI Layer 8:** comporre recipients, audiences, endpoint
+   di casa e registri di testo; quindi collegare la proiezione di
+   raggiungibilità al last-resort Layer 0, i comandi di dichiarazione, le
+   entità read-only e `UserControlScope`. Verificare restart e cambio
+   generazione con la proiezione concordata.
+
+Stato verificato il 2026-10-19: implementazione `feat/v3-implementation`
+(HEAD da `git log`, blocco CA4-118–126 documentato qui); specifiche autorevoli in
+`../ha-heima-component-v3-planning` a `bea1204`, working tree pulito. La
 [review preliminare](testing/V3_FULL_REVIEW_20261019.md) conserva i rilievi
 raccolti ma il suo ordine di sviluppo è superato. Le specifiche normative sono
 il registro e i contratti Layer 0–6/8 del worktree di planning; un checkpoint o
@@ -16,7 +45,8 @@ una suite verde non sostituisce l'accettazione del contratto.
   attivo; nessuna fonte HA alimenta ancora un ciclo completo e durevole.
 - Lo schema delle tabelle per fact, clock, perdita e baseline è preparato al
   bootstrap, ma questo non prova che le rispettive obbligazioni siano composte
-  e scritte. L'owner corrente rifiuta eventi, cicli vuoti, audit e perdita.
+  e scritte. L'owner corrente ammette batch di eventi preparati e marker di
+  cicli vuoti; audit indipendente e perdita non sono ancora composti.
 - La collisione tra nomi espliciti di Opening è corretta. Resta aperta la
   verifica dei nomi effettivi composti con i fallback delle lingue distribuite.
 - Una lettura HA isolata può verificare l'adapter prima dell'attivazione, ma
