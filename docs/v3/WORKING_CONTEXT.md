@@ -3894,3 +3894,28 @@ staging and cross-layer impact remain. No manifest was created or activated;
 the HA lab still has zero manifests and an open process gap from the prior
 live check. Next: stage authentic Zone/Topology declarations and finish the
 Layer-2 registry generation; then compose all-layer validation and activation.
+
+## Checkpoint — full V3 critical review and Zone candidate staging, 2026-10-19
+
+Started from implementation `b064f60` and planning `9b93c16`, both clean.
+Reviewed the V3 source tree, its HA bootstrap and tests against current Layer
+0/1/2 authority. `testing/V3_FULL_REVIEW_20261019.md` separates demonstrated
+defects, missing contract paths and integration risks, and gives the dependency
+plan to an actual manifest-backed HA cycle and complete historical read. No
+critical defect was demonstrated in a claimed active path: the current runtime
+still has no active manifest, and process coverage remains conservatively open.
+The prior live observation of zero manifests was not rechecked in this slice.
+
+Added `runtime/zone_staging.py`: immutable candidate Zones and closed role
+bindings resolve against staged Rooms, enforce identity/name/membership and
+thermal exterior rules, and derive default or selected thermal membership.
+This remains candidate data, not an authenticated RegistryGeneration or a
+manifest activation. Evidence: `testing/ZONE_STAGING.md`; 12 targeted tests,
+2,610 full V3 tests (seed 3145), three targeted mutants killed, Ruff lint,
+touched-file format, mypy on 74 sources and diff check passed. Repository-wide
+format check still reports four pre-existing files outside this slice. No live
+HA, crash, planning or V2 change was made.
+
+Next: stage authentic Topology against these Room/Zone candidates, then replace
+Sensor's declaration-only spatial inputs with those staged records. Continue
+Fusion/Actuator/formula and cross-layer staging before any composed activation.
