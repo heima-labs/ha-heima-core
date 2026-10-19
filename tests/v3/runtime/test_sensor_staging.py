@@ -1,0 +1,271 @@
+"""Candidate Layer-2 Sensor definitions resolve identities and spatial references."""
+
+from math import inf, nan
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
+from custom_components.heima.v3.runtime.numeric_interpretation import (
+    NumericInterpretation,
+    build_core_unit_conversion_registry,
+    stage_quantitative_unit_contract,
+)
+from custom_components.heima.v3.runtime.read_binding_inventory import (
+    StagedSensorRead,
+    StateReadBinding,
+)
+from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
+from custom_components.heima.v3.runtime.sensor_staging import (
+    CandidateOpeningReference,
+    SensorDefinition,
+    stage_sensor_candidates,
+)
+
+
+def _rooms():
+    return stage_rooms(
+        (Room("living", None, "Living", 0), Room("bed", None, "Bedroom", 1)),
+        ha_area_names={},
+    )
+
+
+def _mapped(sensor_id="sensor-a", entity_id="sensor.same"):
+    return stage_sensor_input(
+        StagedSensorRead(sensor_id, StateReadBinding(entity_id)),
+        stage_mapping_interpretation({"on": True}, default=False),
+    )
+
+
+def _numeric(sensor_id="temperature"):
+    registry = build_core_unit_conversion_registry(frozenset({"°C"}), ())
+    contract = stage_quantitative_unit_contract(
+        source_unit="°C",
+        canonical_unit="°C",
+        source_unit_authority="ha_state_metadata",
+        conversion_ref=None,
+        registry=registry,
+    )
+    return stage_sensor_input(
+        StagedSensorRead(sensor_id, StateReadBinding("sensor.temperature")),
+        NumericInterpretation(),
+        unit_contract=contract,
+        expected_unit="°C",
+        staged_source_unit="°C",
+    )
+
+
+def _stage(*sensors, openings=(), zone_ids=frozenset()):
+    return stage_sensor_candidates(
+        tuple(sensors),
+        rooms=_rooms(),
+        zone_ids=zone_ids,
+        openings=openings,
+    )
+
+
+def test_two_sensors_may_read_one_entity_and_claim_distinct_facts():
+    left = SensorDefinition(_mapped("left"), Location("room", room_id="living"), "light.enabled")
+    right = SensorDefinition(_mapped("right"), Location("room", room_id="living"), "light.mode")
+    candidate = _stage(left, right)
+    assert tuple(candidate.by_id) == ("left", "right")
+    assert tuple(claim.fact_type for claim in candidate.producers.state_claims) == (
+        "light.enabled",
+        "light.mode",
+    )
+
+
+def test_same_fact_type_in_distinct_rooms_is_valid_but_same_pair_is_not():
+    living = SensorDefinition(
+        _mapped("living"), Location("room", room_id="living"), "light.enabled"
+    )
+    bed = SensorDefinition(_mapped("bed"), Location("room", room_id="bed"), "light.enabled")
+    assert len(_stage(living, bed).producers.state_claims) == 2
+    duplicate = SensorDefinition(
+        _mapped("other"), Location("room", room_id="living"), "light.enabled"
+    )
+    with pytest.raises(ValueError, match="Duplicate static state producer"):
+        _stage(living, duplicate)
+
+
+def test_sensor_identity_is_unique_independently_of_fact_claim():
+    first = SensorDefinition(_mapped("same"), Location("casa"), "fact.one")
+    second = SensorDefinition(_mapped("same"), Location("casa"), "fact.two")
+    with pytest.raises(ValueError, match="Duplicate Sensor id"):
+        _stage(first, second)
+
+
+def test_unknown_room_and_reserved_other_layer_fact_are_rejected():
+    unknown = SensorDefinition(_mapped(), Location("room", room_id="attic"), "room.temperature")
+    with pytest.raises(ValueError, match="room is not registered"):
+        _stage(unknown)
+    reserved = SensorDefinition(_mapped(), Location("casa"), "manual_hold.lifecycle")
+    with pytest.raises(ValueError, match="Overlapping fact claims"):
+        _stage(reserved)
+
+
+@pytest.mark.parametrize("reliability", [-0.01, 1.01, True, nan, inf, 10**400])
+def test_reliability_rejects_outside_or_nonfinite_values(reliability):
+    with pytest.raises(ValueError, match="reliability"):
+        SensorDefinition(_mapped(), Location("casa"), "fact.one", reliability=reliability)
+
+
+def test_reliability_accepts_both_endpoints_and_interior():
+    for reliability in (0.0, 0.85, 1.0):
+        sensor = SensorDefinition(_mapped(), Location("casa"), "fact.one", reliability=reliability)
+        assert _stage(sensor).by_id["sensor-a"].reliability == reliability
+
+
+@pytest.mark.parametrize(
+    ("opening", "where", "message"),
+    [
+        ((), Location("room", room_id="living"), "not registered"),
+        (
+            (CandidateOpeningReference("window-1", "living", "passage"),),
+            Location("room", room_id="living"),
+            "passage",
+        ),
+        (
+            (CandidateOpeningReference("window-1", "living", "window"),),
+            Location("room", room_id="bed"),
+            "Sensor room",
+        ),
+        (
+            (CandidateOpeningReference("window-1", "living", "window"),),
+            Location("casa"),
+            "Sensor room",
+        ),
+    ],
+)
+def test_related_opening_requires_existing_nonpassage_owner_room(opening, where, message):
+    sensor = SensorDefinition(_mapped(), where, "window.contact", related_opening_id="window-1")
+    with pytest.raises(ValueError, match=message):
+        _stage(sensor, openings=opening)
+
+
+def test_related_window_is_accepted_at_its_owner_room():
+    sensor = SensorDefinition(
+        _mapped(),
+        Location("room", room_id="living"),
+        "window.contact",
+        related_opening_id="window-1",
+    )
+    opening = CandidateOpeningReference("window-1", "living", "window")
+    assert _stage(sensor, openings=(opening,)).by_id[sensor.sensor_id] == sensor
+
+
+def test_physical_evidence_requires_exact_namespace_scope_and_explicit_policy():
+    valid = SensorDefinition(
+        _mapped("pir_a"),
+        Location("room", room_id="living"),
+        "occupancy.evidence.motion.pir_a",
+        physical_evidence_admission="corroborating",
+        correlation_group="pir-bridge",
+    )
+    assert _stage(valid).by_id["pir_a"] == valid
+    with pytest.raises(ValueError, match="admission"):
+        _stage(SensorDefinition(_mapped("pir_a"), valid.where, valid.fact_type))
+    with pytest.raises(ValueError, match="correlation group"):
+        _stage(
+            SensorDefinition(
+                _mapped("pir_a"),
+                valid.where,
+                valid.fact_type,
+                physical_evidence_admission="immediate",
+                correlation_group="",
+            )
+        )
+    with pytest.raises(ValueError, match="Location scope"):
+        _stage(
+            SensorDefinition(
+                _mapped("pir_a"),
+                Location("casa"),
+                valid.fact_type,
+                physical_evidence_admission="immediate",
+                correlation_group="pir",
+            )
+        )
+    with pytest.raises(ValueError, match="stable Sensor id"):
+        _stage(
+            SensorDefinition(
+                _mapped("pir_a"),
+                valid.where,
+                "occupancy.evidence.motion.other",
+                physical_evidence_admission="immediate",
+                correlation_group="pir",
+            )
+        )
+
+
+def test_person_evidence_waits_for_explicit_normalization_contract():
+    sensor = SensorDefinition(
+        _mapped("camera"),
+        Location("casa"),
+        "presence.evidence.vision_person.camera",
+        physical_evidence_admission="corroborating",
+        correlation_group="camera",
+    )
+    with pytest.raises(ValueError, match="reviewed normalization"):
+        _stage(sensor)
+
+
+def test_nonphysical_sensor_cannot_claim_evidence_policy():
+    sensor = SensorDefinition(
+        _mapped(),
+        Location("casa"),
+        "light.enabled",
+        physical_evidence_admission="immediate",
+        correlation_group="bridge",
+    )
+    with pytest.raises(ValueError, match="Non-evidence"):
+        _stage(sensor)
+
+
+def test_age_gate_and_numeric_bounds_are_checked_at_staging():
+    valid = SensorDefinition(
+        _numeric(),
+        Location("room", room_id="living"),
+        "room.temperature",
+        max_source_age=Window(30),
+        numeric_bounds=(-20.0, 50.0),
+    )
+    assert _stage(valid).by_id["temperature"] == valid
+    with pytest.raises(ValueError, match="Numeric bounds must be ordered"):
+        SensorDefinition(_numeric(), valid.where, valid.fact_type, numeric_bounds=(2, 1))
+    with pytest.raises(ValueError, match="finite non-boolean"):
+        SensorDefinition(_numeric(), valid.where, valid.fact_type, numeric_bounds=(True, 1))
+    with pytest.raises(ValueError, match="finite non-boolean"):
+        SensorDefinition(_numeric(), valid.where, valid.fact_type, numeric_bounds=(0, 10**400))
+    with pytest.raises(ValueError, match="NumericInterpretation"):
+        SensorDefinition(_mapped(), valid.where, valid.fact_type, numeric_bounds=(0, 1))
+
+
+def test_explicit_sensor_display_names_are_unique_within_location_only():
+    first = SensorDefinition(
+        _mapped("a"), Location("room", room_id="living"), "light.enabled", display_name=" Light "
+    )
+    second = SensorDefinition(
+        _mapped("b"), Location("room", room_id="living"), "light.mode", display_name="LIGHT"
+    )
+    with pytest.raises(ValueError, match="Duplicate Sensor display name"):
+        _stage(first, second)
+    other_room = SensorDefinition(
+        _mapped("b"), Location("room", room_id="bed"), "light.mode", display_name="LIGHT"
+    )
+    assert len(_stage(first, other_room).sensors) == 2
+
+
+@given(count=st.integers(min_value=0, max_value=8))
+@settings(max_examples=9)
+def test_property_distinct_sensor_claims_remain_exactly_resolvable(count):
+    sensors = tuple(
+        SensorDefinition(_mapped(f"sensor-{index}"), Location("casa"), f"lab.value_{index}")
+        for index in range(count)
+    )
+    candidate = _stage(*sensors)
+    assert len(candidate.by_id) == len(candidate.producers.state_claims) == count
+    assert frozenset(candidate.by_id) == frozenset(sensor.sensor_id for sensor in sensors)

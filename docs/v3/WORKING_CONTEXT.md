@@ -3871,3 +3871,26 @@ Five-method evidence: `testing/ROOM_STAGING.md`. No live HA test for this
 slice, planning/V2 edit, push or deployment. Next: stage Sensor definitions
 against this Room inventory and candidate Zone/Topology declarations, then
 compose producer claims and downstream references before activation.
+
+## Checkpoint — Layer-2 Sensor definition candidates, 2026-10-19
+
+Continued from `8f3d1a5`. Added `runtime/sensor_staging.py`: Sensor definitions
+combine staged HA input with Location, fact type, reliability, optional
+age/bounds, physical-evidence metadata, related opening and presentation
+name. Candidate staging checks unique Sensor ids and `(fact_type, Location)`
+claims, reserved core fact ownership, Room/Zone references, opening identity,
+owner room and passage exclusion, physical-evidence namespace/scope/admission,
+and numeric/cardinality constraints. The Room name validator is reused for
+Sensor explicit names. Person evidence is rejected until its explicit
+classification normalizer exists. Zone ids and opening references are
+candidate declarations, not yet authenticated staged Zone/Topology records.
+
+Full V3 suite: 2,598 passed, seed 3145. Ruff lint, touched-file format,
+mypy on 73 sources and diff check passed. Four targeted mutants killed.
+Five-method evidence: `testing/SENSOR_CANDIDATE_STAGING.md`. No live HA test
+for this slice, planning/V2 edit, push or deployment. Runtime age/bounds
+gates, source-shape diagnostics, Zone/Topology/Fusion/Actuator/formula
+staging and cross-layer impact remain. No manifest was created or activated;
+the HA lab still has zero manifests and an open process gap from the prior
+live check. Next: stage authentic Zone/Topology declarations and finish the
+Layer-2 registry generation; then compose all-layer validation and activation.

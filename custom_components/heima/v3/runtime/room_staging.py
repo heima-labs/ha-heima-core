@@ -17,16 +17,16 @@ def _identifier(value: str, label: str) -> None:
     canonical_json_bytes(value)
 
 
-def _name_key(value: str, *, explicit: bool) -> str:
+def presentation_name_key(value: str, *, explicit: bool) -> str:
     if type(value) is not str:
-        raise TypeError("Room name must be a primitive string")
+        raise TypeError("Presentation name must be a primitive string")
     canonical_json_bytes(value)
     trimmed = value.strip()
     if not trimmed:
-        raise ValueError("Room name must not be empty after trimming")
+        raise ValueError("Presentation name must not be empty after trimming")
     nfc = normalize("NFC", trimmed)
     if explicit and len(nfc) > 64:
-        raise ValueError("Explicit Room name exceeds 64 Unicode characters")
+        raise ValueError("Explicit presentation name exceeds 64 Unicode characters")
     return nfc.casefold()
 
 
@@ -43,7 +43,7 @@ class Room:
         if self.ha_area_id is not None:
             _identifier(self.ha_area_id, "HA area id")
         if self.display_name is not None:
-            _name_key(self.display_name, explicit=True)
+            presentation_name_key(self.display_name, explicit=True)
         elif self.ha_area_id is None:
             raise ValueError("Room without an HA area needs an explicit name")
         if type(self.floor) is not int:
@@ -75,7 +75,7 @@ def stage_rooms(
         raise TypeError("HA area snapshot must be a mapping")
     for snapshot_area_id, snapshot_name in ha_area_names.items():
         _identifier(snapshot_area_id, "HA area id")
-        _name_key(snapshot_name, explicit=False)
+        presentation_name_key(snapshot_name, explicit=False)
     ids: dict[str, Room] = {}
     areas: set[str] = set()
     names: set[str] = set()
@@ -96,7 +96,7 @@ def stage_rooms(
         if display is None:
             assert area_id is not None
             display = ha_area_names[area_id]
-        name_key = _name_key(display, explicit=room.display_name is not None)
+        name_key = presentation_name_key(display, explicit=room.display_name is not None)
         if name_key in names:
             raise ValueError("Duplicate effective Room name")
         names.add(name_key)
