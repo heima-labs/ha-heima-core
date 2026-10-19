@@ -11,6 +11,18 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "skip_uncertain_followup_probe",
+        "if self._next_uncertain:\n            exact = await self._probe_uncertain_followup()",
+        "if self._next_uncertain:\n            exact = False",
+        "uncertain_followup_replays_or_proves_exact_commit",
+    ),
+    (
+        "treat_absent_followup_as_exact",
+        'return completion.value == "exact"',
+        "return True",
+        "uncertain_followup_replays_or_proves_exact_commit",
+    ),
+    (
         "lose_cancelled_probe_handle",
         "self._probe_active = probe",
         "pass",

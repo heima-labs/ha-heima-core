@@ -11,6 +11,18 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "claim_absent_stream_batch_exact",
+        'return "absent"\n    if not all(state == "exact"',
+        'return "exact"\n    if not all(state == "exact"',
+        "stream_queue_batch_probe_requires_complete_exact_commit",
+    ),
+    (
+        "ignore_missing_stream_loss_in_probe",
+        "or not all(present_losses):",
+        ":",
+        "stream_queue_batch_probe_requires_complete_exact_commit",
+    ),
+    (
         "accept_uncovered_prior_loss",
         "if not (globally_covered or stream_covered):",
         "if False:",

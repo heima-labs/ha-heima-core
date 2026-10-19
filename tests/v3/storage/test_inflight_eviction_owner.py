@@ -442,3 +442,105 @@ async def test_cancelled_probe_wait_resumes_same_worker_completion(tmp_path, mon
     finally:
         release_probe.set()
         await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("followup_committed", [False, True])
+async def test_uncertain_followup_replays_or_proves_exact_commit(
+    tmp_path, monkeypatch, followup_committed
+):
+    path = tmp_path / "uncertain-followup.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    old_cycle = coordinator.begin_cycle(
+        EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+    )
+    old_fact = _item(coordinator, old_cycle, "old")
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", old_fact.fact.when, old_fact.fact.when)
+        .projection()
+        .canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + marker_bytes
+    )
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
+    original_write = QueueAttemptBatchWrite.__call__
+    original_run = SQLiteTransactionWriter.run
+    started, release = Event(), Event()
+    writes = 0
+    runs = 0
+
+    def fail_selected_write(self, connection):
+        nonlocal writes
+        writes += 1
+        if writes == 1:
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError("held old write was not released")
+            raise RuntimeError("old write before COMMIT")
+        if writes == 2 and not followup_committed:
+            raise RuntimeError("follow-up before COMMIT")
+        return original_write(self, connection)
+
+    def lose_followup_receipt(self, operation):
+        nonlocal runs
+        runs += 1
+        result = original_run(self, operation)
+        if followup_committed and runs == 3:
+            self.close()
+            raise RuntimeError("follow-up receipt lost after COMMIT")
+        return result
+
+    try:
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_selected_write)
+        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_followup_receipt)
+        owner.admit_old(old_fact)
+        owner.seal_old(
+            _complete(coordinator, old_cycle),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        old_attempt = owner.dispatch_old()
+        assert await asyncio.to_thread(started.wait, 5)
+        next_cycle = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        )
+        newer = _item(coordinator, next_cycle, "new")
+        owner.admit_next(newer)
+        owner.seal_next(
+            _complete(coordinator, next_cycle),
+            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+        )
+        release.set()
+        old_completion = await host.wait(old_attempt)
+        owner.settle_old(old_attempt, old_completion)
+        first_followup = await owner.dispatch_next()
+        uncertain = await host.wait(first_followup)
+        assert uncertain.error is not None
+        assert uncertain.outcome == "uncertain"
+        owner.settle_next(first_followup, uncertain)
+        assert inventory.ranges()[0].outcome == "pending"
+        assert queue.pending_orders == (newer.candidate.order,)
+        retry = await owner.dispatch_next()
+        completion = await host.wait(retry)
+        assert completion.error is None
+        assert completion.outcome == (None if followup_committed else "committed")
+        owner.settle_next(retry, completion)
+        assert inventory.ranges()[0].outcome == "accounted"
+        assert queue.pending_orders == ()
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT cycle_id, ordinal FROM cycle_facts_v1"
+            ).fetchall() == [(2, 1)]
+            assert connection.execute(
+                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+            ).fetchall() == [(1,), (2,)]
+            assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
+                1,
+            )
+    finally:
+        release.set()
+        await host.aclose()

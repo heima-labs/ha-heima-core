@@ -122,8 +122,10 @@ Evidenza in `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Il quarto sottoblocco
 collega due cicli fact-only quando il secondo scarta un fact del primo write
 ancora in volo: probe exact/absent, disposizione originale e settlement
 abbinato sono verificati in `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`.
+Il receipt incerto del follow-up ora usa un probe exact/absent dell'intero batch
+e riautentica la stessa lease nel settlement; prova nello stesso documento.
 Restano generalizzazione a piu cicli, evizione parziale del vecchio batch,
-overflow globale, retry incerto del follow-up e coordinamento con audit e
+overflow globale e coordinamento con audit e
 baseline. Nessuno di questi sottoblocchi da autorita ai produttori o
 completezza all'inventario A1.
 

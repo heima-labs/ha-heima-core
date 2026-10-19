@@ -19,7 +19,7 @@ from .accounting_inventory import (
 )
 from .cycle_append_accounting import CycleAppendAccounting
 from .sqlite_cycle_batch import CycleFactBatchWrite, probe_cycle_batch
-from .sqlite_queue_attempt_batch import QueueAttemptBatchWrite
+from .sqlite_queue_attempt_batch import QueueAttemptBatchWrite, probe_stream_queue_batch
 from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
 
 
@@ -84,6 +84,10 @@ class InFlightEvictionOwner:
         self._loss_items: list[AccountingItem] = []
         self._next_active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
         self._next_attempted = False
+        self._next_uncertain = False
+        self._next_write: QueueAttemptBatchWrite | None = None
+        self._next_resolutions: tuple[AccountingResolution, ...] = ()
+        self._followup_probe_active: WriterAttempt[Literal["absent", "exact"]] | None = None
         self._blocked = False
         self._committed = False
 
@@ -281,6 +285,11 @@ class InFlightEvictionOwner:
         ):
             raise RuntimeError("Next cycle cannot reconcile")
         self._require_owned_inventory(include_next_marker=True)
+        if self._next_uncertain:
+            exact = await self._probe_uncertain_followup()
+            if exact:
+                return self._dispatch_exact_followup()
+            self._next_uncertain = False
         if not self._loss_items or any(not record.discarded for record in self._old_facts):
             if self._old_failed:
                 raise RuntimeError("Failed old cycle needs every original fact evicted")
@@ -369,6 +378,71 @@ class InFlightEvictionOwner:
             raise
         self._next_active = (attempt, queue_attempt)
         self._next_attempted = True
+        self._next_write = write
+        self._next_resolutions = resolutions
+        return attempt
+
+    async def _probe_uncertain_followup(self) -> bool:
+        write = self._next_write
+        if write is None:
+            raise RuntimeError("Uncertain follow-up lost its original SQL batch")
+        probe = self._followup_probe_active
+        if probe is None:
+            probe = self._host.dispatch(
+                "facts",
+                lambda connection: TransactionResult(
+                    probe_stream_queue_batch(connection, write), False
+                ),
+                write_pending=False,
+                retry_failed=True,
+            )
+            self._followup_probe_active = probe
+        completion = await self._host.wait(probe)
+        self._host.settle(probe, completion, retained=True)
+        self._followup_probe_active = None
+        if completion.error is not None:
+            raise RuntimeError("Uncertain follow-up durability probe failed") from completion.error
+        return completion.value == "exact"
+
+    def _dispatch_exact_followup(self) -> WriterAttempt[AccountedSQLResult]:
+        write = self._next_write
+        if write is None:
+            raise RuntimeError("Exact follow-up lost its original SQL batch")
+        queue_attempt = self._queue.lease_through(self._next_facts[-1].order)
+        try:
+            original = write.attempt
+            leased = () if queue_attempt.lease is None else queue_attempt.lease.items
+            original_lease = () if original.lease is None else original.lease.items
+            if len(leased) != len(original_lease) or any(
+                actual is not expected
+                for actual, expected in zip(leased, original_lease, strict=True)
+            ):
+                raise RuntimeError("Exact follow-up queue lease changed after uncertain write")
+            if len(queue_attempt.stream_losses) != len(original.stream_losses) or any(
+                actual is not expected
+                for actual, expected in zip(
+                    queue_attempt.stream_losses, original.stream_losses, strict=True
+                )
+            ):
+                raise RuntimeError("Exact follow-up loss marker changed after uncertain write")
+            if queue_attempt.global_loss is not original.global_loss:
+                raise RuntimeError(
+                    "Exact follow-up global loss marker changed after uncertain write"
+                )
+            resolutions = self._next_resolutions
+
+            def operation(connection):
+                if probe_stream_queue_batch(connection, write) != "exact":
+                    raise ValueError("Follow-up durability changed before accounting settlement")
+                return TransactionResult(AccountedSQLResult(resolutions), False)
+
+            attempt = self._inventory.dispatch(self._host, "facts", resolutions, operation)
+        except Exception:
+            self._queue.retry(queue_attempt)
+            raise
+        self._next_active = (attempt, queue_attempt)
+        self._next_attempted = True
+        self._next_uncertain = False
         return attempt
 
     def settle_next(
@@ -387,11 +461,14 @@ class InFlightEvictionOwner:
             self._queue.acknowledge(queue_attempt)
             self._committed = True
             self._old_batch = None
+            self._next_write = None
+            self._next_resolutions = ()
             self._old_facts.clear()
             self._next_facts.clear()
             self._old_index.clear()
             self._next_index.clear()
         else:
             self._queue.retry(queue_attempt)
-            self._blocked = True  # A later uncertain reconciliation needs a fresh proof path.
+            self._next_attempted = False
+            self._next_uncertain = True
         return outcome

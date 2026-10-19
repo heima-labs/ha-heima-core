@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from sqlite3 import Connection
 from typing import Literal
 
+from ..contracts.location import location_key_json
 from ..runtime.fact_retry_queue import FactQueueAttempt
 from ..runtime.pending_facts import PendingFactLease
 from ..runtime.queue_loss import LossStreamBinding, validate_loss_stream_bindings
@@ -156,3 +157,57 @@ class QueueAttemptBatchWrite:
         for seed in self.seeds:
             changed = seed(connection) or changed
         return changed
+
+
+def probe_stream_queue_batch(
+    connection: Connection, operation: QueueAttemptBatchWrite
+) -> Literal["absent", "exact"]:
+    """Classify a prior stream-loss batch after its writer receipt was lost.
+
+    An exact result proves the intended cycle markers/facts, bindings and loss
+    rows together. Complete absence permits replay with the original old-cycle
+    guard. Mixed or conflicting rows fail closed. This read does not settle an
+    accounting item or acknowledge a queue lease.
+    """
+    if type(operation) is not QueueAttemptBatchWrite:
+        raise TypeError("Follow-up probe requires its original queue batch")
+    QueueAttemptBatchWrite.__post_init__(operation)
+    if operation.attempt.global_loss is not None or not operation.attempt.stream_losses:
+        raise ValueError("Follow-up probe requires stream loss metadata")
+    if operation.seeds or not operation.cycle_batches:
+        raise ValueError("Follow-up probe requires cycle batches without seeds")
+    if not connection.in_transaction:
+        raise RuntimeError("Follow-up probe requires an explicit transaction")
+    states = tuple(probe_cycle_batch(connection, batch) for batch in operation.cycle_batches)
+    present_losses = []
+    for loss in operation.attempt.stream_losses:
+        cursor = connection.execute(
+            """SELECT 1 FROM stream_queue_losses_v1
+               WHERE stream_ref = ? AND first_lost_at = ? AND last_lost_at = ?""",
+            (loss.stream_ref, loss.first_lost_at, loss.last_lost_at),
+        )
+        try:
+            present_losses.append(cursor.fetchone() is not None)
+        finally:
+            cursor.close()
+    if all(state == "absent" for state in states) and not any(present_losses):
+        return "absent"
+    if not all(state == "exact" for state in states) or not all(present_losses):
+        raise ValueError("Follow-up batch is partially or differently durable")
+    for binding in operation.bindings:
+        cursor = connection.execute(
+            """SELECT kind, fact_type, where_key FROM loss_stream_bindings_v1
+               WHERE stream_ref = ?""",
+            (binding.stream_ref,),
+        )
+        try:
+            stored = cursor.fetchone()
+        finally:
+            cursor.close()
+        if stored != (binding.kind, binding.fact_type, location_key_json(binding.where)):
+            raise ValueError("Follow-up batch lacks its exact stream binding")
+    if operation.prior_status == "exact":
+        assert operation.prior_cycle is not None
+        if probe_cycle_batch(connection, operation.prior_cycle) != "exact":
+            raise ValueError("Follow-up batch lost its original exact cycle")
+    return "exact"

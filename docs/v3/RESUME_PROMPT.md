@@ -709,3 +709,7 @@ generalize the coordinator to partially retained old batches, further cycles,
 global loss and follow-up uncertain retry; then compose baseline, audit and
 continuity obligations without false active-producer authority. Planning
 remains clean at `bea1204`; commit each verified block, no push/merge/deploy.
+
+## Latest next action — A2 uncertain follow-up recovery, 2026-10-19
+
+The two-cycle owner now probes an uncertain stream-loss follow-up batch for complete absence or exact durability. Absent replays under the original old-cycle guard; exact is rechecked in the final accounting callback before queue acknowledgement. The new before/after-COMMIT regressions and direct missing-loss probe pass; full V3: 2,740 tests; mypy: 79 files; 19 selected mutants killed. See `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. Continue A2 with partial old eviction and global loss, then broader cycle/baseline/audit ownership. Planning remains read-only at `bea1204`; commit each verified block, no push/merge/deploy.

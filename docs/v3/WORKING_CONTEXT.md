@@ -4286,3 +4286,7 @@ batch, later cycles, uncertain follow-up retry, baseline/audit composition
 and bounded metadata remain; no active producer, watermark or gap authority.
 Exact next step: generalize the owner through those A2 branches, retaining
 the old probe and exact accounting membership in each retry path.
+
+## Checkpoint — A2 uncertain follow-up receipt, 2026-10-19
+
+After `80ade09`, the two-cycle owner now recovers a failed follow-up receipt by probing the original composed stream-loss batch. Complete absence replays with the original old-cycle guard; exact durability is rechecked inside a read-only accounting callback before acknowledging the same fact and loss references. A changed or partial batch fails closed. Real SQLite regression covers before-COMMIT failure and after-COMMIT lost receipt, plus missing loss row; full V3: 2,740 passed, mypy: 79 sources, Ruff checks and 19 selected mutants passed. See `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. Next: partial old eviction, global loss and wider cycle ownership, then baseline/audit composition. No live HA authority or coverage closure is claimed.

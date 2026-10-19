@@ -38,7 +38,10 @@ from custom_components.heima.v3.storage.sqlite_cycle_batch import (
 from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
     prepare_global_queue_loss_schema,
 )
-from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import QueueAttemptBatchWrite
+from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import (
+    QueueAttemptBatchWrite,
+    probe_stream_queue_batch,
+)
 from custom_components.heima.v3.storage.sqlite_queue_loss import prepare_queue_loss_schema
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost, TransactionResult
@@ -523,3 +526,37 @@ async def test_evicted_fact_uncertain_receipt_is_probed_without_replay(
     finally:
         release.set()
         await host.aclose()
+
+
+def test_stream_queue_batch_probe_requires_complete_exact_commit(tmp_path):
+    path = tmp_path / "stream-probe.sqlite3"
+    _schema(path)
+    old, current = _item(1, 1, "old"), _item(2, 1, "current")
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", old.fact.when, old.fact.when).projection().canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + current.byte_size + marker_bytes
+    )
+    queue.admit(old)
+    queue.admit(current)
+    attempt = queue.lease_through(current.candidate.order)
+    write = QueueAttemptBatchWrite(attempt, BINDINGS, (_cycle(1), _cycle(2, current)))
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        assert (
+            writer.run(lambda connection: probe_stream_queue_batch(connection, write)) == "absent"
+        )
+        assert writer.run(write) is True
+        assert writer.run(lambda connection: probe_stream_queue_batch(connection, write)) == "exact"
+    finally:
+        writer.close()
+
+    with sqlite3.connect(path) as connection:
+        connection.execute("DELETE FROM stream_queue_losses_v1")
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        with pytest.raises(ValueError, match="partially"):
+            writer.run(lambda connection: probe_stream_queue_batch(connection, write))
+    finally:
+        writer.close()
