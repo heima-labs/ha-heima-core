@@ -4088,3 +4088,19 @@ independent-audit writer, empty-cycle persistence, authenticated complete
 producer inventory or intake proof exists yet. Next A1 action: design and
 test the accepted event/audit admission path and exact writer obligation,
 then handle truly empty cycles. Keep the process gap open.
+
+## Checkpoint — A1 completed-empty-cycle marker, 2026-10-19
+
+The second A1 block extends `storage/loss_free_cycle_owner.py` to commit a
+completed cycle with zero new fact appends. One marker `continuity` obligation
+is registered before seal and resolved only by exact matched COMMIT; the
+zero-fact path has no queue lease. A new success regression first failed on
+the old empty-cycle refusal. Lock-before-COMMIT and lost-receipt-after-COMMIT
+tests cover exact retry for both zero and one fact. Evidence:
+`testing/A1_EMPTY_CYCLE_MARKER.md`; 19 focused and 2,668 full V3 tests passed
+(seed 3145), eight targeted mutants killed, Ruff lint/full format on 205 files,
+mypy on 76 sources and diff check passed. No live HA, process-kill, V2 or
+planning edit occurred. The marker is not a complete intake, producer,
+watermark or gap-closure proof. Next A1 action: implement event and audit
+admission from genuine producer owners and the complete producer inventory;
+keep A2 loss composition and HA activation separate.

@@ -1,4 +1,4 @@
-"""One fact-only, loss-free cycle write; no intake or coverage authority."""
+"""One loss-free cycle write; no intake or coverage authority."""
 
 from ..contracts.instants import EvidenceInstant
 from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
@@ -18,8 +18,8 @@ from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, Wri
 class LossFreeCycleOwner:
     """Bind one accepted state cycle to its exact queue and SQLite attempt.
 
-    This narrow owner cannot handle overflow, events, independent audit or an
-    empty cycle. A refusal leaves the process gap open and issues no coverage,
+    This narrow owner cannot handle overflow, events or independent audit.
+    A refusal leaves the process gap open and issues no coverage,
     producer-completeness, orderly-stop or watermark proof. The caller retains
     the coordinator's active-generation and buffer-forwarding duties.
     """
@@ -48,7 +48,9 @@ class LossFreeCycleOwner:
         self._items: list[PreparedPendingFact] = []
         self._resolutions: list[AccountingResolution] = []
         self._operation: CycleFactBatchWrite | None = None
-        self._active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
+        self._active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt | None] | None = (
+            None
+        )
         self._blocked = False
         self._committed = False
 
@@ -78,12 +80,10 @@ class LossFreeCycleOwner:
             raise
 
     def seal(self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant) -> None:
-        """Require one complete nonempty queue prefix before the SQL attempt."""
+        """Require the complete queue prefix and account the cycle marker."""
         if self._blocked or self._operation is not None or self._committed:
             raise RuntimeError("Cycle is blocked or already sealed")
         self._require_only_owned_obligations()
-        if not self._items:
-            raise RuntimeError("Empty-cycle persistence requires a later continuity owner")
         if self._queue.stream_losses or self._queue.global_loss is not None:
             raise RuntimeError("Loss-free cycle cannot omit queued loss markers")
         if self._queue.pending_orders != tuple(item.candidate.order for item in self._items):
@@ -91,6 +91,8 @@ class LossFreeCycleOwner:
         operation = compose_loss_free_cycle(
             self._run_id, completed, tuple(self._items), completed_at=completed_at
         )
+        marker_item = self._inventory.register("continuity")
+        self._resolutions.append(AccountingResolution(marker_item, "written"))
         self._appends.seal(completed)
         self._operation = operation
 
@@ -99,18 +101,25 @@ class LossFreeCycleOwner:
         if self._operation is None or self._committed or self._active is not None:
             raise RuntimeError("Cycle is unsealed, committed or already dispatched")
         self._require_only_owned_obligations()
-        queue_attempt = self._queue.lease_through(self._items[-1].candidate.order)
-        if queue_attempt.stream_losses or queue_attempt.global_loss is not None:
-            self._queue.retry(queue_attempt)
-            raise RuntimeError("Loss-free cycle cannot omit a newly queued loss marker")
-        lease = queue_attempt.lease
-        if (
-            lease is None
-            or len(lease.items) != len(self._items)
-            or any(actual is not expected for actual, expected in zip(lease.items, self._items))
-        ):
-            self._queue.retry(queue_attempt)
-            raise RuntimeError("Cycle queue lease differs from original accepted facts")
+        queue_attempt: FactQueueAttempt | None = None
+        if not self._items:
+            if self._queue.stream_losses:
+                raise RuntimeError("Loss-free cycle cannot omit a newly queued loss marker")
+            if self._queue.global_loss is not None:
+                raise RuntimeError("Loss-free cycle cannot omit a newly queued loss marker")
+        if self._items:
+            queue_attempt = self._queue.lease_through(self._items[-1].candidate.order)
+            if queue_attempt.stream_losses or queue_attempt.global_loss is not None:
+                self._queue.retry(queue_attempt)
+                raise RuntimeError("Loss-free cycle cannot omit a newly queued loss marker")
+            lease = queue_attempt.lease
+            if (
+                lease is None
+                or len(lease.items) != len(self._items)
+                or any(actual is not expected for actual, expected in zip(lease.items, self._items))
+            ):
+                self._queue.retry(queue_attempt)
+                raise RuntimeError("Cycle queue lease differs from original accepted facts")
         operation = self._operation
         resolutions = tuple(self._resolutions)
 
@@ -123,7 +132,8 @@ class LossFreeCycleOwner:
                 self._host, "facts", resolutions, write, retry_failed=retry_failed
             )
         except Exception:
-            self._queue.retry(queue_attempt)
+            if queue_attempt is not None:
+                self._queue.retry(queue_attempt)
             raise
         self._active = (attempt, queue_attempt)
         return attempt
@@ -142,8 +152,10 @@ class LossFreeCycleOwner:
         queue_attempt = self._active[1]
         self._active = None
         if completion.error is None:
-            self._queue.acknowledge(queue_attempt)
+            if queue_attempt is not None:
+                self._queue.acknowledge(queue_attempt)
             self._committed = True
         else:
-            self._queue.retry(queue_attempt)
+            if queue_attempt is not None:
+                self._queue.retry(queue_attempt)
         return outcome

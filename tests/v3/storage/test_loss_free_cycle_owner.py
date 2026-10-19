@@ -18,6 +18,7 @@ from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fac
 from custom_components.heima.v3.runtime.queue_loss import (
     GLOBAL_LOSS_RESERVE_BYTES,
     LossStreamBinding,
+    StreamQueueLoss,
 )
 from custom_components.heima.v3.runtime.state_acceptance import (
     AcceptedStateTransition,
@@ -78,8 +79,8 @@ def _owner(path, *, capacity=GLOBAL_LOSS_RESERVE_BYTES + 100_000):
 
 
 @pytest.mark.asyncio
-@given(count=st.integers(min_value=1, max_value=4))
-@settings(max_examples=4, deadline=None)
+@given(count=st.integers(min_value=0, max_value=4))
+@settings(max_examples=5, deadline=None)
 async def test_completed_cycle_writes_exact_fact_prefix_and_marker(count):
     with TemporaryDirectory(prefix="heima-loss-free-cycle-") as directory:
         path = Path(directory) / "cycle.sqlite3"
@@ -98,6 +99,7 @@ async def test_completed_cycle_writes_exact_fact_prefix_and_marker(count):
             owner.settle(attempt, completion)
             assert queue.pending_orders == ()
             assert inventory.ranges()[0].outcome == "accounted"
+            assert inventory.through_sequence == count + 1
             with sqlite3.connect(path) as connection:
                 assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (
                     count,
@@ -112,11 +114,15 @@ async def test_completed_cycle_writes_exact_fact_prefix_and_marker(count):
 
 
 @pytest.mark.asyncio
-async def test_locked_sqlite_retains_original_queue_and_accounting_for_explicit_retry(tmp_path):
+@pytest.mark.parametrize("empty", [False, True])
+async def test_locked_sqlite_retains_original_queue_and_accounting_for_explicit_retry(
+    tmp_path, empty
+):
     path = tmp_path / "cycle.sqlite3"
     owner, queue, inventory, host = _owner(path)
     coordinator, cycle = _cycle()
-    owner.admit_state(_transition(coordinator, cycle, "first"))
+    if not empty:
+        owner.admit_state(_transition(coordinator, cycle, "first"))
     coordinator.capture_input_barrier(cycle)
     owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
     lock = sqlite3.connect(path, isolation_level=None)
@@ -126,7 +132,7 @@ async def test_locked_sqlite_retains_original_queue_and_accounting_for_explicit_
         failure = await host.wait(attempt)
         assert failure.error is not None
         owner.settle(attempt, failure)
-        assert len(queue.pending_orders) == 1
+        assert len(queue.pending_orders) == (0 if empty else 1)
         assert inventory.ranges()[0].outcome == "pending"
     finally:
         lock.execute("ROLLBACK")
@@ -137,13 +143,16 @@ async def test_locked_sqlite_retains_original_queue_and_accounting_for_explicit_
         assert success.error is None
         owner.settle(retry, success)
         with sqlite3.connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (1,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (
+                0 if empty else 1,
+            )
     finally:
         await host.aclose()
 
 
 @pytest.mark.asyncio
-async def test_post_commit_lost_receipt_replays_exact_cycle_once(tmp_path):
+@pytest.mark.parametrize("empty", [False, True])
+async def test_post_commit_lost_receipt_replays_exact_cycle_once(tmp_path, empty):
     path = tmp_path / "cycle.sqlite3"
     with sqlite3.connect(path) as connection:
         connection.execute("BEGIN")
@@ -167,7 +176,8 @@ async def test_post_commit_lost_receipt_replays_exact_cycle_once(tmp_path):
     inventory = AccountingInventory()
     owner = LossFreeCycleOwner(queue, inventory, host, run_id="run", cycle_id=1)
     coordinator, cycle = _cycle()
-    owner.admit_state(_transition(coordinator, cycle, "first"))
+    if not empty:
+        owner.admit_state(_transition(coordinator, cycle, "first"))
     coordinator.capture_input_barrier(cycle)
     owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
     try:
@@ -175,7 +185,7 @@ async def test_post_commit_lost_receipt_replays_exact_cycle_once(tmp_path):
         uncertain = await host.wait(first)
         assert uncertain.error is not None
         owner.settle(first, uncertain)
-        assert len(queue.pending_orders) == 1
+        assert len(queue.pending_orders) == (0 if empty else 1)
         assert inventory.ranges()[0].outcome == "pending"
         with sqlite3.connect(path) as connection:
             assert connection.execute(
@@ -187,7 +197,9 @@ async def test_post_commit_lost_receipt_replays_exact_cycle_once(tmp_path):
         owner.settle(replay, exact)
         assert queue.pending_orders == ()
         with sqlite3.connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (1,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (
+                0 if empty else 1,
+            )
     finally:
         await host.aclose()
 
@@ -214,15 +226,104 @@ async def test_overflow_blocks_fact_only_commit_without_erasing_obligation(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_empty_cycle_has_no_fact_only_completion_proof(tmp_path):
+async def test_unsealed_empty_cycle_has_no_completion_proof(tmp_path):
     owner, _, _, host = _owner(tmp_path / "cycle.sqlite3")
     coordinator, cycle = _cycle()
     try:
         with pytest.raises(RuntimeError, match="unsealed"):
             owner.dispatch()
+        coordinator.end_cycle(cycle)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_empty_completed_cycle_commits_one_marker_and_accounts_it(tmp_path):
+    path = tmp_path / "cycle.sqlite3"
+    owner, queue, inventory, host = _owner(path)
+    coordinator, cycle = _cycle()
+    try:
         coordinator.capture_input_barrier(cycle)
-        with pytest.raises(RuntimeError, match="Empty-cycle"):
-            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        attempt = owner.dispatch()
+        completion = await host.wait(attempt)
+        assert completion.error is None
+        owner.settle(attempt, completion)
+        assert queue.pending_orders == ()
+        assert inventory.ranges()[0].outcome == "accounted"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (0,)
+            assert connection.execute(
+                "SELECT run_id, cycle_id FROM cycle_commit_markers_v1"
+            ).fetchall() == [("run", 1)]
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_empty_cycle_rejects_loss_that_opens_after_seal(tmp_path):
+    path = tmp_path / "cycle.sqlite3"
+    owner, queue, inventory, host = _owner(path, capacity=GLOBAL_LOSS_RESERVE_BYTES + 1000)
+    coordinator, cycle = _cycle()
+    try:
+        coordinator.capture_input_barrier(cycle)
+        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        later = build_house_fact(
+            fact_type="signal",
+            value="x" * 5000,
+            where=WHERE,
+            when=EvidenceInstant("2026-10-19T10:00:01.000000+00:00"),
+            source=FactSource("sensor", "sensor.a", correlation_id="next"),
+            confidence=1,
+        ).fact
+        queue.admit(prepare_pending_fact(later, AppendOrder(2, 1), "state"))
+        assert queue.global_loss is not None
+        with pytest.raises(RuntimeError, match="newly queued loss marker"):
+            owner.dispatch()
+        assert inventory.ranges()[0].outcome == "pending"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (0,)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_empty_cycle_rejects_stream_loss_that_opens_after_seal(tmp_path):
+    first_at = EvidenceInstant("2026-10-19T10:00:01.000000+00:00")
+    second_at = EvidenceInstant("2026-10-19T10:00:02.000000+00:00")
+
+    def prepared(when, cycle_id):
+        fact = build_house_fact(
+            fact_type="signal",
+            value="x" * 500,
+            where=WHERE,
+            when=when,
+            source=FactSource("sensor", "sensor.a", correlation_id="next"),
+            confidence=1,
+        ).fact
+        return prepare_pending_fact(fact, AppendOrder(cycle_id, 1), "state")
+
+    first, second = prepared(first_at, 2), prepared(second_at, 3)
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", first_at, first_at).projection().canonical_bytes
+    )
+    owner, queue, inventory, host = _owner(
+        tmp_path / "cycle.sqlite3",
+        capacity=GLOBAL_LOSS_RESERVE_BYTES + second.byte_size + marker_bytes,
+    )
+    coordinator, cycle = _cycle()
+    try:
+        coordinator.capture_input_barrier(cycle)
+        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        queue.admit(first)
+        queue.admit(second)
+        assert queue.stream_losses
+        assert queue.global_loss is None
+        with pytest.raises(RuntimeError, match="newly queued loss marker"):
+            owner.dispatch()
+        assert inventory.ranges()[0].outcome == "pending"
     finally:
         await host.aclose()
 

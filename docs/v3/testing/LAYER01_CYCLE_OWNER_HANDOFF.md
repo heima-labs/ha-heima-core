@@ -81,3 +81,7 @@ successful fact batch into `inventory_complete=True` or a closed gap.
 the first two blocks for already accepted state transitions only. See
 `testing/LOSS_FREE_CYCLE_OWNER.md` for test evidence and limitations. The third
 block, active source ownership and HA integration remain open.
+
+**Later A1 correction:** the same owner now also writes a marker for an empty
+completed cycle and accounts that marker as a continuity obligation; see
+`A1_EMPTY_CYCLE_MARKER.md`. Independent audit and loss composition remain open.

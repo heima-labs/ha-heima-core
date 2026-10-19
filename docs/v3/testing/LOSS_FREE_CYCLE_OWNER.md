@@ -10,8 +10,11 @@ SQLite worker. `AccountingInventory` checks exact membership before COMMIT;
 the queue is acknowledged only after matched settlement. Failed or uncertain
 writes retain the same references for explicit exact replay.
 
-The owner refuses overflow, existing loss markers, empty cycles, foreign queue
-prefixes and missing append positions. It handles only state facts and does
+The owner refuses overflow, existing loss markers, foreign queue prefixes,
+missing append positions and independent obligations that it cannot write.
+It now accepts a genuinely completed cycle with zero fact appends, recording
+one accounted `CycleCommitMarker` through the same matched SQLite worker.
+It handles only state facts and does
 not own source/generation authority, HA intake, events, audits, durability
 watermark, baseline validity, historical completeness or gap closure. It is
 not yet connected to HA and cannot be used alone as the full runtime owner.
@@ -22,7 +25,12 @@ not yet connected to HA and cannot be used alone as the full runtime owner.
 | SQLite lock before COMMIT | Pending queue/accounting refs remain; explicit retry succeeds | `test_locked_sqlite_retains_original_queue_and_accounting_for_explicit_retry` |
 | COMMIT succeeds, receipt lost | Replay produces one fact/marker; only retry settles refs | `test_post_commit_lost_receipt_replays_exact_cycle_once` |
 | Capacity below fact size or prior global marker | Refuse fact-only completion; no marker written | Capacity and global-loss tests |
-| Empty cycle or unregistered final ordinal | No completion proof | Empty and missing-append tests |
+| Empty cycle without a completed boundary, or unregistered final ordinal | No completion proof | Unsealed and missing-append tests |
+| Completed empty cycle, no loss | Marker and accounting item commit atomically | Empty-cycle test |
+
+Subsequent evidence for the empty-cycle extension is in
+`A1_EMPTY_CYCLE_MARKER.md`; the counts below describe the original fact-only
+slice, before that extension.
 
 **Five methods.** The table covers the distinct decisions. Boundary tests use
 queue capacity at fact size minus one, exactly at it, and plus one, in addition

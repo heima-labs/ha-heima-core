@@ -57,10 +57,12 @@ l'istanza HA V3 isolata. Niente modifiche V2, push, merge o deployment impliciti
   accettano un inventario parziale. SQLite reale per i receipt successivi.
 - **Sblocca:** A2 e la prova di ciclo completo, ancora senza intake HA.
 
-Primo sottoblocco completato: il fact-only owner rifiuta un'obbligazione
-indipendente registrata prima del seal o prima del dispatch; evidenza in
-`testing/A1_INDEPENDENT_OBLIGATION.md`. Restano admission event/audit, ciclo
-vuoto e autorità del set completo di produttori.
+Primi sottoblocchi completati: il fact-only owner rifiuta un'obbligazione
+indipendente registrata prima del seal o prima del dispatch e registra un
+marker contabilizzato anche per un ciclo completato senza nuove fact;
+evidenze in `testing/A1_INDEPENDENT_OBLIGATION.md` e
+`testing/A1_EMPTY_CYCLE_MARKER.md`. Restano admission event/audit e autorità
+del set completo di produttori.
 
 ### A2. Persistenza atomica, overflow e receipt esatti
 
