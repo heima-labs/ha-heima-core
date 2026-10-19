@@ -3919,3 +3919,21 @@ HA, crash, planning or V2 change was made.
 Next: stage authentic Topology against these Room/Zone candidates, then replace
 Sensor's declaration-only spatial inputs with those staged records. Continue
 Fusion/Actuator/formula and cross-layer staging before any composed activation.
+
+## Checkpoint — Topology candidate staging, 2026-10-19
+
+Continued from committed `1356b73`; planning remains `9b93c16` and was
+read-only. Added `runtime/topology_staging.py`: immutable Openings are checked
+against staged Rooms; connections, exterior-facing exposure, enclosure and
+floor views are derived and read-only. Passage, floor and closed-vocabulary
+rules follow planning Layer 1 §7. No topology id, live opening state or
+independently authored connection was introduced. This is still a candidate,
+not a durable Layer-2 RegistryGeneration.
+
+Evidence: `testing/TOPOLOGY_STAGING.md`; 11 targeted and 2,621 full V3 tests
+passed (seed 3145), three targeted mutants killed, Ruff lint, touched-file
+format, mypy on 75 sources and diff check passed. The prior repository-wide
+format check reported four older files; no live HA/crash test or V2/planning
+edit was made. Next: replace Sensor candidate zone-id/opening declarations
+with authenticated `StagedZoneInventory` and `StagedTopology` inputs, then
+continue Layer-2 fusion and cross-layer staging. No manifest or gap closure.
