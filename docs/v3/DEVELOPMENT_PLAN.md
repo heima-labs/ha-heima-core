@@ -71,8 +71,8 @@ l'istanza HA V3 isolata. Niente modifiche V2, push, merge o deployment impliciti
 
 - **Dipende da:** owner fact-only, `StateAcceptanceCoordinator`,
   `CycleAppendAccounting`, `FactRetryQueue`, `SQLiteWriterHost`.
-- **Motivo:** oggi un COMMIT di fact/marker non include eventi, audit
-  indipendenti, cicli vuoti o l'intero set di produttori. Non può certificare
+- **Motivo:** oggi un COMMIT di fact/marker include eventi già preparati e
+  cicli vuoti, ma non audit indipendenti o l'intero set di produttori. Non può certificare
   una sorgente o un ciclo completo (Layer 0 §§4.1, 4.4, 4.6; Layer 1 §3).
 - **Risultato:** un'unica ammissione coordinata assegna append order, registra
   l'obbligazione prima della coda e conserva errori e mancati produttori come
@@ -107,6 +107,14 @@ anticipare questa prova. Questo non anticipa lo sviluppo dei Layer 3–6: i
 meccanismi di persistenza Layer 0/1 proseguono in A2–A4.
 
 ### A2. Persistenza atomica, overflow e receipt esatti
+
+Primo sottoblocco completato: `QueueAttemptBatchWrite` compone SQL atomico
+da uno snapshot originale della coda per bindings, loss stream/global, fact e
+marker di ciclo, e seed di baseline. I test con writer trattenuto coprono
+perdite sorte durante un write precedente; evidenza in
+`testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`. Resta da collegare ammissione,
+obbligazioni A1 e settlement esatto; questo valore SQL non dà da solo un
+receipt contabile o un ack della coda.
 
 - **Dipende da:** meccanismo di admission/accounting A1 già verificato e tabelle
   create al bootstrap; l'autorità completa dei produttori resta un gate D1.

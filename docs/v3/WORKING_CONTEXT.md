@@ -4176,3 +4176,31 @@ overflow regression and matched queue-loss/baseline-validity SQL obligations.
 Do not implement the new people/guest producers until the report's relevant
 spec decisions are resolved. Keep the process gap open; do not infer producer
 completeness or ingress authority from these source types.
+
+## Checkpoint — A2 original queue-attempt SQL composition, 2026-10-19
+
+After clean `ac7dc0b`, planning remained clean/read-only at `bea1204`.
+`storage/sqlite_queue_attempt_batch.py` now composes a captured queue lease,
+stream bindings and loss metadata, cycle fact/marker write and optional
+baseline seeds in one SQLite transaction. It validates original prepared-ref
+identity and seed membership, persists global invalidation before dependent
+facts, and leaves queue acknowledgement to the matched writer owner. Real
+SQLite tests cover overflow while an older worker is held, both success and
+pre-COMMIT failure, global marker extension during a write, atomic rollback
+of a bad seed, exact replay, and reserve/identity boundaries. New files:
+`storage/sqlite_queue_attempt_batch.py`,
+`tests/v3/storage/test_sqlite_queue_attempt_batch.py`,
+`tests/v3/mutation_sqlite_queue_attempt_batch.py`,
+`testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`; this context, resume prompt and
+plan also change. Eight focused and 2,715 full V3 tests passed (seed 3145);
+four selected mutants killed; Ruff lint/format on 208 files, mypy on 77
+sources and diff check passed. No live HA/process-kill/deployment test ran.
+
+A1 remains dependent on real event/audit producers and the active composed
+manifest. The A2 compositor does not register accounting obligations, prove
+source authority, resolve failed in-flight discarded fact obligations, settle
+a host attempt or acknowledge the queue. Exact next step: create an admission
+and settlement owner over the original queue attempt and `AccountingInventory`,
+first testing a failed or uncertain in-flight write whose fact was discarded.
+It must durably declare that loss and resolve its original obligation before
+any prefix, gap or watermark proof. Keep the process gap open.

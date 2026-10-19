@@ -662,3 +662,16 @@ Next code step is A2: write an in-flight overflow regression, then compose
 matched queue-loss and baseline-validity SQL obligations without closing the
 process gap or claiming a complete active producer inventory. Commit each
 completed verified block; no push, merge or deployment.
+
+## Latest next action — A2 queue-attempt composition, 2026-10-19
+
+Read final WORKING_CONTEXT, `testing/A2_QUEUE_ATTEMPT_COMPOSITION.md` and the
+A1/A2 plan. Planning was clean/read-only at `bea1204`. A captured queue
+attempt now has one atomic SQLite compositor for bindings, stream/global loss,
+cycle facts/marker and baseline seeds. Eight focused and 2,715 full tests,
+Ruff, mypy, diff and four selected mutations passed. It is not yet connected
+to complete A1 accounting or a matched queue-ack owner. Next: regression for
+a failed/uncertain in-flight write whose leased fact is discarded, then an
+owner that durably declares its loss and resolves the original obligation
+through exact writer settlement. Do not grant active producer, complete-intake,
+watermark or gap-closure proof. Commit each verified block; no push/merge/deploy.
