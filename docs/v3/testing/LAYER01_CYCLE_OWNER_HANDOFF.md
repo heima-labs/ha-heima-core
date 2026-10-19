@@ -76,3 +76,8 @@ tables, but opens only a conservative process interruption.
 The first two blocks are deliberately narrower than a complete cycle owner.
 Their APIs must keep the absent proof explicit so a caller cannot convert a
 successful fact batch into `inventory_complete=True` or a closed gap.
+
+**Status after this handoff:** `storage/loss_free_cycle_owner.py` implements
+the first two blocks for already accepted state transitions only. See
+`testing/LOSS_FREE_CYCLE_OWNER.md` for test evidence and limitations. The third
+block, active source ownership and HA integration remain open.

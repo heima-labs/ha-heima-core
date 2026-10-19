@@ -1,0 +1,141 @@
+"""One fact-only, loss-free cycle write; no intake or coverage authority."""
+
+from ..contracts.instants import EvidenceInstant
+from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
+from ..runtime.pending_facts import PreparedPendingFact, prepare_pending_fact
+from ..runtime.persistence_health import DurableWriteOutcome
+from ..runtime.state_acceptance import AcceptedStateTransition, CompletedCycleBoundary
+from .accounting_inventory import (
+    AccountedSQLResult,
+    AccountingInventory,
+    AccountingResolution,
+)
+from .cycle_append_accounting import CycleAppendAccounting
+from .sqlite_cycle_batch import CycleFactBatchWrite, compose_loss_free_cycle
+from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
+
+
+class LossFreeCycleOwner:
+    """Bind one accepted state cycle to its exact queue and SQLite attempt.
+
+    This narrow owner cannot handle overflow, events, independent audit or an
+    empty cycle. A refusal leaves the process gap open and issues no coverage,
+    producer-completeness, orderly-stop or watermark proof. The caller retains
+    the coordinator's active-generation and buffer-forwarding duties.
+    """
+
+    def __init__(
+        self,
+        queue: FactRetryQueue,
+        inventory: AccountingInventory,
+        host: SQLiteWriterHost,
+        *,
+        run_id: str,
+        cycle_id: int,
+    ) -> None:
+        if type(queue) is not FactRetryQueue or type(inventory) is not AccountingInventory:
+            raise TypeError("Cycle owner requires its concrete queue and accounting inventory")
+        if type(host) is not SQLiteWriterHost:
+            raise TypeError("Cycle owner requires its serialized writer host")
+        if type(run_id) is not str or not run_id:
+            raise ValueError("Cycle owner requires a nonempty run id")
+        self._queue = queue
+        self._inventory = inventory
+        self._host = host
+        self._run_id = run_id
+        self._appends = CycleAppendAccounting(inventory, cycle_id)
+        self._items: list[PreparedPendingFact] = []
+        self._resolutions: list[AccountingResolution] = []
+        self._operation: CycleFactBatchWrite | None = None
+        self._active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
+        self._blocked = False
+        self._committed = False
+
+    def admit_state(self, transition: AcceptedStateTransition) -> None:
+        """Register before queue handoff on the coordinator thread, without await."""
+        if self._blocked or self._operation is not None or self._committed:
+            raise RuntimeError("Cycle admission is blocked or closed")
+        try:
+            if type(transition) is not AcceptedStateTransition:
+                raise TypeError("Cycle owner needs an accepted state transition")
+            AcceptedStateTransition.__post_init__(transition)
+            prepared = prepare_pending_fact(transition.fact, transition.order, "state")
+            obligation = self._appends.register_append(transition.order, "fact")
+            self._items.append(prepared)
+            self._resolutions.append(AccountingResolution(obligation, "written"))
+            admission = self._queue.admit(prepared)
+            if admission.discarded:
+                self._blocked = True
+                raise RuntimeError("Loss-free cycle cannot admit an overflowed fact")
+        except Exception:
+            self._blocked = True
+            raise
+
+    def seal(self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant) -> None:
+        """Require one complete nonempty queue prefix before the SQL attempt."""
+        if self._blocked or self._operation is not None or self._committed:
+            raise RuntimeError("Cycle is blocked or already sealed")
+        if not self._items:
+            raise RuntimeError("Empty-cycle persistence requires a later continuity owner")
+        if self._queue.stream_losses or self._queue.global_loss is not None:
+            raise RuntimeError("Loss-free cycle cannot omit queued loss markers")
+        if self._queue.pending_orders != tuple(item.candidate.order for item in self._items):
+            raise RuntimeError("Fact queue differs from this cycle's accepted append inventory")
+        operation = compose_loss_free_cycle(
+            self._run_id, completed, tuple(self._items), completed_at=completed_at
+        )
+        self._appends.seal(completed)
+        self._operation = operation
+
+    def dispatch(self, *, retry_failed: bool = False) -> WriterAttempt[AccountedSQLResult]:
+        """Lease original refs; SQL checks exact accounting membership before COMMIT."""
+        if self._operation is None or self._committed or self._active is not None:
+            raise RuntimeError("Cycle is unsealed, committed or already dispatched")
+        queue_attempt = self._queue.lease_through(self._items[-1].candidate.order)
+        if queue_attempt.stream_losses or queue_attempt.global_loss is not None:
+            self._queue.retry(queue_attempt)
+            raise RuntimeError("Loss-free cycle cannot omit a newly queued loss marker")
+        lease = queue_attempt.lease
+        if (
+            lease is None
+            or len(lease.items) != len(self._items)
+            or any(actual is not expected for actual, expected in zip(lease.items, self._items))
+        ):
+            self._queue.retry(queue_attempt)
+            raise RuntimeError("Cycle queue lease differs from original accepted facts")
+        operation = self._operation
+        resolutions = tuple(self._resolutions)
+
+        def write(connection):
+            result = operation(connection)
+            return TransactionResult(AccountedSQLResult(resolutions), result.inserted)
+
+        try:
+            attempt = self._inventory.dispatch(
+                self._host, "facts", resolutions, write, retry_failed=retry_failed
+            )
+        except Exception:
+            self._queue.retry(queue_attempt)
+            raise
+        self._active = (attempt, queue_attempt)
+        return attempt
+
+    def settle(
+        self,
+        attempt: WriterAttempt[AccountedSQLResult],
+        completion: WriterCompletion[AccountedSQLResult],
+    ) -> DurableWriteOutcome | None:
+        """Acknowledge original refs only after their matched durable completion."""
+        if self._active is None or self._active[0] is not attempt:
+            raise RuntimeError("Cycle writer attempt is not current")
+        outcome = self._inventory.settle(
+            self._host, attempt, completion, retained=completion.error is not None
+        )
+        queue_attempt = self._active[1]
+        self._active = None
+        if completion.error is None:
+            self._queue.acknowledge(queue_attempt)
+            self._committed = True
+        else:
+            self._queue.retry(queue_attempt)
+        return outcome

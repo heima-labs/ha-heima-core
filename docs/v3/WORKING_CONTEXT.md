@@ -4023,3 +4023,22 @@ accounting item before queue handoff and fail closed on admission errors. A
 loss-free fact batch cannot authorize watermark advancement, complete intake,
 orderly stop or process/global-gap closure. The worktree remains scoped to V3;
 planning and V2 were not edited.
+
+## Checkpoint — fact-only loss-free cycle owner, 2026-10-19
+
+Added `storage/loss_free_cycle_owner.py` as one bounded coordinator-side bridge
+for already accepted state transitions. It binds each append to one accounting
+item before queue admission, requires the full completed append boundary,
+refuses overflow or queued loss metadata, and writes the original fact refs
+plus marker through the serialized SQLite host. Only matched COMMIT settlement
+acknowledges the queue; failed or uncertain writes keep refs for exact replay.
+It rejects empty cycles and has no HA/source-generation, event, independent
+audit, baseline, watermark, orderly-stop or gap-closure authority. Evidence:
+`testing/LOSS_FREE_CYCLE_OWNER.md`; ten focused and 2,652 full V3 tests passed
+(seed 3145), three targeted mutants killed, Ruff lint/full format on 205 files,
+mypy on 76 sources and diff check passed. No live HA or process-kill test ran.
+
+Next: expand the same owner to events, independent audit and durable loss/
+validity/continuity composition. Verify in-flight overflow and crash windows
+before any accounted-prefix proof or HA lifecycle wiring. Keep the isolated
+HA process gap open and do not infer active configuration from test values.

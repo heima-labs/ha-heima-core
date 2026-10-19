@@ -1,0 +1,292 @@
+"""Fact-only cycle owner through queue, accounting and a real SQLite worker."""
+
+import sqlite3
+from functools import partial
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from custom_components.heima.v3.contracts.fact_sources import FactSource
+from custom_components.heima.v3.contracts.house_facts import build_house_fact
+from custom_components.heima.v3.contracts.instants import EvidenceInstant
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.fact_retry_queue import FactRetryQueue
+from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
+from custom_components.heima.v3.runtime.queue_loss import (
+    GLOBAL_LOSS_RESERVE_BYTES,
+    LossStreamBinding,
+)
+from custom_components.heima.v3.runtime.state_acceptance import (
+    AcceptedStateTransition,
+    AppendOrder,
+    StateAcceptanceCoordinator,
+)
+from custom_components.heima.v3.runtime.state_producers import PreparedStateProducerGeneration
+from custom_components.heima.v3.storage.accounting_inventory import AccountingInventory
+from custom_components.heima.v3.storage.loss_free_cycle_owner import LossFreeCycleOwner
+from custom_components.heima.v3.storage.sqlite_cycle_batch import prepare_cycle_batch_schema
+from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost
+
+WHEN = EvidenceInstant("2026-10-19T10:00:00.000000+00:00")
+DONE = EvidenceInstant("2026-10-19T10:00:00.000001+00:00")
+WHERE = Location("casa")
+
+
+def _store(path: Path) -> SQLiteWriterHost:
+    with sqlite3.connect(path) as connection:
+        connection.execute("BEGIN")
+        prepare_cycle_batch_schema(connection)
+    return SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+
+
+def _cycle():
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    cycle = coordinator.begin_cycle(WHEN, "origin")
+    return coordinator, cycle
+
+
+def _transition(coordinator, cycle, value):
+    fact = build_house_fact(
+        fact_type="signal",
+        value=value,
+        where=WHERE,
+        when=WHEN,
+        source=FactSource("sensor", "sensor.a", correlation_id="origin"),
+        confidence=1,
+    ).fact
+    return AcceptedStateTransition(fact, coordinator.allocate_order(cycle))
+
+
+def _owner(path, *, capacity=GLOBAL_LOSS_RESERVE_BYTES + 100_000):
+    queue = FactRetryQueue(
+        (LossStreamBinding("state.signal", "state", "signal", WHERE),),
+        capacity_bytes=capacity,
+    )
+    inventory = AccountingInventory()
+    host = _store(path)
+    return (
+        LossFreeCycleOwner(queue, inventory, host, run_id="run", cycle_id=1),
+        queue,
+        inventory,
+        host,
+    )
+
+
+@pytest.mark.asyncio
+@given(count=st.integers(min_value=1, max_value=4))
+@settings(max_examples=4, deadline=None)
+async def test_completed_cycle_writes_exact_fact_prefix_and_marker(count):
+    with TemporaryDirectory(prefix="heima-loss-free-cycle-") as directory:
+        path = Path(directory) / "cycle.sqlite3"
+        owner, queue, inventory, host = _owner(path)
+        coordinator, cycle = _cycle()
+        try:
+            for index in range(count):
+                owner.admit_state(_transition(coordinator, cycle, f"value-{index}"))
+            coordinator.capture_input_barrier(cycle)
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+            attempt = owner.dispatch()
+            with pytest.raises(RuntimeError, match="already dispatched"):
+                owner.dispatch()
+            completion = await host.wait(attempt)
+            assert completion.error is None
+            owner.settle(attempt, completion)
+            assert queue.pending_orders == ()
+            assert inventory.ranges()[0].outcome == "accounted"
+            with sqlite3.connect(path) as connection:
+                assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (
+                    count,
+                )
+                assert connection.execute(
+                    "SELECT run_id, cycle_id FROM cycle_commit_markers_v1"
+                ).fetchall() == [("run", 1)]
+            with pytest.raises(RuntimeError, match="committed"):
+                owner.dispatch()
+        finally:
+            await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_locked_sqlite_retains_original_queue_and_accounting_for_explicit_retry(tmp_path):
+    path = tmp_path / "cycle.sqlite3"
+    owner, queue, inventory, host = _owner(path)
+    coordinator, cycle = _cycle()
+    owner.admit_state(_transition(coordinator, cycle, "first"))
+    coordinator.capture_input_barrier(cycle)
+    owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+    lock = sqlite3.connect(path, isolation_level=None)
+    lock.execute("BEGIN EXCLUSIVE")
+    try:
+        attempt = owner.dispatch()
+        failure = await host.wait(attempt)
+        assert failure.error is not None
+        owner.settle(attempt, failure)
+        assert len(queue.pending_orders) == 1
+        assert inventory.ranges()[0].outcome == "pending"
+    finally:
+        lock.execute("ROLLBACK")
+        lock.close()
+    try:
+        retry = owner.dispatch(retry_failed=True)
+        success = await host.wait(retry)
+        assert success.error is None
+        owner.settle(retry, success)
+        with sqlite3.connect(path) as connection:
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (1,)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_post_commit_lost_receipt_replays_exact_cycle_once(tmp_path):
+    path = tmp_path / "cycle.sqlite3"
+    with sqlite3.connect(path) as connection:
+        connection.execute("BEGIN")
+        prepare_cycle_batch_schema(connection)
+    lose_first_receipt = {"value": True}
+
+    class LostReceiptWriter(SQLiteTransactionWriter):
+        def run(self, operation):
+            result = super().run(operation)
+            if lose_first_receipt["value"]:
+                lose_first_receipt["value"] = False
+                self.close()
+                raise RuntimeError("injected lost receipt after COMMIT")
+            return result
+
+    host = SQLiteWriterHost(partial(LostReceiptWriter, path, busy_timeout_ms=0))
+    queue = FactRetryQueue(
+        (LossStreamBinding("state.signal", "state", "signal", WHERE),),
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000,
+    )
+    inventory = AccountingInventory()
+    owner = LossFreeCycleOwner(queue, inventory, host, run_id="run", cycle_id=1)
+    coordinator, cycle = _cycle()
+    owner.admit_state(_transition(coordinator, cycle, "first"))
+    coordinator.capture_input_barrier(cycle)
+    owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+    try:
+        first = owner.dispatch()
+        uncertain = await host.wait(first)
+        assert uncertain.error is not None
+        owner.settle(first, uncertain)
+        assert len(queue.pending_orders) == 1
+        assert inventory.ranges()[0].outcome == "pending"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (1,)
+        replay = owner.dispatch(retry_failed=True)
+        exact = await host.wait(replay)
+        assert exact.error is None and exact.outcome is None
+        owner.settle(replay, exact)
+        assert queue.pending_orders == ()
+        with sqlite3.connect(path) as connection:
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (1,)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_overflow_blocks_fact_only_commit_without_erasing_obligation(tmp_path):
+    path = tmp_path / "cycle.sqlite3"
+    owner, queue, inventory, host = _owner(path, capacity=GLOBAL_LOSS_RESERVE_BYTES)
+    coordinator, cycle = _cycle()
+    try:
+        with pytest.raises(RuntimeError, match="overflowed fact"):
+            owner.admit_state(_transition(coordinator, cycle, "first"))
+        assert inventory.ranges()[0].outcome == "pending"
+        assert queue.global_loss is not None
+        coordinator.capture_input_barrier(cycle)
+        with pytest.raises(RuntimeError, match="blocked"):
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (0,)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_empty_cycle_has_no_fact_only_completion_proof(tmp_path):
+    owner, _, _, host = _owner(tmp_path / "cycle.sqlite3")
+    coordinator, cycle = _cycle()
+    try:
+        with pytest.raises(RuntimeError, match="unsealed"):
+            owner.dispatch()
+        coordinator.capture_input_barrier(cycle)
+        with pytest.raises(RuntimeError, match="Empty-cycle"):
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_unregistered_final_append_cannot_be_written_as_complete_cycle(tmp_path):
+    owner, queue, inventory, host = _owner(tmp_path / "cycle.sqlite3")
+    coordinator, cycle = _cycle()
+    try:
+        owner.admit_state(_transition(coordinator, cycle, "first"))
+        coordinator.capture_input_barrier(cycle)
+        coordinator.allocate_order(cycle)
+        with pytest.raises(ValueError, match="every allocated append"):
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        assert len(queue.pending_orders) == 1
+        assert inventory.ranges()[0].outcome == "pending"
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("offset", [-1, 0, 1])
+async def test_queue_capacity_boundary_is_fail_closed(tmp_path, offset):
+    coordinator, cycle = _cycle()
+    transition = _transition(coordinator, cycle, "first")
+    prepared = prepare_pending_fact(transition.fact, transition.order, "state")
+    owner, queue, inventory, host = _owner(
+        tmp_path / "cycle.sqlite3",
+        capacity=GLOBAL_LOSS_RESERVE_BYTES + prepared.byte_size + offset,
+    )
+    try:
+        if offset < 0:
+            with pytest.raises(RuntimeError, match="overflowed fact"):
+                owner.admit_state(transition)
+            assert inventory.ranges()[0].outcome == "pending"
+            assert queue.global_loss is not None
+        else:
+            owner.admit_state(transition)
+            assert queue.pending_orders == (transition.order,)
+            assert queue.global_loss is None
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_existing_global_loss_marker_cannot_be_silently_acknowledged(tmp_path):
+    path = tmp_path / "cycle.sqlite3"
+    owner, queue, _, host = _owner(path, capacity=GLOBAL_LOSS_RESERVE_BYTES + 1000)
+    prior_fact = build_house_fact(
+        fact_type="signal",
+        value="x" * 5000,
+        where=WHERE,
+        when=EvidenceInstant("2026-10-19T09:59:59.000000+00:00"),
+        source=FactSource("sensor", "sensor.a", correlation_id="origin"),
+        confidence=1,
+    ).fact
+    queue.admit(prepare_pending_fact(prior_fact, AppendOrder(0, 1), "state"))
+    assert queue.global_loss is not None
+    coordinator, cycle = _cycle()
+    try:
+        owner.admit_state(_transition(coordinator, cycle, "short"))
+        coordinator.capture_input_barrier(cycle)
+        with pytest.raises(RuntimeError, match="queued loss markers"):
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        assert queue.global_loss is not None
+    finally:
+        await host.aclose()
