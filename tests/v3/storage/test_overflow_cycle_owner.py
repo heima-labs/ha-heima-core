@@ -262,3 +262,55 @@ async def test_precommit_failure_preserves_original_membership_for_exact_retry(
             ).fetchone() == (1,)
     finally:
         await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_committed_write_with_lost_receipt_settles_on_exact_replay(tmp_path, monkeypatch):
+    path = tmp_path / "lost-receipt.sqlite3"
+    coordinator, cycle = _cycle()
+    lost = _item(coordinator, cycle, "lost")
+    owner, queue, inventory, host = _owner(path, GLOBAL_LOSS_RESERVE_BYTES, epoch_id="epoch-1")
+    original_run = SQLiteTransactionWriter.run
+    calls = 0
+
+    def lose_first_receipt(self, operation):
+        nonlocal calls
+        result = original_run(self, operation)
+        calls += 1
+        if calls == 1:
+            self.close()
+            raise RuntimeError("receipt lost after COMMIT")
+        return result
+
+    try:
+        owner.admit_prepared(lost)
+        coordinator.capture_input_barrier(cycle)
+        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_first_receipt)
+        first = owner.dispatch()
+        uncertain = await host.wait(first)
+        assert isinstance(uncertain.error, RuntimeError)
+        assert uncertain.outcome == "uncertain"
+        owner.settle(first, uncertain)
+        assert inventory.ranges()[0].outcome == "pending"
+        assert queue.global_loss is not None
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM global_queue_loss_epochs_v1"
+            ).fetchone() == (1,)
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (1,)
+        retry = owner.dispatch(retry_failed=True)
+        exact = await host.wait(retry)
+        assert exact.error is None
+        assert exact.outcome is None  # exact SQL replay changed no durable row
+        owner.settle(retry, exact)
+        assert calls == 2
+        assert inventory.ranges()[0].outcome == "accounted"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM global_queue_loss_epochs_v1"
+            ).fetchone() == (1,)
+    finally:
+        await host.aclose()

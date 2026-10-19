@@ -691,3 +691,8 @@ after an uncertain old write, using the atomic prior-cycle probe to choose
 written versus loss-declared membership. Keep active producer, audit, intake,
 watermark and gap-closure proof open. Commit each verified block; no push,
 merge or deployment.
+
+The owner also has a post-COMMIT lost-receipt regression: an uncertain host
+result retains obligations and queue work; exact no-op replay settles them.
+Seven focused and 2,730 full tests pass. This does not yet cover an eviction
+that occurs while the older uncertain writer is in flight.

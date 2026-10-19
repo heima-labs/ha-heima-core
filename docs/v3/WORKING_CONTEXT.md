@@ -4248,3 +4248,18 @@ producers, independent audits and
 complete intake remain unavailable; no prefix/watermark/closure proof issued.
 Exact next action: compose the old-cycle probe with original fact obligation
 dispositions in a wider owner, covering both exact and absent old results.
+
+## Checkpoint — A2 post-COMMIT lost receipt replay, 2026-10-19
+
+After `c173c49`, a real SQLite regression injects a lost receipt after
+successful COMMIT. The host reports uncertain; the owner retains the original
+accounting obligations and queue marker. Explicit retry replays the same SQL
+as a no-op, then matched settlement resolves the obligations and acknowledges
+the queue. Global epoch and cycle marker remain single rows. Changed files:
+`tests/v3/storage/test_overflow_cycle_owner.py`, the A2 overflow evidence,
+this context and resume prompt. Seven focused and 2,730 full V3 tests passed
+(seed 3145); Ruff lint/format, mypy on 78 sources and diff check passed. Six
+selected owner mutants remain killed. No live HA/process-kill test ran. This
+does not handle later in-flight eviction or multi-cycle settlement. Exact next
+action remains a wider coordinator combining prior-cycle SQL probe with the
+original fact dispositions for exact and absent old writes.
