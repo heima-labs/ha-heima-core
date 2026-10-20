@@ -749,3 +749,7 @@ The batch probe now supports no-loss/no-seed cycle fact/marker writes: absent, e
 ## Latest next action — A2 reusable ordinary cycle owner, 2026-10-20
 
 The owner now accepts further loss-free cycles after a clean success, recovers a lost ordinary receipt, and proves a prior loss without demanding its already acknowledged marker in the queue when a new no-loss cycle arrived during the older write. Real SQLite tests, 2,780 full V3 tests (seed 3145), mypy 79 sources, Ruff and 18 selected owner mutants pass. See `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. Next: bounded unresolved accounting under prolonged outage, independent audit inventory and baseline admission/settlement. No A1 producer/coverage authority. Planning read-only at `bea1204`; commit verified blocks, no push/merge/deploy.
+
+## Latest next action — A2 in-flight audit event accounting, 2026-10-20
+
+The owner now explicitly registers `audit` obligations for event facts in first and later cycles, resolves evicted audits only with durable loss, and rejects a state fact claiming audit. Real SQLite and generated append-count tests pass; full V3 2,785 passed (seed 3145), mypy 79 sources, Ruff and 20 selected owner mutants pass. See `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. Next: bounded pending inventory and continuity-boundary retention during long outage, then baseline admission/settlement. Audit producer construction and A1 completeness remain separate. Planning read-only at `bea1204`; commit verified blocks, no push/merge/deploy.

@@ -39,6 +39,10 @@ from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost
 
 WHERE = Location("casa")
 BINDINGS = (LossStreamBinding("state.signal", "state", "signal", WHERE),)
+AUDIT_BINDINGS = (
+    *BINDINGS,
+    LossStreamBinding("event.audit", "event", "audit.event", WHERE),
+)
 
 
 def _item(coordinator, cycle, value):
@@ -53,6 +57,18 @@ def _item(coordinator, cycle, value):
     return prepare_pending_fact(fact, coordinator.allocate_order(cycle), "state")
 
 
+def _audit_item(coordinator, cycle, value):
+    fact = build_house_fact(
+        fact_type="audit.event",
+        value=value,
+        where=WHERE,
+        when=cycle.when,
+        source=FactSource("system", "layer0.audit", correlation_id="origin"),
+        confidence=1,
+    ).fact
+    return prepare_pending_fact(fact, coordinator.allocate_order(cycle), "event")
+
+
 def _complete(coordinator, cycle):
     coordinator.capture_input_barrier(cycle)
     return coordinator.complete_cycle(cycle)
@@ -64,6 +80,204 @@ def _schema(path):
         prepare_cycle_batch_schema(connection)
         prepare_queue_loss_schema(connection)
         prepare_global_queue_loss_schema(connection)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("old_durable", [False, True])
+async def test_inflight_audit_event_has_its_own_written_or_loss_obligation(
+    tmp_path, monkeypatch, old_durable
+):
+    path = tmp_path / "inflight-audit.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    first = coordinator.begin_cycle(EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin")
+    audit = _audit_item(coordinator, first, "A" * 800)
+    marker_bytes = len(
+        StreamQueueLoss("event.audit", audit.fact.when, audit.fact.when)
+        .projection()
+        .canonical_bytes
+    )
+    queue = FactRetryQueue(
+        AUDIT_BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + audit.byte_size + marker_bytes,
+    )
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, AUDIT_BINDINGS, run_id="run")
+    original_write = QueueAttemptBatchWrite.__call__
+    original_run = SQLiteTransactionWriter.run
+    started, release = Event(), Event()
+    writes = 0
+    runs = 0
+
+    def held_old(self, connection):
+        nonlocal writes
+        writes += 1
+        if writes == 1:
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError("old audit write was not released")
+            if not old_durable:
+                raise RuntimeError("old audit failed before COMMIT")
+        return original_write(self, connection)
+
+    def lose_old_receipt(self, operation):
+        nonlocal runs
+        runs += 1
+        result = original_run(self, operation)
+        if runs == 1 and old_durable:
+            self.close()
+            raise RuntimeError("old audit receipt lost after COMMIT")
+        return result
+
+    try:
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_old)
+        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_old_receipt)
+        owner.admit_old(audit, accounting_kind="audit")
+        owner.seal_old(
+            _complete(coordinator, first),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        old_attempt = owner.dispatch_old()
+        assert await asyncio.to_thread(started.wait, 5)
+        second = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        )
+        owner.admit_next(_item(coordinator, second, "new"))
+        owner.seal_next(
+            _complete(coordinator, second),
+            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+        )
+        release.set()
+        owner.settle_old(old_attempt, await host.wait(old_attempt))
+        followup = await owner.dispatch_next()
+        completion = await host.wait(followup)
+        assert completion.error is None
+        assert completion.value is not None
+        assert completion.value.resolutions[0].item.kind == "audit"
+        assert completion.value.resolutions[0].outcome == (
+            "written" if old_durable else "loss_declared"
+        )
+        owner.settle_next(followup, completion)
+        assert all(entry.outcome == "accounted" for entry in inventory.ranges())
+        with sqlite3.connect(path) as connection:
+            assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
+                1,
+            )
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (
+                2 if old_durable else 1,
+            )
+    finally:
+        release.set()
+        if host.active is not None:
+            active = host.active
+            host.settle(active, await host.wait(active), retained=True)
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_later_audit_event_is_accounted_independently_of_old_fact(tmp_path):
+    path = tmp_path / "later-audit.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    queue = FactRetryQueue(AUDIT_BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, AUDIT_BINDINGS, run_id="run")
+    try:
+        first = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+        )
+        owner.admit_old(_item(coordinator, first, "first"))
+        owner.seal_old(
+            _complete(coordinator, first),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        old_attempt = owner.dispatch_old()
+        owner.settle_old(old_attempt, await host.wait(old_attempt))
+        second = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        )
+        owner.admit_next(_audit_item(coordinator, second, "decision"), accounting_kind="audit")
+        owner.seal_next(
+            _complete(coordinator, second),
+            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+        )
+        attempt = await owner.dispatch_next()
+        completion = await host.wait(attempt)
+        assert completion.value is not None
+        assert [(entry.item.kind, entry.outcome) for entry in completion.value.resolutions] == [
+            ("audit", "written"),
+            ("continuity", "written"),
+        ]
+        owner.settle_next(attempt, completion)
+        assert queue.pending_orders == ()
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@settings(max_examples=12)
+@given(st.integers(min_value=1, max_value=5))
+async def test_generated_old_cycle_audit_events_keep_all_append_obligations(count):
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "audit-sequence.sqlite3"
+        _schema(path)
+        generation = object.__new__(PreparedStateProducerGeneration)
+        coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+        queue = FactRetryQueue(AUDIT_BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+        inventory = AccountingInventory()
+        host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+        owner = InFlightEvictionOwner(queue, inventory, host, AUDIT_BINDINGS, run_id="run")
+        try:
+            cycle = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+            )
+            for ordinal in range(count):
+                owner.admit_old(
+                    _audit_item(coordinator, cycle, {"event": ordinal}),
+                    accounting_kind="audit",
+                )
+            owner.seal_old(
+                _complete(coordinator, cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+            )
+            attempt = owner.dispatch_old()
+            completion = await host.wait(attempt)
+            assert completion.value is not None
+            assert [entry.item.kind for entry in completion.value.resolutions] == [
+                *(["audit"] * count),
+                "continuity",
+            ]
+            owner.settle_old(attempt, completion)
+            assert queue.pending_orders == ()
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT ordinal, kind FROM cycle_facts_v1 ORDER BY ordinal"
+                ).fetchall() == [(ordinal, "event") for ordinal in range(1, count + 1)]
+        finally:
+            await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_state_fact_cannot_claim_audit_accounting_in_inflight_owner(tmp_path):
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    queue = FactRetryQueue(AUDIT_BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(
+        partial(SQLiteTransactionWriter, tmp_path / "invalid-audit.sqlite3", busy_timeout_ms=0)
+    )
+    owner = InFlightEvictionOwner(queue, inventory, host, AUDIT_BINDINGS, run_id="run")
+    cycle = coordinator.begin_cycle(EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin")
+    try:
+        with pytest.raises(ValueError, match="Audit accounting requires an event"):
+            owner.admit_old(_item(coordinator, cycle, "state"), accounting_kind="audit")
+        assert inventory.through_sequence == 0
+    finally:
+        await host.aclose()
 
 
 @pytest.mark.asyncio

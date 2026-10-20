@@ -4379,3 +4379,18 @@ process-kill or deployment test ran. Exact next action: prove bounded memory
 for unresolved accounting during prolonged outage, then complete independent
 audit and baseline admission/settlement and wider A2 integration. Do not
 grant A1 active producer or historical completeness authority.
+
+## Checkpoint — A2 in-flight audit event accounting, 2026-10-20
+
+`InFlightEvictionOwner` now admits explicitly marked audit event facts in both
+its first and later cycles, registers an independent `audit` obligation before
+queue admission, and resolves it as written or loss-declared only with matched
+SQLite settlement. A state fact is rejected as audit. Real SQLite old-batch
+absent/exact and later-audit cases, plus generated one-to-five event append
+counts, first failed on the missing audit API. Full V3: 2,785 passed (seed
+3145); mypy 79 sources, Ruff and 20 selected owner mutants passed. See
+`testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. No live HA/process-kill test.
+This is storage accounting, not audit producer construction or complete A1
+inventory authority. Exact next action: implement bounded pending accounting
+and cycle-boundary retention under prolonged outage, then baseline
+admission/settlement. Keep A2 open until these are verified.

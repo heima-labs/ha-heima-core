@@ -81,3 +81,20 @@ sources, Ruff passed and 18 selected owner mutants were killed. No live HA,
 process-kill or deployment test ran. The reusable owner still retains one
 identifier per unresolved obligation during a long storage outage and does
 not own independent audits or baseline admission.
+
+## Independent audit event obligations, 2026-10-20
+
+The in-flight owner now accepts an explicitly marked event audit in either
+its first or later cycle. It registers an `audit` obligation at the original
+append position before bounded queue admission. A state fact cannot claim
+audit accounting. An evicted audit is `loss_declared` only after the matching
+stream/global loss COMMIT; an exact old audit batch resolves it as `written`.
+The first real SQLite regression failed because the owner had no audit
+admission parameter. Decision table: absent versus exact old COMMIT, early
+versus later audit and event versus state input. Boundary: one audit and
+generated one through five audits in a cycle; the generated test requires
+each append ordinal and audit resolution exactly once. The old/later audit
+classification mutations are killed by their matching SQLite tests. Full
+V3: 2,785 passed (seed 3145); mypy 79 sources, Ruff and 20 selected owner
+mutants passed. No live HA or process-kill test ran. Audit construction and
+producer completeness remain outside this storage owner's authority.

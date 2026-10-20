@@ -105,18 +105,24 @@ class InFlightEvictionOwner:
                 return binding
         raise ValueError("In-flight fact has no staged source binding")
 
-    def admit_old(self, prepared: PreparedPendingFact) -> None:
+    def admit_old(
+        self, prepared: PreparedPendingFact, *, accounting_kind: Literal["fact", "audit"] = "fact"
+    ) -> None:
         """Register the first-cycle fact before queue admission."""
         if self._blocked or self._old_batch is not None or self._old_active is not None:
             raise RuntimeError("First-cycle admission is blocked or sealed")
         try:
             if type(prepared) is not PreparedPendingFact:
                 raise TypeError("First-cycle admission requires an original prepared fact")
+            if type(accounting_kind) is not str or accounting_kind not in ("fact", "audit"):
+                raise ValueError("First-cycle accounting requires fact or audit")
+            if accounting_kind == "audit" and prepared.candidate.kind != "event":
+                raise ValueError("Audit accounting requires an event fact")
             binding = self._binding(prepared)
             order = prepared.candidate.order
             if self._old_appends is None:
                 self._old_appends = CycleAppendAccounting(self._inventory, order.cycle_id)
-            obligation = self._old_appends.register_append(order, "fact")
+            obligation = self._old_appends.register_append(order, accounting_kind)
             self._old_index[order] = len(self._old_facts)
             self._old_facts.append(
                 _AcceptedFact(order, prepared.fact.when, binding, obligation, prepared)
@@ -193,13 +199,19 @@ class InFlightEvictionOwner:
         self._old_active = (attempt, queue_attempt)
         return attempt
 
-    def admit_next(self, prepared: PreparedPendingFact) -> None:
+    def admit_next(
+        self, prepared: PreparedPendingFact, *, accounting_kind: Literal["fact", "audit"] = "fact"
+    ) -> None:
         """Keep registering next-cycle facts while the first worker runs."""
         if self._blocked or (self._old_active is None and not self._old_settled):
             raise RuntimeError("Next-cycle admission needs the active old write")
         try:
             if type(prepared) is not PreparedPendingFact:
                 raise TypeError("Next-cycle admission requires an original prepared fact")
+            if type(accounting_kind) is not str or accounting_kind not in ("fact", "audit"):
+                raise ValueError("Next-cycle accounting requires fact or audit")
+            if accounting_kind == "audit" and prepared.candidate.kind != "event":
+                raise ValueError("Audit accounting requires an event fact")
             binding = self._binding(prepared)
             order = prepared.candidate.order
             if self._next_appends is None:
@@ -209,7 +221,7 @@ class InFlightEvictionOwner:
                 if order.cycle_id <= previous_cycle:
                     raise ValueError("Next cycle must follow the first cycle")
                 self._next_appends = CycleAppendAccounting(self._inventory, order.cycle_id)
-            obligation = self._next_appends.register_append(order, "fact")
+            obligation = self._next_appends.register_append(order, accounting_kind)
             self._next_index[order] = len(self._next_facts)
             self._next_facts.append(
                 _AcceptedFact(order, prepared.fact.when, binding, obligation, prepared)

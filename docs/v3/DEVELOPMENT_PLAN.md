@@ -146,9 +146,10 @@ obblighi durante un outage lungo.
 L'owner ora riusa lo stesso perimetro dopo un successo pulito, compresi cicli
 senza perdita e receipt ordinari incerti; un nuovo ciclo senza perdita non
 richiede che il marker precedente già riconosciuto rimanga nella coda.
-Restano le catene di retry oltre un ulteriore gruppo, l'inventario audit
-indipendente e la baseline. Gli audit inline event hanno ora una registrazione esplicita in
-`OverflowCycleOwner` e il medesimo receipt atomico del fact/loss/marker; prova
+Restano la compattazione dell'inventario durante gli outage e la baseline.
+Gli audit event hanno ora una registrazione esplicita sia in
+`OverflowCycleOwner` sia nell'owner in-flight, con il medesimo receipt atomico
+del fact/loss/marker; prova
 in `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Nessuno di questi sottoblocchi da autorita ai produttori o
 completezza all'inventario A1.
 

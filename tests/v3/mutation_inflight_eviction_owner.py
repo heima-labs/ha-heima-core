@@ -11,6 +11,18 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "misclassify_old_audit_as_fact",
+        "self._old_appends.register_append(order, accounting_kind)",
+        'self._old_appends.register_append(order, "fact")',
+        "inflight_audit_event_has_its_own_written_or_loss_obligation",
+    ),
+    (
+        "misclassify_later_audit_as_fact",
+        "self._next_appends.register_append(order, accounting_kind)",
+        'self._next_appends.register_append(order, "fact")',
+        "later_audit_event_is_accounted_independently",
+    ),
+    (
         "demand_already_acknowledged_loss_again",
         "self._require_loss_coverage(queue_attempt, tuple(late_facts))",
         "self._require_loss_coverage(queue_attempt)",
