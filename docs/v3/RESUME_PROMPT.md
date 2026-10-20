@@ -800,3 +800,14 @@ Ruff and 19 selected compositor mutants passed. See
 boundaries and their canonical bytes to the shared queue, then bound memory
 and cost of repeated unresolved predecessor proofs. A2 remains open; no
 push, merge or deployment.
+
+## Latest next action — A2 canonical cycle boundary, 2026-10-20
+
+`PreparedPendingCycleMarker` now carries real canonical bytes and the
+completed cycle's post-fact queue position into the pure overflow planner.
+Ordinary protection and individual global FIFO eviction have real-marker
+tests. Full V3: 2,837 passed (seed 3145), mypy 80 sources, Ruff and four
+selected mutants passed. See `testing/A2_CANONICAL_CYCLE_BOUNDARY.md`.
+Next: store and charge markers in `FactRetryQueue`, including in-flight
+eviction and matched SQL receipt; this preparation alone does not complete
+the shared 32 MiB budget. A2 remains open. No push or merge.

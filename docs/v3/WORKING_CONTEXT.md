@@ -4646,3 +4646,17 @@ continuity boundaries in the shared retry queue, preserving ordinary
 protection, exceptional oldest-item eviction and atomic cycle writes; then
 bound repeated unresolved proof-chain memory. A2 remains open. No push,
 merge or deployment.
+
+## Checkpoint — A2 canonical cycle boundary preparation, 2026-10-20
+
+At implementation HEAD `2c77a8a`, with clean planning HEAD `84f5263`,
+rechecked Layer 0 §§4.2/4.4/4.6 and `L0-RETRY-QUEUE` dependencies before this
+block. A prepared marker now carries its real canonical bytes, internal
+post-fact queue position and conservative cycle-start loss instant into the
+existing protected-boundary overflow planner. See
+`testing/A2_CANONICAL_CYCLE_BOUNDARY.md`. Full V3: 2,837 passed at seed 3145;
+mypy 80 source files, Ruff and four selected mutants passed. This block does
+not yet place the marker in `FactRetryQueue` or bind its receipt to SQL.
+Next: admit the marker into the single shared byte budget, including in-flight
+and exceptional-global cases, then connect owner settlement without reporting
+a partial successful cycle. A2 remains open. No push, merge or deployment.

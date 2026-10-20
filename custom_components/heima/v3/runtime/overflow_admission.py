@@ -4,6 +4,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from ..contracts.instants import EvidenceInstant, parse_instant
+from .pending_cycle_marker import PreparedPendingCycleMarker
 from .pending_facts import PreparedPendingFact
 from .queue_loss import (
     GLOBAL_LOSS_RESERVE_BYTES,
@@ -58,6 +59,15 @@ def overflow_fact_entry(binding: LossStreamBinding, item: PreparedPendingFact) -
     loss = fact_queue_loss(binding, item)
     return OverflowEntry(
         item.candidate, item.fact.when, item.byte_size, loss.stream_ref, item.fact.when
+    )
+
+
+def overflow_cycle_marker_entry(item: PreparedPendingCycleMarker) -> OverflowEntry:
+    """Use the real canonical marker bytes and earliest uncertain cycle instant."""
+    if type(item) is not PreparedPendingCycleMarker:
+        raise TypeError("Overflow boundary requires a prepared cycle marker")
+    return OverflowEntry(
+        item.candidate, item.marker.completed_at, item.byte_size, None, item.loss_start
     )
 
 
