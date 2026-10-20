@@ -725,3 +725,7 @@ The two-cycle owner now composes a stable caller-assigned global epoch id, verif
 ## Latest next action — A2 inline audit event accounting, 2026-10-20
 
 `OverflowCycleOwner` now registers explicit event audits at their append positions and settles their written/loss-declared outcome with fact, loss and cycle-marker SQL. A state fact cannot masquerade as audit. Real SQLite tests, 2,754 full V3 tests, mypy on 79 sources, Ruff and eight selected owner mutants pass. See `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Continue A2 with broader cycle ownership, baseline validity and independent audit completeness. This block does not prove active producer authority or complete admission. Planning remains read-only at `bea1204`; commit verified blocks, no push/merge/deploy.
+
+## Latest next action — A2 baseline seed receipt probe, 2026-10-20
+
+The queue-batch probe now verifies seed references and the current global invalidation along with exact cycle rows after an uncertain receipt. A batch rejects duplicate seeds for one state key. Real SQLite tests cover absent/exact, missing seed and stale invalidation; full V3: 2,756 passed, mypy on 79 sources, Ruff and 15 selected queue mutants passed. See `testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`. Continue A2 with wider cycle ownership, baseline admission/accounting and independent audit completeness; do not infer fresh-source or coverage authority. Planning is read-only at `bea1204`; commit verified blocks, no push/merge/deploy.

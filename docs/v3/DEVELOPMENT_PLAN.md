@@ -128,6 +128,9 @@ Anche l'evizione parziale del vecchio batch è riconciliata: retained fact nel
 ciclo originale quando assente, probe dell'intero batch quando già durabile.
 L'overflow globale sorto durante il vecchio write è ora composito con un ID
 stabile di epoca e un probe exact/absent dell'epoca e dei cicli.
+Il probe del batch ora include il seed di baseline e la generazione globale;
+rigetta seed mancanti, invalidazioni cambiate e due seed della stessa chiave.
+Prova in `testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`.
 Restano generalizzazione a piu cicli,
 inventario audit indipendente e
 baseline. Gli audit inline event hanno ora una registrazione esplicita in

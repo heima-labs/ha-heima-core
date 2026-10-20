@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from sqlite3 import Connection
 from typing import Literal
 
+from ..contracts.fact_state import fact_identity_key
 from ..contracts.location import location_key_json
 from ..runtime.fact_retry_queue import FactQueueAttempt
 from ..runtime.pending_facts import PendingFactLease
@@ -85,10 +86,16 @@ class QueueAttemptBatchWrite:
             raise TypeError("Baseline seeds require an immutable tuple")
         if self.seeds and not self.cycle_batches:
             raise ValueError("Baseline seed requires its cycle batch")
+        seen_seed_keys: set[tuple[str, str]] = set()
         for seed in self.seeds:
             if type(seed) is not BaselineSeedWrite:
                 raise TypeError("Baseline seeds require concrete writes")
             BaselineSeedWrite.__post_init__(seed)
+            seed_key = fact_identity_key(seed.item.fact)
+            identity = (seed_key.fact_type, location_key_json(seed_key.where))
+            if identity in seen_seed_keys:
+                raise ValueError("Queue batch allows one baseline seed per state key")
+            seen_seed_keys.add(identity)
             if not any(
                 seed.run_id == batch.run_id and seed.item is item
                 for batch in self.cycle_batches
@@ -183,7 +190,7 @@ class QueueAttemptBatchWrite:
 def probe_queue_batch(
     connection: Connection, operation: QueueAttemptBatchWrite
 ) -> Literal["absent", "exact"]:
-    """Classify a prior loss-bearing batch after its writer receipt was lost.
+    """Classify a prior loss/seed batch after its writer receipt was lost.
 
     An exact result proves the intended cycle markers/facts, bindings and loss
     rows together. Complete absence permits replay with the original old-cycle
@@ -193,10 +200,14 @@ def probe_queue_batch(
     if type(operation) is not QueueAttemptBatchWrite:
         raise TypeError("Follow-up probe requires its original queue batch")
     QueueAttemptBatchWrite.__post_init__(operation)
-    if operation.attempt.global_loss is None and not operation.attempt.stream_losses:
-        raise ValueError("Follow-up probe requires loss metadata")
-    if operation.seeds or not operation.cycle_batches:
-        raise ValueError("Follow-up probe requires cycle batches without seeds")
+    if (
+        operation.attempt.global_loss is None
+        and not operation.attempt.stream_losses
+        and not operation.seeds
+    ):
+        raise ValueError("Follow-up probe requires loss or baseline metadata")
+    if not operation.cycle_batches:
+        raise ValueError("Follow-up probe requires cycle batches")
     if not connection.in_transaction:
         raise RuntimeError("Follow-up probe requires an explicit transaction")
     states = tuple(
@@ -247,6 +258,51 @@ def probe_queue_batch(
         if rows and rows != (expected_global,):
             raise ValueError("Follow-up batch has a conflicting global epoch")
         present_losses.append(bool(rows))
+    for seed in operation.seeds:
+        cursor = connection.execute(
+            """SELECT epoch_id, first_lost_at, last_lost_at, invalidated_at,
+                      invalidation_cycle_id, invalidation_ordinal
+               FROM global_queue_loss_epochs_v1
+               ORDER BY invalidation_cycle_id DESC, invalidation_ordinal DESC LIMIT 1"""
+        )
+        try:
+            latest = cursor.fetchone()
+        finally:
+            cursor.close()
+        expected_epoch = (
+            seed.epoch_id,
+            seed.expected_loss.first_lost_at,
+            seed.expected_loss.last_lost_at,
+            seed.expected_loss.invalidated_at,
+            seed.expected_loss.invalidation_order.cycle_id,
+            seed.expected_loss.invalidation_order.ordinal,
+        )
+        if latest != expected_epoch:
+            raise ValueError("Follow-up baseline seed has a stale global invalidation")
+        key = fact_identity_key(seed.item.fact)
+        cursor = connection.execute(
+            """SELECT epoch_id, invalidation_cycle_id, invalidation_ordinal,
+                      seed_run_id, seed_cycle_id, seed_ordinal
+               FROM state_baseline_seeds_v1 WHERE fact_type = ? AND where_key = ?""",
+            (key.fact_type, location_key_json(key.where)),
+        )
+        try:
+            stored_seed = cursor.fetchone()
+        finally:
+            cursor.close()
+        order = seed.item.candidate.order
+        desired_seed = (
+            seed.epoch_id,
+            seed.expected_loss.invalidation_order.cycle_id,
+            seed.expected_loss.invalidation_order.ordinal,
+            seed.run_id,
+            order.cycle_id,
+            order.ordinal,
+        )
+        if stored_seed is not None and stored_seed != desired_seed:
+            if (stored_seed[4], stored_seed[5]) >= (order.cycle_id, order.ordinal):
+                raise ValueError("Follow-up baseline seed has conflicting durable validity")
+        present_losses.append(stored_seed == desired_seed)
     if all(state == "absent" for state in states) and not any(present_losses):
         return "absent"
     if not all(state == "exact" for state in states) or not all(present_losses):

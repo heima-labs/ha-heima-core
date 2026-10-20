@@ -11,6 +11,24 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "accept_duplicate_baseline_seed_key",
+        "if identity in seen_seed_keys:",
+        "if False:",
+        "refuses_two_baseline_seeds_for_one_key",
+    ),
+    (
+        "accept_missing_seed_reference_probe",
+        "present_losses.append(stored_seed == desired_seed)",
+        "present_losses.append(True)",
+        "seed_queue_batch_probe_requires_exact_validity_reference",
+    ),
+    (
+        "ignore_stale_seed_epoch_probe",
+        "if latest != expected_epoch:",
+        "if False:",
+        "seed_queue_batch_probe_requires_exact_validity_reference",
+    ),
+    (
         "ignore_conflicting_global_epoch_probe",
         "if rows and rows != (expected_global,):",
         "if False:",

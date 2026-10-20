@@ -4302,3 +4302,7 @@ The two-cycle owner now composes a caller-assigned stable global epoch id with i
 ## Checkpoint — A2 inline audit event accounting, 2026-10-20
 
 `OverflowCycleOwner` now accepts explicit append-positioned audit event facts and registers their original audit obligations before queue admission. The same composed SQL writes a loss declaration if that event is evicted, plus retained facts and the cycle marker; only matched settlement resolves the audit. A state fact is rejected as audit. Full V3: 2,754 passed, mypy: 79 sources, Ruff and eight selected owner mutants passed. See `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Audit construction, append-once identities, omitted independent audits, producer authority and broader cycle ownership remain open.
+
+## Checkpoint — A2 baseline seed receipt probe, 2026-10-20
+
+`probe_queue_batch` now verifies seed references together with the exact cycle rows and current global invalidation. A missing seed after fact COMMIT is partial; a changed epoch fails closed. `QueueAttemptBatchWrite` rejects duplicate seeds for one state key, because only the latest reference is durably represented. Direct SQLite tests: absent/exact, deleted seed and stale epoch; full V3: 2,756 passed, mypy: 79 sources, Ruff and 15 selected queue mutants passed. See `testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`. This does not grant fresh producer assertion authority. Next: wider cycle ownership and baseline admission/accounting composition.

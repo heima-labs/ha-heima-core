@@ -642,3 +642,78 @@ def test_global_queue_batch_probe_rejects_changed_epoch(tmp_path):
             writer.run(lambda connection: probe_queue_batch(connection, write))
     finally:
         writer.close()
+
+
+def test_seed_queue_batch_probe_requires_exact_validity_reference(tmp_path):
+    path = tmp_path / "seed-probe.sqlite3"
+    _schema(path)
+    lost = _item(1, 1, "lost")
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES)
+    queue.admit(lost)
+    marker = queue.global_loss
+    assert marker is not None
+    opening = queue.lease_through(lost.candidate.order)
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        assert writer.run(QueueAttemptBatchWrite(opening, BINDINGS, (), epoch_id="epoch-1"))
+        queue.acknowledge(opening)
+        queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+        fresh = _item(2, 1, "fresh")
+        queue.admit(fresh)
+        attempt = queue.lease_through(fresh.candidate.order)
+        write = QueueAttemptBatchWrite(
+            attempt,
+            BINDINGS,
+            (_cycle(2, fresh),),
+            seeds=(BaselineSeedWrite("epoch-1", marker, "run", fresh),),
+        )
+        assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "absent"
+        assert writer.run(write) is True
+        assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "exact"
+    finally:
+        writer.close()
+
+    with sqlite3.connect(path) as connection:
+        connection.execute("DELETE FROM state_baseline_seeds_v1")
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        with pytest.raises(ValueError, match="partially"):
+            writer.run(lambda connection: probe_queue_batch(connection, write))
+    finally:
+        writer.close()
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "UPDATE global_queue_loss_epochs_v1 SET last_lost_at = ?",
+            (EvidenceInstant("2026-10-19T10:00:02.000000+00:00"),),
+        )
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        with pytest.raises(ValueError, match="stale global invalidation"):
+            writer.run(lambda connection: probe_queue_batch(connection, write))
+    finally:
+        writer.close()
+
+
+def test_queue_batch_refuses_two_baseline_seeds_for_one_key():
+    lost = _item(1, 1, "lost")
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES)
+    queue.admit(lost)
+    marker = queue.global_loss
+    assert marker is not None
+    opening = queue.lease_through(lost.candidate.order)
+    queue.acknowledge(opening)
+    queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    first, second = _item(2, 1, "first"), _item(2, 2, "second")
+    queue.admit(first)
+    queue.admit(second)
+    attempt = queue.lease_through(second.candidate.order)
+    with pytest.raises(ValueError, match="one baseline seed per state key"):
+        QueueAttemptBatchWrite(
+            attempt,
+            BINDINGS,
+            (_cycle(2, first, second),),
+            seeds=(
+                BaselineSeedWrite("epoch-1", marker, "run", first),
+                BaselineSeedWrite("epoch-1", marker, "run", second),
+            ),
+        )
