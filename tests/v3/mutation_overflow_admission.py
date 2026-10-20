@@ -58,8 +58,8 @@ MUTATIONS = (
     ),
     (
         "boundary_loss_ignores_earlier_start",
-        "losses.irreducible(entry.loss_start, entry.when, incoming)",
-        "losses.irreducible(entry.when, entry.when, incoming)",
+        "losses.irreducible(entry.loss_start, entry.loss_through, incoming)",
+        "losses.irreducible(entry.when, entry.loss_through, incoming)",
         "test_protected_latest_and_boundaries_drop_in_oldest_order_and_use_earlier_loss_start",
     ),
     (

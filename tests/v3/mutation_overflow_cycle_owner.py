@@ -11,6 +11,18 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "write_discarded_cycle_marker",
+        "if self._marker_retained\n                else ()",
+        "if True\n                else ()",
+        "global_overflow_declaration_resolves_marker_only_cycle",
+    ),
+    (
+        "misreport_lost_boundary_as_written",
+        '"written" if self._marker_retained else "loss_declared"',
+        '"written"',
+        "global_overflow_declaration_resolves_marker_only_cycle",
+    ),
+    (
         "omit_baseline_seed_from_atomic_batch",
         "self._seeds.values(),",
         "(),",
@@ -48,8 +60,8 @@ MUTATIONS = (
     ),
     (
         "retain_discarded_payload",
-        "record = self._facts.pop(discarded)",
-        "record = self._facts[discarded]",
+        "record = self._facts.pop(order, None)",
+        "record = self._facts.get(order)",
         "long_outage_collapses_discarded_owner_records",
     ),
     (
@@ -60,8 +72,8 @@ MUTATIONS = (
     ),
     (
         "omit_loss_obligation",
-        '                        self._loss_items[loss_key] = self._inventory.register("loss")',
-        "                        pass",
+        '                self._loss_items[loss_key] = self._inventory.register("loss")',
+        "                pass",
         "overflow_resolves_original_fact",
     ),
     (

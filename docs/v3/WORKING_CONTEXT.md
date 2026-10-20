@@ -4700,3 +4700,17 @@ one selected inventory mutant passed. Next: make an owner admit charged cycle
 markers, compose retained markers and global-loss declarations in SQL, and
 settle each original obligation only on a matched receipt. A2 remains open.
 No push, merge or deployment.
+
+## Checkpoint — A2 charged marker in single-cycle overflow owner, 2026-10-20
+
+At implementation HEAD `1188800`, planning Layer 0 §§4.2/4.4/4.6 at
+`969d4a3` remains authoritative. `OverflowCycleOwner` now charges and leases
+its completed cycle marker. Retained facts and marker are written atomically;
+if global overflow discards the marker, only its loss declaration is written
+and the continuity obligation settles as `loss_declared` on the matched
+receipt. The overflow index separates cycle time from the later loss end.
+See `testing/A2_OVERFLOW_OWNER_CHARGED_MARKER.md`. Full V3: 2,850 passed at
+seed 3145; mypy 80 sources, Ruff, diff check, 14 selected owner mutants,
+13 overflow mutants and four marker mutants passed. Next: bring other cycle
+owners onto charged marker admission/settlement, then bound unresolved
+predecessor-chain memory. A2 remains open. No push, merge or deployment.

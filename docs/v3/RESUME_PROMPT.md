@@ -845,3 +845,16 @@ and selected mutant pass, along with 2,850 full V3 tests (seed 3145), mypy
 connect the queue marker lease and its loss outcome to an owner that composes
 the exact SQL transaction and settles only after its matched receipt. A2
 remains open. No push or merge.
+
+## Latest next action — A2 charged marker in overflow owner, 2026-10-20
+
+`OverflowCycleOwner` now admits its cycle marker to the shared queue and
+binds the leased original to its atomic fact/marker SQL write. If global
+overflow loses the marker, it declares the loss without writing a false
+successful cycle and settles the continuity obligation only on the matched
+receipt. The overflow index distinguishes cycle intake from later marker
+completion. Full V3: 2,850 passed (seed 3145); mypy 80 sources, Ruff,
+14 owner, 13 overflow and four marker mutants passed. See
+`testing/A2_OVERFLOW_OWNER_CHARGED_MARKER.md`. Next: integrate charged
+markers in the other cycle owners, then bound unresolved predecessor-chain
+memory. A2 remains open. No push or merge.

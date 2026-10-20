@@ -9,6 +9,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
 from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.fact_state import fact_identity_key
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
@@ -43,6 +44,7 @@ WHEN = EvidenceInstant("2026-10-19T10:00:00.000000+00:00")
 DONE = EvidenceInstant("2026-10-19T10:00:00.000001+00:00")
 WHERE = Location("casa")
 BINDINGS = (LossStreamBinding("state.signal", "state", "signal", WHERE),)
+MARKER_BYTES = len(CycleCommitMarker(1, DONE).projection().canonical_bytes)
 
 
 def _cycle():
@@ -89,7 +91,7 @@ async def test_global_overflow_baseline_seed_settles_with_exact_fact_receipt(tmp
     lost = _item(coordinator, cycle, "L" * 8000)
     seed_item = _item(coordinator, cycle, "fresh")
     owner, queue, inventory, host = _owner(
-        path, GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size, epoch_id="epoch-1"
+        path, GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size + MARKER_BYTES, epoch_id="epoch-1"
     )
     try:
         owner.admit_prepared(lost)
@@ -158,7 +160,7 @@ async def test_discarded_baseline_seed_does_not_recover_key(tmp_path):
     seed_item = _item(coordinator, cycle, "fresh")
     newer = _item(coordinator, cycle, "newer")
     owner, queue, inventory, host = _owner(
-        path, GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size, epoch_id="epoch-1"
+        path, GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size + MARKER_BYTES, epoch_id="epoch-1"
     )
     try:
         owner.admit_prepared(lost)
@@ -216,7 +218,7 @@ async def test_generated_retained_baseline_seeds_are_durable_after_receipt(lengt
         lost = _item(coordinator, cycle, "L" * 8000)
         seed_item = _item(coordinator, cycle, "S" * length)
         owner, queue, inventory, host = _owner(
-            path, GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size, epoch_id="epoch-1"
+            path, GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size + MARKER_BYTES, epoch_id="epoch-1"
         )
         try:
             owner.admit_prepared(lost)
@@ -253,7 +255,7 @@ async def test_inline_audit_event_is_accounted_with_loss_and_cycle_commit(tmp_pa
     marker_size = len(StreamQueueLoss("audit.sample", WHEN, WHEN).projection().canonical_bytes)
     owner, queue, inventory, host = _owner(
         path,
-        GLOBAL_LOSS_RESERVE_BYTES + state.byte_size + marker_size,
+        GLOBAL_LOSS_RESERVE_BYTES + state.byte_size + marker_size + MARKER_BYTES,
         bindings=(*BINDINGS, audit_binding),
     )
     try:
@@ -305,7 +307,7 @@ async def test_overflow_resolves_original_fact_and_loss_only_after_matched_commi
     second = _item(coordinator, cycle, "second")
     marker_size = len(StreamQueueLoss("state.signal", WHEN, WHEN).projection().canonical_bytes)
     owner, queue, inventory, host = _owner(
-        path, GLOBAL_LOSS_RESERVE_BYTES + second.byte_size + marker_size
+        path, GLOBAL_LOSS_RESERVE_BYTES + second.byte_size + marker_size + MARKER_BYTES
     )
     try:
         owner.admit_prepared(first)
@@ -316,11 +318,15 @@ async def test_overflow_resolves_original_fact_and_loss_only_after_matched_commi
         assert inventory._items.get(1) is None
         coordinator.capture_input_barrier(cycle)
         owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        assert queue.pending_boundaries == (owner._prepared_marker,)
         assert [item.outcome for item in inventory.ranges()] == ["pending"]
         attempt = owner.dispatch()
         completion = await host.wait(attempt)
         assert completion.error is None
-        assert queue.pending_orders == (second.candidate.order,)
+        assert queue.pending_orders == (
+            second.candidate.order,
+            owner._prepared_marker.candidate.order,
+        )
         assert inventory.ranges()[0].outcome == "pending"
         owner.settle(attempt, completion)
         assert queue.pending_orders == ()
@@ -352,7 +358,7 @@ async def test_every_discarded_original_ordinal_is_settled_once(count):
         items = tuple(_item(coordinator, cycle, f"value-{index}") for index in range(count))
         marker_size = len(StreamQueueLoss("state.signal", WHEN, WHEN).projection().canonical_bytes)
         owner, queue, inventory, host = _owner(
-            path, GLOBAL_LOSS_RESERVE_BYTES + items[-1].byte_size + marker_size
+            path, GLOBAL_LOSS_RESERVE_BYTES + items[-1].byte_size + marker_size + MARKER_BYTES
         )
         try:
             for item in items:
@@ -385,8 +391,13 @@ async def test_global_overflow_declaration_resolves_marker_only_cycle(tmp_path):
         assert queue.pending_orders == ()
         coordinator.capture_input_barrier(cycle)
         owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        assert queue.pending_boundaries == ()
+        assert queue.global_loss is not None
+        assert queue.global_loss.last_lost_at == DONE
         attempt = owner.dispatch()
         completion = await host.wait(attempt)
+        assert completion.value is not None
+        assert completion.value.resolutions[-1].outcome == "loss_declared"
         owner.settle(attempt, completion)
         assert completion.error is None
         assert queue.global_loss is not None
@@ -395,7 +406,7 @@ async def test_global_overflow_declaration_resolves_marker_only_cycle(tmp_path):
             assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (0,)
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
-            ).fetchone() == (1,)
+            ).fetchone() == (0,)
             assert connection.execute(
                 "SELECT count(*) FROM global_queue_loss_epochs_v1"
             ).fetchone() == (1,)
@@ -438,7 +449,10 @@ async def test_no_overflow_refuses_loss_path_without_claiming_receipt(tmp_path):
         with pytest.raises(RuntimeError, match="loss-free owner"):
             owner.dispatch()
         assert host.active is None
-        assert queue.pending_orders == (retained.candidate.order,)
+        assert queue.pending_orders == (
+            retained.candidate.order,
+            owner._prepared_marker.candidate.order,
+        )
         assert inventory.ranges()[0].outcome == "pending"
     finally:
         await host.aclose()
@@ -451,7 +465,9 @@ async def test_precommit_failure_preserves_original_membership_for_exact_retry(
     path = tmp_path / "retry.sqlite3"
     coordinator, cycle = _cycle()
     lost = _item(coordinator, cycle, "lost")
-    owner, queue, inventory, host = _owner(path, GLOBAL_LOSS_RESERVE_BYTES, epoch_id="epoch-1")
+    owner, queue, inventory, host = _owner(
+        path, GLOBAL_LOSS_RESERVE_BYTES + MARKER_BYTES, epoch_id="epoch-1"
+    )
     original = QueueAttemptBatchWrite.__call__
     calls = 0
 
@@ -492,7 +508,9 @@ async def test_committed_write_with_lost_receipt_settles_on_exact_replay(tmp_pat
     path = tmp_path / "lost-receipt.sqlite3"
     coordinator, cycle = _cycle()
     lost = _item(coordinator, cycle, "lost")
-    owner, queue, inventory, host = _owner(path, GLOBAL_LOSS_RESERVE_BYTES, epoch_id="epoch-1")
+    owner, queue, inventory, host = _owner(
+        path, GLOBAL_LOSS_RESERVE_BYTES + MARKER_BYTES, epoch_id="epoch-1"
+    )
     original_run = SQLiteTransactionWriter.run
     calls = 0
 

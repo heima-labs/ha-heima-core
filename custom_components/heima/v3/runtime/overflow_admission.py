@@ -22,8 +22,9 @@ from .state_acceptance import AppendOrder
 class OverflowEntry:
     """Index metadata; byte_size must match the owner's prepared canonical bytes.
 
-    loss_start is the earliest known affected instant declared by the boundary
-    owner. For facts it is exactly when. No payload is copied into this index.
+    `when` orders cycles and dates invalidation; a boundary's loss may extend
+    through its later completion instant. For facts both instants coincide.
+    No payload is copied into this index.
     """
 
     candidate: RetryEvictionCandidate
@@ -31,14 +32,23 @@ class OverflowEntry:
     byte_size: int
     stream_ref: str | None
     loss_start: EvidenceInstant
+    loss_end: EvidenceInstant | None = None
+
+    @property
+    def loss_through(self) -> EvidenceInstant:
+        return self.when if self.loss_end is None else self.loss_end
 
     def __post_init__(self) -> None:
         if type(self.candidate) is not RetryEvictionCandidate:
             raise TypeError("Overflow entry requires a queue candidate")
         parse_instant(self.when)
         parse_instant(self.loss_start)
+        if self.loss_end is not None:
+            parse_instant(self.loss_end)
         if self.loss_start > self.when:
             raise ValueError("A known loss cannot start after its queued boundary")
+        if self.loss_through < self.when:
+            raise ValueError("A boundary loss cannot end before its cycle instant")
         if type(self.byte_size) is not int:
             raise TypeError("Overflow byte size must be an integer")
         if self.byte_size <= 0:
@@ -47,6 +57,8 @@ class OverflowEntry:
             if self.stream_ref is not None:
                 raise ValueError("A process boundary has no fact stream reference")
         else:
+            if self.loss_end is not None:
+                raise ValueError("A fact loss cannot have a separate completion instant")
             if type(self.stream_ref) is not str:
                 raise TypeError("A fact entry requires a primitive stream reference")
             if self.loss_start != self.when:
@@ -67,7 +79,12 @@ def overflow_cycle_marker_entry(item: PreparedPendingCycleMarker) -> OverflowEnt
     if type(item) is not PreparedPendingCycleMarker:
         raise TypeError("Overflow boundary requires a prepared cycle marker")
     return OverflowEntry(
-        item.candidate, item.marker.completed_at, item.byte_size, None, item.loss_start
+        item.candidate,
+        item.loss_start,
+        item.byte_size,
+        None,
+        item.loss_start,
+        item.marker.completed_at,
     )
 
 
@@ -108,6 +125,7 @@ def _staged_fact_entry(binding: LossStreamBinding, item: PreparedPendingFact) ->
     object.__setattr__(entry, "byte_size", item.byte_size)
     object.__setattr__(entry, "stream_ref", binding.stream_ref)
     object.__setattr__(entry, "loss_start", item.fact.when)
+    object.__setattr__(entry, "loss_end", None)
     return entry
 
 
@@ -141,7 +159,7 @@ class _LossAccounting:
         if self.has_global:
             assert self.first is not None and self.last is not None
             self.first = min(self.first, entry.loss_start)
-            self.last = max(self.last, entry.when)
+            self.last = max(self.last, entry.loss_through)
             self.global_changed = True
             return
         assert entry.stream_ref is not None
@@ -149,14 +167,14 @@ class _LossAccounting:
         if previous is None:
             original = self.original.get(entry.stream_ref)
             if original is None:
-                marker = StreamQueueLoss(entry.stream_ref, entry.loss_start, entry.when)
+                marker = StreamQueueLoss(entry.stream_ref, entry.loss_start, entry.loss_through)
                 self.byte_size += len(marker.projection().canonical_bytes)
-                previous = (entry.loss_start, entry.when)
+                previous = (entry.loss_start, entry.loss_through)
             else:
                 previous = (original.first_lost_at, original.last_lost_at)
         self.updates[entry.stream_ref] = (
             min(previous[0], entry.loss_start),
-            max(previous[1], entry.when),
+            max(previous[1], entry.loss_through),
         )
 
     def irreducible(
@@ -235,7 +253,7 @@ def plan_indexed_overflow(
         if incoming.candidate.kind == "event":
             losses.ordinary(incoming)
         else:
-            losses.irreducible(incoming.loss_start, incoming.when, incoming)
+            losses.irreducible(incoming.loss_start, incoming.loss_through, incoming)
     else:
         payload_bytes += incoming.byte_size
     for tier in (superseded_states, events):
@@ -264,7 +282,7 @@ def plan_indexed_overflow(
                 continue
             payload_bytes -= entry.byte_size
             discarded.append(entry.candidate.order)
-            losses.irreducible(entry.loss_start, entry.when, incoming)
+            losses.irreducible(entry.loss_start, entry.loss_through, incoming)
     return OverflowAdmissionDelta(
         incoming.candidate.order not in discarded,
         tuple(discarded),

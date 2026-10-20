@@ -58,7 +58,8 @@ def test_real_cycle_marker_has_canonical_bytes_and_internal_end_position(append_
     assert entry.candidate.order == AppendOrder(3, append_count + 1)
     assert entry.candidate.kind == "boundary"
     assert entry.loss_start == at(3)
-    assert entry.when == at(4)
+    assert entry.when == at(3)
+    assert entry.loss_through == at(4)
     assert entry.stream_ref is None
     with pytest.raises(FrozenInstanceError):
         pending.encoded = b"changed"
