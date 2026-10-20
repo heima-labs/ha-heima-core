@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ..contracts.cycle_commit import CycleCommitMarker
+from ..contracts.fact_state import FactIdentityKey, fact_identity_key
 from ..contracts.instants import EvidenceInstant
 from ..contracts.location import Location
 from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
@@ -20,6 +21,7 @@ from .accounting_inventory import (
     AccountingResolution,
 )
 from .cycle_append_accounting import CycleAppendAccounting
+from .sqlite_baseline_validity import BaselineSeedWrite
 from .sqlite_cycle_batch import CycleFactBatchWrite, probe_cycle_batch
 from .sqlite_queue_attempt_batch import QueueAttemptBatchWrite, probe_queue_batch
 from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
@@ -123,6 +125,7 @@ class InFlightEvictionOwner:
         self._next_appends: CycleAppendAccounting | None = None
         self._next_cycle_when: EvidenceInstant | None = None
         self._next_facts: dict[AppendOrder, _AcceptedFact] = {}
+        self._seeds: dict[FactIdentityKey, BaselineSeedWrite] = {}
         self._next_accepted_count = 0
         self._next_last_order: AppendOrder | None = None
         self._forgotten_through: int | None = None
@@ -157,6 +160,25 @@ class InFlightEvictionOwner:
         _extend_lost_bounds(self._lost_by_stream, record)
         if late:
             _extend_lost_bounds(self._late_lost_by_stream, record)
+
+    def register_seed(self, seed: BaselineSeedWrite) -> None:
+        """Bind a caller-validated current-cycle baseline to its queued fact."""
+        if self._blocked or self._next_appends is None:
+            raise RuntimeError("Baseline registration requires an open next cycle")
+        if type(seed) is not BaselineSeedWrite:
+            raise TypeError("Baseline registration requires an exact seed write")
+        BaselineSeedWrite.__post_init__(seed)
+        if seed.run_id != self._run_id or seed.epoch_id != self._epoch_id:
+            raise ValueError("Baseline seed differs from the owner namespace")
+        if seed.expected_loss is not self._queue.global_loss:
+            raise ValueError("Baseline seed requires the current global invalidation")
+        record = self._next_facts.get(seed.item.candidate.order)
+        if record is None or record.prepared is not seed.item:
+            raise ValueError("Baseline seed requires a retained original fact")
+        assert self._next_last_order is not None
+        if seed.item.candidate.order.cycle_id != self._next_last_order.cycle_id:
+            raise ValueError("Baseline seed belongs to another cycle")
+        self._seeds[fact_identity_key(seed.item.fact)] = seed
 
     def admit_old(
         self, prepared: PreparedPendingFact, *, accounting_kind: Literal["fact", "audit"] = "fact"
@@ -302,6 +324,12 @@ class InFlightEvictionOwner:
                         self._forget_discarded_next(record, late=self._next_write is not None)
                 else:
                     raise RuntimeError("Overflow discarded an unowned queue fact")
+            for key, seed in tuple(self._seeds.items()):
+                if (
+                    seed.item.candidate.order in admission.discarded
+                    or seed.expected_loss is not self._queue.global_loss
+                ):
+                    del self._seeds[key]
         except Exception:
             self._blocked = True
             raise
@@ -467,6 +495,15 @@ class InFlightEvictionOwner:
                 self._bindings,
                 batches,
                 epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,
+                seeds=tuple(
+                    sorted(
+                        self._seeds.values(),
+                        key=lambda seed: (
+                            seed.item.candidate.order.cycle_id,
+                            seed.item.candidate.order.ordinal,
+                        ),
+                    )
+                ),
                 prior_cycle=prior_cycle,
                 prior_status=prior_status,
             )
@@ -547,6 +584,23 @@ class InFlightEvictionOwner:
                 self._bindings,
                 batches,
                 epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,
+                seeds=tuple(
+                    sorted(
+                        (
+                            seed
+                            for seed in self._seeds.values()
+                            if (
+                                seed.item.candidate.order.cycle_id,
+                                seed.item.candidate.order.ordinal,
+                            )
+                            > (attempted_end.cycle_id, attempted_end.ordinal)
+                        ),
+                        key=lambda seed: (
+                            seed.item.candidate.order.cycle_id,
+                            seed.item.candidate.order.ordinal,
+                        ),
+                    )
+                ),
                 committed_prior=prior,
             )
             resolutions = self._next_resolutions + tuple(
@@ -689,6 +743,13 @@ class InFlightEvictionOwner:
                         attempted_end.ordinal,
                     ):
                         del self._next_facts[order]
+                for key, seed in tuple(self._seeds.items()):
+                    order = seed.item.candidate.order
+                    if (order.cycle_id, order.ordinal) <= (
+                        attempted_end.cycle_id,
+                        attempted_end.ordinal,
+                    ):
+                        del self._seeds[key]
                 self._lost_by_stream = self._late_lost_by_stream
                 self._late_lost_by_stream = {}
                 self._next_attempted = False
@@ -710,6 +771,7 @@ class InFlightEvictionOwner:
                 self._attempted_loss_count = 0
                 self._old_facts.clear()
                 self._next_facts.clear()
+                self._seeds.clear()
                 self._next_accepted_count = 0
                 self._next_last_order = None
                 self._forgotten_through = None

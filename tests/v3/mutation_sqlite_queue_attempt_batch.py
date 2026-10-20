@@ -11,9 +11,15 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "reject_absent_inflight_seed_epoch",
+        'if all(state == "absent" for state in states) and not any(present_losses):',
+        'if False and all(state == "absent" for state in states) and not any(present_losses):',
+        "absent_opening_batch_with_seed_has_no_stale_epoch",
+    ),
+    (
         "claim_absent_cycle_only_batch_exact",
-        'return "absent"\n    if not all(state == "exact"',
-        'return "exact"\n    if not all(state == "exact"',
+        'return "absent"\n    if stale_seed_epoch:',
+        'return "exact"\n    if stale_seed_epoch:',
         "cycle_only_queue_batch_probe",
     ),
     (
@@ -36,8 +42,8 @@ MUTATIONS = (
     ),
     (
         "ignore_stale_seed_epoch_probe",
-        "if latest != expected_epoch:",
-        "if False:",
+        "stale_seed_epoch |= latest != expected_epoch",
+        "stale_seed_epoch = False",
         "seed_queue_batch_probe_requires_exact_validity_reference",
     ),
     (
@@ -54,8 +60,8 @@ MUTATIONS = (
     ),
     (
         "claim_absent_stream_batch_exact",
-        'return "absent"\n    if not all(state == "exact"',
-        'return "exact"\n    if not all(state == "exact"',
+        'return "absent"\n    if stale_seed_epoch:',
+        'return "exact"\n    if stale_seed_epoch:',
         "stream_queue_batch_probe_requires_complete_exact_commit",
     ),
     (

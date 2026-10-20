@@ -4543,3 +4543,19 @@ Full V3: 2,822 passed, seed 3145; mypy 79 sources, Ruff, diff check and
 28 selected owner mutants passed. A2 remains open for cycle-marker queue
 budgeting, durable proof compaction across repeated exact predecessors and
 in-flight baseline seeds. No live HA/process-kill authority, push or merge.
+
+## Checkpoint — A2 in-flight baseline seed retries, 2026-10-20
+
+`InFlightEvictionOwner` now binds caller-validated recovery seeds to their
+original retained state facts, composes them with normal or extended queue
+batches, and releases invalidated/discarded or settled seed references.
+`probe_queue_batch` classifies a fully absent seeded opening as absent even
+when its expected global epoch is not yet durable; partial/exact batches
+still reject stale epochs. The latest epoch is read once per seeded probe.
+The before-COMMIT failure regression and direct SQLite probe pass; see
+`testing/A2_INFLIGHT_BASELINE_SEEDS.md`. Focused tests: 77 passed. Full V3:
+2,824 passed at seed 3145. Mypy: 79 files. Ruff lint/format passed with
+`ruff-v3.toml`; selected mutation runners killed 29 owner and 18 compositor
+mutants. Next: test extended exact seed follow-ups, then bound continuity
+markers in the shared 32 MiB queue and compact repeated exact-predecessor
+proof. A2 remains open. No live HA performance claim, push or merge.

@@ -284,7 +284,8 @@ def probe_queue_batch(
         if rows and rows != (expected_global,):
             raise ValueError("Follow-up batch has a conflicting global epoch")
         present_losses.append(bool(rows))
-    for seed in operation.seeds:
+    latest = None
+    if operation.seeds:
         cursor = connection.execute(
             """SELECT epoch_id, first_lost_at, last_lost_at, invalidated_at,
                       invalidation_cycle_id, invalidation_ordinal
@@ -295,6 +296,8 @@ def probe_queue_batch(
             latest = cursor.fetchone()
         finally:
             cursor.close()
+    stale_seed_epoch = False
+    for seed in operation.seeds:
         expected_epoch = (
             seed.epoch_id,
             seed.expected_loss.first_lost_at,
@@ -303,8 +306,7 @@ def probe_queue_batch(
             seed.expected_loss.invalidation_order.cycle_id,
             seed.expected_loss.invalidation_order.ordinal,
         )
-        if latest != expected_epoch:
-            raise ValueError("Follow-up baseline seed has a stale global invalidation")
+        stale_seed_epoch |= latest != expected_epoch
         key = fact_identity_key(seed.item.fact)
         cursor = connection.execute(
             """SELECT epoch_id, invalidation_cycle_id, invalidation_ordinal,
@@ -331,6 +333,8 @@ def probe_queue_batch(
         present_losses.append(stored_seed == desired_seed)
     if all(state == "absent" for state in states) and not any(present_losses):
         return "absent"
+    if stale_seed_epoch:
+        raise ValueError("Follow-up baseline seed has a stale global invalidation")
     if not all(state == "exact" for state in states) or not all(present_losses):
         raise ValueError("Follow-up batch is partially or differently durable")
     for binding in operation.bindings:

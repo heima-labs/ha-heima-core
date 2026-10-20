@@ -11,6 +11,12 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "omit_inflight_baseline_seed",
+        "seeds=tuple(\n                    sorted(\n                        self._seeds.values(),",
+        "seeds=tuple(\n                    sorted(\n                        (),",
+        "inflight_global_baseline_seed_retries_absent_batch_atomically",
+    ),
+    (
         "restore_linear_binding_lookup",
         "binding = self._bindings_by_stream.get(\n            (prepared.candidate.kind, prepared.fact.fact_type, prepared.fact.where)\n        )",
         "binding = next((item for item in self._bindings if (item.kind, item.fact_type, item.where) == (prepared.candidate.kind, prepared.fact.fact_type, prepared.fact.where)), None)",
@@ -78,8 +84,8 @@ MUTATIONS = (
     ),
     (
         "omit_global_epoch_id_from_followup",
-        "epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,\n                prior_cycle=prior_cycle,",
-        "epoch_id=None,\n                prior_cycle=prior_cycle,",
+        "epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,\n                seeds=tuple(\n                    sorted(\n                        self._seeds.values(),",
+        "epoch_id=None,\n                seeds=tuple(\n                    sorted(\n                        self._seeds.values(),",
         "global_overflow_reconciles_inflight",
     ),
     (

@@ -840,6 +840,36 @@ def test_seed_queue_batch_probe_requires_exact_validity_reference(tmp_path):
         writer.close()
 
 
+def test_absent_opening_batch_with_seed_has_no_stale_epoch(tmp_path):
+    path = tmp_path / "absent-seeded-opening.sqlite3"
+    _schema(path)
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 600)
+    lost = _item(1, 1, "X" * 8000)
+    fresh = _item(1, 2, "fresh")
+    queue.admit(lost)
+    queue.admit(fresh)
+    marker = queue.global_loss
+    assert marker is not None
+    attempt = queue.lease_through(fresh.candidate.order)
+    write = QueueAttemptBatchWrite(
+        attempt,
+        BINDINGS,
+        (_cycle(1, fresh),),
+        epoch_id="epoch-1",
+        seeds=(BaselineSeedWrite("epoch-1", marker, "run", fresh),),
+    )
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "absent"
+        assert writer.run(write)
+        assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "exact"
+        assert writer.run(
+            lambda connection: baseline_seed_current(connection, fact_identity_key(fresh.fact))
+        )
+    finally:
+        writer.close()
+
+
 def test_queue_batch_refuses_two_baseline_seeds_for_one_key():
     lost = _item(1, 1, "lost")
     queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES)

@@ -14,6 +14,7 @@ from hypothesis import strategies as st
 
 import custom_components.heima.v3.storage.inflight_eviction_owner as owner_module
 from custom_components.heima.v3.contracts.fact_sources import FactSource
+from custom_components.heima.v3.contracts.fact_state import fact_identity_key
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
 from custom_components.heima.v3.contracts.location import Location
@@ -31,6 +32,11 @@ from custom_components.heima.v3.runtime.state_acceptance import (
 from custom_components.heima.v3.runtime.state_producers import PreparedStateProducerGeneration
 from custom_components.heima.v3.storage.accounting_inventory import AccountingInventory
 from custom_components.heima.v3.storage.inflight_eviction_owner import InFlightEvictionOwner
+from custom_components.heima.v3.storage.sqlite_baseline_validity import (
+    BaselineSeedWrite,
+    baseline_seed_current,
+    prepare_baseline_validity_schema,
+)
 from custom_components.heima.v3.storage.sqlite_cycle_batch import prepare_cycle_batch_schema
 from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
     prepare_global_queue_loss_schema,
@@ -83,6 +89,7 @@ def _schema(path):
         prepare_cycle_batch_schema(connection)
         prepare_queue_loss_schema(connection)
         prepare_global_queue_loss_schema(connection)
+        prepare_baseline_validity_schema(connection)
 
 
 @given(st.lists(st.integers(min_value=0, max_value=59), min_size=1, max_size=20))
@@ -1001,6 +1008,77 @@ async def test_cancelled_probe_wait_resumes_same_worker_completion(tmp_path, mon
         assert inventory.ranges()[0].outcome == "accounted"
     finally:
         release_probe.set()
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_inflight_global_baseline_seed_retries_absent_batch_atomically(tmp_path, monkeypatch):
+    path = tmp_path / "inflight-baseline-retry.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 600)
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(
+        queue, inventory, host, BINDINGS, run_id="run", epoch_id="epoch-1"
+    )
+    original_write = QueueAttemptBatchWrite.__call__
+    writes = 0
+
+    def fail_first_followup(self, connection):
+        nonlocal writes
+        writes += 1
+        if writes == 2:
+            raise RuntimeError("follow-up before COMMIT")
+        return original_write(self, connection)
+
+    try:
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_first_followup)
+        first = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+        )
+        owner.admit_old(_item(coordinator, first, "old"))
+        owner.seal_old(
+            _complete(coordinator, first),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        old_attempt = owner.dispatch_old()
+        owner.settle_old(old_attempt, await host.wait(old_attempt))
+
+        cycle = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        )
+        owner.admit_next(_item(coordinator, cycle, "X" * 8000))
+        seed_item = _item(coordinator, cycle, "new")
+        owner.admit_next(seed_item)
+        assert queue.global_loss is not None
+        assert queue.pending_orders == (seed_item.candidate.order,)
+        owner.register_seed(BaselineSeedWrite("epoch-1", queue.global_loss, "run", seed_item))
+        owner.seal_next(
+            _complete(coordinator, cycle),
+            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+        )
+        failed = await owner.dispatch_next()
+        failed_completion = await host.wait(failed)
+        assert failed_completion.error is not None
+        owner.settle_next(failed, failed_completion)
+        with sqlite3.connect(path) as connection:
+            connection.execute("BEGIN")
+            assert not baseline_seed_current(connection, fact_identity_key(seed_item.fact))
+
+        retry = await owner.dispatch_next()
+        completion = await host.wait(retry)
+        assert completion.error is None
+        owner.settle_next(retry, completion)
+        with sqlite3.connect(path) as connection:
+            connection.execute("BEGIN")
+            assert baseline_seed_current(connection, fact_identity_key(seed_item.fact))
+            assert connection.execute(
+                "SELECT count(*) FROM state_baseline_seeds_v1"
+            ).fetchone() == (1,)
+        assert all(item.outcome == "accounted" for item in inventory.ranges())
+    finally:
         await host.aclose()
 
 
