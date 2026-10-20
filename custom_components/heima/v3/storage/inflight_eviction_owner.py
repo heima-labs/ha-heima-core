@@ -7,6 +7,7 @@ from typing import Literal
 
 from ..contracts.cycle_commit import CycleCommitMarker
 from ..contracts.instants import EvidenceInstant
+from ..contracts.location import Location
 from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
 from ..runtime.pending_facts import PreparedPendingFact
 from ..runtime.persistence_health import DurableWriteOutcome
@@ -91,6 +92,9 @@ class InFlightEvictionOwner:
         self._inventory = inventory
         self._host = host
         self._bindings = bindings
+        self._bindings_by_stream: dict[tuple[str, str, Location], LossStreamBinding] = {
+            (binding.kind, binding.fact_type, binding.where): binding for binding in bindings
+        }
         self._run_id = run_id
         self._epoch_id = epoch_id
         self._start_sequence = inventory.through_sequence
@@ -127,14 +131,12 @@ class InFlightEvictionOwner:
         self._blocked = False
 
     def _binding(self, prepared: PreparedPendingFact) -> LossStreamBinding:
-        for binding in self._bindings:
-            if (binding.kind, binding.fact_type, binding.where) == (
-                prepared.candidate.kind,
-                prepared.fact.fact_type,
-                prepared.fact.where,
-            ):
-                return binding
-        raise ValueError("In-flight fact has no staged source binding")
+        binding = self._bindings_by_stream.get(
+            (prepared.candidate.kind, prepared.fact.fact_type, prepared.fact.where)
+        )
+        if binding is None:
+            raise ValueError("In-flight fact has no staged source binding")
+        return binding
 
     def admit_old(
         self, prepared: PreparedPendingFact, *, accounting_kind: Literal["fact", "audit"] = "fact"

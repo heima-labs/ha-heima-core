@@ -52,3 +52,26 @@ The selected mutation runner killed 26 of 26 mutations. Mypy passed on 79
 sources; Ruff lint and format passed on the three changed Python files;
 `git diff --check` passed. The V3 specification validator still reports 9
 layers and 0 open CA4 issues.
+
+## Staged binding lookup
+
+The same owner also replaced its per-admission linear scan of all staged
+`LossStreamBinding`s with a dictionary built once in the constructor. The
+queue already uses this exact `(kind, fact_type, Location)` key. The staged
+bijection check still runs before building the index; an unbound input still
+raises `ValueError`. Common admission now uses one hash lookup, so its search
+cost does not grow with registered stream count.
+
+Five-method evidence: the lookup decision table has bound and unbound
+inputs; the boundary test uses 256 streams and selects the last, where the
+old scan was worst. The test counts at most two `Location` comparisons across
+both lookups. No compound Boolean condition was added (MC/DC inapplicable).
+Existing generated fact/overflow cases still cover changing queued content;
+the new lookup uses the same immutable location key for every such fact.
+The mutation restoring the linear scan is killed by the 256-stream comparison
+bound. All 27 selected owner mutations are killed.
+
+Verification after this separate slice: 48 focused owner tests and 2,820
+full V3 tests passed at seed 3145; mypy passed on 79 sources; Ruff lint and
+format on touched Python files and `git diff --check` passed. This is an
+algorithmic hot-path improvement, not a measured end-to-end latency promise.

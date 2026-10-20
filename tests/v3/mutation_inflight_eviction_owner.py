@@ -11,6 +11,12 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "restore_linear_binding_lookup",
+        "binding = self._bindings_by_stream.get(\n            (prepared.candidate.kind, prepared.fact.fact_type, prepared.fact.where)\n        )",
+        "binding = next((item for item in self._bindings if (item.kind, item.fact_type, item.where) == (prepared.candidate.kind, prepared.fact.fact_type, prepared.fact.where)), None)",
+        "inflight_binding_lookup_stays_bounded_with_many_staged_streams",
+    ),
+    (
         "misclassify_old_audit_as_fact",
         "self._old_appends.register_append(order, accounting_kind)",
         'self._old_appends.register_append(order, "fact")',

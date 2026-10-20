@@ -4514,3 +4514,16 @@ Ruff, diff check and 26 selected owner mutants passed. A2 still needs bounded
 repeated uncertain cohorts, continuity markers charged to the shared 32 MiB
 budget and in-flight baseline seed composition. A1 completeness and live HA
 performance remain unproven. No push, merge or deployment.
+
+## Checkpoint — A2 indexed staged binding lookup, 2026-10-20
+
+`InFlightEvictionOwner` now indexes its validated staged loss bindings once
+and resolves each admitted fact by `(kind, fact_type, Location)` in expected
+constant time. This removes its linear per-fact binding scan, matching the
+queue's existing key. The 256-stream regression bounds equality comparisons
+for the last and an absent stream; the linear-scan mutant is killed. Full V3:
+2,820 passed at seed 3145; mypy 79 sources, Ruff, diff check and 27 selected
+owner mutants passed. See `testing/A2_BATCH_COMPOSITION_PERFORMANCE.md`.
+Continue A2 with bounded repeated uncertain cohorts, continuity markers in
+the shared 32 MiB queue and in-flight baseline seed composition. No live HA
+latency claim, push, merge or deployment.

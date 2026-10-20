@@ -781,3 +781,7 @@ The current planning head is `84f5263`. Its V3 specs, backlog, architecture reca
 ## Latest next action — A2 linear backlog composition, 2026-10-20
 
 `InFlightEvictionOwner` now groups pending facts into cycle batches in one pass and closes each cycle without scanning all retained facts. A 100-cycle SQLite regression, 2,819 full V3 tests (seed 3145), mypy 79 sources, Ruff and 26 selected owner mutants passed. See `testing/A2_BATCH_COMPOSITION_PERFORMANCE.md`. Next: compact repeated uncertain follow-up cohorts, charge continuity markers to the shared 32 MiB budget, then compose baseline seeds through in-flight retries. Do not infer complete A2, A1 authority or live HA speed from the isolated grouping benchmark. No push, merge or deployment.
+
+## Latest next action — A2 indexed staged binding lookup, 2026-10-20
+
+`InFlightEvictionOwner` now builds a staged binding dictionary and resolves each admitted fact in expected O(1) instead of scanning all streams. The 256-stream comparison test, 2,820 full V3 tests (seed 3145), mypy 79 sources, Ruff and 27 selected owner mutants passed. See `testing/A2_BATCH_COMPOSITION_PERFORMANCE.md`. Next A2 obligations are repeated uncertain-cohort compaction, continuity marker charging to the shared 32 MiB budget and in-flight baseline seed composition. These remain required before A2 closure. No push, merge or deployment.

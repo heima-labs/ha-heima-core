@@ -83,6 +83,54 @@ def _schema(path):
 
 
 @pytest.mark.asyncio
+async def test_inflight_binding_lookup_stays_bounded_with_many_staged_streams(tmp_path):
+    locations = tuple(Location("room", room_id=f"r{index}") for index in range(256))
+    bindings = tuple(
+        LossStreamBinding(f"state.s{index}", "state", "signal", where)
+        for index, where in enumerate(locations)
+    )
+    queue = FactRetryQueue(bindings, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(
+        partial(SQLiteTransactionWriter, tmp_path / "binding-lookup.sqlite3", busy_timeout_ms=0)
+    )
+    owner = InFlightEvictionOwner(queue, inventory, host, bindings, run_id="run")
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    cycle = coordinator.begin_cycle(EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin")
+
+    def prepared_at(where):
+        fact = build_house_fact(
+            fact_type="signal",
+            value="reading",
+            where=where,
+            when=cycle.when,
+            source=FactSource("sensor", "sensor.a", correlation_id="origin"),
+            confidence=1,
+        ).fact
+        return prepare_pending_fact(fact, coordinator.allocate_order(cycle), "state")
+
+    original_eq = Location.__eq__
+    comparisons = 0
+
+    def counted_eq(self, other):
+        nonlocal comparisons
+        comparisons += 1
+        return original_eq(self, other)
+
+    try:
+        last = prepared_at(locations[-1])
+        missing = prepared_at(Location("room", room_id="missing"))
+        with patch.object(Location, "__eq__", counted_eq):
+            assert owner._binding(last) is bindings[-1]
+            with pytest.raises(ValueError, match="no staged source binding"):
+                owner._binding(missing)
+        assert comparisons <= 2
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
 async def test_long_inflight_outage_drops_unattempted_evicted_fact_records(tmp_path, monkeypatch):
     path = tmp_path / "bounded-inflight.sqlite3"
     _schema(path)
