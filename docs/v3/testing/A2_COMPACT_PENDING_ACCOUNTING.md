@@ -1,0 +1,32 @@
+# A2 compact pending accounting primitive — 2026-10-20
+
+`AccountingInventory.forget_discarded` releases the Python object for a
+discarded fact or audit while its sequence remains implicitly pending. The
+serialized owner must already have registered coverage in the bounded queue
+loss metadata; it may not forget an item in the active writer membership.
+An attempted `forgotten_through` boundary is checked against the exact value
+returned by the trusted SQL callback before COMMIT. After a matched success,
+the inventory resolves only missing pending sequences through that boundary
+as `loss_declared`; explicit retained items remain pending, and previously
+accounted runs remain accounted. Failure or callback mismatch leaves every
+forgotten sequence pending. `ranges`, orderly drain and retirement use these
+exact runs, never infer completion from an absent Python item.
+
+Decision table: forgotten versus retained item, active versus idle writer,
+callback boundary match versus mismatch, and pre-settlement versus matched
+COMMIT. Boundaries: zero retained objects among 10,000 discarded items;
+interleaved retained and forgotten positions; one loss item after the
+forgotten prefix. Hypothesis generates mixed retained/discarded membership
+and checks that only a matched loss callback settles the missing positions.
+The four new selected mutants remove compaction, skip the callback boundary
+check, forget an active item or treat a retained item as loss; all were killed.
+Five previous orderly-drain mutants also remain killed. The first 10,000-item
+regression failed because the compaction API did not exist. Full V3:
+2,793 passed (seed 3145); mypy 79 sources, Ruff and nine selected inventory
+mutants passed. No live HA or process-kill test ran.
+
+This primitive does not itself prove queue loss coverage. The long-lived A2
+owner must call it only after actual eviction and bind a complete queue loss
+batch to `forgotten_through`; it must also bound pending cycle markers and
+coalesce loss obligations. Until those connections are verified, A2 remains
+open and no continuity watermark or gap closure authority is granted.

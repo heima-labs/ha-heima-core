@@ -18,6 +18,7 @@ from custom_components.heima.v3.storage.accounting_inventory import (
     OrderlyDrainProof,
 )
 from custom_components.heima.v3.storage.continuity_accounting import (
+    DurabilityRange,
     continuity_barrier_accounted,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import (
@@ -123,6 +124,134 @@ async def test_loss_declaration_resolves_discarded_fact_only_after_commit(tmp_pa
         await settle(inventory, writer, attempt)
         assert accounted(inventory)
         assert rows(path) == ((1, "loss_declared"), (2, "written"))
+    finally:
+        await writer.aclose()
+
+
+async def test_many_discarded_obligations_remain_pending_without_one_object_each(tmp_path):
+    path = tmp_path / "compacted-loss.db"
+    writer = host(path)
+    inventory = AccountingInventory()
+    for _ in range(10_000):
+        inventory.forget_discarded(inventory.register("fact"))
+    assert inventory._items == {}
+    assert [
+        (entry.first_sequence, entry.last_sequence, entry.outcome) for entry in inventory.ranges()
+    ] == [(1, 10_000, "pending")]
+    loss = inventory.register("loss")
+    resolutions = (AccountingResolution(loss, "written"),)
+
+    def loss_write(connection):
+        connection.execute("INSERT INTO obligations VALUES (10001, 'written')")
+        return TransactionResult(AccountedSQLResult(resolutions, forgotten_through=10_000), True)
+
+    try:
+        attempt = inventory.dispatch(
+            writer, "loss", resolutions, loss_write, forgotten_through=10_000
+        )
+        assert not accounted(inventory)
+        await settle(inventory, writer, attempt)
+        assert inventory._items == {}
+        assert inventory.ranges() == (DurabilityRange(1, 10_001, "accounted"),)
+        assert accounted(inventory)
+        inventory.freeze_orderly_drain(NOW)
+        with pytest.raises(RuntimeError, match="loss"):
+            inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None)
+    finally:
+        await writer.aclose()
+
+
+@seed(3145)
+@settings(max_examples=30)
+@given(st.lists(st.booleans(), min_size=1, max_size=25).filter(any))
+async def test_generated_forgotten_loss_proof_preserves_interleaved_retained_items(discarded):
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "interleaved-loss.db"
+        writer = host(path)
+        inventory = AccountingInventory()
+        retained = []
+        for should_discard in discarded:
+            item = inventory.register("fact")
+            if should_discard:
+                inventory.forget_discarded(item)
+            else:
+                retained.append(item)
+        loss = inventory.register("loss")
+        resolution = (AccountingResolution(loss, "written"),)
+
+        def loss_write(connection):
+            connection.execute("INSERT INTO obligations VALUES (?, 'written')", (loss.sequence,))
+            return TransactionResult(
+                AccountedSQLResult(resolution, forgotten_through=len(discarded)), True
+            )
+
+        try:
+            attempt = inventory.dispatch(
+                writer, "loss", resolution, loss_write, forgotten_through=len(discarded)
+            )
+            await settle(inventory, writer, attempt)
+            assert accounted(inventory) is (not retained)
+            assert set(inventory._items) == {item.sequence for item in retained}
+            if retained:
+                remaining = tuple(AccountingResolution(item, "written") for item in retained)
+                attempt = inventory.dispatch(writer, "facts", remaining, write(remaining))
+                await settle(inventory, writer, attempt)
+            assert accounted(inventory)
+            assert inventory.ranges() == (DurabilityRange(1, len(discarded) + 1, "accounted"),)
+        finally:
+            await writer.aclose()
+
+
+async def test_forgotten_boundary_requires_exact_sql_membership_and_matched_commit(tmp_path):
+    path = tmp_path / "forgotten-membership.db"
+    writer = host(path)
+    inventory = AccountingInventory()
+    discarded = inventory.register("audit")
+    inventory.forget_discarded(discarded)
+    loss = inventory.register("loss")
+    resolution = (AccountingResolution(loss, "written"),)
+
+    def incorrect(connection):
+        connection.execute("INSERT INTO obligations VALUES (2, 'written')")
+        return TransactionResult(AccountedSQLResult(resolution), True)
+
+    try:
+        with pytest.raises(ValueError, match="current original"):
+            inventory.forget_discarded(discarded)
+        with pytest.raises(ValueError, match="Only discarded"):
+            inventory.forget_discarded(loss)
+        attempt = inventory.dispatch(writer, "loss", resolution, incorrect, forgotten_through=1)
+        completion, _ = await settle(inventory, writer, attempt)
+        assert isinstance(completion.error, ValueError)
+        assert not accounted(inventory)
+        assert rows(path) == ()
+
+        def correct(connection):
+            connection.execute("INSERT INTO obligations VALUES (2, 'written')")
+            return TransactionResult(AccountedSQLResult(resolution, forgotten_through=1), True)
+
+        retry = inventory.dispatch(
+            writer, "loss", resolution, correct, forgotten_through=1, retry_failed=True
+        )
+        await settle(inventory, writer, retry)
+        assert accounted(inventory)
+    finally:
+        await writer.aclose()
+
+
+async def test_active_writer_item_cannot_be_forgotten_before_durability_probe(tmp_path):
+    path = tmp_path / "active-forget.db"
+    writer = host(path)
+    inventory = AccountingInventory()
+    fact = inventory.register("fact")
+    resolution = (AccountingResolution(fact, "written"),)
+    try:
+        attempt = inventory.dispatch(writer, "facts", resolution, write(resolution))
+        with pytest.raises(RuntimeError, match="active writer"):
+            inventory.forget_discarded(fact)
+        assert inventory._items[fact.sequence] is fact
+        await settle(inventory, writer, attempt)
+        assert accounted(inventory)
     finally:
         await writer.aclose()
 

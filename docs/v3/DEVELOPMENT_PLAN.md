@@ -147,6 +147,11 @@ possibile in un ulteriore gruppo di cicli, sia mentre il worker scrive sia
 dopo un receipt fallito/incerto. Il gruppo precedente viene provato esatto o
 assente prima della transazione successiva. Rimane la compattazione degli
 obblighi durante un outage lungo.
+`AccountingInventory` ora può rilasciare l'oggetto di un fact/audit scartato
+lasciando la sequenza pending; solo il callback SQL abbinato può risolvere
+un prefisso dimenticato come perdita dichiarata. Evidenza in
+`testing/A2_COMPACT_PENDING_ACCOUNTING.md`. L'owner deve ancora collegare
+questa prova ai marker di coda e limitare i boundary di ciclo.
 L'owner ora riusa lo stesso perimetro dopo un successo pulito, compresi cicli
 senza perdita e receipt ordinari incerti; un nuovo ciclo senza perdita non
 richiede che il marker precedente già riconosciuto rimanga nella coda.

@@ -1,4 +1,4 @@
-"""Targeted semantic mutants for the compact all-written drain proof."""
+"""Targeted semantic mutants for the accounting inventory and drain proof."""
 
 import os
 import shutil
@@ -8,6 +8,30 @@ import tempfile
 from pathlib import Path
 
 MUTATIONS = (
+    (
+        "retain_discarded_item_object",
+        "del self._items[item.sequence]",
+        "pass",
+        "many_discarded_obligations_remain_pending",
+    ),
+    (
+        "ignore_forgotten_sql_membership",
+        "if result.value.forgotten_through != forgotten_through:",
+        "if False:",
+        "forgotten_boundary_requires_exact_sql_membership",
+    ),
+    (
+        "forget_active_writer_item",
+        "if item.sequence in self._active_items:",
+        "if False:",
+        "active_writer_item_cannot_be_forgotten",
+    ),
+    (
+        "resolve_retained_item_as_loss",
+        "(sequence, sequence) for sequence in self._items if sequence <= through",
+        "(sequence, sequence) for sequence in () if sequence <= through",
+        "generated_forgotten_loss_proof_preserves",
+    ),
     (
         "admit_after_freeze",
         'if self._drain_barrier is not None:\n            raise RuntimeError("Accounting admission is frozen for orderly drain")',
@@ -22,7 +46,7 @@ MUTATIONS = (
     ),
     (
         "ignore_pending_work",
-        "if self._items or self._active is not None:",
+        'if self._active is not None or any(entry.outcome == "pending" for entry in self.ranges()):',
         "if False:",
         "orderly_drain_issues_proof_only_after",
     ),

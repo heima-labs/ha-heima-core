@@ -4409,3 +4409,23 @@ This does not prove producer freshness or complete intake and does not yet
 compose seeds in the long-lived in-flight owner. Exact next action: finish
 bounded pending accounting/continuity retention under long outage, then
 extend baseline seed composition across in-flight retries. A2 remains open.
+
+## Checkpoint — A2 compact forgotten accounting primitive, 2026-10-20
+
+`AccountingInventory` now releases an evicted fact/audit object while its
+sequence remains pending. A matched trusted SQL callback may later resolve
+only missing pending sequences through an exact `forgotten_through` boundary
+as loss-declared; explicit retained items stay pending. The inventory keeps
+exact accounted intervals for `ranges`, orderly drain and retirement. It
+refuses to forget an active writer item. A 10,000-discard test first failed
+on the missing API; generated interleaving, callback mismatch/rollback and
+active-writer regressions pass. Full V3: 2,793 passed (seed 3145); mypy 79
+sources, Ruff and nine selected inventory mutants passed. See
+`testing/A2_COMPACT_PENDING_ACCOUNTING.md`. No live HA/process-kill test.
+This is not yet bounded A2: owners still retain one record and often one
+loss item per discarded admission, and continuity cycle markers are not
+inside the bounded queue. Exact next action: connect actual queue evictions
+to forgotten-prefix proof, coalesce pending loss obligations, then add
+bounded cycle-boundary retention. Baseline composition must also be extended
+to in-flight retries before closing A2. A1 source completeness remains
+separate.

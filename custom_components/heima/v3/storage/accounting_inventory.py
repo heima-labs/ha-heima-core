@@ -49,12 +49,18 @@ class AccountedSQLResult:
     """Trusted callback's exact durable membership, checked before COMMIT."""
 
     resolutions: tuple[AccountingResolution, ...]
+    forgotten_through: int | None = None
 
     def __post_init__(self) -> None:
         if type(self.resolutions) is not tuple:
             raise TypeError("SQL membership requires an immutable tuple")
         for resolution in self.resolutions:
             AccountingResolution.__post_init__(resolution)
+        if self.forgotten_through is not None:
+            if type(self.forgotten_through) is not int:
+                raise TypeError("Forgotten accounting boundary must be an integer")
+            if self.forgotten_through < 1:
+                raise ValueError("Forgotten accounting boundary must be positive")
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -83,11 +89,13 @@ class AccountingInventory:
 
     def __init__(self) -> None:
         self._items: dict[int, AccountingItem] = {}
+        self._accounted_runs: list[tuple[int, int]] = []
         self._through_sequence = 0
         self._retired_through = 0
         self._first_loss_declared_sequence: int | None = None
         self._drain_barrier: ContinuityAccountingBarrier | None = None
         self._active: tuple[SQLiteWriterHost, WriterAttempt[AccountedSQLResult]] | None = None
+        self._active_items: frozenset[int] = frozenset()
 
     @property
     def through_sequence(self) -> int:
@@ -111,6 +119,49 @@ class AccountingInventory:
         self._items[sequence] = item
         self._through_sequence = sequence
         return item
+
+    def forget_discarded(self, item: AccountingItem) -> None:
+        """Drop one evicted fact/audit object, leaving its sequence pending.
+
+        The queue owner must have registered a matching pending loss marker
+        before calling this. An active writer's original references remain
+        explicit until its exact/absent completion is reconciled.
+        """
+        if type(item) is not AccountingItem or self._items.get(item.sequence) is not item:
+            raise ValueError("Discard compaction requires a current original item")
+        if item.kind not in ("fact", "audit"):
+            raise ValueError("Only discarded facts or audits can be compacted")
+        if item.sequence in self._active_items:
+            raise RuntimeError("An active writer still owns this obligation")
+        del self._items[item.sequence]
+
+    def _mark_accounted(self, first: int, last: int) -> None:
+        merged: list[tuple[int, int]] = []
+        for start, end in self._accounted_runs:
+            if end + 1 < first:
+                merged.append((start, end))
+            elif last + 1 < start:
+                merged.append((first, last))
+                first, last = start, end
+            else:
+                first, last = min(first, start), max(last, end)
+        merged.append((first, last))
+        self._accounted_runs = merged
+
+    def _forgotten_pending_runs(self, through: int) -> tuple[tuple[int, int], ...]:
+        blockers = [(sequence, sequence) for sequence in self._items if sequence <= through] + [
+            run for run in self._accounted_runs if run[0] <= through
+        ]
+        blockers.sort()
+        cursor = self._retired_through + 1
+        missing: list[tuple[int, int]] = []
+        for start, end in blockers:
+            if start > cursor:
+                missing.append((cursor, min(start - 1, through)))
+            cursor = max(cursor, end + 1)
+        if cursor <= through:
+            missing.append((cursor, through))
+        return tuple((first, last) for first, last in missing if first <= last)
 
     def _require_resolutions(self, resolutions: tuple[AccountingResolution, ...]) -> None:
         if type(resolutions) is not tuple:
@@ -142,11 +193,17 @@ class AccountingInventory:
         operation: Callable[[Connection], TransactionResult[AccountedSQLResult]],
         *,
         retry_failed: bool = False,
+        forgotten_through: int | None = None,
     ) -> WriterAttempt[AccountedSQLResult]:
         """Bind exact membership to one trusted SQL callback before worker COMMIT."""
         if self._active is not None:
             raise RuntimeError("An accounting attempt is already unsettled")
         self._require_resolutions(resolutions)
+        if forgotten_through is not None:
+            if type(forgotten_through) is not int:
+                raise TypeError("Forgotten boundary must be an integer")
+            if forgotten_through < 1 or forgotten_through > self._through_sequence:
+                raise ValueError("Forgotten boundary exceeds accepted inventory")
         if not callable(operation):
             raise TypeError("Accounted SQL operation must be callable")
 
@@ -157,6 +214,8 @@ class AccountingInventory:
             if type(result.value) is not AccountedSQLResult:
                 raise TypeError("Accounted SQL requires exact membership")
             AccountedSQLResult.__post_init__(result.value)
+            if result.value.forgotten_through != forgotten_through:
+                raise ValueError("SQL forgotten membership differs from the attempt")
             returned = result.value.resolutions
             if len(returned) != len(resolutions) or any(
                 actual.item is not expected.item or actual.outcome != expected.outcome
@@ -167,6 +226,7 @@ class AccountingInventory:
 
         attempt = host.dispatch(write_kind, checked, write_pending=True, retry_failed=retry_failed)
         self._active = (host, attempt)
+        self._active_items = frozenset(resolution.item.sequence for resolution in resolutions)
         return attempt
 
     def settle(
@@ -185,6 +245,14 @@ class AccountingInventory:
             result = completion.value
             if type(result) is not AccountedSQLResult:
                 raise RuntimeError("Successful accounted writer lost its membership")
+            if result.forgotten_through is not None:
+                for first, last in self._forgotten_pending_runs(result.forgotten_through):
+                    self._mark_accounted(first, last)
+                    if (
+                        self._first_loss_declared_sequence is None
+                        or first < self._first_loss_declared_sequence
+                    ):
+                        self._first_loss_declared_sequence = first
             for resolution in result.resolutions:
                 if resolution.outcome == "loss_declared":
                     sequence = resolution.item.sequence
@@ -194,7 +262,9 @@ class AccountingInventory:
                     ):
                         self._first_loss_declared_sequence = sequence
                 del self._items[resolution.item.sequence]
+                self._mark_accounted(resolution.item.sequence, resolution.item.sequence)
         self._active = None
+        self._active_items = frozenset()
         return outcome
 
     def barrier(self, observed_at: EvidenceInstant) -> ContinuityAccountingBarrier:
@@ -224,7 +294,7 @@ class AccountingInventory:
             raise TypeError("Orderly drain completeness must be boolean")
         if producer_blocked_at is not None:
             parse_instant(producer_blocked_at)
-        if self._items or self._active is not None:
+        if self._active is not None or any(entry.outcome == "pending" for entry in self.ranges()):
             raise RuntimeError("Orderly drain still has pending obligations")
         if self._first_loss_declared_sequence is not None:
             raise RuntimeError("Orderly drain includes declared loss")
@@ -247,29 +317,27 @@ class AccountingInventory:
             raise TypeError("Retirement sequence must be a non-boolean integer")
         if sequence < self._retired_through or sequence > self.through_sequence:
             raise ValueError("Retirement must advance within the accepted inventory")
-        if any(item_sequence <= sequence for item_sequence in self._items):
+        if any(
+            entry.outcome == "pending" and entry.first_sequence <= sequence
+            for entry in self.ranges()
+        ):
             raise RuntimeError("Cannot retire an unresolved accounting obligation")
         self._retired_through = sequence
+        self._accounted_runs = [
+            (max(start, sequence + 1), end) for start, end in self._accounted_runs if end > sequence
+        ]
 
     def ranges(self) -> tuple[DurabilityRange, ...]:
         """Current complete inventory projection, including every pending item."""
         if self._retired_through == self.through_sequence:
             return ()
         ranges: list[DurabilityRange] = []
-        next_sequence = self._retired_through + 1
-        for sequence in sorted(self._items):
-            if sequence > next_sequence:
-                ranges.append(DurabilityRange(next_sequence, sequence - 1, "accounted"))
-            if (
-                ranges
-                and ranges[-1].outcome == "pending"
-                and ranges[-1].last_sequence == sequence - 1
-            ):
-                preceding = ranges[-1]
-                ranges[-1] = DurabilityRange(preceding.first_sequence, sequence, "pending")
-            else:
-                ranges.append(DurabilityRange(sequence, sequence, "pending"))
-            next_sequence = sequence + 1
-        if next_sequence <= self.through_sequence:
-            ranges.append(DurabilityRange(next_sequence, self.through_sequence, "accounted"))
+        cursor = self._retired_through + 1
+        for first, last in self._accounted_runs:
+            if first > cursor:
+                ranges.append(DurabilityRange(cursor, first - 1, "pending"))
+            ranges.append(DurabilityRange(first, last, "accounted"))
+            cursor = last + 1
+        if cursor <= self.through_sequence:
+            ranges.append(DurabilityRange(cursor, self.through_sequence, "pending"))
         return tuple(ranges)
