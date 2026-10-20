@@ -11,6 +11,12 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "accept_overflowed_cycle_boundary",
+        "if not admission.retained or admission.discarded:",
+        "if False:",
+        "empty_cycle_marker_overflow_refuses_unaccounted_success",
+    ),
+    (
         "ignore_overflow",
         "        if admission.discarded:",
         "        if False:",
@@ -36,8 +42,8 @@ MUTATIONS = (
     ),
     (
         "omit_independent_obligation_at_dispatch",
-        "        self._require_only_owned_obligations()\n        queue_attempt:",
-        "        queue_attempt:",
+        "        self._require_only_owned_obligations()\n        assert self._boundary is not None",
+        "        assert self._boundary is not None",
         "independent_audit_after_seal",
     ),
     (
@@ -48,14 +54,14 @@ MUTATIONS = (
     ),
     (
         "omit_late_stream_loss_guard_for_empty_cycle",
-        "        if not self._items:\n            if self._queue.stream_losses:",
-        "        if not self._items:\n            if False:",
+        "if queue_attempt.stream_losses or queue_attempt.global_loss is not None:",
+        "if False or queue_attempt.global_loss is not None:",
         "empty_cycle_rejects_stream_loss",
     ),
     (
         "omit_late_global_loss_guard_for_empty_cycle",
-        "            if self._queue.global_loss is not None:",
-        "            if False:",
+        "if queue_attempt.stream_losses or queue_attempt.global_loss is not None:",
+        "if queue_attempt.stream_losses or False:",
         "empty_cycle_rejects_loss",
     ),
     (

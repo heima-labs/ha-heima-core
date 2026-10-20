@@ -858,3 +858,14 @@ completion. Full V3: 2,850 passed (seed 3145); mypy 80 sources, Ruff,
 `testing/A2_OVERFLOW_OWNER_CHARGED_MARKER.md`. Next: integrate charged
 markers in the other cycle owners, then bound unresolved predecessor-chain
 memory. A2 remains open. No push or merge.
+
+## Latest next action — A2 charged marker in loss-free owner, 2026-10-20
+
+`LossFreeCycleOwner` now admits and charges every completed marker, including
+an empty cycle, leases the original marker with its facts and acknowledges
+only after the matched SQLite receipt. It refuses loss-free success if the
+marker overflows. Full V3: 2,851 passed (seed 3145); mypy 80 sources, Ruff
+and 11 selected owner mutants passed. See
+`testing/A2_LOSS_FREE_OWNER_CHARGED_MARKER.md`. Next: bring the multi-cycle
+in-flight owner onto shared marker admission and settlement, then bound
+unresolved proof-chain memory. A2 remains open. No push or merge.

@@ -4714,3 +4714,15 @@ seed 3145; mypy 80 sources, Ruff, diff check, 14 selected owner mutants,
 13 overflow mutants and four marker mutants passed. Next: bring other cycle
 owners onto charged marker admission/settlement, then bound unresolved
 predecessor-chain memory. A2 remains open. No push, merge or deployment.
+
+## Checkpoint — A2 charged marker in loss-free owner, 2026-10-20
+
+At clean implementation HEAD `b222f34`, planning Layer 0 §§4.2/4.4/4.6 at
+`969d4a3` remains authoritative. `LossFreeCycleOwner` now charges and leases
+the completed marker even for an empty cycle, refuses loss-free success if
+that boundary overflows, and acknowledges only after the matched SQLite
+receipt. See `testing/A2_LOSS_FREE_OWNER_CHARGED_MARKER.md`. Full V3: 2,851
+passed at seed 3145; mypy 80 sources, Ruff, diff check and 11 selected owner
+mutants passed. Next: move multi-cycle in-flight owner marker admissions and
+receipts into the shared queue, then bound unresolved predecessor-chain
+memory. A2 remains open. No push, merge or deployment.

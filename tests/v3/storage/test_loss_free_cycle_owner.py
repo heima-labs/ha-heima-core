@@ -9,6 +9,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
 from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
@@ -35,6 +36,7 @@ from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost
 WHEN = EvidenceInstant("2026-10-19T10:00:00.000000+00:00")
 DONE = EvidenceInstant("2026-10-19T10:00:00.000001+00:00")
 WHERE = Location("casa")
+MARKER_BYTES = len(CycleCommitMarker(1, DONE).projection().canonical_bytes)
 
 
 def _store(path: Path) -> SQLiteWriterHost:
@@ -300,7 +302,7 @@ async def test_locked_sqlite_retains_original_queue_and_accounting_for_explicit_
         failure = await host.wait(attempt)
         assert failure.error is not None
         owner.settle(attempt, failure)
-        assert len(queue.pending_orders) == (0 if kind == "empty" else 1)
+        assert len(queue.pending_orders) == (1 if kind == "empty" else 2)
         assert inventory.ranges()[0].outcome == "pending"
     finally:
         lock.execute("ROLLBACK")
@@ -358,7 +360,7 @@ async def test_post_commit_lost_receipt_replays_exact_cycle_once(tmp_path, kind)
         uncertain = await host.wait(first)
         assert uncertain.error is not None
         owner.settle(first, uncertain)
-        assert len(queue.pending_orders) == (0 if kind == "empty" else 1)
+        assert len(queue.pending_orders) == (1 if kind == "empty" else 2)
         assert inventory.ranges()[0].outcome == "pending"
         with sqlite3.connect(path) as connection:
             assert connection.execute(
@@ -434,6 +436,28 @@ async def test_empty_completed_cycle_commits_one_marker_and_accounts_it(tmp_path
 
 
 @pytest.mark.asyncio
+async def test_empty_cycle_marker_overflow_refuses_unaccounted_success(tmp_path):
+    path = tmp_path / "marker-overflow.sqlite3"
+    owner, queue, inventory, host = _owner(path, capacity=GLOBAL_LOSS_RESERVE_BYTES)
+    coordinator, cycle = _cycle()
+    try:
+        coordinator.capture_input_barrier(cycle)
+        with pytest.raises(RuntimeError, match="overflowed boundary"):
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        assert queue.pending_orders == ()
+        assert queue.global_loss is not None
+        assert inventory.ranges()[0].outcome == "pending"
+        with pytest.raises(RuntimeError, match="unsealed"):
+            owner.dispatch()
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (0,)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
 async def test_empty_cycle_rejects_loss_that_opens_after_seal(tmp_path):
     path = tmp_path / "cycle.sqlite3"
     owner, queue, inventory, host = _owner(path, capacity=GLOBAL_LOSS_RESERVE_BYTES + 1000)
@@ -484,7 +508,7 @@ async def test_empty_cycle_rejects_stream_loss_that_opens_after_seal(tmp_path):
     )
     owner, queue, inventory, host = _owner(
         tmp_path / "cycle.sqlite3",
-        capacity=GLOBAL_LOSS_RESERVE_BYTES + second.byte_size + marker_bytes,
+        capacity=GLOBAL_LOSS_RESERVE_BYTES + second.byte_size + marker_bytes + MARKER_BYTES,
     )
     coordinator, cycle = _cycle()
     try:
@@ -556,7 +580,7 @@ async def test_independent_audit_after_seal_blocks_dispatch(tmp_path):
         inventory.register("audit")
         with pytest.raises(RuntimeError, match="independent obligation"):
             owner.dispatch()
-        assert len(queue.pending_orders) == 1
+        assert len(queue.pending_orders) == 2
         with sqlite3.connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"

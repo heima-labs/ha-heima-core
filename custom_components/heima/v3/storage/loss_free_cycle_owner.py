@@ -2,6 +2,7 @@
 
 from ..contracts.instants import EvidenceInstant
 from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
+from ..runtime.pending_cycle_marker import PreparedPendingCycleMarker, prepare_pending_cycle_marker
 from ..runtime.pending_facts import PreparedPendingFact, prepare_pending_fact
 from ..runtime.persistence_health import DurableWriteOutcome
 from ..runtime.state_acceptance import AcceptedStateTransition, CompletedCycleBoundary
@@ -48,9 +49,8 @@ class LossFreeCycleOwner:
         self._items: list[PreparedPendingFact] = []
         self._resolutions: list[AccountingResolution] = []
         self._operation: CycleFactBatchWrite | None = None
-        self._active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt | None] | None = (
-            None
-        )
+        self._boundary: PreparedPendingCycleMarker | None = None
+        self._active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
         self._blocked = False
         self._committed = False
 
@@ -115,6 +115,12 @@ class LossFreeCycleOwner:
         marker_item = self._inventory.register("continuity")
         self._resolutions.append(AccountingResolution(marker_item, "written"))
         self._appends.seal(completed)
+        boundary = prepare_pending_cycle_marker(completed, operation.marker)
+        admission = self._queue.admit_boundary(boundary)
+        if not admission.retained or admission.discarded:
+            self._blocked = True
+            raise RuntimeError("Loss-free cycle cannot admit an overflowed boundary")
+        self._boundary = boundary
         self._operation = operation
 
     def dispatch(self, *, retry_failed: bool = False) -> WriterAttempt[AccountedSQLResult]:
@@ -122,25 +128,20 @@ class LossFreeCycleOwner:
         if self._operation is None or self._committed or self._active is not None:
             raise RuntimeError("Cycle is unsealed, committed or already dispatched")
         self._require_only_owned_obligations()
-        queue_attempt: FactQueueAttempt | None = None
-        if not self._items:
-            if self._queue.stream_losses:
-                raise RuntimeError("Loss-free cycle cannot omit a newly queued loss marker")
-            if self._queue.global_loss is not None:
-                raise RuntimeError("Loss-free cycle cannot omit a newly queued loss marker")
-        if self._items:
-            queue_attempt = self._queue.lease_through(self._items[-1].candidate.order)
-            if queue_attempt.stream_losses or queue_attempt.global_loss is not None:
-                self._queue.retry(queue_attempt)
-                raise RuntimeError("Loss-free cycle cannot omit a newly queued loss marker")
-            lease = queue_attempt.lease
-            if (
-                lease is None
-                or len(lease.items) != len(self._items)
-                or any(actual is not expected for actual, expected in zip(lease.items, self._items))
-            ):
-                self._queue.retry(queue_attempt)
-                raise RuntimeError("Cycle queue lease differs from original accepted facts")
+        assert self._boundary is not None
+        queue_attempt = self._queue.lease_through(self._boundary.candidate.order)
+        if queue_attempt.stream_losses or queue_attempt.global_loss is not None:
+            self._queue.retry(queue_attempt)
+            raise RuntimeError("Loss-free cycle cannot omit a newly queued loss marker")
+        lease = queue_attempt.lease
+        leased = () if lease is None else lease.items
+        if (
+            queue_attempt.boundaries != (self._boundary,)
+            or len(leased) != len(self._items)
+            or any(actual is not expected for actual, expected in zip(leased, self._items))
+        ):
+            self._queue.retry(queue_attempt)
+            raise RuntimeError("Cycle queue lease differs from original accepted facts or boundary")
         operation = self._operation
         resolutions = tuple(self._resolutions)
 
@@ -153,8 +154,7 @@ class LossFreeCycleOwner:
                 self._host, "facts", resolutions, write, retry_failed=retry_failed
             )
         except Exception:
-            if queue_attempt is not None:
-                self._queue.retry(queue_attempt)
+            self._queue.retry(queue_attempt)
             raise
         self._active = (attempt, queue_attempt)
         return attempt
@@ -173,10 +173,8 @@ class LossFreeCycleOwner:
         queue_attempt = self._active[1]
         self._active = None
         if completion.error is None:
-            if queue_attempt is not None:
-                self._queue.acknowledge(queue_attempt)
+            self._queue.acknowledge(queue_attempt)
             self._committed = True
         else:
-            if queue_attempt is not None:
-                self._queue.retry(queue_attempt)
+            self._queue.retry(queue_attempt)
         return outcome
