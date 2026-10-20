@@ -4597,3 +4597,20 @@ and now passes. See `testing/A2_SETTLED_PREDECESSOR_COMPACTION.md`. Full V3:
 30 selected owner mutants passed. Still open: shared 32 MiB charge for cycle
 markers and bounds under repeated unresolved uncertain receipts. No live HA
 latency claim, push or merge.
+
+## A2 specification recheck — individual continuity boundaries, 2026-10-20
+
+The proposed extra choice to discard an entire undurable cycle when one
+continuity boundary is evicted was unnecessary. Layer 0 §4.6 already requires
+the shared queue to charge canonical bytes for facts and continuity metadata,
+retain boundaries through ordinary overflow, then discard the oldest remaining
+individual items, including boundaries if necessary, in the exceptional global
+epoch. Layer 0 §4.2 and §4.6 separately retain atomic `CycleCommitMarker` writes
+with the facts actually written for each cycle; no partial successful cycle
+may be reported. The existing pure overflow planner and its protected-boundary
+test implement the individual-order rule, but `FactRetryQueue` remains a
+fact-only container and does not yet admit or charge real continuity metadata.
+Five focused planner tests passed at seed 3145. Next: connect real continuity
+boundary ownership and canonical byte charging to the one queue, preserving
+the existing individual FIFO/global-loss policy and atomic cycle writes.
+No planning specification was edited; no product decision is pending here.
