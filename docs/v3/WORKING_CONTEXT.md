@@ -4570,3 +4570,16 @@ is killed. See `testing/A2_INFLIGHT_BASELINE_SEEDS.md`. Full V3: 2,825 passed
 at seed 3145; mypy 79 files, Ruff lint/format, diff check and 30 selected
 owner mutants passed. Next: shared-budget continuity markers and long exact
 predecessor proof-chain cost. A2 remains open. No push or merge.
+
+## Checkpoint — A2 linear committed predecessor membership, 2026-10-20
+
+`QueueAttemptBatchWrite` now indexes predecessor fact object identities once
+before checking a later lease, replacing one linear predecessor scan per
+leased fact. A 1,024-prior/one-new regression verifies accepted original
+references and rejection when the new fact is omitted. See
+`testing/A2_PREDECESSOR_MEMBERSHIP_COST.md` for five-method evidence. Full V3:
+2,826 passed at seed 3145; mypy 79 files, Ruff lint/format, diff check and
+18 selected compositor mutants passed. This removes one quadratic hot spot;
+unbounded recursive exact-predecessor proofs and cycle-marker accounting in
+the 32 MiB shared budget still need work. No live HA speed claim, push or
+merge.

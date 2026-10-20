@@ -75,9 +75,10 @@ class QueueAttemptBatchWrite:
         if leased:
             if not committed and len(scheduled) != len(leased):
                 raise ValueError("Cycle batches must contain every leased fact")
+            committed_ids = {id(item) for item in committed}
             scheduled_index = 0
             for actual in leased:
-                if any(actual is prior_item for prior_item in committed):
+                if id(actual) in committed_ids:
                     continue
                 if scheduled_index >= len(scheduled) or actual is not scheduled[scheduled_index]:
                     raise ValueError("Cycle batches differ from original leased references")

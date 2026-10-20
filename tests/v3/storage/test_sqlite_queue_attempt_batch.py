@@ -305,6 +305,24 @@ def test_committed_prior_membership_keeps_only_new_original_refs(first_cycle):
         )
 
 
+def test_large_committed_prior_lease_keeps_new_fact_membership():
+    prior_items = tuple(_item(1, ordinal, "old") for ordinal in range(1, 1025))
+    new_item = _item(2, 1, "new")
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 1_000_000)
+    for item in prior_items:
+        queue.admit(item)
+    prior_attempt = queue.lease_through(prior_items[-1].candidate.order)
+    prior = QueueAttemptBatchWrite(prior_attempt, BINDINGS, (_cycle(1, *prior_items),))
+    queue.retry(prior_attempt)
+    queue.admit(new_item)
+    later_attempt = queue.lease_through(new_item.candidate.order)
+    assert QueueAttemptBatchWrite(
+        later_attempt, BINDINGS, (_cycle(2, new_item),), committed_prior=prior
+    )
+    with pytest.raises(ValueError, match="original leased references"):
+        QueueAttemptBatchWrite(later_attempt, BINDINGS, (_cycle(2),), committed_prior=prior)
+
+
 def test_multi_cycle_queue_snapshot_rejects_order_run_and_omission():
     first, second = _item(1, 1, "first"), _item(2, 1, "second")
     queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
