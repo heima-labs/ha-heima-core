@@ -126,8 +126,10 @@ Il receipt incerto del follow-up ora usa un probe exact/absent dell'intero batch
 e riautentica la stessa lease nel settlement; prova nello stesso documento.
 Anche l'evizione parziale del vecchio batch è riconciliata: retained fact nel
 ciclo originale quando assente, probe dell'intero batch quando già durabile.
+L'overflow globale sorto durante il vecchio write è ora composito con un ID
+stabile di epoca e un probe exact/absent dell'epoca e dei cicli.
 Restano generalizzazione a piu cicli,
-overflow globale e coordinamento con audit e
+coordinamento con audit e
 baseline. Nessuno di questi sottoblocchi da autorita ai produttori o
 completezza all'inventario A1.
 

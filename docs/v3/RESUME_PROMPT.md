@@ -717,3 +717,7 @@ The two-cycle owner now probes an uncertain stream-loss follow-up batch for comp
 ## Latest next action — A2 partial old-cycle eviction, 2026-10-20
 
 The two-cycle owner now reconciles a partially evicted old batch after a failed receipt: absent durability writes retained old references in the original cycle with stream loss for discarded originals; exact durability proves the full original and skips rewriting its subset. Six old/follow-up SQLite combinations, a direct compositor probe, 2,747 full V3 tests, mypy on 79 sources, Ruff and 21 selected mutants pass. See `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. Continue A2 with global overflow, wider cycles, baseline/audit composition and bounded metadata. Active producer/coverage authority remains open. Planning is read-only at `bea1204`; commit verified blocks, no push/merge/deploy.
+
+## Latest next action — A2 in-flight global loss, 2026-10-20
+
+The two-cycle owner now composes a stable caller-assigned global epoch id, verifies global loss coverage for discarded old/next facts and probes the exact persisted epoch during uncertain follow-up recovery. Four real SQLite old/follow-up COMMIT combinations and a conflicting-epoch probe pass; full V3: 2,752 tests, mypy on 79 sources, Ruff and 24 selected mutants pass. See `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. Continue A2 with broader cycle ownership, baseline/audit composition and bounded metadata. Planning remains read-only at `bea1204`; commit verified blocks, no push/merge/deploy.

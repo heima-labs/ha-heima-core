@@ -180,10 +180,10 @@ class QueueAttemptBatchWrite:
         return changed
 
 
-def probe_stream_queue_batch(
+def probe_queue_batch(
     connection: Connection, operation: QueueAttemptBatchWrite
 ) -> Literal["absent", "exact"]:
-    """Classify a prior stream-loss batch after its writer receipt was lost.
+    """Classify a prior loss-bearing batch after its writer receipt was lost.
 
     An exact result proves the intended cycle markers/facts, bindings and loss
     rows together. Complete absence permits replay with the original old-cycle
@@ -193,8 +193,8 @@ def probe_stream_queue_batch(
     if type(operation) is not QueueAttemptBatchWrite:
         raise TypeError("Follow-up probe requires its original queue batch")
     QueueAttemptBatchWrite.__post_init__(operation)
-    if operation.attempt.global_loss is not None or not operation.attempt.stream_losses:
-        raise ValueError("Follow-up probe requires stream loss metadata")
+    if operation.attempt.global_loss is None and not operation.attempt.stream_losses:
+        raise ValueError("Follow-up probe requires loss metadata")
     if operation.seeds or not operation.cycle_batches:
         raise ValueError("Follow-up probe requires cycle batches without seeds")
     if not connection.in_transaction:
@@ -222,6 +222,31 @@ def probe_stream_queue_batch(
             present_losses.append(cursor.fetchone() is not None)
         finally:
             cursor.close()
+    global_loss = operation.attempt.global_loss
+    if global_loss is not None:
+        assert operation.epoch_id is not None
+        cursor = connection.execute(
+            """SELECT epoch_id, first_lost_at, last_lost_at, invalidated_at,
+                      invalidation_cycle_id, invalidation_ordinal, open_slot
+               FROM global_queue_loss_epochs_v1 WHERE epoch_id = ? OR open_slot = 1""",
+            (operation.epoch_id,),
+        )
+        try:
+            rows = tuple(cursor)
+        finally:
+            cursor.close()
+        expected_global = (
+            operation.epoch_id,
+            global_loss.first_lost_at,
+            global_loss.last_lost_at,
+            global_loss.invalidated_at,
+            global_loss.invalidation_order.cycle_id,
+            global_loss.invalidation_order.ordinal,
+            1,
+        )
+        if rows and rows != (expected_global,):
+            raise ValueError("Follow-up batch has a conflicting global epoch")
+        present_losses.append(bool(rows))
     if all(state == "absent" for state in states) and not any(present_losses):
         return "absent"
     if not all(state == "exact" for state in states) or not all(present_losses):
@@ -243,3 +268,12 @@ def probe_stream_queue_batch(
         if probe_cycle_batch(connection, operation.prior_cycle) != "exact":
             raise ValueError("Follow-up batch lost its original exact cycle")
     return "exact"
+
+
+def probe_stream_queue_batch(
+    connection: Connection, operation: QueueAttemptBatchWrite
+) -> Literal["absent", "exact"]:
+    """Compatibility entry point for the stream-only follow-up probe."""
+    if operation.attempt.global_loss is not None or not operation.attempt.stream_losses:
+        raise ValueError("Follow-up probe requires stream loss metadata")
+    return probe_queue_batch(connection, operation)

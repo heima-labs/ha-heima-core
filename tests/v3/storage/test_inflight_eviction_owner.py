@@ -586,3 +586,114 @@ async def test_uncertain_followup_replays_or_proves_exact_commit(
     finally:
         release.set()
         await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("old_durable", [False, True])
+@pytest.mark.parametrize("followup_committed", [False, True])
+async def test_global_overflow_reconciles_inflight_old_and_uncertain_followup(
+    tmp_path, monkeypatch, old_durable, followup_committed
+):
+    path = tmp_path / "global-inflight.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    old_cycle = coordinator.begin_cycle(
+        EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+    )
+    old_fact = _item(coordinator, old_cycle, "old")
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size)
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(
+        queue, inventory, host, BINDINGS, run_id="run", epoch_id="epoch-1"
+    )
+    original_write = QueueAttemptBatchWrite.__call__
+    original_run = SQLiteTransactionWriter.run
+    started, release = Event(), Event()
+    writes = 0
+    runs = 0
+
+    def selected_write(self, connection):
+        nonlocal writes
+        writes += 1
+        if writes == 1:
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError("held old writer was not released")
+            if not old_durable:
+                raise RuntimeError("old write failed before COMMIT")
+        if writes == 2 and not followup_committed:
+            raise RuntimeError("follow-up failed before COMMIT")
+        return original_write(self, connection)
+
+    def lose_selected_receipt(self, operation):
+        nonlocal runs
+        runs += 1
+        result = original_run(self, operation)
+        if (runs == 1 and old_durable) or (runs == 3 and followup_committed):
+            self.close()
+            raise RuntimeError("receipt lost after COMMIT")
+        return result
+
+    try:
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", selected_write)
+        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_selected_receipt)
+        owner.admit_old(old_fact)
+        owner.seal_old(
+            _complete(coordinator, old_cycle),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        old_attempt = owner.dispatch_old()
+        assert await asyncio.to_thread(started.wait, 5)
+        next_cycle = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        )
+        oversized = _item(coordinator, next_cycle, "N" * 8000)
+        owner.admit_next(oversized)
+        retained = _item(coordinator, next_cycle, "new")
+        owner.admit_next(retained)
+        assert queue.global_loss is not None
+        assert old_fact.candidate.order not in queue.pending_orders
+        owner.seal_next(
+            _complete(coordinator, next_cycle),
+            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+        )
+        release.set()
+        old_completion = await host.wait(old_attempt)
+        assert old_completion.error is not None
+        owner.settle_old(old_attempt, old_completion)
+        next_attempt = await owner.dispatch_next()
+        completion = await host.wait(next_attempt)
+        assert completion.error is not None
+        owner.settle_next(next_attempt, completion)
+        retry = await owner.dispatch_next()
+        completion = await host.wait(retry)
+        assert completion.error is None
+        assert completion.value is not None
+        assert [entry.outcome for entry in completion.value.resolutions[:2]] == [
+            "written" if old_durable else "loss_declared",
+            "written",
+        ]
+        assert completion.value.resolutions[2].outcome == "loss_declared"
+        assert completion.value.resolutions[3].outcome == "written"
+        owner.settle_next(retry, completion)
+        assert queue.global_loss is not None
+        assert inventory.ranges()[0].outcome == "accounted"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM global_queue_loss_epochs_v1"
+            ).fetchone() == (1,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (
+                2 if old_durable else 1,
+            )
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (2,)
+    finally:
+        release.set()
+        if host.active is not None:
+            active = host.active
+            result = await host.wait(active)
+            host.settle(active, result, retained=True)
+        await host.aclose()

@@ -11,6 +11,18 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "omit_global_epoch_id_from_followup",
+        "epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,",
+        "epoch_id=None,",
+        "global_overflow_reconciles_inflight",
+    ),
+    (
+        "ignore_global_old_loss_coverage",
+        "global_loss.first_lost_at <= record.when <= global_loss.last_lost_at",
+        "False",
+        "global_overflow_reconciles_inflight",
+    ),
+    (
         "skip_uncertain_followup_probe",
         "if self._next_uncertain:\n            exact = await self._probe_uncertain_followup()",
         "if self._next_uncertain:\n            exact = False",

@@ -19,7 +19,7 @@ from .accounting_inventory import (
 )
 from .cycle_append_accounting import CycleAppendAccounting
 from .sqlite_cycle_batch import CycleFactBatchWrite, probe_cycle_batch
-from .sqlite_queue_attempt_batch import QueueAttemptBatchWrite, probe_stream_queue_batch
+from .sqlite_queue_attempt_batch import QueueAttemptBatchWrite, probe_queue_batch
 from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
 
 
@@ -51,6 +51,7 @@ class InFlightEvictionOwner:
         bindings: tuple[LossStreamBinding, ...],
         *,
         run_id: str,
+        epoch_id: str | None = None,
     ) -> None:
         if type(queue) is not FactRetryQueue or type(inventory) is not AccountingInventory:
             raise TypeError("In-flight owner requires its concrete queue and inventory")
@@ -66,6 +67,7 @@ class InFlightEvictionOwner:
         self._host = host
         self._bindings = bindings
         self._run_id = run_id
+        self._epoch_id = epoch_id
         self._start_sequence = inventory.through_sequence
         self._old_appends: CycleAppendAccounting | None = None
         self._old_facts: list[_AcceptedFact] = []
@@ -262,10 +264,13 @@ class InFlightEvictionOwner:
         return outcome
 
     def _require_loss_coverage(self, attempt: FactQueueAttempt) -> None:
-        if attempt.global_loss is not None:
-            raise RuntimeError("This in-flight owner does not handle a global overflow epoch")
         for record in (*self._old_facts, *self._next_facts):
             if not record.discarded:
+                continue
+            global_loss = attempt.global_loss
+            if global_loss is not None and (
+                global_loss.first_lost_at <= record.when <= global_loss.last_lost_at
+            ):
                 continue
             if not any(
                 loss.stream_ref == record.binding.stream_ref
@@ -331,7 +336,7 @@ class InFlightEvictionOwner:
                 for actual, expected in zip(leased, expected_retained, strict=True)
             ):
                 raise RuntimeError("Next-cycle lease differs from accepted retained facts")
-            if not queue_attempt.stream_losses:
+            if not queue_attempt.stream_losses and queue_attempt.global_loss is None:
                 raise RuntimeError("Next-cycle attempt omitted its loss declaration")
             self._require_loss_coverage(queue_attempt)
             next_batch = CycleFactBatchWrite(
@@ -356,6 +361,7 @@ class InFlightEvictionOwner:
                 queue_attempt,
                 self._bindings,
                 batches,
+                epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,
                 prior_cycle=prior_cycle,
                 prior_status=prior_status,
             )
@@ -404,9 +410,7 @@ class InFlightEvictionOwner:
         if probe is None:
             probe = self._host.dispatch(
                 "facts",
-                lambda connection: TransactionResult(
-                    probe_stream_queue_batch(connection, write), False
-                ),
+                lambda connection: TransactionResult(probe_queue_batch(connection, write), False),
                 write_pending=False,
                 retry_failed=True,
             )
@@ -446,7 +450,7 @@ class InFlightEvictionOwner:
             resolutions = self._next_resolutions
 
             def operation(connection):
-                if probe_stream_queue_batch(connection, write) != "exact":
+                if probe_queue_batch(connection, write) != "exact":
                     raise ValueError("Follow-up durability changed before accounting settlement")
                 return TransactionResult(AccountedSQLResult(resolutions), False)
 

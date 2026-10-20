@@ -11,6 +11,12 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "ignore_conflicting_global_epoch_probe",
+        "if rows and rows != (expected_global,):",
+        "if False:",
+        "global_queue_batch_probe_rejects_changed_epoch",
+    ),
+    (
         "rewrite_partial_exact_old_cycle",
         'self.prior_status == "exact"\n                and self.prior_cycle is not None',
         "False\n                and self.prior_cycle is not None",

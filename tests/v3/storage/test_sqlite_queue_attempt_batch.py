@@ -40,6 +40,7 @@ from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
 )
 from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import (
     QueueAttemptBatchWrite,
+    probe_queue_batch,
     probe_stream_queue_batch,
 )
 from custom_components.heima.v3.storage.sqlite_queue_loss import prepare_queue_loss_schema
@@ -611,3 +612,33 @@ def test_partial_old_cycle_reconciles_without_rewriting_exact_original(tmp_path,
         assert connection.execute(
             "SELECT cycle_id, ordinal FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
         ).fetchall() == ([(1, 1), (1, 2), (2, 1)] if prior_exact else [(1, 2), (2, 1)])
+
+
+def test_global_queue_batch_probe_rejects_changed_epoch(tmp_path):
+    path = tmp_path / "global-probe.sqlite3"
+    _schema(path)
+    lost = _item(1, 1, "lost")
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES)
+    queue.admit(lost)
+    attempt = queue.lease_through(lost.candidate.order)
+    write = QueueAttemptBatchWrite(attempt, BINDINGS, (_cycle(1),), epoch_id="epoch-1")
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "absent"
+        assert writer.run(write) is True
+        assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "exact"
+        with pytest.raises(ValueError, match="stream loss"):
+            writer.run(lambda connection: probe_stream_queue_batch(connection, write))
+    finally:
+        writer.close()
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "UPDATE global_queue_loss_epochs_v1 SET last_lost_at = ?",
+            (EvidenceInstant("2026-10-19T10:00:02.000000+00:00"),),
+        )
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        with pytest.raises(ValueError, match="conflicting global epoch"):
+            writer.run(lambda connection: probe_queue_batch(connection, write))
+    finally:
+        writer.close()
