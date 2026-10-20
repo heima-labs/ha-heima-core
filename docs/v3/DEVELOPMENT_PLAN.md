@@ -174,6 +174,16 @@ del fact/loss/marker; prova
 in `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Nessuno di questi sottoblocchi da autorita ai produttori o
 completezza all'inventario A1.
 
+Verifica A2 del 2026-10-20: i tre owner di ciclo ora usano boundary
+canonici caricati nel budget condiviso; l'owner in-flight compone anche seed,
+perdita globale e coorti successive. Un prefisso con receipt incerto ma SQL
+esatto viene contabilizzato prima del ciclo successivo, senza trattenere una
+catena crescente di prove. L'audit dei meccanismi contro Layer 0 §§4.2,
+4.4 e 4.6 non ha trovato una difformità concreta; dettagli e limiti in
+`testing/A2_CONTRACT_AUDIT.md`. Il wiring HA/health, il reader storico e lo
+stop ordinato restano rispettivamente nei blocchi runtime A3/A4. Il finding
+di specifica `F-L0-06` resta pendente per la decisione sul watermark A3.
+
 - **Dipende da:** meccanismo di admission/accounting A1 già verificato e tabelle
   create al bootstrap; l'autorità completa dei produttori resta un gate D1.
 - **Motivo:** perdite di coda, invalidazione delle baseline, audit e continuità

@@ -902,3 +902,13 @@ metadata. Full V3: 2,854 passed (seed 3145); mypy 80 sources, Ruff, diff
 check and 33 selected owner mutants passed. See
 `testing/A2_UNCERTAIN_PREFIX_SETTLEMENT.md`. Next: audit A2 against Layer 0
 acceptance and resolve any remaining required gaps. No push or merge.
+
+## Latest next action — A2 contract audit, 2026-10-20
+
+A2 queue/SQL/owner/accounting mechanisms were reviewed against planning Layer 0
+§§4.2/4.4/4.6 at clean `4b70938`; no concrete implementation mismatch was
+found. See `testing/A2_CONTRACT_AUDIT.md`. The A2 mechanism is available to
+A3. Live HA and health wiring remain A4. Planning finding `F-L0-06` remains
+pending and must be resolved before the A3 watermark rule is made definitive.
+This documentation-only audit did not rerun runtime tests. Next: read the A3
+contract closure and implement its verified blocks. No push or merge.

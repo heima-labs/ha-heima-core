@@ -4770,3 +4770,18 @@ Full V3: 2,854 passed at seed 3145; mypy 80 sources, Ruff, diff check and
 33 selected owner mutants passed. Next: audit A2 owners, SQL and queue paths
 against Layer 0 acceptance, then close A2 only if no required gap remains.
 No push, merge or deployment.
+
+## Checkpoint — A2 contract audit, 2026-10-20
+
+At clean implementation HEAD `1e5fba5` and clean planning HEAD `4b70938`,
+reviewed the A2 queue, SQL, owner, accounting and baseline mechanisms against
+Layer 0 §§4.2/4.4/4.6 and the registry dependency closure. No concrete
+mismatch was found in the implemented A2 paths. The A2 mechanism is ready as
+a dependency for A3; live health-snapshot/HA cycle wiring and orderly stop
+remain A4, and the historical reader/watermark remains A3. The planning
+finding `F-L0-06` about hold-audit acknowledgement versus durably declared
+loss remains unresolved and must be settled before A3 makes its watermark
+rule definitive. See `testing/A2_CONTRACT_AUDIT.md`. This audit changed only
+documentation; it did not rerun tests or claim live HA performance. No push,
+merge or deployment. Next: start A3 from its authoritative contract closure,
+keeping `F-L0-06` visible.
