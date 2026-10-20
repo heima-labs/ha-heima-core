@@ -108,8 +108,8 @@ MUTATIONS = (
     ),
     (
         "omit_retained_old_lease_membership",
-        "expected_retained = tuple(\n                record.prepared\n                for record in (*self._old_facts, *self._next_facts)",
-        "expected_retained = tuple(\n                record.prepared\n                for record in self._next_facts",
+        "expected_retained = tuple(\n                record.prepared\n                for record in (*self._old_facts, *self._next_facts.values())",
+        "expected_retained = tuple(\n                record.prepared\n                for record in self._next_facts.values()",
         "partially_evicted_original_cycle",
     ),
     (
@@ -126,9 +126,21 @@ MUTATIONS = (
     ),
     (
         "omit_followup_queue_ack",
-        "if completion.error is None:\n            self._queue.acknowledge(queue_attempt)\n            if len(self._next_facts)",
-        "if completion.error is None:\n            pass\n            if len(self._next_facts)",
+        "if completion.error is None:\n            self._queue.acknowledge(queue_attempt)\n            if self._next_accepted_count",
+        "if completion.error is None:\n            pass\n            if self._next_accepted_count",
         "evicted_old_fact_uses_probed_durability",
+    ),
+    (
+        "retain_unattempted_evicted_fact",
+        "del self._next_facts[discarded]",
+        "pass",
+        "long_inflight_outage_drops_unattempted_evicted_fact_records",
+    ),
+    (
+        "omit_compact_forgotten_membership",
+        "self._forgotten_through or 0, record.obligation.sequence",
+        "self._forgotten_through or 0, 0",
+        "long_inflight_outage_drops_unattempted_evicted_fact_records",
     ),
 )
 

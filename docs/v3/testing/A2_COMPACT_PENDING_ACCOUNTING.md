@@ -48,3 +48,19 @@ independent audit, rollback and lost receipt. The full V3 suite passed
 2,795 tests (seed 3145); mypy checked 79 sources; Ruff and 12 selected
 overflow owner mutants passed. No live HA/process-kill test ran. The
 long-lived in-flight owner and cycle-boundary queue budget remain open.
+
+## In-flight unattempted cohort
+
+`InFlightEvictionOwner` now forgets next-cycle facts actually evicted while
+the first writer is active, but keeps facts referenced by an active or
+uncertain follow-up attempt explicit. It tracks the total accepted append
+count independently from retained records, merges lost instants per stream,
+and binds the forgotten prefix to the exact SQL callback. Repeated discards
+before a follow-up create one pending loss obligation for that cohort. A
+1,000-append held-writer regression first failed with 1,000 owner records;
+it now passes with one next fact, at most five explicit inventory items,
+and a durable global loss epoch plus both retained cycle facts. Generated
+old-cycle exact/absent and uncertain-follow-up tests still pass. Full V3:
+2,796 tests (seed 3145); mypy 79 sources and 22 selected owner mutants pass.
+This does not yet compact previously attempted cohorts over repeated failed
+follow-ups or bound pending cycle markers. No live HA/process-kill test ran.

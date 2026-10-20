@@ -4443,3 +4443,16 @@ selected overflow owner mutants passed. See
 the long-lived in-flight owner, account cycle boundaries within the 32 MiB
 queue budget, then compose baseline seeds through in-flight retries. No A1
 source completeness or live HA authority is claimed.
+
+## Checkpoint — A2 in-flight unattempted compaction, 2026-10-20
+
+The long-lived owner now drops next-cycle fact records after actual eviction
+while the old writer is active, keeping an accepted-position count and exact
+forgotten-prefix receipt. It coalesces repeated loss obligations within the
+unattempted cohort. The 1,000-append held-writer regression first failed on
+retained records and now persists the global epoch plus retained facts.
+Full V3 2,796 passed (seed 3145); mypy 79 sources and 22 selected owner
+mutants passed. See `testing/A2_COMPACT_PENDING_ACCOUNTING.md`. A2 remains
+open: attempted cohorts and late loss across uncertain follow-ups still need
+bounded reconciliation, cycle markers need the shared queue budget, and
+in-flight baseline seeds are absent. No A1 completeness authority.

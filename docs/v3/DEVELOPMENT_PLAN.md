@@ -158,7 +158,10 @@ all'owner in-flight e da limitare i boundary di ciclo nella coda.
 L'owner ora riusa lo stesso perimetro dopo un successo pulito, compresi cicli
 senza perdita e receipt ordinari incerti; un nuovo ciclo senza perdita non
 richiede che il marker precedente già riconosciuto rimanga nella coda.
-Restano la compattazione dell'owner in-flight durante gli outage e la baseline.
+L'owner in-flight ora compatta i fact scartati prima del tentativo follow-up,
+con un obbligo di perdita per gruppo di ammissioni e un prefisso dimenticato
+legato al callback SQL. Restano le coorti gia tentate e incerte durante retry
+ripetuti, i boundary di ciclo nel budget e la baseline.
 Gli audit event hanno ora una registrazione esplicita sia in
 `OverflowCycleOwner` sia nell'owner in-flight, con il medesimo receipt atomico
 del fact/loss/marker; prova

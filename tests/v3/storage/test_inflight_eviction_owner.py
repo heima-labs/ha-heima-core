@@ -83,6 +83,72 @@ def _schema(path):
 
 
 @pytest.mark.asyncio
+async def test_long_inflight_outage_drops_unattempted_evicted_fact_records(tmp_path, monkeypatch):
+    path = tmp_path / "bounded-inflight.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    first = coordinator.begin_cycle(EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin")
+    old = _item(coordinator, first, "old")
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", old.fact.when, old.fact.when).projection().canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old.byte_size + marker_bytes
+    )
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run", epoch_id="e")
+    original_write = QueueAttemptBatchWrite.__call__
+    started, release = Event(), Event()
+
+    def held_old(self, connection):
+        started.set()
+        if not release.wait(5):
+            raise TimeoutError("old write was not released")
+        return original_write(self, connection)
+
+    try:
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_old)
+        owner.admit_old(old)
+        owner.seal_old(
+            _complete(coordinator, first),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        old_attempt = owner.dispatch_old()
+        assert await asyncio.to_thread(started.wait, 5)
+        second = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        )
+        for _ in range(1_000):
+            owner.admit_next(_item(coordinator, second, "new"))
+        assert len(owner._next_facts) == 1
+        assert len(inventory._items) <= 5
+        owner.seal_next(
+            _complete(coordinator, second),
+            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+        )
+        release.set()
+        owner.settle_old(old_attempt, await host.wait(old_attempt))
+        next_attempt = await owner.dispatch_next()
+        completion = await host.wait(next_attempt)
+        assert completion.error is None
+        owner.settle_next(next_attempt, completion)
+        assert inventory.ranges()[0].outcome == "accounted"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (2,)
+            assert connection.execute(
+                "SELECT count(*) FROM global_queue_loss_epochs_v1"
+            ).fetchone() == (1,)
+    finally:
+        release.set()
+        if host.active is not None:
+            active = host.active
+            host.settle(active, await host.wait(active), retained=True)
+        await host.aclose()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("old_durable", [False, True])
 async def test_inflight_audit_event_has_its_own_written_or_loss_obligation(
     tmp_path, monkeypatch, old_durable
@@ -525,7 +591,7 @@ async def test_evicted_old_fact_uses_probed_durability_for_exact_accounting(
         assert inventory.ranges()[0].outcome == "accounted"
         assert owner._old_batch is None
         assert owner._old_facts == []
-        assert owner._next_facts == []
+        assert owner._next_facts == {}
         with sqlite3.connect(path) as connection:
             assert connection.execute(
                 "SELECT cycle_id FROM cycle_facts_v1 ORDER BY cycle_id"
@@ -760,11 +826,16 @@ async def test_failed_old_batch_and_any_next_cycle_length_resolve_each_original_
             completion = await host.wait(next_attempt)
             assert completion.error is None
             assert completion.value is not None
-            assert [
-                resolution.outcome for resolution in completion.value.resolutions[: count + 2]
-            ] == ["loss_declared", "written", *(["loss_declared"] * (count - 1)), "written"]
+            assert [resolution.outcome for resolution in completion.value.resolutions] == [
+                "loss_declared",
+                "written",
+                "written",
+                "written",
+                "written",
+            ]
+            assert (completion.value.forgotten_through is not None) == (count > 1)
             owner.settle_next(next_attempt, completion)
-            assert inventory.through_sequence == 2 * count + 3
+            assert inventory.through_sequence == count + 4
             assert inventory.ranges()[0].outcome == "accounted"
             with sqlite3.connect(path) as connection:
                 assert connection.execute(
@@ -1041,7 +1112,8 @@ async def test_global_overflow_reconciles_inflight_old_and_uncertain_followup(
             "written" if old_durable else "loss_declared",
             "written",
         ]
-        assert completion.value.resolutions[2].outcome == "loss_declared"
+        assert completion.value.forgotten_through == 3
+        assert completion.value.resolutions[2].outcome == "written"
         assert completion.value.resolutions[3].outcome == "written"
         owner.settle_next(retry, completion)
         assert queue.global_loss is not None
