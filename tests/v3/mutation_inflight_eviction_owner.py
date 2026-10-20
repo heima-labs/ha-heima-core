@@ -150,9 +150,15 @@ MUTATIONS = (
     ),
     (
         "retain_unattempted_evicted_fact",
-        "del self._next_facts[discarded]",
+        "del self._next_facts[record.order]",
         "pass",
         "long_inflight_outage_drops_unattempted_evicted_fact_records",
+    ),
+    (
+        "retain_proved_absent_attempted_fact",
+        "if proved_absent:\n                for record in tuple(self._next_facts.values()):",
+        "if False:\n                for record in tuple(self._next_facts.values()):",
+        "repeated_absent_followups_release_evicted_attempted_facts",
     ),
     (
         "omit_compact_forgotten_membership",

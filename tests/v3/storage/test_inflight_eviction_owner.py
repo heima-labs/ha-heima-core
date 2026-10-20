@@ -24,7 +24,10 @@ from custom_components.heima.v3.runtime.queue_loss import (
     LossStreamBinding,
     StreamQueueLoss,
 )
-from custom_components.heima.v3.runtime.state_acceptance import StateAcceptanceCoordinator
+from custom_components.heima.v3.runtime.state_acceptance import (
+    AppendOrder,
+    StateAcceptanceCoordinator,
+)
 from custom_components.heima.v3.runtime.state_producers import PreparedStateProducerGeneration
 from custom_components.heima.v3.storage.accounting_inventory import AccountingInventory
 from custom_components.heima.v3.storage.inflight_eviction_owner import InFlightEvictionOwner
@@ -80,6 +83,21 @@ def _schema(path):
         prepare_cycle_batch_schema(connection)
         prepare_queue_loss_schema(connection)
         prepare_global_queue_loss_schema(connection)
+
+
+@given(st.lists(st.integers(min_value=0, max_value=59), min_size=1, max_size=20))
+def test_forgotten_loss_bounds_cover_every_generated_discard_in_either_order(seconds):
+    inventory = AccountingInventory()
+    bounds = {}
+    instants = []
+    for ordinal, second in enumerate(seconds, 1):
+        when = EvidenceInstant(f"2026-10-19T10:00:{second:02d}.000000+00:00")
+        record = owner_module._AcceptedFact(
+            AppendOrder(1, ordinal), when, BINDINGS[0], inventory.register("fact"), None, True
+        )
+        owner_module._extend_lost_bounds(bounds, record)
+        instants.append(when)
+    assert bounds == {"state.signal": (min(instants), max(instants))}
 
 
 @pytest.mark.asyncio
@@ -983,6 +1001,94 @@ async def test_cancelled_probe_wait_resumes_same_worker_completion(tmp_path, mon
         assert inventory.ranges()[0].outcome == "accounted"
     finally:
         release_probe.set()
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_repeated_absent_followups_release_evicted_attempted_facts(tmp_path, monkeypatch):
+    path = tmp_path / "repeated-absent-followups.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    first = coordinator.begin_cycle(EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin")
+    old = _item(coordinator, first, "old")
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", old.fact.when, old.fact.when).projection().canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old.byte_size + 800 + marker_bytes
+    )
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
+    original_write = QueueAttemptBatchWrite.__call__
+    started = (Event(), Event())
+    release = (Event(), Event())
+    writes = 0
+
+    def fail_two_followups(self, connection):
+        nonlocal writes
+        writes += 1
+        if writes in (2, 3):
+            index = writes - 2
+            started[index].set()
+            if not release[index].wait(5):
+                raise TimeoutError("follow-up was not released")
+            raise RuntimeError("follow-up before COMMIT")
+        return original_write(self, connection)
+
+    def later_cycle(cycle_id, value):
+        cycle = coordinator.begin_cycle(
+            EvidenceInstant(f"2026-10-19T10:00:{cycle_id:02d}.000000+00:00"), "origin"
+        )
+        owner.admit_next(_item(coordinator, cycle, value))
+        owner.seal_next(
+            _complete(coordinator, cycle),
+            completed_at=EvidenceInstant(f"2026-10-19T10:00:{cycle_id:02d}.000001+00:00"),
+        )
+
+    try:
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_two_followups)
+        owner.admit_old(old)
+        owner.seal_old(
+            _complete(coordinator, first),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        old_attempt = owner.dispatch_old()
+        owner.settle_old(old_attempt, await host.wait(old_attempt))
+
+        later_cycle(2, "X" * 800)
+        first_followup = await owner.dispatch_next()
+        assert await asyncio.to_thread(started[0].wait, 5)
+        later_cycle(3, "Y" * 800)
+        release[0].set()
+        owner.settle_next(first_followup, await host.wait(first_followup))
+
+        second_followup = await owner.dispatch_next()
+        after_first_absent = len(owner._next_facts)
+        assert await asyncio.to_thread(started[1].wait, 5)
+        later_cycle(4, "Z" * 800)
+        release[1].set()
+        owner.settle_next(second_followup, await host.wait(second_followup))
+
+        final_followup = await owner.dispatch_next()
+        after_second_absent = len(owner._next_facts)
+        completion = await host.wait(final_followup)
+        assert completion.error is None
+        owner.settle_next(final_followup, completion)
+        assert (after_first_absent, after_second_absent) == (1, 1)
+        assert queue.pending_orders == ()
+        assert all(entry.outcome == "accounted" for entry in inventory.ranges())
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+            ).fetchall() == [(1,), (2,), (3,), (4,)]
+            assert connection.execute(
+                "SELECT cycle_id FROM cycle_facts_v1 ORDER BY cycle_id"
+            ).fetchall() == [(1,), (4,)]
+    finally:
+        for event in release:
+            event.set()
         await host.aclose()
 
 

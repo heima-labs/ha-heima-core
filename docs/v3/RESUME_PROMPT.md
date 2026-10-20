@@ -785,3 +785,7 @@ The current planning head is `84f5263`. Its V3 specs, backlog, architecture reca
 ## Latest next action — A2 indexed staged binding lookup, 2026-10-20
 
 `InFlightEvictionOwner` now builds a staged binding dictionary and resolves each admitted fact in expected O(1) instead of scanning all streams. The 256-stream comparison test, 2,820 full V3 tests (seed 3145), mypy 79 sources, Ruff and 27 selected owner mutants passed. See `testing/A2_BATCH_COMPOSITION_PERFORMANCE.md`. Next A2 obligations are repeated uncertain-cohort compaction, continuity marker charging to the shared 32 MiB budget and in-flight baseline seed composition. These remain required before A2 closure. No push, merge or deployment.
+
+## Latest next action — A2 absent follow-up compaction, 2026-10-20
+
+After a serialized probe proves an uncertain follow-up absent, `InFlightEvictionOwner` now forgets its subsequently discarded attempted facts only after queue loss coverage is checked. Two consecutive pre-COMMIT follow-up failures with later state eviction leave one retained owner record after each probe and end with all four cycle markers and accounting resolved. Full V3: 2,822 passed (seed 3145); mypy 79 sources, Ruff and 28 selected owner mutants passed. See `testing/A2_REPEAT_UNCERTAIN_COMPACTION.md`. Next: charge cycle markers to the shared 32 MiB queue, compact long exact-predecessor proof chains, and compose in-flight baseline seeds. A2 remains open. No push, merge or deployment.

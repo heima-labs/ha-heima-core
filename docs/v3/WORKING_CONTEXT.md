@@ -4527,3 +4527,19 @@ owner mutants passed. See `testing/A2_BATCH_COMPOSITION_PERFORMANCE.md`.
 Continue A2 with bounded repeated uncertain cohorts, continuity markers in
 the shared 32 MiB queue and in-flight baseline seed composition. No live HA
 latency claim, push, merge or deployment.
+
+## Checkpoint — A2 repeated absent follow-up compaction, 2026-10-20
+
+After an uncertain follow-up is proved completely absent by the serialized
+SQLite probe, `InFlightEvictionOwner` now releases its attempted facts that
+later queue overflow discarded, but only after checking the current loss
+marker coverage. It keeps compact per-stream loss bounds and a frozen
+`forgotten_through` accounting boundary for the next atomic write. The new
+real SQLite regression fails before the fix at two/three retained records
+after two failed follow-ups and passes with one retained record at each step;
+the final transaction persists four markers and settles all obligations.
+See `testing/A2_REPEAT_UNCERTAIN_COMPACTION.md` for five-method evidence.
+Full V3: 2,822 passed, seed 3145; mypy 79 sources, Ruff, diff check and
+28 selected owner mutants passed. A2 remains open for cycle-marker queue
+budgeting, durable proof compaction across repeated exact predecessors and
+in-flight baseline seeds. No live HA/process-kill authority, push or merge.

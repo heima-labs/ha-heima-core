@@ -59,6 +59,18 @@ def _cycle_batches(
     )
 
 
+def _extend_lost_bounds(
+    bounds_by_stream: dict[str, tuple[EvidenceInstant, EvidenceInstant]],
+    record: _AcceptedFact,
+) -> None:
+    ref = record.binding.stream_ref
+    bounds = bounds_by_stream.get(ref)
+    bounds_by_stream[ref] = (
+        record.when if bounds is None else min(bounds[0], record.when),
+        record.when if bounds is None else max(bounds[1], record.when),
+    )
+
+
 class InFlightEvictionOwner:
     """Settle completed fact-only cycles after first-cycle in-flight loss.
 
@@ -137,6 +149,14 @@ class InFlightEvictionOwner:
         if binding is None:
             raise ValueError("In-flight fact has no staged source binding")
         return binding
+
+    def _forget_discarded_next(self, record: _AcceptedFact, *, late: bool) -> None:
+        del self._next_facts[record.order]
+        self._inventory.forget_discarded(record.obligation)
+        self._forgotten_through = max(self._forgotten_through or 0, record.obligation.sequence)
+        _extend_lost_bounds(self._lost_by_stream, record)
+        if late:
+            _extend_lost_bounds(self._late_lost_by_stream, record)
 
     def admit_old(
         self, prepared: PreparedPendingFact, *, accounting_kind: Literal["fact", "audit"] = "fact"
@@ -279,27 +299,7 @@ class InFlightEvictionOwner:
                         or (record.order.cycle_id, record.order.ordinal)
                         > (self._attempted_fact_end.cycle_id, self._attempted_fact_end.ordinal)
                     ):
-                        del self._next_facts[discarded]
-                        self._inventory.forget_discarded(record.obligation)
-                        self._forgotten_through = max(
-                            self._forgotten_through or 0, record.obligation.sequence
-                        )
-                        ref = record.binding.stream_ref
-                        bounds = self._lost_by_stream.get(ref)
-                        self._lost_by_stream[ref] = (
-                            record.when if bounds is None else min(bounds[0], record.when),
-                            record.when if bounds is None else max(bounds[1], record.when),
-                        )
-                        if self._next_write is not None:
-                            late_bounds = self._late_lost_by_stream.get(ref)
-                            self._late_lost_by_stream[ref] = (
-                                record.when
-                                if late_bounds is None
-                                else min(late_bounds[0], record.when),
-                                record.when
-                                if late_bounds is None
-                                else max(late_bounds[1], record.when),
-                            )
+                        self._forget_discarded_next(record, late=self._next_write is not None)
                 else:
                     raise RuntimeError("Overflow discarded an unowned queue fact")
         except Exception:
@@ -394,6 +394,7 @@ class InFlightEvictionOwner:
         ):
             raise RuntimeError("Next cycle cannot reconcile")
         self._require_owned_inventory(include_next_marker=True)
+        proved_absent = False
         if self._next_uncertain:
             exact = await self._probe_uncertain_followup()
             if exact:
@@ -401,6 +402,7 @@ class InFlightEvictionOwner:
                     return self._dispatch_extended_exact_followup()
                 return self._dispatch_exact_followup()
             self._next_uncertain = False
+            proved_absent = True
         prior_status: Literal["absent", "exact"] | None = None
         prior_cycle = self._old_batch if self._old_failed else None
         if prior_cycle is not None:
@@ -442,6 +444,10 @@ class InFlightEvictionOwner:
             ):
                 raise RuntimeError("Next-cycle lease differs from accepted retained facts")
             self._require_loss_coverage(queue_attempt)
+            if proved_absent:
+                for record in tuple(self._next_facts.values()):
+                    if record.discarded:
+                        self._forget_discarded_next(record, late=False)
             next_batches = _cycle_batches(
                 self._run_id, self._next_markers, self._next_facts.values()
             )
