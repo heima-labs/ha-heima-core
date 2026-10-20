@@ -7,7 +7,7 @@ from uuid import uuid4
 FactSourceKind = Literal[
     "sensor",
     "analyzer",
-    "third_party_plugin",
+    "extension",
     "semantic_resolver",
     "reaction",
     "admin_command",

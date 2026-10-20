@@ -1,6 +1,7 @@
 """Pure candidate composition; bindings are metadata, never source authority."""
 
 from dataclasses import dataclass
+from re import fullmatch
 from typing import Final
 
 from ..contracts.canonical_json import canonical_json_bytes
@@ -8,6 +9,7 @@ from ..contracts.fact_types import (
     FactEmissionKind,
     FactTypeClaim,
     fact_type_matches,
+    fact_type_patterns_overlap,
     validate_fact_type,
     validate_fact_type_claims,
 )
@@ -124,6 +126,23 @@ def _resolve_location(where: Location, rooms: frozenset[str], zones: frozenset[s
             raise ValueError("Producer rooms are not all registered")
 
 
+def _validate_extension_namespace(claim: FactTypeClaim) -> None:
+    """Keep the Layer-7 namespace exclusive during generation composition."""
+    parts = claim.fact_type_pattern.split(".")
+    prefix = "layer7.extension."
+    if claim.owner_id.startswith(prefix):
+        extension_id = claim.owner_id[len(prefix) :]
+        if fullmatch(r"[a-z][a-z0-9_]*", extension_id) is None:
+            raise ValueError("Extension owner has an invalid namespace id")
+        if len(parts) != 3 or parts[:2] != ["ext", extension_id]:
+            raise ValueError("Extension claim leaves its own namespace")
+        return
+    if len(parts) >= 2 and fact_type_patterns_overlap(
+        claim.fact_type_pattern, ".".join(("ext", *("*" for _ in parts[1:])))
+    ):
+        raise ValueError("Extension namespace belongs only to extensions")
+
+
 def compose_fact_producers(
     *,
     type_claims: tuple[FactTypeClaim, ...],
@@ -138,6 +157,8 @@ def compose_fact_producers(
     Reserved claims are always included, even with no instantiated core producers.
     """
     validate_fact_type_claims(type_claims)
+    for claim in type_claims:
+        _validate_extension_namespace(claim)
     if type(state_claims) is not tuple:
         raise TypeError("Static state claim snapshot requires a tuple")
     _inventory(room_ids)

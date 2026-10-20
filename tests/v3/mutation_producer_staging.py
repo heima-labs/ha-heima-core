@@ -146,6 +146,24 @@ MUTATIONS = (
         '    FactTypeClaim("manual_hold.lifecycle", "layer0.divergence_hold", "state"),',
         "test_exact_core_reservations_always_included",
     ),
+    (
+        "skip_extension_namespace_gate",
+        "        _validate_extension_namespace(claim)",
+        "        pass",
+        "test_extension_namespace_claim_decision_table",
+    ),
+    (
+        "allow_foreign_extension_prefix",
+        'parts[:2] != ["ext", extension_id]',
+        "False",
+        "test_extension_namespace_claim_decision_table",
+    ),
+    (
+        "ignore_nonextension_overlap",
+        "if len(parts) >= 2 and fact_type_patterns_overlap(",
+        "if False and fact_type_patterns_overlap(",
+        "test_extension_namespace_claim_decision_table",
+    ),
 )
 
 

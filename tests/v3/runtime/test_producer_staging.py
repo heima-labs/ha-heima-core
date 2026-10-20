@@ -67,7 +67,72 @@ def test_every_reserved_claim_protects_owner_and_kind(pattern, owner, kind):
 @pytest.mark.parametrize("pattern", ["*.*", "actuator.*", "reaction.*", "*.*.*"])
 def test_broad_claims_cannot_capture_core_namespaces(pattern):
     with pytest.raises(ValueError):
-        compose(type_claims=(FactTypeClaim(pattern, "plugin", "state"),), state_claims=())
+        compose(type_claims=(FactTypeClaim(pattern, "test.owner", "state"),), state_claims=())
+
+
+@pytest.mark.parametrize(
+    "pattern,owner,accepted",
+    [
+        ("ext.*", "test.owner", False),
+        ("ext.a.*", "test.owner", False),
+        ("e*t.a.*", "test.owner", False),
+        ("*.a.*", "test.owner", False),
+        ("ext", "test.owner", True),
+        ("extent.a.*", "test.owner", True),
+        ("ext.a.*", "layer7.extension.a", True),
+        ("ext.a.fact", "layer7.extension.a", True),
+        ("ext.a", "layer7.extension.a", False),
+        ("ext.a.*.*", "layer7.extension.a", False),
+        ("ext.b.*", "layer7.extension.a", False),
+        ("ext.*.*", "layer7.extension.a", False),
+        ("ext.A.*", "layer7.extension.A", False),
+        ("ext.a.b.*", "layer7.extension.a.b", False),
+        ("manual_hold.lifecycle", "layer7.extension.a", False),
+        ("custom.*", "layer7.extension.a", False),
+    ],
+)
+def test_extension_namespace_claim_decision_table(pattern, owner, accepted):
+    claim = FactTypeClaim(pattern, owner, "state")
+    if accepted:
+        assert (
+            compose(type_claims=(claim,), state_claims=())
+            .resolve_type(pattern.replace("*", "fact"), owner)
+            .owner_id
+            == owner
+        )
+    else:
+        with pytest.raises(ValueError):
+            compose(type_claims=(claim,), state_claims=())
+
+
+def test_two_extension_instances_cannot_claim_the_same_state_key():
+    owner = "layer7.extension.a"
+    state = StaticStateClaim("ext.a.fact", Location("room", room_id="a"), owner)
+    with pytest.raises(ValueError, match="Duplicate static state producer identity"):
+        compose(
+            type_claims=(FactTypeClaim("ext.a.*", owner, "state"),), state_claims=(state, state)
+        )
+
+
+@given(
+    st.text(alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=6),
+    st.text(alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=6),
+)
+def test_generated_extension_claim_cannot_escape_its_owner_namespace(own, other):
+    owner = f"layer7.extension.{own}"
+    claim = FactTypeClaim(f"ext.{own}.sample", owner, "state")
+    assert (
+        compose(type_claims=(claim,), state_claims=())
+        .resolve_type(f"ext.{own}.sample", owner)
+        .owner_id
+        == owner
+    )
+    if other != own:
+        with pytest.raises(ValueError):
+            compose(
+                type_claims=(FactTypeClaim(f"ext.{other}.sample", owner, "state"),),
+                state_claims=(),
+            )
 
 
 @pytest.mark.parametrize(

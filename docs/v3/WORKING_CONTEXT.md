@@ -4468,3 +4468,32 @@ the later callback accounts the new loss. Full V3 2,797 passed (seed 3145),
 mypy 79 sources and 24 selected owner mutants passed. See
 `testing/A2_COMPACT_PENDING_ACCOUNTING.md`. A2 remains open for repeated
 uncertain cohorts, bounded cycle markers and in-flight baseline seeds.
+
+## Checkpoint — planning specification sync and implemented extension boundaries, 2026-10-20
+
+The planning branch at `84f5263` was copied exactly for `docs/specs/v3/`,
+`docs/v3_backlog.md`, `docs/v3_architecture_recap.md`, and
+`scripts/check_v3_specs.py` in the separate `cdbfb59` documentation commit.
+The structural validator reports nine layers, 165 mapped contracts and 132
+CA4 issues with zero open; the full V3 suite passed with 2,797 tests after
+that copy. No planning specification was edited locally.
+
+The next code slice aligns the implemented Layer-0/L2 boundary with CA4-127
+and CA4-129: `FactSourceKind` uses fact-only `extension` rather than the
+retired plugin kind; producer staging reserves `ext.*`, restricts an extension
+owner to its exact `ext.<id>.*` namespace, and retains the existing exact
+static-state duplicate rule. The generation layer vocabulary remains
+`layer2`–`layer6`, because Layer 7 has no generation of its own. See
+`testing/SPEC_SYNC_EXTENSION_NAMESPACE.md` for decision-table, boundary,
+MC/DC, generated and mutation evidence. The full suite passed with 2,816
+tests at seed 3145, mypy passed on 79 sources, and both source/staging
+mutation runners passed, including four new mutants. Ruff lint and touched-file
+format passed after correcting the initial formatting check; the spec
+validator and diff check passed too.
+
+This code adds validation only to candidate composition, outside the per-fact
+path. No runtime latency benchmark or live HA measurement was made. A2 is
+still open for repeated uncertain cohorts, bounded cycle markers and
+in-flight baseline seeds; A1 producer completeness remains separate. Continue
+from those A2 obligations after the code sync commit. No push, merge or live
+deployment.

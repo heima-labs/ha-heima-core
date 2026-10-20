@@ -4,6 +4,7 @@ import json
 from dataclasses import FrozenInstanceError, fields, replace
 from enum import StrEnum
 from itertools import product
+from typing import get_args
 from uuid import UUID
 
 import pytest
@@ -16,6 +17,7 @@ from custom_components.heima.v3.contracts.fact_sources import (
     ApplyStepSource,
     FactSource,
     FactSourceFingerprint,
+    FactSourceKind,
     UserActor,
     control_actor_for_source,
     fact_source_fingerprint,
@@ -25,7 +27,7 @@ from custom_components.heima.v3.contracts.fact_sources import (
 FACT_KINDS = (
     "sensor",
     "analyzer",
-    "third_party_plugin",
+    "extension",
     "semantic_resolver",
     "reaction",
     "admin_command",
@@ -106,14 +108,18 @@ def test_exact_fact_vocabulary(kind):
     assert fact_source_fingerprint(source(kind=kind)).kind == kind
 
 
+def test_fact_source_kind_is_exactly_the_layer_zero_vocabulary():
+    assert get_args(FactSourceKind) == FACT_KINDS
+    with pytest.raises(ValueError):
+        source(kind="third_party_plugin")
+
+
 @pytest.mark.parametrize("kind", ACTION_KINDS)
 def test_exact_action_vocabulary(kind):
     assert source(ApplyStepSource, kind=kind).kind == kind
 
 
-@pytest.mark.parametrize(
-    "kind", ["sensor", "analyzer", "third_party_plugin", "semantic_resolver", "legacy"]
-)
+@pytest.mark.parametrize("kind", ["sensor", "analyzer", "extension", "semantic_resolver", "legacy"])
 def test_fact_only_and_archive_kinds_are_never_action_sources(kind):
     with pytest.raises(ValueError):
         source(ApplyStepSource, kind=kind)

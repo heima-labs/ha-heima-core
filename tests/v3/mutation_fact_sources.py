@@ -63,6 +63,12 @@ MUTATIONS = (
         "test_exact_fact_vocabulary",
     ),
     (
+        "restore_retired_plugin_kind",
+        '    "extension",',
+        '    "third_party_plugin",',
+        "test_fact_source_kind_is_exactly_the_layer_zero_vocabulary",
+    ),
+    (
         "action_vocabulary",
         'ApplyStepSourceKind = Literal[\n    "reaction",',
         'ApplyStepSourceKind = Literal[\n    "sensor",\n    "reaction",',
