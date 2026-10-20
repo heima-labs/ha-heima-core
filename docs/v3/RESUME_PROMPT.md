@@ -912,3 +912,14 @@ A3. Live HA and health wiring remain A4. Planning finding `F-L0-06` remains
 pending and must be resolved before the A3 watermark rule is made definitive.
 This documentation-only audit did not rerun runtime tests. Next: read the A3
 contract closure and implement its verified blocks. No push or merge.
+
+## Latest next action — F-L0-06 resolved, 2026-10-20
+
+Planning commit `e92234c` resolves the hold-audit watermark restatement in
+Layer 0 §6.4/§13 and records semantic scenarios in
+`docs/specs/v3/reviews/resolutions/F-L0-06.md`. A discarded audit event waits
+for its durable loss boundary; the historical interval remains incomplete.
+The implementation A2 accounting already follows this rule. This handoff
+changed documentation only and reran no runtime tests. Next: read the current
+A3 owning specification and dependency closure, then implement its verified
+blocks. No push or merge.

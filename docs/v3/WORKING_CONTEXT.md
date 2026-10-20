@@ -4785,3 +4785,17 @@ rule definitive. See `testing/A2_CONTRACT_AUDIT.md`. This audit changed only
 documentation; it did not rerun tests or claim live HA performance. No push,
 merge or deployment. Next: start A3 from its authoritative contract closure,
 keeping `F-L0-06` visible.
+
+## Checkpoint — F-L0-06 specification resolution, 2026-10-20
+
+The planning worktree is clean at `e92234c`: Layer 0 §6.4/§13 now explicitly
+accepts a valid discarded hold-audit fact as a resolved queue obligation only
+after its `queue_overflow` loss boundary is durably acknowledged. Its audit
+coverage stays incomplete; an invalid audit value rejected before queue
+admission still blocks continuity. The planning impact/scenario record is
+`docs/specs/v3/reviews/resolutions/F-L0-06.md`. This agrees with the existing
+A2 fact/loss accounting; no implementation source changed. The previous full
+V3 run (2,854 passed, seed 3145), mypy, Ruff and 33 selected owner mutants
+belong to the prior code block; no runtime test was rerun for this documentation
+update. Next: read the current A3 owning spec and dependency closure, then
+implement and verify its first bounded block. No push, merge or deployment.
