@@ -892,3 +892,13 @@ diff check and 32 selected owner mutants passed. See
 `testing/A2_INFLIGHT_CHARGED_BOUNDARIES.md`. Next: bound repeated unresolved
 exact-predecessor proof-chain memory, then audit A2 against Layer 0. A2 remains
 open. No push or merge.
+
+## Latest next action — A2 uncertain exact-prefix settlement, 2026-10-20
+
+When an uncertain follow-up proves exact and a later cycle is waiting, the
+in-flight owner now accounts and acknowledges the exact prefix before writing
+the later cohort. It releases the predecessor chain and preserves later loss
+metadata. Full V3: 2,854 passed (seed 3145); mypy 80 sources, Ruff, diff
+check and 33 selected owner mutants passed. See
+`testing/A2_UNCERTAIN_PREFIX_SETTLEMENT.md`. Next: audit A2 against Layer 0
+acceptance and resolve any remaining required gaps. No push or merge.

@@ -35,10 +35,16 @@ MUTATIONS = (
         "inflight_global_baseline_seed_retries_absent_batch_atomically",
     ),
     (
-        "repeat_prior_seed_in_extended_followup",
-        "> (attempted_end.cycle_id, attempted_end.ordinal)\n                        ),\n                        key=lambda seed:",
-        "> (-1, -1)\n                        ),\n                        key=lambda seed:",
-        "exact_seeded_followup_accepts_later_seed_without_rewriting_prior",
+        "skip_exact_prefix_before_late_cycle",
+        "return self._dispatch_exact_followup(prefix_only=True)",
+        "return self._dispatch_exact_followup(prefix_only=False)",
+        "repeated_lost_receipts_settle_exact_prefix_before_later_cycle",
+    ),
+    (
+        "ack_late_loss_without_durable_write",
+        "self._queue.acknowledge(queue_attempt, preserve_losses=self._next_prefix_only)",
+        "self._queue.acknowledge(queue_attempt, preserve_losses=False)",
+        "exact_prefix_keeps_late_global_loss_pending_until_its_write",
     ),
     (
         "restore_linear_binding_lookup",
@@ -168,8 +174,8 @@ MUTATIONS = (
     ),
     (
         "omit_followup_queue_ack",
-        "if completion.error is None:\n            self._queue.acknowledge(queue_attempt)\n            if self._next_accepted_count",
-        "if completion.error is None:\n            pass\n            if self._next_accepted_count",
+        "self._queue.acknowledge(queue_attempt, preserve_losses=self._next_prefix_only)",
+        "pass",
         "evicted_old_fact_uses_probed_durability",
     ),
     (

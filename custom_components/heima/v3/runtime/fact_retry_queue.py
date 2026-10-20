@@ -485,9 +485,11 @@ class FactRetryQueue:
             self._pending.retry(attempt.lease)
         self._active = None
 
-    def acknowledge(self, attempt: FactQueueAttempt) -> None:
+    def acknowledge(self, attempt: FactQueueAttempt, *, preserve_losses: bool = False) -> None:
         """Trusted success bookkeeping; no baseline validity or closure receipt."""
         self._require_attempt(attempt)
+        if type(preserve_losses) is not bool:
+            raise TypeError("Loss preservation requires a boolean")
         if attempt.lease is not None:
             for item in attempt.lease.items:
                 # A worker can still hold items removed by overflow. Its late
@@ -499,13 +501,14 @@ class FactRetryQueue:
             if self._boundaries.get(boundary.candidate.order) is boundary:
                 del self._boundaries[boundary.candidate.order]
                 self._boundary_bytes -= boundary.byte_size
-        for marker in attempt.stream_losses:
-            if self._streams.get(marker.stream_ref) is marker:
-                del self._streams[marker.stream_ref]
-                self._stream_bytes -= len(marker.projection().canonical_bytes)
-        if attempt.global_loss is not None and attempt.global_loss is self._global:
-            self._global_dirty = False
-            self._opening_required = False
+        if not preserve_losses:
+            for marker in attempt.stream_losses:
+                if self._streams.get(marker.stream_ref) is marker:
+                    del self._streams[marker.stream_ref]
+                    self._stream_bytes -= len(marker.projection().canonical_bytes)
+            if attempt.global_loss is not None and attempt.global_loss is self._global:
+                self._global_dirty = False
+                self._opening_required = False
         self._pending._set_metadata_reserve(
             GLOBAL_LOSS_RESERVE_BYTES + self._stream_bytes + self._boundary_bytes
         )

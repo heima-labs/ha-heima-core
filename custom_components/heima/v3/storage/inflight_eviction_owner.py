@@ -148,9 +148,11 @@ class InFlightEvictionOwner:
         self._next_resolutions: tuple[AccountingResolution, ...] = ()
         self._attempted_fact_count = 0
         self._attempted_fact_end: AppendOrder | None = None
+        self._attempted_forgotten_through: int | None = None
         self._attempted_marker_count = 0
         self._attempted_loss_count = 0
         self._followup_probe_active: WriterAttempt[Literal["absent", "exact"]] | None = None
+        self._next_prefix_only = False
         self._blocked = False
 
     def _binding(self, prepared: PreparedPendingFact) -> LossStreamBinding:
@@ -479,7 +481,7 @@ class InFlightEvictionOwner:
             exact = await self._probe_uncertain_followup()
             if exact:
                 if len(self._next_markers) > self._attempted_marker_count:
-                    return self._dispatch_extended_exact_followup()
+                    return self._dispatch_exact_followup(prefix_only=True)
                 return self._dispatch_exact_followup()
             self._next_uncertain = False
             proved_absent = True
@@ -638,102 +640,7 @@ class InFlightEvictionOwner:
         self._next_resolutions = resolutions
         self._attempted_fact_count = self._next_accepted_count
         self._attempted_fact_end = self._next_last_order
-        self._attempted_marker_count = len(self._next_markers)
-        self._attempted_loss_count = len(self._loss_items)
-        self._late_lost_by_stream.clear()
-        return attempt
-
-    def _dispatch_extended_exact_followup(self) -> WriterAttempt[AccountedSQLResult]:
-        prior = self._next_write
-        if prior is None:
-            raise RuntimeError("Exact predecessor lost its original SQL batch")
-        attempted_end = self._attempted_fact_end
-        assert attempted_end is not None
-        late_facts = tuple(
-            record
-            for order, record in self._next_facts.items()
-            if (order.cycle_id, order.ordinal) > (attempted_end.cycle_id, attempted_end.ordinal)
-        )
-        late_markers = self._next_markers[self._attempted_marker_count :]
-        if self._next_accepted_count <= self._attempted_fact_count or not late_markers:
-            raise RuntimeError("Later complete cycle needs its own accepted fact and marker")
-        assert self._next_last_order is not None
-        end = self._lease_end()
-        queue_attempt = self._queue.lease_through(end)
-        try:
-            self._require_loss_coverage(queue_attempt, tuple(late_facts))
-            if queue_attempt.boundaries != self._expected_boundaries(end):
-                raise RuntimeError("Extended follow-up lease differs from cycle boundaries")
-            batches = _cycle_batches(
-                self._run_id, late_markers, late_facts, frozenset(self._lost_boundaries)
-            )
-            write = QueueAttemptBatchWrite(
-                queue_attempt,
-                self._bindings,
-                batches,
-                epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,
-                seeds=tuple(
-                    sorted(
-                        (
-                            seed
-                            for seed in self._seeds.values()
-                            if (
-                                seed.item.candidate.order.cycle_id,
-                                seed.item.candidate.order.ordinal,
-                            )
-                            > (attempted_end.cycle_id, attempted_end.ordinal)
-                        ),
-                        key=lambda seed: (
-                            seed.item.candidate.order.cycle_id,
-                            seed.item.candidate.order.ordinal,
-                        ),
-                    )
-                ),
-                committed_prior=prior,
-            )
-            resolutions = self._next_resolutions + tuple(
-                AccountingResolution(
-                    record.obligation, "loss_declared" if record.discarded else "written"
-                )
-                for record in late_facts
-            )
-            resolutions += tuple(
-                AccountingResolution(item, "written")
-                for item in self._loss_items[self._attempted_loss_count :]
-            )
-            resolutions += tuple(
-                AccountingResolution(
-                    item,
-                    "loss_declared" if marker.cycle_id in self._lost_boundaries else "written",
-                )
-                for marker, item in late_markers
-            )
-            forgotten_through = self._forgotten_through
-
-            def operation(connection):
-                changed = write(connection)
-                return TransactionResult(
-                    AccountedSQLResult(resolutions, forgotten_through=forgotten_through),
-                    changed,
-                )
-
-            attempt = self._inventory.dispatch(
-                self._host,
-                "facts",
-                resolutions,
-                operation,
-                forgotten_through=forgotten_through,
-            )
-        except Exception:
-            self._queue.retry(queue_attempt)
-            raise
-        self._next_active = (attempt, queue_attempt)
-        self._next_attempted = True
-        self._next_uncertain = False
-        self._next_write = write
-        self._next_resolutions = resolutions
-        self._attempted_fact_count = self._next_accepted_count
-        self._attempted_fact_end = self._next_last_order
+        self._attempted_forgotten_through = forgotten_through
         self._attempted_marker_count = len(self._next_markers)
         self._attempted_loss_count = len(self._loss_items)
         self._late_lost_by_stream.clear()
@@ -759,36 +666,58 @@ class InFlightEvictionOwner:
             raise RuntimeError("Uncertain follow-up durability probe failed") from completion.error
         return completion.value == "exact"
 
-    def _dispatch_exact_followup(self) -> WriterAttempt[AccountedSQLResult]:
+    def _dispatch_exact_followup(
+        self, *, prefix_only: bool = False
+    ) -> WriterAttempt[AccountedSQLResult]:
         write = self._next_write
         if write is None:
             raise RuntimeError("Exact follow-up lost its original SQL batch")
         assert self._next_last_order is not None
-        queue_attempt = self._queue.lease_through(self._lease_end())
+        end = (
+            self._prepared_boundaries[
+                self._next_markers[self._attempted_marker_count - 1][0].cycle_id
+            ].candidate.order
+            if prefix_only
+            else self._lease_end()
+        )
+        queue_attempt = self._queue.lease_through(end)
         try:
             original = write.attempt
             leased = () if queue_attempt.lease is None else queue_attempt.lease.items
             original_lease = () if original.lease is None else original.lease.items
-            if len(leased) != len(original_lease) or any(
+            if prefix_only:
+                original_refs = {id(item) for item in original_lease}
+                if any(id(item) not in original_refs for item in leased):
+                    raise RuntimeError("Exact prefix gained an unproved queued fact")
+            elif len(leased) != len(original_lease) or any(
                 actual is not expected
                 for actual, expected in zip(leased, original_lease, strict=True)
             ):
                 raise RuntimeError("Exact follow-up queue lease changed after uncertain write")
-            if len(queue_attempt.stream_losses) != len(original.stream_losses) or any(
-                actual is not expected
-                for actual, expected in zip(
-                    queue_attempt.stream_losses, original.stream_losses, strict=True
+            if not prefix_only and (
+                len(queue_attempt.stream_losses) != len(original.stream_losses)
+                or any(
+                    actual is not expected
+                    for actual, expected in zip(
+                        queue_attempt.stream_losses, original.stream_losses, strict=True
+                    )
                 )
             ):
                 raise RuntimeError("Exact follow-up loss marker changed after uncertain write")
-            if queue_attempt.global_loss is not original.global_loss:
+            if not prefix_only and queue_attempt.global_loss is not original.global_loss:
                 raise RuntimeError(
                     "Exact follow-up global loss marker changed after uncertain write"
                 )
-            if queue_attempt.boundaries != original.boundaries:
+            if not prefix_only and queue_attempt.boundaries != original.boundaries:
                 raise RuntimeError("Exact follow-up cycle boundary changed after uncertain write")
+            if prefix_only:
+                original_boundaries = {id(item) for item in original.boundaries}
+                if any(id(item) not in original_boundaries for item in queue_attempt.boundaries):
+                    raise RuntimeError("Exact prefix gained an unproved cycle boundary")
             resolutions = self._next_resolutions
-            forgotten_through = self._forgotten_through
+            forgotten_through = (
+                self._attempted_forgotten_through if prefix_only else self._forgotten_through
+            )
 
             def operation(connection):
                 if probe_queue_batch(connection, write) != "exact":
@@ -811,6 +740,7 @@ class InFlightEvictionOwner:
         self._next_active = (attempt, queue_attempt)
         self._next_attempted = True
         self._next_uncertain = False
+        self._next_prefix_only = prefix_only
         return attempt
 
     def settle_next(
@@ -827,7 +757,8 @@ class InFlightEvictionOwner:
         queue_attempt = self._next_active[1]
         self._next_active = None
         if completion.error is None:
-            self._queue.acknowledge(queue_attempt)
+            self._queue.acknowledge(queue_attempt, preserve_losses=self._next_prefix_only)
+            self._next_prefix_only = False
             if self._next_accepted_count > self._attempted_fact_count:
                 attempted_end = self._attempted_fact_end
                 assert attempted_end is not None
@@ -873,6 +804,7 @@ class InFlightEvictionOwner:
                 self._loss_items = self._loss_items[self._attempted_loss_count :]
                 self._attempted_fact_count = 0
                 self._attempted_fact_end = None
+                self._attempted_forgotten_through = None
                 self._attempted_marker_count = 0
                 self._attempted_loss_count = 0
                 self._next_write = None
@@ -894,6 +826,7 @@ class InFlightEvictionOwner:
                 self._next_uncertain = False
                 self._attempted_fact_count = 0
                 self._attempted_fact_end = None
+                self._attempted_forgotten_through = None
                 self._attempted_marker_count = 0
                 self._attempted_loss_count = 0
                 self._old_facts.clear()
@@ -911,4 +844,5 @@ class InFlightEvictionOwner:
             self._queue.retry(queue_attempt)
             self._next_attempted = False
             self._next_uncertain = True
+            self._next_prefix_only = False
         return outcome

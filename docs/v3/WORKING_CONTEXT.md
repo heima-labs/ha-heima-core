@@ -4756,3 +4756,17 @@ Full V3: 2,852 passed at seed 3145; mypy 80 sources, Ruff, diff check and
 32 selected owner mutants passed. Next: bound repeated unresolved exact
 predecessor proof-chain memory, then audit A2 completeness against Layer 0.
 A2 remains open. No push, merge or deployment.
+
+## Checkpoint — A2 uncertain exact-prefix settlement, 2026-10-20
+
+At clean implementation HEAD `15de699`, planning was clean at `4b70938` and
+Layer 0 §§4.2/4.4/4.6 plus the retry-queue dependency closure were reread.
+An exact uncertain follow-up with a later completed cycle now settles and
+acknowledges its proved prefix before the later cycle's separate write. The
+owner drops the previous chain instead of retaining `committed_prior`; late
+loss metadata stays pending until its own durable write. Original forgotten
+membership is frozen at dispatch. See `testing/A2_UNCERTAIN_PREFIX_SETTLEMENT.md`.
+Full V3: 2,854 passed at seed 3145; mypy 80 sources, Ruff, diff check and
+33 selected owner mutants passed. Next: audit A2 owners, SQL and queue paths
+against Layer 0 acceptance, then close A2 only if no required gap remains.
+No push, merge or deployment.
