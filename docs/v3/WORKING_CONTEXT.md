@@ -4799,3 +4799,16 @@ V3 run (2,854 passed, seed 3145), mypy, Ruff and 33 selected owner mutants
 belong to the prior code block; no runtime test was rerun for this documentation
 update. Next: read the current A3 owning spec and dependency closure, then
 implement and verify its first bounded block. No push, merge or deployment.
+
+## Checkpoint — A2 critical review and mechanism closure, 2026-10-20
+
+At clean implementation `f9f7ad7` and planning `e92234c`, reviewed queue,
+cycle owners, SQL and accounting against Layer 0 §§4.2/4.4/4.6 and the
+corrected hold-audit rule. No concrete A2 mechanism defect was found. The
+full V3 suite passed: 2,854 tests with seed 3145. See
+`testing/A2_CRITICAL_REVIEW_20261020.md` for risks and scope. A2 closes as
+the storage mechanism dependency for A3. HA cycle orchestration,
+health-snapshot publication and orderly stop remain A1/A4 work; historical
+reads and the recurring watermark owner remain A3. This review changed no
+source and ran no new mutants, HA test or hardware benchmark. Next: first A3
+bounded block from current Layer 0 §4.4 and dependencies. No push or merge.

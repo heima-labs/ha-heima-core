@@ -923,3 +923,12 @@ The implementation A2 accounting already follows this rule. This handoff
 changed documentation only and reran no runtime tests. Next: read the current
 A3 owning specification and dependency closure, then implement its verified
 blocks. No push or merge.
+
+## Latest next action — A2 mechanism review complete, 2026-10-20
+
+The critical A2 review at implementation `f9f7ad7` and planning `e92234c`
+found no concrete storage-mechanism defect; the full V3 suite passed 2,854
+tests with seed 3145. Read `testing/A2_CRITICAL_REVIEW_20261020.md` for its
+explicit A1/A4 integration boundaries. A2 is closed as the mechanism
+dependency for A3. Next: start A3 with the current Layer 0 §4.4 owning text
+and registry dependency closure. No push or merge.
