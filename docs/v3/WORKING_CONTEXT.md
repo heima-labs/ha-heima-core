@@ -4614,3 +4614,19 @@ Five focused planner tests passed at seed 3145. Next: connect real continuity
 boundary ownership and canonical byte charging to the one queue, preserving
 the existing individual FIFO/global-loss policy and atomic cycle writes.
 No planning specification was edited; no product decision is pending here.
+
+## A2 code/spec audit — 2026-10-20
+
+Rechecked the clean implementation worktree against planning Layer 0 §§4.2,
+4.4 and 4.6 at `84f5263`. The pure overflow planner preserves individual
+continuity-boundary ordering; no conflicting policy choice was found in the
+reviewed fact/loss SQL and exact-receipt paths. The concrete `FactRetryQueue`
+still accepts only `PreparedPendingFact` and charges facts plus loss metadata,
+while cycle owners create `CycleCommitMarker` outside that shared capacity.
+Consequently A2 cannot yet claim the specified 32 MiB budget, protected
+ordinary boundary retention, or exceptional FIFO boundary eviction. Repeated
+unresolved uncertain receipts also retain recursive predecessor proofs, so a
+bounded long-outage owner remains unproved. The focused runtime/storage A2 suite
+passed: 201 tests. No source or planning spec was changed. Next action: admit
+and charge real continuity boundaries in the shared queue, then prove its
+ordinary/global overflow and atomic cycle settlement under held/failed writes.
