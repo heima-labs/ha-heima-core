@@ -53,3 +53,31 @@ write with no later admission. It is not yet the long-lived bounded A2 owner.
 Verification: 2,775 V3 tests passed (seed 3145), mypy passed on 79 sources,
 Ruff passed and 16 selected owner mutants were killed. No live HA or
 process-kill test ran.
+
+## Reusable ordinary cycle owner, 2026-10-20
+
+After an exact matched write with no later admitted cohort, the owner now
+retires its completed cycle records and keeps the last cycle id as the next
+ordering boundary. It accepts subsequent sealed cycles with no overflow or
+loss metadata, handles an ordinary lost receipt through the cycle-only batch
+probe, and returns to the same reusable state after settlement. A later cycle
+admitted while a prior follow-up succeeds need not find that follow-up's
+already acknowledged loss marker in the queue; it checks coverage only for
+its own newly discarded facts, while the exact predecessor probe proves the
+older loss is durable.
+
+The first ordinary-cycle regression failed at the overflow-loss-only gate;
+the separate late-cycle regression failed because it demanded the acknowledged
+old stream marker again. Decision table: clean success versus lost receipt,
+and late cycle with versus without fresh loss. Boundaries: no loss metadata,
+one later cycle, and a cleared prior marker. Existing generated cycle-count
+tests cover increasing order; new branches are independently exercised by
+the direct SQLite cases. The selected owner mutation set checks queue ack,
+exact probe, loss coverage and accounting membership; full results are in the
+checkpoint below.
+
+Verification: 2,780 full V3 tests passed (seed 3145); mypy passed on 79
+sources, Ruff passed and 18 selected owner mutants were killed. No live HA,
+process-kill or deployment test ran. The reusable owner still retains one
+identifier per unresolved obligation during a long storage outage and does
+not own independent audits or baseline admission.

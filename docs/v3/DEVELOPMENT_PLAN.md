@@ -141,8 +141,11 @@ L'owner in-flight ora compone piu cicli completati dietro il primo write, con
 marker e obblighi distinti. L'ammissione durante un follow-up incerto è
 possibile in un ulteriore gruppo di cicli, sia mentre il worker scrive sia
 dopo un receipt fallito/incerto. Il gruppo precedente viene provato esatto o
-assente prima della transazione successiva. Mancano ancora il riuso illimitato
-dell'owner e la compattazione degli obblighi durante un outage lungo.
+assente prima della transazione successiva. Rimane la compattazione degli
+obblighi durante un outage lungo.
+L'owner ora riusa lo stesso perimetro dopo un successo pulito, compresi cicli
+senza perdita e receipt ordinari incerti; un nuovo ciclo senza perdita non
+richiede che il marker precedente già riconosciuto rimanga nella coda.
 Restano le catene di retry oltre un ulteriore gruppo, l'inventario audit
 indipendente e la baseline. Gli audit inline event hanno ora una registrazione esplicita in
 `OverflowCycleOwner` e il medesimo receipt atomico del fact/loss/marker; prova

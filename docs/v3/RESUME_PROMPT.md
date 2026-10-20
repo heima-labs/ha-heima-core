@@ -745,3 +745,7 @@ The user approved completing A2 to the Layer 0 specification. `QueueAttemptBatch
 ## Latest next action — A2 cycle-only receipt probe, 2026-10-20
 
 The batch probe now supports no-loss/no-seed cycle fact/marker writes: absent, exact and partial states are distinguished; `committed_prior` accepts a loss-free predecessor. Direct SQLite tests and 2,777 full V3 tests pass (seed 3145); mypy 79 sources, Ruff and 17 selected queue mutants pass. See `testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`. Next: make the owner reusable after clean success, cover late loss-free cycles and ordinary uncertain receipts, then bounded pending accounting and audit/baseline ownership. Planning read-only at `bea1204`; commit verified blocks, no push/merge/deploy.
+
+## Latest next action — A2 reusable ordinary cycle owner, 2026-10-20
+
+The owner now accepts further loss-free cycles after a clean success, recovers a lost ordinary receipt, and proves a prior loss without demanding its already acknowledged marker in the queue when a new no-loss cycle arrived during the older write. Real SQLite tests, 2,780 full V3 tests (seed 3145), mypy 79 sources, Ruff and 18 selected owner mutants pass. See `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. Next: bounded unresolved accounting under prolonged outage, independent audit inventory and baseline admission/settlement. No A1 producer/coverage authority. Planning read-only at `bea1204`; commit verified blocks, no push/merge/deploy.

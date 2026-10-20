@@ -69,6 +69,7 @@ class InFlightEvictionOwner:
         self._run_id = run_id
         self._epoch_id = epoch_id
         self._start_sequence = inventory.through_sequence
+        self._last_cycle = 0
         self._old_appends: CycleAppendAccounting | None = None
         self._old_facts: list[_AcceptedFact] = []
         self._old_index: dict[AppendOrder, int] = {}
@@ -93,7 +94,6 @@ class InFlightEvictionOwner:
         self._attempted_loss_count = 0
         self._followup_probe_active: WriterAttempt[Literal["absent", "exact"]] | None = None
         self._blocked = False
-        self._committed = False
 
     def _binding(self, prepared: PreparedPendingFact) -> LossStreamBinding:
         for binding in self._bindings:
@@ -144,12 +144,15 @@ class InFlightEvictionOwner:
                 self._run_id, marker, tuple(item for item in prepared if item is not None)
             )
             self._old_marker_item = self._inventory.register("continuity")
+            self._last_cycle = marker.cycle_id
         except Exception:
             self._blocked = True
             raise
 
     def _require_owned_inventory(self, *, include_next_marker: bool) -> None:
-        expected = self._start_sequence + len(self._old_facts) + 1
+        expected = self._start_sequence + len(self._old_facts)
+        if self._old_marker_item is not None:
+            expected += 1
         if include_next_marker:
             expected += len(self._next_facts) + len(self._loss_items) + len(self._next_markers)
         if self._inventory.through_sequence != expected:
@@ -192,7 +195,7 @@ class InFlightEvictionOwner:
 
     def admit_next(self, prepared: PreparedPendingFact) -> None:
         """Keep registering next-cycle facts while the first worker runs."""
-        if self._blocked or (self._old_active is None and not self._old_settled) or self._committed:
+        if self._blocked or (self._old_active is None and not self._old_settled):
             raise RuntimeError("Next-cycle admission needs the active old write")
         try:
             if type(prepared) is not PreparedPendingFact:
@@ -201,9 +204,7 @@ class InFlightEvictionOwner:
             order = prepared.candidate.order
             if self._next_appends is None:
                 previous_cycle = (
-                    self._next_markers[-1][0].cycle_id
-                    if self._next_markers
-                    else self._old_facts[-1].order.cycle_id
+                    self._next_markers[-1][0].cycle_id if self._next_markers else self._last_cycle
                 )
                 if order.cycle_id <= previous_cycle:
                     raise ValueError("Next cycle must follow the first cycle")
@@ -246,6 +247,7 @@ class InFlightEvictionOwner:
                 raise ValueError("Next-cycle fact instant differs from cycle instant")
             marker = CycleCommitMarker(completed.input_barrier.cycle_id, completed_at)
             self._next_markers.append((marker, self._inventory.register("continuity")))
+            self._last_cycle = marker.cycle_id
             self._next_appends = None
         except Exception:
             self._blocked = True
@@ -275,8 +277,10 @@ class InFlightEvictionOwner:
             self._old_index.clear()
         return outcome
 
-    def _require_loss_coverage(self, attempt: FactQueueAttempt) -> None:
-        for record in (*self._old_facts, *self._next_facts):
+    def _require_loss_coverage(
+        self, attempt: FactQueueAttempt, records: tuple[_AcceptedFact, ...] | None = None
+    ) -> None:
+        for record in (*self._old_facts, *self._next_facts) if records is None else records:
             if not record.discarded:
                 continue
             global_loss = attempt.global_loss
@@ -299,7 +303,6 @@ class InFlightEvictionOwner:
             or not self._next_markers
             or self._next_appends is not None
             or self._next_attempted
-            or self._committed
         ):
             raise RuntimeError("Next cycle cannot reconcile")
         self._require_owned_inventory(include_next_marker=True)
@@ -310,8 +313,6 @@ class InFlightEvictionOwner:
                     return self._dispatch_extended_exact_followup()
                 return self._dispatch_exact_followup()
             self._next_uncertain = False
-        if not self._loss_items:
-            raise RuntimeError("In-flight reconciliation needs an overflow loss")
         prior_status: Literal["absent", "exact"] | None = None
         prior_cycle = self._old_batch if self._old_failed else None
         if prior_cycle is not None:
@@ -351,8 +352,6 @@ class InFlightEvictionOwner:
                 for actual, expected in zip(leased, expected_retained, strict=True)
             ):
                 raise RuntimeError("Next-cycle lease differs from accepted retained facts")
-            if not queue_attempt.stream_losses and queue_attempt.global_loss is None:
-                raise RuntimeError("Next-cycle attempt omitted its loss declaration")
             self._require_loss_coverage(queue_attempt)
             next_batches = tuple(
                 CycleFactBatchWrite(
@@ -436,7 +435,7 @@ class InFlightEvictionOwner:
             raise RuntimeError("Later complete cycle needs its own accepted fact and marker")
         queue_attempt = self._queue.lease_through(late_facts[-1].order)
         try:
-            self._require_loss_coverage(queue_attempt)
+            self._require_loss_coverage(queue_attempt, tuple(late_facts))
             batches = tuple(
                 CycleFactBatchWrite(
                     self._run_id,
@@ -556,6 +555,7 @@ class InFlightEvictionOwner:
     ) -> DurableWriteOutcome | None:
         if self._next_active is None or self._next_active[0] is not attempt:
             raise RuntimeError("Next-cycle writer attempt is not current")
+        self._require_owned_inventory(include_next_marker=True)
         outcome = self._inventory.settle(
             self._host, attempt, completion, retained=completion.error is not None
         )
@@ -568,15 +568,24 @@ class InFlightEvictionOwner:
                 self._next_uncertain = True
                 self._next_resolutions = ()
             else:
-                self._committed = True
+                self._start_sequence = self._inventory.through_sequence
+                self._old_settled = True
+                self._old_failed = False
                 self._old_batch = None
+                self._old_marker_item = None
                 self._next_write = None
                 self._next_resolutions = ()
+                self._next_attempted = False
+                self._next_uncertain = False
+                self._attempted_fact_count = 0
+                self._attempted_marker_count = 0
+                self._attempted_loss_count = 0
                 self._old_facts.clear()
                 self._next_facts.clear()
                 self._old_index.clear()
                 self._next_index.clear()
                 self._next_markers.clear()
+                self._loss_items.clear()
         else:
             self._queue.retry(queue_attempt)
             self._next_attempted = False

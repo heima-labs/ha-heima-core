@@ -4363,3 +4363,19 @@ Exact next action: reusable owner after a clean success, including a later
 loss-free cycle and an uncertain ordinary write, then bounded pending
 accounting and baseline/audit ownership. Planning remains read-only at
 `bea1204`. Do not claim A2 complete yet.
+
+## Checkpoint — A2 reusable ordinary cycle owner, 2026-10-20
+
+The in-flight owner now clears settled cycle records after a successful write
+with no later cohort, keeps the last cycle id as the ordering boundary, and
+accepts further ordinary cycles without overflow. It recovers a lost ordinary
+receipt through the cycle-only batch probe. If a new no-loss cycle arrived
+during a successful earlier write, its exact-predecessor transaction no longer
+requires the old already-acknowledged loss marker in the queue. Both new
+regressions failed first at the old loss gate and stale coverage demand.
+Full V3: 2,780 passed (seed 3145); mypy 79 sources, Ruff and 18 selected owner
+mutants passed. See `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. No live HA,
+process-kill or deployment test ran. Exact next action: prove bounded memory
+for unresolved accounting during prolonged outage, then complete independent
+audit and baseline admission/settlement and wider A2 integration. Do not
+grant A1 active producer or historical completeness authority.

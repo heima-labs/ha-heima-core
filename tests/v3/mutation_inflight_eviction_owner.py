@@ -11,9 +11,21 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "demand_already_acknowledged_loss_again",
+        "self._require_loss_coverage(queue_attempt, tuple(late_facts))",
+        "self._require_loss_coverage(queue_attempt)",
+        "late_loss_free_cycle_does_not_require_acknowledged_prior_loss",
+    ),
+    (
+        "forget_reusable_inventory_boundary",
+        "self._start_sequence = self._inventory.through_sequence",
+        "pass",
+        "owner_reuses_after_clean_cycle_success_without_overflow",
+    ),
+    (
         "block_admission_after_uncertain_followup",
-        "if self._blocked or (self._old_active is None and not self._old_settled) or self._committed:",
-        "if self._blocked or (self._old_active is None and not self._old_settled) or self._committed or self._next_write is not None:",
+        "if self._blocked or (self._old_active is None and not self._old_settled):",
+        "if self._blocked or (self._old_active is None and not self._old_settled) or self._next_write is not None:",
         "multiple_completed_cycles_reconcile",
     ),
     (
