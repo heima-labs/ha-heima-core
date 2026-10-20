@@ -64,3 +64,19 @@ old-cycle exact/absent and uncertain-follow-up tests still pass. Full V3:
 2,796 tests (seed 3145); mypy 79 sources and 22 selected owner mutants pass.
 This does not yet compact previously attempted cohorts over repeated failed
 follow-ups or bound pending cycle markers. No live HA/process-kill test ran.
+
+## Settled follow-up and late loss
+
+When a follow-up succeeds after later admission, the owner now releases its
+already accounted fact records. It keeps the later cohort's lost stream
+bounds separately while the worker runs, then uses those bounds for the next
+lease after acknowledgement. The trusted SQL callback uses the frozen
+forgotten boundary captured at dispatch, so a later eviction cannot enlarge
+the earlier attempt's accounting membership. A held follow-up test covers
+both a loss-free later cycle and two large later state transitions that
+discard one another. The first callback reports no forgotten membership;
+the second reports the later forgotten prefix and commits the second stream
+loss interval. The regression first failed because confirmed records stayed
+in the owner. Full V3: 2,797 tests (seed 3145); mypy 79 sources and 24
+selected in-flight owner mutants passed. Repeated uncertain follow-up
+cohorts, cycle boundary budget and baseline seed composition remain open.

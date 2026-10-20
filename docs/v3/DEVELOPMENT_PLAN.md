@@ -162,6 +162,12 @@ L'owner in-flight ora compatta i fact scartati prima del tentativo follow-up,
 con un obbligo di perdita per gruppo di ammissioni e un prefisso dimenticato
 legato al callback SQL. Restano le coorti gia tentate e incerte durante retry
 ripetuti, i boundary di ciclo nel budget e la baseline.
+Quando un follow-up termina con successo mentre un nuovo ciclo e gia stato
+ammesso, l'owner ora rilascia i record del gruppo confermato e conserva i
+limiti di perdita tardivi per il gruppo successivo. Il callback usa il
+prefisso dimenticato congelato al dispatch; test con worker trattenuto e
+perdita nel ciclo successivo in
+`testing/A2_COMPACT_PENDING_ACCOUNTING.md`.
 Gli audit event hanno ora una registrazione esplicita sia in
 `OverflowCycleOwner` sia nell'owner in-flight, con il medesimo receipt atomico
 del fact/loss/marker; prova

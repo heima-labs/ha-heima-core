@@ -417,7 +417,10 @@ async def test_owner_reuses_after_clean_cycle_success_without_overflow(
 
 
 @pytest.mark.asyncio
-async def test_late_loss_free_cycle_does_not_require_acknowledged_prior_loss(tmp_path, monkeypatch):
+@pytest.mark.parametrize("late_loss", [False, True])
+async def test_late_loss_free_cycle_does_not_require_acknowledged_prior_loss(
+    tmp_path, monkeypatch, late_loss
+):
     path = tmp_path / "acknowledged-prior-loss.sqlite3"
     _schema(path)
     generation = object.__new__(PreparedStateProducerGeneration)
@@ -470,22 +473,34 @@ async def test_late_loss_free_cycle_does_not_require_acknowledged_prior_loss(tmp
         third = coordinator.begin_cycle(
             EvidenceInstant("2026-10-19T10:00:03.000000+00:00"), "origin"
         )
-        owner.admit_next(_item(coordinator, third, "3"))
+        for value in ("Y" * 800, "Z" * 800) if late_loss else ("3",):
+            owner.admit_next(_item(coordinator, third, value))
         owner.seal_next(
             _complete(coordinator, third),
             completed_at=EvidenceInstant("2026-10-19T10:00:03.000001+00:00"),
         )
         assert queue.global_loss is None
         release.set()
-        owner.settle_next(followup, await host.wait(followup))
-        assert queue.stream_losses == ()
+        first_completion = await host.wait(followup)
+        assert first_completion.error is None
+        assert first_completion.value is not None
+        assert first_completion.value.forgotten_through is None
+        owner.settle_next(followup, first_completion)
+        assert owner._next_facts
+        assert all(order.cycle_id == third.cycle_id for order in owner._next_facts)
+        assert bool(owner._lost_by_stream) is late_loss
+        assert bool(queue.stream_losses) is late_loss
         later = await owner.dispatch_next()
-        owner.settle_next(later, await host.wait(later))
+        later_completion = await host.wait(later)
+        assert later_completion.error is None
+        assert later_completion.value is not None
+        assert (later_completion.value.forgotten_through is not None) is late_loss
+        owner.settle_next(later, later_completion)
         assert queue.pending_orders == ()
         assert all(entry.outcome == "accounted" for entry in inventory.ranges())
         with sqlite3.connect(path) as connection:
             assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
-                1,
+                2 if late_loss else 1,
             )
             assert connection.execute(
                 "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"

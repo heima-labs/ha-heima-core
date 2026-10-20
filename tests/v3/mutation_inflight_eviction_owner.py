@@ -142,6 +142,18 @@ MUTATIONS = (
         "self._forgotten_through or 0, 0",
         "long_inflight_outage_drops_unattempted_evicted_fact_records",
     ),
+    (
+        "retain_settled_followup_facts",
+        "del self._next_facts[order]",
+        "pass",
+        "late_loss_free_cycle_does_not_require_acknowledged_prior_loss",
+    ),
+    (
+        "discard_late_loss_coverage",
+        "self._lost_by_stream = self._late_lost_by_stream",
+        "self._lost_by_stream = {}",
+        "late_loss_free_cycle_does_not_require_acknowledged_prior_loss",
+    ),
 )
 
 

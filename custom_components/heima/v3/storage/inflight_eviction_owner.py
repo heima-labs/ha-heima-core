@@ -85,6 +85,7 @@ class InFlightEvictionOwner:
         self._next_last_order: AppendOrder | None = None
         self._forgotten_through: int | None = None
         self._lost_by_stream: dict[str, tuple[EvidenceInstant, EvidenceInstant]] = {}
+        self._late_lost_by_stream: dict[str, tuple[EvidenceInstant, EvidenceInstant]] = {}
         self._next_markers: list[tuple[CycleCommitMarker, AccountingItem]] = []
         self._loss_items: list[AccountingItem] = []
         self._next_active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
@@ -259,6 +260,16 @@ class InFlightEvictionOwner:
                             record.when if bounds is None else min(bounds[0], record.when),
                             record.when if bounds is None else max(bounds[1], record.when),
                         )
+                        if self._next_write is not None:
+                            late_bounds = self._late_lost_by_stream.get(ref)
+                            self._late_lost_by_stream[ref] = (
+                                record.when
+                                if late_bounds is None
+                                else min(late_bounds[0], record.when),
+                                record.when
+                                if late_bounds is None
+                                else max(late_bounds[1], record.when),
+                            )
                 else:
                     raise RuntimeError("Overflow discarded an unowned queue fact")
         except Exception:
@@ -311,7 +322,9 @@ class InFlightEvictionOwner:
         return outcome
 
     def _require_loss_coverage(
-        self, attempt: FactQueueAttempt, records: tuple[_AcceptedFact, ...] | None = None
+        self,
+        attempt: FactQueueAttempt,
+        records: tuple[_AcceptedFact, ...] | None = None,
     ) -> None:
         for record in (
             (*self._old_facts, *self._next_facts.values()) if records is None else records
@@ -483,6 +496,7 @@ class InFlightEvictionOwner:
         self._attempted_fact_end = self._next_last_order
         self._attempted_marker_count = len(self._next_markers)
         self._attempted_loss_count = len(self._loss_items)
+        self._late_lost_by_stream.clear()
         return attempt
 
     def _dispatch_extended_exact_followup(self) -> WriterAttempt[AccountedSQLResult]:
@@ -563,6 +577,7 @@ class InFlightEvictionOwner:
         self._attempted_fact_end = self._next_last_order
         self._attempted_marker_count = len(self._next_markers)
         self._attempted_loss_count = len(self._loss_items)
+        self._late_lost_by_stream.clear()
         return attempt
 
     async def _probe_uncertain_followup(self) -> bool:
@@ -653,6 +668,16 @@ class InFlightEvictionOwner:
         if completion.error is None:
             self._queue.acknowledge(queue_attempt)
             if self._next_accepted_count > self._attempted_fact_count:
+                attempted_end = self._attempted_fact_end
+                assert attempted_end is not None
+                for order in tuple(self._next_facts):
+                    if (order.cycle_id, order.ordinal) <= (
+                        attempted_end.cycle_id,
+                        attempted_end.ordinal,
+                    ):
+                        del self._next_facts[order]
+                self._lost_by_stream = self._late_lost_by_stream
+                self._late_lost_by_stream = {}
                 self._next_attempted = False
                 self._next_uncertain = True
                 self._next_resolutions = ()
@@ -676,6 +701,7 @@ class InFlightEvictionOwner:
                 self._next_last_order = None
                 self._forgotten_through = None
                 self._lost_by_stream.clear()
+                self._late_lost_by_stream.clear()
                 self._old_index.clear()
                 self._next_markers.clear()
                 self._loss_items.clear()

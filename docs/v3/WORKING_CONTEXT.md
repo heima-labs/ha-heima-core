@@ -4456,3 +4456,15 @@ mutants passed. See `testing/A2_COMPACT_PENDING_ACCOUNTING.md`. A2 remains
 open: attempted cohorts and late loss across uncertain follow-ups still need
 bounded reconciliation, cycle markers need the shared queue budget, and
 in-flight baseline seeds are absent. No A1 completeness authority.
+
+## Checkpoint — A2 settled follow-up with late loss, 2026-10-20
+
+After a successful follow-up with later cycles already admitted,
+`InFlightEvictionOwner` now drops the confirmed fact records and carries
+only the later loss bounds forward. A held-worker regression covers both a
+later loss-free cycle and a later cycle that discards one of two state
+transitions. The earlier SQL callback keeps its frozen forgotten membership;
+the later callback accounts the new loss. Full V3 2,797 passed (seed 3145),
+mypy 79 sources and 24 selected owner mutants passed. See
+`testing/A2_COMPACT_PENDING_ACCOUNTING.md`. A2 remains open for repeated
+uncertain cohorts, bounded cycle markers and in-flight baseline seeds.
