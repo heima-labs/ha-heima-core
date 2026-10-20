@@ -1153,6 +1153,115 @@ async def test_global_overflow_reconciles_inflight_old_and_uncertain_followup(
 
 
 @pytest.mark.asyncio
+async def test_many_completed_cycles_persist_each_retained_fact_and_marker(tmp_path):
+    path = tmp_path / "many-retained-cycles.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 1_000_000)
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
+
+    class CountedFacts(dict):
+        value_scans = 0
+
+        def values(self):
+            self.value_scans += 1
+            return super().values()
+
+    def instant(cycle_id, micros):
+        minute, second = divmod(cycle_id, 60)
+        return EvidenceInstant(f"2026-10-19T10:{minute:02d}:{second:02d}.{micros:06d}+00:00")
+
+    try:
+        first = coordinator.begin_cycle(instant(1, 0), "origin")
+        owner.admit_old(_item(coordinator, first, "v1"))
+        owner.seal_old(_complete(coordinator, first), completed_at=instant(1, 1))
+        old_attempt = owner.dispatch_old()
+        owner.settle_old(old_attempt, await host.wait(old_attempt))
+        owner._next_facts = CountedFacts()
+
+        for cycle_id in range(2, 102):
+            cycle = coordinator.begin_cycle(instant(cycle_id, 0), "origin")
+            owner.admit_next(_item(coordinator, cycle, f"v{cycle_id}"))
+            owner.seal_next(_complete(coordinator, cycle), completed_at=instant(cycle_id, 1))
+        assert owner._next_facts.value_scans == 0
+
+        attempt = await owner.dispatch_next()
+        completion = await host.wait(attempt)
+        assert completion.error is None
+        owner.settle_next(attempt, completion)
+        assert queue.pending_orders == ()
+        assert all(item.outcome == "accounted" for item in inventory.ranges())
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT cycle_id, ordinal FROM cycle_facts_v1 ORDER BY cycle_id"
+            ).fetchall() == [(cycle_id, 1) for cycle_id in range(1, 102)]
+            assert connection.execute(
+                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+            ).fetchall() == [(cycle_id,) for cycle_id in range(1, 102)]
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrong_position", [0, 1])
+async def test_next_cycle_rejects_wrong_fact_instant(tmp_path, wrong_position):
+    path = tmp_path / "wrong-cycle-instant.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
+    try:
+        first = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+        )
+        owner.admit_old(_item(coordinator, first, "old"))
+        owner.seal_old(
+            _complete(coordinator, first),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        attempt = owner.dispatch_old()
+        owner.settle_old(attempt, await host.wait(attempt))
+
+        cycle = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        )
+        for index in range(wrong_position + 1):
+            when = (
+                EvidenceInstant("2026-10-19T10:00:03.000000+00:00")
+                if index == wrong_position
+                else cycle.when
+            )
+            fact = build_house_fact(
+                fact_type="signal",
+                value=f"v{index}",
+                where=WHERE,
+                when=when,
+                source=FactSource("sensor", "sensor.a", correlation_id="origin"),
+                confidence=1,
+            ).fact
+            prepared = prepare_pending_fact(fact, coordinator.allocate_order(cycle), "state")
+            if wrong_position == 1 and index == 1:
+                with pytest.raises(ValueError, match="One cycle must have one instant"):
+                    owner.admit_next(prepared)
+                break
+            owner.admit_next(prepared)
+        if wrong_position == 0:
+            with pytest.raises(ValueError, match="fact instant differs"):
+                owner.seal_next(
+                    _complete(coordinator, cycle),
+                    completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+                )
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("followup_committed", [False, True])
 @pytest.mark.parametrize("last_cycle", [3, 5])
 @pytest.mark.parametrize("late_during_write", [False, True])

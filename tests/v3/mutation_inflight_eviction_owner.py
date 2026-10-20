@@ -48,9 +48,21 @@ MUTATIONS = (
     ),
     (
         "omit_later_completed_cycle_batch",
-        "for marker, _item in self._next_markers",
-        "for marker, _item in self._next_markers[:1]",
+        "self._run_id, self._next_markers, self._next_facts.values()",
+        "self._run_id, self._next_markers[:1], self._next_facts.values()",
         "multiple_completed_cycles_reconcile",
+    ),
+    (
+        "assign_retained_fact_to_first_cycle",
+        "group = by_cycle.get(record.order.cycle_id)",
+        "group = by_cycle.get(markers[0][0].cycle_id)",
+        "many_completed_cycles_persist_each_retained_fact_and_marker",
+    ),
+    (
+        "skip_next_cycle_instant_check",
+        "if self._next_cycle_when != completed.input_barrier.when:",
+        "if False:",
+        "next_cycle_rejects_wrong_fact_instant",
     ),
     (
         "omit_later_cycle_marker_accounting",

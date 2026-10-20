@@ -4497,3 +4497,20 @@ still open for repeated uncertain cohorts, bounded cycle markers and
 in-flight baseline seeds; A1 producer completeness remains separate. Continue
 from those A2 obligations after the code sync commit. No push, merge or live
 deployment.
+
+## Checkpoint — A2 linear backlog composition, 2026-10-20
+
+`InFlightEvictionOwner` now groups retained facts once per follow-up batch,
+instead of scanning every fact for every cycle marker. A 100-next-cycle real
+SQLite regression verifies exact fact and marker rows, queue acknowledgement
+and accounting. Cycle sealing uses the current cycle's saved fact instant,
+instead of rescanning the whole retained backlog; the queue already rejects
+different instants within one cycle. The same grouping serves normal and
+extended exact follow-ups. The isolated 1,000-cycle Python grouping probe
+fell from 57.486 ms to 0.270 ms (30 repetitions); it is not a full HA latency
+measurement. See `testing/A2_BATCH_COMPOSITION_PERFORMANCE.md` for scope and
+five-method evidence. Full V3: 2,819 passed with seed 3145; mypy 79 sources,
+Ruff, diff check and 26 selected owner mutants passed. A2 still needs bounded
+repeated uncertain cohorts, continuity markers charged to the shared 32 MiB
+budget and in-flight baseline seed composition. A1 completeness and live HA
+performance remain unproven. No push, merge or deployment.
