@@ -11,6 +11,24 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "admit_after_uncertain_followup",
+        "or self._next_write is not None",
+        "or False",
+        "multiple_completed_cycles_reconcile",
+    ),
+    (
+        "omit_later_completed_cycle_batch",
+        "for marker, _item in self._next_markers",
+        "for marker, _item in self._next_markers[:1]",
+        "multiple_completed_cycles_reconcile",
+    ),
+    (
+        "omit_later_cycle_marker_accounting",
+        "for _marker, item in self._next_markers",
+        "for _marker, item in self._next_markers[:1]",
+        "multiple_completed_cycles_reconcile",
+    ),
+    (
         "omit_global_epoch_id_from_followup",
         "epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,",
         "epoch_id=None,",

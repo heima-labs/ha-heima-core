@@ -34,7 +34,7 @@ class _AcceptedFact:
 
 
 class InFlightEvictionOwner:
-    """Settle two completed fact-only cycles after first-cycle in-flight loss.
+    """Settle completed fact-only cycles after first-cycle in-flight loss.
 
     The first cycle must be loss-free at dispatch. Later admission may evict its
     leased facts while the worker runs. If that worker fails, its original
@@ -81,8 +81,7 @@ class InFlightEvictionOwner:
         self._next_appends: CycleAppendAccounting | None = None
         self._next_facts: list[_AcceptedFact] = []
         self._next_index: dict[AppendOrder, int] = {}
-        self._next_marker: CycleCommitMarker | None = None
-        self._next_marker_item: AccountingItem | None = None
+        self._next_markers: list[tuple[CycleCommitMarker, AccountingItem]] = []
         self._loss_items: list[AccountingItem] = []
         self._next_active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
         self._next_attempted = False
@@ -149,7 +148,7 @@ class InFlightEvictionOwner:
     def _require_owned_inventory(self, *, include_next_marker: bool) -> None:
         expected = self._start_sequence + len(self._old_facts) + 1
         if include_next_marker:
-            expected += len(self._next_facts) + len(self._loss_items) + 1
+            expected += len(self._next_facts) + len(self._loss_items) + len(self._next_markers)
         if self._inventory.through_sequence != expected:
             raise RuntimeError("In-flight cycles have an independent obligation")
 
@@ -190,7 +189,13 @@ class InFlightEvictionOwner:
 
     def admit_next(self, prepared: PreparedPendingFact) -> None:
         """Keep registering next-cycle facts while the first worker runs."""
-        if self._blocked or self._old_active is None or self._next_marker is not None:
+        if (
+            self._blocked
+            or (self._old_active is None and not self._old_settled)
+            or self._next_attempted
+            or self._next_write is not None
+            or self._committed
+        ):
             raise RuntimeError("Next-cycle admission needs the active old write")
         try:
             if type(prepared) is not PreparedPendingFact:
@@ -198,7 +203,12 @@ class InFlightEvictionOwner:
             binding = self._binding(prepared)
             order = prepared.candidate.order
             if self._next_appends is None:
-                if order.cycle_id <= self._old_facts[-1].order.cycle_id:
+                previous_cycle = (
+                    self._next_markers[-1][0].cycle_id
+                    if self._next_markers
+                    else self._old_facts[-1].order.cycle_id
+                )
+                if order.cycle_id <= previous_cycle:
                     raise ValueError("Next cycle must follow the first cycle")
                 self._next_appends = CycleAppendAccounting(self._inventory, order.cycle_id)
             obligation = self._next_appends.register_append(order, "fact")
@@ -227,14 +237,19 @@ class InFlightEvictionOwner:
     def seal_next(
         self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant
     ) -> None:
-        if self._blocked or self._next_marker is not None or self._next_appends is None:
+        if self._blocked or self._next_appends is None or self._next_attempted:
             raise RuntimeError("Next cycle is blocked, empty or already sealed")
         try:
             self._next_appends.seal(completed)
-            if any(record.when != completed.input_barrier.when for record in self._next_facts):
+            if any(
+                record.when != completed.input_barrier.when
+                for record in self._next_facts
+                if record.order.cycle_id == completed.input_barrier.cycle_id
+            ):
                 raise ValueError("Next-cycle fact instant differs from cycle instant")
-            self._next_marker = CycleCommitMarker(completed.input_barrier.cycle_id, completed_at)
-            self._next_marker_item = self._inventory.register("continuity")
+            marker = CycleCommitMarker(completed.input_barrier.cycle_id, completed_at)
+            self._next_markers.append((marker, self._inventory.register("continuity")))
+            self._next_appends = None
         except Exception:
             self._blocked = True
             raise
@@ -284,7 +299,8 @@ class InFlightEvictionOwner:
         if (
             self._blocked
             or not self._old_settled
-            or self._next_marker is None
+            or not self._next_markers
+            or self._next_appends is not None
             or self._next_attempted
             or self._committed
         ):
@@ -339,14 +355,19 @@ class InFlightEvictionOwner:
             if not queue_attempt.stream_losses and queue_attempt.global_loss is None:
                 raise RuntimeError("Next-cycle attempt omitted its loss declaration")
             self._require_loss_coverage(queue_attempt)
-            next_batch = CycleFactBatchWrite(
-                self._run_id,
-                self._next_marker,
-                tuple(
-                    record.prepared for record in self._next_facts if record.prepared is not None
-                ),
+            next_batches = tuple(
+                CycleFactBatchWrite(
+                    self._run_id,
+                    marker,
+                    tuple(
+                        record.prepared
+                        for record in self._next_facts
+                        if record.order.cycle_id == marker.cycle_id and record.prepared is not None
+                    ),
+                )
+                for marker, _item in self._next_markers
             )
-            batches: tuple[CycleFactBatchWrite, ...] = (next_batch,)
+            batches: tuple[CycleFactBatchWrite, ...] = next_batches
             if prior_status is not None:
                 assert prior_cycle is not None
                 retained_old = tuple(
@@ -355,7 +376,7 @@ class InFlightEvictionOwner:
                 if prior_status == "absent" or retained_old:
                     batches = (
                         CycleFactBatchWrite(self._run_id, prior_cycle.marker, retained_old),
-                        next_batch,
+                        *next_batches,
                     )
             write = QueueAttemptBatchWrite(
                 queue_attempt,
@@ -385,8 +406,9 @@ class InFlightEvictionOwner:
                 for record in self._next_facts
             )
             resolutions += tuple(AccountingResolution(item, "written") for item in self._loss_items)
-            assert self._next_marker_item is not None
-            resolutions += (AccountingResolution(self._next_marker_item, "written"),)
+            resolutions += tuple(
+                AccountingResolution(item, "written") for _marker, item in self._next_markers
+            )
 
             def operation(connection):
                 changed = write(connection)
@@ -485,6 +507,7 @@ class InFlightEvictionOwner:
             self._next_facts.clear()
             self._old_index.clear()
             self._next_index.clear()
+            self._next_markers.clear()
         else:
             self._queue.retry(queue_attempt)
             self._next_attempted = False

@@ -131,7 +131,10 @@ stabile di epoca e un probe exact/absent dell'epoca e dei cicli.
 Il probe del batch ora include il seed di baseline e la generazione globale;
 rigetta seed mancanti, invalidazioni cambiate e due seed della stessa chiave.
 Prova in `testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`.
-Restano generalizzazione a piu cicli,
+L'owner in-flight ora compone piu cicli completati dietro il primo write, con
+marker e obblighi distinti; l'ammissione durante un follow-up incerto resta
+fuori dal suo perimetro.
+Restano le catene di retry con ulteriore admission,
 inventario audit indipendente e
 baseline. Gli audit inline event hanno ora una registrazione esplicita in
 `OverflowCycleOwner` e il medesimo receipt atomico del fact/loss/marker; prova
