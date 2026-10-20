@@ -1,0 +1,2237 @@
+{
+  "schema_version": 1,
+  "scope": "Planned V3 specification; not the implemented V2 runtime",
+  "authoritative_layers": [
+    "docs/specs/v3/layer0_runtime_spec.md",
+    "docs/specs/v3/layer1_substrate_spec.md",
+    "docs/specs/v3/layer2_registries_spec.md",
+    "docs/specs/v3/layer3_learning_spec.md",
+    "docs/specs/v3/layer4_domain_spec.md",
+    "docs/specs/v3/layer5_action_reactions_spec.md",
+    "docs/specs/v3/layer6_notification_spec.md",
+    "docs/specs/v3/layer7_extensions_spec.md",
+    "docs/specs/v3/layer8_administration_spec.md"
+  ],
+  "orientation_only": [
+    "docs/specs/v3/architecture_overview_defined_layers.md",
+    "docs/v3_architecture_recap.md"
+  ],
+  "historical_only": [
+    "docs/v3_house_fact_draft.md",
+    "docs/v3_sensors_actuators_draft.md",
+    "docs/v3_template_matching_draft.md",
+    "docs/v3_pattern_learner_draft.md",
+    "docs/v3_domains_draft.md",
+    "docs/img/v3_architecture.dot"
+  ],
+  "design_constraints": [
+    {
+      "id": "V3-CLEAN-START",
+      "source": "docs/v3_architecture_recap.md",
+      "text": "V3 uses a deliberate clean-start cutover"
+    },
+    {
+      "id": "V3-GENERIC-MECHANISMS",
+      "source": "docs/v3_backlog.md",
+      "text": "The shared V3 contract must remain generic across Actuator channel kinds and Reaction descriptors"
+    },
+    {
+      "id": "V3-ONE-ACTION-PATH",
+      "source": "docs/specs/v3/architecture_overview_defined_layers.md",
+      "text": "member into one endpoint-specific `ApplyStep`"
+    }
+  ],
+  "contracts": [
+    {
+      "id": "L1-EVIDENCE-INSTANT",
+      "owner": "docs/specs/v3/layer1_substrate_spec.md",
+      "heading": "4. `Provenance`",
+      "depends_on": []
+    },
+    {
+      "id": "L1-HOUSE-FACT-TIME",
+      "owner": "docs/specs/v3/layer1_substrate_spec.md",
+      "heading": "3. `HouseFact`",
+      "depends_on": ["L1-EVIDENCE-INSTANT"]
+    },
+    {
+      "id": "L1-NUMERIC-DOMAIN",
+      "owner": "docs/specs/v3/layer1_substrate_spec.md",
+      "heading": "3. `HouseFact`",
+      "depends_on": []
+    },
+    {
+      "id": "L0-WINDOW",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "3.2 Comparison: `Window` and `LearnedWindow`",
+      "depends_on": ["L1-EVIDENCE-INSTANT"]
+    },
+    {
+      "id": "L3-SAMPLE-TIME",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.2 Historical input binding and sample construction",
+      "depends_on": ["L1-EVIDENCE-INSTANT", "L0-WINDOW", "L0-OBSERVATION-COVERAGE", "L2-TYPED-STATE-INGRESS"]
+    },
+    {
+      "id": "L3-RESULT-TIME",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.4 Target and result contracts",
+      "depends_on": ["L3-SAMPLE-TIME"]
+    },
+    {
+      "id": "L0-TIMING",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "3.1 Execution: `AtJob` and `CronEntry`",
+      "depends_on": ["L1-EVIDENCE-INSTANT", "L0-WINDOW"]
+    },
+    {
+      "id": "L5-STEP-SLOT",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Shared next-step scheduling slot",
+      "depends_on": ["L0-TIMING"]
+    },
+    {
+      "id": "L5-STEP-HOLD",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Hold release at a future Reaction step",
+      "depends_on": ["L5-STEP-SLOT", "L5-PROGRAM-EVALUATOR"]
+    },
+    {
+      "id": "L5-COMFORT-TRAJECTORY",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "7.1 Evidence-gated Initial-V3 descriptor",
+      "depends_on": ["L5-STEP-SLOT", "L5-STEP-HOLD"]
+    },
+    {
+      "id": "L5-PRESENCE-SIMULATION",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "7.2 Initial-V3 direct descriptor: `security.presence_simulation`",
+      "depends_on": ["L5-STEP-SLOT", "L5-STEP-HOLD"]
+    },
+    {
+      "id": "L0-RUNTIME-ERROR",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "10.1 Runtime error condition (CA4-109)",
+      "depends_on": ["L0-COMPOSED-GENERATION"]
+    },
+    {
+      "id": "L0-RECOVERY-CLASSIFICATION",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "7.1 Cycle-level classification",
+      "depends_on": []
+    },
+    {
+      "id": "L0-CHECKPOINT",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "7.3 Checkpoint mechanics",
+      "depends_on": ["L0-RECOVERY-CLASSIFICATION"]
+    },
+    {
+      "id": "L0-FAILURE",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "8. Failure handling",
+      "depends_on": ["L0-CHECKPOINT"]
+    },
+    {
+      "id": "L0-STATE-HISTORY",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "4.0 `FactIdentityKey`",
+      "depends_on": []
+    },
+    {
+      "id": "L0-FROZEN-HISTORY",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "4.1 Two storage tiers",
+      "depends_on": ["L0-STATE-HISTORY"]
+    },
+    {
+      "id": "L0-RETENTION",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "4.3 Retention",
+      "depends_on": ["L0-STATE-HISTORY", "L0-FROZEN-HISTORY"]
+    },
+    {
+      "id": "L0-OBSERVATION-COVERAGE",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "4.4 Durable observation continuity",
+      "depends_on": ["L0-STATE-HISTORY", "L0-RETENTION"]
+    },
+    {
+      "id": "L5-HISTORY-READ",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "5.1 Closed relational vocabulary",
+      "depends_on": ["L0-FROZEN-HISTORY"]
+    },
+    {
+      "id": "L5-REACTION-GUARDS",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "3.2 Reaction guard capabilities and profiles",
+      "depends_on": []
+    },
+    {
+      "id": "L5-PROGRAM-EVALUATOR",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "3.2 Reaction guard capabilities and profiles",
+      "depends_on": ["L5-DESCRIPTOR-PLAN", "L4-DECISION-SNAPSHOT"]
+    },
+    {
+      "id": "L5-DESCRIPTOR-PLAN",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Registered output and bundle contracts",
+      "depends_on": ["L5-REACTION-GUARDS", "L3-REACTION-ENVELOPE"]
+    },
+    {
+      "id": "L5-PROGRAM-START",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "5.1 Closed relational vocabulary",
+      "depends_on": ["L5-DESCRIPTOR-PLAN", "L5-REACTION-AUTHORITY", "L5-STEP-SLOT"]
+    },
+    {
+      "id": "L3-GUARD-CANDIDATE",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.8.4 Environmental safety and comfort envelope",
+      "depends_on": ["L5-REACTION-GUARDS"]
+    },
+    {
+      "id": "L2-TYPED-STATE-INGRESS",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "3. `Sensor`",
+      "depends_on": []
+    },
+    {
+      "id": "L5-RELATION-PROFILES",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "3.1 Versioned relation profiles",
+      "depends_on": ["L3-REACTION-ENVELOPE"]
+    },
+    {
+      "id": "L3-ENVIRONMENTAL-OUTPUT",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.8 Environmental episode learning: first model use cases",
+      "depends_on": ["L5-RELATION-PROFILES"]
+    },
+    {
+      "id": "L3-ENVIRONMENTAL-ANCHOR",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.8.1 EnvironmentalEpisode and outcome contract",
+      "depends_on": ["L0-CHANNEL-STATE", "L0-OBSERVATION-COVERAGE", "L2-TYPED-STATE-INGRESS"]
+    },
+    {
+      "id": "L5-REACTION-AUTHORITY",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "4.2 `ConfiguredReaction` configuration and authority lifecycle",
+      "depends_on": ["L5-REACTION-GUARDS", "L2-PERSONS"]
+    },
+    {
+      "id": "L3-AVAILABILITY-SUPPRESSION",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "6.3.1 Observable automation abstention",
+      "depends_on": ["L5-REACTION-AUTHORITY"]
+    },
+    {
+      "id": "L1-CATEGORICAL-CONFIDENCE",
+      "owner": "docs/specs/v3/layer1_substrate_spec.md",
+      "heading": "4.2 `confidence`",
+      "depends_on": []
+    },
+    {
+      "id": "L2-PHYSICAL-EVIDENCE-FORMULA",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "`physical_evidence.weighted_evidence`",
+      "depends_on": ["L1-CATEGORICAL-CONFIDENCE"]
+    },
+    {
+      "id": "L3-REACTION-ENVELOPE",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "6.5 CanonicalEnvelope",
+      "depends_on": []
+    },
+    {
+      "id": "L3-REACTION-HANDOFF",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "6.6 Reaction-descriptor hand-off",
+      "depends_on": ["L3-REACTION-ENVELOPE"]
+    },
+    {
+      "id": "L1-LOCATION",
+      "owner": "docs/specs/v3/layer1_substrate_spec.md",
+      "heading": "5. `Location`",
+      "depends_on": []
+    },
+    {
+      "id": "L3-LEARNER-SCOPE",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.1.1 Core learning-type registry and extension boundary",
+      "depends_on": ["L1-LOCATION"]
+    },
+    {
+      "id": "L4-RESOLVER-SCOPE",
+      "owner": "docs/specs/v3/layer4_domain_spec.md",
+      "heading": "4.2 Definitions and Atomic Generation",
+      "depends_on": ["L1-LOCATION"]
+    },
+    {
+      "id": "L2-FUSION-STABILITY",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "5.2 Stability is orthogonal to strategy",
+      "depends_on": ["L0-STATE-HISTORY"]
+    },
+    {
+      "id": "L0-FACT-SOURCE",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "5. `FactSource` / `ApplyStepSource`",
+      "depends_on": ["L2-PERSONS"]
+    },
+    {
+      "id": "L2-QUANTITATIVE-UNITS",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "3.3 Source-shape drift diagnostic — mechanism",
+      "depends_on": ["L2-TYPED-STATE-INGRESS"]
+    },
+    {
+      "id": "L0-RECOVERY-CONFIRMATION",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "7.4.1 Runtime confirmation of a recovery target",
+      "depends_on": ["L0-CHECKPOINT", "L0-RECOVERY-CLASSIFICATION", "L5-REACTION-GUARDS", "L0-RESPONSE-INGRESS", "L6-RECIPIENTS"]
+    },
+    {
+      "id": "L2-ENVIRONMENTAL-FORMULAS",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "Environmental formula configurations",
+      "depends_on": ["L2-TYPED-STATE-INGRESS", "L2-SOLAR-GEOMETRY", "L1-LOCATION"]
+    },
+    {
+      "id": "L0-RECOVERY-BASELINE",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "7.4 Power-recovery reconciliation",
+      "depends_on": ["L0-CHECKPOINT", "L5-REACTION-AUTHORITY"]
+    },
+    {
+      "id": "L4-DECISION-SNAPSHOT",
+      "owner": "docs/specs/v3/layer4_domain_spec.md",
+      "heading": "5.1 Snapshot Boundary",
+      "depends_on": ["L0-RECOVERY-BASELINE", "L5-REACTION-AUTHORITY"]
+    },
+    {
+      "id": "L5-STATE-TRANSITION",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "5.1 Closed relational vocabulary",
+      "depends_on": ["L0-FROZEN-HISTORY", "L4-DECISION-SNAPSHOT"]
+    },
+    {
+      "id": "L5-SOLAR-SHADING",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "7. Initial V3 descriptors",
+      "depends_on": ["L0-TIMING", "L2-NUMERIC-HYSTERESIS", "L2-ACTUATOR-EXPOSURE"]
+    },
+    {
+      "id": "L3-FUTURE-STATE-FRACTION",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.2 Historical input binding and sample construction",
+      "depends_on": ["L0-FROZEN-HISTORY"]
+    },
+    {
+      "id": "L3-ROOM-RETURN-SURVIVAL",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.4.1 `RoomOccupancySurvivalModel`",
+      "depends_on": ["L0-FROZEN-HISTORY", "L4-DECISION-SNAPSHOT", "L3-EGRESS-ARTIFACT-ADOPTION"]
+    },
+    {
+      "id": "L2-NUMERIC-HYSTERESIS",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "Generic numeric hysteresis condition",
+      "depends_on": ["L0-STATE-HISTORY"]
+    },
+    {
+      "id": "L5-DELAY-GAP-SEMANTICS",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Bounded learned-delay selection",
+      "depends_on": ["L0-TIMING"]
+    },
+    {
+      "id": "L5-TRIGGER-DELAY-SLOT",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Trigger-driven delayed action slot",
+      "depends_on": ["L0-TIMING", "L5-DELAY-GAP-SEMANTICS", "L5-REACTION-AUTHORITY"]
+    },
+    {
+      "id": "L5-FRACTION-DELAY-SELECTOR",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Bounded learned-delay selection",
+      "depends_on": ["L3-FUTURE-STATE-FRACTION", "L5-DELAY-GAP-SEMANTICS"]
+    },
+    {
+      "id": "L5-ROOM-RETURN-DELAY",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Bounded learned-delay selection",
+      "depends_on": ["L3-ROOM-RETURN-SURVIVAL", "L5-DELAY-GAP-SEMANTICS", "L5-REACTION-ARTIFACT-ADOPTION"]
+    },
+    {
+      "id": "L5-TRANSLATION-DELAY-PERMISSION",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "6. Action admissibility and execution",
+      "depends_on": ["L5-ROOM-RETURN-DELAY", "L5-REACTION-AUTHORITY"]
+    },
+    {
+      "id": "L5-ROOM-VACANCY-ROUTINE",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "7. Initial V3 descriptors",
+      "depends_on": ["L5-ROOM-RETURN-DELAY", "L5-TIMING-MODEL-BINDING", "L5-TRIGGER-DELAY-SLOT", "L5-TRANSLATION-DELAY-PERMISSION"]
+    },
+    {
+      "id": "L5-TIMING-MODEL-BINDING",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "4.2 `ConfiguredReaction` configuration and authority lifecycle",
+      "depends_on": ["L3-FUTURE-STATE-FRACTION", "L5-FRACTION-DELAY-SELECTOR", "L5-REACTION-AUTHORITY"]
+    },
+    {
+      "id": "L5-PROPOSAL-SUPPORTING-EVIDENCE",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "4.1 `ReactionProposal` review lifecycle",
+      "depends_on": ["L5-TIMING-MODEL-BINDING", "L3-FUTURE-STATE-FRACTION"]
+    },
+    {
+      "id": "L5-PROPOSAL-CANDIDATE-KINDS",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "3. One Reaction-descriptor mechanism",
+      "depends_on": ["L5-PROPOSAL-SUPPORTING-EVIDENCE"]
+    },
+    {
+      "id": "L5-REACTION-ARTIFACT-ADOPTION",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "4.2 `ConfiguredReaction` configuration and authority lifecycle",
+      "depends_on": ["L5-PROPOSAL-CANDIDATE-KINDS", "L5-TIMING-MODEL-BINDING", "L5-REACTION-AUTHORITY"]
+    },
+    {
+      "id": "L3-EGRESS-ARTIFACT-ADOPTION",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.9 Context coverage and continual adaptation",
+      "depends_on": ["L5-REACTION-ARTIFACT-ADOPTION"]
+    },
+    {
+      "id": "L3-ANALYSIS-SERVING-IDENTITY",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.1.2 Administrative instance contract",
+      "depends_on": ["L3-EGRESS-ARTIFACT-ADOPTION"]
+    },
+    {
+      "id": "L2-SOLAR-GEOMETRY",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "3.6 Core solar-geometry bindings",
+      "depends_on": ["L2-QUANTITATIVE-UNITS", "L0-WINDOW", "L1-LOCATION"]
+    },
+    {
+      "id": "L3-EVIDENCE-RANGE",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.4 Target and result contracts",
+      "depends_on": ["L1-EVIDENCE-INSTANT", "L0-FROZEN-HISTORY"]
+    },
+    {
+      "id": "L3-INDIRECT-PHYSICAL-REFERENCE",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.4.5 `IndirectSemanticAssistModel-v1`",
+      "depends_on": ["L1-LOCATION", "L0-STATE-HISTORY"]
+    },
+    {
+      "id": "L4-SEMANTIC-CONTRACTS",
+      "owner": "docs/specs/v3/layer4_domain_spec.md",
+      "heading": "4.1 Frozen Core Resolver Kinds",
+      "depends_on": ["L1-LOCATION", "L3-AVAILABILITY-SUPPRESSION"]
+    },
+    {
+      "id": "L4-ACTIVITY-SLOTS",
+      "owner": "docs/specs/v3/layer4_domain_spec.md",
+      "heading": "9.4 `activity` kernel and initial `cooking` profile",
+      "depends_on": ["L4-SEMANTIC-CONTRACTS", "L0-WINDOW"]
+    },
+    {
+      "id": "L5-EFFECT-BUNDLE",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Registered output and bundle contracts",
+      "depends_on": ["L0-WINDOW", "L1-LOCATION", "L5-RELATION-PROFILES"]
+    },
+    {
+      "id": "L5-AIR-EXTRACTION",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "7. Initial V3 descriptors",
+      "depends_on": ["L5-DESCRIPTOR-PLAN", "L5-PROGRAM-EVALUATOR", "L5-STEP-SLOT", "L2-ACTUATOR-CHANNEL", "L0-CHANNEL-STATE", "L0-WINDOW"]
+    },
+    {
+      "id": "L3-PROPOSAL-EFFECT",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "6.4 ReactionDescriptorCandidate",
+      "depends_on": ["L5-EFFECT-BUNDLE", "L5-RELATION-PROFILES", "L5-PROPOSAL-SUPPORTING-EVIDENCE", "L3-EVIDENCE-RANGE"]
+    },
+    {
+      "id": "L2-ACTUATOR-CHANNEL",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "6.1 Registered logical channels",
+      "depends_on": ["L1-HOUSE-FACT-TIME"]
+    },
+    {
+      "id": "L0-CHANNEL-STATE",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "5.1.1.1 Normalized observation edge and origin proof",
+      "depends_on": ["L0-STATE-HISTORY", "L0-OBSERVATION-COVERAGE", "L2-ACTUATOR-CHANNEL", "L0-MANUAL-CONTROL"]
+    },
+    {
+      "id": "L0-MANUAL-CONTROL",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "5.1.1 Trusted manual-control edge",
+      "depends_on": ["L0-FACT-SOURCE", "L2-ACTUATOR-CHANNEL"]
+    },
+    {
+      "id": "L0-HOLD-ORIGIN",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "6.1 Identity, origin, and lifecycle",
+      "depends_on": ["L0-FACT-SOURCE", "L0-CHANNEL-STATE"]
+    },
+    {
+      "id": "L0-MANAGED-EPISODE",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "5.1.1.2 Durable managed-episode projection",
+      "depends_on": ["L0-STATE-HISTORY", "L0-RETENTION", "L0-CHANNEL-STATE", "L0-OBSERVATION-COVERAGE"]
+    },
+    {
+      "id": "L5-TARGET-EVIDENCE",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "6.1 Correction attribution evidence",
+      "depends_on": ["L0-CHANNEL-STATE", "L2-ACTUATOR-CHANNEL"]
+    },
+    {
+      "id": "L3-CORRECTION-COUNT",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.4.2 `CorrectionCountHurdleModel-v1`",
+      "depends_on": ["L5-TARGET-EVIDENCE", "L0-OBSERVATION-COVERAGE"]
+    },
+    {
+      "id": "L3-ROUTINE-PATTERN",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.4.3 `ActuationRoutinePatternModel-v1`",
+      "depends_on": ["L0-CHANNEL-STATE", "L5-TARGET-EVIDENCE", "L0-OBSERVATION-COVERAGE"]
+    },
+    {
+      "id": "L3-ROUTINE-BASELINE",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.4.3 `ActuationRoutinePatternModel-v1`",
+      "depends_on": ["L3-ROUTINE-PATTERN", "L0-OBSERVATION-COVERAGE", "L0-WINDOW"]
+    },
+    {
+      "id": "L3-ROUTINE-OUTPUT",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.4.3 `ActuationRoutinePatternModel-v1`",
+      "depends_on": ["L3-ROUTINE-BASELINE", "L5-RELATION-PROFILES", "L3-REACTION-ENVELOPE"]
+    },
+    {
+      "id": "L0-CYCLE-INSTANT",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "3.5 Cycle instant and clock discontinuity",
+      "depends_on": ["L1-EVIDENCE-INSTANT", "L0-TIMING", "L0-OBSERVATION-COVERAGE"]
+    },
+    {
+      "id": "L0-RETRY-QUEUE",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "4.6 Durable retry-queue budget and overflow",
+      "depends_on": ["L0-STATE-HISTORY", "L0-OBSERVATION-COVERAGE"]
+    },
+    {
+      "id": "L1-DEEP-IMMUTABILITY",
+      "owner": "docs/specs/v3/layer1_substrate_spec.md",
+      "heading": "3. `HouseFact`",
+      "depends_on": []
+    },
+    {
+      "id": "L1-EVIDENCE-FAILURE",
+      "owner": "docs/specs/v3/layer1_substrate_spec.md",
+      "heading": "4.3 `evidence`",
+      "depends_on": ["L1-DEEP-IMMUTABILITY"]
+    },
+    {
+      "id": "L0-COMPOSED-GENERATION",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "4.7 Composed configuration generation",
+      "depends_on": ["L1-EVIDENCE-INSTANT", "L0-CYCLE-INSTANT"]
+    },
+    {
+      "id": "L4-RELOAD",
+      "owner": "docs/specs/v3/layer4_domain_spec.md",
+      "heading": "8. Reload, Recovery, and Performance",
+      "depends_on": ["L0-COMPOSED-GENERATION"]
+    },
+    {
+      "id": "L5-PROGRAM-FAMILY",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Program families",
+      "depends_on": ["L5-PROGRAM-EVALUATOR", "L5-STEP-SLOT", "L5-REACTION-AUTHORITY", "L2-DECLARED-CONTEXT", "L4-CASA-CLAIMS"]
+    },
+    {
+      "id": "L3-SIGNAL-EGRESS",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "6.3 Typed egress contracts",
+      "depends_on": ["L0-CYCLE-INSTANT", "L3-EGRESS-ARTIFACT-ADOPTION"]
+    },
+    {
+      "id": "L4-SIGNAL-GATEWAY",
+      "owner": "docs/specs/v3/layer4_domain_spec.md",
+      "heading": "6. Inference Signal Gateway",
+      "depends_on": ["L3-SIGNAL-EGRESS", "L4-DECISION-SNAPSHOT"]
+    },
+    {
+      "id": "L3-CAUSAL-WINDOW",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "Causal window semantics",
+      "depends_on": ["L0-CYCLE-INSTANT"]
+    },
+    {
+      "id": "L3-REQUIREDNESS-SCOPE",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "Requiredness scope",
+      "depends_on": ["L3-CAUSAL-WINDOW"]
+    },
+    {
+      "id": "L5-DIAGNOSTIC-REGISTRY",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "4.0 Layer-5 diagnostic registry",
+      "depends_on": ["L5-REACTION-AUTHORITY"]
+    },
+    {
+      "id": "L5-GOVERNANCE-RESULT",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Governance command results",
+      "depends_on": ["L5-DIAGNOSTIC-REGISTRY"]
+    },
+    {
+      "id": "L5-EXECUTION-AUDIT",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Execution audit",
+      "depends_on": ["L5-DIAGNOSTIC-REGISTRY", "L5-REACTION-ARTIFACT-ADOPTION"]
+    },
+    {
+      "id": "L2-ACTUATOR-EXPOSURE",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "Exterior exposure",
+      "depends_on": ["L1-TOPOLOGY"]
+    },
+    {
+      "id": "L1-ZONE-ROLES",
+      "owner": "docs/specs/v3/layer1_substrate_spec.md",
+      "heading": "6.1 Zone roles",
+      "depends_on": ["L1-LOCATION"]
+    },
+    {
+      "id": "L1-TOPOLOGY",
+      "owner": "docs/specs/v3/layer1_substrate_spec.md",
+      "heading": "7. `Topology`",
+      "depends_on": ["L1-ZONE-ROLES"]
+    },
+    {
+      "id": "L2-NUMERIC-DIFFERENCE",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "Generic numeric difference",
+      "depends_on": ["L2-NUMERIC-HYSTERESIS"]
+    },
+    {
+      "id": "L3-ROUTINE-GATES",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.4.3 `ActuationRoutinePatternModel-v1`",
+      "depends_on": ["L3-ROUTINE-OUTPUT", "L5-RELATION-PROFILES"]
+    },
+    {
+      "id": "L3-ENVIRONMENTAL-GATES",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "Environmental response evidence-gate calibration",
+      "depends_on": ["L5-RELATION-PROFILES"]
+    },
+    {
+      "id": "L5-CATALOG-MATRIX",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "7.3 Initial-V3 catalog matrix and valid examples",
+      "depends_on": ["L5-RELATION-PROFILES", "L5-REACTION-GUARDS"]
+    },
+    {
+      "id": "L5-WEATHER-PROTECTION",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "7.4 Initial-V3 direct descriptor: `safety.weather_protection`",
+      "depends_on": ["L2-ACTUATOR-EXPOSURE", "L1-TOPOLOGY", "L2-NUMERIC-HYSTERESIS", "L5-PROGRAM-EVALUATOR"]
+    },
+    {
+      "id": "L0-NOTIFICATION-OUTBOX",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "4.5 Unified notification delivery outbox",
+      "depends_on": ["L1-HOUSE-FACT-TIME"]
+    },
+    {
+      "id": "L0-RESPONSE-INGRESS",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "5.1.3 Authenticated response ingress",
+      "depends_on": ["L0-NOTIFICATION-OUTBOX", "L0-FACT-SOURCE", "L2-PERSONS"]
+    },
+    {
+      "id": "L5-MEMBER-DELIVERY",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Member delivery: command or advice",
+      "depends_on": ["L5-REACTION-AUTHORITY", "L0-NOTIFICATION-OUTBOX"]
+    },
+    {
+      "id": "L1-OPERATIONAL-EVENT",
+      "owner": "docs/specs/v3/layer1_substrate_spec.md",
+      "heading": "3.1 Operational-event mapping",
+      "depends_on": ["L1-HOUSE-FACT-TIME", "L1-LOCATION"]
+    },
+    {
+      "id": "L5-MANAGED-RESUMPTION",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "3.2 Reaction guard capabilities and profiles",
+      "depends_on": ["L0-MANAGED-EPISODE", "L0-RETRY-QUEUE", "L5-REACTION-AUTHORITY"]
+    },
+    {
+      "id": "L0-COMMITTED-STATE-OBSERVERS",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "4.8 Committed-state observers",
+      "depends_on": ["L1-HOUSE-FACT-TIME", "L1-LOCATION"]
+    },
+    {
+      "id": "L6-NOTIFICATION-KINDS",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "4.1 `NotificationKindRegistry`",
+      "depends_on": ["L1-OPERATIONAL-EVENT", "L0-NOTIFICATION-OUTBOX"]
+    },
+    {
+      "id": "L6-AUDIENCES",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "5.2 Audience resolution",
+      "depends_on": ["L6-RECIPIENTS", "L2-DECLARED-CONTEXT"]
+    },
+    {
+      "id": "L6-RECIPIENTS",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "5.1 Recipient model (C1)",
+      "depends_on": ["L5-REACTION-AUTHORITY", "L2-PERSONS"]
+    },
+    {
+      "id": "L6-FAMILIES",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "6.1 Families (C3)",
+      "depends_on": ["L6-NOTIFICATION-KINDS"]
+    },
+    {
+      "id": "L6-QUIET-HOURS",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "6.2 Quiet hours",
+      "depends_on": ["L6-FAMILIES", "L0-COMMITTED-STATE-OBSERVERS", "L5-REACTION-GUARDS"]
+    },
+    {
+      "id": "L6-DIGESTS",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "6.3 Proposal digest (C4)",
+      "depends_on": ["L6-QUIET-HOURS", "L0-NOTIFICATION-OUTBOX"]
+    },
+    {
+      "id": "L6-DELIVERY",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "7.3 Retries and fallback",
+      "depends_on": ["L6-RECIPIENTS", "L0-NOTIFICATION-OUTBOX", "L8-PANEL-ADDRESSES"]
+    },
+    {
+      "id": "L6-RESPONSES",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "7.7 Responses",
+      "depends_on": ["L0-RESPONSE-INGRESS"]
+    },
+    {
+      "id": "L6-RENDERING",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "8.1 Templates",
+      "depends_on": ["L1-OPERATIONAL-EVENT"]
+    },
+    {
+      "id": "L6-AVAILABILITY-PUBLICATION",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "9.2 `automation.availability`",
+      "depends_on": ["L6-FAMILIES"]
+    },
+    {
+      "id": "L6-RECIPIENT-PREFERENCES",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "5.4 Recipient preferences (CA4-116)",
+      "depends_on": ["L6-RECIPIENTS", "L6-FAMILIES", "L6-QUIET-HOURS", "L6-RENDERING"]
+    },
+    {
+      "id": "L6-GENERATION",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "10. Configuration generation",
+      "depends_on": ["L6-RECIPIENTS", "L6-AVAILABILITY-PUBLICATION"]
+    },
+    {
+      "id": "L5-DECISION-RECORD",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "Decision record",
+      "depends_on": ["L5-REACTION-AUTHORITY", "L1-HOUSE-FACT-TIME"]
+    },
+    {
+      "id": "L2-ROOM-REGISTRY",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "2.6 `Room` registry",
+      "depends_on": ["L1-TOPOLOGY"]
+    },
+    {
+      "id": "L2-PRESENTATION-NAMES",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "2.7 Presentation names",
+      "depends_on": ["L2-ROOM-REGISTRY"]
+    },
+    {
+      "id": "L2-PERSONS",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "2.8 `Person` registry",
+      "depends_on": ["L2-PRESENTATION-NAMES"]
+    },
+    {
+      "id": "L2-HOUSEHOLD-PRESENCE",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "2.8.1 Person-derived evidence and household presence (CA4-120)",
+      "depends_on": ["L2-PERSONS", "L2-FUSION-STABILITY", "L2-PHYSICAL-EVIDENCE-FORMULA"]
+    },
+    {
+      "id": "L4-CASA-CLAIMS",
+      "owner": "docs/specs/v3/layer4_domain_spec.md",
+      "heading": "9.2 `casa_occupancy` and `presence` (CA4-120)",
+      "depends_on": ["L2-HOUSEHOLD-PRESENCE", "L4-SEMANTIC-CONTRACTS"]
+    },
+    {
+      "id": "L4-CASA-EPISODES",
+      "owner": "docs/specs/v3/layer4_domain_spec.md",
+      "heading": "9.3 Casa transition episodes",
+      "depends_on": ["L4-CASA-CLAIMS"]
+    },
+    {
+      "id": "L3-HOUSEHOLD-CENSORING",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "Household-context censoring (CA4-123)",
+      "depends_on": ["L3-SAMPLE-TIME", "L4-CASA-CLAIMS", "L2-DECLARED-CONTEXT"]
+    },
+    {
+      "id": "L2-SECURITY-STATE",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "2.10 Security and opening state facts (CA4-126)",
+      "depends_on": ["L2-ROOM-REGISTRY"]
+    },
+    {
+      "id": "L5-POSTURE-CHECK",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "7.5 Initial-V3 direct descriptor: `safety.posture_check` (CA4-126)",
+      "depends_on": ["L2-SECURITY-STATE", "L4-CASA-CLAIMS", "L5-REACTION-AUTHORITY", "L6-FAMILIES"]
+    },
+    {
+      "id": "L2-DECLARED-CONTEXT",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "2.9 Declared household context (CA4-121)",
+      "depends_on": ["L2-PERSONS", "L2-ROOM-REGISTRY", "L0-RESPONSE-INGRESS"]
+    },
+    {
+      "id": "L8-TEXT-REGISTERS",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "4.1 Text registers and resident data (CA4-125)",
+      "depends_on": ["L8-ROLES"]
+    },
+    {
+      "id": "L8-CONTROL-SCOPE",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "9.8.1 Control scope (CA4-125)",
+      "depends_on": ["L8-ROLES", "L2-DECLARED-CONTEXT", "L8-MAP-CARD"]
+    },
+    {
+      "id": "L8-ROLES",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "4. Roles and access",
+      "depends_on": ["L5-REACTION-AUTHORITY", "L6-RECIPIENTS", "L2-PERSONS", "L0-FACT-SOURCE"]
+    },
+    {
+      "id": "L8-CHANGE-SET",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "6.2 Session change set",
+      "depends_on": ["L0-COMPOSED-GENERATION"]
+    },
+    {
+      "id": "L8-PREVIEW-APPLY",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "6.4 Apply",
+      "depends_on": ["L8-CHANGE-SET", "L0-COMPOSED-GENERATION"]
+    },
+    {
+      "id": "L8-HISTORY-RESTORE",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "7. History and restore (L8-C4a)",
+      "depends_on": ["L8-CHANGE-SET", "L0-COMPOSED-GENERATION", "L5-REACTION-AUTHORITY"]
+    },
+    {
+      "id": "L8-EXPLANATIONS",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "8. Explanations (L8-C5)",
+      "depends_on": ["L5-DECISION-RECORD", "L0-COMPOSED-GENERATION"]
+    },
+    {
+      "id": "L8-PANEL-ADDRESSES",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "5.1 Panel addresses (CA4-106)",
+      "depends_on": ["L8-ROLES", "L0-RESPONSE-INGRESS"]
+    },
+    {
+      "id": "L8-PANEL-STATES",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "5.2 Panel states (CA4-108)",
+      "depends_on": ["L8-PROJECTIONS", "L0-RECOVERY-CLASSIFICATION"]
+    },
+    {
+      "id": "L8-ACCESSIBILITY",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "5.3 Phones and accessibility (CA4-111)",
+      "depends_on": ["L8-PANEL-ADDRESSES", "L8-HOUSE-MAP", "L8-LANGUAGES"]
+    },
+    {
+      "id": "L8-SUGGESTIONS",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "6.5 Configuration suggestions (CA4-107)",
+      "depends_on": ["L8-CHANGE-SET", "L2-ROOM-REGISTRY", "L1-TOPOLOGY", "L1-ZONE-ROLES"]
+    },
+    {
+      "id": "L8-HOUSE-MAP",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "9. House map (L8-C3a)",
+      "depends_on": ["L1-TOPOLOGY", "L2-ROOM-REGISTRY", "L2-ACTUATOR-CHANNEL", "L2-SOLAR-GEOMETRY", "L0-COMMITTED-STATE-OBSERVERS"]
+    },
+    {
+      "id": "L8-MAP-CARD",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "9.14 Lovelace card (CA4-113)",
+      "depends_on": ["L8-HOUSE-MAP", "L8-ROLES", "L8-PANEL-STATES"]
+    },
+    {
+      "id": "L8-DIAGNOSTICS-EXPORT",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "14.1 Downloadable diagnostics (CA4-115)",
+      "depends_on": ["L8-ROLES", "L8-PROJECTIONS", "L0-RUNTIME-ERROR", "L0-FACT-SOURCE"]
+    },
+    {
+      "id": "L8-PUBLISHED-ENTITIES",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "10.1 Contract",
+      "depends_on": ["L0-COMMITTED-STATE-OBSERVERS"]
+    },
+    {
+      "id": "L8-PROJECTIONS",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "10.3 Feeding",
+      "depends_on": ["L0-COMMITTED-STATE-OBSERVERS", "L5-REACTION-AUTHORITY", "L6-AVAILABILITY-PUBLICATION"]
+    },
+    {
+      "id": "L8-LANGUAGES",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "12. Languages and terminology (L8-C7)",
+      "depends_on": ["L6-RENDERING"]
+    },
+    {
+      "id": "L8-BACKEND",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "13. Backend contract",
+      "depends_on": ["L8-ROLES", "L0-RESPONSE-INGRESS"]
+    },
+    {
+      "id": "L2-EXTENSION-BOUNDARY",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "2.1 Extension boundary and non-goals",
+      "depends_on": ["L0-FACT-SOURCE"]
+    },
+    {
+      "id": "L3-EXTENSION-BOUNDARY",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.1.1 Core learning-type registry and extension boundary",
+      "depends_on": ["L0-FACT-SOURCE"]
+    },
+    {
+      "id": "L5-SCOPE-BOUNDARIES",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "2. Scope and boundaries",
+      "depends_on": ["L0-FACT-SOURCE"]
+    },
+    {
+      "id": "L5-PROPOSAL-EVIDENCE-SOURCE",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "4.1 `ReactionProposal` review lifecycle",
+      "depends_on": ["L5-PROPOSAL-SUPPORTING-EVIDENCE", "L5-DIAGNOSTIC-REGISTRY", "L3-ANALYSIS-SERVING-IDENTITY", "L0-FACT-SOURCE"]
+    },
+    {
+      "id": "L7-SCOPE",
+      "owner": "docs/specs/v3/layer7_extensions_spec.md",
+      "heading": "2. Scope and boundaries",
+      "depends_on": ["L5-SCOPE-BOUNDARIES", "L2-EXTENSION-BOUNDARY", "L3-EXTENSION-BOUNDARY"]
+    },
+    {
+      "id": "L7-REGISTRY",
+      "owner": "docs/specs/v3/layer7_extensions_spec.md",
+      "heading": "3. Extension registry and blueprint",
+      "depends_on": ["L7-SCOPE", "L0-FACT-SOURCE"]
+    },
+    {
+      "id": "L7-INSTANCES",
+      "owner": "docs/specs/v3/layer7_extensions_spec.md",
+      "heading": "4. Instances and generation placement",
+      "depends_on": ["L7-REGISTRY", "L3-ANALYSIS-SERVING-IDENTITY"]
+    },
+    {
+      "id": "L7-INPUTS",
+      "owner": "docs/specs/v3/layer7_extensions_spec.md",
+      "heading": "5. Inputs",
+      "depends_on": ["L7-INSTANCES", "L2-PERSONS", "L2-HOUSEHOLD-PRESENCE", "L2-DECLARED-CONTEXT"]
+    },
+    {
+      "id": "L7-OUTPUTS",
+      "owner": "docs/specs/v3/layer7_extensions_spec.md",
+      "heading": "6. Outputs",
+      "depends_on": ["L7-INSTANCES", "L0-FACT-SOURCE", "L5-PROPOSAL-EVIDENCE-SOURCE"]
+    },
+    {
+      "id": "L7-INVOCATION",
+      "owner": "docs/specs/v3/layer7_extensions_spec.md",
+      "heading": "7. Invocation and execution",
+      "depends_on": ["L7-INSTANCES"]
+    },
+    {
+      "id": "L7-FAILURE",
+      "owner": "docs/specs/v3/layer7_extensions_spec.md",
+      "heading": "8. Failure policy",
+      "depends_on": ["L7-INVOCATION", "L0-OBSERVATION-COVERAGE"]
+    },
+    {
+      "id": "L7-LIFECYCLE",
+      "owner": "docs/specs/v3/layer7_extensions_spec.md",
+      "heading": "9. Lifecycle",
+      "depends_on": ["L7-INSTANCES", "L5-REACTION-AUTHORITY", "L5-PROPOSAL-EVIDENCE-SOURCE"]
+    },
+    {
+      "id": "L7-REOPENING",
+      "owner": "docs/specs/v3/layer7_extensions_spec.md",
+      "heading": "11. Reopening conditions for third-party extensions",
+      "depends_on": ["L7-SCOPE"]
+    },
+    {
+      "id": "L3-SLOW-PATH-CLASSES",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "5.3.1 Slow-path work classes (CA4-130)",
+      "depends_on": ["L7-INVOCATION", "L7-FAILURE"]
+    },
+    {
+      "id": "L3-HEALTH-BASELINE",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "5.3.2 Baseline quiet interval and calibration window (CA4-130)",
+      "depends_on": ["L3-SLOW-PATH-CLASSES"]
+    },
+    {
+      "id": "L8-EXTENSIONS",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "5.4 Extensions section (CA4-131)",
+      "depends_on": ["L7-INSTANCES", "L7-FAILURE", "L7-LIFECYCLE", "L3-SLOW-PATH-CLASSES"]
+    }
+  ],
+  "reviewed_slices": [
+    {
+      "issue": "CA4-18",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-18.md",
+      "contracts": [
+        "L0-TIMING",
+        "L5-STEP-SLOT",
+        "L5-STEP-HOLD",
+        "L5-COMFORT-TRAJECTORY",
+        "L5-PRESENCE-SIMULATION"
+      ],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": [
+        "docs/specs/v3/architecture_overview_defined_layers.md",
+        "docs/v3_architecture_recap.md"
+      ],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-55",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-55.md",
+      "contracts": ["L0-RECOVERY-CLASSIFICATION", "L0-CHECKPOINT", "L0-FAILURE"],
+      "design_constraints": [],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-04",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-04.md",
+      "contracts": ["L0-STATE-HISTORY", "L0-FROZEN-HISTORY", "L0-RETENTION", "L5-HISTORY-READ"],
+      "design_constraints": [],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-57",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-57.md",
+      "contracts": ["L5-REACTION-GUARDS", "L3-GUARD-CANDIDATE"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "forbidden_terms": ["EnvironmentalGuard", "environmental_guard"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-50",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-50.md",
+      "contracts": ["L2-TYPED-STATE-INGRESS", "L5-REACTION-GUARDS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-58",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-58.md",
+      "contracts": ["L5-RELATION-PROFILES", "L3-ENVIRONMENTAL-OUTPUT"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-42",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-42.md",
+      "contracts": ["L5-REACTION-GUARDS", "L5-REACTION-AUTHORITY", "L3-AVAILABILITY-SUPPRESSION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-07",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-07.md",
+      "contracts": ["L1-CATEGORICAL-CONFIDENCE", "L2-PHYSICAL-EVIDENCE-FORMULA"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-15",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-15.md",
+      "contracts": ["L3-REACTION-ENVELOPE", "L3-REACTION-HANDOFF", "L5-RELATION-PROFILES"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-08",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-08.md",
+      "contracts": ["L2-PHYSICAL-EVIDENCE-FORMULA"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-48",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-48.md",
+      "contracts": ["L1-LOCATION", "L3-LEARNER-SCOPE", "L4-RESOLVER-SCOPE"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-06",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-06.md",
+      "contracts": ["L0-STATE-HISTORY", "L0-FACT-SOURCE", "L2-FUSION-STABILITY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-16",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-16.md",
+      "contracts": ["L2-TYPED-STATE-INGRESS", "L2-QUANTITATIVE-UNITS", "L3-ENVIRONMENTAL-OUTPUT", "L5-COMFORT-TRAJECTORY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-43",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-43.md",
+      "contracts": ["L5-COMFORT-TRAJECTORY", "L5-REACTION-AUTHORITY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-44",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-44.md",
+      "contracts": ["L5-REACTION-AUTHORITY", "L5-COMFORT-TRAJECTORY", "L5-PRESENCE-SIMULATION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-39",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-39.md",
+      "contracts": ["L0-RECOVERY-CONFIRMATION", "L5-REACTION-GUARDS"],
+      "design_constraints": ["V3-CLEAN-START", "V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-36",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-36.md",
+      "contracts": ["L2-ENVIRONMENTAL-FORMULAS", "L3-ENVIRONMENTAL-OUTPUT"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-03",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-03.md",
+      "contracts": ["L0-RECOVERY-BASELINE", "L5-REACTION-AUTHORITY"],
+      "design_constraints": ["V3-CLEAN-START", "V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-45",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-45.md",
+      "contracts": ["L0-RECOVERY-BASELINE", "L5-REACTION-AUTHORITY", "L4-DECISION-SNAPSHOT"],
+      "design_constraints": ["V3-CLEAN-START", "V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-10",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-10.md",
+      "contracts": ["L0-FROZEN-HISTORY", "L4-DECISION-SNAPSHOT", "L5-STATE-TRANSITION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-14",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-14.md",
+      "contracts": ["L3-ANALYSIS-SERVING-IDENTITY", "L3-EGRESS-ARTIFACT-ADOPTION", "L5-PROPOSAL-CANDIDATE-KINDS", "L5-PROPOSAL-SUPPORTING-EVIDENCE", "L5-REACTION-ARTIFACT-ADOPTION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-13",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-13.md",
+      "contracts": ["L0-TIMING", "L3-ROOM-RETURN-SURVIVAL", "L5-TRIGGER-DELAY-SLOT", "L5-ROOM-RETURN-DELAY", "L5-TRANSLATION-DELAY-PERMISSION", "L5-ROOM-VACANCY-ROUTINE", "L5-TIMING-MODEL-BINDING"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-54",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-54.md",
+      "contracts": ["L1-EVIDENCE-INSTANT", "L1-HOUSE-FACT-TIME", "L0-WINDOW", "L0-TIMING", "L2-FUSION-STABILITY", "L3-SAMPLE-TIME", "L3-RESULT-TIME", "L3-ENVIRONMENTAL-OUTPUT", "L5-TRIGGER-DELAY-SLOT"],
+      "design_constraints": ["V3-CLEAN-START", "V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-47",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-47.md",
+      "contracts": ["L0-FROZEN-HISTORY", "L1-LOCATION", "L2-SOLAR-GEOMETRY", "L2-ENVIRONMENTAL-FORMULAS", "L3-EVIDENCE-RANGE", "L3-INDIRECT-PHYSICAL-REFERENCE", "L3-PROPOSAL-EFFECT", "L4-SEMANTIC-CONTRACTS", "L4-ACTIVITY-SLOTS", "L5-EFFECT-BUNDLE", "L5-HISTORY-READ"],
+      "design_constraints": ["V3-CLEAN-START", "V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-12",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-12.md",
+      "contracts": ["L5-RELATION-PROFILES", "L5-REACTION-GUARDS", "L5-DESCRIPTOR-PLAN", "L5-EFFECT-BUNDLE", "L5-PROGRAM-EVALUATOR", "L5-STEP-HOLD", "L5-AIR-EXTRACTION", "L0-MANAGED-EPISODE", "L3-AVAILABILITY-SUPPRESSION", "L3-ENVIRONMENTAL-OUTPUT", "L3-ENVIRONMENTAL-ANCHOR", "L3-REACTION-ENVELOPE", "L3-PROPOSAL-EFFECT", "L3-ROUTINE-PATTERN", "L3-ROUTINE-BASELINE", "L3-ROUTINE-OUTPUT", "L5-PROPOSAL-SUPPORTING-EVIDENCE", "L5-SOLAR-SHADING", "L2-ACTUATOR-EXPOSURE", "L2-NUMERIC-DIFFERENCE", "L3-ROUTINE-GATES", "L3-ENVIRONMENTAL-GATES", "L5-CATALOG-MATRIX"],
+      "design_constraints": ["V3-CLEAN-START", "V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "forbidden_terms": ["TypedEffectSummary", "EffectShape", "effect_contract_for_intent", "effect_contract_id"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-05",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-05.md",
+      "contracts": ["L1-HOUSE-FACT-TIME", "L0-STATE-HISTORY", "L0-RETENTION", "L0-OBSERVATION-COVERAGE", "L2-TYPED-STATE-INGRESS", "L3-SAMPLE-TIME"],
+      "design_constraints": ["V3-CLEAN-START", "V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-09",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-09.md",
+      "contracts": ["L1-HOUSE-FACT-TIME", "L0-STATE-HISTORY", "L0-OBSERVATION-COVERAGE", "L2-ACTUATOR-CHANNEL", "L0-CHANNEL-STATE", "L5-TARGET-EVIDENCE", "L3-CORRECTION-COUNT", "L3-ROUTINE-PATTERN"],
+      "design_constraints": ["V3-CLEAN-START", "V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-11",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-11.md",
+      "contracts": ["L5-DESCRIPTOR-PLAN", "L5-REACTION-GUARDS", "L5-REACTION-AUTHORITY", "L5-PROGRAM-START", "L5-STEP-SLOT", "L5-PRESENCE-SIMULATION", "L3-REACTION-ENVELOPE"],
+      "design_constraints": ["V3-CLEAN-START", "V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-20",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-20.md",
+      "contracts": ["L0-TIMING", "L0-CYCLE-INSTANT", "L0-OBSERVATION-COVERAGE", "L3-SAMPLE-TIME", "L3-CORRECTION-COUNT"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-28",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-28.md",
+      "contracts": ["L1-DEEP-IMMUTABILITY", "L1-EVIDENCE-FAILURE", "L1-HOUSE-FACT-TIME", "L0-FROZEN-HISTORY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-38",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-38.md",
+      "contracts": ["L0-RETRY-QUEUE", "L0-OBSERVATION-COVERAGE", "L3-CORRECTION-COUNT"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-27",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-27.md",
+      "contracts": ["L0-COMPOSED-GENERATION", "L4-RELOAD", "L3-ANALYSIS-SERVING-IDENTITY", "L5-REACTION-AUTHORITY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-26",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-26.md",
+      "contracts": ["L0-TIMING", "L5-PRESENCE-SIMULATION", "L5-STEP-SLOT"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-61",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-61.md",
+      "contracts": ["L5-PROGRAM-FAMILY", "L5-COMFORT-TRAJECTORY", "L5-PRESENCE-SIMULATION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-22",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-22.md",
+      "contracts": ["L3-SIGNAL-EGRESS", "L4-SIGNAL-GATEWAY", "L4-DECISION-SNAPSHOT", "L0-CYCLE-INSTANT"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-21",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-21.md",
+      "contracts": ["L3-CAUSAL-WINDOW", "L3-REQUIREDNESS-SCOPE"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-25",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-25.md",
+      "contracts": ["L5-DIAGNOSTIC-REGISTRY", "L5-GOVERNANCE-RESULT", "L5-EXECUTION-AUDIT", "L5-COMFORT-TRAJECTORY", "L5-PRESENCE-SIMULATION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-62",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-62.md",
+      "contracts": ["L1-TOPOLOGY", "L1-ZONE-ROLES", "L2-ACTUATOR-EXPOSURE"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-63",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-63.md",
+      "contracts": ["L5-WEATHER-PROTECTION", "L5-CATALOG-MATRIX", "L5-REACTION-GUARDS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-64",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-64.md",
+      "contracts": ["L2-NUMERIC-DIFFERENCE", "L4-ACTIVITY-SLOTS", "L5-WEATHER-PROTECTION", "L5-EXECUTION-AUDIT", "L3-ENVIRONMENTAL-GATES", "L1-TOPOLOGY", "L0-COMPOSED-GENERATION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-65",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-65.md",
+      "contracts": ["L0-NOTIFICATION-OUTBOX", "L0-RESPONSE-INGRESS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-66",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-66.md",
+      "contracts": ["L5-MEMBER-DELIVERY", "L0-NOTIFICATION-OUTBOX"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-67",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-67.md",
+      "contracts": ["L0-NOTIFICATION-OUTBOX", "L0-RESPONSE-INGRESS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-68",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-68.md",
+      "contracts": ["L0-NOTIFICATION-OUTBOX", "L5-WEATHER-PROTECTION", "L5-REACTION-AUTHORITY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-69",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-69.md",
+      "contracts": ["L0-RESPONSE-INGRESS", "L5-REACTION-AUTHORITY", "L5-MEMBER-DELIVERY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-70",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-70.md",
+      "contracts": ["L0-RETRY-QUEUE", "L0-OBSERVATION-COVERAGE", "L0-STATE-HISTORY", "L0-MANAGED-EPISODE", "L3-SAMPLE-TIME", "L3-CORRECTION-COUNT", "L5-MANAGED-RESUMPTION", "L0-COMMITTED-STATE-OBSERVERS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-71",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-71.md",
+      "contracts": ["L0-NOTIFICATION-OUTBOX", "L5-MEMBER-DELIVERY", "L5-REACTION-AUTHORITY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-72",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-72.md",
+      "contracts": ["L1-OPERATIONAL-EVENT", "L0-NOTIFICATION-OUTBOX", "L5-MEMBER-DELIVERY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-73",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-73.md",
+      "contracts": ["L0-RESPONSE-INGRESS", "L5-REACTION-AUTHORITY", "L5-MEMBER-DELIVERY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-74",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-74.md",
+      "contracts": ["L1-OPERATIONAL-EVENT", "L5-WEATHER-PROTECTION", "L5-MEMBER-DELIVERY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-75",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-75.md",
+      "contracts": ["L0-COMMITTED-STATE-OBSERVERS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-76",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-76.md",
+      "contracts": ["L6-AVAILABILITY-PUBLICATION", "L5-REACTION-AUTHORITY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-77",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-77.md",
+      "contracts": ["L6-QUIET-HOURS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-78",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-78.md",
+      "contracts": ["L0-COMPOSED-GENERATION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-79",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-79.md",
+      "contracts": ["L5-DECISION-RECORD"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-80",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-80.md",
+      "contracts": ["L0-COMMITTED-STATE-OBSERVERS", "L0-COMPOSED-GENERATION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-81",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-81.md",
+      "contracts": ["L6-RECIPIENTS", "L6-RENDERING"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-82",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-82.md",
+      "contracts": ["L5-REACTION-AUTHORITY", "L6-AVAILABILITY-PUBLICATION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-83",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-83.md",
+      "contracts": ["L2-ROOM-REGISTRY", "L1-TOPOLOGY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-84",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-84.md",
+      "contracts": ["L1-TOPOLOGY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-85",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-85.md",
+      "contracts": ["L5-REACTION-AUTHORITY", "L0-COMPOSED-GENERATION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-86",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-86.md",
+      "contracts": ["L0-RESPONSE-INGRESS", "L0-RECOVERY-CONFIRMATION", "L5-REACTION-AUTHORITY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-87",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-87.md",
+      "contracts": ["L0-COMPOSED-GENERATION", "L5-REACTION-AUTHORITY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-88",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-88.md",
+      "contracts": ["L8-PUBLISHED-ENTITIES", "L8-PROJECTIONS", "L4-ACTIVITY-SLOTS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-89",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-89.md",
+      "contracts": ["L5-DECISION-RECORD", "L5-PROGRAM-START", "L0-STATE-HISTORY", "L0-RETENTION", "L8-EXPLANATIONS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-90",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-90.md",
+      "contracts": ["L5-REACTION-AUTHORITY", "L5-REACTION-ARTIFACT-ADOPTION", "L5-DECISION-RECORD", "L0-COMPOSED-GENERATION", "L8-HISTORY-RESTORE"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-91",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-91.md",
+      "contracts": ["L2-PRESENTATION-NAMES", "L2-ROOM-REGISTRY", "L5-REACTION-AUTHORITY", "L8-PUBLISHED-ENTITIES"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-92",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-92.md",
+      "contracts": ["L1-TOPOLOGY", "L2-ENVIRONMENTAL-FORMULAS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-93",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-93.md",
+      "contracts": ["L5-REACTION-AUTHORITY", "L8-PROJECTIONS", "L8-BACKEND", "L0-STATE-HISTORY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-94",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-94.md",
+      "contracts": ["L0-RESPONSE-INGRESS", "L5-DECISION-RECORD", "L5-REACTION-AUTHORITY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-95",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-95.md",
+      "contracts": ["L5-REACTION-AUTHORITY", "L5-DECISION-RECORD", "L0-COMPOSED-GENERATION", "L8-CHANGE-SET"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-96",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-96.md",
+      "contracts": ["L1-NUMERIC-DOMAIN", "L1-EVIDENCE-INSTANT", "L1-EVIDENCE-FAILURE", "L1-DEEP-IMMUTABILITY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-97",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-97.md",
+      "contracts": ["L1-NUMERIC-DOMAIN", "L2-TYPED-STATE-INGRESS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-98",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-98.md",
+      "contracts": ["L0-CYCLE-INSTANT", "L0-TIMING", "L0-OBSERVATION-COVERAGE"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-99",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-99.md",
+      "contracts": ["L0-TIMING", "L0-CYCLE-INSTANT"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-100",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-100.md",
+      "contracts": ["L0-TIMING", "L0-WINDOW", "L1-EVIDENCE-INSTANT", "L2-TYPED-STATE-INGRESS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-101",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-101.md",
+      "contracts": ["L0-TIMING", "L5-PRESENCE-SIMULATION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-102",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-102.md",
+      "contracts": ["L0-CYCLE-INSTANT", "L0-TIMING", "L0-OBSERVATION-COVERAGE"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-103",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-103.md",
+      "contracts": ["L8-HOUSE-MAP", "L8-BACKEND", "L1-TOPOLOGY", "L2-ROOM-REGISTRY", "L2-ACTUATOR-CHANNEL", "L2-SOLAR-GEOMETRY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-104",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-104.md",
+      "contracts": ["L1-TOPOLOGY", "L2-ACTUATOR-EXPOSURE", "L8-HOUSE-MAP"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-105",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-105.md",
+      "contracts": ["L8-HOUSE-MAP", "L1-TOPOLOGY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-106",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-106.md",
+      "contracts": ["L8-PANEL-ADDRESSES", "L6-DELIVERY", "L8-ROLES", "L0-RESPONSE-INGRESS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-107",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-107.md",
+      "contracts": ["L8-SUGGESTIONS", "L8-CHANGE-SET", "L8-BACKEND", "L2-ROOM-REGISTRY", "L1-TOPOLOGY", "L1-ZONE-ROLES"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-108",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-108.md",
+      "contracts": ["L8-PANEL-STATES", "L8-PROJECTIONS", "L0-RECOVERY-CLASSIFICATION"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-109",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-109.md",
+      "contracts": ["L0-RUNTIME-ERROR", "L0-NOTIFICATION-OUTBOX", "L6-NOTIFICATION-KINDS", "L6-DELIVERY", "L8-PROJECTIONS", "L8-PANEL-STATES"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-110",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-110.md",
+      "contracts": ["L0-RUNTIME-ERROR", "L0-NOTIFICATION-OUTBOX", "L6-NOTIFICATION-KINDS", "L6-DELIVERY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-111",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-111.md",
+      "contracts": ["L8-ACCESSIBILITY", "L8-HOUSE-MAP", "L8-PANEL-ADDRESSES", "L8-LANGUAGES"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-112",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-112.md",
+      "contracts": ["L8-HOUSE-MAP", "L8-ACCESSIBILITY", "L8-PANEL-ADDRESSES"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-113",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-113.md",
+      "contracts": ["L8-MAP-CARD", "L8-ROLES", "L8-HOUSE-MAP", "L8-PANEL-STATES"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-114",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-114.md",
+      "contracts": ["L8-HOUSE-MAP", "L8-CHANGE-SET", "L8-SUGGESTIONS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-115",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-115.md",
+      "contracts": ["L8-DIAGNOSTICS-EXPORT", "L8-ROLES", "L8-PROJECTIONS", "L0-RUNTIME-ERROR", "L0-FACT-SOURCE"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-116",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-116.md",
+      "contracts": ["L6-RECIPIENT-PREFERENCES", "L6-RECIPIENTS", "L6-QUIET-HOURS", "L6-DELIVERY", "L6-GENERATION", "L8-ROLES"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-117",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-117.md",
+      "contracts": ["L0-RETRY-QUEUE", "L0-OBSERVATION-COVERAGE", "L0-RECOVERY-BASELINE"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-118",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-118.md",
+      "contracts": ["L2-PERSONS", "L0-FACT-SOURCE", "L0-RESPONSE-INGRESS", "L0-RECOVERY-CONFIRMATION", "L5-REACTION-AUTHORITY", "L6-RECIPIENTS", "L6-RECIPIENT-PREFERENCES", "L8-ROLES"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-119",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-119.md",
+      "contracts": ["L0-FACT-SOURCE", "L0-MANUAL-CONTROL", "L0-CHANNEL-STATE", "L0-HOLD-ORIGIN", "L5-TARGET-EVIDENCE", "L3-CORRECTION-COUNT", "L3-ROUTINE-PATTERN", "L8-EXPLANATIONS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-120",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-120.md",
+      "contracts": ["L2-HOUSEHOLD-PRESENCE", "L2-PHYSICAL-EVIDENCE-FORMULA", "L4-CASA-CLAIMS", "L4-CASA-EPISODES", "L5-REACTION-GUARDS", "L5-PROGRAM-FAMILY", "L5-PRESENCE-SIMULATION", "L5-COMFORT-TRAJECTORY"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-121",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-121.md",
+      "contracts": ["L2-DECLARED-CONTEXT", "L5-PROGRAM-FAMILY", "L5-COMFORT-TRAJECTORY", "L5-PRESENCE-SIMULATION", "L8-ROLES"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-122",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-122.md",
+      "contracts": ["L4-CASA-CLAIMS", "L5-DESCRIPTOR-PLAN", "L5-DIAGNOSTIC-REGISTRY", "L5-PROGRAM-FAMILY", "L5-COMFORT-TRAJECTORY", "L5-PRESENCE-SIMULATION", "L2-DECLARED-CONTEXT"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-123",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-123.md",
+      "contracts": ["L3-HOUSEHOLD-CENSORING", "L3-SAMPLE-TIME", "L3-ROUTINE-PATTERN", "L3-CORRECTION-COUNT", "L3-SIGNAL-EGRESS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-124",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-124.md",
+      "contracts": ["L6-NOTIFICATION-KINDS", "L6-AUDIENCES", "L6-DELIVERY", "L6-DIGESTS", "L6-RENDERING", "L6-GENERATION", "L8-MAP-CARD"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-125",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-125.md",
+      "contracts": ["L8-TEXT-REGISTERS", "L8-CONTROL-SCOPE", "L8-ROLES", "L8-EXPLANATIONS", "L8-MAP-CARD"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-126",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-126.md",
+      "contracts": ["L2-SECURITY-STATE", "L5-POSTURE-CHECK", "L5-REACTION-AUTHORITY", "L6-FAMILIES"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-127",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-127.md",
+      "contracts": ["L0-FACT-SOURCE", "L0-MANUAL-CONTROL", "L2-EXTENSION-BOUNDARY", "L3-EXTENSION-BOUNDARY", "L5-SCOPE-BOUNDARIES"],
+      "design_constraints": [],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-128",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-128.md",
+      "contracts": ["L5-PROPOSAL-EVIDENCE-SOURCE", "L5-DIAGNOSTIC-REGISTRY", "L5-REACTION-AUTHORITY", "L3-ANALYSIS-SERVING-IDENTITY", "L3-PROPOSAL-EFFECT"],
+      "design_constraints": [],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-129",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-129.md",
+      "contracts": ["L7-SCOPE", "L7-REGISTRY", "L7-INSTANCES", "L7-INPUTS", "L7-OUTPUTS", "L7-INVOCATION", "L7-FAILURE", "L7-LIFECYCLE", "L7-REOPENING", "L0-FACT-SOURCE", "L2-EXTENSION-BOUNDARY", "L3-EXTENSION-BOUNDARY", "L5-PROPOSAL-EVIDENCE-SOURCE"],
+      "design_constraints": ["V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-130",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-130.md",
+      "contracts": ["L3-SLOW-PATH-CLASSES", "L3-HEALTH-BASELINE", "L7-REGISTRY", "L7-INVOCATION", "L7-FAILURE", "L7-LIFECYCLE", "L7-REOPENING"],
+      "design_constraints": [],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-131",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-131.md",
+      "contracts": ["L8-EXTENSIONS", "L7-INSTANCES", "L7-FAILURE", "L7-LIFECYCLE"],
+      "design_constraints": [],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md", "docs/v3_architecture_recap.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-132",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-132.md",
+      "contracts": ["L1-TOPOLOGY"],
+      "design_constraints": [],
+      "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    }
+  ]
+}

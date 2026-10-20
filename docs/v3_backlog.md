@@ -371,6 +371,10 @@ mutation patterns** — first pass here missed the second one (grep only matched
 
 ### Decision (2026-08-31): declare the pattern that already emerged organically as the v3 rule
 
+> **Superseded for V3 on 2026-10-13** by Layer 8 decision L8-C1 ("Layer 8 specification
+> decisions"): all configuration moves to one Heima panel; the config flow keeps only the initial
+> installation. Kept below as history.
+
 1. **`Sensor` Registry, `Zone`, `FusionRule` → panel, pattern 1** (dedicated CRUD endpoint, same
    shape as `heima/actuators/action`). Structurally identical to `Actuator` (entity + `Location` +
    role/`fact_type`) — same UI treatment, not a new pattern to invent.
@@ -1767,6 +1771,167 @@ rather than reinventing in v3.
 **house_state:presence(other families) ratio ≈ 30:1.** This — not a lack of other learning — is
 why the developer's day-to-day experience is "I only ever see house-state notifications."
 
+### Layer 6 specification decisions (approved, 2026-10-12)
+
+Decisions recorded before the Layer-6 specification was written. The approved
+[Layer 6 spec](specs/v3/layer6_notification_spec.md) (2026-10-13) now owns them; this list is history.
+Inputs are the closed typed occurrences of CA4-65–68.
+
+- **C1 — Recipients.** A `NotificationRecipient` is one person: stable `recipient_id`, optional
+  `ha_user_id` (links an actionable answer to the person; authentication stays at Layer 0's
+  ingress), `endpoints` (`notify.*` with `supports_actions`, as in V2) and `audiences`. V2 groups
+  and free routes are not carried over: each typed notification has a closed audience —
+  `residents`, `administrators`, `consent_authorities`. The administrator only assigns people to
+  `residents`/`administrators`; `consent_authorities` is derived from `HouseholdConsentAuthority`
+  through `ha_user_id`, never configured by hand. Audience membership is a delivery preference,
+  never authority. An audience with no reachable recipient never drops a notification silently
+  (fallback channel: C2).
+- **C2 — Channels (use Home Assistant infrastructure wherever possible).** Primary delivery is the
+  recipients' `notify.*` endpoints; closing/replacing a notification uses the mobile notification
+  `tag` set to `notification_key`; button answers arrive through HA's `mobile_app_notification_action`
+  event, which Layer 6 forwards to Layer 0's response ingress. `persistent_notification` is the
+  fallback when an audience has no reachable recipient or every endpoint failed after retries;
+  Layer-6 diagnostics record which channel delivered each notification (the Layer-0 outbox stores
+  no channel). Retries use core-fixed attempts and growing intervals. An
+  actionable notification goes only to `supports_actions` endpoints; without one it is sent without
+  buttons and stays answerable from the Layer-8 surface through the same ingress. Every delivered
+  notification also fires a `heima_notification` HA bus event with closed fields (type, audience,
+  operation id), no text or identity, for users' own automations. Actionable types: recovery
+  confirmation (approve/dismiss), household consent (grant/decline, CA4-69), advisory feedback
+  (done/dismiss/not_useful, CA4-69); proposal review links to the Layer-8 panel; follow-up,
+  availability and action notices are informative.
+- **C3 — Families, priority and quiet hours.** Closed families, one per notification type:
+  `safety` (weather-protection `reaction.action_notice`; `manual_hold_active` availability on a
+  protected channel) high; `attention` (`reaction.follow_up`, other `automation.availability`,
+  `recovery.confirmation_request`) normal; `suggestion` (`reaction.advisory`) low; `governance`
+  (`reaction.consent_request`, `proposal.review_pending`) low. Core-fixed quiet-hours behavior:
+  `safety` bypass; `attention` defer to the end of quiet hours; `suggestion` held and delivered as
+  one digest at the end of quiet hours containing only advisories whose activation is still open
+  (an advisory closed meanwhile retires undelivered, CA4-71); `governance` defer, with proposal
+  reviews grouped by the digest (C4). Quiet hours are the existing casa
+  `quiet_hours.active` fact (Layer 5 §3.2), one source for guards and notifications; without it
+  there are no quiet hours. The administrator may only turn a deferring family (`attention`,
+  `governance`) to silent; `safety` can never be silenced.
+- **C4 — Digest.** Only `proposal.review_pending` (administrators) is grouped; consent requests stay
+  individual (actionable, rare, deferred in quiet hours) and advisories use the C3 end-of-quiet-hours
+  digest. The first open proposal starts a core-fixed 30-minute collection window; at its end one
+  notification ("N new proposals to review", link to the Layer-8 panel) covers every proposal still
+  open for review; at most one proposal digest per audience every 4 hours, later proposals wait for
+  the next one; a digest due in quiet hours is sent when they end. A fixed HA notification `tag` per
+  audience makes each digest replace the previous one, and Layer 6 clears it (`clear_notification`)
+  when no proposal remains open. Each proposal keeps its own outbox record and audit fact; one
+  delivery covers several records, each marked `delivered`; a proposal closed before its digest
+  retires undelivered. Open means a latest `created`/`approvable_again` phase without a later
+  `closed` (CA4-71). No new fact type, store or schedule.
+
+- **C6 — Languages and text.** Event facts store no resident text (CA4-72): Layer 6 renders title and
+  message at each delivery from the fact's closed fields, core-fixed versioned templates, the
+  recipient's locale and the currently configured names; Layer 8 renders history the same way.
+  The household locale is HA's `hass.config.language`; a `NotificationRecipient` may declare its own
+  `locale`. Initial V3 supports Italian and English, with English as fallback. Administrators
+  cannot edit templates.
+
+### Layer 8 specification decisions (approved, 2026-10-13)
+
+Decisions recorded before the Layer-8 specification was written. The approved
+[Layer 8 spec](specs/v3/layer8_administration_spec.md) (2026-10-13) now owns them; this list is history.
+
+- **L8-C1 — One configuration surface.** Every Heima configuration, review and diagnostic lives in
+  one Heima panel. The HA config flow is limited to the initial installation and, if ever added,
+  very basic maintenance (for example a database export). Supersedes the 2026-08-31 split
+  (config flow for linear settings, panel for registries); the reason is that composed-generation
+  staging, impact preview and confirmation (Layer 0 §4.7) need one coherent editing surface.
+- **L8-C2 — One panel, content by role.** A single panel serves administrators and residents. The
+  role is resolved server-side for every request from the authenticated HA user (administrator:
+  HA admin user; resident: HA user linked to a Layer-6 recipient or a `HouseholdConsentAuthority`
+  actor); the UI only hides what the role cannot use, and every backend command enforces it.
+- **L8-C3 — Navigation by user question.** Administrator: Overview, House, Devices,
+  Understanding (Layer-4 resolvers), Automations, Learning, Notifications, System. Resident:
+  Overview, To do (consent, recovery confirmations, advisories, including requests delivered
+  without buttons), Automations (read-only, why they acted or not, own consents with revoke),
+  Notifications (own history). A pending-changes bar in every configuration section leads to the
+  impact preview; every object shows its state and its reason; one shared terminology.
+- **L8-C3a — Native house map in the Overview.** Heima renders its own map, never a third-party
+  card: (1) an automatic schematic from `Topology` (rooms laid out by connections, one tab per floor,
+  exterior rooms distinct) with occupancy and presence, light and actuator state, opening state and
+  active or blocked automations with their reason; (2) an optional real plan: the administrator
+  uploads an image or SVG and places rooms (area or SVG element) and devices on it. Placement is
+  Layer-8 presentation data, not Layer-1 `Topology`; rooms and devices stay Heima's own, so renames
+  and removals propagate. Users who want `floorplan-card` in their own dashboards bind it to the
+  HA entities Heima exposes (L8 decision on exposed entities); Heima neither bundles nor depends on it.
+  (Revised by CA4-103: no uploaded plan in Initial V3; layout editing, up direction and map device
+  control defined in Layer 8 §9.)
+- **L8-C4 — Session change set, applied atomically.** Configuration edits (Layer 0 §4.7 mutations)
+  accumulate in the administrator's browser session; a bar shows the pending count and errors, and
+  "Review and apply" opens one preview: what changes (field-level diff), effects on the rest of the
+  house (the Layer-0 impact record in plain language, breaking and semantic-only, with links) and
+  blocking errors. Applying commits everything in one composed generation with the base generation
+  and reviewed `impact_fingerprint`; if the active configuration changed meanwhile, the set is
+  reapplied on the new base and the preview is shown again. Reason: multi-object changes (replacing
+  a sensor, adding a room, changing an opening's exterior side) must not pass through intermediate
+  states that invalidate dependents and drop their promotion and consent. The set is not persisted
+  or shared; leaving the page warns before losing it. Each edit is validated immediately by the
+  owning layer. Immediate actions (promotion, disablement, consent, proposal review, answers,
+  finding acknowledgement) never enter the set and take effect at once after a confirmation dialog.
+- **L8-C4a — One history timeline with restore.** System -> History shows one timeline built from
+  existing durable records: configuration commits (Layer 0 manifests, retained indefinitely by
+  CA4-78: who, when, field-level diff against the previous generation, confirmed effects),
+  governance actions (Layer 5 authority, consent and proposal-review transitions) and system
+  commits (bootstrap invalidations after a code upgrade); filters by section, object and person,
+  and every object page shows its own slice. "Restore" never applies anything: it loads the diff
+  from the current configuration to the chosen generation into the session change set (L8-C4),
+  so the result is a new generation after the ordinary preview. It restores configuration only:
+  a restored Reaction returns as a new generation in `notification_only` (Layer 5 never inherits
+  promotion or consent), and learned artifacts, facts and history are untouched. Removed objects
+  return with their original identity when it is free. The restored configuration is validated by
+  the current core; anything no longer valid appears as a preview error. Partial restore: any entry
+  of a restore change set can be removed before applying, and every object page offers "restore
+  this version" for that object alone.
+- **L8-C5 — Explainability.** (1) Every object (room, actuator, automation, notification) has a
+  "Why?" panel with a readable causal chain: effect <- decision (Reaction, outcome, reasons) <-
+  trigger <- semantic conclusion <- sensor readings, stitched by `correlation_id` and links. (2) A
+  durable `reaction.decision` event per evaluation whose trigger fired (CA4-79) answers "why did it
+  not act at that time"; when no decision exists, the trigger fact's own state history explains
+  that nothing fired, and the thresholds and bindings come from the generation active at that time
+  (CA4-78). Beyond fact retention the panel says the data is no longer available. (3)
+  Administrators see the full chain with codes and links; residents see the same chain in plain
+  language with the localized Layer-6 templates and no technical identifiers.
+- **L8-C6 — HA entities published by Heima.** Distinct from the user's own HA entities that Heima
+  reads (Sensors) and commands (Actuators) through Layer 2, which are unchanged. Heima publishes
+  its own conclusions as new HA entities, created and removed automatically from its
+  configuration, for dashboards, `floorplan-card`, user automations, history and logbook.
+  (1) Read-only: no Heima `select`, `switch` or `number`; V2-style writable overrides are not
+  carried over, behavior changes only through the panel or notification answers. (2) A closed small
+  set: casa presence (`binary_sensor`, presence), occupancy per room (`binary_sensor`, occupancy),
+  activity per room (`sensor` enum), each automation's state (`sensor` enum `automatic`/`trial`/
+  `awaiting_consent`/`blocked`/`invalid` with a closed reason attribute; diagnostic category,
+  disabled by default), pending items (`sensor`, proposals and open requests), Heima health
+  (`sensor` enum). No per-person entities (HA `person.*` exists; V3 has no per-person state).
+  (3) Stable unique ids from Heima ids, names from configuration, `unavailable` when the Heima
+  fact is unavailable, closed attributes only, HA translations (it/en), entity removed with its
+  object. (4) Entities are fed by Layer 0 committed-state observers whose subscriptions derive from
+  the active generation and are re-declared at each generation swap (CA4-80); no polling.
+- **L8-C7 — Languages and terminology, internationalized from the start.** No user-facing string in
+  any language is hard-coded: panel, notification templates, HA entity names and states, and
+  error messages use translation keys, with English as the source locale and per-locale resource
+  files (Initial V3 ships `en` and `it`); a new country is a new resource file, not a code change.
+  Missing keys fall back to `en`. Dates, numbers and units follow the viewer's locale and HA's unit
+  system. One core glossary defines each canonical term once as a translation key (for example
+  "automation", "trial" for `notification_only`, "block" for a suppression), shared by panel,
+  templates, entities and user documentation. Internal concepts (generation, binding, envelope)
+  never appear in the resident view and appear in the administrator view only with a glossary
+  explanation. The panel follows the HA user's language.
+- **L8-C8 — First start and V2 cutover.** The config flow only creates the integration. The panel
+  then opens a guided first-start procedure: rooms, topology, devices, people and notifications,
+  suggested automations. Each step is an ordinary session change set (L8-C4) with its preview;
+  applied steps stay applied, and on return the procedure derives its progress from what is
+  already configured (only the unapplied changes of the current step are lost). V2 cutover follows
+  Layer 2 §1.1 unchanged: nothing is imported, and the panel never reads, displays or interprets a
+  V2 export; the administrator may consult it outside Heima.
+- **L8-C9 — Frontend technology.** The panel is a Lit web component (HA's own frontend base),
+  registered as an HA custom panel, served by the integration with its build in the package; no
+  external CDN; the V2 panel code is not reused.
+
 ### Notifications: a two-tier fork, not just "5 fragmented channels" (mapped 2026-08-30)
 
 Revising the earlier framing — it's not 5 unrelated channels, it's **two tiers of the same concern
@@ -1928,6 +2093,29 @@ inside the config flow itself.
    whether a *reaction* is offered in a room; AT1/AT3 are `HouseStateDomain`/`SecurityDomain` reading
    topology directly inside their own per-cycle `compute()` — a different layer, complementary, not
    overlapping. Both phases stay `DEFERRED` as-is; only the written rationale is sharpened here.
+5. ~~**Guests**~~ **Resolved 2026-10-19 — specified in CA4-118..125.** The approved people
+   model, its decisions and the systematic sweep are in `docs/v3_people_model_draft.md`; the layer
+   changes follow it in eight bounded issues. Original question (raised 2026-10-16 during CA4-113): Schedule: right after
+   the Layer 8 completeness review, before any further guest-touching work. Initial V3 has no guest
+   concept: Layer 4 §3 and Layer 3 explicitly defer a guest context, and Layer 8 offers guests only
+   the map (CA4-113) with a card-level `control_rooms` scope that is not a security boundary.
+   Questions to settle:
+   - who a guest is: an HA account (companion app), a shared tablet without account, or both;
+   - what a guest may do beyond seeing the map, and who grants it (administrator, or also a
+     resident) — e.g. a per-HA-user control scope (Layer 8 §9.11);
+   - time limits: access that ends with the stay, and who ends it;
+   - enforcement: HA has only administrator/non-administrator, so any restriction on an HA account
+     is presentational unless control goes through a backend check, which would conflict with the
+     apply plan being Heima's only channel to HA;
+   - guest presence as context: whether automations, learning and notifications should behave
+     differently while guests are present (a guest context fact, its source and authority);
+   - privacy: what guests see of residents (presence, automation reasons, history).
+6. ~~**Incongruence warnings**~~ **Resolved 2026-10-19 — specified in CA4-126.** The people model (§8) lists
+   warnings that depend only on occupancy and observed device state, never on who is inside: alarm
+   `armed_away` while casa occupancy is `present`, a door unlocked while the house is empty, windows
+   open while the house is empty and it rains. Heima only observes lock and alarm entities and never
+   commands them. They need their own notification kinds, a `security` family decision and an
+   observation contract for alarm and lock state; to be specified after CA4-125.
 
 ---
 
@@ -1943,7 +2131,7 @@ two-tier `HouseFact` persistence model, the `FactSource`/`ApplyStepSource` unifi
 during the promotion is a genuine new decision, not just formalization:
 
 **Manual Hold Manager — conditional restoration after a clean restart, amending AR-3's blanket
-rule.** AR-3 (2026-09-01) and the Phase AQ non-goal it cites both state, unconditionally: an implicit
+rule.** **Historical hold model — Superseded by CA4-01 (2026-09-29).** This restoration decision is retained only as historical rationale; the current Layer 0 §6 restores no hold. AR-3 (2026-09-01) and the Phase AQ non-goal it cites both state, unconditionally: an implicit
 hold is never restored from a checkpoint after a restart. Developer pushback while reviewing the
 Layer 0 spec: is that valid for *every* sensor/actuator regardless of context, or only where the
 signal that detects an implicit hold is actually unreliable right after a restart (the
@@ -3318,6 +3506,8 @@ old-generation prior-cycle memory, and force-write under the new configuration f
 
 ## Manual-hold provenance boundary, resolved (2026-09-09)
 
+**Historical hold model — Superseded by CA4-01 (2026-09-29).** The following decision text is preserved as a historical record; Layer 0 §6 and the current CA4-01 decision govern Initial V3.
+
 The lifecycle contract still left `FactSource.source_id` implicit, used the invalid actor value
 `"admin"`, and treated a helper merely being active as proof of a resident action. It also split one
 replacement operation into two causal chains.
@@ -3333,6 +3523,8 @@ id of the action that caused both.
 ---
 
 ## Manual-hold lifecycle facts, resolved (2026-09-09)
+
+**Historical hold model — Superseded by CA4-01 (2026-09-29).** The following decision text is preserved as a historical record; Layer 0 §6 and the current CA4-01 decision govern Initial V3.
 
 Closed the final architecture intervention from the full v3 docs reread. The previous manual-hold
 contract declared an active fact and mentioned restoration, but made closing facts optional and left
@@ -3355,6 +3547,8 @@ transition-driven and introduces no synchronous I/O or extra polling on the eval
 ---
 
 ## Explicit manual-hold identity after restart, resolved (2026-09-09)
+
+**Historical hold model — Superseded by CA4-01 (2026-09-29).** The following decision text is preserved as a historical record; Layer 0 §6 and the current CA4-01 decision govern Initial V3.
 
 The helper entity is authoritative for the live state of an explicit hold, but cannot itself retain
 the immutable `hold_id` required by the state/lifecycle contract. Treating the helper as wholly
@@ -3389,6 +3583,8 @@ registry or sends a command.
 ---
 
 ## Manual-hold journal and crash consistency, resolved (2026-09-09)
+
+**Historical hold model — Superseded by CA4-01 (2026-09-29).** The following decision text is preserved as a historical record; Layer 0 §6 and the current CA4-01 decision govern Initial V3.
 
 The immediate checkpoint for a hold and the end-of-cycle facts batch are separate durable writes. A
 crash between them could leave a `hold_id`, its state fact, and its lifecycle audit disagreeing.
@@ -3856,3 +4052,3027 @@ future window, right-censored time-to-event, or absent for unsupervised anomaly/
 Training may observe a later outcome, but never a feature newer than `T`; this prevents leakage into a
 model intended to make a live prediction. Observational correlation is not permission to claim causal
 action effect: counterfactual or reinforcement-learning use needs a separate contract.
+
+---
+
+## Cross-layer reread — Layer 5 closure backlog (2026-09-22)
+
+**Status:** closed. All findings from the complete reread of the Layer 0--5 v3 specs and architecture
+recap at commit `0063da4` are resolved below and promoted into their owning documents. The later
+2026-09-23 scope amendment makes `environment.planned_comfort_trajectory` an evidence-gated
+Initial-V3 descriptor rather than a future-only one; it remains dormant until its defined gates pass.
+
+### Critical
+
+#### L5-1 — `ReactionProposal` ontology, resolved (2026-09-22)
+
+**Evidence.** The architecture recap describes a `ReactionProposal` as `HouseFact + Provenance`
+wrapped with review status and an identity/fingerprint. Layer 1 explicitly says it is **not** a
+`HouseFact`, but a Layer-5 review-workflow record with its own persistence contract. Layer 5 still
+leaves its complete schema to define.
+
+**Why it matters.** This decides its persistence identity, audit trail, provenance relationship,
+deduplication, lifecycle transitions, and whether proposal evidence is a fact reference or embedded
+fact-shaped data.
+
+**Decision.** `ReactionProposal` is a persisted Layer-5 governance record, never a `HouseFact`.
+It contains the admitted canonical proposal payload and its candidate/template contract identity;
+references the source facts, result/artifact, finding and evidence span; and retains a bounded,
+redacted immutable evidence snapshot sufficient to audit a later review even after normal evidence
+retention or compatible retraining. The snapshot is an audit attachment, not a fact assertion. Review
+status, actor and lifecycle belong exclusively to this record. Layer 3 keeps producing only transient
+candidates; Layer 0/1 retain the actual house history and any separate operational audit facts.
+
+**Consequence.** The recap was outdated and has been aligned. The exact record fields remain open;
+the review state machine was subsequently resolved under `L5-5`.
+
+**Sources.** `docs/v3_architecture_recap.md` (ReactionProposal section); Layer 1 "What is not a
+HouseFact"; Layer 5 "Decisions still to refine".
+
+#### L5-2 — `controlled_channel` registration, resolved (2026-09-22)
+
+**Evidence.** Layer 0 requires an actuator's registered `controlled_channel` for
+`actuator.resident_control`. Layer 3 carries it on `ActuationMemberCandidate`; Layer 5 uses it for
+`CorrectionAttributionEvent` and matching. Layer 2's `Actuator` record has no such field and says
+that `actuator_role` is not a capability model.
+
+**Why it matters.** Resident control, correction attribution, learned actuation membership, and the
+eventual `Actuator -> ApplyStep` binding do not have a common, registered semantic target.
+
+**Decision.** `controlled_channel` is a stable, canonical identity unique within one Layer-2
+`Actuator`, expressed by a finite `ActuatorChannel` collection. Each channel has a closed core
+`channel_kind`, observable-state contract, and core actuation-adapter binding. An Actuator may own zero
+channels, so unsupported or observation-only HA endpoints remain representable without becoming
+automatically actuatable. Staging validates uniqueness and all closed contract references; composition
+supplies Layer 0 a frozen ingress binding rather than creating a live Layer-0-to-Layer-2 lookup.
+
+**Consequence.** Resident control, candidate membership, correction attribution, and later
+`ApplyStep` mapping share one registered identity. Exact channel vocabulary and intent translation are
+deferred to the remaining mapping decision.
+
+### High
+
+#### L5-3 — Semantic admission versus HA service validation, resolved (2026-09-22)
+
+**Evidence.** Layer 2 rejects a Heima capability catalog and delegates service-schema/support
+validation to HA. Layer 5 nevertheless requires compatible logical capability/admission, a member
+capability vocabulary, and an exact `Actuator -> ApplyStep` mapping that remains open.
+
+**Why it matters.** Without a boundary, two incompatible capability systems can emerge: a semantic
+one for policy selection and a transport one for execution.
+
+**Decision.** The closed channel-kind, observable-state-contract, and adapter registries are a narrow
+Heima semantic admission vocabulary: they identify only control dimensions that core policy templates
+can reason about and translate. They are not an inventory of HA domains, device classes, or supported
+features. Layer 5 admits a member only when its template permits the registered channel kind and
+adapter binding. It alone performs the later intent-to-`ApplyStep` translation; Home Assistant remains
+the sole authority for the resulting service schema and current endpoint support when applying that
+step. No HA feature snapshot or service-parameter schema is persisted in Layer 2.
+
+**Consequence.** A new HA endpoint may be inventoried immediately but cannot enter automatic policy
+execution until a core-owned channel contract exists. The exact intent/channel/adapter mapping remains
+the separate Layer-5 mapping task.
+
+#### L5-4 — Shared versioned `relation_profile`, resolved (2026-09-22)
+
+**Evidence.** Layer 3 requires each environmental learner declaration to select exactly one
+validated `relation_profile`, with support gates, shadow requirements, preview bindings, and
+candidate payload. Layer 5 lists its schema as still to refine.
+
+**Why it matters.** The learner cannot safely construct, validate, version, or explain a candidate
+whose semantic relation is not normative.
+
+**Decision.** `RelationProfileRegistry` is a core-owned, bootstrap-frozen Layer-5 registry exposed to
+Layer 3 solely through its read-only proposal facet. A `RelationProfileRef(profile_id, version)` is one
+shared artifact, never parallel learner/policy profiles. Its evidence facet defines the observed
+relation, typed slots, outcomes/horizons/units, confounders, evidence gates and shadow requirement;
+its policy facet defines permitted template versions, runtime slots, objective/intent compatibility,
+guard structure and effect shape. Layer 3 consumes only the former; Layer 5 consumes the latter.
+
+Profiles exclude admin guard values, Actuators, adapter mappings, HA services/payloads and arbitrary
+expressions. `EnvironmentalGuardProfile` remains the separate administrative safety configuration, and
+the intent/channel/adapter translation remains the subsequent Layer-5 mapping decision. The exact
+profile ref is persisted in candidate, proposal and configured policy records; it is immutable and a
+new version never silently alters a learner, pending proposal or policy.
+
+**Consequence.** A changed evidence facet produces a new learner fingerprint/artifact/shadow path; a
+changed policy facet produces a new candidate and review path. The existing environmental profile names
+are profile ids whose exact version is now explicit.
+
+#### L5-5 — Proposal review lifecycle, resolved (2026-09-22)
+
+**Evidence.** Layer 5 specifies pending invalidation (`proposal_incompatible`), acceptance into a
+`notification_only` configured policy, and a distinct auto-action promotion. Layer 3 may refresh
+evidence but may not overwrite status/mode/scope/guard. The record schema and transition rules are
+still open.
+
+**Why it matters.** UI, notifications, idempotency, ownership, audit, retry, stale evidence, and
+deduplication cannot align without explicit states, actors, and transition guards.
+
+**Decision.** The sole review dispositions are `pending`, `accepted`, `rejected`, and
+`proposal_incompatible`. The latter three are terminal. Only a compatible Layer-3 refresh may update
+a `pending` proposal's evidence references and bounded redacted audit snapshot; it cannot alter the
+canonical admitted payload or any review/configuration authority. Evidence outside its validity
+interval makes the proposal temporarily non-approvable but keeps it `pending` awaiting refresh, rather
+than introducing an expiry disposition.
+
+Acceptance is an authenticated, atomic Layer-5 transaction: current revalidation, creation of the
+linked `ConfiguredPolicy` in `notification_only`, then recording actor/time/reason/policy identity and
+transition to `accepted`. A recoverable current staging failure leaves it pending with a typed
+diagnostic; candidate-kind/version incompatibility reaches terminal `proposal_incompatible`.
+Rejection records actor/time/typed reason and is terminal. A candidate with the same canonical
+fingerprint cannot automatically reopen a rejected proposal; changed semantics yield a new fingerprint
+and a new proposal. There is no in-place reopen transition. The configured policy's later lifecycle,
+including automatic-action promotion, is separate and never rewrites the accepted proposal.
+
+**Consequence.** Layer 5 defines the review state machine; its exact immutable root and append-only
+record layout are resolved separately in `L5-15`.
+
+#### L5-15 — `ReactionProposal` persisted schema, resolved (2026-09-23)
+
+**Decision.** The immutable `ReactionProposal` root contains only its identity, admitted candidate and
+descriptor/profile identities, canonical admitted payload, deduplication fingerprint, admission time,
+and first evidence-revision id. It has no mutable review fields, raw HA object, or executable command.
+
+Three append-only record types supply the workflow history: `ProposalEvidenceRevision` for compatible
+evidence refreshes; `ProposalReviewTransition` for actual terminal moves from `pending`; and
+`ProposalReadinessAssessment` for stale evidence or a failed current revalidation that leaves the
+proposal pending. Current disposition and evidence are deterministic projections rather than opaque
+mutable columns. Every evidence revision binds the original admitted-payload fingerprint; a mismatch is
+a new candidate, never a refresh. Snapshots and diagnostic detail are individually bounded and redacted.
+
+**Consequence.** Acceptance atomically creates `ConfiguredReaction` and appends the accepted
+transition. Rejection and terminal incompatibility each append their own transition. Failed acceptance
+or expiry remains an auditable readiness assessment without inventing a lifecycle state.
+
+#### L5-6 — One Reaction execution pipeline, resolved (2026-09-22)
+
+**Evidence.** Layer 3 distinguishes deterministic direct typed ECA Reactions from generic
+action-bearing policy templates that a learner may propose. Layer 5 mainly defines
+`PolicyTemplateRegistry` and leaves the general non-policy Reaction contract open.
+
+**Why it matters.** A policy accepted from a proposal could accidentally bypass or duplicate the
+same admission, guard, apply, and audit pipeline used by deterministic Reactions.
+
+**Decision.** A core `ReactionDescriptor` is the sole contract from which a `ConfiguredReaction` may
+be staged. It declares one or both authoring modes: `admin_direct` and `learner_proposal`. An admin may
+create a typed deterministic ECA Reaction only through `admin_direct` staging; Layer 3 may create only
+a `ReactionDescriptorCandidate` under `learner_proposal`, followed by proposal review. Both origins
+then use the same descriptor validators, `ReactionEvaluationPlan`, immutable `DecisionSnapshot`, action
+admissibility, ordered one-endpoint `ApplyStep` protocol, and audit path. The immutable origin is
+provenance only, never a runtime engine selector.
+
+**Consequence.** `ReactionProposal` is governance for learned configuration, not a third runtime
+shape. A descriptor may deliberately be direct-only, proposal-only, or support both; neither authoring
+path may install an arbitrary predicate or command graph. The exact intent/channel/adapter translation
+is defined in `L5-13` and has one execution destination.
+
+#### L5-13 — Semantic target to `ApplyStep` mapping, resolved (2026-09-23)
+
+**Evidence.** `L5-2/3` now establish registered `ActuatorChannel`, closed `channel_kind`, and a core
+adapter binding, while Layer 5 still explicitly leaves the exact semantic-intent to
+channel-kind/adapter to `ApplyStep` translation open.
+
+**Why it matters.** The system has a safe admission boundary but not yet a complete, testable command
+contract: the same intent must not translate differently for equivalent channels, and no template may
+bypass the one-endpoint, HA-validated `ApplyStep` path.
+
+**Decision.** A closed core translation table is indexed by `(action_intent, channel_kind,
+actuation_adapter_id)`. It validates semantic parameters, builds one typed `ChannelTarget`, constructs
+its partial expected-state matcher, and encodes a finite ordered sequence of `ApplyCall`s. The target is
+a canonical patch: explicitly targeted facets are verified and attributable; omitted facets preserve
+current state and receive no implicit default. A light may therefore target power, intensity and colour
+in one `light_state`; a valve may target a canonical position; an HVAC state may target mode, setpoint,
+fan speed and swing mode.
+
+One `ApplyStep` owns exactly one Actuator/channel semantic target, but may contain multiple one-service
+`ApplyCall`s when HA requires separate services. Calls contain no target selector; runtime resolves the
+sole entity from the Actuator. They are audited individually as `completed`, `failed`, or
+`not_attempted`. A failed call stops remaining calls and later bundle members; a step succeeds only when
+all calls complete. There is no automatic compensation and no arbitrary command graph.
+
+**Consequence.** The member-to-step invariant remains one-to-one while preserving composite user
+intent. Home Assistant still authoritatively validates each concrete service operation; Layer 2 stores
+only the core semantic channel/adapter contract, never an HA feature snapshot.
+
+### Medium
+
+#### L5-7 — Architecture overview stale Layer-4 status, resolved (2026-09-23)
+
+**Decision.** The overview no longer presents initial Layer-4 semantic resolvers as deferred. It now
+states that Layers 0--5 are defined and confines the deferred section to genuinely future ownership,
+including `security.presence_simulation`; `environment.planned_comfort_trajectory` is instead an
+evidence-gated Initial-V3 descriptor.
+
+**Consequence.** The overview remains a maintained explanatory map; it neither reopens settled Layer-4
+scope nor turns reserved product directions into initial V3 obligations, while showing the comfort
+trajectory's defined Initial-V3 implementation obligation accurately.
+
+#### L5-8 — `relation_profile` terminology, resolved (2026-09-22)
+
+**Evidence.** Layer 3 uses it for learner environmental relations; Layer 5 uses it in policy
+template slots.
+
+**Why it matters.** A shared spelling suggests interchangeability even if the artifacts have
+different owners, validation, and lifecycles.
+
+**Decision.** The shared `RelationProfileRef` deliberately denotes one versioned artifact with
+evidence and policy facets. The term is no longer overloaded: Layer 3 references the evidence facet;
+Layer 5 references the policy facet. Candidate contracts use the typed ref, rather than an unversioned
+string whose meaning could be inferred from its consumer.
+
+#### L5-9 — Action-side availability reason ownership, resolved (2026-09-23)
+
+**Decision.** `ReactionDescriptor` declares only applicable gates from a closed core table: manual
+hold -> `manual_hold_active`; command ownership -> `command_ownership_unavailable`; absent or
+incompatible channel/target contract/adapter -> `actuator_capability_unavailable`; unavailable or
+unverifiable channel state -> `actuator_state_unconfirmed`; dwell/cooldown -> `cooldown_active`; and
+any required guard -> `action_guard_active`. Layer 5 canonicalizes concurrent causes through Layer 3's
+existing helper and cannot add, rename, suppress, or prioritize reason codes.
+
+Semantic input, artifact and envelope failures remain pre-admission Layer-3 causes. Staging/review
+incompatibility is a typed configuration diagnostic, not a runtime availability occurrence. Once an
+action has been admitted, a failed `ApplyCall` is recorded through Layer 5's separate closed execution
+audit taxonomy (`service_rejected`, `transport_failed`, `timeout`, `invalid_response`) and never emits
+`automation.availability`.
+
+#### L5-10 — Candidate validation authority, resolved (2026-09-23)
+
+**Decision.** Layer 3's read-only proposal facet is advisory preflight only: it may reject a candidate
+that is incompatible with the generation it observed, but it neither reserves that generation nor
+authorizes persistence, review, or action. A successful preflight result cannot be cached as an
+authorization.
+
+Layer 5 is authoritative both when it creates the `ReactionProposal` and when an authenticated actor
+accepts it. At each boundary it validates the then-current descriptor/profile versions, canonical
+payload/fingerprint, Topology, Actuator inventory, guards and staging configuration. A changed or
+incompatible dependency follows Layer 5's typed rejection, pending non-approvability, or terminal
+`proposal_incompatible` rule; Layer 3 never silently reinterprets the candidate.
+
+### Low
+
+#### L5-11 — Recap authority and maintenance, resolved (2026-09-23)
+
+**Decision.** The recap and overview are manually maintained orientation documents. Both identify the
+authoritative Layer 0--5 specifications as prevailing on any discrepancy, carry a reviewed-through
+date, and are updated when confirmed decisions are promoted into a specification. They summarize
+ownership and stable contracts, rather than duplicating complete schemas or lifecycle tables.
+
+**Consequence.** The recap now reflects the one `ReactionDescriptor` mechanism, Layer-5 authority over
+candidate persistence/review, `ConfiguredReaction`, pre-admission suppression versus execution audit,
+and the distinction between active/evidence-gated Initial-V3 and reserved future descriptors.
+
+#### L5-12 — Initial versus reserved-future descriptors, resolved (2026-09-23)
+
+**Original decision (superseded in part on 2026-09-23).** Layer 5 separated active Initial V3
+descriptors from a non-normative reserved-future section. The active registry included
+`environment.solar_shading`, `environment.external_exchange`, `environment.bathroom_extract`, and
+`routine.actuation_bundle`; both `environment.planned_comfort_trajectory` and
+`security.presence_simulation` were initially reserved.
+The `environment.bathroom_extract` name in this dated decision is historical;
+CA4-12 renamed the current Initial-V3 descriptor to `environment.air_extraction`.
+
+**Consequence.** A reserved descriptor can be promoted only through a future core change that defines
+its complete owner contracts and acceptance criteria while retaining the one common descriptor/runtime
+mechanism. The Layer-0 calendar substrate and `FrozenCalendarView` are already defined and are not a
+promotion blocker.
+
+**Scope amendment (2026-09-23).** `environment.planned_comfort_trajectory` is no longer reserved.
+It is an Initial-V3 registered descriptor with a stable identifier, evidence-gated `learner_proposal`
+path, and Initial-V3 acceptance obligation. It remains dormant, emits neither proposal nor action, and
+has no fallback until compatible thermal evidence plus staged HVAC/calendar/comfort prerequisites pass.
+`security.presence_simulation` alone remains reserved-future under the preceding consequence.
+
+#### L5-14 — `planned_comfort_trajectory` promotion contract, resolved (2026-09-23)
+
+**Status amendment (2026-09-23):** the contract is complete and
+`environment.planned_comfort_trajectory` is a registered, evidence-gated Initial-V3 descriptor. Its
+stable identity may be relied upon, but it is dormant for a scope until eligible exact-cell evidence
+and its staged prerequisites exist. No future feature development is required when data later becomes
+sufficient; the existing candidate, review, shadow and promotion lifecycle applies.
+
+**Contract.**
+
+- **Thermal-response artifact and relation profile (Layers 3 and 5), resolved (2026-09-23):** one
+  explicit conditioning scope and one mode (`heating` or `cooling`) produce a bounded, exact-context
+  `ThermalResponseParameter`: passive-drift interval, recovery-duration interval and conservative
+  recovery time for one thermal-delta bucket. It is derived from separate complete passive-drift and
+  active-response cohorts, is shadow-validated against later observed trajectories, and cannot contain
+  a target, calendar, command, entity, arrival forecast or unmeasured energy-benefit claim. Layer 5
+  uses it only to decide the latest start that conservatively reaches the explicit target by the
+  calendar boundary, under its independent bounds and guards;
+  missing/expired/non-matching context abstains without fallback or extrapolation.
+- **HVAC semantic target contract (Layers 2 and 5), resolved (2026-09-23):** one
+  `HvacTrajectoryBinding` declares a unique registered endpoint per heating/cooling mode; the same
+  channel may serve both only when its adapter admits each explicit binding. The closed
+  `hvac_state.trajectory_setpoint.v1` target contains exactly `mode` (`heating` or `cooling`) and
+  `setpoint_c`. `auto`, power, fan speed, swing, preset and humidity are excluded. Layer 5 admits a
+  step only with compatible channel/adapter, confirmed current state and an administratively bounded
+  setpoint; the Layer-5 translation table alone compiles the resulting target into HA-validated calls.
+- **Comfort, safety and consent contract (Layer 5), resolved (2026-09-23):** an administrator stages
+  one `ComfortTrajectoryGuardProfile` per conditioning scope. Its heating/cooling absence and return
+  targets are each an absolute or current-`FactRef` relative `ThermalBoundRule`, always clamped within
+  explicit hard bounds; missing/stale reference means no step, never a fallback. The profile is never
+  learned. It permits a direct absence target and a core-generated recovery-only ramp; adapter
+  constraints, not admin settings, govern every recovery-knot granularity and cadence. Administrative
+  action enablement and household consent are
+  separate mandatory gates for automatic action, initially disabled; they do not block proposal or
+  notification-only shadow. Revocation while automatic, or any hold/plan/presence/guard failure,
+  cancels the corresponding future action work without compensating a command already sent. Layer 5 schedules a future
+  re-evaluation, not a frozen command, and may record `late_recovery` only when it safely selects the
+  next recovery knot after its calculated start is already past.
+- **Descriptor lifecycle gates (Layers 3--5), resolved (2026-09-23):** complete/coherent artifact
+  cohorts, exact-context coverage, calibrated intervals and thermal shadow plus atomic cross-layer
+  staging admit a reviewable candidate. Acceptance creates only a `notification_only` configured
+  Reaction, which completes a bounded operational shadow without `ApplyStep`s while exercising plans,
+  dynamic bounds, rescheduling and cancellation. Only a subsequent authenticated administrative
+  promotion plus current household consent may enable automatic action.
+  End-to-end tests cover departure, targets, recovery timing, edits/cancellations, early return, hold,
+  safety, revocation, restart, `late_recovery`, and no compensation of a sent call.
+
+**Already defined, therefore not open here.** Calendar extraction, normalization, bounded staged
+requirements, `FrozenCalendarView`, Layer-2 keyword classification, `CalendarPlanBinding`, ambiguity,
+and the distinction between an explicit plan and `presence=away` are existing Layer-0/2/5 contracts.
+
+---
+
+## Cross-layer coherence audit follow-up (2026-09-23)
+
+**Status:** closed (2026-09-23). Findings from a read-only re-review of the current Layer 0--5
+specifications, architecture overview, diagrams, and recap after the Layer-5 closure work are resolved
+below and promoted into their owning documents. The separate CT readiness follow-up remains open as
+implementation-detail work, not an unresolved cross-layer contradiction.
+
+### Critical
+
+#### CA-1 — Plugin action authority and the sole Layer-5 path (resolved 2026-09-23)
+
+**Evidence.** The recap's Layer-7 section allows an `apply` plugin to return an `ApplyStep` and command
+Actuators, while Layer 5 says `ReactionDescriptorRegistry` is not plugin-extensible and is the sole
+contract from which `ConfiguredReaction` and its common action protocol may be staged.
+
+**Why it matters.** A plugin-owned apply path can bypass descriptor staging, current snapshot,
+admissibility, suppression, audit and correction-attribution rules, recreating the parallel action
+engine V3 explicitly prohibits.
+
+**Decision.** Plugins have no `apply` capability and cannot create `ApplyStep`s, invoke Actuators,
+register candidate kinds/descriptors, or establish a private action protocol. They may provide
+registered ordinary facts and diagnostics. A plugin may submit a `LearningProposalCandidate` only
+under an exact existing core candidate kind and `ReactionDescriptor`; normal Layer-5 validation,
+review, staging, admissibility, and audit then decide whether it can ever produce an action.
+
+**Consequence.** A plugin-owned Actuator remains a Layer-2 inventory entry and is commandable only by
+the common core Layer-5 pipeline. Plugin-related `ApplyStepSource` data is provenance, not authority.
+This supersedes the historical two-capability-tier (`read_only`/`apply`) proposal in the older
+`Third-party plugin API` backlog notes; the recap, overview, and Layers 3/5 now state the closed
+boundary consistently.
+
+### High
+
+#### CA-2 — One canonical `ReactionDescriptor` identity (resolved 2026-09-23)
+
+**Evidence.** `ReactionDescriptorCandidate` carried `reaction_descriptor_id` and version, while its
+embedded `CanonicalEnvelope` also carried `template_id`, `template_version`, and string `profile`.
+That exposed two unaliased identities for one logical configuration.
+
+**Why it matters.** Candidate construction, fingerprinting and Layer-5 validation can bind different
+identities to one logical configuration, defeating exact-version revalidation and deduplication.
+
+**Decision.** The candidate root is the sole identity owner:
+`reaction_descriptor_id`, `reaction_descriptor_version`, and `RelationProfileRef`. `CanonicalEnvelope`
+is now only its finite axes, versioned partitions, and supported cells; it carries no descriptor or
+profile identity. Layer 5 validates that envelope as part of the root-selected descriptor/profile
+contract. Candidate fingerprints include the root identities once and then the canonical envelope value.
+
+**Consequence.** There is no template-to-descriptor alias or double identity to reconcile. Candidate,
+proposal, and `ConfiguredReaction` references use descriptor id/version and `RelationProfileRef`.
+The associated Layer 0--2 boundaries, overview, governance diagram, and recap now use
+`ReactionDescriptor` terminology when they mean this contract; independent Layer-4 semantic templates
+and Layer-6 notification templates retain their own meaning.
+
+#### CA-3 — Comfort trajectory is evidence-gated, not a future undefined feature (resolved 2026-09-23)
+
+**Evidence.** Layer 3's future-component items for `planned_comfort_trajectory` and
+`hvac_thermal_response` still require Layer-5 mapping, comfort/safety/consent and acceptance contracts
+to be completed, although `L5-14` now defines them.
+
+**Why it matters.** Treating the profile/descriptor as a future release item would mean a household
+with sufficient later data still needs new product development before Heima can propose its use. That
+contradicts the Initial-V3 capability decision and obscures the difference between a defined dormant
+contract and missing empirical/configuration prerequisites.
+
+**Decision.** `hvac_thermal_response` and `environment.planned_comfort_trajectory` are registered
+Initial-V3, evidence-gated capabilities. Their complete cross-layer contracts are already specified;
+the remaining gates are exact-context calibrated thermal evidence, staged HVAC/calendar/comfort
+prerequisites, reviewable candidate validation, `notification_only` shadow, authenticated promotion,
+and current household consent. Layer 3 supplies only `ThermalResponseParameter`; it never chooses a
+target/endpoint, schedules recovery, or commands an Actuator.
+
+**Consequence.** When a household later accumulates sufficient data and the administrator has staged
+the required configuration, Heima can create the ordinary proposal without a new descriptor, contract,
+or feature implementation. `security.presence_simulation` remains the separately reserved future
+descriptor.
+
+### Comfort-trajectory implementation readiness follow-up (2026-09-23)
+
+**Status:** implementation-gated. CT-1, CT-2, CT-3, CT-5 and CT-6 are resolved as specification
+contracts. CT-4's contract is also resolved, but its frozen numerical calibration and reproducible
+release evidence must be completed before the capability can be released for automatic action. No new
+feature design should be required when a household later accumulates sufficient data.
+
+#### CT-1 — Concrete descriptor and evaluation-plan contract (resolved 2026-09-24)
+
+Define the registered `environment.planned_comfort_trajectory` payload, trigger, current guards,
+canonical parameters, action bundle shape, and exact `ReactionEvaluationPlan` behavior for absence,
+recovery, rescheduling, and cancellation.
+
+**Decision recorded.** Absence is one direct semantic target at observed departure. Recovery is a
+core-generated adaptive ramp only: heating steps upward and cooling steps downward toward the return
+target. Its sole semantic trigger is `departure`; calendar/dependency changes and one next `AtJob`
+cause fresh re-evaluation, not a second trigger or prebuilt command schedule. Every knot reads a fresh
+snapshot, emits at most one supported `ApplyStep`, and arms at most one successor job. Late operation
+never replays missed knots, bursts calls, violates adapter limits, or jumps to the return target; it
+continues only with the next safe step and records `late_recovery`.
+
+**Scope decision (2026-09-23).** A trajectory uses one explicit `ConditioningScope`, shared by its
+artifact, HVAC binding, guard profile, and configured Reaction. Initial V3 permits only one `room` or
+`casa`; casa requires one administrator-staged canonical temperature `FactRef` and never averages or
+infers from room sensors. `zone` and ad-hoc multi-room scopes are rejected until a future contract can
+model their heterogeneous thermal dynamics.
+
+**Closure (2026-09-24).** CT-2 fixes the immutable prerequisites, CT-3 fixes candidate identity and
+payload, and CT-6 makes each evaluation rule executable. No unresolved descriptor or evaluation-plan
+behavior remains.
+
+#### CT-2 — Staged prerequisite aggregate and candidate binding (resolved 2026-09-23)
+
+**Decision.** `ConditioningScope`, `HvacTrajectoryBinding`, `ComfortTrajectoryGuardProfile`, and the
+`planned_absence` `CalendarPlanBinding` are staged only as one immutable, append-only
+`ComfortTrajectoryPrerequisiteGeneration`, with a contiguous per-scope generation index, complete
+canonical fingerprint, authenticated author and timestamp. Cross-contract scope, endpoint, fact,
+bound, guard and adapter-constraint validation is atomic: a failed staging request persists no partial
+generation.
+
+**Binding and authority.** A candidate, its proposal and its configured Reaction retain the exact
+generation id/fingerprint. The learner may bind only an eligible exact-cell thermal artifact; it cannot
+choose or mutate any staged administrative value. Consent and administrative action enablement are
+current runtime authority, initially disabled on the configured Reaction, and are required only for
+automatic `ApplyStep`s, never to propose, review or conduct notification-only shadow.
+
+**Change behavior.** An edit creates a new generation. Pending proposals on an old generation become
+`not_approvable` with `staged_prerequisite_incompatible`; a previously automatic reaction cancels future
+action jobs and becomes `notification_only`. Nothing is reinterpreted under the new generation: a new
+candidate, review, shadow and authenticated promotion are required before automatic action resumes.
+
+#### CT-3 — Thermal artifact to proposal translation (resolved 2026-09-23)
+
+**Decision.** One eligible exact-cell `ThermalResponseParameter` produces one candidate for exactly one
+`(conditioning_scope, mode)`, with a single `follow_comfort_trajectory` member bound to the staged
+endpoint. The root payload carries only the immutable prerequisite-generation id/fingerprint; member
+parameters carry only the selected mode and the member has
+`numeric_outcome_requirement=None`. The parameter's step bucket is an action
+bound and its recovery-duration estimate remains typed artifact evidence;
+neither is copied into immutable member fields. Guards and envelope must
+exactly agree with the generation and artifact. This field-placement correction
+was made under CA4-12 on 2026-10-07.
+
+**Identity and refresh.** The prerequisite pair, mode, step bucket and envelope are semantic identity
+and enter deduplication, so any such change needs a new proposal. Artifact/parameter identity, evidence
+references, validity, confidence and uncertainty stay in the evidence revision. They may refresh a
+pending proposal only while all semantic fields remain compatible. No learned payload may contain a
+comfort bound/target, calendar plan, endpoint mapping, adapter constraint, consent, absolute setpoint,
+arrival prediction or command schedule.
+
+#### CT-4 — Initial thermal evidence gates and recovery-step evidence (implementation-gated 2026-09-23)
+
+**Decision.** Initial-V3 threshold values will not be invented in the specification or made
+administrator-configurable. A core-owned, versioned `ThermalEvidenceGateCalibration` must be frozen
+from a documented BOPTEST matrix, provenance-recorded replay fixtures, and a documented opt-in field
+pilot before `hvac_thermal_response@1` can publish an operational artifact. It records support and
+temporal-diversity floors for passive and active cohorts, bootstrap quality, response-interval width,
+per-horizon trajectory error, interval coverage, independent thermal-shadow episodes, and the maximum
+conservative-recovery underprediction rate.
+
+**Exact-bucket rule.** Passive support is qualified per cell/delta cohort; active support and thermal
+shadow are qualified per exact cell/delta/recovery-step bucket. No bucket borrows evidence, a threshold
+result or a neighbouring parameter. The calibration matrix must exercise supported modes, context/delta/
+step partitions, forecast/sensor uncertainty, thermal-mass regimes and actuator responses.
+
+**Implementation gate.** The contract is defined, but concrete frozen values and their reproducible
+calibration evidence remain a release-acceptance obligation. Until they exist, the profile is
+diagnostic-only and cannot emit a candidate. A changed gate/protocol/fixture/metric is a new
+profile-calibration version and never silently changes a pending proposal or configured Reaction.
+The field pilot is `notification_only`, requires per-household opt-in, exports only protocol-bounded
+redacted aggregate outcomes, and never supplies cross-home runtime data or action authority.
+
+#### CT-5 — Staging and administration surface (resolved; amended 2026-09-24)
+
+**Decision.** The comfort trajectory belongs entirely to the admin panel, not config flow. Layer 8
+authenticates/authorizes and renders bounded redacted state; Layer 5 owns validation and every durable
+mutation. A typed, version-checked aggregate staging command is the only way to create a prerequisite
+generation. Generic `review_proposal` accepts/rejects the learner proposal and acceptance creates only
+`notification_only`; no direct reaction creation exists.
+
+**Authority.** An admin may promote or disable automatic action against an exact configuration
+generation. Promotion may leave the reaction `authorized_awaiting_household_consent`; it never emits a
+command. An explicitly resident-authorized actor, not an admin actor by role alone, separately grants
+or revokes household consent for that exact reaction/generation. Revocation cancels future jobs;
+successors never inherit consent. Removing a resident authority is version-checked and requires the
+admin to explicitly retain or revoke every current consent that removed actor granted; retention is
+audited as an admin decision over the resident's pre-existing consent, never as a new admin grant. All
+commands carry actor, correlation, target identity and optimistic-concurrency precondition, and failures
+persist no partial mutation.
+
+**Visibility.** Shadow is read-only and redacted: generation/artifact/profile identity, readiness,
+summarized targets/knots, suppressions, cancellations and `late_recovery` are visible; calendar text,
+raw facts, raw HA payloads and unredacted artifacts are not.
+
+#### CT-6 — Executable acceptance scenarios (resolved 2026-09-24)
+
+**Decision.** Comfort trajectory requirements are versioned `Given / When / Then` executable fixtures,
+not illustrative prose. They assert an observable trace only: durable records, exact job
+replacement/cancellation, `ApplyStep`/`ApplyCall`, and typed diagnostics/audit. A deterministic suite
+uses fake clock/calendar/facts/adapter/scheduler and covers candidate/governance identity, direct
+absence, adaptive heating/cooling knots, edits/cancellations, safety interruptions, restart,
+`late_recovery`, no compensation, shadow, promotion, consent and resident-authority removal with
+retain/revoke disposition.
+
+**Separation.** BOPTEST, replay and opt-in field-pilot analysis remain a distinct release-calibration
+suite for `ThermalEvidenceGateCalibration`; they establish the frozen model gates and do not replace
+ordinary deterministic regression acceptance.
+
+**Dependency.** CA-4 is a direct safety prerequisite because every dynamic thermal bound must be
+strictly current-snapshot based. CA-5 and CA-6 are generic governance/persistence work and may proceed
+independently, though their resulting contracts will be consumed by CT-2/CT-3.
+
+### Medium
+
+#### CA-4 — Dynamic thermal bounds are strictly current-snapshot based (resolved 2026-09-23)
+
+**Evidence.** `ThermalBoundRule` says its reference must be current, but it uses Layer 2's `FactRef`,
+whose `previous_cycle` flag is part of its public shape. The Layer-5 staging rules do not explicitly
+require `previous_cycle=False`.
+
+**Why it matters.** A stale outside-temperature bound could produce a valid-looking but obsolete HVAC
+target despite the stated current-snapshot safety model.
+
+**Decision.** Every `ThermalBoundRule(kind="relative_to_fact")` requires
+`reference.previous_cycle=False`. Staging rejects `True`, including the otherwise legal Layer-2
+FormulaStrategy self-memory form. The reference must also be a descriptor/profile-declared current
+runtime slot with compatible temperature unit.
+
+**Consequence.** Resolution reads only the current immutable `DecisionSnapshot`. A missing, stale,
+invalid, unavailable, or non-temperature current value leaves the rule unresolved and prevents the
+step; no previous-cycle, prior-value, default, expression, or HA fallback is permitted.
+
+#### CA-5 — Layer-5 governance and execution diagnostics are closed (resolved 2026-09-23)
+
+**Evidence.** `ProposalReviewTransition.reason_code` and
+`ProposalReadinessAssessment.reason_codes` are `str` values described as closed typed diagnostics, but
+no Layer-5 registry/enum, ownership, versioning or canonicalization rule exists. `late_recovery` is
+also introduced only as prose audit text.
+
+**Why it matters.** Implementations can mint incompatible strings, fragment UI/audit behaviour, and
+silently weaken the closed-vocabulary rule used everywhere else.
+
+**Decision.** A core-owned, bootstrap-frozen, versioned `Layer5DiagnosticRegistry` owns separate
+closed namespaces: proposal transition reasons (`accepted_by_admin`, `rejected_by_admin`,
+`candidate_kind_incompatible`), proposal readiness reasons (expired evidence and descriptor/profile/
+topology/Actuator/guard/staged-prerequisite incompatibility), ordinary evaluation reasons
+(`trigger_not_matched`, `semantic_guard_unsatisfied`), and execution audit
+(`late_recovery`). Proposal readiness tuples are duplicate-free and canonicalized by the registry;
+transition codes are constrained to their legal dispositions.
+
+**Consequence.** `ApplyCallFailureReason` remains its separate existing closed execution-failure
+taxonomy, and Layer-3 `AutomationSuppressionReason` remains the sole reason tuple for an abstained
+evaluation. `ReactionEvaluationResult` no longer permits arbitrary strings. Detail remains bounded
+and redacted, never a source of new code semantics.
+
+#### CA-6 — `ReactionProposal` creation and evidence revisions are atomic (resolved 2026-09-23)
+
+**Evidence.** The immutable root requires `initial_evidence_revision_id`, but the schema does not state
+that creation atomically appends revision index `0`, that revision ids are unique/contiguous per
+proposal, or that no proposal projection may exist without its initial evidence revision.
+
+**Why it matters.** A partial write makes the proposal non-reviewable and undermines the audit identity
+the aggregate design was introduced to protect.
+
+**Decision.** Proposal creation is one idempotent aggregate transaction: it persists the immutable
+root and exactly one initial evidence revision together, or persists neither. Revision zero must carry
+the root's proposal id, `initial_evidence_revision_id`, and admitted-payload fingerprint. No projection,
+transition, readiness assessment, or review may observe/reference a root before that revision commits.
+
+Evidence revisions are immutable and append-only with unique contiguous per-proposal indexes `0..n`; a
+compatible refresh appends only `n + 1` and keeps the same admitted-payload fingerprint. A repeated
+creation attempt returns the complete existing aggregate, never a second root or index-zero revision.
+Transition/readiness records can reference only a committed revision belonging to their proposal.
+
+**Consequence.** The storage technology remains open, but it must provide the stated crash-safe
+atomicity, ordering, uniqueness, and retry-idempotency behavior. A changed payload remains a new
+candidate/proposal rather than a revision refresh.
+
+---
+
+## Post-CT cross-spec coherence audit (2026-09-24) — resolved findings
+
+**Status:** resolved as specification findings. This line-by-line reread of the authoritative Layer
+0–5 specifications, architecture overview and recap after CT-1–6 retains the decision history;
+the current layer specifications own the normative contracts.
+
+### Critical
+
+#### RC-1 — `ConfiguredReaction` and `ReactionEvaluationPlan` have no persisted contract (resolved 2026-09-24)
+
+**Decision.** `ConfiguredReaction` is a stable Layer-5 policy aggregate with immutable append-only
+`ReactionConfigurationGeneration`s. Every generation persists the exact descriptor/profile identities,
+subject, descriptor-validated canonical configuration and a canonical callable-free
+`ReactionEvaluationPlan`; its fingerprint is the semantic identity for evaluation, jobs, actions and
+audit. Root creation atomically creates generation zero; edits append a contiguous successor and never
+rewrite prior meaning.
+
+**Authority separation.** Administrative enablement and resident consent are append-only
+`ReactionAuthorityTransition`s, not configuration fields. Each configuration successor begins
+`notification_only` with automatic authority and consent disabled; its effective mode is derived as
+`notification_only`, `authorized_awaiting_household_consent`, or `automatic`. It cancels predecessor
+jobs and requires fresh authenticated promotion/evaluation.
+
+**Consequence.** Evaluation/bundle idempotency is
+`(reaction_id, configuration_generation_id, snapshot_id)`. `AtJob`, evaluation result, `ApplyStep`,
+execution audit and correction attribution retain the exact configuration generation, preventing stale
+callbacks, retries or audit from crossing a semantic edit. Direct and learner-proposal origins now use
+the same configuration, authority and action path.
+
+### High
+
+#### RC-2 — Generic environmental guard contract is missing and its cited decision does not exist (resolved 2026-09-24)
+
+**Decision.** `EnvironmentalGuardCapabilityRegistry` is assembled only from reviewed core capability
+implementations at bootstrap, then versioned and frozen for the active generation. It replaces the
+prose/string capability vocabulary without becoming a global hard-coded enum: every entry owns a typed
+binding schema, pure current-snapshot evaluator and redaction contract. Admins, learners and plugins
+cannot register entries, evaluators or free expressions.
+
+**Profile contract.** An append-only `EnvironmentalGuardProfileGeneration` contains one validated
+canonical binding per required capability. A relation profile's exact `EnvironmentalGuardContractRef`
+defines permitted entries and the required subset per intent. Candidate and descriptor references are
+versioned capability refs only; they cannot carry thresholds. A reaction plan pins the exact profile
+generation/fingerprint and required refs. Changing a binding creates a new profile generation and thus
+requires a new `ReactionConfigurationGeneration`, fresh promotion and evaluation.
+
+**Consequence.** Every required guard is evaluated only against the immutable `DecisionSnapshot`.
+Missing, stale, invalid, unconfirmed or failing input blocks automatic action through the existing
+`action_guard_active` reason; no fallback or new notification reason is introduced. The comfort
+trajectory pins the same environmental guard-profile generation beside its thermal bounds, so HVAC,
+openings, extraction and shading share one guard mechanism.
+
+#### RC-3 — Initial environmental shadow-preview identifier is internally inconsistent (resolved 2026-09-24)
+
+**Decision.** The single canonical schema identity is
+`shadow_proposal_preview.reaction_descriptor.environmental.v1`, matching the frozen
+`ShadowPreviewBinding` and its `reaction.descriptor@1` candidate contract. The acceptance criteria use
+that same exact identity.
+
+**Consequence.** `policy_template` is retired terminology, not an alias or migration path. V3's clean
+start rejects it rather than selecting a similarly named preview schema.
+
+### Medium
+
+#### RC-4 — Layer 3 attributes automatic action to a `ReactionProposal` (resolved 2026-09-24)
+
+**Decision.** An `EnvironmentalGuardProfile` complete against the descriptor's guard contract permits
+Layer 5 to admit an environmental `ReactionProposal` for review. It never makes the proposal
+automatically applicable. Acceptance creates only a `notification_only` `ConfiguredReaction`; automatic
+actuation belongs exclusively to that reaction after its separate authenticated promotion and any
+required current household consent.
+
+**Consequence.** Layer 3 §4.8.4 now names the correct lifecycle subject while retaining the existing
+rule that explicit configured guard limits are evaluated against current facts and resolved semantic
+claims for every proposed execution.
+
+#### RC-5 — Calendar-conflict ownership points to Layer 4, which is forbidden to interpret calendars (resolved 2026-09-24)
+
+**Decision.** Layer 0 only extracts and freezes raw per-entity calendar windows; Layer 4 only
+transports `FrozenCalendarView` and never interprets it. `CalendarPlanBinding` is the sole V3
+predictive-plan consumer: it names a non-empty canonical set of single-entity Layer-0 requirements and
+one shared Layer-2 classifier. All sources must be ready. For Initial-V3 `planned_absence`, matching
+intervals form a source-neutral union: duplicates collapse and overlapping/adjacent intervals coalesce.
+
+**Consequence.** A classifier's `priority_order` resolves multiple category matches within one window;
+it is not an arbitrary ordering or source-precedence mechanism. Differently categorized windows from a
+second calendar do not cancel a matching absence plan. Source priority, veto categories, or other merge
+semantics remain unavailable until a future descriptor defines and tests them explicitly.
+
+#### RC-6 — Architecture overview omits Layer 4 as a dedicated section and misstates power recovery (resolved 2026-09-24)
+
+**Decision.** The overview now gives Layer 4 its dedicated section between learning and action:
+the staged semantic DAG resolves only declared inputs and creates the immutable `DecisionSnapshot`;
+it transports, but never interprets, frozen history and calendar views. Recovery exposes the prior
+target only as a read-only baseline. Current policy, facts, holds and safety determine one final target,
+and at most the delta from freshly read actual state may become an `ApplyStep`.
+
+**Consequence.** The overview's section numbering is realigned from Layer 4 onward. It no longer
+describes an unsafe two-command restore-then-correct sequence; no authoritative runtime contract
+changed.
+
+#### RC-7 — Recap reintroduces forbidden `HouseFact` ownership and obsolete active-family language (resolved 2026-09-24)
+
+**Decision.** The recap now limits `HouseFact` to persistent house assertions and auditable operational
+occurrences, explicitly excluding transient signals/candidates, Layer-5 proposal workflow records, and
+commands. Its Layer-3 candidate summary names no stale family inventory: only active analyzers under an
+exact registered core candidate kind may emit a candidate. `security.presence_simulation` remains
+reserved until the PS-1..PS-5 contract sequence closes.
+
+**Consequence.** The recap agrees with Layer 1 and Layer 5 today, while the presence-simulation
+follow-up can promote the descriptor later without retrospectively making it an active learner.
+
+---
+
+## Presence-simulation definition follow-up (2026-09-24) — resolved 2026-09-25
+
+**Status:** resolved. `security.presence_simulation` now has a complete Initial-V3 cross-layer
+definition without a descriptor-specific execution path. Its promotion is applied to the authoritative
+Layer-5 and Layer-3 specifications and summarized in the architecture overview and recap.
+
+#### PS-1 — Initial-V3 product direction and authoring origin (decided 2026-09-24)
+
+**Decision.** On contract completion, promote `security.presence_simulation` to an Initial-V3 core
+`ReactionDescriptor` with `admin_direct` as its initial sole authoring mode. Its first plan is
+core-generated from administratively staged bounded parameters, never replayed historical commands and
+never learned. Direct staging still creates only a `notification_only` `ConfiguredReaction`; operational
+shadow, authenticated promotion and current required resident consent remain ordinary shared gates.
+
+**Future compatibility.** A later generic `TemporalActuationProfileModel` may add a reviewed
+learner-proposal route for the same descriptor, after its own profile/artifact, privacy, scheduling and
+acceptance contracts are defined. A Twilight-like third-party integration may at most supply a bounded,
+versioned profile/artifact through that future core contract. It may not evaluate live policy, schedule
+work, generate `ApplyStep`s, or command an endpoint while Heima owns the same reaction path.
+
+**Next point.** PS-5 will define shadow operation, authority promotion and executable acceptance.
+
+#### PS-2 — Atomic configuration and core-generated activity episodes (decided 2026-09-24)
+
+**Decision.** Presence simulation adds no `PrerequisiteGeneration` parallel to the generic
+`ReactionConfigurationGeneration`: unlike comfort trajectory, no learner artifact must bind to
+pre-staged administrative prerequisites. The authenticated direct-staging command persists one complete
+immutable configuration generation, or nothing, with the casa-scoped calendar-plan binding, canonical
+eligible light endpoint set, closed temporal/activity profile, and the guard reference completed in
+PS-4. Any semantic edit creates a successor configuration generation, cancels predecessor jobs, and
+returns to `notification_only` under the ordinary authority lifecycle.
+
+**Authoring surface.** The administrator selects individual registered interior-light endpoints and/or
+one or more rooms. At staging each room expands to its then-current eligible interior-light Actuators;
+the resulting deduplicated endpoint set is persisted in canonical order. A room is never a mutable
+runtime group: a later endpoint addition, removal, relocation, incompatibility, or capability change
+cannot silently alter the configured simulation. Empty room expansion and duplicate/unknown/ineligible
+endpoint selection are rejected.
+
+**Plan shape.** The initial core generator creates a deterministic but day-varying sequence of bounded
+activity episodes, not independent random toggles or replayed historic commands. An episode may contain
+a finite ordered bundle of concurrent lights across the selected rooms, with bounded stable periods,
+overlap and handoff. The administrator supplies only calendar binding, selected lights/rooms, typed
+light targets, one local-civil weekly session start, session duration, and closed activity density
+(`quiet`, `ordinary`, `active`). Core implementation constants derive episode count, bundle size,
+continuity, durations and variation; a reproducible seed from the configuration generation, local
+session and episode index makes shadow, restart and audit explainable. Initial V3 permits no arbitrary
+jitter/frequency tuning, raw HA scene/script, history replay, or concurrent external scheduler.
+
+**Episode execution (clarified 2026-10-02).** The Reaction follows its
+generated sequence, including planned switch-off after the last activity for
+each light it turns on, while the current
+session, planned-absence, presence and common action criteria hold. The
+generator starts only activity whose planned switch-off fits those session
+and absence boundaries. A
+committed early return removes the absence prerequisite and cancels unsent
+steps, even if the next one would have switched off a light. No restore or
+switch-off command is added on cancellation or completion. A sent command is
+not compensated. Blocked or unconfirmed planned steps use the common outcome
+and follow-up path; no physical result is claimed without observation. The
+earlier draft that mandated a closing off step in every episode is withdrawn;
+the planned end of the generated sequence still switches off its lights.
+
+**Future compatibility.** A later learned or third-party temporal profile may replace only this
+core-generated episode selector through the PS-1 bounded artifact contract. It cannot change the
+configured endpoint set, calendar/presence/guard authority, common scheduler, or `ApplyStep` path.
+
+#### PS-3 — Plan, absence continuity, cancellation and rescheduling (decided 2026-09-24)
+
+**Historical clause — Superseded by CA4-01 (2026-09-29):** references below to a `global hold` do not describe Initial-V3 admission. Current holds are per Actuator channel and follow Layer 5 §6.0's endpoint-level rules. The other PS-3 decisions remain historical evidence for the presence-simulation descriptor.
+
+**Eligibility.** An activity episode may be selected only inside the configured local-civil session
+window, with an active (never merely upcoming) `planned_absence` interval from the bound calendars and
+current confirmed `presence=away`. A calendar plan is context, never proof of absence. During a running
+process, a `presence.departure` requests an immediate fresh evaluation; at bootstrap the same current
+conditions establish the effective absence directly. A departure during an already-open session selects
+only the next still-future episode; there is no backfill. The former departure-as-restart-precondition
+wording is superseded by CA2-3.
+
+**Presence continuity.** Layer 5 neither reads a raw camera result nor invents a second
+simulation-specific return timeout. It stages only against casa presence whose Layer-2 `FusionRule`
+declares non-null `Stability.to_true`; Layer 4's resulting committed `presence.return` is the sole
+presence-based terminal cancellation. A transient contradictory or unavailable current presence result
+does not close the simulation: the affected episode abstains conservatively, while the session remains
+eligible for a later fresh snapshot. The global presence fusion owns source quorum, correlation and the
+administrator-staged return-confirmation dwell, so a brief false camera/person classification cannot
+interrupt the simulation.
+
+**Scheduling.** The descriptor derives only its next `AtJob`, keyed by reaction/configuration
+generation, selected calendar-plan fingerprint, local session and episode index. On firing Layer 5
+reads a fresh snapshot, revalidates every gate and derives at most one still-future bundle plus its next
+job. Calendar edit/removal/failure/end, committed return, global hold, configuration successor or an
+applicable global guard cancels future work. A calendar change that remains eligible replaces the old
+job from the fresh plan. Missed work after restart or delay is skipped, never replayed, burst, or
+compensated.
+
+**Endpoint-level interruption.** A resident control or applicable hold on one selected light suppresses
+that member immediately. The core may emit a reduced or alternate bundle only when the remaining result
+is still a complete plausible episode and all members pass ordinary current-snapshot admissibility;
+otherwise it skips that episode and considers only the next scheduled one. Loss of eligibility never
+issues a cleanup command: already sent calls are not compensated and already-lit endpoints remain under
+ordinary current policy or resident control.
+
+#### PS-4 — Endpoint allowlist, common guards, privacy and audit (decided 2026-09-24)
+
+**Endpoint eligibility.** Direct staging admits only an explicitly administrator-selected registered
+`Actuator` at `where: room`, with `actuator_role="light"`, a registered channel compatible with the
+descriptor's closed `light_state` intent, an observable physical-state contract and a compatible core
+adapter. The explicit selection is also the administrator's declaration that the endpoint is an
+appropriate interior light for this deterrence use. A room location alone must not be treated as proof
+of that fact. No global `simulation_safe` field is added to Layer 2: that would make a
+descriptor-specific policy appear to be intrinsic endpoint metadata. Every other endpoint is excluded
+by construction, including unselected/outdoor lights, generic switches, openings, locks, alarms, HVAC,
+appliances, scripts and scenes.
+
+**Common admission contract.** The descriptor uses the ordinary Layer-5 admission path, with the
+stabilized `presence=away` condition from PS-3 as its required `presence` guard, and ordinary current
+resident consent, enablement, manual-hold, command-ownership, confirmed-state, cooldown and idempotency
+checks. It does not require weather, opening, thermal or an unspecified `privacy` guard merely because
+those capabilities exist: interior lighting has no corresponding safety predicate here. No
+descriptor-specific guard evaluator or security runtime is introduced.
+
+**Data minimization.** Initial V3 reads and persists neither historical presence nor historic commands,
+calendar titles/descriptions or other raw calendar content, HA scenes/scripts, a whole future programme,
+or the generator seed. Layer 0 supplies only the already-normalized active `planned_absence` interval.
+The core-generated plan is represented durably only by its configuration and a non-reconstructive
+fingerprint where correlation requires one.
+
+**Audit.** The ordinary trace/audit path records the reaction and configuration generation identity,
+plan fingerprint, session occurrence and episode index, admitted or excluded logical members, each
+`ApplyStep` outcome, and closed suppression/cancellation reasons. It contains no resident identity,
+calendar text, raw HA payload, historic presence data or generator seed. This makes an administrative
+decision explainable without creating a household-behaviour log.
+
+#### PS-5 — Shadow, authority and executable acceptance (decided 2026-09-25)
+
+**Shadow scope.** For the Initial-V3 `admin_direct`, core-generated profile, shadow is an optional,
+read-only operational preview, not an evidence gate or a prerequisite for promotion. It can show an
+administrator how current calendar, stabilized presence, guards and scheduler would derive an episode,
+bundle, suppression or next job, but it emits no `ApplyStep` and cannot validate an uncommanded
+physical lighting effect. Staging validation, closed adapter contracts and the executable acceptance
+suite own that validation instead.
+
+After valid staging an administrator may authorize automatic action, and an authorized resident may
+then grant current consent, without first waiting for a planned absence or shadow occurrence. Leaving a
+reaction in `notification_only` for preview remains available by choice. Shadow never self-promotes,
+grants consent, or sends a resident-visible notification by default. A future learned or imported
+`TemporalActuationProfileModel` must define its own evidence/shadow promotion gate before it can replace
+the core generator; this Initial-V3 decision does not weaken that future requirement.
+
+**Still to decide.** Exact promotion/revocation command semantics and the release-blocking executable
+acceptance scenarios.
+
+**Authority and consent.** The descriptor uses the common `ConfiguredReaction` authority lifecycle
+without a parallel security-specific state machine. An authenticated administrator may promote one exact
+current configuration generation only after Layer 5 revalidates its staged configuration, endpoint
+inventory, adapter contracts, `presence` guard profile and calendar binding. Promotion does not require
+an active absence and sends no command; it records administrative authorization and yields
+`authorized_awaiting_household_consent` until current consent exists. An explicitly authorized resident
+may grant or revoke consent only for that exact generation. A grant requests a fresh evaluation but
+never replays an episode missed while disabled; revocation cancels future jobs immediately.
+
+Administrative disablement likewise cancels future jobs and restores effective `notification_only`
+without deleting configuration, audit or preview data. A configuration successor cancels predecessor
+jobs and inherits neither administrative authorization nor consent. The shared resident-authority
+removal rule applies unchanged: when an admin removes a resident who granted current consent, the admin
+must explicitly retain or revoke every affected consent; this records the ordinary audit and cannot
+grant a new consent. No alternate command, state machine or authority exception exists for presence
+simulation.
+
+**Executable acceptance.** The following release-blocking, versioned `Given / When / Then` fixtures
+use a fake monotonic clock, frozen calendar/fact snapshots, registered Actuator/adapter doubles and a
+Layer-0 scheduler double. They assert only durable configuration/authority state, exact job
+creation/cancellation/replacement, `ApplyStep`/`ApplyCall` traces and closed audit/diagnostic reasons:
+
+1. Atomic staging rejects an empty room expansion, duplicate/unknown/ineligible endpoint, incompatible
+   light target or incomplete required guard profile without persisting a partial configuration.
+2. In optional `notification_only` preview, active planned absence plus stabilized `away` derives only
+   the hypothetical episode/bundle and next job, never an `ApplyStep` or resident-visible notification.
+3. Departure during an open session, calendar edit/removal, committed return, transient contradictory
+   presence, global/endpoint hold, unconfirmed state, late job and restart respectively produce only
+   the PS-3 defined selection, abstention, cancellation or replacement behavior: no raw-camera
+   cancellation, catch-up, replay, burst or compensation.
+4. A known-invalid original bundle may be replaced only by a freshly derived, complete plausible
+   alternate bundle whose every member passes common admission. Otherwise no member is commanded. A
+   failure after a sent `ApplyCall` records its partial outcome, stops later work and never compensates
+   a completed call.
+5. Staging begins disabled; promotion without consent is
+   `authorized_awaiting_household_consent`; a current grant enables only fresh evaluation; resident
+   revocation, administrative disablement and a configuration successor cancel future jobs and do not
+   inherit authority. Resident-authority removal exercises each explicit retain/revoke disposition.
+6. Audit/trace fixtures prove that no seed, future programme, calendar text, resident identity,
+   historical-presence data or raw HA payload enters the descriptor's stored preview, job or audit
+   projections.
+
+These fixtures validate contract orchestration, not learned behavioural plausibility or an uncommanded
+lighting effect. A future learned/imported temporal profile needs its own evidence and shadow-promotion
+acceptance before it may replace the initial core generator.
+
+### Low
+
+#### RC-8 — Approval/status and cross-reference metadata were not promoted with the closure (resolved 2026-09-25)
+
+**Decision.** Layers 0, 1, 2, 4 and 5 now state their defined V3 contract status while retaining the
+accurate `Not implemented` qualifier. Layer 3 distinguishes its defined core contract from explicitly
+deferred future components. Layer 3 points to the authoritative Layer-5 §7.1 comfort descriptor;
+Layer 2 and recap no longer call Initial-V3 thermal contracts reserved. Overview and recap have current
+reviewed-through dates, and the overview separates defined-but-gated Initial-V3 descriptors from truly
+deferred Layer 6--8 ownership.
+
+**Consequence.** Documentation now signals the actual boundary: the contracts are settled, while
+implementation and explicitly marked future ownership remain open. No runtime contract changed.
+
+---
+
+## Post-PS cross-spec coherence audit (2026-09-25) — closed
+
+**Status:** closed 2026-09-25. Fresh reread of the authoritative Layer 0--5 specifications plus
+overview and recap after promotion of `security.presence_simulation`. Every finding below was discussed,
+confirmed and promoted into its owning specification; no unresolved CA2 item remains.
+
+### Critical
+
+#### CA2-1 — `security.presence_simulation` cannot satisfy the mandatory `RelationProfileRef` contract (resolved 2026-09-25)
+
+`ReactionConfigurationGeneration` and every `RegisteredReactionDescriptor` require one exact
+`RelationProfileRef`, while relation profiles are defined exclusively as the shared evidence/policy
+contract of a learner and a policy. The new descriptor is explicitly `admin_direct`, has no Layer-3
+candidate or learner profile, and declares no registered profile or guard contract of its own. Its
+staging therefore has no legal value for `relation_profile`, `supported_profile_refs`, or the required
+presence guard profile. This blocks a conforming implementation and must be resolved without creating a
+parallel policy mechanism.
+
+**Decision.** `RelationProfileRef` is required only for a learner-origin configuration: it remains the
+one immutable shared evidence/policy contract for `learner_proposal`, candidate and proposal paths.
+An `admin_direct` configuration may carry no relation profile, but then its core
+`ReactionDescriptor` must declare one exact descriptor-level `EnvironmentalGuardContractRef`; staging
+selects exactly one of these two policy sources and rejects every other origin/profile/contract
+combination. This is a generic authoring-origin rule, not a presence-simulation exception.
+
+`security.presence_simulation` is direct-only with empty `supported_profile_refs` and declares
+`security.presence_simulation.interior_lighting@1`. Its `light_state` intent permits and requires only
+the stabilized `presence` capability; manual hold, ownership and confirmed state remain common action
+admission checks. The shared `ConfiguredReaction`, plan, scheduler and `ApplyStep` pipeline are
+unchanged.
+
+### High
+
+#### CA2-2 — Presence-simulation local-civil session is prose, not a typed Layer-0 temporal contract (resolved 2026-09-25)
+
+The descriptor requires one “local-civil weekly session start and duration” but omits weekdays, exact
+type, validation, local-time/DST semantics and canonical fingerprinting. Layer 0 already owns
+`WeeklyRecurrence` and `Window`, and expressly forbids bespoke duration/schedule fields in Reaction
+configuration. The descriptor must bind its session to those shared types or explicitly define an
+equivalent core-owned composed contract.
+
+**Decision.** No new Layer-0 feature is needed. The descriptor's
+`PresenceSimulationActivitySession` configuration contains only the existing Layer-0
+`WeeklyRecurrence` and `Window` types. Their existing weekday, local-time/DST and duration validation
+is authoritative. The pair is not a `CronEntry` and does not create another scheduler: Layer 5 uses it
+only to identify a session occurrence while an eligible absence exists and to derive the one ordinary
+next `AtJob`.
+
+#### CA2-3 — Restart eligibility conflicted with the no-historical-presence rule (resolved 2026-09-25)
+
+The former wording required the `presence.departure` that began the effective absence. Layer 4 resets
+its transition adapter after restart, so its first `away` seeds a baseline and emits no departure;
+Layer 5 also cannot query durable presence history. Treating the historical departure as a restart
+precondition would therefore disable a valid ongoing absence, or require an unnecessary new durable
+policy archive.
+
+**Decision.** A running process uses `presence.departure` only to request an immediate fresh
+evaluation. At bootstrap, an active matching planned-absence interval plus current stabilized
+`presence=away` establishes the effective absence directly. Layer 5 then derives only the next still
+pertinent job from that current snapshot and configuration. It neither persists nor recovers a
+pre-restart departure, replays missed work, catches up, or bursts calls. This common rule applies to
+both comfort trajectory and presence simulation; a calendar remains context rather than proof because
+the current stabilized presence state is independently required.
+
+#### CA2-4 — Descriptor audit minimization conflicted with common consent authority audit (resolved 2026-09-25)
+
+The former presence-simulation wording forbade resident identity in every record/audit projection, but
+the common `ReactionAuthorityTransition` stores `actor_ref`; consent and the required retain/revoke
+decision on resident-authority removal necessarily need attributable governance records. The same
+boundary applies to every descriptor, not only presence simulation.
+
+**Decision.** `actor_ref`, `created_by` and `staged_by` remain only in the common Layer-5 governance
+ledger: proposal review, reaction/configuration creation or staging, and authority transitions. No
+descriptor operational projection -- plan, preview, job, evaluation result, `ApplyStep`, execution audit
+or diagnostic -- may duplicate them. Descriptor data-minimization clauses constrain their operational
+records, never the shared governance ledger. Presence simulation now states this boundary explicitly;
+comfort trajectory and every future descriptor inherit it from Layer 5 §4.2.
+
+### Medium
+
+#### CA2-5 — Initial descriptor roster incorrectly claimed singleton bundles (resolved 2026-09-25)
+
+Layer 5 said all Initial-V3 descriptors declared singleton bundles and that multi-member bundles were
+future-only. This was already contradicted by `routine.actuation_bundle` and is additionally contradicted
+by presence simulation's finite concurrent light bundles.
+
+**Decision.** Bundle cardinality is declared by each core descriptor: singleton or a finite ordered
+multi-member bundle within its core-owned bound. It never selects another execution path. All shapes use
+the same staging, evaluation, complete-bundle admissibility and one-endpoint `ApplyStep` contract. An
+alternate bundle may be freshly derived only before admission; a known-invalid original bundle is never
+partially executed.
+
+### Low
+
+#### CA2-6 — `ReactionProposal` was incorrectly described as defined by Layer 1 (resolved 2026-09-25)
+
+Layer 5 called `ReactionProposal` a governance record “defined by Layer 1”, while Layer 1 explicitly
+classifies it as a Layer-5 workflow record, persisted by its own contract and not a `HouseFact`.
+
+**Decision.** Layer 5 owns and persists `ReactionProposal`; Layer 1 defines only its ontological
+distinction from the fact substrate. This is an ownership wording correction with no behavioral or
+schema impact.
+
+---
+
+## Post-CA2 full cross-spec coherence audit (2026-09-25) — resolved findings
+
+**Status:** resolved as specification findings. This reread of the authoritative Layer 0–5
+specifications, overview and recap after CA2 retains the decision history; the current layer
+specifications own the normative contracts.
+
+### High
+
+#### CA3-1 — Layer 0 and recap retained an obsolete prior-cycle-only Layer-4 DAG model (resolved 2026-09-25)
+
+Layer 0 §11 says a Layer-4 semantic resolver can read only prior-cycle outputs of other semantic
+resolvers. The recap repeats that claim in its Layer-4 and Layer-5 summaries. Layer 4's authoritative
+contract instead stages a deterministic topological DAG in which an edge reads one declared *same-cycle*
+upstream semantic claim; only explicitly declared `previous_cycle` values use Layer 0's prior-cycle
+snapshot. The stale model can add a cycle of latency or make a valid same-cycle resolver dependency seem
+illegal.
+
+**Decision.** Layer 4 owns its same-cycle semantic DAG and deterministic topological evaluation order.
+Layer 0 supplies only separately declared `previous_cycle` snapshot values and fresh engine context; it
+does not redefine semantic-edge timing. Layer 0 §11 and both recap summaries now state this model.
+`activity.sleeping` consuming same-cycle `occupancy=present` remains a concrete contract witness.
+
+### Medium
+
+#### CA3-2 — Obsolete `PolicyTemplate` / `ConfiguredPolicy` ontology remained outside Layer 5 (resolved 2026-09-25)
+
+Layer 5's authoritative mechanism is `ReactionDescriptor` -> `ConfiguredReaction`, but Layer 3, Layer
+4, the overview and one Layer-5 prose sentence still use the superseded `PolicyTemplate` /
+`ConfiguredPolicy` vocabulary. This is more than cosmetic because Layer 3 still contrasts a direct ECA
+Reaction with learner-proposed “policy templates”, although authoring origin is now a property of one
+Reaction-descriptor mechanism. The terminology must be normalized without reintroducing two action
+paths.
+
+**Decision.** `ReactionDescriptor` -> `ConfiguredReaction` is the sole generic action-bearing
+mechanism. `admin_direct` and `learner_proposal` are authoring origins of that one descriptor, never
+separate evaluators or execution paths; Layer 3 may submit only candidates for compatible
+`learner_proposal` descriptors. The remaining normative old vocabulary in Layer 3, Layer 4, Layer 5
+and overview is normalized accordingly. Historical backlog entries retain their original terminology.
+
+#### CA3-3 — Comfort-trajectory absence semantics drifted between Layer 3 and Layer 5 (resolved 2026-09-25)
+
+Layer 5 now establishes an effective absence at bootstrap from current stabilized `presence=away` plus
+an active planned-absence interval; `presence.departure` requests an immediate fresh evaluation only
+during a running process, while `presence.return` is terminal cancellation. Layer 3 still says the
+descriptor “consumes observed departure/return episodes” without this bootstrap distinction. The latter
+wording can be read as retaining an observed departure as a mandatory eligibility condition, the rule
+CA2-3 intentionally removed.
+
+**Decision.** `presence.departure`/`presence.return` remain generic Layer-4 semantic episodes, while
+current-absence eligibility is declared by each absence-based descriptor rather than every Reaction.
+For both currently defined planned-absence descriptors, comfort trajectory and presence simulation,
+the effective absence requires an active matching plan plus current stabilized casa `presence=away`.
+Comfort trajectory now stages the same non-null casa `Stability.to_true` prerequisite already explicit
+for presence simulation. During a running process departure requests a fresh evaluation; bootstrap
+uses only fresh current conditions and committed return cancels future work. Layer 3's two comfort
+summaries now refer to this Layer-5 contract without redefining it. Historical departure/return cohorts
+remain a distinct and correct learning concern.
+
+#### CA3-4 — Common governance-identity restriction omitted required Layer-5 configuration records (resolved 2026-09-26)
+
+Layer 5 §4.2 says `staged_by` is restricted to proposal review, reaction/configuration creation or
+staging, and authority transitions. Its own schemas also require `staged_by` on
+`EnvironmentalGuardProfileGeneration` and `ComfortTrajectoryPrerequisiteGeneration`. Those are valid
+common Layer-5 configuration/governance records but are not named by the restrictive enumeration. The
+rule should state the intended complete class rather than inadvertently prohibiting fields its schemas
+require.
+
+**Decision.** `actor_ref`, `created_by` and `staged_by` are permitted only in common Layer-5
+governance or immutable administrator-configuration records: proposal review, Reaction
+creation/configuration generations, authority transitions, `EnvironmentalGuardProfileGeneration` and
+`ComfortTrajectoryPrerequisiteGeneration`. A future type may retain one only when it belongs to that
+same common class. Operational plans, preview, jobs, evaluation results, `ApplyStep`s, execution audits
+and diagnostics remain identity-free.
+
+---
+
+## Full V3 specification audit — CA4 (2026-09-26; revalidated 2026-09-27)
+
+**Audit status:** complete. **Correction status:** corrections are in progress. This audit records specification changes, not runtime implementation.
+
+**Scope and method.** A line-by-line reread covered all six Layer 0–5 specifications in `docs/specs/v3/`, the architecture overview, both PlantUML diagrams, `v3_architecture_recap.md`, its Graphviz diagram, all five `v3_*_draft.md` documents, and `specs/INDEX.md`. The review used the current local files, including uncommitted changes, and cross-checked the relevant decisions and previous audit closures in this backlog. Each retained finding below identifies a concrete contradiction, a missing contract, or a documentation defect and includes a closure criterion. Historical drafts are subordinate to the layer specifications: an obsolete historical decision is not itself a new normative defect.
+
+This is an internal specification-coherence audit, not a V2 implementation audit or independent verification of external scientific sources. The original completed reread found CA4-31–38; the later CA4-01 closure audit records separately verified CA4-39–50 below, and the 2026-10-04 post-CA4-01 full reread records CA4-51–60. It cannot prove that no further defect exists; no additional confirmed issue from this pass is intentionally omitted.
+
+**Revalidation of the original appendix.** CA4-01–30 retain their identifiers for tracking. Their English descriptions replace the original Italian text. Claims were narrowed where the earlier wording exceeded the evidence: CA4-01 was subsequently reopened for the 2026-09-28 internal-divergence product decision; freshness in persisted history is distinct from freshness of newly evaluated live facts (CA4-05); successful service completion is not inherently a false claim of physical success (CA4-19); and nested checkpoint data is not proven unrepresentable merely because it must satisfy a depth bound (CA4-28). These narrowed items remain open for the specific residual defects stated below. Already resolved CA/RC/CA2/CA3 decisions are not reopened wholesale. CT-4 remains the existing calibration/release gate and is not duplicated here.
+
+**Severity.** `P0 / Critical`: contradictory authorization rules. `P1 / High`: potentially incorrect action/data behavior or a missing contract required to implement an Initial-V3 capability consistently. `P2 / Medium`: an ambiguous algorithm, lifecycle, schema, or validation requirement. `P3 / Low`: documentation maintenance. Risks describe possible implementations of the written contracts, not observed production failures. The original entries are grouped by severity; later appendices retain discovery order and state each finding's priority explicitly. Stable IDs are deliberately not renumbered.
+
+| Severity | IDs | TODO | IN_PROGRESS | DONE | NOT_APPLICABLE |
+|---|---|---:|---:|---:|---:|
+| P0 — Critical | CA4-01 | 0 | 0 | 1 | 0 |
+| P1 — High | CA4-02–19, CA4-31, CA4-33–34, CA4-36, CA4-39–47, CA4-51–52, CA4-64–66, CA4-70, CA4-86–87, CA4-99–100 | 0 | 0 | 41 | 0 |
+| P2 — Medium | CA4-20–28, CA4-32, CA4-35, CA4-37–38, CA4-48–50, CA4-53–58, CA4-61–63, CA4-67–69, CA4-71–76, CA4-79, CA4-83, CA4-85, CA4-88–92, CA4-95–96, CA4-98, CA4-101–104, CA4-106–117 | 0 | 0 | 60 | 1 |
+| P3 — Low | CA4-29–30, CA4-59–60, CA4-77–78, CA4-80–82, CA4-84, CA4-93–94, CA4-97, CA4-105 | 0 | 0 | 14 | 0 |
+| **Total** | **117 findings** | **0** | **0** | **116** | **1** |
+
+**Tracking rule.** On taking an item, change its status to `IN_PROGRESS` and record owner and start date. Mark it `DONE` only after the owning specification, affected references, and acceptance criteria agree; attach the change and verification references. If subsequent evidence rejects an item, retain it as `NOT_APPLICABLE` with the reason. Update the counts above. Specification closure and runtime implementation are separate activities.
+
+### P0 — Critical
+
+#### CA4-01 — Hold authority and observed divergence
+
+**Status:** DONE (2026-10-04; specification readiness). Reopened 2026-10-03 after the earlier closure missed depth-two serialization and multi-channel follow-up identity. The user approved A1/B1/C2; all three are applied. This does not claim runtime implementation or testing.
+
+| Decision | Current contract |
+|---|---|
+| A1 — scalar facet projection | Target facet values are lossless bounded canonical JSON text; the follow-up event uses flat `expected.<facet>` and `observed.<facet>` keys. |
+| B1 — per-channel follow-up identity | Core hashes Reaction/generation/activation, boundary and Actuator/channel into one stable operation id per channel; outbox, retry, recovery and notification keys use it. |
+| C2 — complete inline hold audit | Staging proves the maximum complete `HoldLifecycleValue` fits Layer 1's depth-two/8 KiB limits, or rejects the composition. No detail store or special queue path remains. |
+
+**Closure evidence:** [Nine serialized value/projection examples](specs/v3/ca4_01_serialization_examples.md) validate shape, canonical facets, depth/size, source maps and operation ids. Light and HVAC use Initial-V3 descriptors; the valve case is marked as a future-descriptor serialization example, not an executable Initial-V3 outcome. T10/T11/T17/T18 and new T20/T21 pass their document-level counterexample review; the field matrix covers all 90 fields of nine named types. After aligning the current diagrams and recap, the expanded regex gate classified 243 matching lines as 238 coherent, five marked historical (including the retired Graphviz source) and zero normative residues; `git diff --check` passed. The [full review record](ca4_01_review_record.md) retains every decision, trace, matrix row and historical note.
+
+**Owners and boundaries:** [Layer 0 §4/§6/§13](specs/v3/layer0_runtime_spec.md), [Layer 1 §3–4/§10](specs/v3/layer1_substrate_spec.md), [Layer 2 §6](specs/v3/layer2_registries_spec.md), [Layer 5 §3.2/§6/§7.2/§8](specs/v3/layer5_action_reactions_spec.md), [overview](specs/v3/architecture_overview_defined_layers.md), [recap](v3_architecture_recap.md). Layer 6 must declare bounded renderer output for the follow-up fact. CA4-02 and CA4-17 have separately closed shared admission and dispatch fencing; CA4-18, CA4-38 and CA4-39 retain their separate open scopes.
+
+#### CA4-02 — Shared hold admission and command ownership contract
+
+**Status:** DONE (2026-10-04; specification readiness). **Type:** shared interface/arbitration contract. **References:** [Layer 0 §6](specs/v3/layer0_runtime_spec.md), [Layer 4 §5.1](specs/v3/layer4_domain_spec.md), [Layer 5 §3.2, §6](specs/v3/layer5_action_reactions_spec.md). This does not claim runtime implementation or testing.
+
+**Original gap, now closed:** Layer 5 needed live hold and in-flight ownership inputs plus order-independent arbitration for two Reactions targeting the same channel. Persisted hold facts remain audit, not authority. The Initial-V3 precedence-exception table is explicitly empty; no implicit safety/security winner exists.
+
+**Decision and rationale:** Layer 0 §6.1.1 owns a frozen, scope-aware hold projection; Layer 5 §6.0 owns the frozen in-flight ownership projection and whole-cycle single-writer arbitration. Layer 4 transports both in `DecisionSnapshot` and includes their fingerprints in snapshot identity. After individual non-ownership admission, two bundles contending for any one channel both abstain from action, including conflicting targets, disjoint facets, and identical values. The user confirmed all three cases on 2026-09-28. Initial V3 has no implicit safety/security preemption. This follows the product decision of 2026-09-27: conflicts block both unless a future explicit versioned core exception is approved. Hold matching uses the exact registered Actuator channel and staged whole-channel or changed-facet scope in Layer 0 §6, not a functional domain or descriptor namespace.
+
+**Specification verification:** Layer 0 §6.1.1 owns the frozen `HoldAdmissionView`; Layer 5 §6.0 owns the frozen `CommandOwnershipView` and whole-cycle arbitration; Layer 4 §5.1 transports both and includes their fingerprints in `snapshot_id`. A default whole-channel hold blocks all automatic calls on that channel. Under staged changed-facet scope, a held power facet blocks a direct power command and a brightness command whose declared HA effects also turn power on, while a genuinely disjoint facet remains eligible. Two eligible bundles claiming one channel both receive `command_ownership_unavailable` regardless of evaluation order, including opposing targets, disjoint facets and identical values. A bundle that fails a non-ownership guard claims nothing; a multi-member bundle with one contested key reserves none. Atomic reservation, same-bundle retry, lease lifetime and fresh-read handling after restart are specified in Layer 5 §6.0 and §6.0.1. These are document-level counterexamples, not runtime tests. **Separate scopes:** CA4-17 has closed the asynchronous dispatch fence; CA4-27 remains open for cross-layer generation activation. CA4-19 already closed uncertain physical-outcome reconciliation.
+
+#### CA4-03 — Recovery baselines lose channel, partial-target, and authority information
+
+**Status:** DONE (2026-10-05; specification readiness). **Type:** cross-layer mismatch. **References:** [Layer 0 §7.4](specs/v3/layer0_runtime_spec.md), [Layer 2 §6.1](specs/v3/layer2_registries_spec.md), [Layer 5 §4.2, §6](specs/v3/layer5_action_reactions_spec.md). This does not claim V3 runtime implementation.
+
+`RecoveryTargetSnapshot` is last-write-wins per `entity_id`, although an Actuator can have multiple channels and a target can specify only some facets. Successive independent commands can overwrite information needed for reconstruction. The baseline records an Actuator fingerprint but no originating Reaction/configuration generation. Current policy remains the action gate, but the mapping from an old baseline to its current authorizing policy after removal, edit, or revocation is unspecified.
+
+**Correction:** define baseline granularity, partial-target merge, and association with current authority, including `require_confirmation`. **Closure:** recover two channels and successive partial targets after one originating policy is revoked; retain only the intent admitted by the explicitly defined current-policy rules.
+
+**Approved resolution and verification:** the developer chose to discard target facets from a removed or consent-revoked Reaction. Layer 0 now coalesces one bounded snapshot per `(actuator_id, controlled_channel)`, replacing only targeted facets and retaining their trusted Reaction-generation or direct-command anchor. Layer 5 filters every Reaction facet against current automatic authority and runs the merged target through normal admission; direct facets still need the current Actuator recovery policy and safety checks. Layer 2 cutover discards changed endpoint, execution fingerprint or recovery policy. CA4-39 uses the resulting baseline identity in confirmation proposals. The [CA4-03 review](specs/v3/reviews/CA4-03.md) covers mixed channels, partial targets, revocation and incompatible merges. CA4-45 separately adds this frozen input to `DecisionSnapshot`.
+
+#### CA4-04 — Retention can report completeness after deleting the boundary state
+
+**Status:** DONE (2026-10-05; specification readiness). **Type:** algorithmic defect. **References:** [Layer 0 §4.0–4.3](specs/v3/layer0_runtime_spec.md), [Layer 3 §4.2](specs/v3/layer3_learning_spec.md), [Layer 5 §5.1](specs/v3/layer5_action_reactions_spec.md).
+
+Protecting only the latest state record does not preserve the predecessor needed at a historical window's left boundary. With `A` at day 0, `B` at day 20, a 14-day retention window, and a query for days 10–21, ordinary pruning may delete `A`. The query is inside retention but cannot reconstruct days 10–20. The meaning of `last_early_pruning_at` also needs to distinguish discarded-record time from maintenance time.
+
+**Correction:** retain the necessary boundary predecessor or report the missing reconstruction coverage; apply equivalent rules to the memory buffer. **Closure:** both ordinary time pruning and count pruning return the correct initial state or an explicit truncated result, never an apparently complete unseeded interval.
+
+**Approved resolution:** report incomplete/truncated history when the predecessor or
+buffer observation coverage cannot be established; do not retain an additional
+predecessor solely for the query. [CA4-04 impact and scenario review](specs/v3/reviews/CA4-04.md)
+records the durable, short-term, event and consumer cases. This is specification
+review, not a V3 runtime result.
+
+#### CA4-05 — Change timestamps and observation freshness are conflated
+
+**Status:** DONE (2026-10-07; specification readiness). **Type:** temporal-semantic mismatch. **References:** [Layer 0 §4.0–4.4](specs/v3/layer0_runtime_spec.md), [Layer 1 §4.1](specs/v3/layer1_substrate_spec.md), [Layer 2 §3.2](specs/v3/layer2_registries_spec.md), [Layer 3 §4.2](specs/v3/layer3_learning_spec.md).
+
+Write-on-change leaves persisted records and the current index unchanged for identical fingerprints. Layer 1 nevertheless describes `now - fact.when` as sufficient freshness, and Layer 3 uses historical `max_age` gates. Repeated confirmations of an unchanged temperature are indistinguishable in that history from an old unconfirmed observation. This does not establish that a freshly evaluated live fact is necessarily stale. Separately, the historical phrase “latest available state” can skip a newer unavailable record, contrary to unavailable-state semantics.
+
+**Correction:** distinguish transition time, observation freshness, and continuity; resolve the latest record before testing availability. **Closure:** stable refreshed readings, abandoned sources, and unavailable intervals have distinct historical behavior without requiring redundant full-fact writes every cycle. See CA4-33 for process downtime.
+
+**Approved resolution:** `HouseFact.when` is the accepted transition instant;
+identical observations append no fact or per-cycle confirmation row. Layer 0
+uses durable stream-gap boundaries only for known breaks, in addition to its
+existing process interruption and retention coverage. A staged report-age
+gate uses HA `last_reported`, not `last_updated`; expiry starts the required
+stream's gap at the known expiry even if noticed later. Sources with no
+declared report-age gate keep their HA current-state semantics until an
+observable failure; Heima does not claim to detect a silent physical fault.
+Layer 3 removes transition-age `max_age` from state as-of features and point
+outcomes, resolves the latest state before checking availability, and excludes
+intervals with source/process gaps. The [CA4-05 impact and scenario review](specs/v3/reviews/CA4-05.md)
+records temperature, change-only source, unavailable/recovery and solar cases.
+This is specification review, not a V3 runtime test.
+
+#### CA4-06 — Value-only stabilization suppresses required epistemic changes
+
+**Status:** DONE (2026-10-05; specification readiness). **Type:** normative contradiction. **References:** [Layer 2 §5.2](specs/v3/layer2_registries_spec.md), [Layer 0 §4.0, §4.2](specs/v3/layer0_runtime_spec.md).
+
+The stability algorithm suppresses a new fact when the candidate value equals the committed value. Persistence instead requires changes in confidence, availability, or source fingerprint to remain observable at an unchanged value. Comparing against the value of an unavailable fact is also invalid because that value is undefined. There is a related provenance gap: a precedence fusion's `source_id` remains its `fusion_id`, and its configuration fingerprint remains unchanged when it selects a different input. With equal value/confidence, recording the selected input only in evidence does not preserve the source handoff, because evidence is excluded from write-on-change.
+
+**Correction:** value dwell compares only available values; publication compares the full `FactChangeFingerprint`. A stable `FactSource.route_fingerprint` records the evaluated input route of each fusion separately from configuration identity. **Closure:** `True/.9 -> True/.2`, a same-value precedence handoff, and `unavailable -> True` produce the required updates without reading undefined values or incorrectly restarting dwell. [CA4-06 impact and scenario review](specs/v3/reviews/CA4-06.md) records the cases; no V3 runtime test was run.
+
+#### CA4-07 — Physical-evidence confidence contradicts its acceptance example
+
+**Status:** DONE (2026-10-05; specification readiness). **Type:** mathematical ambiguity with a contradictory test. **References:** [Layer 2 §5.3, §9](specs/v3/layer2_registries_spec.md).
+
+The formula sets support to the confidence-weighted true score and total to the sum of selected group votes. If total means those weighted votes, a sole immediate primary with weight 1 and confidence .2 gives `.2/.2 = 1`, whereas acceptance requires correspondingly low confidence. Treating total as a count of groups instead can give support greater than total with weights above 1. A zero-confidence immediate-primary case also needs an explicit zero-total rule.
+
+**Correction:** the numerator remains the winning confidence-weighted group score; the denominator is the sum of configured directional weights of retained, non-conflicted groups before their confidence multipliers. **Closure:** numerical examples for low/zero-confidence primaries, weights above 1, correlated groups, and conflicting evidence satisfy both the declared meaning and `[0,1]` bounds. [CA4-07 impact and scenario review](specs/v3/reviews/CA4-07.md) records the check; no V3 runtime test was run.
+
+#### CA4-08 — The prescribed fast/confirmed composition cannot satisfy formula staging
+
+**Status:** DONE (2026-10-05; specification readiness). **Type:** non-composable contract. **References:** [Layer 2 §2.3, §5.3](specs/v3/layer2_registries_spec.md).
+
+The composition requires two intermediate fusions and a final fusion. `physical_evidence.weighted_evidence` permits only the final room/casa physical output names and Sensor evidence inputs. Two intermediate physical outputs at the same scope collide; distinct intermediate names or Fusion inputs fail its validator. A generic quorum is not specified as preserving the same admission/correlation guarantees.
+
+**Correction:** the developer chose one existing physical-evidence fusion: `immediate` primary for the fast route and independent corroborating-group quorum for confirmation. **Closure:** a complete two-route fixture passes staging with one physical output and no illegal intermediate inputs, while one correlated group cannot forge quorum. [CA4-08 impact and scenario review](specs/v3/reviews/CA4-08.md) records the cases; no V3 runtime test was run.
+
+#### CA4-09 — Routine and correction learning lack the required historical actuation data
+
+**Status:** DONE (2026-10-07; specification readiness; owner: Codex). **Type:** incomplete data interface. **References:** [Layer 0 §4/§5.1.1](specs/v3/layer0_runtime_spec.md), [Layer 2 §6.1](specs/v3/layer2_registries_spec.md), [Layer 3 §4.4.2–4.4.3](specs/v3/layer3_learning_spec.md), [Layer 5 §6–6.1](specs/v3/layer5_action_reactions_spec.md).
+
+`actuator.resident_control` contains actuator/channel/edge identity but no observed target or facet values, and no specified historical join supplies the complete routine member target. Correction counts require every completed ApplyStep, including zero-correction and superseding actions; execution audit has no declared HouseFact history contract supplying those anchors. Targeted-facet attribution and exclusion of Heima-originated observations need the same normalized linkage. The correction section also restricts input to resident-control events while allowing an external/unknown classification without declaring its input route.
+
+**Correction:** define minimal privacy-preserving historical action, observed-target, completion, and attribution projections, including configuration identity, joins, deduplication, and censoring. **Closure:** reconstruct a brightness routine and correction samples with zero, one, multiple, external/unknown, and superseding controls solely through the permitted historical interface.
+
+**Approved resolution and verification:** Layer 0 projects one bounded
+write-on-change `actuator.channel_state.<digest>` state per registered
+Actuator channel, with canonical post-edge facets, exact changed facets,
+edge id and verified origin. The existing three-field
+`actuator.resident_control` event remains unchanged and joins by edge id;
+the routine descriptor's versioned observed-member projection must produce
+one semantic target and pass the normal forward translation round trip.
+Layer 5 publishes only admitted target lifecycle phases (`decision`, first
+`complete_observation`, `closed`) under one `apply_step_id`; the existing
+`actuator.correction` event alone supplies resident counts. External/unknown
+edges can yield diagnostics but never resident learning evidence. Layer 3
+joins these typed histories, retention and `ObservationCoverage`; no
+observation, an unavailable bulb after a wall-switch power cut, process
+gap, revocation or superseding decision cannot become a zero sample.
+The [CA4-09 impact and scenario review](specs/v3/reviews/CA4-09.md)
+checks same-value reads, already-satisfied/late targets, 0/1/2+ counts,
+routine target projection, external controls and recovery. V3 runtime has
+not been implemented or tested.
+
+#### CA4-10 — Semantic transition triggers have no declared current-cycle before/after input
+
+**Status:** DONE (2026-10-05; specification readiness). **Type:** snapshot-barrier mismatch. **References:** [Layer 0 §4.1](specs/v3/layer0_runtime_spec.md), [Layer 4 §5.1](specs/v3/layer4_domain_spec.md), [Layer 3 §4.4.3](specs/v3/layer3_learning_spec.md), [Layer 5 §5.1–5.2, §7](specs/v3/layer5_action_reactions_spec.md). This does not claim V3 runtime implementation.
+
+A routine may trigger on a completed Layer-4 output transition. The intake group, however, contains Layer-2 changes; the frozen history precedes Layer-4 output, and the semantic map supplies current conclusions. No generic semantic before/after pair is declared for the Layer-5 `state_transition` primitive. Explicit episode adapters cover only their registered transitions and do not create a generic mirror of every semantic state.
+
+**Correction:** define the permitted semantic transition input at the barrier or restrict such triggers to explicitly registered episodes. **Closure:** a routine triggered by a Layer-4 state change fires once in the intended cycle using only the completed snapshot, including unchanged and unavailable cases.
+
+**Approved resolution and verification:** the developer chose one typed previous/current pair. Layer-5 staging declares the exact state key for Layer 0's in-memory `previous_cycle`; after Layer 4 completes, the coordinator places its current state and sealed predecessor in `DecisionSnapshot.state_transition_inputs`. Layer 5 compares canonical typed values within that snapshot, fires on one net transition, treats unchanged values as `not_triggered`, and abstains on unavailable, missing, restarted or changed-producer predecessors. Explicit episode adapters remain for individual event meanings. The [CA4-10 review](specs/v3/reviews/CA4-10.md) covers same-cycle, unchanged, unavailable and restart cases.
+
+#### CA4-11 — Profile-free admin-direct descriptors lack part of the generic plan contract
+
+**Status:** DONE (2026-10-07; specification readiness). **Type:** residual gap after CA2-1. **References:** [Layer 5 §3.1–3.2, §4.2, §5.1, §7.2](specs/v3/layer5_action_reactions_spec.md), [Layer 3 §6.5](specs/v3/layer3_learning_spec.md). This does not claim V3 runtime implementation.
+
+CA2-1 correctly permits `relation_profile=None` with a descriptor-level direct guard contract. Generic runtime slots, comparisons, and temporal shape still refer to the relation-profile policy facet, and the envelope rule refers to its axes. The alternative guard contract supplies capabilities, not a complete alternative source for all those declarations.
+
+**Correction:** specify the direct descriptor's source of slots, temporal primitives, parameters, and applicable envelope axes without inventing a learner relation profile. **Closure:** fully compile and validate presence simulation with no relation profile, through the ordinary shared plan pipeline.
+
+**Approved resolution and specification verification:** the frozen descriptor
+version supplies the base typed slot, temporal-plan, comparison, parameter,
+bundle and envelope-axis grammar. A learner relation profile narrows that
+grammar; a profile-free direct generation uses it with the exact
+descriptor-level guard contract. Both compile to the same plan and action
+path. `CanonicalEnvelope` remains mandatory: learned cells retain positive
+measured support and calibration, while direct cells have both evidence
+fields absent. Presence simulation declares zero axes and one empty-key
+direct cell, with active calendar, stabilized presence, session, guards,
+authority and admission checked separately. Future direct descriptor
+versions declare typed slots, pure versioned partitions and bounded joint
+cells. A step-programmed Reaction reuses its descriptor-version activation
+start criteria in the existing plan trigger field; departure, calendar
+refresh and due jobs request re-evaluation, including a fresh bootstrap
+start without a fabricated departure. The [CA4-11 impact and scenario
+review](specs/v3/reviews/CA4-11.md) covers normal, unavailable, restart,
+concurrent-request, cancellation and authority cases. V3 runtime has not
+been implemented or tested.
+
+#### CA4-12 — The initial catalog and candidate schema are not mutually complete
+
+**Status:** DONE (2026-10-11; specification readiness). **Type:** incompatible vocabulary and missing schema variants. **References:** [Layer 3 §4.8, §6.4–6.6](specs/v3/layer3_learning_spec.md), [Layer 5 §3, §7](specs/v3/layer5_action_reactions_spec.md).
+
+The earlier mismatch between Layer 3's `reduce_solar_gain` and Layer 5's `limit_solar_gain` was resolved by using the latter exact ID in both contracts. The earlier omission of `thermal_shading` from the initial profile enumeration has also been corrected. The room-neutral `humidity_extraction` and routine relation profiles still lack corresponding complete evidence/policy entries. The earlier common candidate imposed positive numeric deltas and predicted effects on every member, including routines; the partial correction below removes that false requirement but does not close the catalog gap.
+
+**Correction:** publish one versioned descriptor/origin/profile/objective/intent/schema matrix and a typed routine variant where environmental fields do not apply. **Closure:** every initial descriptor has a complete valid example; no placeholder outcome unit or fictitious effect is needed to satisfy mandatory fields.
+
+**Candidate-schema decision (2026-10-07; partial):** keep the outer
+`ReactionDescriptorCandidate` unchanged. Its member has an optional typed
+`NumericOutcomeRequirement`, required only when the exact descriptor/profile
+defines a per-member numeric response. Environmental response thresholds
+remain stable candidate semantics; comfort trajectory and routine members
+carry no fabricated numeric delta. Measured response, thermal reachability
+and whole-bundle routine frequency remain in the exact typed artifact and
+refreshable proposal evidence, so compatible retraining does not create a
+new candidate. See [the CA4-12 impact and scenario record](specs/v3/reviews/CA4-12.md).
+The solar objective ID and the older §6.6 fingerprint wording were aligned
+in the same review; neither is an outstanding CA4-12 gap.
+CA4-12 remains TODO until the profile/catalog matrix, the routine artifact's
+closed keyed validation-report schema and exact relation-profile/validator
+registration, and one valid example for every Initial-V3
+descriptor are complete. The routine output schema and duplicate-effect
+consolidation below are partial corrections, not catalog closure.
+The [Initial-V3 registration audit](specs/v3/reviews/CA4-12.md) now lists
+the six descriptor paths and distinguishes established joins from missing
+concrete entries. It is a verification inventory, not a second runtime
+catalog or authority source; unresolved cells still block closure.
+The developer has approved both `admin_direct` and `learner_proposal` for
+Initial-V3 `environment.solar_shading` and `environment.external_exchange`.
+This resolves those two origin sets only. Their profile-free direct guard
+contracts and finite direct envelope cells still need exact registration
+before either direct path can stage (registered in slices 12a and 12b);
+the extraction origin set is registered in slice 12c.
+The approved common-contract correction now keys required guards by
+descriptor-validated `(action_intent, semantic_variant_id)` and lets a
+descriptor's direct envelope use its own fixed axis subset, including the
+one empty-key cell when its typed trigger and guards already constrain the
+action. The same descriptor may retain richer supported learned cells.
+For external exchange, `thermal`, `air_quality` and `hygrometric` are
+validated purpose variants; their exact required capability sets and direct
+guard contract IDs remain open. This avoids both a union of unrelated guards
+and a second evaluator. The direct envelope shape is resolved, but complete
+direct registrations/examples still block CA4-12 closure.
+
+**Extraction entry and subsequent control (approved clarification; program open):**
+for one `environment.air_extraction` activation, a fan already active at the
+qualifying start is untouched, including speed and eventual stop, regardless
+of origin or target match. An initially inactive fan may subsequently be
+started, changed in speed and stopped by steps actually declared for that
+Reaction and passing ordinary admission. Layer 5 §7 now makes the fresh
+inactive entry state a pre-target condition; the active case creates no
+`already_satisfied` Heima target anchor. Layer 3 §4.8 retains observed entry
+state, physical active/speed/stop transitions and verified origin as separate
+learning evidence; an active-at-entry no-op is not a Heima-start effect
+sample. This choice does not change generic hold or other descriptors.
+The earlier Layer-5 one-shot draft specifies only an `activate_extraction`
+target, with no modification/terminal step or normal exit. The approved
+Initial-V3 descriptor requires a developer-registered step-programmed
+specialization; that draft cannot stage as a complete extraction program.
+Its implementation must declare typed start, target-modification and end
+rules, including the target bounds appropriate to its Actuator channel.
+No universal speed or on/off branch is added to Layer 5. See the
+[CA4-12 scenario review](specs/v3/reviews/CA4-12.md); no V3 runtime test ran.
+
+**One registered program interface (approved direction, generic contract aligned):**
+the descriptor version registers its pure `program_evaluator` specialization;
+its compiler persists only canonical parameters and typed bindings in the
+existing `ReactionEvaluationPlan`. Layer 5 resolves that exact version and
+calls `evaluate_program` with the frozen snapshot and activation state. The
+specialization selects start, target change, wait, verified normal end or
+abstention and supplies each proposed step's typed target/parameters. Relevant typed
+events and the one timed next-step slot request that same evaluation; they
+do not create a second trigger or action path. A simultaneous event and due
+timer resolve to one descriptor-defined effective target and stable step id
+per channel, with ambiguous output abstaining. `normal_exit_contract` is the
+terminal rule inside this evaluator. A step selected by an event can release
+a `next_reaction_step` hold only with a staged current-state continuation
+that survives the mandatory fresh snapshot; Layer 5 retains only a bounded
+process-local pending boundary token, never a frozen command or replayable
+event. The extraction implementation must specialize this interface for its
+start/change/end decisions; its concrete conditions and bounds remain open
+CA4-12 work. There is no fan-specific Layer-5 executor or V3 runtime test.
+
+**Managed episode after restart (approved, partial contract):** a descriptor
+with a declared ongoing program may opt into resumption only after a fresh
+inactive entry and a physically confirmed Heima inactive-to-active edge.
+Layer 5 records a compact open/closed per-channel state through Layer 0's
+ordinary end-of-cycle batch at episode opening and closure; there is no
+per-command flush, periodic write or speed-step update. A committed open
+state survives ordinary retention, but a crash before the opening batch
+commits leaves no proof. After restart, current Reaction authority, fresh
+physical state and current continuation/end rules determine whether a new
+activation may act. No hold, old timer, missed step or unobserved learning
+interval is restored. At every restart, a channel active on its first fresh valid reading
+without usable proof is left untouched regardless of its current trigger and
+Layer 5 emits `active_channel_unmanaged_after_restart` through the existing
+availability occurrence; Layer 6 owns the resident notice and uses a new
+process-run delivery key. Once reported,
+the issue persists while the channel remains actively unmanaged, even if
+the initiating Sensor ceases to qualify; only a fresh inactive reading or
+valid proof resolves it, without a false claim that Heima switched it off.
+Heima never infers ownership
+from an `already_satisfied` target, a matching external action or a recovery
+checkpoint. The earlier one-shot extraction draft had
+`managed_episode_resumption=False`; the required Initial-V3 ongoing
+specialization declares `managed_episode_resumption=True` and fixed-duration
+hold release. Its concrete start/change/end rules remain open CA4-12 work. See the
+[CA4-12 restart scenarios](specs/v3/reviews/CA4-12.md); no V3 runtime test ran.
+
+**Room-neutral humidity trigger (approved, partial contract):** the current
+descriptor ID is `environment.air_extraction`; its proposed
+`humidity_extraction` relation profile is not registered as complete evidence
+and policy output yet. The descriptor applies to any registered room with a
+compatible extraction fan. It selects exactly one typed relative-humidity
+trigger: `level_crossing`, `delta_over_window`, or `rate_over_window` with a
+staged positive bounded window for the latter two. Occupancy is a declared
+current-room condition only where the configuration requires it. Layer 5 §7
+and Layer 3 §6.5 now carry that grammar and its context axes; the profile's
+full schema, objective/intent matrix, observed outcome and example remain
+open CA4-12 work. The former bathroom/occupied names in the dated L5-12
+history above are historical, not aliases for a current descriptor.
+
+**Common environmental transition anchor (approved, partial contract):**
+Layer 3 §4.8.1–4.8.2 now permits one profile-declared observed transition on
+a staged registered Sensor state or Actuator channel, using Layer 0's
+`actuator.channel_state.<digest>` history for the latter. The exact logical
+channel, observable-state contract and changed facets are validated; the
+first valid post-gap state, a command result and an unrelated facet are not
+anchors. Existing cover/opening/HVAC profiles retain their declared physical
+meaning. The required Initial-V3 extraction profile and later humidifier or
+dehumidifier profiles use the same learner mechanism but must register their
+own outcomes, confounders and policies. The
+`humidity_extraction` registration remains open; the generic anchor alone
+does not authorize a new proposal or action. See the [CA4-12 scenario review](specs/v3/reviews/CA4-12.md).
+
+**Separate estimates for every program phase (approved, partial contract):**
+Initial-V3 learning must estimate observed response for physical start,
+bounded target modification and termination, not merely retain those edges
+as history. The versioned relation profile declares finite, disjoint
+`transition_class_id`s with typed pre/post and comparable stable-reference
+matchers; `EnvironmentalEpisodeLearner` uses its existing episode, cohort,
+artifact and validation paths separately for each class. The
+`environmental_response.v1` cell key includes class, profile, context and
+horizon. A modification class distinguishes direction and bounded
+pre/post target range; no on/speed/off pooling, generic speed branch or
+device-specific learner is introduced. Estimates remain conditional
+observed contrasts, not automatic command authority. An estimate-dependent
+step is suppressed if its exact class/context/horizon cell is ineligible; an
+independently declared deterministic step can still pass current admission.
+Verified normal exit can close the activation even when its
+estimate-dependent terminal target is skipped and reported. This is the
+approved general missing-estimate rule; no generic terminal target or
+cross-class fallback is inferred. Exact extraction matchers, horizons and
+objective/intent registration remain open CA4-12 work. The current candidate's
+single objective and member-level numeric threshold do not yet bind a
+specific class to each programmed step; a learned multi-step proposal stays
+ineligible until that mapping is registered and validated. The
+[CA4-12 review](specs/v3/reviews/CA4-12.md) records the residue audit and
+cross-kind scenarios; no V3 runtime test ran.
+
+**Learned program decision (approved clarification; partial):** the
+developer declares finite legal targets, typed current conditions and
+step-to-class mapping. Heima learns the observed response of the exact
+physical transition from eligible local histories, including correctly
+attributed resident or external actions only where the profile's cohort and
+confounder rules allow them. A modification requires both a currently
+qualifying need and an eligible conservative response under the reviewed
+objective and practical threshold; a favorable historic contrast alone
+cannot select a step. The developer does not preassign a speed's extraction
+rate or mark later targets indispensable. Current adequacy suppresses an
+unneeded modification without changing an independently declared normal
+exit. This uses the existing candidate, artifact, program evaluator and
+admission path. The exact `humidity_extraction` conditions, matchers,
+horizons and objective/intent mapping remain open; this clarification does
+not mark CA4-12 DONE. See the [review](specs/v3/reviews/CA4-12.md).
+
+**Whole-bundle frequency decision (2026-10-07; partial):** one routine
+output record represents one canonical bundle/context cell, not one member.
+Layer 3 now defines the previously missing subject baseline as the fraction
+of eligible sliding-window start-time exposure whose full assembly window
+contains the complete bundle. The initially written UTC-epoch grid was
+rejected because it could split a pattern at an arbitrary boundary; no such
+grid remains in the normative routine contract. An offline interval sweep
+uses existing event and coverage boundaries, without periodic device
+readings. Standard lift is conditional frequency divided by subject baseline
+frequency; 1 is no association. An empty or zero baseline gives no finite
+lift and cannot qualify a proposal. Overlapping starts are correlated time
+exposure, not independent episode support; validation resamples complete
+temporal blocks. A baseline window does not create a trigger episode or a
+candidate. The same coverage, resident attribution, confounding and
+time-partition rules apply to both cohorts. The
+[CA4-12 review](specs/v3/reviews/CA4-12.md) records cross-kind and boundary
+cases. This resolves the baseline/lift semantics; the output-schema change
+below followed, while the catalog remains open.
+
+**Registered-output consolidation (2026-10-07; partial):** the profile's
+exact `policy_output_schema_id/version` and validator are the sole measured
+effect contract. The descriptor's duplicate `EffectShape`/
+`effect_contract_for_intent`, the unused `TypedEffectSummary` union and
+profile `effect_contract_id` are retired. No information is dropped:
+environmental numeric point/interval/unit/horizon remain in
+`environmental_response.v1`; thermal duration bounds remain in
+`ThermalResponseParameter`; the new `routine.bundle_frequency.v1` record
+retains whole-bundle/context probabilities, `Window` assembly/exposure
+durations, trigger counts, calendar diversity and precision/lift intervals,
+with a keyed artifact
+validation report. Intent compatibility remains in the profile's
+`objective_intent_contract_id` and descriptor validators; stable numeric
+thresholds remain in `NumericOutcomeRequirement`. A missing routine profile
+registration still blocks learned candidate staging. The CA4-12 review has
+the exact information mapping and scenarios. CA4-47's old type-definition
+record is preserved as history; its current-consumer statement is aligned.
+
+**Slice 12a — `environment.solar_shading` (approved and applied 2026-10-11).** Supported profiles `thermal_shading`/`solar_shading` v"1"; one guard contract `environment.solar_shading.guards.v1` for the direct and learned paths, with `wind` required only for `(increase_shading, exterior_deployable)`; the variant derives from the Actuator's staged `weather_exposed` (new `Actuator.is_external`, IFC `IsExternal` semantics, Layer 2 §6; exposure rule corrected by CA4-62); objective/intent matrix (no `admit_daylight` under `thermal_shading`); one complete direct example and acceptance. Remaining: 12b external exchange (after CA4-62), 12d routine, 12c extraction, 12e cross-descriptor examples. See the [CA4-12 review](specs/v3/reviews/CA4-12.md).
+
+**Slice 12b — `environment.external_exchange` (approved and applied 2026-10-11).** One profile per purpose (`thermal_exchange`, `air_quality_exchange`, `hygrometric_exchange` v"1"); one guard contract `environment.external_exchange.guards.v1` keyed by purpose; new descriptor field `safe_direction_intents` lets a safe-direction variant (`close_to_retain`) have an empty required guard set; objectives `cool_with_outdoor_air`, `warm_with_outdoor_air`, `limit_thermal_exchange` added, and direct-only `close_after_ventilation`; direct trigger is a hysteresis boolean over the purpose quantity, using the new Layer-2 `numeric.difference.v1` for indoor-minus-outdoor temperature or humidity ratio; endpoint must face an exterior side (CA4-62); one direct example and acceptance. Remaining: 12d routine, 12c extraction, 12e examples.
+
+**Slice 12d — `routine.actuation_bundle` (approved and applied 2026-10-11).** Profile `routine_actuation_bundle` v"1" (trigger as one `primary` class, `routine.bundle_frequency.v1`, optional shadow); single objective `reproduce_resident_routine`; both origins; guard contract `routine.actuation_bundle.guards.v1` requiring `presence` for every member and inheriting the environmental safety guards for the same physical action; core-frozen `RoutineEvidenceGateCalibration` and keyed `RoutineValidationReport` reusing the §4.8 temporal block bootstrap; one direct example and acceptance. Remaining: 12c extraction, 12e examples.
+
+**Slice 12c — `environment.air_extraction` (approved and applied 2026-10-11).** Both origins; target `level` 1..N or `off`; intents `activate_extraction`, `adjust_extraction`, `stop_extraction`; program start/step-up/normal end/runtime cap/resident switch-off with staged `start_level`, `max_level`, `settle_window`, `end_level`, `end_dwell`, `max_runtime`; occupancy optional and vacancy never stops the program (developer clarification: the fan also runs while the room is occupied); `humidity_extraction` v"1" with `start`/`modify_up`/`terminate` classes on the `level` facet and humidity-ratio outcome; objectives `reduce_moisture` (start, step-up) and direct-only `end_extraction`; guard contract with no required guard via new `low_risk_intents` (start, step-up) and `safe_direction_intents` (stop). Cross-cutting: `EnvironmentalResponseGateCalibration` fixes horizons and gates for all six `environmental_response.v1` profiles. Remaining: 12e cross-descriptor examples.
+
+**Slice 12e and closure (2026-10-11).** Layer 5 §7.3 publishes the single catalog matrix (descriptor, origins, profiles and output schema, objective/intent, guard contract, program) for the six Initial-V3 descriptors at version "1", with an index of direct examples and learned candidate examples for comfort trajectory, solar shading, air extraction and routine; no example needs a placeholder unit or fictitious effect. Closure criterion met. See the [CA4-12 review](specs/v3/reviews/CA4-12.md); no V3 runtime test ran.
+
+#### CA4-13 — LearnedWindow calibration bypasses the declared learning lifecycle
+
+**Status:** DONE (2026-10-07; specification readiness). **Type:** architectural duplication. **References:** [Layer 0 §3.2](specs/v3/layer0_runtime_spec.md), [Layer 3 §4.4.1, §4.9](specs/v3/layer3_learning_spec.md), [Layer 5 §§3.2, 4.2, 6.0, 7](specs/v3/layer5_action_reactions_spec.md).
+
+**Room-return timing closure (2026-10-07):** `RoomOccupancySurvivalModel.return_delay`
+is the first reviewed operational timing target. Layer 3 now permits a
+validated action-serving survival artifact with a one-minute first horizon;
+Layer 5 binds its typed room `present -> absent` anchor, reads return
+cumulative incidence at the staged maximum, and selects a continuous
+bounded delay with seed fallback. The generic `routine.actuation_bundle`
+descriptor registers an optional one-member vacancy path. It uses the common
+Reaction timer, admission and ApplyStep. Each versioned Layer-5 core
+intent/channel/adapter translation may declare an exact
+`TranslationDelayPermission` with a typed target validator and maximum;
+the descriptor stages only a member whose permission matches its path.
+This is never inferred from an Actuator role such as `light` and requires
+no per-Actuator delay setting. Layer-2 vacancy debounce precedes and adds
+to the Layer-5 delay. The [impact and scenario review](specs/v3/reviews/CA4-13.md)
+records normal, gap, competing-event, cancellation, fallback and restart
+cases; no V3 runtime test ran. Layer 5 §6.0 defines the trigger-driven
+replacement job, one-shot admission identity and the translation-permission
+check at staging and due time. Bootstrap rejects the Initial-V3 descriptor
+if no core translation declares a matching permission; the concrete target
+catalog belongs to that versioned core registry, not a device-kind list in
+the general specification.
+
+**Current scope (2026-10-06):** the previously selected solar-fraction
+forecast `q` is removed from CA4-13's closure requirements and is not an
+Initial-V3 timing profile. Sparse local irradiance observations do not
+justify treating the next minutes' cloud/exposure fraction as a validated
+operational forecast; including post-exit returns in `q` also mismatches a
+Reaction whose current occurrence ends on an observed exit. This does not
+remove `environment.solar_shading`: its Layer-2 hysteresis and one staged
+fixed Layer-5 dwell remain, with the approved in-process gap semantics and
+ordinary fresh admission. A movement cooldown remains separate. Historical
+solar-`q` exploration and its training-episode proposal are retained only
+in [the CA4-13 review](specs/v3/reviews/CA4-13.md), not as a current
+registration or required acceptance scenario. CA4-47 subsequently closed the
+staged solar-geometry producer for the environmental contracts that actually use it.
+
+The generic `FutureStateFractionOutcome` and bounded selector remain reusable
+contracts, but their existence registers no solar timing learner or descriptor
+binding. CA4-13 now has a coherent Initial-V3 learned-delay profile, its
+eligible model-publication rule, common delayed-trigger job contract and
+versioned target-permission rule.
+CA4-14 already specifies artifact adoption across egress classes; it is not
+reopened by the solar-scope correction.
+The Layer-3 validation/shadow, candidate/review, notification-only staging,
+common admin promotion and descriptor-required consent sequence already
+governs automatic Reactions. Layer 5 §4.2 now defines
+`ReactionTimingModelBinding` in the immutable configuration/plan fingerprint;
+the artifact revision is excluded. Layer 5 §§4.1–4.2 now define typed
+supplemental evidence, initial action-bearing selection and compatible
+revision adoption separate from semantic configuration changes.
+Layer 5's timing binding now shares the exact typed state and qualifying
+values with Layer 3's `FutureStateFractionOutcome`, so a registered
+descriptor may use a typed value such as `occupancy=absent` without an extra
+projection. The developer approved this generalization; the room-return
+path and shared trigger-driven job contract are now specified.
+Every delayed Reaction now declares typed timer-gap semantics in its plan:
+reset observed dwell, pause verified elapsed time, or count elapsed time after
+fresh requalification. The solar path uses the last mode. This removes the
+earlier universal reset-on-gap rule. After a process restart the existing
+ephemeral-activation/`AtJob` rule applies: no old anchor or job is restored;
+a fresh qualifying sustained state starts a full new wait without fabricating
+an event edge. The room-return path now uses the common trigger-driven
+replacement job and one-shot admission identity.
+
+**Original gap (historical):** Layer 0 allowed `LearnedWindow` wherever a Window is accepted but left history-based calibration to pure FusionRule/SemanticResolver consumers that cannot read history. Layer 3 kept occupancy survival diagnostic-only. CA4-14 has since supplied the artifact-adoption contract; the room-return slice now supplies the operational delayed-trigger path and eligible model publication without historical work on the evaluation path.
+
+**Correction:** any learned delay uses the existing Layer-3 validation/adoption
+lifecycle and the common Layer-5 timer; the solar path stays fixed until a
+separately reviewed profile/version exists. **Closure:** the room-return
+use case has exact versioned translation-owned target permissions, model evidence,
+authority, fingerprint, invalidation and the specified trigger-job contract
+without historical work on the evaluation path. Solar-`q` publication and
+CA4-47 are not CA4-13 gates.
+
+#### CA4-14 — Adaptive adoption conflicts with immutable generations and broad fingerprints
+
+**Status:** DONE (2026-10-06; specification readiness). **Type:** lifecycle mismatch. **References:** [Layer 3 §4.1.2, §4.5, §4.8–4.9](specs/v3/layer3_learning_spec.md), [Layer 5 §4.1–4.2](specs/v3/layer5_action_reactions_spec.md). No V3 runtime test was run.
+
+**Progress:** Layer 5 §4.1 records exact role-tagged supplemental artifact
+references in proposal evidence; Layer 3 §6.2 maps them from the candidate.
+Layer 5 §4.2 now records action-bearing adopted revisions separately from the
+immutable Reaction configuration. A later `pinned` revision gets a distinct
+`ReactionArtifactAdoptionProposal` under the same `review_proposal` command;
+compatible `bounded_adaptive` revisions append only within the approved
+binding/bounds. Layer 3 §4.9 now distinguishes validated diagnostics (no
+adoption) and registered live signals (Layer-3 pinned approval or bounded
+compatible adoption). Layer 3 §§4.1.2/4.5 now separate the analysis
+`definition_fingerprint` from a serving-generation fingerprint, so an
+objective/materiality edit preserves the response artifact but changes the
+candidate proposal identity. Layer 3 §4.9 and Layer 5 §4.2 now define
+authenticated adoption-mode changes that retain the exact current artifact;
+entering `bounded_adaptive` revalidates approved bounds, while returning to
+`pinned` freezes the current revision. The closed
+`("reaction.artifact_adoption", 1)` candidate kind is now registered, so
+the Layer-5 review path can admit it. The diagnostic/signal/policy matrix,
+serving-only edit, compatible refresh, mode switch, concurrency, crash and
+fallback scenarios are reviewed in the
+[CA4-14 review](specs/v3/reviews/CA4-14.md).
+
+**Original gap (historical):** Layer 3 permitted automatic bounded parameter/envelope adoption under existing authority while Layer 5 froze plan data and removed authority/consent from successor configurations. The old `pinned` rule incorrectly required Layer-5 proposal handling even for diagnostic/signal-only revisions. Objective/minimum-delta changes were described as serving-only and not requiring artifact invalidation, while the broader definition-fingerprint rule appeared to invalidate artifacts on every definition change.
+
+**Correction:** distinguish training identity, serving identity, and authority; define revision/adoption for each egress. **Closure:** a pinned/adaptive × diagnostic/signal/policy matrix specifies deterministic transitions, including a serving-objective edit and a compatible refresh of an already configured Reaction.
+
+#### CA4-15 — Envelope evidence leaks into semantic deduplication identity
+
+**Status:** DONE (2026-10-05; specification readiness). **Type:** identity inconsistency. **References:** [Layer 3 §6.4–6.6](specs/v3/layer3_learning_spec.md), [Layer 5 §4.1](specs/v3/layer5_action_reactions_spec.md).
+
+`CoverageCell` includes `support` and `calibrated`, and the whole `CanonicalEnvelope` enters the candidate fingerprint. Literal serialization therefore changes semantic identity when support changes, despite the compatible-evidence-refresh rule. Subset checks also need semantic cell keys rather than equality of evidence-bearing records. The §6.6 fingerprint list omits `descriptor_parameters`, which §6.4 includes.
+
+**Correction:** one canonical envelope projection contains ordered axes and exact cell keys while excluding support/calibration evidence; all candidate fingerprint lists include root parameters. **Closure:** support 10→20 preserves proposal identity; a new semantic cell or changed root parameter changes it. Runtime lookup and adaptive subset checks use the same keys. [CA4-15 impact and scenario review](specs/v3/reviews/CA4-15.md) records the cases; no V3 runtime test was run.
+
+#### CA4-16 — Unit drift leaves incorrectly typed quantitative data available to consumers
+
+**Status:** DONE (2026-10-05; specification readiness). **Type:** physical-unit boundary defect. **References:** [Layer 2 §3.3, §4](specs/v3/layer2_registries_spec.md), [Layer 3 §4.8.2](specs/v3/layer3_learning_spec.md), [Layer 5 §7.1](specs/v3/layer5_action_reactions_spec.md).
+
+`NumericInterpretation` does not convert units. A mismatch against the expected unit changes neither availability nor confidence nor value. Thus a source changing from Celsius to Fahrenheit can publish finite `68` through a binding staged as Celsius. Thermal guards and training consume the canonical quantitative contract, without a mandatory mismatch gate in that interface.
+
+**Correction:** a quantitative Sensor stages an exact source/canonical unit contract and a core-registered conversion when needed; missing conversion rejects staging. A later changed/missing applicable HA unit makes the reading unavailable and diagnostic, while unrelated metadata drift remains diagnostic-only. **Closure:** Celsius/Fahrenheit, percentage/fraction, and missing-unit cases cannot generate actions or samples under an incorrect unit interpretation. Attribute paths without applicable HA unit metadata rely on the developer's explicit staged source-unit contract; an unannounced source-scale change is not observable. [CA4-16 impact and scenario review](specs/v3/reviews/CA4-16.md) records the cases; no V3 runtime test was run.
+
+#### CA4-17 — Revocation and rebinding have no common asynchronous dispatch fence
+
+**Status:** DONE (2026-10-04; specification readiness). **Type:** execution lifecycle. **References:** [Layer 2 §2.5, §6.1](specs/v3/layer2_registries_spec.md), [Layer 5 §4.2, §6–6.1, §7.1.2, §8](specs/v3/layer5_action_reactions_spec.md). This does not claim runtime implementation or testing.
+
+**Original gap, now closed:** admission uses a frozen snapshot, while service calls can be submitted after authority or registry changes. The contract needed a generation-aware fence for every HA call, including calls within one `ApplyStep`, and an explicit rule for uncertain outcomes.
+
+**Specification verification:** Layer 5 §6.0 now checks current authority, activation, hold and affected-facet state, and the committed Actuator generation at an in-memory fence immediately before every HA call. The coordinator orders accepted ingress against submission. A changed endpoint cannot receive a call admitted under the old generation; an accepted targeted external edge stops unsent calls, while unrelated changes do not. Layer 5 §6.0.1 keeps uncertain physical outcome separate from call completion and requires a fresh valid read plus current authority before another command; a timeout gives no blind retry or exactly-once claim. Layer 5 §8 now includes a two-call counterexample for revocation, cancellation, rebinding, external edge and timeout. Layer 2 §6 resolves only the registered endpoint at execution. CA4-27 separately retains the cross-layer composition commit/rollback gap.
+
+#### CA4-18 — Programmed Reactions need one stable next-job slot and re-arm rules
+
+**Status:** DONE (2026-10-05; specification readiness). **Type:** scheduling/lifecycle acceptance gap. **References:** [Layer 0 §3.1](specs/v3/layer0_runtime_spec.md), [Layer 5 §3.2, §6.0, §7.1–7.2, §8](specs/v3/layer5_action_reactions_spec.md), [overview](specs/v3/architecture_overview_defined_layers.md), [recap](v3_architecture_recap.md). This does not claim runtime implementation or testing.
+
+**Original gap, now closed.** The former claim that every failed required guard cancels the activation was already superseded: §3.2 returns `not_ended` for temporary input loss or guard veto, and §7.2 distinguishes committed return, valid calendar removal/replacement, valid interval completion, calendar outage and guard veto. The remaining gap was a stable job identity/re-arm rule for a still-active activation when required input went unavailable and later returned. Repeated fresh evaluation could otherwise install duplicate jobs or omit the next eligible step. Presence simulation exposed the gap, but the same scheduling contract applies to comfort trajectory and future step-programmed descriptors; this was a specification risk, not observed runtime duplication.
+
+**Correction:** retain the already defined terminal/nonterminal distinction and add only the missing stable job identity and re-arm/replace rule for a still-active activation after temporary input loss or guard veto. **Closure:** a fake-clock trace with temporary unavailability followed by restored `away` yields exactly one appropriate next job and no missed or duplicated step; committed return terminates that activation; valid calendar replacement, calendar outage and a hold retain their distinct outcomes. Verify §3.2, §7.2 and §7.2.1 together before marking this separate item DONE.
+
+**Approved scope and specification verification.** The developer rejected a light-specific late-off
+exception and confirmed that this is a common scheduling problem. Layer 5 §6.0 now gives every
+Initial-V3 step-programmed Reaction one activation-stable next-`AtJob` replacement slot, distinct
+from the bounded per-channel planned-step identities of one due bundle. An unchanged pending selection keeps its timer;
+replacement/cancellation advances a process-local arm revision; a stale or duplicate callback
+cannot execute or release a hold. Serialized member admission prevents duplicate commands
+even when two evaluations race. Temporary input loss or guard veto keeps the activation,
+while a known due hold-release boundary remains available for its non-command evaluation.
+Fresh restoration selects at most one descriptor-valid next step; existing missed-step,
+normal-exit, hold and follow-up behavior is unchanged. Layer 0 §3.1 defines idempotent owner
+cancellation and the callback race boundary. Both Initial-V3 descriptor keys were aligned to
+the common slot, with separate presence-simulation and comfort-trajectory fake-clock acceptance
+traces; overview and recap summarize the common mechanism.
+
+**Bounded review record:** [CA4-18 impact and scenario review](specs/v3/reviews/CA4-18.md)
+traces the approved choice across Layer 0, the common Layer-5 slot, both Initial-V3 descriptors,
+hold release and the summaries. Its evidence is textual specification review; the eventual
+executable fake-clock suite remains implementation-phase work.
+
+#### CA4-19 — Pending-apply reconciliation has no complete observation contract
+
+**Status:** DONE (2026-09-28). **Review:** the Layer-5 §6.0.1 pending contract and its Layer-0/Layer-3 handoffs were reviewed against the agreed runtime and learning scenarios. **Type:** missing shared execution/observation contract. **References:** [Layer 0 §6, §7.4](specs/v3/layer0_runtime_spec.md), [Layer 5 §6–6.1](specs/v3/layer5_action_reactions_spec.md), [Layer 3 §4.4.2](specs/v3/layer3_learning_spec.md).
+
+Layer 5 explicitly defines successful ApplyStep completion as completion of all service calls. That definition is valid in itself and does not promise physical confirmation. Layer 0 separately relies on pending expected-state matching within a Window to avoid false implicit holds. The shared contract does not close the owner, duration, targeted-facet matcher, partial confirmation, or timeout/unavailability lifecycle of that pending state, nor clearly distinguish it from the completion anchor used by correction learning.
+
+**Correction:** name service completion and observed confirmation separately and define their interaction with hold inference, recovery, and attribution. The provisional contract distinguishes per-facet physical confirmation from HA service completion, skips all calls when a recorded target decision is already fully satisfied, otherwise dispatches the complete core call plan and requires post-dispatch observation for every targeted facet. Failed or timed-out calls remain separate from observed physical state. Partial confirmation can establish a per-facet expectation while the channel lease stays unresolved; full confirmation requires one coherent channel state in which all targeted facets match simultaneously. After a terminal uncertain outcome, a fresh valid read and current-policy decision are required before another command. Correction learning uses a recorded admitted decision and an observed complete target, regardless of call outcome or the verified origin of the matching state; a late matching read may establish a current per-facet expectation for a later hold and a late full-target read may anchor learning, both without revising an `unconfirmed` execution outcome, while merely hypothetical or partial targets are excluded, and repeated evaluations while the complete target remains observed share one learning episode; divergence or observation loss ends it, and a new decision after hold release passes current admission. CA4-09 must provide complete normalized facet history and decision outcomes for this learning contract. **Closure verification (specification, not runtime):** (1) all target facets already match before dispatch: one recorded `already_satisfied` decision, no HA call, later repeated matching evaluations reuse its learning episode; (2) only some facets match: the full core plan runs, each targeted facet needs a post-dispatch read, and a confirmed facet can hold after a later edge while the channel lease remains unresolved; (3) separate facet matches that never coexist remain partial with `target_never_coherent`; (4) service completion/failure/timeout and physical observations remain separate, with no blind replay; (5) after terminal timeout a fresh valid read is required before another command, and a late matching read may establish a current expectation and learning anchor without rewriting the terminal execution result; (6) an unknown or externally produced exact full target may anchor a verified resident correction, while an incomplete target cannot; (7) observation loss and restart invalidate live pending/hold state and require current-policy reconciliation. Layer 3 uses the complete observed target for the count-model window; CA4-09 still owns the durable historical projection needed to implement that model. `git diff --check` passed. CA4-01 is closed by its final cross-layer specification audit; CA4-09 retains the separate durable denominator contract.
+
+**Subsequent closure (2026-10-07):** CA4-09 now defines the normalized channel-state history and target-decision/complete-observation lifecycle required above. The references to CA4-09 as open record the state of this item when it closed on 2026-09-28.
+
+#### CA4-31 — Hold lifecycle events need per-transition idempotency
+
+**Status:** DONE (2026-09-29). **Review:** event-queue identity verified against the channel-hold contract; CA4-38 separately owns bounded queue/degraded behavior. **Type:** identity and retry defect. **References:** [Layer 0 §5.2, §6.4](specs/v3/layer0_runtime_spec.md).
+
+The original finding concerned a hold-specific journal whose `(correlation_id, fact_role)` key could collide for two same-cycle transitions. CA4-01 supersedes that journal and its checkpoint mutation, but the same underlying risk remains for asynchronous lifecycle-event retries: one correlation id may belong to several distinct hold transitions on different channels or successive updates; one multi-facet observation on one channel creates only one transition. A retry must not duplicate an event, and a reused id with different content must not silently erase one.
+
+**Provisional correction:** each `HoldLifecycleValue` has a unique operation id minted per transition, independent of causal `correlation_id`. The queued/in-flight in-memory index compares canonical payloads with no disk I/O and is cleared after durable acknowledgement; the background writer enforces a durable `(fact_type, operation_id)` unique key and compares the payload on collision. A crash before write may lose the final event under the user-approved asynchronous audit contract; no hold is restored from audit.
+
+**Closure verification (specification, not runtime):** one multi-facet observation on one channel yields one hold transition and one operation id; two channel transitions may share a causal correlation but mint distinct operation ids. An exact retry before acknowledgement is coalesced only after canonical payload comparison; after acknowledgement the durable unique key provides the same check. Reuse with different payload is an error. A crash before durable commit may lose the audit event under the approved asynchronous-audit contract; a crash after commit leaves one event, and neither case restores a live hold. Layer 0 §6.1/§6.4 and Layer 5 §6.0 agree on these traces; `git diff --check` passed. CA4-38 retains the separate queue-bound/degraded-retry obligation.
+
+#### CA4-33 — Historical consumers cannot identify observation gaps caused by downtime
+
+**Status:** DONE (2026-10-02; specification closure by Codex after the user authorized parallel CA4-33 work). The 2026-09-30 DONE was premature and omitted shared sample, survival, and environmental consumers; this closure includes them. **Type:** newly identified continuity gap. **References:** [Layer 0 §4.4, §6.4, §13](specs/v3/layer0_runtime_spec.md), [Layer 3 §4.2, §4.4.1–4.4.3, §4.8.1, §5.2, §9](specs/v3/layer3_learning_spec.md), [architecture overview](specs/v3/architecture_overview_defined_layers.md), [recap](v3_architecture_recap.md).
+
+Retention coverage explicitly describes pruning, not whether observations occurred. Restart rules invalidate live prior-cycle state, but no historical process-gap contract tells duration, outcome, and correction-window consumers where observation stopped and resumed. Persisted state before shutdown and after restart can otherwise be joined across an unobserved interval. A gap shorter than a freshness bound is still unobserved; complete retention alone cannot establish a zero-correction or continuous-state window.
+
+**Historical provisional draft, superseded by P1/P2 below:** Layer 0 §4.4 defines one durable process-continuity timeline and a 60-second watermark that advances only after all accepted fact and audit records through its barrier are acknowledged. An orderly stop starts a known gap; after a crash the gap begins no later than the last durable watermark. Startup durably opens the gap, and a fresh valid HA observation closes it. Write failure leaves historical completeness unknown while current-state automation follows ordinary admission. `retention_coverage` remains independent. Layer 3 censors correction and routine assembly windows crossing the gap, including restarts shorter than a freshness bound; matching pre/post states cannot yield a zero or negative sample. Channel-specific `available=False` affects only its dependent windows; unreadable channels are not commanded while readable channels may resume. **Required closure verification, not yet complete:** clean stop, crash with a queued unwritten hold event, repeated failed startup, and a short restart must make every affected duration, outcome, correction, routine, and environmental window incomplete without censoring unrelated later windows. The following P1/P2 decisions supply the type, closed reasons, closure barrier and omitted consumers; the expanded gate and construct matrix still prevent DONE.
+
+**Structural decision CA4-33/P1 — typed historical observation coverage and restart boundary (APPROVED and applied 2026-10-01; consumer-wide verification pending).** Owners: Layer 0 §4.4 defines the historical-read contract and durable process interruption; Layer 3 §4.2 owns shared sample eligibility, with each model owning its event/duration-specific censoring. The present `observation_coverage` string has no type or closed reasons. "First fresh, valid HA observation barrier" could mean one entity has reported, every critical entity has reported, or a completed cycle barrier. Example: Heima restarts at 10:00; at 10:01 HA returns valid light A and an explicit unavailable valve B; a 10:02 learning cycle reads both. Closing the global gap on A's first edge lets one implementation treat B as continuously observed, while waiting for B to recover freezes unrelated light learning indefinitely.
+
+- **Option 1 (recommended):** define one typed `ObservationCoverage` result on every declared historical read, with status `complete|incomplete` and a closed nonempty reason set for incomplete reads: `process_interruption`, `required_stream_unavailable`, `continuity_metadata_unknown`. Keep `retention_coverage` separate. Close the process gap at the first post-restart `CycleInputBarrier` built from a fresh completed HA intake snapshot that exposes valid source health and explicit availability for the staged bindings; the barrier alone is insufficient if it contains only startup timers or cached state. It need not wait for every channel to become readable. A still-unreadable channel is `available=False` and makes only reads requiring it incomplete. For a hard crash, the interruption starts no later than the last all-queue-acknowledged watermark; for clean stop it starts at the final acknowledged observation stop. The closure barrier identity and UTC instant are durable before a historical read may return complete.
+- **Option 2:** wait until all registered critical entities are readable. This simplifies one global boundary but prevents unrelated learning for as long as one valve or sensor is broken and contradicts the agreed channel-scoped unavailability behavior.
+- **Option 3:** close on the first valid entity edge. This is superficially cheapest but leaves the rest of the HA snapshot indeterminate and cannot prove coverage for other streams.
+
+Option 1 reuses `CycleInputBarrier`, state `available=False`, and the existing stream-scoped history-read idea. It adds one typed return value and no per-Actuator gap journal. Tests must cover clean stop, hard crash after an unacknowledged audit event, failed metadata write, repeated failed startup, short restart, first cycle with only cached state, a fresh intake with one unavailable channel, later channel recovery, retention truncation independently, and equal-time barrier ordering. **Overlap check:** `retention_coverage` measures pruning only; `available=False` measures individual streams; `CycleInputBarrier` already freezes one intake cycle. None alone records a process interruption, so the typed coverage result is necessary but must not duplicate those meanings.
+
+**Structural decision CA4-33/P2 — first incomplete instant (APPROVED and applied,
+2026-10-01).** The approved typed `ObservationCoverage` needs a boundary for duration
+consumers: status and reasons alone say that a window is incomplete, but cannot tell
+`RoomOccupancySurvivalModel` when to right-censor. Example: a room visit starts 09:00,
+Heima loses observation at 09:20 and returns 09:25, and the requested horizon ends
+10:00. Censoring at 10:00 would falsely count 40 unobserved minutes at risk; dropping
+the whole visit loses 20 valid minutes. Layer 0 §4.4 owns the historical-read result;
+Layer 3 §4.2/§4.4.1 owns sample/censoring use.
+
+- **Option 1 (recommended):** add `first_incomplete_at: EvidenceInstant | None` to the
+  typed coverage result. It is None exactly when complete; otherwise it is the earliest
+  process or required-stream gap intersecting the requested interval, clipped to
+  the request start when the gap was already open. If metadata is unknown, use
+  the request start as a conservative lower bound. A time-to-event
+  outcome right-censors at this boundary; point/count outcomes requiring the later
+  span reject it. A gap exactly at the requested end is included only under that
+  outcome's interval semantics.
+- **Option 2:** return every gap interval. This supports more elaborate analysis but
+  adds an unbounded collection and overlap rules the initial consumers do not need.
+- **Option 3:** return only status/reasons and let each learner query continuity
+  metadata independently. This duplicates Layer-0 logic and risks different censor
+  boundaries for the same frozen read.
+
+Option 1 solves the earliest-gap problem with one bounded field and no new timeline.
+Tests: process gap, unavailable required stream, unknown metadata, equal-time boundary,
+retention truncation, and a gap after a valid target event. **Overlap:** the durable
+continuity timeline already owns the timestamps but does not expose the first one
+through the history-read result; `retention_coverage` cannot supply it. No threshold
+or new per-channel journal is introduced.
+
+**Consumer census, read-only review (2026-10-01).** Layer 3 §4.2's shared `SampleBinding` builder must reject an incomplete required feature/outcome window or explicitly right-censor a time-to-event outcome at the first coverage break; a partial event window cannot become a zero event count. §4.4.1 `RoomOccupancySurvivalModel` must right-censor at the first gap rather than treat it as no departure/return or as a competing event. §4.4.2 `CorrectionCountHurdleModel-v1` and §4.4.3 `ActuationRoutinePatternModel-v1` already name process gaps but need the typed read result. §4.8.1 `EnvironmentalEpisode` and its `EnvironmentalReferenceWindow` must reject any required pre-anchor, post-anchor, or exclusion span intersecting the gap; §5.2's training-span inspection must retain the full declared span, exclude gap-crossing samples, and rebuild only when remaining eligible support passes existing gates. Layer 3 §9 and Layer 0 §13 need fixtures for each. No normative consumer changes have been applied pending P1.
+
+**CA4-33 approved application and counterexample review (2026-10-01).** Layer 0
+§4.4 now defines `ObservationCoverageStatus`, closed `ObservationGapReason`,
+`ObservationCoverage(first_incomplete_at)` and `HistoricalReadResult`; its §13
+fixtures check clean/hard restart, metadata failure, fresh-cycle closure,
+unavailable channel and endpoint validity. Layer 3 §4.2 consumes coverage in
+the shared sample builder; §4.4.1 censors survival at the first gap; §4.4.2
+classifies correction censoring; §4.4.3 excludes incomplete routine negatives;
+§4.8.1 excludes incomplete transition and reference spans; §5.2 keeps the full
+TrainingSpan but excludes affected samples. §9 tests each consumer. Overview and
+recap describe the same boundary.
+
+Counterexample T15: a matching occupancy state before and after a two-minute
+restart could otherwise add two unobserved minutes to `stay_duration`, produce a
+zero correction count or a no-routine negative. The typed gap begins at the last
+durable watermark and `first_incomplete_at` censors or excludes each affected
+window, even if both states match. A valid target event before the gap remains
+observed; a later target event cannot bridge it. Counterexample T19: waiting for
+every Actuator would freeze an unrelated light indefinitely, while closing on
+light A's first entity edge could falsely certify valve B. The fresh completed
+cycle barrier closes only the global gap, and B's explicit unavailability makes
+only B-dependent reads incomplete. A cached startup cycle or failed metadata
+write cannot certify continuity. These are document traces, not runtime tests.
+**Closure verification (specification, not runtime; 2026-10-02).** The expanded
+residue gate classified 174 matched lines with zero current-rule residues
+(table above). The complete field-level matrix covers all three
+`ObservationCoverage` and all three `HistoricalReadResult` fields with producer,
+consumer and acceptance fixtures. A touched-section reread cross-checked Layer 0
+§4.4/§13, Layer 3 §4.2/§4.4.1–4.4.3/§4.8.1/§5.1–5.2/§9, the overview and recap.
+The read found and corrected a shared-builder ambiguity: an absent event means
+zero only for a complete event window; with a coverage break, the sample is
+excluded or right-censored at `first_incomplete_at`. T15 and T19 now pass their
+counterexample traces, including a short restart, unreadable valve, readable
+light, valid target before a later gap, and a cached cycle that cannot close it.
+`git diff --check` passes. This closes the downtime-observation contract; the
+the 2026-10-02 oversized hold-audit detail-reference path was superseded by
+CA4-01's approved 2026-10-03 bounded inline fact rule;
+the historical continuity contract remains independent of audit representation.
+
+#### CA4-34 — Fusion input validation permits repeated votes from one fact
+
+**Status:** DONE (2026-10-04; specification readiness). **Type:** staging omission. **References:** [Layer 2 §2.3–2.4, §5.1, §5.5, §9](specs/v3/layer2_registries_spec.md). This does not claim runtime implementation or testing.
+
+**Original gap, now closed:** `FusionRule.inputs` had to be non-empty but was not required to contain distinct references. A weighted quorum with inputs `(A, A)`, default weight 1, and threshold 2 satisfied the former numeric checks and could count the same True observation twice. Repetition similarly inflated availability populations. The physical formula's correlation-group protection does not apply to generic quorum/unanimity strategies.
+
+**Specification verification:** Layer 2 §2.3 makes Sensor/Fusion registry ids unique independently of output claims. §2.4 rejects repeated `(fact_type, where, previous_cycle)` keys in one FusionRule, while permitting shared dependencies across different fusions and the already-authorized current/prior self-memory pair of a FormulaStrategy. §9 accepts that legitimate pair and rejects `(A, A)` before a quorum or availability floor can count it twice.
+
+#### CA4-36 — Environmental formulas require configuration that Layer 2 prohibits
+
+**Status:** DONE (2026-10-05; specification readiness). **Type:** cross-layer contradiction. **References:** [Layer 2 §2.4, §5.3](specs/v3/layer2_registries_spec.md), [Layer 3 §4.8.2–4.8.3](specs/v3/layer3_learning_spec.md). This does not claim V3 runtime implementation.
+
+Layer 2 says every current formula except `physical_evidence.weighted_evidence` requires `configuration=None`. Layer 3 requires a core FormulaStrategy with staged immutable opening identity/orientation for solar exposure, and permits explicit installation reference pressure for humidity-ratio derivation. At least the specified per-opening solar formula cannot carry its required configuration through the written staging rule.
+
+**Correction:** register the required typed configuration contracts or model those values as explicitly typed inputs; align the closed formula catalog and validation rules. **Closure:** a per-opening solar calculation and both supported pressure-source forms stage with complete reproducible inputs and no undeclared configuration escape hatch. This is a configuration-contract defect, not a claim that the illustrative solar equation is physically incorrect.
+
+**Specification verification:** Layer 2 registers closed `environment.solar_incidence.v1` and `environment.humidity_ratio.v1` configurations with staging checks for topology orientation, binding identity, typed inputs and exclusive pressure-source choice. Layer 3 references the same contracts. Layer 2 §9 exercises two opening orientations, invalid bindings and both pressure forms. The scenario matrix and implementation boundary are in [CA4-36](specs/v3/reviews/CA4-36.md); the solar-geometry fact producer was completed in CA4-47.
+
+### P2 — Medium
+
+#### CA4-20 — Monotonic deadlines and UTC history ordering have unresolved edge cases
+
+**Status:** DONE (2026-10-10; specification readiness). **Type:** undefined temporal behavior. **References:** [Layer 0 §3.1, §4.0–4.1, §9](specs/v3/layer0_runtime_spec.md), [Layer 4 §9.3](specs/v3/layer4_domain_spec.md).
+
+A monotonic countdown cannot unconditionally preserve an absolute UTC deadline across wall-clock correction, despite the “cannot fire early, late” wording. Layer 0 permits distinct cycles with equal `when`, while the presence adapter requires `last_available_when < observed_at`; telemetry also describes equal-time facts as one cycle. Clock rollback needs an explicit relationship between append order, current state, and historical event time.
+
+**Correction:** distinguish elapsed and civil deadlines and specify equal-time/rollback semantics. **Closure:** a fake clock exercising forward/backward adjustment and equal-time cycles preserves one-shot firing, valid episode identity, and the declared historical ordering.
+
+**Approved resolution (2026-10-10).** Every `AtJob` declares `basis="elapsed"` or `"wall_clock"`; a clock discontinuity greater than 1 second re-arms pending wall-clock jobs against their unchanged due, firing a passed due once (20a/A). Every cycle receives `max(wall_clock_reading, previous_cycle_instant + 1 µs)`, so distinct cycles never share an instant and recorded history never moves backward, including across restart (20b/A). Relaxing the presence adapter to `<=` was considered and rejected because equal-time groups, episode keys and backward clocks would still conflict. A forward jump or a backward jump over 1 second records a process-wide `clock_discontinuity` observation gap (20c/A). Owners: Layer 0 §3.1/§3.5/§4.4; dependents Layer 2/3/4/5, overview, recap. See the [CA4-20 review](specs/v3/reviews/CA4-20.md); no V3 runtime test ran.
+
+#### CA4-21 — Historical aggregates and tier-specific requiredness are underspecified
+
+**Status:** DONE (2026-10-11; specification readiness). **Type:** incomplete shared algorithm. **References:** [Layer 3 §4.2–4.3](specs/v3/layer3_learning_spec.md), [Layer 0 §4](specs/v3/layer0_runtime_spec.md).
+
+The shared `mean`, `rate`, `true_duration`, and sequence resolvers do not fully define duration weighting, interpolation, boundaries, and gap handling on write-on-change history. Separately, rejecting a sample when any required feature is missing can prevent the promised coarser-tier fallback when a rich-tier dimension is absent. Requiredness is not clearly scoped to the entire sample or the selected tier.
+
+**Correction:** define canonical resolver semantics and requiredness per applicable tier. **Closure:** a trace with unequal state durations and a missing rich-only feature has one reproducible training/serving result and an explicit fallback decision.
+
+**Approved resolution (2026-10-11).** (a) One resolver for training and serving: zero-order hold, no interpolation; state aggregates over `[T - window, T]` from the as-of state at `T - window`, time-weighted `mean`, `true_duration` in seconds, `minimum`/`maximum` including the value at `T`; any invalid portion makes the feature missing. `event_count` and sequences use `(T - window, T]`; sequences order equal-time items canonically and keep the most recent `max_items`. `rate` is removed as redundant. (b) Requiredness is scoped to the consumers that read a feature: a dimension of only some tiers excludes the sample from those tiers only; features of every tier, non-tier inputs and the outcome stay sample-wide. Applied in Layer 3 §4.2/§9; see the [CA4-21 review](specs/v3/reviews/CA4-21.md); no V3 runtime test ran.
+
+#### CA4-22 — Signal timestamp admission and expiry wakeups are incomplete
+
+**Status:** DONE (2026-10-11; specification readiness). **Type:** timing/routing gap. **References:** [Layer 3 §6.3](specs/v3/layer3_learning_spec.md), [Layer 4 §5.1, §6](specs/v3/layer4_domain_spec.md).
+
+`emitted_at < snapshot.when < expires_at` rejects a signal stamped at the receiving cycle's timestamp. The order of serving publication relative to that barrier is not closed. Although expired signals must be rejected on evaluation, no owner is assigned to wake evaluation when an admitted signal expires; a materialized assisted claim can otherwise remain visible until another event/fallback cycle.
+
+**Correction:** define boundary inclusivity, publication ordering, and expiry-triggered reevaluation. **Closure:** same-time emission has a declared admission result, and expiry retracts the assisted conclusion under an explicit timing guarantee without depending on incidental external activity.
+
+**Approved resolution (2026-10-11).** (1) Signal inference runs inside the cycle, after Layer-2 facts and before Layer 4, on the frozen intake; `emitted_at` is the cycle instant and admission is `emitted_at <= snapshot.when < expires_at`. (2) Layer 3 arms one replaceable `elapsed` Layer-0 `AtJob` per (contract, subject) at the emitted signal's `expires_at`; its due requests a fresh evaluation, so an assisted conclusion never outlives its signal. A signal belongs only to its emitting cycle; startup replays no expiry callback. Applied in Layer 3 §6.3/§9 and Layer 4 §5.1/§6/§10; see the [CA4-22 review](specs/v3/reviews/CA4-22.md); no V3 runtime test ran.
+
+#### CA4-23 — The literal numeric parser regex is double-escaped
+
+**Status:** DONE (2026-10-04; specification readiness). **Type:** executable documentation error. **References:** [Layer 2 §4](specs/v3/layer2_registries_spec.md).
+
+The inline regex had written the decimal separator as `\\.` rather than `\.`. Inline Markdown does not decode string-literal escaping, so compiling the old printed regex literally did not accept `12.5` as intended.
+
+**Correction and verification:** Layer 2 §4 now prints the directly usable regex and specifies a full-string match; its acceptance text names decimal, exponent and signed cases. A read-only Python check copied the expression from the Markdown and verified `12.5`, `.5`, `1e-3`, `+2`, `-0.25`, and `1.` match, while empty, `.`, `1,2`, surrounding whitespace, incomplete exponent, `NaN`, and a literal backslash do not. This is a specification check, not a runtime implementation test.
+
+#### CA4-24 — ApplyStepSource actor identity contradicts operational minimization
+
+**Status:** DONE (2026-10-04; specification readiness). **Type:** residual schema conflict after CA2-4/CA3-4. **References:** [Layer 0 §5](specs/v3/layer0_runtime_spec.md), [Layer 5 §4.2, §6](specs/v3/layer5_action_reactions_spec.md).
+
+Layer 0 explicitly gives `ApplyStepSource.actor_id` the identity of the person/service authorizing the action. Layer 5 includes that source but forbids actor/resident identity in ApplySteps and execution audit, restricting it to governance/configuration records.
+
+**Correction:** remove/prohibit that operational identity field for V3 or define an allowed non-identity governance reference, consistently across both layers. **Closure:** resident/admin attribution remains auditable in the ledger without copying identity into operational projections.
+
+**Verification.** Layer 0 §5 no longer defines `ApplyStepSource.actor_id`; fact and action provenance
+retain only actor category, source and correlation identity. Layer-5 governance transitions retain
+authenticated actor attribution. Layer 0 §13 acceptance rejects actor identity in an `ApplyStep`
+or execution audit while permitting correlation with the governance decision.
+
+#### CA4-25 — Closed diagnostic namespaces do not cover all required outcomes
+
+**Status:** DONE (2026-10-11; specification readiness). **Type:** incomplete vocabulary. **References:** [Layer 3 §6.3.1](specs/v3/layer3_learning_spec.md), [Layer 5 §4.0, §5.2, §7.1.1, §7.2](specs/v3/layer5_action_reactions_spec.md).
+
+The Layer-5 registry declares two evaluation codes and only `late_recovery` for execution audit. Other requirements call for closed outcomes for stale administrative preconditions, unauthorized actors, late simulation jobs, cancellation, and alternative selection without fully assigning those codes and schemas to an owning namespace. Existing ApplyCall failures and automation-suppression reasons do not automatically define administrative and descriptor audit outcomes.
+
+**Correction:** map each required outcome to its actual registry/code/schema, including first-use states with no artifact. **Closure:** every acceptance scenario can emit a declared typed result without inventing a string or an ArtifactRef; diagnostics remain distinct from resident notification.
+
+**Approved resolution (2026-10-11).** No new registry: the existing `Layer5DiagnosticRegistry` (Layer 5 §4.0) gains `GovernanceCommandRejectionCode` and a typed `GovernanceCommandResult` (`applied`/`idempotent_replay`/`rejected`) for every common and descriptor-specific governance command. `ReactionExecutionAuditCode` is extended with descriptor-neutral codes (`late_step_skipped`, `stale_callback_discarded`, `future_work_cancelled` with a `cause_ref` to the existing exit/authority/generation record, `alternate_bundle_selected`, `bundle_skipped_no_admissible_alternative`, `fallback_served_without_artifact` with `artifact_ref=None` at first use); each descriptor declares its emitted subset. Results go only to Layer 8 and audit; resident output remains follow-up and availability occurrences. See the [CA4-25 review](specs/v3/reviews/CA4-25.md); no V3 runtime test ran.
+
+#### CA4-26 — Admin-authored simulation recurrence conflicts with HA schedule authority
+
+**Status:** DONE (2026-10-10; specification readiness). **Type:** undeclared exception. **References:** [Layer 0 §3.1](specs/v3/layer0_runtime_spec.md), [Layer 3 §8.4](specs/v3/layer3_learning_spec.md), [Layer 5 §7.2](specs/v3/layer5_action_reactions_spec.md).
+
+Layer 0 assigns administrator-authored recurrence to HA `schedule.*` and prohibits duplicated authoring/DST evaluation. Presence simulation instead takes an administrator-authored `WeeklyRecurrence` and derives sessions from it. CA2-2 establishes that this is not a CronEntry, but does not reconcile the broader schedule-authority rule.
+
+**Correction:** use the HA authority or explicitly scope the core session exception, including overlapping sessions. **Closure:** recurrence has one declared authority and deterministic behavior across DST, timezone edits, midnight, and overlapping occurrences.
+
+**Approved resolution (2026-10-10).** The administrator records only the absence in the calendar; lights, density and session window are configured in the presence-simulation Reaction, an ordinary Reaction activated by the calendar absence and stabilized `away`. Layer 0 §3.1 now limits HA-schedule authority to standalone schedules and admits a descriptor-declared time-window parameter that never activates anything by itself. Layer 5 §7.2 fixes session start (existing DST policy), elapsed end, midnight crossing, staging rejection of overlap and timezone-change behavior; the session boundary job is `wall_clock`. A `schedule.*` helper or recurring calendar event as session source was considered and rejected. Hybrid learning direction confirmed: PS-1 stays (Initial V3 unlearned) and the `TemporalActuationProfileModel` is the intended successor, always bounded by the configured window and lights (Layer 3 §8). See the [CA4-26 review](specs/v3/reviews/CA4-26.md); no V3 runtime test ran.
+
+#### CA4-27 — Per-layer atomic reloads do not define a cross-layer commit
+
+**Status:** DONE (2026-10-10; specification readiness). **Type:** incomplete configuration lifecycle. **References:** [Layer 2 §2.5](specs/v3/layer2_registries_spec.md), [Layer 3 §4.1.2, §5.2](specs/v3/layer3_learning_spec.md), [Layer 4 §4.2, §8](specs/v3/layer4_domain_spec.md), [Layer 5 §4.2](specs/v3/layer5_action_reactions_spec.md).
+
+Each layer specifies an atomic swap, but the composition lacks a common commit/rollback rule when a valid producer edit invalidates downstream consumers. Removed/disabled semantic claims have no explicit terminal historical publication, and transitive impact propagation is not fully specified. Persisted `effective_at` also needs a clear relationship to activation completed before a crash.
+
+**Correction:** define the composition barrier, invalidation/terminal outputs, and restart from a committed generation. **Closure:** removing or relocating a producer used by a resolver and Reaction leaves neither mixed generations nor an orphaned available historical claim.
+
+**Approved resolution (2026-10-10).** Every configuration mutation in Layers 2–6 activates as one composed generation whose durable manifest write is the activation and `effective_at` (D1/A). Staging builds a dependency index from staged declarations and classifies every other consumer as breaking, semantic-only or unaffected; a nonempty impact record requires a commit carrying the reviewed base generation and `impact_fingerprint` (D2/iii). Breaking dependents are invalidated in the same commit: learning definitions and artifacts unavailable, state resolvers emit one terminal unavailable fact, Reactions get a disabling authority transition, cancelled jobs and the derived `configuration_invalid` mode until a valid successor that needs fresh promotion and consent (D3). Semantic-only changes keep dependents and only list them (D4). A bootstrap code upgrade applies the same rule under the system actor. The developer required the future Layer 6/7/8 interfaces to state their part explicitly; the overview records publication-generation, plugin dependency and impact-preview obligations. Owner: Layer 0 §4.7; dependents Layer 2 §2.5, Layer 3 §4.1.2, Layer 4 §8, Layer 5 §4.2. See the [CA4-27 review](specs/v3/reviews/CA4-27.md); no V3 runtime test ran.
+
+#### CA4-28 — Recursive immutability and invalid-evidence handling are inconsistent
+
+**Status:** DONE (2026-10-10; specification readiness). **Type:** data-boundary ambiguity. **References:** [Layer 1 §3–4.3 and acceptance](specs/v3/layer1_substrate_spec.md), [Layer 0 §4.1, §6.2–6.4](specs/v3/layer0_runtime_spec.md).
+
+A frozen dataclass plus copied nested dicts/lists prevents neither nested mutation by a consumer nor alteration of a shared snapshot. The recursive freeze requirement is explicit for canonical JSON elsewhere but not equivalently closed for HouseFact payloads. Layer-1 acceptance also requires rejection of NaN in evidence while the fail-soft evidence rule replaces invalid evidence with `{}`; the rejected object must be identified. A canonical checkpoint layout would make depth compliance verifiable, but the earlier assertion that the bound itself makes those records impossible is not retained.
+
+**Correction:** specify deep immutability, depth counting, and whether invalid evidence rejects only evidence or the whole fact. **Closure:** consumer mutation cannot change shared data; admitted hold checkpoints round-trip within bounds; NaN evidence has one specified outcome.
+
+**Approved resolution (2026-10-10).** Construction freezes `value`, `evidence` and retained `PersistedProjection`s recursively in the existing validation pass; equality uses canonical bytes and the wire form is unchanged (28a/A). One collection-depth rule applies to all three: scalars 0, each enclosing collection +1, maximum 2 (28b). A non-finite number in `evidence` discards only evidence with a diagnostic; in `value` it rejects the fact (28c/A). The hold-checkpoint clause no longer applies because CA4-01 removed that checkpoint. Owners: Layer 1 §3/§4.3/§10; dependent Layer 0 §4.1/§6.4. See the [CA4-28 review](specs/v3/reviews/CA4-28.md); no V3 runtime test ran.
+
+#### CA4-32 — Successful hold journaling conflicts with the no-I/O evaluation path
+
+**Status:** NOT_APPLICABLE (2026-09-29; owner: Codex). **Review sequence:** CA4-01 was set to TODO/awaiting while CA4-32 alone was IN_PROGRESS; this item was revalidated, then CA4-01 resumed as the only IN_PROGRESS item. CA4-01 removes the hold-specific journal; the user approved asynchronous lifecycle audit with an explicit crash gap. The original finding was revalidated against the current queue and no narrower CA4-32 ordering defect remained. **Type:** newly identified protocol-ordering conflict. **References:** [Layer 0 §4, §6.4, §8](specs/v3/layer0_runtime_spec.md).
+
+The mandatory journal protocol orders append/`fsync` before live-state update and end-of-cycle enqueue. Hold inference occurs on the evaluation path, which elsewhere must not perform disk I/O. Only the write-failure branch explicitly moves retry to the background and keeps suppression live. The successful path lacks an equally explicit asynchronous handoff and ordering contract.
+
+**Disposition (updated 2026-10-03):** the premise no longer exists. Layer 0 §4.1–4.2 accepts a complete validated changed event into the memory buffer and ordinary ordered durable queue without disk I/O on evaluation; CA4-01's bounded inline hold audit follows that rule. §6.2 updates live admission before durable audit completion, and §6.4 puts the lifecycle fact through the ordinary queue without a hold checkpoint or hold-specific `fsync`. A slow successful or failed background write cannot delay the live hold update; a crash before write may lose the event by the approved audit-gap rule. The original required journal ordering is historical and superseded by CA4-01. The still-unbounded retry queue is CA4-38, not a residual CA4-32 journal protocol. This is a document-level verification, not a runtime test.
+
+#### CA4-35 — Empty routine outcomes are both rejected and needed as negative samples
+
+**Status:** DONE (2026-10-04; specification readiness). **Type:** newly identified sampling contradiction. **References:** [Layer 3 §4.4.3](specs/v3/layer3_learning_spec.md).
+
+Episode construction rejects an empty resulting bundle. The estimator then requires a complete observable trigger window with no matching resident bundle to be a negative observation. A fully observed window with no resident control is such a negative, but its empty episode has already been rejected. The text does not separate invalid positive-candidate bundles from valid no-action denominator observations.
+
+**Correction:** retain complete empty outcomes as explicitly typed negative observations while continuing to prohibit empty actionable candidates. **Closure:** no-action, different valid bundle, ambiguous control, and unobserved window affect precision/lift denominators according to one declared rule, without conditioning the denominator on some action having occurred.
+
+**Verification.** Layer 3 §4.4.3 now retains a complete no-control window under the closed
+`no_resident_control` training tag, while only a non-empty `resident_bundle` can become a positive
+episode/candidate. Exact matches are positive; other valid bundles and no-control windows are
+negative for an eligible candidate. Incomplete, ambiguous, confounded or unavailable candidate
+windows are excluded. Acceptance covers all four outcomes and prevents a no-action candidate.
+
+#### CA4-37 — Mixed empty/non-empty keyword lists admit an always-matching category
+
+**Status:** DONE (2026-10-04; specification readiness). **Type:** validation contradiction. **References:** [Layer 2 §4, §9](specs/v3/layer2_registries_spec.md). This does not claim runtime implementation or testing.
+
+**Original gap, now closed:** staging rejected a category with no non-empty normalized keyword, while matching applied substring membership to each normalized keyword. A category containing `["", "vacation"]` therefore passed the old written category check and the empty substring matched every supplied summary. Acceptance already required an empty normalized keyword to be rejected.
+
+**Specification verification:** Layer 2 §4 now rejects an empty category list and every individually empty normalized keyword, including whitespace-only entries mixed with valid entries, before matching. Layer 2 §9 acceptance names those cases and verifies that no rejected mixed list can classify an unrelated summary. The existing matching rule and priority order are unchanged.
+
+#### CA4-38 — The durable retry queue has no resource bound or overflow policy
+
+**Status:** DONE (2026-10-10; specification readiness). **Type:** newly identified degraded-mode resource gap. **References:** [Layer 0 §4.0–4.3, §8](specs/v3/layer0_runtime_spec.md).
+
+Failed durable batches retain their ordered facts for retry while new in-process facts continue to advance. Memory-buffer and durable-store limits do not specify a limit for this separate pending queue. During a prolonged storage outage, continuing non-coalescible events can therefore grow it without a declared bound. The contract cannot simultaneously guarantee unlimited retention of failed writes, finite memory, and uninterrupted admission without specifying a degradation choice.
+
+**Correction:** declare the queue budget, retry ordering, overflow/degradation policy, and corresponding lost-history coverage reporting. **Closure:** a prolonged failed-store scenario stays within the declared resource policy and never reports dropped events or gaps as durably complete history.
+
+**Approved resolution (2026-10-10).** The queue budget is `max(32 MiB, 5% × effective memory limit)`, exactly 32 MiB when no enforceable limit is known, recomputed only with a new health snapshot and revisable from evidence. On ordinary overflow Layer 0 first collapses superseded queued state transitions (keeping the latest per key), then drops the oldest queued events; it never blocks admission and preserves continuity boundaries. CA4-70 defines the exceptional case in which these protected items alone exceed the budget and the subsequent progressive recovery. Each loss extends one bounded per-stream interval committed as a `queue_overflow` gap when storage returns; the watermark advances only past declared losses. Owner: Layer 0 §4.6 with §4.4/§8/§9/§10; dependent Layer 3 §4.4.2. See the [CA4-38 review](specs/v3/reviews/CA4-38.md); no V3 runtime test ran.
+
+
+### Later P1/P2 findings — priority stated on each entry
+
+#### CA4-39 — Runtime confirmation lacks a lifecycle contract
+
+**Status:** DONE (2026-10-05; specification readiness). **Severity:** P1. **Origin:** R5. This does not claim V3 runtime implementation. **Original gap:** Layer 0 referred to an active runtime confirmation request and checkpointed its transitions without defining identity, expiry, response races or restart authority. **Specification verification:** Layer 0 §7.4.1 defines one typed request per recovery episode/channel, a 24-hour core ceiling, current-proposal invalidation, serialized response recheck, terminal outcomes, immediate checkpoint acknowledgement, and rejection of every pre-restart id. Layer 5 §8, overview and recap use the same boundary. The scenario review is [CA4-39](specs/v3/reviews/CA4-39.md); it separates request authority from physical command confirmation and hold restoration.
+
+#### CA4-40 — Calendar consumer bypasses the frozen view
+
+**Status:** DONE (2026-10-04; specification readiness). **Severity:** P1. **Origin:** B1. This does not claim runtime implementation or testing. **Original gap:** Layer 2 §3.1 told a predictive Layer-4/5 consumer to query `upcoming_starts_within` directly, while Layer 0 §4.1 and Layer 4 §5.1 require Layer 5's staged `FrozenCalendarView`. **Specification verification:** Layer 2 §3.1 now sends only the Layer-5 policy through its staged `CalendarViewRequirement` and frozen `DecisionSnapshot`; Layer 4 transports the view without classifying it. Layer 0 §3.4/§4.1 already owns cache prefetch, freeze and immutable requirement reads. Layer 5 §8 now rejects a mid-cycle direct query or horizon expansion after the barrier and checks a later cache refresh cannot alter that cycle's decision.
+
+#### CA4-41 — Initial semantic episodes are both absent and required
+
+**Status:** DONE (2026-10-04; specification readiness). **Severity:** P1. **Origin:** B2. This does not claim runtime implementation or testing. **Original gap:** Layer 4 §3.1 said no initial resolver emits `SemanticEpisode`, while §9.3 defined `presence.departure`/`presence.return` as occurrences consumed by Layer 5. **Specification verification:** Layer 4 §3.1 and §9 now register exactly one initial casa `presence` transition adapter producing those two types under §9.3's identity, continuity and restart rules. Layer 4 §10 acceptance tests both transitions, unchanged/unavailable input, startup seeding and rejection of unregistered initial episode producers. No generic state-to-event mirror was introduced.
+
+#### CA4-42 — Descriptor consent requirement is not declared
+
+**Status:** DONE (2026-10-05; specification readiness). **Severity:** P1. **Origin:** B3. **Original evidence:** Layer 5 §4.2 permitted `ReactionAuthorityTransition.household_consent=None` only without a descriptor consent gate, but `RegisteredReactionDescriptor` did not declare that gate. Layer 5 §3.2 mapped consent to `action_guard_active` while Layer 3 §6.3.1 excluded authority decisions from availability occurrences. **Decision:** the registry declares frozen `requires_household_consent` per descriptor version; the developer requires consent for the three environmental descriptors, both programmed descriptors and the generic routine, all six Initial-V3 descriptors. **Closure:** the exact descriptor property controls consent-field shape and common authority projection; missing/revoked consent and admin disablement block action without an availability occurrence or false guard-failure code. [CA4-42 impact and scenario review](specs/v3/reviews/CA4-42.md) records all six; no V3 runtime test was run.
+
+#### CA4-43 — Comfort trajectory mode selection is incomplete
+
+**Status:** DONE (2026-10-05; specification readiness). **Severity:** P1. **Origin:** narrower B4. **Original evidence:** Layer 5 §7.1 permitted one `HvacTrajectoryBinding` to declare both heating and cooling, possibly on one channel, without a mode selector. **Developer decision:** one explicit desired mode from a fixed admin selection or staged typed current fact; observed `off` must not prevent a permitted recovery start. **Closure:** each `(scope, mode)` Reaction is eligible only when its mode equals the one desired mode in the frozen snapshot; unavailable/ambiguous desired mode abstains, and conflicting active physical modes block safely. Shared-channel and separate-endpoint scenarios are in [CA4-43 impact and scenario review](specs/v3/reviews/CA4-43.md). No V3 runtime test was run.
+
+#### CA4-44 — Common Reaction authority lacks common Layer-8 commands
+
+**Status:** DONE (2026-10-05; specification readiness). **Severity:** P1. **Origin:** B5. **Original evidence:** Layer 5 §7.1.1 named staging, promotion, consent and disablement commands only for comfort trajectory; other descriptors claimed the common authority lifecycle without callable operations. **Closure:** Layer 5 §4.2 now defines one typed Layer-8 command surface for all six descriptors, with exact generation/authority preconditions, authenticated actor, operation-id retry, atomic failure, and shared promotion/consent/disablement. Comfort prerequisite staging remains its sole descriptor-specific preparation command; §7.1.1 no longer registers duplicate aliases. Exact diagnostic-result vocabulary remains CA4-25. [CA4-44 impact and scenario review](specs/v3/reviews/CA4-44.md) records the cases; no V3 runtime test was run.
+
+#### CA4-45 — DecisionSnapshot omits frozen recovery authority input
+
+**Status:** DONE (2026-10-05; specification readiness). **Severity:** P1. **Origin:** B6. This does not claim V3 runtime implementation. **Original evidence:** Layer 0 §7.4 required current recovery state and target baseline, but Layer 4 §5.1's `DecisionSnapshot` carried neither. **Specification verification:** Layer 0 now freezes a `FrozenRecoveryView` with state, episode and CA4-03 per-channel baselines; Layer 5 freezes current `FrozenReactionAuthorityView`; the coordinator attaches both to `DecisionSnapshot` at the common barrier and includes their fingerprints in `snapshot_id`. Layer 4 transports them opaquely, Layer 5 uses them without a later mutable read, and the dispatch fence still rejects post-barrier revocation. The [CA4-45 review](specs/v3/reviews/CA4-45.md) covers retry, unreadable input and post-barrier changes.
+
+#### CA4-46 — Resident-control and correction events lack reserved claims
+
+**Status:** DONE (2026-10-04; specification readiness). **Severity:** P1. **Origin:** B7. **Original evidence:** Layer 0 §4 reserved three other event types but omitted `actuator.resident_control` and `actuator.correction`; Layer 1 §3.1 did not identify them. **Verification:** Layer 0 §4 now reserves exclusive event claims for the Layer-0 ingress and Layer-5 attribution producers, with their exact value contracts owned by Layer 0 §5.1.1 and Layer 5 §6.1. Layer 1 §3.1 identifies both as audit/learning event facts, not rendered `HeimaEvent`s. Layer 0 §13 rejects another owner's overlapping claim at staging. This closes claim ownership and event shape; CA4-09 retains its separate correction-evidence semantics. **Closure:** one exclusive producer and event/value claim per fact type; collisions rejected at staging.
+
+**Subsequent closure (2026-10-07):** CA4-09 now defines the correction-evidence semantics separately owned by that item. The resident-control event retains the exact three-field value contract established here.
+
+#### CA4-47 — Referenced contract types and solar producer are missing
+
+**Status:** DONE (2026-10-07; specification readiness). **Severity:** P1. **Origin:** B8. This does not claim V3 runtime implementation or testing.
+
+**Original gap.** Layers 0/3/4/5 used `HistoryViewRequirement`, `ScopeKind`, `TimeRange`, `UncertaintySummary`, `OperatingEnvelopeRef`, `TypedEffectSummary`, `PhysicalOccupancyReference`, `EffectShape`, `ActuationBundle`, `LocationSet`, `SemanticAvailabilityContract`, `ClaimParameterSchema`, and `ActivityEvidenceSlot` without complete owner definitions. Layer 3 required `external.solar_elevation`/`external.solar_azimuth` from an unnamed core Layer-2 producer.
+
+**Correction.** The owner contracts now define the current names; `PhysicalOccupancyReference` reuses the same-room `occupancy.physical` `FactSlot` and physical provenance, while CA4-48 already replaced `LocationSet` with `Location`. The two future-only hypothesis fields reuse a bounded JSON object and `CanonicalEnvelope`, with publication still gated on a future registered uncertainty schema. Two core-generated Layer-2 Sensors read one `sun.sun` snapshot, convert its degree attributes to canonical radians, gate freshness and range, and exclusively claim the casa solar facts. The per-opening formula retains its separate orientation; its direct component is zero below the horizon. The [CA4-47 impact and scenario review](specs/v3/reviews/CA4-47.md) records normal, unavailable, recovery, concurrence and authority cases. Verification is specification-only; no V3 runtime test has run.
+
+#### CA4-48 — Scope forms duplicate Location semantics
+
+**Status:** DONE (2026-10-05; specification readiness). **Severity:** P2. **Origin:** B9. **Original evidence:** Layer 3 §4.1.1 and Layer 4 §4.2 used `LocationSet` and `house` beside Layer 1's `Location(scope="rooms")` and `casa`. **Closure:** both staging paths now use the one Layer-1 `Location`/`LocationKey` contract and fingerprint resolved zone membership; equal explicit physical scopes cannot acquire a second spelling. [CA4-48 impact and scenario review](specs/v3/reviews/CA4-48.md) records the cases; no V3 runtime test was run.
+
+#### CA4-49 — Activity and version identifiers lack one canonical vocabulary
+
+**Status:** DONE (2026-10-04; specification readiness). **Severity:** P2. **Origin:** B10. **Original evidence:** Layer 4 §3.1 illustrated `activity.work` while the defined profile is `working`; Layer 3 §4.4.4 used `sleep` beside Layer-4 `activity.sleeping`. Those two phrases now use `activity.working` and current `presence=away`, respectively, without inferring a house-wide sleep claim from room activity. Layer 5 §3/§3.1 now owns exact, distinct wire forms: the outer candidate kind version is JSON integer `1`, while the Initial-V3 relation-profile version is JSON string `"1"` in an exact `RelationProfileRef` object. Layer 3 §6.4 and Layer 5 §8 use those forms and reject coercion or `profile_id@version` as wire input. **Closure:** exact version serialization is declared at the owning contracts with no alternate accepted spelling.
+
+#### CA4-50 — Quiet-hours guard is referenced without a registered capability
+
+**Status:** DONE (2026-10-05; specification readiness). **Severity:** P2. **Origin:** B11 narrowed. **Evidence:** Layer 5 §3.2/§6 includes quiet-hours among guard/admission causes but its bootstrap capability inventory had no quiet-hours entry or other declared owner. **Closure:** identify the typed owner, current input and applicable suppression behavior or remove the unsupported guard reference. Other B11/B12 editorial drift remains within CA4-29/30 and is not duplicated here.
+
+**Approved resolution:** the shared `ReactionGuard` registry now includes
+`quiet_hours.v1` with separate version field `"1"`. It reads only the exact
+casa-scoped Layer-2 boolean state `quiet_hours.active` from the frozen snapshot;
+an HA `schedule.*` helper can supply that state through the existing binding and
+interpretation path. Only descriptor intents that declare the capability are
+blocked by active or unverifiable quiet hours. Layer-6 notification quiet hours
+remain a separate future routing contract. The current presence-simulation
+guard contract id also uses the approved `.v1` form, while earlier `@1` mentions
+above remain historical decision text. [CA4-50 impact and scenario review](specs/v3/reviews/CA4-50.md)
+records the evidence; no V3 runtime test has run.
+
+**Appendix B triage:** B1–B3, B5–B10 are confirmed as the findings above. B4 is narrowed to mode selection; its asserted unavoidable two-Reaction conflict is rejected because one binding can contain both modes. B11's quiet-hours contract becomes CA4-50; its stale references/headings belong to CA4-30. B12 belongs to CA4-29/30. No other Appendix-B claim is treated as a CA4-01 correction.
+
+#### Post-CA4-01 full reread findings (2026-10-04)
+
+A complete line-by-line reread of Layer 0–5, the overview, both PlantUML diagrams, the CA4-01
+serialization examples and the recap after CA4-01 closure found CA4-51–60. Each item is new: it is
+not covered by an open CA4 entry, except where an entry explicitly says it extends one. Four of them
+(CA4-52, CA4-56–58) come from one cross-cutting check: **V3 generalizes what V2 specialized per device
+domain.** The shared mechanism is `Actuator` + `ActuatorChannel` (`channel_kind`, observable-state
+contract, actuation adapter), one `ApplyStep` protocol, one channel hold, one `ReactionDescriptor`
+mechanism and generic learners. A descriptor may legitimately specialize *behavior* (presence
+simulation and comfort trajectory are different policies); it must not reintroduce specialization by
+*device type* or turn a common mechanism into a descriptor-private one.
+
+**Working rules for these items.** Read the cited lines in full before editing. For an item marked
+**Decision required**, first show the developer the problem with the concrete example given, then the
+listed options weighed for simplicity, effectiveness and real resolution, and wait for an explicit
+choice; do not pick silently. Prefer the smallest correction that removes the contradiction; do not
+introduce a new subsystem, registry or type when an existing one can express the rule. Every change
+updates the owning acceptance criteria and every dependent reference (overview, recap, examples).
+
+#### CA4-51 — Release mode is undeclared for the two step-programmed descriptors
+
+**Status:** DONE (2026-10-04; specification readiness). **Severity:** P1. **Origin:** 2026-10-04 reread. The developer explicitly chose `next_reaction_step` for both Initial-V3 step-programmed descriptors. This does not claim runtime implementation or testing.
+
+**Original problem, now closed.** A channel hold is released either after `fixed_duration` or at the owning activation's
+`next_reaction_step` (Layer 0 §6.1–6.2, Layer 5 §6.0). Layer 5 previously fixed the mode only for the four
+trigger-driven descriptors ([Layer 5:1533–1537](specs/v3/layer5_action_reactions_spec.md)). The two
+remaining Initial-V3 descriptors, `security.presence_simulation` (§7.2) and
+`environment.planned_comfort_trajectory` (§7.1), have both prerequisites for `next_reaction_step`
+(stable future step identity and a versioned `normal_exit_contract`) and both mention an "active
+next-step hold" (Layer 5:1725, Layer 5:1992–1994), yet neither declared which release mode it used.
+
+**Former consequences.** (a) Layer 2 requires `Actuator.hold_duration` only when a channel is staged for a
+fixed-duration Reaction (Layer 2:1670–1677), so staging could not decide whether a light or HVAC
+Actuator used only by these descriptors needed `hold_duration`. (b) The old light and HVAC fixtures in
+[CA4-01 serialization examples](specs/v3/ca4_01_serialization_examples.md) used
+`release_mode="fixed_duration"` with `expires_at`; the approved mode requires `expires_at=null` and
+a non-null `anchor_step_id`, now applied in those fixtures.
+
+**Example.** Presence simulation turns the living-room light on at 20:00 (episode 3, step 1) and
+plans a switch-off at 21:10 (step 2). At 20:20 the resident dims it. Under `next_reaction_step` the
+hold lasts until step 2 at 21:10, which then releases it and switches the light off. Under
+`fixed_duration` with a 30-minute `hold_duration` the hold expires at 20:50 and the 21:10 step is an
+ordinary step.
+
+**Approved decision.** Both descriptors declare `next_reaction_step`. Lights/HVAC used only by them
+need no `hold_duration`; a fixed-duration Reaction on the same Actuator still requires one. The
+other considered options were fixed duration for both, or different modes per descriptor.
+
+**Specification verification.** Layer 5 §3.2 declares one descriptor-version-fixed
+`hold_release_mode` and validates the existing plan compiler's bounded timed-step identities plus
+`normal_exit_contract`. Its §7.1/§7.2 descriptor entries declare the approved mode and stable step
+identity rules; §8 exercises different/repeated target steps, guard veto, normal exit, anchor and no
+expiry. Layer 2 §6 acceptance confirms the `hold_duration` condition. The
+[serialization examples](specs/v3/ca4_01_serialization_examples.md) now have non-null prior scheduled
+anchor ids, per-facet step ids and null expiry for light/HVAC. A JSON round-trip/byte-length check
+recomputed all nine payloads: light 1827/707/909 bytes, hypothetical valve 1289/638/804 and HVAC
+1345/681/862, each depth two. Hold transition operation ids are distinct from hold ids. CA4-18
+remains open for the separate next-job re-arm behavior after temporary presence loss.
+
+#### CA4-52 — Presence simulation admits endpoints by `actuator_role`, which Layer 2 forbids
+
+**Status:** DONE (2026-10-04; specification readiness). **Severity:** P1. **Origin:** 2026-10-04 generalization check. This does not claim runtime implementation or testing.
+
+**Original problem, now closed.** Layer 2 says `actuator_role` is a coarse, open-string hint for lookup convention and
+sibling discovery only, and is "never ... used as an unstaged Reaction admission vocabulary"
+([Layer 2:1542–1549](specs/v3/layer2_registries_spec.md)); admission is by registered
+`channel_kind` and adapter (Layer 2 §6.1). Layer 5 §7.2 nevertheless requires each presence-simulation
+endpoint to have `actuator_role="light"` ([Layer 5:1938–1940](specs/v3/layer5_action_reactions_spec.md)).
+This reintroduces device-type specialization through a free string.
+
+**Example.** A smart plug driving a floor lamp exposes a registered `light_state`-compatible channel
+but carries `actuator_role="switch"`; it is rejected although its channel contract qualifies. A
+mistyped role `"Light"` silently excludes a real light; a wrong role `"light"` on a non-light switch
+passes the role check.
+
+**Correction.** Admit an endpoint by its registered `channel_kind`, observable-state contract and
+adapter compatible with the descriptor's `light_state` intent, plus the administrator's explicit
+selection (already required). `actuator_role` may only suggest candidates in the Layer-8 picker.
+
+**Specification verification.** Layer 2 §6 describes role as a discovery/UI hint, not a Reaction
+lookup or admission key. Layer 5 §7.2 stages only an explicitly selected compatible channel and
+adapter; §7.2.1 accepts a qualifying room lamp with role `switch` and rejects role `light` without a
+compatible channel. A search across Layer 3/5 found no other role-based admission. Overview and
+recap carry the same summary. Descriptor-specific deterrence behavior remains, while the generic
+Actuator capability boundary stays device-agnostic.
+
+#### CA4-53 — "One consumer per signal type" contradicts the shared assist signal type
+
+**Status:** DONE (2026-10-04; specification readiness). **Severity:** P2. **Origin:** 2026-10-04 reread. This does not claim runtime implementation or testing.
+
+**Original problem.** Layer 3 §6.3 said an `InferenceSignal` type "identifies exactly one allowed semantic
+resolver" ([Layer 3:2602](specs/v3/layer3_learning_spec.md)); Layer 4 §3 and §6 repeat "sole
+consumer" for the type ([Layer 4:37, 235](specs/v3/layer4_domain_spec.md)). The one initial type
+`indirect.semantic_assist.v1` is routed to two resolver kinds, `room_occupancy` and `activity`
+(Layer 4 §6 table), through distinct `IndirectAssistanceContract`s.
+
+**Correction.** Uniqueness belongs to each frozen `(signal_type, contract_id/version)` and its one
+resolver kind, claim-parameter tuple and legal scope kinds; an instance's exact subject scope is
+checked by the existing routing index. The shared signal type remains unchanged.
+
+**Specification verification.** Layer 3 §6.3 and Layer 4 §3/§6 now state the same contract-level
+rule. Layer 3 §9 and Layer 4 §10 acceptance reject routing one contract to two resolver kinds,
+wrong claim parameters or an incompatible subject scope, while distinct contracts may reuse the
+one signal type for `room_occupancy` and `activity`.
+
+#### CA4-54 — Two canonical encodings for instants and durations
+
+**Status:** DONE (2026-10-07; specification readiness). **Severity:** P2. **Origin:** 2026-10-04 reread.
+This does not claim runtime implementation or testing.
+
+**Original problem.** Layer 1 defines `EvidenceInstant` as UTC with six fractional digits and the literal
+`+00:00` offset ([Layer 1:302, 313–319](specs/v3/layer1_substrate_spec.md)); Layer 0 uses `Window`
+(float seconds) for durations and its acceptance requires `Window` wherever a duration field exists
+([Layer 0:1912–1914](specs/v3/layer0_runtime_spec.md)). Layer 3 serializes artifacts with RFC 3339
+`Z` instants and integer-millisecond durations ([Layer 3:632–633](specs/v3/layer3_learning_spec.md)),
+types its dataclasses with `datetime`/`timedelta` (for example Layer 3:183, 226, 613, 2625) and uses
+`Window` in the same layer for `max_ttl` (Layer 3:1165).
+
+**Original counterexample.** The same instant serialized as `2026-10-04T08:00:00.000000+00:00` in a fact and
+`2026-10-04T08:00:00Z` in an artifact manifest: two canonical byte forms for one value, so a
+fingerprint that crosses the boundary (evidence span, `valid_until`, `evidence_through`) is
+implementation-dependent.
+
+**Approved rule, reaffirmed.** Solution A was already the project rule: every declared V3 instant
+uses Layer-1 `EvidenceInstant`, including artifact manifests, and every positive elapsed duration
+uses Layer-0 `Window` with canonical seconds. The former A/B options reopened an approved decision
+in error. Layer-3 `Z` instants and integer-millisecond durations are removed as contract encodings;
+millisecond calculations inside a selector are temporary arithmetic. A zero point-outcome horizon
+uses `None`; civil weekday/hour/minute coordinates remain local calendar components.
+
+**Closure and verification.** The Layer-1 and Layer-0 owners state the single encodings; affected
+Layer-0–5 fields, Layer-3 artifact/result contracts, acceptance, overview and recap use them.
+The [CA4-54 impact and scenario review](specs/v3/reviews/CA4-54.md) checks fact/artifact identity,
+model horizon, zero horizon, calendar/DST and selector arithmetic. This is textual contract and
+scenario evidence; the V3 runtime is not implemented.
+
+#### CA4-55 — A checkpoint write failure is mapped onto `degraded_recovery`
+
+**Status:** DONE (2026-10-05; specification readiness). **Severity:** P2. **Origin:** 2026-10-04 reread.
+
+**Problem.** Layer 0 §7.1 defines `degraded_recovery` as "many entities are currently unavailable"
+([Layer 0:1650](specs/v3/layer0_runtime_spec.md)); §7.3 says a failed checkpoint replacement keeps
+the dirty flag for retry and emits a diagnostic (Layer 0:1681–1684). §8 instead says Recovery treats
+the next cycle "as if still `degraded_recovery`" after a checkpoint write failure (Layer 0:1812–1814).
+One classification therefore has two unrelated meanings, and consumers of `RecoveryState` cannot tell
+an outage from a storage problem.
+
+**Correction.** Choose one rule: a checkpoint write failure is a persistence diagnostic with retry
+(the §7.3 rule) and leaves `RecoveryState` untouched, or, if a conservative signal is really needed,
+it uses an explicit separate diagnostic/capability rather than `degraded_recovery`. Align §8 with §7.
+
+**Closure.** `degraded_recovery` has the single §7.1 meaning; §7.3, §8, §10 and acceptance agree on
+checkpoint-failure behavior.
+
+**Verification:** [CA4-55 impact and scenario review](specs/v3/reviews/CA4-55.md) checks
+the normal-input/write-failure and unavailable-input cases against Layer 0 §7.1, §7.3,
+§8, §10 and acceptance. This is specification review, not V3 runtime testing.
+
+#### CA4-56 — A concrete HVAC target contract is defined inside the registry specification
+
+**Status:** DONE (2026-10-04; specification readiness). **Severity:** P2. **Origin:** 2026-10-04 generalization check. This does not claim runtime implementation or testing.
+
+**Original problem, now closed.** Layer 2 is the device-agnostic registry. Its §6.1 defined the concrete
+`hvac_state.trajectory_setpoint.v1` facet set, value domain and exclusions
+([Layer 2:1654–1661](specs/v3/layer2_registries_spec.md)), which is Layer-5 target-contract content
+for one descriptor. Each future descriptor would then add its own device paragraph to Layer 2,
+recreating per-device specialization in the generic layer.
+
+**Correction.** Layer 2 retains only the generic registered-channel, observable-state, adapter and
+bounded-facet contract. Layer 5 §7.1 is the sole owner of the concrete HVAC target schema.
+
+**Specification verification.** Layer 2 §6 no longer names the HVAC target id or defines its facets.
+Layer 5 §7.1 defines exactly `mode`/`setpoint_c`, permitted heating/cooling modes, finite bounded
+Celsius setpoint and excluded facets; its deterministic acceptance rejects incompatible channel or
+adapter bindings and malformed targets. No second device-specific action path was introduced.
+
+#### CA4-57 — The common guard mechanism is named and framed as environmental
+
+**Status:** DONE (2026-10-05; specification readiness). **Severity:** P2. **Origin:** 2026-10-04 generalization check. **Decision approved:** rename to `ReactionGuard*`.
+
+**Problem.** `EnvironmentalGuardCapability`, `EnvironmentalGuardContract`,
+`EnvironmentalGuardProfile(Generation)` and `EnvironmentalGuardCapabilityRef` (Layer 5 §3.2) are the
+guard mechanism for every descriptor, including the security/lighting
+`security.presence_simulation.interior_lighting@1` contract (Layer 5:218–221) and its `presence`
+capability. The name ties a common mechanism to one domain and invites a second, parallel guard
+mechanism for non-environmental descriptors.
+
+**Options.** (A) Rename to a neutral `ReactionGuard*` family across Layer 3, Layer 5, overview and
+recap (no backward compatibility constraint). (B) Keep the names but state explicitly in Layer 5 §3.2
+that they are the sole common guard mechanism for all descriptors. Recommendation to present: A.
+
+**Closure.** One guard mechanism with a name and definition that do not imply a domain; no
+descriptor needs or defines a second guard mechanism.
+
+**Verification:** [CA4-57 impact and scenario review](specs/v3/reviews/CA4-57.md)
+checks the single registry across environmental, security and routine descriptors.
+Historical decision quotations above retain the former names; current Layer 3/5
+contracts use `ReactionGuard*`. No V3 runtime test was run.
+
+#### CA4-58 — Profile-specific learned outputs become cross-layer types
+
+**Status:** DONE (2026-10-05; specification readiness). **Severity:** P2. **Origin:** 2026-10-04 generalization check. **Decision approved:** one profile-registered output schema.
+
+**Problem.** The thermal profile introduces its own cross-layer dataclasses,
+`ThermalResponseParameter` and `ThermalEvidenceGateCalibration` (Layer 3 §4.8), consumed by Layer 5
+§7.1. That is acceptable for one profile, but the specs give no rule for the next one: each new
+relation profile could add its own Layer-3→Layer-5 type, gate type and validator, which is the V2
+pattern of one bespoke pipeline per feature.
+
+**Options.** (A) Keep typed per-profile outputs, but require each to be a schema registered by its
+`RelationProfileRef` (output schema id/version in the relation-profile registry) and consumed only
+through that registration, so adding a profile adds a registered schema, not a new contract path.
+(B) Leave as is and record the rule only as guidance. Recommendation to present: A, applied to the
+existing thermal types without changing their fields.
+
+**Closure.** The relation-profile contract states how a profile publishes a policy-consumable output;
+the thermal types are expressed through that rule; no Layer-5 code path is specific to one profile's
+output type beyond the descriptor that declares it.
+
+**Verification:** [CA4-58 impact and scenario review](specs/v3/reviews/CA4-58.md)
+checks the exact profile/schema/artifact hand-off and distinguishes the thermal
+release calibration from a learner-produced output. Layer 3 and Layer 5 acceptance
+name the shared path. No V3 runtime test was run.
+
+**Related extensions (no new ID).** CA4-44 is extended: promotion, household consent, consent
+authority and disablement are common `ConfiguredReaction` authority (Layer 5 §4.2), but Layer 5
+§7.1.1 defines them as comfort-trajectory commands. The closure of CA4-44 must define one common
+command set reused by every descriptor, keeping only `stage_comfort_trajectory_prerequisite_generation`
+descriptor-specific. CA4-12 covers the original environment-shaped candidate
+gap; its per-member numeric/effect fields were partially corrected on
+2026-10-07, while the profile/objective catalog remains open.
+
+#### CA4-62 — Topology does not distinguish outdoor spaces
+
+**Status:** DONE (2026-10-11; specification readiness). **Severity:** P2. **Origin:** developer review during CA4-12a (2026-10-11). **References:** [Layer 1 §7](specs/v3/layer1_substrate_spec.md), [Layer 2 §6](specs/v3/layer2_registries_spec.md).
+
+Rooms are opaque ids and the only exterior is the reserved `outside` node, so an outdoor area such as a terrace or garden cannot be a registered space. IFC classifies every space `INTERNAL`/`EXTERNAL` and openHAB nests `Terrace`/`Garden` under an `Outdoor` location; V3 has no equivalent. Until resolved, an outdoor area is modeled as `outside`. **Correction:** decide the Room-registry owner and an indoor/outdoor space classification, then its effect on derived `connection_type`, `weather_exposed`, casa presence/occupancy, thermal learning inputs, external exchange and lighting/presence simulation. **Must precede CA4-12b.**
+
+**Approved resolution (2026-10-11).** V2's room model was reviewed against IFC, gbXML/EnergyPlus and openHAB and not carried 1:1. One physical model serves every consumer: each room's `enclosure` (`interior`/`exterior`, IFC `IfcSpace` semantics, read from the room inventory with default `interior`); `other_side` on every opening, windows included (default `outside`); passable connections only for `door`/`door_window`; `Actuator.is_external` for the device. V2's stored `connection_type` and override (a security alarm-boundary classification) are removed; functional room labels drive no rule. Consumers use derived queries defined once in Layer 1 §7 (`opening_faces_exterior`, thermal-envelope membership). Purpose-specific groupings are Zones with a closed core role (`thermal_envelope`, default all interior rooms; `security_perimeter`, reserved), following `IfcZone`. Exterior rooms are part of casa presence; indoor learning slots bind only thermal-envelope rooms; presence simulation admits exterior-room lights only explicitly; `weather_exposed` is corrected for plain windows and exterior rooms. See the [CA4-62 review](specs/v3/reviews/CA4-62.md); no V3 runtime test ran.
+
+#### CA4-63 — No V3 descriptor protects exposed actuators from weather
+
+**Status:** DONE (2026-10-11; specification readiness). **Severity:** P2. **Origin:** developer review during CA4-12b (2026-10-11). **References:** [Layer 5 §7](specs/v3/layer5_action_reactions_spec.md), [Layer 2 §6](specs/v3/layer2_registries_spec.md).
+
+V2 has a `weather_safety` reaction that closes openings and retracts exterior awnings on wind or rain. V3 guards only veto an opening or deployment; no Initial-V3 descriptor closes or retracts when the hazard arrives. **Correction:** decide a descriptor (e.g. `safety.weather_protection`) acting on `weather_exposed` Actuators and exterior-facing openings, with its hazard inputs, safe-direction targets, restore behavior and priority over other Reactions. To be decided after CA4-12.
+
+**Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
+
+#### CA4-132 — Layer 1 refers to requirement types that no layer defines
+
+**Status:** DONE (2026-10-20; specification readiness). **Severity:** P3. **Origin:** CA4-129 overlap check (2026-10-20). **References:** [Layer 1 §7](specs/v3/layer1_substrate_spec.md), [Layer 5 §3](specs/v3/layer5_action_reactions_spec.md).
+
+**Problem.** Layer 1 §7 says `TopologyRequirement` belongs to "Layer 5's Reaction-descriptor-matching concern, alongside its siblings `SensorRequirement`/`ActuatorRequirement`". None of the three is defined: they come from the retired template-matching model (`v3_template_matching_draft.md`, historical only), which Layer 5 replaced with `ReactionDescriptor` bindings validated exactly at staging. The 2026-10-04 recap correction removed `TemplateRequirement` from the recap but not this Layer-1 sentence.
+
+**Proposed correction.** Restate Layer 1 §7: a Reaction's topological, sensor and actuator preconditions are descriptor bindings validated at staging (Layer 5 §3); Topology only has to be queryable. No new construct.
+
+**Approved resolution (2026-10-20).** Layer 1 §7 now says Reaction preconditions on Topology, Sensors and Actuators are typed `ReactionDescriptor` bindings validated at staging (Layer 5 §3) and indexed as consumers of derived properties (Layer 0 §4.7), and that the three requirement types belonged to the retired template-matching model; the §7 consumer sentence and the Layer-1 acceptance criterion follow. See the [CA4-132 review](specs/v3/reviews/CA4-132.md); no V3 runtime test ran.
+
+#### CA4-131 — Layer 8 has no surface for extensions
+
+**Status:** DONE (2026-10-20; specification readiness). **Severity:** P3. **Origin:** Layer 7 scoping discussion (2026-10-20). **Depends on:** CA4-129. **References:** [Layer 8 §5, §6.5, §14](specs/v3/layer8_administration_spec.md).
+
+**Problem.** An extension instance is staged in two layer generations (producer in Layer 2, analyzer in Layer 3; CA4-129), but Layer 8 organizes sections by the user's question and has no place where an administrator sees what an extension adds, whether it works, or what it still needs.
+
+**Decisions (developer-approved 2026-10-20).** A new administrator section "Extensions" answers "What does each extension add, and is it working?". It shows the registered extension types; their instances, with forms derived from the blueprint parameter schema and edited through the ordinary change set, preview and apply (§6.2–§6.4); each instance's runtime state (`healthy | backing_off | faulted`), cost, and produced facts with their consumers from the dependency index. Missing requirements appear as suggestions: a new closed `SuggestionSource` `extension_requirement` (§6.5) opens a prefilled `Sensor` form, so the extension declares and the administrator creates (AR-8). Devices (extension facts beside the fusions that consume them), Learning (analyzers) and System (health) link to it read-only; editing happens only in "Extensions". Requirements are derived from the extension's input-slot bindings (Layer 7 §4): an unbound or unproduced key becomes the suggestion. (Corrected 2026-10-20: `SensorRequirement` belongs to the retired template-matching model and is defined nowhere; see CA4-132.)
+
+**Rationale.** Splitting an extension across Devices, Learning and System would contradict presenting it as one entity; one section makes removal (CA4-129) understandable in one place. Extending the closed suggestion list avoids a parallel mechanism.
+
+**Decisions during specification (developer-approved 2026-10-20).**
+1. **Change-set model.** Two object kinds, `layer2: extension_producer` and `layer3: extension_analyzer`, sharing the `instance_id`; the Extensions form adds, replaces and removes both together, and change-set validation rejects an unpaired edit of a dual-role instance. Rejected: one `layer7: extension_instance` edit (owner layer would no longer match the generation layers; Layer 7 has no generation, CA4-129 decision 7).
+2. **Defaults.** Administrator-only section, catalog query and addresses; resident explanations render an unavailable `ext.*` input as an unavailable data source without identifiers; removal only through the ordinary previewed edit; a `faulted` instance has no restart action and is never disabled automatically; extension display text lives in Layer-8 translation resources keyed by `extension_id`, slot and parameter.
+
+**Approved resolution (2026-10-20).** Layer 8 header (Layers 0–7), §5 navigation row and §5.1 addresses, new §5.4 Extensions section, §6.2 object kinds and pairing rule, §6.5 `extension_requirement` suggestion, §8 `data_unavailable` for extension inputs, §12 translation keys, §13 `extensions/catalog`, §14 diagnostics, §16 acceptance; Layer 7 header and §2; overview and recap one line each. See the [CA4-131 review](specs/v3/reviews/CA4-131.md); no V3 runtime test ran.
+
+#### CA4-130 — Slow-path scheduling has no work class for extensions
+
+**Status:** DONE (2026-10-20; specification readiness). **Severity:** P2. **Origin:** Layer 7 scoping discussion (2026-10-20). **Depends on:** CA4-129. **References:** [Layer 3 §5.1, §5.3](specs/v3/layer3_learning_spec.md).
+
+**Problem.** Extension runs execute off the hot path (CA4-129), but Layer 3's slow-path planner, queue and fairness rules know only learning work, which is expendable by design ("a deferred model refresh" is acceptable). Extension facts can feed operational Fusion rules and guards, so heavy training could starve them; a separate executor would compete for the same machine without shared accounting.
+
+**Decisions (developer-approved 2026-10-20).** Hybrid. **Shared with Layer 3:** one capacity planner, installation profile and engine-health baseline; one slow-path budget; the `ResourceEnvelope` plus cooperative `step(WorkSliceBudget)` contract; `rejected_resource_budget`; backoff; cost diagnostics. An extension that cannot prove bounded cost and a cooperative boundary is not admitted. **Distinct:** an `extension` admission class in the global queue (extending §5.1's core-owned priority and fairness), priority above training and always below the hot path, a core-owned, non-configurable reserved minimum share of the slow-path budget, and the extension failure policy of CA4-129.
+
+**Rationale.** One admission mechanism for all slow work ("one mechanism, reused", Layer 0 §8) keeps "engine first" for extensions and shows their cost in the capacity diagnostics administrators already see; the distinct class prevents learning from starving operational extension facts. Python offers no portable hard CPU/RSS kill (§5.3), so the limit stays declared, not hidden.
+
+**Decisions during specification (developer-approved 2026-10-20).**
+1. **`capacity_unknown`** admits neither class, as for learning; extension facts expire and diagnostics report it. Rejected: a guaranteed minimal extension admission (it would run code whose memory effect cannot be measured) and an administrator override of a core safety limit.
+2. **Protection level.** The concern that one extension could exhaust memory or disk applies in every mode, not only `capacity_unknown`, and equally to core learners: the planner limits admission, not consumption, and Python cannot kill a running slice. Initial V3 keeps extensions in process at the learners' level, adding pure computation (no file, network, HA or threads; enforced by review), disk bounded by construction (writes only through Layer-0 persistence; `max_emissions_per_run` per event claim) and an envelope check between slices. Out-of-process execution with operating-system limits, reusing Layer 3 §5.3's execution boundary, becomes mandatory reopening condition 4 for third-party extensions.
+3. **Sharing.** Slice-level priority for due extension slices; serial extension runs across the installation; a memory reservation equal to the largest enabled extension envelope before admitting learning; the extension class capped at 50% of slow-path CPU credit over a rolling window. Rejected: an always-free reserved slot (impossible with a 0–1 slot lower plan, wasteful on small machines) and unbounded priority (could starve learning).
+4. **Names.** `LearningCapacityPlan`, `DetectedLearningCapacity`, `M_learnable`, `C_learnable` and "learning CPU share" become `SlowPathCapacityPlan`, `DetectedSlowPathCapacity`, `M_slow`, `C_slow` and "slow-path CPU share".
+5. **Health baseline.** A valid interval has no slow-path work of either class for `BASELINE_QUIET_INTERVAL` = 5 min (stable latency percentile, retained memory settled after garbage collection); after `BASELINE_MAX_AGE` = 24 h without one (daily household load cycle), one forced `CALIBRATION_WINDOW` = 5 min pauses new admissions at the first cooperative boundary, at most once per 24 h, discarding the sample on a health incident. Layer 7 requires `max_result_age >= cadence + CALIBRATION_WINDOW`. Extensions start after the first baseline; at restart each expiry job re-arms from the last persisted result. Rejected: excluding extensions from the baseline (it would hide the degradation they cause).
+
+**Approved resolution (2026-10-20).** Layer 3 §5.1 names the two classes; §5.3 renames the plan, applies the baseline and `capacity_unknown` rules to both classes, and adds §5.3.1 (work classes) and §5.3.2 (quiet interval and calibration window) with their rationale; §9 acceptance. Layer 7 §3 adds `max_emissions_per_run` and the `max_result_age` floor, §7.1 the work class and pure-computation contract, §8 the new failure causes, §9 restart re-arming, §10 the protection measures and their limits, §11 condition 4 out-of-process execution, §13 acceptance. See the [CA4-130 review](specs/v3/reviews/CA4-130.md); no V3 runtime test ran.
+
+#### CA4-129 — Layer 7 (extensions) has no specification
+
+**Status:** DONE (2026-10-20; specification readiness). **Severity:** P1. **Origin:** Layer 7 scoping discussion (2026-10-20). **Depends on:** CA4-127. **References:** [overview §11](specs/v3/architecture_overview_defined_layers.md), [Layer 0 §5, §5.1, §8, §11](specs/v3/layer0_runtime_spec.md), [Layer 2 §2.1, §3.2](specs/v3/layer2_registries_spec.md), [Layer 3 §4.1.1, §4.1.2, §4.6](specs/v3/layer3_learning_spec.md), [Layer 5 §2](specs/v3/layer5_action_reactions_spec.md).
+
+**Problem.** Layers 0–6 and the overview refer to a "Layer-7 extension lifecycle" (separately staged producers, fault isolation around `compute()`, analyzers, diagnostics, generation impact) that no specification defines. Layer 0 §8 cites fault isolation as "already required"; Layer 0 §5.1 still mentions a "declared capability tier" removed by CA-1.
+
+**Decisions (developer-approved 2026-10-20).**
+1. **Scope.** Initial V3 specifies only the extension boundary (contracts, isolation, lifecycle) for first-party, in-repository extensions; no external code is loaded. Third-party extensions remain a future option under the reopening conditions of decision 11. Rejected: a full third-party mechanism now (in-process Python in Home Assistant cannot be sandboxed: non-forgeability protects returned data, not code; a public API conflicts with "no backward compatibility"; V3-2/3/4 are not stable); internal extensibility only (it would leave the existing Layer-7 obligations unowned, while core additions already go through closed registries and a specification change).
+2. **Guide cases.** Primary: a soil-dryness fact producer from soil and weather facts, plus an analyzer that submits candidates under an existing core kind and descriptor. Counterexample: watering, a control domain, must stop at the boundary without action authority; actuation would need a core `ReactionDescriptor`, not decided here.
+3. **Invocation off the hot path.** The core decides when an extension runs (a declared `CronEntry` cadence, or a change of declared inputs via core-declared committed-state observers, Layer 0 §4.8) and passes an immutable snapshot of its declared inputs; results enter staging and are validated at the next input barrier like any ingress; latency is at least one cycle. Rationale: synchronous in-process Python cannot be preempted (`try/except` catches exceptions, not hangs or slowness); keeping extensions off the hot path protects engine latency and Layer 2 §2.2 independently of non-core code; it satisfies the pull-only decision (2026-08-30); a fact needed in the same cycle must be core (Layer 2 §2.1). It does not protect CPU or memory (Layer 3 §5.3; CA4-130). Cost: no extension for fast reactions such as leaks.
+4. **Inputs.** Only declared exact identity keys (`fact_type` and `Location`): current value, bounded history through the standard Layer-0 query API, and the timeline snapshot. Raw HA entities only through `Sensor` records the extension declares as requirements and the administrator creates (AR-8). Person-related facts (`presence@casa`, `household.guest_stay`, anything about `Person`, actor, consent or audience) are excluded; physical facts (`occupancy@room`, `occupancy@casa`) are readable. Rationale: provenance and requirement-matcher visibility (AR-8); people-model invariant 8 and visibility matrix (an extension is not a resident). Future, with third-party extensions: person-related inputs if declared and administrator-approved with impact preview.
+5. **Outputs.** Claims only in the extension's own namespace `ext.<extension_id>.<name>`, never a core `fact_type`. The core uses an extension fact only when an administrator binds it as an input of an existing `FusionRule` or guard, through the dependency index and impact preview (for example `ext.vision.person_detected` as physical evidence for the `occupancy@room` fusion). `presence@casa` and `household.guest_stay` stay unreachable by construction. Diagnostics go through Layer 0 §10 events.
+6. **Structure.** Reuse Layer 3 §4.1.2 blueprint and instance. A closed, bootstrap-frozen `ExtensionRegistry` holds in-repository extension types (code, `implementation_version`, declared inputs and claims, cadence or trigger, timeout and resource envelope, `Sensor` requirements, parameter schema with impact classes). Administrators create and enable instances in the composed generation; parameters are bounded and purely validated, never code, raw entity selectors or open fields. Adding, upgrading or removing an instance is a configuration mutation with impact preview (Layer 0 §4.7); a code upgrade is a Heima release that restages through `implementation_version`. Example: one `soil_dryness` instance per garden sector. With third-party extensions only the blueprint's source would change.
+7. **Generation placement.** Layer 7 owns the blueprint registry, lifecycle and execution contract; instances are staged by role in the owning layer's generation: the producer part as a third producer kind in the Layer-2 generation (beside `Sensor` and `FusionRule`), the analyzer part as an instance in the Layer-3 generation. An extension's input-to-output edge is a previous-cycle edge, never same-cycle, so an extension reading Fusion F while F consumes it is not a DAG cycle. No new `LayerGenerationRef`. Rationale: an own `layer7` generation would break either decision 4 (inputs from Layer 2) or decision 5 and Layer 2 §2.1 (Layer-2 fusion consuming extension facts) under Layer 0 §4.7's "validate against lower layers". "Separately staged" in Layer 2 §2.1 and Layer 3 §4.1.1 is restated accordingly; removing a dual-role instance is one composed generation touching Layers 2 and 3.
+8. **Failure policy.** Reuse the Layer 2 §3.2 `max_source_age` pattern: the blueprint declares a mandatory `max_result_age` (at least the cadence) per claimed fact; each successful run re-arms an `AtJob`; at expiry the core writes `available=False` (never backdated) and passes the gap to Layer 0 §4.4. A failed run (exception, deadline, budget rejection, invalid output) is discarded atomically, without partial facts; a late result from a superseded invocation or generation is discarded. A runtime-only instance state `healthy | backing_off | faulted` uses core-constant backoff and appears in diagnostics; an instance is never disabled automatically and returns to `healthy` after its first successful run. Rationale: under Layer 1 an old `when` never makes a state stale, so without expiry a dead extension's last value would stay current in the fusions that use it; a dead extension is unobservable, never a negative value (as in Layer 0 §5.1.2); automatic disablement would be a configuration mutation without impact preview.
+9. **Analyzer contract** (precision of Layer 3 §4.1.1 and LP-6, not a reopening). Inputs: only published results (`DiagnosticFinding`, published `ResultPayload`) of declared core learner instances; no own statistics or artifacts. Outputs: a `LearningProposalCandidate` under an exact core kind and descriptor, through the normal Layer-5 path, and operational diagnostics through Layer 0 §10; never a `DiagnosticFinding` (frozen core registry). Guide case: the administrator creates a core learner instance whose slot binds `ext.soil.dryness`; the extension analyzer interprets its results. Future, with third-party extensions: own bounded statistics, or own models with artifacts.
+10. **Removal and upgrade.** Covered by existing rules: consumers of `ext.*` facts are breaking in the impact preview, Reactions become `configuration_invalid`, history stays attributed by generation fingerprint, in-flight runs cannot publish, and analyzers are invalidated like a learner that loses its source. Pending proposals from a removed source follow CA4-128 with `source_kind="extension_analyzer"`.
+11. **Reopening conditions for third-party extensions**, all mandatory before a new specification version: V3-2/3/4 implemented and stable; a real external consumer; a chosen discovery mechanism (Python entry points or a `hass.data` handshake); an explicit trust model (loader-assigned origin, per-package administrator trust grant with impact preview, and no isolation claimed for CPU, memory or engine internals); a public versioned API (public contracts, semantic versioning, deprecation policy, and an explicit amendment of "no backward compatibility" scoped to that surface); a security review; explicit re-evaluation of the deferred options in decisions 4 and 9.
+
+**Deferred from CA4-127.** Restate Layer 0 line 1762 (declared inputs, not "its own registered entities"), line 1869 (remove "declared capability tier"), line 2820 (define fault isolation instead of "already required"), line 3003 (extensions do not read engine context within the cycle); "separately staged" in the overview, Layer 2 §2.1 and Layer 3 §4.1.1; Layer 3 §4.6 (no extension models) and the acceptance line on an "extension learner"; rewrite the recap's Layer-7 summary (lines 19, 25), section and open questions 1, 6, 7. Add the Layer 7 specification to `authoritative_layers`.
+
+**Further decisions during specification (developer-approved 2026-10-20).**
+12. **Finding egress.** Layer 3 §6.1.1's "administrator-only" `DiagnosticFinding` egress gains one non-administrative reader: a declared extension analyzer receives, read-only, the active finding set and published `ResultPayload`s of its bound core learner instances, as core family analyzers do (§6.2). Rejected: results only (narrows decision 9) and a dedicated `AnalyzerInput` egress (overlaps an existing one).
+13. **`FactSource`.** `kind="extension"`, `source_id=instance_id`, `source_type=extension_id` (the field is a family), `configuration_fingerprint` assigned by the generation and covering `implementation_version` (a code upgrade is semantic-only), `route_fingerprint=None` (reserved to trusted derived producers); all assigned by the runtime.
+14. **Blueprint fields** as in Layer 7 §3, with input slots instead of declared Sensor requirements: `SensorRequirement` does not exist (retired template-matching model, CA4-132), so requirements derive from slot bindings, reusing Layer 3's slot pattern.
+15. **Chains.** An extension may declare another instance's `ext.*` fact as input; edges are previous-cycle, each link adds at least one cycle of lag, failures propagate as unavailability, removal makes consumers breaking.
+16. **Cadence.** Layer 3 §5.1's discipline (fixed delay, single-flight, coalescing, no catch-up, jittered initial run) plus `EXTENSION_MIN_INTERVAL` = 60 s for extensions only, for both triggers; rationale recorded in Layer 7 §7.2. Core hot-path producers have no floor by design and core learners have reviewed per-type minimums.
+17. **Single-flight** per instance with coalesced input changes.
+
+**Approved resolution (2026-10-20).** New authoritative [Layer 7 specification](specs/v3/layer7_extensions_spec.md) (§1–§13). Layer 0 §4 reserves `ext.*`; §5, §5.1, §8 and §11 restate the deferred CA4-127 lines. Layer 2 §2.1 and §9 stage the producer as a Layer-2 producer kind. Layer 3 §4.1.1, §4.6, §6.1.1 and §9 define the analyzer staging, the absence of extension models and the finding egress. Layer 5 §4.1 adds `source_kind="extension_analyzer"`. Overview, recap, workflow and registry list Layer 7 as authoritative. Layer 8's surface remains CA4-131 and the slow-path admission class CA4-130. See the [CA4-129 review](specs/v3/reviews/CA4-129.md); no V3 runtime test ran.
+
+#### CA4-128 — A pending proposal stays approvable after its source stops standing behind it
+
+**Status:** DONE (2026-10-20; specification readiness). **Severity:** P2. **Origin:** Layer 7 scoping discussion (2026-10-20); a core gap independent of extensions. **References:** [Layer 5 §4.0, §4.1, §4.2](specs/v3/layer5_action_reactions_spec.md), [Layer 3 §4.1.2, §6.4](specs/v3/layer3_learning_spec.md).
+
+**Problem.** Layer 3 §4.1.2 says that an invalidated definition produces no candidate and its artifacts become unavailable for every egress, and that a `serving_semantics` change withdraws candidates bound to the old serving generation. Layer 5 draws no consequence for a proposal that is already pending: it stays approvable until `valid_until` after its learner is removed or invalidated, or after its candidate is withdrawn. Layer 5 §4.1 says unavailable required supporting artifacts make a proposal not approvable, but no readiness code exists for it. `ProposalEvidenceRevision` does not record which learner instance and serving generation produced it, so a withdrawal cannot even be detected. `evidence_expired` covers only evidence past `valid_until`.
+
+**Decisions (developer-approved 2026-10-20).**
+1. A pending proposal whose source no longer stands behind it becomes not approvable, with one rule for core learners and, from CA4-129, extension analyzers. Rejected: keeping it approvable and judging it on its merits (a source is often removed because it produces bad output), and an administrator choice in the impact preview (complexity without a need).
+2. New non-terminal readiness code `evidence_source_unavailable`, in the same pattern as `evidence_expired`. It applies when, for the current evidence revision: (a) the source instance was removed or invalidated; (b) the recorded serving generation is no longer the source's active one; or (c) the primary or a required supporting artifact is unavailable in its Layer-3 lifecycle. It is assessed in the composed generation that removes or changes the source (extending Layer 5 §4.2's rule for pending proposals bound to an invalid dependency) and again when acceptance revalidates. A compatible refresh from a valid source makes the proposal approvable again, using the existing `approvable_again` review notice. `evidence_expired` keeps its meaning; it was checked before adding the new code.
+3. Source identity: a new closed type `ProposalEvidenceSource(source_kind, source_id, serving_generation_fingerprint)` recorded in the evidence revision, with `source_kind="learning_instance"`; CA4-129 adds `"extension_analyzer"`. It reuses the `(learning_instance_id, serving_generation_fingerprint)` identity of Layer 3's `SignalArtifactAdoptionTransition`, and the active generation assigns the fingerprint. Rejected: reusing `FactSource` (it would stretch a fact/action provenance type onto a governance record), and deriving the source from `ArtifactRef` alone (it misses serving withdrawal and extension analyzers, which have no artifacts).
+
+4. The source is recorded per evidence revision, not on the root: a successor definition's compatible refresh appends a revision with its own source and restores approvability, whereas a root-bound source would leave the proposal permanently not approvable while deduplication blocks a new one.
+5. The core runtime assigns all three source fields from the admitted run context; a learner never declares them, and a conflicting payload source is rejected at admission (Layer 0 §5.1 applied to governance; it pre-empts an extension analyzer impersonating a core learner).
+6. `evidence_source_unavailable` follows `evidence_expired` in canonical order (both concern evidence validity); the registry version stays initial because it was never published.
+
+**Approved resolution (2026-10-20).** Layer 5 §4.0 adds `evidence_source_unavailable`; §4.1 adds `ProposalEvidenceSource` on each `ProposalEvidenceRevision` and the readiness rule (a)–(c); §4.2 assesses it in the removing/invalidating/serving-changing commit and at acceptance; §8 acceptance. Layer 3 §4.1.2, §6.4 and §9 link the existing withdrawal and invalidation to it. See the [CA4-128 review](specs/v3/reviews/CA4-128.md); no V3 runtime test ran.
+
+#### CA4-127 — Layer-7 vocabulary named a third-party plugin that Initial V3 does not have
+
+**Status:** DONE (2026-10-20; specification readiness). **Severity:** P3. **Origin:** Layer 7 scoping discussion (2026-10-20).
+
+**Problem.** Layers 0–6, the overview and the recap called Layer-7 code a "plugin" or "third-party plugin" and its facts `kind="third_party_plugin"`. The term collides with V2's built-in domain plugins (`register_plugin`, now Layer-4 resolvers), `LearningPluginRegistry` and fusion plugins, and declares a third-party origin that Initial V3 does not have.
+
+**Approved resolution (2026-10-20).** Layer 7 scope decided: Initial V3 specifies only the extension boundary (contracts, isolation, lifecycle) for first-party, in-repository extensions; loading third-party code remains a future option behind explicit reopening conditions. Layer-7 code is an **extension**: `FactSourceKind` `"third_party_plugin"` becomes `"extension"`, and the reserved identifier namespace will be `ext.<extension_id>.<name>`. A future third-party extension stays `kind="extension"` with a loader-assigned origin, never a declared one. This slice is a purely lexical rename with no rule change; ten occurrences whose wording conflicts with the Layer-7 decisions (invocation off the hot path, declared inputs, analyzer without own models, the removed capability tier, the dangling fault-isolation reference, "separately staged", the recap's Layer-7 summary and open questions) are renamed as written and left to the Layer-7 specification issue. See the [CA4-127 review](specs/v3/reviews/CA4-127.md); no V3 runtime test ran.
+
+#### CA4-126 — No warning when security posture contradicted occupancy
+
+**Status:** DONE (2026-10-19; specification readiness). **Severity:** P2. **Origin:** backlog open question 6 (people model §8).
+
+**Problem.** Nothing warned residents when the observed alarm, lock or opening state contradicted whether anyone is inside, and alarm, lock and contact states had no standard fact types.
+
+**Approved resolution (2026-10-19).** Layer 2 §2.10: core fact types `security.alarm_mode` (casa), `security.lock` and `opening.open` (per opening) with closed vocabularies. Layer 5 §7.5: advice-only `safety.posture_check`, `admin_direct`, no consent, never a command, residents only, `safety` family (immediate, quiet hours included). Checks: alarm armed away/vacation while occupied (5 min, 1–30), entry not locked while empty (10 min, 2–120), exterior opening open while empty during a weather-protection rain hazard, excluding protected openings (0, 0–30), alarm disarmed while empty (15 min, 5–120). See the [CA4-126 review](specs/v3/reviews/CA4-126.md); no V3 runtime test ran.
+
+#### CA4-125 — Guests, devices and installers saw resident text and data
+
+**Status:** DONE (2026-10-19; specification readiness). **Severity:** P1. **Origin:** guest model §6, §7, D1, D4, D5 (`docs/v3_people_model_draft.md`).
+
+**Problem.** Viewers without a role got resident wording (names, resident times, security posture); a non-resident administrator saw household personal data and names; the per-user control scope was deferred; "resident" also meant "anyone reading Heima".
+
+**Approved resolution (2026-10-19).** Layer 8 §4.1: administrator, resident and public text registers, the public one without identity, resident presence or times and security posture ("automation active"); a non-resident administrator sees configuration, diagnostics and health but not household presence, resident notification text or names. History names only for resident viewers. §9.8.1 control scope: card `control_rooms`, administrator `UserControlScope`, the active stay's guest rooms for guest and device users, then every room; never a security boundary. Terminology: "resident" only for the household role; "user-facing"/"user-visible" elsewhere; Layer-6 `user_visible`. See the [CA4-125 review](specs/v3/reviews/CA4-125.md); no V3 runtime test ran.
+
+#### CA4-124 — Notifications had one audience and a fallback visible to everyone
+
+**Status:** DONE (2026-10-19; specification readiness). **Severity:** P1. **Origin:** guest model §8, Q3, Q4, Q11 (`docs/v3_people_model_draft.md`).
+
+**Problem.** Each kind had one audience; guest-room tablets and guests received nothing; the fallback `persistent_notification` showed resident content to every HA user; administrator kinds were not guaranteed free of resident data for a non-resident administrator.
+
+**Approved resolution (2026-10-19).** Layer 6: kinds declare audience sets; new `house` audience, admissible only for advisories and action notices and always with `residents`, resolving to `HouseEndpoint`s, guest recipients while a guest stay is active and the map-card banner; no buttons, no digest, household quiet hours, never a fallback trigger. Layer 5: descriptor flag `on_site_actionable` copied into occurrences as `house_delivery` (external exchange and solar shading advice, weather-protection notices). The fallback carries no content. `administrators` kinds carry no resident personal data. Layer 8: house banner on the map card. Incongruence warnings stay a separate backlog item (open question 6). See the [CA4-124 review](specs/v3/reviews/CA4-124.md); no V3 runtime test ran.
+
+#### CA4-123 — Learning absorbed guests' behavior
+
+**Status:** DONE (2026-10-19; specification readiness). **Severity:** P1. **Origin:** guest model invariant 4, Q5, D8 (`docs/v3_people_model_draft.md`).
+
+**Problem.** No learner excluded periods with a guest, house sitter or cleaner inside, so household patterns absorbed their behavior; nothing separated behavior learning from physical learning.
+
+**Approved resolution (2026-10-19).** Layer 3 §4.2: each learner instance is classified behavior or physical from the person-related facts its features, outcomes or episode members read (anchors and cohort boundaries excluded). Behavior samples and episodes are `censored_by_household_context` when they intersect `occupied_without_residents` `True` or unavailable, or, during an active guest stay, touch a guest room (default rooms while the stay is unavailable); censored samples are never negatives. Behavior live egress abstains in the same periods; physical learning is unchanged. See the [CA4-123 review](specs/v3/reviews/CA4-123.md); no V3 runtime test ran.
+
+#### CA4-122 — Absence programs could not tell a sitter from a household return
+
+**Status:** DONE (2026-10-19; specification readiness). **Severity:** P1. **Origin:** guest model §5.1/§5.4, Q6, Q7, Q13 (`docs/v3_people_model_draft.md`).
+
+**Problem.** Nothing expressed "someone inside while no resident is home"; absence programs could not pause for a house sitter or cleaner and resume afterwards, and the comfort trajectory had no minimum absence duration.
+
+**Approved resolution (2026-10-19).** Layer 4 claim `occupied_without_residents@casa` (occupancy `present` and presence `away`; unavailable if either input is; no warning). Layer 5: every descriptor version fixes `when_occupied_without_residents` (`pause` for comfort trajectory and presence simulation, `continue` for the others); `pause` is `not_ended` and resumes on `occupancy.departure`/`presence.return`; only a household return ends an absence program. Comfort trajectory needs a minimum absence derived from the selected `ThermalResponseParameter` (clamp 24 h–7 days, default 48 h); `recovery_beyond_horizon` beyond 7 days of recovery. New evaluation reasons `occupied_without_residents_pause`, `absence_below_minimum`, `recovery_beyond_horizon`. See the [CA4-122 review](specs/v3/reviews/CA4-122.md); no V3 runtime test ran.
+
+#### CA4-121 — Household plans were read per descriptor and guest stays did not exist
+
+**Status:** DONE (2026-10-19; specification readiness). **Severity:** P1. **Origin:** guest model Q1/D3/D4 (`docs/v3_people_model_draft.md`).
+
+**Problem.** Each planned-absence descriptor read the calendar itself through `CalendarPlanBinding`, a planned absence could not be declared from the panel, and no guest-stay context existed.
+
+**Approved resolution (2026-10-19).** Layer 2 §2.9: core-produced facts `household.guest_stay` (`active`, `guest_room_ids`) and `household.planned_absence` (`active`, `start`, `end`, `end_beyond_horizon`), sharing only production — calendar category with one classifier per fact, panel declarations by residents and administrators (start now; end optional for a stay, required for an absence; durable), union of sources, no HA `switch`. Calendar-declared stays use default guest rooms; a calendar failure keeps a panel-declared stay active but makes an absence unavailable; absences read a 14-day horizon to coalesce windows. Layer 5: `CalendarPlanBinding` removed, descriptors read `household.planned_absence`. Layer 8: Overview declarations, People configuration, `household/declare`/`household/end`, two read-only entities. See the [CA4-121 review](specs/v3/reviews/CA4-121.md); no V3 runtime test ran.
+
+#### CA4-120 — One casa presence claim meant two different things
+
+**Status:** DONE (2026-10-19; specification readiness). **Severity:** P1. **Origin:** guest model D2 (`docs/v3_people_model_draft.md`).
+
+**Problem.** Casa `presence`, fused from any evidence including phone trackers, meant "someone is inside" or "the household is home" depending on the administrator's bindings, so a guest or house sitter alone made absence programs, routines and thermal learning behave inconsistently.
+
+**Approved resolution (2026-10-19).** Layer 2: casa `occupancy.physical` from physical evidence only (trackers rejected), plus core-derived corroborating person evidence for every classified Person; core-generated `presence.household` from tracked residents' HA persons (untracked excluded with a diagnostic; an unavailable resident makes it unavailable). Layer 4: claims `occupancy@casa` (`present|absent`) and `presence@casa` (`home|away`), two transition adapters (`occupancy.*`, `presence.*`). Layer 5: guard capability `occupancy` replaces `presence`; `planned_absence_program` reads household presence. Layer 3: thermal absence cohorts use occupancy episodes. Layer 8: two read-only entities; header shows household presence only to residents. See the [CA4-120 review](specs/v3/reviews/CA4-120.md); no V3 runtime test ran.
+
+#### CA4-119 — Manual control mixed how and who
+
+**Status:** DONE (2026-10-19; specification readiness). **Severity:** P1. **Origin:** guest model D6 (`docs/v3_people_model_draft.md`).
+
+**Problem.** `actuator.resident_control` was emitted only for residents, so a guest's or tablet's manual control left no record of who acted; `HoldOrigin` `resident_manual`/`admin_manual` mixed how with who, and a resident who is also an administrator was excluded from learning as `admin_manual`.
+
+**Approved resolution (2026-10-19).** Layer 0 §5 `ControlActor` (`resident`, `guest`, `device`, `administrator`, `physical`) derived from `UserActor` or the approved physical adapter. `actuator.manual_control` replaces `actuator.resident_control` for every verified manual control; origin `manual` replaces `resident_manual`/`admin_manual`, with `HoldLifecycleValue.manual_actor`. Layer 5 `manual_override` with `control_actor`. Layer 3 accepts only `resident` and `physical` as resident evidence; other classes are confounders. Layer 8 explanations show origin and, to residents and administrators, the coarse actor. CA4-01 examples recomputed. See the [CA4-119 review](specs/v3/reviews/CA4-119.md); no V3 runtime test ran.
+
+#### CA4-118 — Every non-administrator was a resident
+
+**Status:** DONE (2026-10-19; specification readiness). **Severity:** P1. **Origin:** guest model (backlog open question 5, `docs/v3_people_model_draft.md`).
+
+**Problem.** V3 had no person classification. The Layer-0 ingress mapped every non-administrator to `resident`, a Layer-6 recipient link made a Layer-8 resident, and consent authority accepted any HA user, so a guest with an account or a guest-room tablet counted as a resident; an administrator's response was recorded as `admin_command`, mixing path and actor; a B2B administrator who is not a resident was indistinguishable from the household.
+
+**Approved resolution (2026-10-19).** Layer 2 §2.8 `Person(ha_person_id, household_role resident|guest, ha_user_id)` classifies HA persons, stored and committed like `Room`; unclassified persons and users with no Person count for nothing. Layer 0 §5: `UserActor(household_role, ha_admin)` with two independent axes, `actor_type="user"`/`"physical"`, `user_response` replaces `resident_response`; ingress `admitted_actors` (`resident`, `admin`). Owners: recovery confirmation admits residents and, as a last resort after 2 hours or with no resident recipient, a non-resident administrator; consent and advisory feedback admit residents only. Layer 5: consent authority references resident Persons with an HA user; reclassification needs dispositions. Layer 6: recipients reference a Person, `residents` derives from it, a recipient without a Person must be an administrator. Layer 8: roles from the two axes, new People section and `people` addresses. See the [CA4-118 review](specs/v3/reviews/CA4-118.md); no V3 runtime test ran.
+
+#### CA4-117 — Global overflow closure raced with nonblocking admission
+
+**Status:** DONE (2026-10-17; specification readiness). **Severity:** P2. **Origin:** Layer 0 implementation review (`docs/v3/reviews/GLOBAL_CLOSURE_COMMIT_RACE_20261017.md` in the implementation worktree).
+
+**Problem.** Layer 0 §4.6 required both nonblocking admission and that any overflow loss while the closure boundary is being established leaves the same global epoch open. With one serialized writer, a loss admitted during the closing COMMIT cannot be durably reflected before that COMMIT without making admission wait on storage; a crash between the COMMIT and the new loss's persistence leaves no trace of it in the epoch row.
+
+**Approved resolution (2026-10-17).** Boundary-position rule: a failed write or loss of an item at or before the closure boundary B aborts the closure; the closing transaction starts only after everything at or before B is durable or declared lost, so later overflow can only discard items after B. Such a loss before the closure is durable opens a new global epoch (always global, own first-loss and invalidation boundary), persisted after the closure record and before any later retained item; the §4.4 watermark cannot pass it meanwhile. A crash between the closure COMMIT and that opening uses the existing process-interruption rule. Admission never waits for the COMMIT; the blocking same-epoch alternative was rejected. Diagnostics count closures followed by an immediate new epoch; §13 adds the race and crash-injection criteria. See the [CA4-117 review](specs/v3/reviews/CA4-117.md); no V3 runtime test ran.
+
+#### CA4-116 — Residents could not adjust their own notifications
+
+**Status:** DONE (2026-10-17; specification readiness). **Severity:** P2. **Origin:** Layer 8 completeness review.
+
+**Problem.** Every recipient setting (endpoints, language, audiences) and the only family option (household silent during quiet hours) were administrator configuration in the Layer-6 generation; a resident could not change language, mute a family or skip a device for themselves.
+
+**Approved resolution (2026-10-17).** Layer 6 §5.4: per-recipient `RecipientPreferences` (locale, family level `default`/`quiet_silent`/`off` for `attention`, `suggestion`, `governance`, disabled endpoints with at least one kept) in a Layer-6 store outside the composed generation, saved at once with a revision check by the person for their own recipient or by an administrator. `locale` moves from `NotificationRecipient` to the preferences. Open actionable requests and `safety` are never filtered; personal and household levels combine, most restrictive winning. A record whose every recipient opted out retires with cause `recipient_preferences`, without fallback, and administrators are warned. Layer 8: "My preferences" in the resident Notifications section and `notifications/set_preferences`. Personal quiet-hour schedules deferred. See the [CA4-116 review](specs/v3/reviews/CA4-116.md); no V3 runtime test ran.
+
+#### CA4-115 — Diagnostics could be viewed but not downloaded
+
+**Status:** DONE (2026-10-16; specification readiness). **Severity:** P2. **Origin:** Layer 8 completeness review.
+
+**Problem.** System rendered every layer's diagnostics, but nothing defined a file an administrator could download and hand to a developer or a script, nor its redaction, bounds or behavior while Heima is in error.
+
+**Approved resolution (2026-10-16).** Layer 8 §14.1: one builder behind the System "Download" button and HA's standard "Download diagnostics"; the `diagnostics` query gains a `window` (24 h default, 7 days). JSON `heima_diagnostics_v1` with per-owner sections: versions, active generation and full configuration, everything System renders, health and recovery, map layout, and windowed decisions, apply outcomes, holds, errors, availability episodes and rejected commands; no raw fact history or learning datasets. Personal data and secrets become in-file stable pseudonyms; Heima ids and `entity_id`s stay. 5 MB cap with `truncated` markers, `section_error` per failing section, available with health `error` and without a manifest, administrators only. See the [CA4-115 review](specs/v3/reviews/CA4-115.md); no V3 runtime test ran.
+
+#### CA4-114 — The guided first start never showed the house map
+
+**Status:** DONE (2026-10-16; specification readiness). **Severity:** P2. **Origin:** Layer 8 completeness review.
+
+**Problem.** The first start configured rooms and topology without ever showing the result as a map, so a wrong connection, floor or orientation surfaced only later, after devices and automations depended on it.
+
+**Approved resolution (2026-10-16).** Layer 8 §11: a map check step between topology and devices. It shows the §9.3 proposal over the active generation, the §9.6 checks with "Fix" links into the topology form inside the procedure, three plain-language prompts and the optional editor. It never blocks. It has no configuration of its own: shown while topology is applied and no device is registered, passed otherwise; afterwards the view stays at `/heima/house/map`. §9.11 lists no open map topic. See the [CA4-114 review](specs/v3/reviews/CA4-114.md); no V3 runtime test ran.
+
+#### CA4-113 — No map outside the panel, and no map for users without a role
+
+**Status:** DONE (2026-10-16; specification readiness). **Severity:** P2. **Origin:** Layer 8 completeness review.
+
+**Problem.** The map existed only in the panel, so a wall tablet or dashboard could not show it; and an HA user with neither role, typically a tablet's dedicated user or a guest account, saw only "Heima is not set up for you".
+
+**Approved resolution (2026-10-16).** Layer 8 §4: the house map is open to every authenticated HA user; a user with no role sees the Overview with the map only, in resident wording, without explanations or other sections (§15.1 updated). §9.14: Heima's own `custom:heima-map-card`, auto-registered, the same component as the Overview map, map only; options `floor`, `controls`, `control_rooms` (control limited to listed rooms, explicitly not a security boundary because HA has no per-entity permissions) and `idle_reset`; resynchronization on reconnection and compact §5.2 states. §13: `overview` and `subscribe` accept any HA user for the map part; `subscribe` also carries layout revisions. A per-HA-user control scope and the guest model are deferred (§9.11; open question 5). See the [CA4-113 review](specs/v3/reviews/CA4-113.md); no V3 runtime test ran.
+
+#### CA4-112 — The map had no pan and zoom behavior on phones
+
+**Status:** DONE (2026-10-16; specification readiness). **Severity:** P2. **Origin:** Layer 8 completeness review.
+
+**Problem.** §5.3 let the map scroll inside its own frame but defined no zoom, no gesture split between map panning and page scrolling, no single-pointer alternative to dragging in the editor (WCAG 2.5.7) and no view state rules.
+
+**Approved resolution (2026-10-16).** Layer 8 §9.13: fitted-width initial view with a minimum scale that keeps 44-pixel device targets; pinch zoom, one-finger pan only beyond the fitted view, no double-tap zoom; always-visible zoom/fit buttons, arrow and +/− keys, Ctrl/⌘+wheel; range up to 3× with glyph-only device groups below a threshold; in edit mode drag on a box moves it, on empty space pans, plus §9.9 move and size buttons; zoom and pan are client-only, reset on floor switch, and a floor badge or room address centers the room; reduced motion jumps. §9.11 no longer lists pan and zoom as open. See the [CA4-112 review](specs/v3/reviews/CA4-112.md); no V3 runtime test ran.
+
+#### CA4-111 — The panel had no phone or accessibility requirements
+
+**Status:** DONE (2026-10-16; specification readiness). **Severity:** P2. **Origin:** Layer 8 completeness review.
+
+**Problem.** Layer 8 said nothing about phone widths, touch, the back gesture, keyboard use, screen readers, contrast or text scaling, although residents use the panel mostly from the HA companion app; the map had no non-graphic equivalent.
+
+**Approved resolution (2026-10-16).** Layer 8 §5.3: usable from 360 CSS pixels without horizontal page scroll, HA's breakpoints and components, 44×44 touch targets, every view an address so back works, WCAG 2.2 AA (keyboard, roles and names, grouped polite live announcements, no information by color alone, 200% text, reduced motion), logical CSS properties for future right-to-left locales. §9.12: an equivalent map list view with the same states and §9.8 controls, without editor. Acceptance: axe-core per section, keyboard-only paths, 360-pixel and back-gesture tests. See the [CA4-111 review](specs/v3/reviews/CA4-111.md); no V3 runtime test ran.
+
+#### CA4-110 — Runtime error: undefined end of write failure and colliding transition identities
+
+**Status:** DONE (2026-10-16; specification readiness). **Severity:** P2. **Origin:** Layer 0 implementation review (`docs/v3/clarifications/RUNTIME_HEALTH_CA4109.md` in the implementation worktree).
+
+**Problem.** CA4-109 said "durable writes are failing" without saying which observed success ends it (a reconnect, a read, an empty commit or one small write could each be mistaken for recovery), nor how open/setup failures and a closed writer's refusals are reported. Its `operation_id` over `[run_id, episode_sequence, phase, causes]` gave equal ids to distinct transitions that return to earlier causes (A, A+B, A, A+B), so the outbox would treat a real change as a retry or reject it.
+
+**Approved resolution (2026-10-16).** Identity is `[run_id, transition_sequence]`; phase and causes are content; `episode_sequence` removed. Only `error_opened` and `restored` are delivered; `causes_changed` is audit only. Write outcomes come from actual durable writes (mutating transactions, including their connection setup); reads, setup without pending writes, empty commits and closed-writer refusals are not outcomes. `persistence_write_failing` holds while a write kind has retained failed work, or no durable write has committed since the latest failure. A per-kind rule without retained work was rejected: a failed one-shot write (a generation apply) would keep a false error for days. Requiring every failed kind to succeed again was likewise rejected. A rule clearing on any success was rejected because one permanently failing kind would flap. See the [CA4-110 review](specs/v3/reviews/CA4-110.md); no V3 runtime test ran.
+
+#### CA4-109 — Heima's own error state reached nobody unless the panel was open
+
+**Status:** DONE (2026-10-16; specification readiness). **Severity:** P2. **Origin:** CA4-108 follow-up.
+
+**Problem.** Health `error` (no active manifest, failing durable writes) was only a Layer-8 projection and a published entity; no Layer-6 kind existed, so an administrator learned of it only by opening the panel or automating the entity. The predicate lived in Layer 8 although both causes are Layer-0 facts.
+
+**Approved resolution (2026-10-16).** Layer 0 §10.1 owns the runtime error condition (`no_active_manifest`, `persistence_write_failing`) and emits `RuntimeHealthOccurrence` (`error_opened`, `causes_changed`, `restored`; per-run episodes) outside any cycle to Layer 6 and to Layer 8's health projection, which now share one predicate. New Layer-6 kind `system.health`: administrators, family `attention`, severity `error`, one fixed tag, link `/heima/system/health`. With failing storage the phase is delivered once best effort from memory (existing Layer 0 §4.5 rule); with no active manifest it reaches the fallback `persistent_notification`. `degraded` does not notify. See the [CA4-109 review](specs/v3/reviews/CA4-109.md); no V3 runtime test ran.
+
+#### CA4-108 — The panel had no defined behavior when Heima is unreachable, starting or unhealthy
+
+**Status:** DONE (2026-10-16; specification readiness). **Severity:** P2. **Origin:** Layer 8 completeness review.
+
+**Problem.** Layer 8 defined the health projection (`ok`/`degraded`/`error`) and Layer 0 hands it the recovery state, but nothing said what either role sees when the backend is unreachable, the live subscription drops, Heima is starting or recovering, no configuration exists yet, or health is degraded or in error.
+
+**Approved resolution (2026-10-16).** Layer 8 §5.2: one table of seven situations with administrator and resident rendering; a single banner, the most severe (error, unreachable, recovery, starting, degraded); dimmed last values with their update time when the live subscription drops; residents see no degraded banner and never codes. The health projection now also takes recovery-state changes. A Layer-6 `system.health` notification for administrators was raised and left for a separate decision. See the [CA4-108 review](specs/v3/reviews/CA4-108.md); no V3 runtime test ran.
+
+#### CA4-107 — Configuration suggestions had sources but no surface
+
+**Status:** DONE (2026-10-16; specification readiness). **Severity:** P2. **Origin:** Layer 8 completeness review.
+
+**Problem.** Layer 1 (Zone suggestions from HA labels and Topology), Layer 2 (rooms from HA areas, `EnvironmentalDiscoveryCandidate`, sibling roles by `device_id`) defined suggestion-only sources "for the admin panel", but Layer 8 never said where they appear, how one is accepted, or what dismissing does.
+
+**Approved resolution (2026-10-16).** Layer 8 §6.5: a closed list of four sources shown in House and Devices, computed on demand by a slow-path `suggestions/list` from the active generation and HA registries, never stored or evaluated. Accepting opens the prefilled add form with every admin decision mandatory and yields an ordinary `add` edit through preview and apply. Multiple selection only for rooms from areas. Dismissal is installation-wide Layer-8 view state keyed by `SuggestionKey`, restorable, dropped when its source disappears; a satisfied suggestion disappears by itself. First start uses the same suggestions; automation suggestions stay Layer 5 proposals. Layer 5 needs no change. See the [CA4-107 review](specs/v3/reviews/CA4-107.md); no V3 runtime test ran.
+
+#### CA4-106 — Notifications linked to "the panel" without any panel address
+
+**Status:** DONE (2026-10-15; specification readiness). **Severity:** P2. **Origin:** Layer 8 completeness review.
+
+**Problem.** Layer 6 put a link "to the Layer-8 panel" only on the proposal digest, and Layer 8 defined no addresses, so a notification could only open the panel's home. A request delivered without buttons, or through the fallback `persistent_notification`, gave no direct way to the item to answer; an automation notice could not open its "Why?".
+
+**Approved resolution (2026-10-15).** Layer 8 §5.1 defines a public address scheme `/heima/<section>[/<type>[/<id>]][?at=<instant>]` with closed English sections and types and Heima's stable ids only (no names, no `entity_id`); `?at=` opens "Why?" at that instant. A missing or role-hidden object opens its section with one identical notice, revealing nothing; authorization stays in the backend. Layer 6 §7.2 sets the address per kind (requests to `todo/request`, Reaction notices to `automations/reaction?at=`, digests to their lists) and the fallback message ends with it as a Markdown link. Layer 6 builds addresses from its own ids and never calls Layer 8. See the [CA4-106 review](specs/v3/reviews/CA4-106.md); no V3 runtime test ran.
+
+#### CA4-105 — House-map layout residues: unconnected rooms and several exterior rooms on one side
+
+**Status:** DONE (2026-10-15; specification readiness). **Severity:** P3. **Origin:** house-map review after CA4-103.
+
+**Problem.** CA4-103 placed a room with no same-floor connection against the other boxes, which reads as contiguity that does not exist, and let several exterior strips on one side overlap. The reasons behind the map choices and the refinements deliberately postponed were recorded only in conversation.
+
+**Approved resolution (2026-10-15).** A floor's interior rooms are laid out in connection groups; a group without pinned rooms other than the first moves as a block beside the placed boxes with one empty cell between, on its preferred side (below by default). New dismissible map check "Not connected" (`HouseMapLayout.unconnected_ok`). Several exterior strips on one side are ordered along it and stacked outward on overlap; a corner balcony stays one strip. Layer 8 §9.11 records the rationale and the deferred refinements (half cells, left/top resize, non-rectangular rooms, corner strips, multi-floor rooms, opening position override, uploaded plan, weight tuning) and the map topics still open: phone pan/zoom, Lovelace card, first-start verification step, accessible list. See the [CA4-105 review](specs/v3/reviews/CA4-105.md); no V3 runtime test ran.
+
+#### CA4-104 — Topology could not express doorless passages or connections between floors
+
+**Status:** DONE (2026-10-15; specification readiness). **Severity:** P2. **Origin:** house-map review after CA4-103 (cross-floor connections).
+
+**Problem.** `OpeningType` had only `door`, `window` and `door_window`. An archway, an open-plan boundary or an open staircase could only be declared as a `door`, which let a contact Sensor or an Actuator bind to a non-existent leaf and drew a door on the map. V2's `access_type` (`direct`/`stairs`/`elevator`) had been dropped, and nothing said whether openings between floors were valid or how the map shows them.
+
+**Approved resolution (2026-10-15).** New passable `OpeningType` `passage`: no leaf, always open, no state; owner and `other_side` must be `interior` rooms; `outside`, exterior rooms and `orientation` are rejected, so `opening_faces_exterior` is always false and no Layer-3 exchange profile or Layer-5 advice/weather descriptor can select it (verified: they all filter on that query). Closable means `door`, on any floor. Between floors only `door` and `passage` are valid. A staircase is such a connection or an ordinary one-floor `Room` with its own openings, windows included; multi-floor rooms were rejected as map-only value. Layer 2 rejects `opening_id`/`related_opening_id` on a passage. Layer 8 draws a passage as a gap, adds floor badges that switch tab, proposes floors in ascending order with a cost toward the cells of connected rooms on lower floors, and never draws a connector across floors. A separate `stairs`/`elevator` type was rejected: no consumer needs it. See the [CA4-104 review](specs/v3/reviews/CA4-104.md); no V3 runtime test ran.
+
+#### CA4-103 — The house map had no layout, orientation or control contract
+
+**Status:** DONE (2026-10-15; specification readiness). **Severity:** P2. **Origin:** Layer 8 map design review with the developer, validated on an interactive mockup built on the real V2 topology.
+
+**Problem.** Layer 8 §9 named an "automatic schematic laid out by connections" without a layout rule, so the same topology could be drawn differently by each implementation; rooms without a door, cross-floor stairs, opening sides and device placement were unstated. Opening orientation was unused, there was no rule for a house not aligned to north, and the optional uploaded plan carried asset storage and SVG sanitization for little value once boxes are editable. Whether the map could command devices was undecided.
+
+**Approved resolution (2026-10-15).** Layer 8 §9 rewritten. Rooms are grid boxes (1×1 to 4×3) proposed by one deterministic rule: pinned rooms first, otherwise the highest-degree room; breadth-first placement minimizing a cost over untouched connections, deviation from the room's preferred direction (sum of its exterior-facing opening orientations), distance and bounding-box growth; ties by y then x; frozen weights with fixture tests. A room of degree ≥5 is proposed wider. Exterior rooms are strips on their openings' side. Openings and devices are derived, never stored. One installation-wide up direction in 45° steps, suggested as the one putting the most oriented openings on a full side (NE for a 45°-rotated house); changing it clears placements after a warning. `HouseMapLayout(revision, up, placements: MapRoomPlacement)` replaces `MapPlacement`; saving is an immediate presentation action with a stale-revision check, local undo per edit session, no consequence dialog. Map checks (not adjacent, faces another room, orientation missing, placement ignored) are diagnostics only. Overlays are keyed by channel kind and fact type; the sun overlay uses only the core solar-geometry Sensors. Map device control (tap toggles lights, fans, media and window covers; long press opens HA's more-info; locks, door covers and climate only more-info) calls HA services as the signed-in user, outside Heima's backend, never as an `ApplyStep`; the resulting divergence follows Layer 0 §6. The uploaded plan, `map/upload_plan` and the plan-asset decision are removed. Reused constructs: Layer 1 `CompassOrientation` and `opening_faces_exterior`, Layer 2 channel kinds and solar Sensors, HA more-info. See the [CA4-103 review](specs/v3/reviews/CA4-103.md); no V3 runtime test ran.
+
+#### CA4-102 — A forward correction while the floor holds had path-dependent gap bounds
+
+**Status:** DONE (2026-10-15; specification readiness). **Severity:** P2. **Origin:** Layer 0 implementation (`docs/v3/clarifications/PERIODIC_FORWARD_GAP_DURING_FREEZE.md` in the implementation worktree).
+
+**Problem.** Layer 0 §3.5 did not say how a forward correction is bounded while an earlier backward correction still holds the cycle floor. The periodic-check sentence ("or later under the frozen-floor rule above") could be read as making any gap detected below the floor wait for floor recovery, so the same +3 s correction (floor 100, wall 90 → 94 over 1 monotonic second) ended at the first following cycle when detected at a cycle start but stayed open until floor recovery when detected by the 60-second check.
+
+**Approved resolution (2026-10-15).** Each discontinuity opens its own gap, bounded only by its own correction (direction and, if backward, whether it leaves the wall clock behind the floor); the detection point never changes the end rule. A forward correction while the floor holds takes the forward-jump bounds and ends at the first cycle instant after detection, even if frozen; the earlier backward gap stays open independently until the wall clock exceeds the floor. Waiting for floor recovery was rejected: the frozen interval is already covered by the earlier gap, so the wait adds no information and widens the forward gap. A further backward correction over 1 s while the floor holds takes frozen-floor bounds from its own first frozen instant. Diagnostics report each gap and its end rule individually. Threshold, unchanged due/basis, elapsed monotonic waits and §4.4 durable acknowledgement are unchanged. See the [CA4-102 review](specs/v3/reviews/CA4-102.md); no V3 runtime test ran.
+
+#### CA4-101 — Weekly occurrences had no identity across clock and timezone changes
+
+**Status:** DONE (2026-10-15; specification readiness). **Severity:** P2. **Origin:** Layer 0 implementation (`docs/v3/clarifications/WEEKLY_OCCURRENCE_IDENTITY.md` in the implementation worktree).
+
+**Problem.** The no-replay rule for weekly occurrences did not define which civil occurrence was already served: after a Monday 07:00 `Europe/Rome` firing, a zone change to UTC made Monday 07:00 UTC a future instant that a fresh next-due calculation would serve again; clock regressions, skipped calendar days, merged starts, late delivery and re-registration had the same gap. Review showed that Initial V3 has no weekly `CronEntry` consumer: every Heima-owned recurrence is an `IntervalRecurrence`, admin schedules belong to HA `schedule.*` helpers, and the only `WeeklyRecurrence` use is the presence-simulation session, a descriptor time-window parameter inside an activation.
+
+**Approved resolution (2026-10-15).** The weekly `CronEntry` is removed from Initial V3: `CronEntry.pattern` is an `IntervalRecurrence`, and `WeeklyRecurrence` remains a value type (validation, DST rules, `matches()`) for descriptor time windows and bucketing; a future weekly `CronEntry` needs its own reviewed occurrence-identity contract. The presence-simulation session gets a local rule (Layer 5 §7.2): a session is identified by its requested civil date; within one activation a served date never starts again (timezone change, backward correction, several changes); a shifted start keeps its requested date; two dates resolving to one start make one session; missed starts are not caught up. The record lives in the activation (process memory, bounded by the absence); restart restores none. A generic per-job watermark for weekly `CronEntry`s was rejected as machinery without a consumer. See the [CA4-101 review](specs/v3/reviews/CA4-101.md); no V3 runtime test ran.
+
+#### CA4-100 — A valid duration could produce an unrepresentable or zero-delay deadline
+
+**Status:** DONE (2026-10-14; specification readiness). **Severity:** P1. **Origin:** Layer 0 implementation (`docs/v3/clarifications/INTERVAL_PRECISION.md` in the implementation worktree).
+
+**Problem.** `Window` accepts any positive finite duration, but every derived instant (an `AtJob.due`, a horizon end) is a microsecond `EvidenceInstant`. `Window(0.0000001)` produced `due == now` through a native duration conversion, so an `IntervalRecurrence` could re-fire immediately without end; `0.0000015` s fell between microseconds; a very large duration or horizon could pass the largest instant. Layer 2 (first instant strictly after the source-age expiry) and Layer 5 (whole milliseconds for learned delays) already had different local rules, and the calendar's "Layer-0 registration limits" were undefined.
+
+**Approved resolution (2026-10-14).** Option B with 1(a) and 2(a): `Window` is unchanged; Layer 0 §3.1 adds one deadline-construction rule for every instant derived from an anchor plus a positive duration. The duration's value is the decimal of its canonical RFC-8785 form (`0.1` s = 100 000 µs exactly), the sum is exact, and the derived instant is the first `EvidenceInstant` at or after it, hence always later than the anchor, never early and never a zero-delay loop. Stricter consumers keep their rule (Layer 2 strictly after, Layer 5 whole milliseconds). A derived instant beyond `9999-12-31T23:59:59.999999+00:00` is a rejected dynamic registration (diagnostic, nothing armed) or a staging error for a static horizon, which also defines the calendar horizon limit. Execution lateness is separate. A universal whole-microsecond or millisecond `Window` restriction and consumer-side rejection were rejected because durations calibrated at runtime would be refused. CA4-98/99 are unchanged. See the [CA4-100 review](specs/v3/reviews/CA4-100.md); no V3 runtime test ran.
+
+#### CA4-99 — `wall_clock` jobs were armed against the floored cycle instant
+
+**Status:** DONE (2026-10-14; specification readiness). **Severity:** P1. **Origin:** Layer 0 implementation review (`docs/v3/clarifications/CLOCK_SCHEDULING_REFERENCE.md` in the implementation worktree), reproduced with the real cycle clock, scheduler and a fake timer.
+
+**Problem.** Layer 0 §3.1 computed every countdown as `due` minus the current cycle-instant clock, while also requiring `wall_clock` deadlines to follow the corrected wall clock. After a backward correction §3.5 holds cycle instants above the wall reading, so a `wall_clock` job re-armed against that floor fired early: wall 100 → 98 with due 110 gave 9.999999 s instead of 12 s.
+
+**Approved resolution (2026-10-14).** Clarification of the approved CA4-20 intent, no new product choice: each basis has its own execution reference. `wall_clock` jobs arm and re-arm against the current unfloored wall-clock reading (at a cycle start, the periodic check or bootstrap); `elapsed` jobs against the cycle-instant clock, from which owners derive their dues, so the countdown equals the intended duration while the floor is frozen. §3.5 defines the cycle-instant clock between cycles and states that the cycle instant is history time, not a civil execution reference; facts of a cycle requested by a firing job still receive the floored instant. `CronEntry` "now" follows the basis. Strict history floor, elapsed semantics, canonical unchanged due, replacement/cancellation, no duplicate delivery and CA4-98 gap bounds are unchanged; no tolerance, grace or rounding is introduced. Using the wall reading for every job was rejected because it lengthens elapsed countdowns under a frozen floor. See the [CA4-99 review](specs/v3/reviews/CA4-99.md); no V3 runtime test ran.
+
+#### CA4-98 — A backward clock correction without a frozen cycle had no gap bounds
+
+**Status:** DONE (2026-10-14; specification readiness). **Severity:** P2. **Origin:** Layer 0 implementation (`docs/v3/clarifications/CLOCK_GAP_BOUNDARIES.md` in the implementation worktree).
+
+**Problem.** Layer 0 §3.5 classifies any wall-versus-monotonic difference over 1 s as a discontinuity and, per CA4-20 (20c/A), a backward jump opens a `clock_discontinuity` gap, but its bounds were tied to "the first frozen cycle instant". A correction such as wall 12:00:00 → 12:00:58 over 60 monotonic seconds (−2 s) is a backward discontinuity while the wall clock stays ahead of the cycle floor, so no cycle freezes and the gap had no start. Detection by the 60-second check between cycles and the `clock_regression` condition for a sub-second correction were likewise unstated.
+
+**Approved resolution (2026-10-14).** Clarification within the approved CA4-20 rules, no new product choice: a backward discontinuity always emits `clock_regression`, re-arms `wall_clock` jobs and opens a gap; with the wall clock still ahead of the floor the gap takes the forward-jump bounds (last cycle instant before the detecting comparison → first cycle instant after detection); behind the floor the existing frozen-floor bounds apply. A periodic-check detection acts at detection, bounds the gap on the adjacent cycle instants, and is not detected again by the next cycle. A correction of at most 1 s opens no gap and emits `clock_regression` only when it puts the wall clock behind the floor. Threshold, strictly increasing cycle instants, elapsed countdowns, `wall_clock`-only re-arm, bootstrap/downtime separation and §4.4 acknowledgement rules are unchanged. See the [CA4-98 review](specs/v3/reviews/CA4-98.md); no V3 runtime test ran.
+
+#### CA4-97 — Residues of the numeric-domain change
+
+**Status:** DONE (2026-10-14; specification readiness). **Severity:** P3. **Origin:** residue check after CA4-96.
+
+**Problem.** Layer 2 §2.4 required formula results to be a non-boolean `int` or finite `float` without the integer range that Layer 1's numeric domain imposes on every fact payload; the overview's Layer-1 summary did not mention the numeric domain; overview and recap review lines named only CA4-86–93.
+
+**Approved resolution (2026-10-14).** Wording only: Layer 2 §2.4 references Layer 1 §3 for every value that becomes a fact payload (configuration numbers keep their own contracts); the overview's Layer-1 list states the shared numeric domain; both review lines cover CA4-86–96. See the [CA4-97 review](specs/v3/reviews/CA4-97.md); no V3 runtime test ran.
+
+#### CA4-96 — The generic numeric domain of fact payloads was underspecified
+
+**Status:** DONE (2026-10-14; specification readiness). **Severity:** P2. **Origin:** developer decision of 2026-10-13 recorded in the implementation worktree (`docs/v3/NUMERIC_DOMAIN_HANDOFF.md`) during the Layer 0/1 fact data-model work.
+
+**Problem.** Layer 1 required finite floats and non-boolean quantitative numbers but set no integer range, although RFC 8785 serializes numbers as binary64 and a larger integer would lose exactness or depend on the serializer. Non-generic numeric objects (`Decimal`, `Fraction`, `complex`), numeric strings, and the canonical equality of `1`/`1.0` and of the signed zeros were not stated. Layer 3's `CanonicalJsonObject` already applied the safe range, so the two contracts were inconsistent.
+
+**Approved resolution (2026-10-13; incorporated 2026-10-14).** Layer 1 §3 defines one numeric domain for every `EvidenceValue`-shaped payload (`HouseFact.value`, `Provenance.evidence`, permitted frozen-dataclass fields, `PersistedProjection`): non-boolean `int` in the inclusive range `[-(2**53-1), 2**53-1]`, never converted; finite binary64 `float` including subnormals, no generic range or rounding; `bool` distinct from numbers; no `Decimal`/`Fraction`/`complex`; numeric strings stay strings; field-specific constraints still apply. Canonical JSON writes `1`/`1.0` and both zeros identically; stricter contracts (Layer 3 negative-zero rejection) remain. Invalid value is a hard failure, invalid evidence drops to `{}` with a diagnostic. Layer 0's projection boundary and Layer 5's facet codec reference the domain. Identity, write-on-change, queue and recovery mechanisms are unchanged; configuration keeps its own contracts. No serializer library or code is approved here; CBOR remains only a possible future evaluation. See the [CA4-96 review](specs/v3/reviews/CA4-96.md); no V3 runtime test ran.
+
+#### CA4-95 — Reaction lifecycle gaps: invalid decision state, no exit from `configuration_invalid`, successor follow-up
+
+**Status:** DONE (2026-10-14; specification readiness). **Severity:** P2. **Origin:** CA6 fix verification (V1) and lifecycle completeness review.
+
+**Problem.** (V1) An invalidated Reaction is excluded from evaluation, so its `reaction.decision.<digest>` state kept its last value as current. (G2) A Reaction left `configuration_invalid` stayed invalid until an administrator committed a successor, but a learner-origin configuration changes only through a new proposal and an identical candidate deduplicates against the accepted one, so after an upstream change was undone (a sensor removed and re-added) such a Reaction had no way out; for admin-direct Reactions an identical successor was neither defined nor forbidden. (G4) Layer 5 listed disablement and revocation, but not generation replacement, among causes that emit no follow-up.
+
+**Approved resolution (2026-10-14).** (V1) The invalidating commit emits one `available=False` decision fact, like removal; the next valid evaluation after a successor writes a new value. (G2) A change-set `replace` with the unchanged canonical configuration is a revalidation for both origins: it recompiles the plan and, if valid, ends `configuration_invalid` with a successor in `notification_only`; for learner-origin Reactions it is not a semantic edit (same rule as restore, CA4-90). Layer 8 offers a "revalidate" action. Automatic revalidation was rejected because it contradicts the administrator-commit rule. (G4) Invalidation, removal and a configuration successor emit no follow-up and block a terminal call. See the [CA4-95 review](specs/v3/reviews/CA4-95.md); no V3 runtime test ran.
+
+#### CA4-94 — Residues found in the CA6 fix verification
+
+**Status:** DONE (2026-10-14; specification readiness). **Severity:** P3. **Origin:** line-by-line verification of CA4-86–93.
+
+**Problem.** The verification of CA4-86–93 found wording residues: Layer 0's `resident_response` kind comment still named only runtime confirmation requests; Layer 5 §6.0 still said each `ReactionEvaluationResult` is "recorded" per snapshot; Layer 5 §4.1 said Layer 6 derives availability bindings, which Layer 5 declares; CA4-93 wrongly changed the recap to "seven facilities" (Layer 0 §1 lists six); the new overview communication row omitted Layer 3; the overview said recipients are people "with HA users" although `ha_user_id` is optional.
+
+**Approved resolution (2026-10-14).** Wording only: each place aligned with its owning contract. The separate configuration-invalid decision-state gap (CA6 V1) is tracked on its own. See the [CA4-94 review](specs/v3/reviews/CA4-94.md); no V3 runtime test ran.
+
+#### CA4-93 — CA6 mechanical residues across overview, recap, diagrams and specs
+
+**Status:** DONE (2026-10-14; specification readiness). **Severity:** P3. **Origin:** CA6 full reread (M1–M21 not absorbed by CA4-86–92).
+
+**Problem.** Orientation documents still described Layers 6 and 8 as future or partial (stale review dates, a missing responsibility-map row for each, a "future" Layer 6 in the governance diagram and no Layer 8, only two of the seven Layer-6 event fact types, an unselected notification transport, quiet hours "separate", a recap notification list naming non-existent kinds, an outdated digest text, "six facilities" for seven, a dangling overview sentence). In the specs, Layer 5 §7.1.1 called `HouseholdConsentAuthority` a Layer-8 binding; `reaction.advisory_feedback` had no deduplication key; Layer 8's automation-state projection lacked the configuration-validity input; Layer 3's live-signal governance commands were absent from Layer 8; and Layer 3 called artifact promotion a generation transition.
+
+**Approved resolution (2026-10-14).** Wording and cross-references only, no contract change: overview and recap re-dated and aligned with Layers 6 and 8 (responsibility rows, seven event fact types, transport, quiet-hours relation, communication-table rows, Layer-8 checklist question, repaired sentence); the governance PlantUML marks Layer 6 defined and adds Layer 8; the recap diagram gains the Layer 3/4/0 → 6 and Layer 8 edges. `HouseholdConsentAuthority` is described as a Layer-5 governance record; `reaction.advisory_feedback` joins Layer 0 §4.2's producer-owned append-once keys with `(advisory_operation_id, action)`; the automation-state projection reads the active composed generation; Layer 8 lists Layer 3 promotion and signal-adoption commands, history entries and messages; Layer 3 promotion is an artifact-adoption decision. See the [CA4-93 review](specs/v3/reviews/CA4-93.md); no V3 runtime test ran.
+
+#### CA4-92 — Opening type and orientation were free strings; `entity_id` had no consumer
+
+**Status:** DONE (2026-10-14; specification readiness). **Severity:** P2. **Origin:** CA6 full reread (S7).
+
+**Problem.** `Opening.type` and `Opening.orientation` were free strings although passability, composed translated names, `exposure_by_room` and the solar formula depend on exact values; the only closed orientation list lived in Layer 2's solar formula and was checked only when such a formula was staged. `Opening.entity_id` had no V3 consumer: opening state comes from a `Sensor` with `related_opening_id` or an `Actuator` channel with `opening_id`; it was a V2 carry-over like `access_type`.
+
+**Approved resolution (2026-10-14).** Layer 1 §7 defines `OpeningType = door | window | door_window` (door and door_window passable) and `CompassOrientation` (eight compass points), owned there and referenced by the Layer-2 solar mapping; orientation stays optional and is required only by consumers that use it. `entity_id` is removed; a serialized opening carrying it is rejected. No new opening type (skylight, gate) in Initial V3: a garage door or gate is a `door`, and a horizontal skylight would need its own geometry review. See the [CA4-92 review](specs/v3/reviews/CA4-92.md); no V3 runtime test ran.
+
+#### CA4-91 — Presentation names followed different rules per object
+
+**Status:** DONE (2026-10-14; specification readiness). **Severity:** P2. **Origin:** CA6 full reread (S6).
+
+**Problem.** Every display name was already metadata outside semantic fingerprints, but the rest differed per object: `Sensor` had no name although it appears in explanations, the map and the Devices section (the CA4-84 review wrongly listed Sensor display names); the `Actuator` fallback was unspecified; only Reactions had unique names, so two unnamed south windows in one room composed the same name; explicit names had no length bound while Layer 6 truncates at 64 characters; and Layer 6 templates did not use the Reaction name that CA4-85 introduced for notifications.
+
+**Approved resolution (2026-10-14).** One rule in Layer 2 §2.7 for `Room`, `Zone`, `Opening`, `Sensor`, `Actuator` and Reaction: a `display_name` (required for `Zone`, optional otherwise; `Sensor` gains the field); fallback live from HA (Room area, Sensor/Actuator entity name) or composed through translation keys (Opening, Reaction); explicit names at most 64 characters after NFC; effective names unique per kind within a scope (global for Room, Zone, Reaction; same `Location` for Sensor and Actuator; owning room for Opening), compared after trim, NFC and case-folding, composed names in every shipped locale; a composed collision needs an explicit name; live HA names are not checked. Layer 6 templates use the Reaction name. Automatic ordinal suffixes were rejected because a name would change when a sibling is removed. The stale Layer 2 §2.1 non-goal claiming Layer 2 does not own the Room inventory was corrected. See the [CA4-91 review](specs/v3/reviews/CA4-91.md); no V3 runtime test ran.
+
+#### CA4-90 — Removing a Reaction had no lifecycle
+
+**Status:** DONE (2026-10-14; specification readiness). **Severity:** P2. **Origin:** CA6 full reread (S5).
+
+**Problem.** Layer 8 allowed removing a Reaction and restoring it, and Layer 0 §7.4, Layer 5 and Layer 8 §10.2 presupposed removed Reactions, but no layer defined what removal did to the running activation, jobs, holds, managed episode, open advisory and consent request, the decision claim, pending proposals and the reuse of the id. Separately, a pending artifact-adoption proposal naming a superseded configuration generation stayed pending and not approvable forever, since that generation can never become current again.
+
+**Approved resolution (2026-10-14).** Removal drops the catalog entry in an ordinary composed commit that applies the existing invalidation effects (authority disabled, future jobs cancelled); every other effect follows existing revocation rules (no follow-up or terminal call, advisory and consent closed `authorization_disabled`, owned hold invalidated `authority_revoked`, managed episode closed, recovery facets filtered, bindings closed `binding_deactivated`, entity removed), plus one terminal `available=False` decision fact. Root, generations and transitions stay as history; a `reaction_id` is never reassigned; restore appends a successor generation to the same root in `notification_only`. Learner-origin Reactions may be removed; their restore must equal a committed configuration. Pending adoption proposals naming a generation that is replaced or removed close in that commit as `proposal_incompatible` with the new transition code `target_generation_not_current`. Archiving and physical deletion were rejected. See the [CA4-90 review](specs/v3/reviews/CA4-90.md); no V3 runtime test ran.
+
+#### CA4-89 — The decision record wrote once per cycle and programs had a second outcome vocabulary
+
+**Status:** DONE (2026-10-14; specification readiness). **Severity:** P2. **Origin:** CA6 full reread (S4).
+
+**Problem.** Layer 5 evaluates every enabled Reaction against every `DecisionSnapshot`, and CA4-79 appended one `reaction.decision` event for every non-`not_triggered` evaluation. A Reaction abstaining on a missing input, or a running program, therefore wrote one fact per cycle, not one per trigger firing as estimated, and could exhaust the per-type ceiling; its "appended once" retry rule had no Layer-0 deduplication. Separately, `evaluate_program` returned its own vocabulary (`not_started`, `ongoing`, `normal_exit`, `abstained`), never mapped to `ReactionEvaluationOutcome`, so a program's recorded decision was undefined.
+
+**Approved resolution (2026-10-14).** The decision is a per-Reaction state fact `reaction.decision.<digest>` (digest over `[reaction_id]`, reserved pattern `reaction.decision.*`, owner `layer5.reaction_decision`), whose value holds no per-cycle identity; ordinary write-on-change persists only changes, makes retries idempotent, keeps the latest value unpruned, answers "why at T" through ordinary as-of reconstruction, and bounds each Reaction under its own per-type ceiling. `ReactionEvaluationOutcome` is the one vocabulary for one-shot and programmed Reactions and gains `normal_exit`; `evaluate_program` returns it directly (an active program waiting for its next boundary is `eligible` with no selected step). This supersedes the event shape of CA4-79; a change-suppressed event, recording only fired triggers, and keeping two vocabularies or renaming to new lifecycle names were rejected. See the [CA4-89 review](specs/v3/reviews/CA4-89.md); no V3 runtime test ran.
+
+#### CA4-88 — Published activity entities contradicted Layer 4 and would always look broken
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P2. **Origin:** CA6 full reread (S3).
+
+**Problem.** Layer 8 §10.1 published one `sensor` enum per room for activity, although Layer 4 §3.1 makes each `activity.<activity_id>` an independent claim that may coexist with others in one room. Layer 8 §10.2 also mirrored `available=False` as HA `unavailable`; every Initial-V3 activity profile is `positive_only` and publishes `available=False` whenever there is no positive evidence (Layer 4 §9.4), so the entity would have looked broken most of the day. The Layer-1/4 meaning of `available` (2026-09-10) is unchanged.
+
+**Approved resolution (2026-10-13).** One `binary_sensor` per activity resolver (scope × `activity_id`): `on` when the claim is `active`, `off` otherwise including `available=False`, meaning "not detected now" (HA detection convention), never "proven inactive". This is the one declared exception to the `unavailable` mirroring rule; presence and occupancy keep it. No attribute distinguishes an unreadable anchor input; that remains visible through the input's own unavailability, health and diagnostics. A future `bipolar` profile declares its own mapping. The same edit names occupancy entities per occupancy resolver and corrects the pending-items source to Layers 5 and 0. A per-room enum, `unknown` instead of `off`, a per-room list attribute and no activity entities were rejected. See the [CA4-88 review](specs/v3/reviews/CA4-88.md); no V3 runtime test ran.
+
+#### CA4-87 — Accepting a learned proposal created configuration outside the composed generation
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P1. **Origin:** CA6 full reread (S2).
+
+**Problem.** Layer 5 §4.1 accepted a proposal in one local transaction that created the `ConfiguredReaction`, although Layer 0 §4.7 and Layer 5 §4.2 activate every Reaction configuration only through a composed generation and Layer 8 treated review as an immediate action. The new Reaction's catalog entry and name uniqueness, its Layer-6 publication bindings, its history/buffer/calendar/`previous_cycle` declarations and its dependency-index entry therefore had no activation path. Layer 5 §4.2 and §7.1.1 also described `stage_admin_direct_reaction` and the comfort-trajectory prerequisite as self-committing commands, while Layer 8 and Layer 0 treat them as change-set edits.
+
+**Approved resolution (2026-10-13).** Acceptance stays an immediate governance command and commits one composed generation: the new Reaction (`notification_only`), its catalog entry with an optional `display_name`, and its disabled availability bindings, with an empty impact record (a new consumer breaks nothing) and the `accepted` review transition in the same Layer-0 transaction. A composed-name collision rejects with the existing `validation_failed` code and leaves the proposal pending. `stage_admin_direct_reaction` and `stage_comfort_trajectory_prerequisite_generation` are Layer-5 staging contributions of the Layer-8 change set, effective only at its commit. Acceptance as a change-set edit and a two-phase "pending Reaction" were rejected. See the [CA4-87 review](specs/v3/reviews/CA4-87.md); no V3 runtime test ran.
+
+#### CA4-86 — An HA administrator could not answer resident requests
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P1. **Origin:** CA6 full reread (S1).
+
+**Problem.** Layer 0's response ingress maps an HA administrator to `ha_admin` and every other user to `resident`, and all three Initial-V3 response owners (`layer0.recovery_confirmation`, `layer5.household_consent`, `layer5.advisory_feedback`) declared only `resident`. An administrator who is also a household member, which Layer 5 §7.1.1 permits, was rejected at ingress: consent from a notification, recovery confirmation and advisory feedback were impossible for them, and in a single-administrator home a `require_confirmation` Actuator could never recover.
+
+**Approved resolution (2026-10-13).** The actor category describes the HA account, not household membership. The three owners declare `resident` and `ha_admin`; each keeps its own narrower rule (household consent still requires `actor_ref`, the HA user id, in `HouseholdConsentAuthority`). The operational source kind follows the verified category: `resident` gives `resident_response`, `ha_admin` gives `admin_command`. Multi-category ingress mapping was rejected because it would change the meaning of `resident` in resident-control provenance and correction attribution. See the [CA4-86 review](specs/v3/reviews/CA4-86.md); no V3 runtime test ran.
+
+#### CA4-85 — Automations had no name, and renaming would have reset them to trial
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P2. **Origin:** Layer 8 draft review (G3).
+
+**Problem.** Reactions had no display name, so several Reactions of one descriptor were indistinguishable in the panel, notifications and published entities. Putting a name inside the Reaction configuration would make every rename a successor configuration generation, which restarts in `notification_only` and cancels jobs.
+
+**Approved resolution (2026-10-13).** The Layer-5 layer generation is the Reaction catalog: each entry maps `reaction_id` to its current configuration generation and carries `display_name`, excluded from semantic fingerprints like every other registry name. A rename is an ordinary composed commit that creates a new Layer-5 layer generation pointing to the same configuration generation: no demotion, no job cancellation, empty impact; allowed for learner-origin Reactions too. Effective names (explicit or composed from descriptor label and subject) must be unique after trim, NFC and case-folding. A separate label registry was rejected as a second naming mechanism. See the [CA4-85 review](specs/v3/reviews/CA4-85.md); no V3 runtime test ran.
+
+#### CA4-84 — Connection `access_type` had no source or consumer; openings had no name
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P3. **Origin:** Layer 8 draft review (G2).
+
+**Problem.** `ResolvedConnection.access_type` (`direct`/`stairs`/`elevator`) was a V2 carry-over: V3 derives connections from openings, `Opening` had no such field, and no V3 layer reads it. Openings also had no name for the panel and notifications.
+
+**Approved resolution (2026-10-13).** `access_type` is removed from `ResolvedConnection` (a future consumer adds its own reviewed field). `Opening` gains `display_name: str | None`, presentation metadata excluded from the Topology fingerprint; when absent, the name is composed from type, orientation and room through translation keys. There is no separately authored `Connection`; administrators edit `Opening` records. See the [CA4-84 review](specs/v3/reviews/CA4-84.md); no V3 runtime test ran.
+
+#### CA4-83 — The Room registry was referenced but never defined
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P2. **Origin:** Layer 8 draft review (G1).
+
+**Problem.** Layer 1 reads `floor` and `enclosure` from a "Room registry" and validates zones against it, and Layer 0 §4.7 stages "room inventory attributes" with the Layer-2 generation, but no layer defined the room record: identity, name, floor, enclosure, HA area link. The data model and the panel could not be implemented consistently.
+
+**Approved resolution (2026-10-13).** Layer 2 §2.6 defines `Room(room_id, ha_area_id, display_name, floor, enclosure)`. `floor` and `enclosure` are stored semantic attributes (HA floor level only suggests `floor` at creation), so HA changes never alter behavior without a commit; the name is presentation, read live from the linked HA area unless overridden; at most one room per HA area; semantic fingerprint `(room_id, floor, enclosure)`. See the [CA4-83 review](specs/v3/reviews/CA4-83.md); no V3 runtime test ran.
+
+#### CA4-82 — Layer 8 could not observe non-fact state without polling
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P3. **Origin:** Layer 8 draft open point 5.
+
+**Problem.** Automation state, pending items and Heima health are published as HA entities and shown live in the panel, but they are not state facts, so Layer 0 committed-state observers cannot feed them and no owner named Layer 8 as a consumer of its typed changes.
+
+**Approved resolution (2026-10-13).** Owners hand their existing typed changes read-only to Layer 8, outside evaluation: Layer 5 authority transitions and every §6.0 occurrence; Layer 6 availability-tracker episode changes; Layer 0 recovery-confirmation occurrences, published health snapshots and degradation-diagnostic changes. Layer 8 keeps in-memory projections rebuilt at start from current owner state; no polling, no persisted record, no wait by the owner. See the [CA4-82 review](specs/v3/reviews/CA4-82.md); no V3 runtime test ran.
+
+#### CA4-81 — Layer 6 hard-coded its supported languages
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P3. **Origin:** Layer 8 decision L8-C7.
+
+**Problem.** `NotificationRecipient.locale` was `Literal["it", "en"]` and templates were described per supported locale, so adding a country would need a code change, against L8-C7.
+
+**Approved resolution (2026-10-13).** `locale` is an HA language code accepted only when a translation resource exists; templates are translation keys with per-locale resources (English source; `en` and `it` shipped); missing locale or key falls back to `en`; locale-aware formatting of dates, numbers and units; template tests reject user-facing literals outside resources. See the [CA4-81 review](specs/v3/reviews/CA4-81.md); no V3 runtime test ran.
+
+#### CA4-80 — Committed-state subscriptions could not follow configuration
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P3. **Origin:** Layer 8 decision L8-C6.
+
+**Problem.** Layer 0 §4.8 allowed subscriptions only at bootstrap, but the HA entities Heima publishes depend on configuration (one occupancy entity per room), so adding a room would need a restart or a pattern subscription, which §4.8 forbids.
+
+**Approved resolution (2026-10-13).** A core component may derive its exact-key subscription set from the active composed generation; the set is re-declared atomically at each generation swap boundary: added keys get one initial delivery after the first new cycle, removed keys stop, unchanged keys keep their state. Still core-only, exact keys, never patterns, never changed at other times. See the [CA4-80 review](specs/v3/reviews/CA4-80.md); no V3 runtime test ran.
+
+#### CA4-79 — "Why did it not act?" had no durable answer
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P2. **Origin:** Layer 8 decision L8-C5.
+
+**Problem.** `ReactionEvaluationResult` (outcome and reasons) was "recorded for each snapshot" without a defined store or lifetime; only resident-notified blocks were durable (`automation.availability`). An explanation of a past non-action, the most common user question, was not guaranteed, and the evaluation reasons did not say which guard failed.
+
+**Approved resolution (2026-10-13).** Layer 5 appends one `reaction.decision` event fact (owner `layer5.reaction_decision`, reserved in Layer 0, approved in Layer 1) for every evaluation whose outcome is not `not_triggered`: outcome, reasons, failed guard capability ids (`failed_guard_capabilities`; corrected the same day from non-existent binding ids), execution mode and admission result, keyed by the evaluation identity; trial mode is recorded too. Not-triggered evaluations write nothing (the trigger fact history explains them). Ordinary asynchronous persistence and default 14-day retention; estimated 300-2,000 facts/day, a few MB, under the per-type ceiling. See the [CA4-79 review](specs/v3/reviews/CA4-79.md); no V3 runtime test ran.
+
+#### CA4-78 — Past configuration generations had no retention rule
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P3. **Origin:** Layer 8 decision on change history and restore.
+
+**Problem.** Layer 0 §4.7 durably writes each manifest and layer generation record but defines neither how long they are kept nor how a past one is read, so a change history with field-level comparison and restore (Layer 8) had no guaranteed source; Layer 5 already calls Reaction configuration history immutable.
+
+**Approved resolution (2026-10-13).** Manifests and referenced layer generation records are retained indefinitely and readable by id as a slow-path query; they are outside fact retention, and growth is bounded by administrator commits. No pruning job and no change to commit or evaluation. See the [CA4-78 review](specs/v3/reviews/CA4-78.md); no V3 runtime test ran.
+
+#### CA4-77 — Silencing a family could drop an open actionable request
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P3. **Origin:** Layer 6 review.
+
+**Problem.** With `attention` (or `governance`) set to silent, a recovery confirmation (or consent request) produced during quiet hours was retired undelivered, leaving the resident without the answer buttons while the request was still open.
+
+**Approved resolution (2026-10-13).** Silence applies only to informative phases. A phase with answer buttons whose request is still open is held and delivered when quiet hours end, and retires undelivered only if the request closes or expires first (Layer 6 §6.2, §7.5). See the [CA4-77 review](specs/v3/reviews/CA4-77.md); no V3 runtime test ran.
+
+#### CA4-76 — Binding enablement changed through authority transitions outside any generation
+
+**Status:** DONE (2026-10-13; specification readiness). **Severity:** P2. **Origin:** Layer 6 review.
+
+**Problem.** Layer 3 §6.3.1 keeps each availability binding's enabled state in the publication generation and reconciles at generation swaps, but enabling or disabling a Reaction is a Layer-5 authority transition, which Layer 0 §4.7 excludes from the composed configuration generation. Promoting a Reaction would therefore never reach the index, and an active abstention would never be delivered.
+
+**Approved resolution (2026-10-13).** A binding is enabled exactly while its Reaction is `automatic`. After an authority transition entering or leaving `automatic` commits, Layer 5 pushes a typed `BindingEnablementChange` to Layer 6 asynchronously; Layer 6 applies it as a revision of the current publication index with the existing swap reconciliation. Performance: tracker slow path only, no Layer 0/1 work, no wait by the transition or any cycle, copy-on-write of the affected keys through a reverse index built at staging, nothing persisted. See the [CA4-76 review](specs/v3/reviews/CA4-76.md); no V3 runtime test ran.
+
+#### CA4-75 — Components outside the DAG could not learn of a committed state change
+
+**Status:** DONE (2026-10-12; specification readiness). **Severity:** P2. **Origin:** Layer 6 draft review.
+
+**Problem.** Layer 6 holds notifications during quiet hours but sits outside the evaluation DAG; Layer 0 offered no way to notify such a component when `quiet_hours.active` changes, so held items had no release trigger. Polling would add latency and a second change-detection path; start/end events would put a domain concept into Layer 0 and mirror a state as events.
+
+**Approved resolution (2026-10-12).** Layer 0 §4.8 adds committed-state observers: core components declare at bootstrap subscriptions to exact state `FactIdentityKey`s; after a cycle commits to the current index, Layer 0 delivers each changed key asynchronously, coalesced to the latest value in cycle order, plus one initial value after the first cycle; subscriber failures are isolated. No fact is written and no DAG edge is created. Layer 6 §6.2 uses one subscription to `quiet_hours.active@casa`. See the [CA4-75 review](specs/v3/reviews/CA4-75.md); no V3 runtime test ran.
+
+#### CA4-74 — Reaction notices could not take their family from the descriptor; Layer-6 review residues
+
+**Status:** DONE (2026-10-12; specification readiness). **Severity:** P2. **Origin:** Layer 6 draft review.
+
+**Problem.** The approved rule "notification family from the descriptor namespace" applied only to availability, because `ReactionFollowUpOccurrence`/`ReactionFollowUpIntent` and `ReactionActionNoticeOccurrence` did not name the descriptor: a weather-protection step left unconfirmed at night waited for the morning. The review also found residues contradicting approved Layer-6 decisions: Layer 1 still described a deduplication/rate-limiting window, Layer 3 let delivery configuration choose channel and grouping duration, Layer 5 said a delivered advice is "not withdrawn" although Layer 6 clears it silently, and the overview and recap used the old wording.
+
+**Approved resolution (2026-10-12).** The two occurrences and the follow-up intent carry `reaction_descriptor_id`; one closed core table maps descriptor namespaces to families for follow-up, availability and action notices (`safety.*` -> `safety`; `environment.*`, `security.*`, `routine.*` -> `attention`; an unlisted namespace is rejected at staging). Serialization examples recomputed (intent 763/694/747, event 891/786/856 bytes). Residues corrected in Layer 1, 3, 5, overview and recap. See the [CA4-74 review](specs/v3/reviews/CA4-74.md); no V3 runtime test ran.
+
+#### CA4-73 — Layer-6 inputs lack response request ids, binding descriptor and generation contents
+
+**Status:** DONE (2026-10-12; specification readiness). **Severity:** P2. **Origin:** Layer 6 draft review (2026-10-12), [Layer 6 draft §13](specs/v3/layer6_notification_spec.md).
+
+**Problem.** Writing the Layer-6 draft exposed four upstream gaps. (U1) `ConsentRequestOccurrence` and `ReactionAdvisoryOccurrence` do not carry the id their response owner declared to Layer 0's ingress, so Layer 6 cannot build answer buttons. (U2) Layer 5's availability-binding declaration does not name the Reaction's descriptor, which Layer 6 needs for the `safety` family. (U3) Layer 0 §4.7 names only availability publication bindings as Layer-6 configuration, not recipients and family options. (U4) Layer 5 §7.1.1 does not say that `HouseholdConsentAuthority` actor references are HA user ids, which Layer 6 needs to derive the `consent_authorities` audience.
+
+**Approved resolution (2026-10-12).** (U1) Both occurrences carry `response_request_id`; because ingress declarations do not survive a restart while a pending consent does, Layer 5 declares a fresh request at each process start and emits a new `reissued` consent phase whose id Layer 6 uses to replace the notification through its tag. A `decline` from any authorized resident closes the request for the whole household. (U2) Layer 5's binding declaration names `reaction_descriptor_id`; Layer 6 derives the family. (U3) Layer 0 §4.7 includes recipients and family options in the Layer-6 generation, with no dependents. (U4) `HouseholdConsentAuthority` references are HA user ids. See the [CA4-73 review](specs/v3/reviews/CA4-73.md); no V3 runtime test ran.
+
+#### CA4-72 — Operational event facts stored rendered resident text
+
+**Status:** DONE (2026-10-12; specification readiness). **Severity:** P2. **Origin:** Layer-6 decision C6.
+
+**Problem.** `OperationalEventValue` persisted rendered `title` and `message`. Every notification wrote language-bound text to disk, history could not be shown in another language, and Layer 5 staging had to prove the longest rendered text in every locale fitted the 8 KiB fact bound.
+
+**Approved resolution (2026-10-12).** `OperationalEventValue` keeps `notification_key`, `severity` and `context` only; `context` holds closed fields and stable identifiers, never display names or text. Layer 6 renders title and message at each delivery from core templates, the recipient's locale and current configured names; Layer 8 renders history the same way; an unconfigured identifier is shown as itself. The renderer-bound staging obligation is removed; serialization examples recomputed. A `context_version` (data shape, not wording) lets the renderer select the template for old and new facts; no template reference is stored. See the [CA4-72 review](specs/v3/reviews/CA4-72.md); no V3 runtime test ran.
+
+#### CA4-71 — Digest and quiet-hours grouping lacked closing phases and undelivered retirement
+
+**Status:** DONE (2026-10-12; specification readiness). **Severity:** P2. **Origin:** Layer-6 decisions C3/C4.
+
+**Problem.** Layer 6 could not tell whether a proposal or an advisory was still current at a deferred or grouped delivery: `ProposalReviewOccurrence` had no closing phase and `ReactionAdvisoryOccurrence` was one-shot. Layer 0 allowed `retired` only after delivery or from `prepared`, so a deferred item that became moot had no legal end. The proposal operation id over `[proposal_id, phase, evidence_revision_id]` collapsed two returns to approvability under one evidence revision.
+
+**Approved resolution (2026-10-12).** Layer 0 §4.5 allows `ready -> retired` without delivery when Layer 6 decides no notice is due (the audit fact remains) and one delivery covering several ready records; no new outbox field. `ProposalReviewOccurrence` gains `closed` (`accepted`, `rejected`, `proposal_incompatible`, `not_approvable`) and `cause_record_id`, the §4.1 record causing the phase, which keys the operation id. `ReactionAdvisoryOccurrence` gains `opened`/`closed` (`activation_ended`, `authorization_disabled`, `superseded`); closing phases are never delivered to people, and a pre-restart advisory without closure is treated as closed. See the [CA4-71 review](specs/v3/reviews/CA4-71.md); no V3 runtime test ran.
+
+#### CA4-70 — Protected retry-queue items can exceed the hard budget
+
+**Status:** DONE (2026-10-12; specification readiness). **Severity:** P1. **Origin:** implementation design review of CA4-38.
+
+**Problem.** With enough distinct latest state keys or continuity boundaries, protected items alone exceed the finite queue budget. The CA4-38 discard order then has no eligible item despite nonblocking admission and a hard bound.
+
+**Approved resolution (2026-10-12).** After the ordinary per-stream stages, enter one exceptional global `queue_overflow` epoch: a fixed-size earliest-loss marker replaces pending per-stream markers, oldest remaining items may be dropped including latest states and boundaries, and all streams are historically incomplete over the epoch. **Recovery correction approved 2026-10-13:** after fresh complete HA intake, valid producer assertions re-seed individual durable baselines over bounded successive cycle batches. The global gap closes at an acknowledged intake/accounting boundary even with keys still unrecovered; those keys alone retain incomplete coverage until acknowledged. No old state fallback, redated lifecycle proof, whole-re-seed transaction or duplicate live change is introduced. Live current state remains in memory. See [CA4-70 review](specs/v3/reviews/CA4-70.md); no V3 runtime test ran.
+
+#### CA4-69 — Consent and advisory notices could not be answered
+
+**Status:** DONE (2026-10-12; specification readiness). **Severity:** P2. **Origin:** Layer-6 decision C2.
+
+**Problem.** Only the recovery confirmation had a response owner; household consent could be given only from the admin surface, and advisories collected no feedback although Layer 3 plans a presentation-preference model trained on explicit resident feedback.
+
+**Approved resolution (2026-10-12).** Layer 0's response ingress registers `layer5.household_consent` (grant/decline; applied only for a resident currently in `HouseholdConsentAuthority`, through the same authority transition and precondition as `set_reaction_household_consent`; decline changes no authority) and `layer5.advisory_feedback` (done/dismiss/not_useful; appends a non-authoritative `reaction.advisory_feedback` event fact, reserved for Layer 5). Unanswered advisories are censored, not negative. See the [CA4-69 review](specs/v3/reviews/CA4-69.md); no V3 runtime test ran.
+
+#### CA4-68 — Protective-action, proposal-review and consent notices had no contracts
+
+**Status:** DONE (2026-10-12; specification readiness). **Severity:** P2. **Origin:** Layer-6 obligations inventory (B3–B5).
+
+**Problem.** Layer 5 §7.4 promised a notice of weather-protection actions, Layer 3 expected Layer 6 to tell administrators about new proposals, and a Reaction awaiting household consent told nobody; none had a typed input for Layer 6.
+
+**Approved resolution (2026-10-12).** Three typed Layer-5 occurrences and reserved Layer-6 event facts: `ReactionActionNoticeOccurrence` → `reaction.action_notice` (descriptors with `resident_action_notice=True`, Initial V3 only weather protection; one per activation summarizing channel outcomes); `ProposalReviewOccurrence` → `proposal.review_pending` (administrators; on creation and when approvable again; grouping belongs to the Layer-6 digest); `ConsentRequestOccurrence` → `reaction.consent_request` (consent-authorized residents; opened/closed; informative in Initial V3, an actionable answer would need a response-ingress owner later; superseded by CA4-69, which makes it actionable). Each once per operation id through the unified outbox; no actor identity or text. See the [CA4-68 review](specs/v3/reviews/CA4-68.md); no V3 runtime test ran.
+
+#### CA4-67 — The recovery confirmation request had no delivery contract
+
+**Status:** DONE (2026-10-12; specification readiness). **Severity:** P2. **Origin:** Layer-6 obligations inventory (B2).
+
+**Problem.** Layer 0 §7.4.1 creates a resident confirmation request after a power recovery, but nothing handed it to Layer 6 to deliver as an actionable notification, nor told Layer 6 when the request closed.
+
+**Approved resolution (2026-10-12).** Layer 0 hands a typed `RecoveryConfirmationOccurrence` to Layer 6 at `opened` (with actions and expiry) and at `closed` (with its terminal state), once per phase by operation id; Layer 6 renders the reserved `recovery.confirmation_request` event fact through the unified outbox and closes or replaces the actionable notification on `closed`. Answers return only through the CA4-65 response ingress. Delivery failure never changes the request. See the [CA4-67 review](specs/v3/reviews/CA4-67.md); no V3 runtime test ran.
+
+#### CA4-66 — `notification_only` mixed trial mode with resident advice, and advice had no contract
+
+**Status:** DONE (2026-10-12; specification readiness). **Severity:** P1. **Origin:** Layer-6 obligations inventory (B1).
+
+**Problem.** `notification_only` meant both the pre-promotion trial (admin preview, no resident notice) and the permanent state of a policy without an endpoint that should advise residents; a manual-window suggestion had no legal member (every member needs an Actuator) and no typed occurrence for Layer 6; Layer 3 referred to an undefined "Layer-5/6 notification template".
+
+**Approved resolution (2026-10-12).** `notification_only` is only the trial mode: no command, no resident notice, admin preview. Members declare `delivery`: `command` or `advice`; an advice member is legal for a descriptor's `advisory_intents` (Initial V3: external exchange open/close, solar shading increase/decrease) and may name only an exterior-facing `opening_id` when there is no Actuator. Advice passes staging, trigger, envelope and guards but no hold/ownership/physical/arbitration gate, is delivered once the Reaction is administratively authorized (household consent gates only commands), and produces one typed `ReactionAdvisoryOccurrence` per activation and member; Layer 6 renders the new `reaction.advisory` event fact (Layer 0 claim reserved, Layer 1 approved type). See the [CA4-66 review](specs/v3/reviews/CA4-66.md); no V3 runtime test ran.
+
+#### CA4-65 — Layer 0 lacks the shared notification delivery and response foundations Layer 6 needs
+
+**Status:** DONE (2026-10-12; specification readiness). **Severity:** P1. **Origin:** Layer-6 obligations inventory, decided before Layer 0/1 implementation.
+
+**Problem.** Layer 0 §4.5 offered a durable outbox only for `reaction.follow_up`, while Layer 6 must also deliver availability notices, notification-only Reaction advice, weather-protection notices, recovery confirmation requests and future review/consent prompts; each would otherwise grow its own store, as V2's two notification paths did. Separately, a resident answer to the recovery confirmation (Layer 0 §7.4.1) had no defined route from the delivery channel back to its owner.
+
+**Approved resolution (2026-10-12).** (D1) Layer 0 §4.5 becomes one unified notification delivery outbox for every notification to a person: `prepared` (only `reaction.follow_up`), `ready` committed in one transaction with the audit event fact, `delivered`, `retired`; unique `(notification_kind, operation_id)`, at-least-once delivery, retention until delivered. Layer 0 owns storage mechanics only; Layer 6 owns every transition decision. (D2) Layer 0 §5.1.3 adds one authenticated response ingress with a closed `ResponseOwnerRegistry` (initially `layer0.recovery_confirmation`): owners declare requests with allowed actions and actor categories; Layer 0 authenticates the HA user, deduplicates and rejects invalid responses before routing a `VerifiedResponse`; Layer 6 only carries answers. No Layer-1 contract changes: new notification fact types are ordinary claims with the existing `OperationalEventValue`. See the [CA4-65 review](specs/v3/reviews/CA4-65.md); no V3 runtime test ran.
+
+#### CA4-64 — Full Layer 0–5 reread (CA5) found cross-section inconsistencies
+
+**Status:** DONE (2026-10-12; specification readiness). **Severity:** P1. **Origin:** CA5 full reread of Layer 0–5, overview and recap after CA4-12/62/63.
+
+**Problem.** 31 findings: three normative contradictions and 28 residues of earlier corrections. (1) Layer 2 §5.7's join rule rejected `numeric.difference.v1`, `environment.solar_incidence.v1` and `environment.humidity_ratio.v1` outputs at a room from casa inputs. (2) Layer 4 `ActivityEvidenceSlot.max_age` measured age from a state's last change, the conflation CA4-05 removed elsewhere (added in parallel by CA4-47). (3) Layer 5 arbitration blocked both bundles even for identical targets, so two weather-protection Reactions closing one window, or protection versus solar shading under rain, could secure nothing.
+
+**Approved resolution (2026-10-12).** (1) A formula may declare an exact destination rule in its `validate_binding`; the join check applies otherwise. (2) `max_age` is removed: freshness comes from availability and Layer 2 `max_source_age`; recent change needs an event/episode slot. (3) Identical complete safe-direction targets on one channel coalesce into one `ApplyStep` (new audit code `coalesced_identical_target`); opposing actions are prevented by guards, not precedence: exterior deployment requires `wind` and `precipitation`, and when a channel is protected every opposing variant must bind those guards to the protection Reaction's own hazard state, checked at staging. Residues fixed: `humidity_extraction` in Layer 3/5 profile lists, objectives, target shapes, KPIs and `level` terminology; single calibration owner for environmental gates; closed CA4-13/27/63 cited as open; CA4-27 "selective" wording; derived Topology/exposure properties in the composed-generation dependency index; exterior-only `exposure_by_room`; no exterior room in the thermal envelope; calendar consumer is Layer 5 only; hold terminology; zone-role references; `follow_comfort_trajectory` intent; `safety.*` namespace; planned-absence presence wording; summaries. See the [CA4-64 review](specs/v3/reviews/CA4-64.md); no V3 runtime test ran.
+
+#### CA4-61 — Planned-absence descriptors duplicate their shared program rules
+
+**Status:** DONE (2026-10-11; specification readiness). **Severity:** P2. **Origin:** developer review of the CA4-26 presence-simulation model.
+
+**Problem.** Comfort trajectory (Layer 5 §7.1) and presence simulation (§7.2) restated the same planned-absence activation, departure/bootstrap, normal exit, next-activation, hold-release, restart and consent rules. Any behavioral change had to be repeated in both, and a future absence program would copy them again.
+
+**Approved resolution (2026-10-11).** A closed, versioned `ProgramFamilyRegistry` in Layer 5 §3.2 with one family, `planned_absence_program` version `"1"`, holds those rules once; a descriptor declares `program_family` and its own `program_evaluator` calls the family's pure component. A family change is a new family version adopted through each descriptor's new version. An unversioned shared section was rejected because it could silently alter configured descriptors. §7.1/§7.2 keep only descriptor-specific behavior; overview and recap summarize. See the [CA4-61 review](specs/v3/reviews/CA4-61.md); no V3 runtime test ran.
+
+### P3 — Low
+
+#### CA4-29 — Current reading paths still lead to superseded models and diagrams
+
+**Status:** DONE (2026-10-04; current reading path). **Type:** documentation drift/duplication. **References:** [recap](v3_architecture_recap.md), [Graphviz](img/v3_architecture.dot), [overview](specs/v3/architecture_overview_defined_layers.md), [support diagram](specs/v3/architecture_support_governance.puml), [HouseFact draft](v3_house_fact_draft.md), [registry draft](v3_sensors_actuators_draft.md), [learning draft](v3_pattern_learner_draft.md), [domain draft](v3_domains_draft.md), [matching draft](v3_template_matching_draft.md).
+
+Historical drafts contain superseded Freshness, proposal-as-HouseFact, registry/strategy, global-house-state, and plugin-action models. Their historical existence is legitimate. The 2026-10-04 architecture alignment removed the obsolete Graphviz diagram from the recap's current reading path and marked its source historical; it corrected the overview's trajectory gate order, the support diagram's Layer-3 serving description and Layer-4 availability route, and the recap's current analyzer-to-candidate path. The remaining CA4-29 work is to audit and mark the older draft links and other current reading paths so they cannot reintroduce retired models. This partial correction does not close the item.
+
+**Correction:** clearly mark historical documents and link their successors; align the current overview/recap/diagrams with authoritative contracts. **Closure:** the current reading path cannot reasonably reintroduce a retired authority or data model; historical rationale remains preserved.
+
+**Verification.** All five older drafts now carry prominent historical banners and links to their
+owning layer contracts. The recap's current reading pointers use Layers 0, 1 and 3; its old Graphviz
+source and rendered image are identified as historical, while the two PlantUML diagrams and overview
+remain the current path. Layer 3's related-documents note also gives its defined spec precedence.
+The drafts and old diagram remain available solely as decision history.
+
+#### CA4-30 — Approval metadata, references, and audit headings remain stale
+
+**Status:** DONE (2026-10-04; specification navigation). **Type:** register/reference maintenance. **References:** [index](specs/INDEX.md), [Layer 0](specs/v3/layer0_runtime_spec.md), [Layer 1](specs/v3/layer1_substrate_spec.md), [Layer 2](specs/v3/layer2_registries_spec.md), [Layer 4 §3.1, §9](specs/v3/layer4_domain_spec.md), [Layer 5 §7](specs/v3/layer5_action_reactions_spec.md), RC/CA3 sections above.
+
+Layers 0–2 are marked Defined but retain approval/discussion caveats; Layer 4 retains separate-approval wording beside defined profiles. Layer 5's broad statement that active descriptors may be deterministic/direct conflicts with its learner-only trajectory restriction. Some Layer-0 diagnostics references still point to §9, now telemetry rather than §10 diagnostics; an acceptance identity remains `(policy_id, snapshot_id)` without generation. The index omits V3, and the RC/CA3 headings remain open although their individual findings are resolved. A CT-3 backlink should also point clearly to the current normative mapping.
+
+**Correction:** reconcile status, applicability, vocabulary, and links without rewriting historical decisions. **Closure:** V3 is navigable from the index, section references resolve to their intended contract, and completed audit groups have accurate aggregate status.
+
+**Verification.** The index links the six defined V3 layer specs and separates them from runtime
+V2. Layers 0–2 no longer demand an obsolete document-wide approval, Layer 4 names its defined
+initial profiles, and Layer 5 limits admin-direct authoring to descriptors that admit it. Current
+diagnostic cross-references point to Layer 0 §10, the Layer-5 CT-3 backlink points to Layer 3
+§6.4.1, and resolved RC/CA3 group headings say so. The alleged old `(policy_id, snapshot_id)`
+acceptance identity was already absent on recheck; Layer 5's current keys include reaction,
+configuration generation, activation and snapshot (§4.2/§8). Historical backlog quotations keep
+their original wording as dated decision records.
+
+#### CA4-59 — Wrong cross-references and stale statements in the layer specifications
+
+**Status:** DONE (2026-10-04; specification consistency). **Severity:** P3. **Origin:** 2026-10-04 reread. Complements CA4-30 (which keeps the
+Layer-0 §9→§10 diagnostics references and the CT-3 backlink); each line below is a separate fix.
+
+1. [Layer 1:139](specs/v3/layer1_substrate_spec.md) cites "(§6.4)"; Layer 1 has no §6.4. Intended:
+   Layer 0 §6.1 (staging proof) and §6.4 (runtime check).
+2. [Layer 3:1786](specs/v3/layer3_learning_spec.md) cites "item 6's eligibility gates" with no
+   resolvable target. Intended: the evidence-gated `hvac_thermal_response` gates of Layer 3 §4.8 /
+   §8 item 6; write the explicit section reference.
+3. [Layer 4:478](specs/v3/layer4_domain_spec.md) cites "§3.5"; Layer 4 has no §3.5. Intended:
+   Layer 2 §3.5.
+4. [Layer 3:83](specs/v3/layer3_learning_spec.md) lists "presence simulation" as an example learning
+   family, contradicting Layer 3 §7 and the overview (it is an admin-direct Layer-5 descriptor, not a
+   learning family). Remove it from the example list.
+5. Layer 0 §6.1 uses `FactSource(kind="timeout", actor_type="scheduler")` for hold expiry
+   ([Layer 0:1446](specs/v3/layer0_runtime_spec.md)), while `timeout` is defined as an elapsed
+   response/confirmation window (Layer 0:1117–1118). Either widen the `timeout` definition to cover
+   owner-scheduled deadline expiry or use `system`; keep one meaning.
+6. [Layer 1:129](specs/v3/layer1_substrate_spec.md) still describes `HoldLifecycleValue` as "bounded
+   hold key, event and origin fields"; it now also carries value and expectation-source maps. Use a
+   neutral description that refers to Layer 0 §6.1.
+7. [Layer 1:290–293](specs/v3/layer1_substrate_spec.md) says "neither Layer 3 nor Layer 5" may
+   pre-render or persist `automation.availability`; Layer 4 is also a suppression owner. Name all
+   three.
+8. [Layer 0:87–88](specs/v3/layer0_runtime_spec.md) calls configured policies "Layer 4/5 concerns";
+   Layer 4 has no policies. Say Layer 5. In the same file, the `AtJob.owner` example "manual_hold"
+   (Layer 0:111) should use the divergence-hold owner name.
+9. "Not yet decided: none remains" in Layer 0 §12, Layer 1 §9 and Layer 2 §8 contradicts open CA4
+   items against those layers (and Layer 0 §8 itself cites CA4-38). Replace with a short pointer to
+   the open CA4 IDs that affect the layer, or remove the claim.
+10. **Already addressed (2026-10-04):** the [CA4-01 serialization examples](specs/v3/ca4_01_serialization_examples.md)
+    now use distinct 64-hex `HoldLifecycleValue.operation_id` values and `hold_id` values for all
+    three cases; their byte sizes were recomputed after the CA4-51 fixture alignment.
+
+**Closure.** Every listed reference resolves to the intended contract and every listed statement
+agrees with its owning section.
+
+**Verification.** Layer 1 now points to Layer 0's hold proof and runtime validation; Layers 3/4
+use the owning profile and computer-fact sections; Layer 0 uses `system`/`scheduler` for a scheduled
+hold expiry while `timeout` retains its response-window meaning. The learning-family list, hold-value
+description, availability owners, configured-policy owner, and open-issues sections were corrected.
+The three hold serialization examples use distinct transition operation ids. This closes the listed
+documentation defects, not the separate CA4-30 cross-references.
+
+#### CA4-60 — Recap/overview drift and duplicated normative prose
+
+**Status:** DONE (2026-10-04; specification consistency). **Severity:** P3. **Origin:** 2026-10-04 reread. Complements CA4-29.
+
+1. The recap's Layer-6 section says quiet hours are active on "an active `sleeping` `HouseFact`"
+   ([recap:486](v3_architecture_recap.md)). Layer 4 §9.5 makes `activity.sleeping` room-scoped and
+   requires a separately reviewed claim for any casa quiet/sleep context. Rephrase as a future
+   Layer-6 input to be defined (link CA4-50), without naming `sleeping` as the trigger.
+2. The recap's "What's still genuinely open" list is partly obsolete
+   ([recap:567, 573–574](v3_architecture_recap.md)): `TemplateRequirement`, `proposal_type`/
+   `reaction_type` and `v3_domains_draft.md` belong to retired models. Replace them with current
+   terms (`ReactionDescriptor`, `candidate_kind`, `reaction_descriptor_id`) or drop resolved items.
+3. Duplication: the channel-hold paragraph in overview §4 (overview lines 93–126) and the recap's
+   Divergence Hold Manager bullet restate Layer 0 §6 and Layer 5 §6.0 in dense normative prose, so
+   every hold change needs four edits. Reduce each to a 3–5 line summary that links the owning
+   sections.
+4. Duplication: Layer 1 §3.1 lists the complete `reaction.follow_up` context field set
+   ([Layer 1:269–287](specs/v3/layer1_substrate_spec.md)), which Layer 5 §6.0
+   (`ReactionFollowUpOccurrence`) already defines. Keep in Layer 1 only the mapping rule (fixed
+   occurrence fields plus flattened `expected.<facet>`/`observed.<facet>`, `subject`→`where`,
+   `occurred_at`→`when`) and reference Layer 5 for the field list.
+5. **Already addressed (2026-10-04):** the CA4-01 entry is compact. Its status, approved A1/B1/C2
+   decisions and closure evidence are at the top; the full decision trail is preserved in
+   [the CA4-01 review record](ca4_01_review_record.md). This subitem is no longer a CA4-60 closure blocker.
+
+**Closure.** The recap and overview contain no statement contradicting Layer 0–5 and no normative
+restatement longer than a summary with links; each follow-up field is defined once.
+
+**Verification.** The recap no longer infers casa quiet hours from room-scoped sleeping, and its
+open-work list names current Reaction contracts. The overview and recap summarize the channel
+hold with pointers to Layers 0/5 rather than repeating its lifecycle. Layer 1 defines only the
+follow-up event mapping; Layer 5 §6.0 remains the sole owner of the occurrence field list.
+
+### Historical specification-correction sequence (snapshot 2026-10-04)
+
+This dated sequence is retained as rationale and includes items closed after the snapshot,
+including CA4-18. It is not a current work queue. Check each item's own status and use the
+[V3 contract registry](specs/v3/contract_registry.json) and
+[specification workflow](specs/v3/spec_workflow.md) for current correction work.
+
+The shared V3 contract must remain generic across Actuator channel kinds and Reaction descriptors;
+descriptor-specific behavior may specialize a policy without creating another action, hold, guard,
+learning or configuration pipeline. This sequence concerns specification readiness, not runtime
+implementation or CT-4's separate release calibration.
+
+1. Resolve the remaining decision-required choices with the developer before applying them:
+   CA4-54, CA4-57 and CA4-58. Recheck each cited counterexample first.
+2. Close the common substrate, temporal and historical contracts: CA4-04–06, CA4-20–22,
+   CA4-28, CA4-38 and CA4-54–55.
+3. Close registry, fusion and semantic-input contracts: CA4-07–08, CA4-10, CA4-16,
+   CA4-36, CA4-46–49 and CA4-57.
+4. Close shared action authority, recovery and execution: CA4-03, CA4-18, CA4-24–27,
+   CA4-39, CA4-42–45 and CA4-50. CA4-44 includes the common command surface
+   extension recorded with CA4-51–58; CA4-27 retains a scope separate from DONE CA4-02/17.
+5. Close learner data, proposal identity and descriptor catalog: CA4-09, CA4-11–15,
+   CA4-35 and CA4-58.
+6. Align the current reading path only after the owning contracts settle: CA4-29–30 and
+   CA4-59–60. Preserve historical rationale, but mark retired models as historical.
+
+Every correction updates its owning acceptance criteria and affected current references. A DONE
+specification item is not a claim of runtime implementation or test completion. The separately
+deferred V2 `room_smart_lighting_assist` failure remains a diagnostic requirement for V3: an enabled
+Reaction that never acts despite plausible triggers must be visible rather than silently ignored.
