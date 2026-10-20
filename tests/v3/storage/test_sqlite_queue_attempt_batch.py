@@ -137,6 +137,50 @@ def test_exact_queue_snapshot_replay_is_a_sql_noop(tmp_path):
         assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (1,)
 
 
+def test_cycle_only_queue_batch_probe_classifies_absent_exact_and_partial(tmp_path):
+    path = tmp_path / "cycle-only-probe.sqlite3"
+    _schema(path)
+    item = _item(1, 1, "reading")
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    queue.admit(item)
+    attempt = queue.lease_through(item.candidate.order)
+    write = QueueAttemptBatchWrite(attempt, BINDINGS, (_cycle(1, item),))
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "absent"
+        assert writer.run(write)
+        assert writer.run(lambda connection: probe_queue_batch(connection, write)) == "exact"
+        with sqlite3.connect(path) as connection:
+            connection.execute("DELETE FROM cycle_facts_v1")
+        with pytest.raises(ValueError, match="partial"):
+            writer.run(lambda connection: probe_queue_batch(connection, write))
+    finally:
+        writer.close()
+
+
+def test_later_cycle_can_prove_a_loss_free_predecessor(tmp_path):
+    path = tmp_path / "loss-free-predecessor.sqlite3"
+    _schema(path)
+    first, second = _item(1, 1, "first"), _item(2, 1, "second")
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    queue.admit(first)
+    old_attempt = queue.lease_through(first.candidate.order)
+    old_write = QueueAttemptBatchWrite(old_attempt, BINDINGS, (_cycle(1, first),))
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        assert writer.run(old_write)
+        queue.retry(old_attempt)
+        queue.admit(second)
+        later_attempt = queue.lease_through(second.candidate.order)
+        later_write = QueueAttemptBatchWrite(
+            later_attempt, BINDINGS, (_cycle(2, second),), committed_prior=old_write
+        )
+        assert writer.run(later_write)
+        assert writer.run(lambda connection: probe_queue_batch(connection, later_write)) == "exact"
+    finally:
+        writer.close()
+
+
 def test_one_queue_lease_can_commit_two_completed_cycles(tmp_path):
     path = tmp_path / "two-cycles.sqlite3"
     _schema(path)

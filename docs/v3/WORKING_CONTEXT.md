@@ -4349,3 +4349,17 @@ bounded metadata, arbitrary retry chains, independent audits and baseline
 admission remain. Exact next action: make the owner reusable for subsequent
 cycles after a clean success and test no-overflow late admission, then address
 bounded pending accounting. Keep A1 producer authority separate.
+
+## Checkpoint — A2 cycle-only uncertain receipt probe, 2026-10-20
+
+`probe_queue_batch` now classifies cycle-only batches using exact fact and
+marker rows, without requiring loss or baseline metadata. A partial marker/
+fact pair still fails closed. `committed_prior` also accepts a loss-free
+predecessor now that the batch itself is probeable. The direct SQLite
+regression failed first at the old metadata guard. Full V3: 2,777 passed
+(seed 3145); mypy 79 sources, Ruff and 17 selected queue mutants passed.
+See `testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`; no live HA/process-kill test.
+Exact next action: reusable owner after a clean success, including a later
+loss-free cycle and an uncertain ordinary write, then bounded pending
+accounting and baseline/audit ownership. Planning remains read-only at
+`bea1204`. Do not claim A2 complete yet.

@@ -72,12 +72,6 @@ class QueueAttemptBatchWrite:
                 raise ValueError("Committed predecessor must use the same run")
             prior_lease = prior.attempt.lease
             committed = () if prior_lease is None else prior_lease.items
-            if (
-                not prior.attempt.stream_losses
-                and prior.attempt.global_loss is None
-                and not prior.seeds
-            ):
-                raise ValueError("Committed predecessor needs probeable metadata")
         if leased:
             if not committed and len(scheduled) != len(leased):
                 raise ValueError("Cycle batches must contain every leased fact")
@@ -223,7 +217,7 @@ class QueueAttemptBatchWrite:
 def probe_queue_batch(
     connection: Connection, operation: QueueAttemptBatchWrite
 ) -> Literal["absent", "exact"]:
-    """Classify a prior loss/seed batch after its writer receipt was lost.
+    """Classify a prior cycle batch after its writer receipt was lost.
 
     An exact result proves the intended cycle markers/facts, bindings and loss
     rows together. Complete absence permits replay with the original old-cycle
@@ -238,12 +232,6 @@ def probe_queue_batch(
         and probe_queue_batch(connection, operation.committed_prior) != "exact"
     ):
         raise ValueError("Committed prior batch is not durably exact")
-    if (
-        operation.attempt.global_loss is None
-        and not operation.attempt.stream_losses
-        and not operation.seeds
-    ):
-        raise ValueError("Follow-up probe requires loss or baseline metadata")
     if not operation.cycle_batches:
         raise ValueError("Follow-up probe requires cycle batches")
     if not connection.in_transaction:

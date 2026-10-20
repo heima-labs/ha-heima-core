@@ -133,8 +133,10 @@ rigetta seed mancanti, invalidazioni cambiate e due seed della stessa chiave.
 Prova in `testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`.
 Un batch successivo può ora includere nella propria lease riferimenti del
 predecessore dal receipt incerto: prova atomicamente il batch precedente come
-durabile esatto e scrive solo i nuovi cicli. Il nuovo owner deve ancora usare
-questo meccanismo per ammettere mentre riconcilia.
+durabile esatto e scrive solo i nuovi cicli. L'owner lo usa per ammettere
+un ulteriore gruppo mentre riconcilia.
+Il probe ora copre anche batch con soli fact/marker di ciclo, senza metadata
+di perdita o baseline, e distingue assenza, esattezza e stato parziale.
 L'owner in-flight ora compone piu cicli completati dietro il primo write, con
 marker e obblighi distinti. L'ammissione durante un follow-up incerto è
 possibile in un ulteriore gruppo di cicli, sia mentre il worker scrive sia

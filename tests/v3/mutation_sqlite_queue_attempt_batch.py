@@ -11,6 +11,12 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "claim_absent_cycle_only_batch_exact",
+        'return "absent"\n    if not all(state == "exact"',
+        'return "exact"\n    if not all(state == "exact"',
+        "cycle_only_queue_batch_probe",
+    ),
+    (
         "skip_committed_predecessor_sql_proof",
         'and probe_queue_batch(connection, self.committed_prior) != "exact"',
         "and False",
