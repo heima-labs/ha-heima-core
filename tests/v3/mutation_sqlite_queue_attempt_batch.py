@@ -11,6 +11,12 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "rewrite_partial_exact_old_cycle",
+        'self.prior_status == "exact"\n                and self.prior_cycle is not None',
+        "False\n                and self.prior_cycle is not None",
+        "partial_old_cycle",
+    ),
+    (
         "claim_absent_stream_batch_exact",
         'return "absent"\n    if not all(state == "exact"',
         'return "exact"\n    if not all(state == "exact"',

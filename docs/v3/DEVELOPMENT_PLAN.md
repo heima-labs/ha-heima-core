@@ -124,7 +124,9 @@ ancora in volo: probe exact/absent, disposizione originale e settlement
 abbinato sono verificati in `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`.
 Il receipt incerto del follow-up ora usa un probe exact/absent dell'intero batch
 e riautentica la stessa lease nel settlement; prova nello stesso documento.
-Restano generalizzazione a piu cicli, evizione parziale del vecchio batch,
+Anche l'evizione parziale del vecchio batch è riconciliata: retained fact nel
+ciclo originale quando assente, probe dell'intero batch quando già durabile.
+Restano generalizzazione a piu cicli,
 overflow globale e coordinamento con audit e
 baseline. Nessuno di questi sottoblocchi da autorita ai produttori o
 completezza all'inventario A1.

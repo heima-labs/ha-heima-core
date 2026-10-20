@@ -180,7 +180,11 @@ async def test_evicted_old_fact_uses_probed_durability_for_exact_accounting(
 
 
 @pytest.mark.asyncio
-async def test_failed_old_write_refuses_a_partially_evicted_original_cycle(tmp_path, monkeypatch):
+@pytest.mark.parametrize("old_durable", [False, True])
+@pytest.mark.parametrize("followup_result", ["success", "absent", "exact"])
+async def test_failed_old_write_reconciles_a_partially_evicted_original_cycle(
+    tmp_path, monkeypatch, old_durable, followup_result
+):
     path = tmp_path / "partial.sqlite3"
     _schema(path)
     generation = object.__new__(PreparedStateProducerGeneration)
@@ -202,8 +206,31 @@ async def test_failed_old_write_refuses_a_partially_evicted_original_cycle(tmp_p
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
 
-    def fail_old_write(_self, _connection):
-        raise RuntimeError("old write failed before COMMIT")
+    original_write = QueueAttemptBatchWrite.__call__
+    original_run = SQLiteTransactionWriter.run
+    writes = 0
+    runs = 0
+
+    def old_write(self, connection):
+        nonlocal writes
+        writes += 1
+        if writes == 1 and not old_durable:
+            raise RuntimeError("old write failed before COMMIT")
+        if writes == 2 and followup_result == "absent":
+            raise RuntimeError("follow-up failed before COMMIT")
+        return original_write(self, connection)
+
+    def lose_old_receipt(self, operation):
+        nonlocal runs
+        runs += 1
+        result = original_run(self, operation)
+        if runs == 1 and old_durable:
+            self.close()
+            raise RuntimeError("old receipt lost after COMMIT")
+        if runs == 3 and followup_result == "exact":
+            self.close()
+            raise RuntimeError("follow-up receipt lost after COMMIT")
+        return result
 
     try:
         owner.admit_old(first)
@@ -212,7 +239,8 @@ async def test_failed_old_write_refuses_a_partially_evicted_original_cycle(tmp_p
             _complete(coordinator, old_cycle),
             completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
         )
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_old_write)
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", old_write)
+        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_old_receipt)
         old_attempt = owner.dispatch_old()
         next_cycle = coordinator.begin_cycle(
             EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
@@ -226,14 +254,28 @@ async def test_failed_old_write_refuses_a_partially_evicted_original_cycle(tmp_p
         )
         old_completion = await host.wait(old_attempt)
         owner.settle_old(old_attempt, old_completion)
-        with pytest.raises(RuntimeError, match="every original fact evicted"):
-            await owner.dispatch_next()
-        assert host.active is None
-        assert inventory.ranges()[0].outcome == "pending"
+        next_attempt = await owner.dispatch_next()
+        completion = await host.wait(next_attempt)
+        if followup_result != "success":
+            assert completion.error is not None
+            owner.settle_next(next_attempt, completion)
+            next_attempt = await owner.dispatch_next()
+            completion = await host.wait(next_attempt)
+        assert completion.error is None
+        assert completion.value is not None
+        assert [resolution.outcome for resolution in completion.value.resolutions[:2]] == (
+            ["written", "written"] if old_durable else ["loss_declared", "written"]
+        )
+        owner.settle_next(next_attempt, completion)
+        assert inventory.ranges()[0].outcome == "accounted"
+        assert queue.pending_orders == ()
         with sqlite3.connect(path) as connection:
             assert connection.execute(
-                "SELECT count(*) FROM cycle_commit_markers_v1"
-            ).fetchone() == (0,)
+                "SELECT cycle_id, ordinal FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall() == ([(1, 1), (1, 2), (2, 1)] if old_durable else [(1, 2), (2, 1)])
+            assert connection.execute(
+                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+            ).fetchall() == [(1,), (2,)]
     finally:
         await host.aclose()
 

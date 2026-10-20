@@ -37,8 +37,8 @@ class InFlightEvictionOwner:
     """Settle two completed fact-only cycles after first-cycle in-flight loss.
 
     The first cycle must be loss-free at dispatch. Later admission may evict its
-    leased facts while the worker runs. If that worker fails, every first-cycle
-    fact must have been evicted: the old batch is then probed as exact or absent
+    leased facts while the worker runs. If that worker fails, its original
+    batch is probed as exact or absent, including partial first-cycle eviction,
     before the next accounted transaction. Other shapes fail closed. This owner
     grants no active-source, independent-audit, intake or coverage authority.
     """
@@ -290,11 +290,8 @@ class InFlightEvictionOwner:
             if exact:
                 return self._dispatch_exact_followup()
             self._next_uncertain = False
-        if not self._loss_items or any(not record.discarded for record in self._old_facts):
-            if self._old_failed:
-                raise RuntimeError("Failed old cycle needs every original fact evicted")
-            if not self._loss_items:
-                raise RuntimeError("In-flight reconciliation needs an overflow loss")
+        if not self._loss_items:
+            raise RuntimeError("In-flight reconciliation needs an overflow loss")
         prior_status: Literal["absent", "exact"] | None = None
         prior_cycle = self._old_batch if self._old_failed else None
         if prior_cycle is not None:
@@ -325,7 +322,9 @@ class InFlightEvictionOwner:
         try:
             leased = () if queue_attempt.lease is None else queue_attempt.lease.items
             expected_retained = tuple(
-                record.prepared for record in self._next_facts if record.prepared is not None
+                record.prepared
+                for record in (*self._old_facts, *self._next_facts)
+                if record.prepared is not None
             )
             if len(leased) != len(expected_retained) or any(
                 actual is not expected
@@ -335,11 +334,24 @@ class InFlightEvictionOwner:
             if not queue_attempt.stream_losses:
                 raise RuntimeError("Next-cycle attempt omitted its loss declaration")
             self._require_loss_coverage(queue_attempt)
-            next_batch = CycleFactBatchWrite(self._run_id, self._next_marker, leased)
+            next_batch = CycleFactBatchWrite(
+                self._run_id,
+                self._next_marker,
+                tuple(
+                    record.prepared for record in self._next_facts if record.prepared is not None
+                ),
+            )
             batches: tuple[CycleFactBatchWrite, ...] = (next_batch,)
-            if prior_status == "absent":
+            if prior_status is not None:
                 assert prior_cycle is not None
-                batches = (CycleFactBatchWrite(self._run_id, prior_cycle.marker, ()), next_batch)
+                retained_old = tuple(
+                    record.prepared for record in self._old_facts if record.prepared is not None
+                )
+                if prior_status == "absent" or retained_old:
+                    batches = (
+                        CycleFactBatchWrite(self._run_id, prior_cycle.marker, retained_old),
+                        next_batch,
+                    )
             write = QueueAttemptBatchWrite(
                 queue_attempt,
                 self._bindings,
@@ -353,7 +365,9 @@ class InFlightEvictionOwner:
                 resolutions = tuple(
                     AccountingResolution(
                         record.obligation,
-                        "written" if prior_status == "exact" else "loss_declared",
+                        "written"
+                        if prior_status == "exact" or not record.discarded
+                        else "loss_declared",
                     )
                     for record in self._old_facts
                 ) + (AccountingResolution(self._old_marker_item, "written"),)

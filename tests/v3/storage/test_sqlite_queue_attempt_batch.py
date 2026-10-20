@@ -560,3 +560,54 @@ def test_stream_queue_batch_probe_requires_complete_exact_commit(tmp_path):
             writer.run(lambda connection: probe_stream_queue_batch(connection, write))
     finally:
         writer.close()
+
+
+@pytest.mark.parametrize("prior_exact", [False, True])
+def test_partial_old_cycle_reconciles_without_rewriting_exact_original(tmp_path, prior_exact):
+    path = tmp_path / "partial-prior.sqlite3"
+    _schema(path)
+    first, second, current = (
+        _item(1, 1, "first"),
+        _item(1, 2, "second"),
+        _item(2, 1, "current"),
+    )
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", first.fact.when, first.fact.when)
+        .projection()
+        .canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES
+        + second.byte_size
+        + current.byte_size
+        + marker_bytes,
+    )
+    queue.admit(first)
+    queue.admit(second)
+    queue.admit(current)
+    assert queue.pending_orders == (second.candidate.order, current.candidate.order)
+    attempt = queue.lease_through(current.candidate.order)
+    old_full = _cycle(1, first, second)
+    write = QueueAttemptBatchWrite(
+        attempt,
+        BINDINGS,
+        (_cycle(1, second), _cycle(2, current)),
+        prior_cycle=old_full,
+        prior_status="exact" if prior_exact else "absent",
+    )
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        if prior_exact:
+            assert writer.run(old_full).inserted
+        assert (
+            writer.run(lambda connection: probe_stream_queue_batch(connection, write)) == "absent"
+        )
+        assert writer.run(write) is True
+        assert writer.run(lambda connection: probe_stream_queue_batch(connection, write)) == "exact"
+    finally:
+        writer.close()
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT cycle_id, ordinal FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+        ).fetchall() == ([(1, 1), (1, 2), (2, 1)] if prior_exact else [(1, 2), (2, 1)])

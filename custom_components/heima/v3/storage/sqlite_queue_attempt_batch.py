@@ -103,18 +103,30 @@ class QueueAttemptBatchWrite:
             CycleFactBatchWrite.__post_init__(self.prior_cycle)
             if self.prior_status not in ("absent", "exact"):
                 raise ValueError("Unknown prior cycle status")
-            if self.prior_status == "absent":
-                if not any(
-                    batch.run_id == self.prior_cycle.run_id
-                    and batch.marker == self.prior_cycle.marker
-                    and not batch.items
+            retained_prior = next(
+                (
+                    batch
                     for batch in self.cycle_batches
+                    if batch.run_id == self.prior_cycle.run_id
+                    and batch.marker == self.prior_cycle.marker
+                ),
+                None,
+            )
+            if retained_prior is not None:
+                originals = {item.candidate.order: item for item in self.prior_cycle.items}
+                if any(
+                    originals.get(item.candidate.order) is not item for item in retained_prior.items
                 ):
-                    raise ValueError("Absent prior cycle needs its empty durable marker")
+                    raise ValueError("Retained prior facts differ from original references")
+            if self.prior_status == "absent":
+                if retained_prior is None:
+                    raise ValueError("Absent prior cycle needs its durable marker")
                 if not self.prior_cycle.items:
                     raise ValueError("Loss reconciliation needs prior accepted facts")
                 global_loss = self.attempt.global_loss
                 for item in self.prior_cycle.items:
+                    if any(item is retained for retained in retained_prior.items):
+                        continue
                     when = item.fact.when
                     globally_covered = (
                         global_loss is not None
@@ -153,6 +165,15 @@ class QueueAttemptBatchWrite:
         if self.attempt.stream_losses:
             changed = StreamLossWrite(self.attempt.stream_losses)(connection) or changed
         for batch in self.cycle_batches:
+            if (
+                self.prior_status == "exact"
+                and self.prior_cycle is not None
+                and batch.run_id == self.prior_cycle.run_id
+                and batch.marker == self.prior_cycle.marker
+            ):
+                # The original full cycle is already durable. Retained queue
+                # refs still belong to this lease, but cannot rewrite a subset.
+                continue
             changed = batch(connection).inserted or changed
         for seed in self.seeds:
             changed = seed(connection) or changed
@@ -178,7 +199,18 @@ def probe_stream_queue_batch(
         raise ValueError("Follow-up probe requires cycle batches without seeds")
     if not connection.in_transaction:
         raise RuntimeError("Follow-up probe requires an explicit transaction")
-    states = tuple(probe_cycle_batch(connection, batch) for batch in operation.cycle_batches)
+    states = tuple(
+        probe_cycle_batch(connection, batch)
+        for batch in operation.cycle_batches
+        if not (
+            operation.prior_status == "exact"
+            and operation.prior_cycle is not None
+            and batch.run_id == operation.prior_cycle.run_id
+            and batch.marker == operation.prior_cycle.marker
+        )
+    )
+    if not states:
+        raise ValueError("Follow-up probe has no new cycle write")
     present_losses = []
     for loss in operation.attempt.stream_losses:
         cursor = connection.execute(
