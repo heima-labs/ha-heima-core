@@ -869,3 +869,15 @@ and 11 selected owner mutants passed. See
 `testing/A2_LOSS_FREE_OWNER_CHARGED_MARKER.md`. Next: bring the multi-cycle
 in-flight owner onto shared marker admission and settlement, then bound
 unresolved proof-chain memory. A2 remains open. No push or merge.
+
+## Latest next action — A2 absent evicted predecessor boundary, 2026-10-20
+
+`QueueAttemptBatchWrite` now permits an absent predecessor cycle to omit
+its evicted marker only with the original prepared boundary and a global
+loss declaration covering intake through completion. Real SQLite proves
+that only the new cycle marker becomes durable; 2,852 full V3 tests,
+mypy 80 sources, Ruff and 21 selected compositor mutants pass. See
+`testing/A2_ABSENT_EVICTED_PRIOR_BOUNDARY.md`. A trial of directly charging
+the in-flight owner's old marker was reverted after it exposed this missing
+SQL case. Next: connect the multi-cycle owner to this proof and account for
+retained versus evicted marker cohorts. A2 remains open. No push or merge.

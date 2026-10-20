@@ -117,6 +117,16 @@ def _queued_boundary(cycle: int):
     return prepare_pending_cycle_marker(completed, marker)
 
 
+def _queued_boundary_after_fact(cycle: int, marker: CycleCommitMarker):
+    generation = object.__new__(PreparedStateProducerGeneration)
+    owner = StateAcceptanceCoordinator(lambda: generation, lambda _: None, last_cycle_id=cycle - 1)
+    when = EvidenceInstant(f"2026-10-19T10:00:{cycle:02d}.000000+00:00")
+    context = owner.begin_cycle(when, "boundary")
+    owner.capture_input_barrier(context)
+    assert owner.allocate_order(context) == AppendOrder(cycle, 1)
+    return prepare_pending_cycle_marker(owner.complete_cycle(context), marker)
+
+
 def test_leased_boundary_requires_exact_cycle_marker_in_sql_batch(tmp_path):
     path = tmp_path / "leased-boundary.sqlite3"
     _schema(path)
@@ -168,6 +178,60 @@ def test_leased_prior_boundary_may_be_proved_by_exact_committed_predecessor(tmp_
         assert probe_queue_batch(connection, later) == "exact"
     queue.acknowledge(later_attempt)
     assert queue.pending_orders == ()
+
+
+def test_absent_prior_cycle_can_declare_its_evicted_boundary_without_writing_it(tmp_path):
+    path = tmp_path / "lost-prior-boundary.sqlite3"
+    _schema(path)
+    old_fact, old_batch = _chain_cycle(1)
+    old_boundary = _queued_boundary_after_fact(1, old_batch.marker)
+    new_boundary = _queued_boundary(2)
+    queue = FactRetryQueue(
+        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_boundary.byte_size
+    )
+    assert not queue.admit(old_fact).retained
+    assert queue.admit_boundary(old_boundary).retained
+    admission = queue.admit_boundary(new_boundary)
+    assert admission.discarded == (old_boundary.candidate.order,)
+    attempt = queue.lease_through(new_boundary.candidate.order)
+    new_batch = CycleFactBatchWrite("run", new_boundary.marker, ())
+    with pytest.raises(ValueError, match="durable marker"):
+        QueueAttemptBatchWrite(
+            attempt,
+            BINDINGS,
+            (new_batch,),
+            epoch_id="epoch",
+            prior_cycle=old_batch,
+            prior_status="absent",
+        )
+    equal_copy = _queued_boundary_after_fact(1, CycleCommitMarker(1, old_batch.marker.completed_at))
+    with pytest.raises(ValueError, match="original cycle marker"):
+        QueueAttemptBatchWrite(
+            attempt,
+            BINDINGS,
+            (new_batch,),
+            epoch_id="epoch",
+            prior_cycle=old_batch,
+            prior_status="absent",
+            lost_prior_boundary=equal_copy,
+        )
+    write = QueueAttemptBatchWrite(
+        attempt,
+        BINDINGS,
+        (new_batch,),
+        epoch_id="epoch",
+        prior_cycle=old_batch,
+        prior_status="absent",
+        lost_prior_boundary=old_boundary,
+    )
+    with sqlite3.connect(path) as connection:
+        connection.execute("BEGIN")
+        assert write(connection)
+        assert probe_queue_batch(connection, write) == "exact"
+        assert connection.execute(
+            "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+        ).fetchall() == [(2,)]
+    queue.acknowledge(attempt)
 
 
 def test_long_exact_predecessor_chain_uses_iterative_validation_and_probe(tmp_path):

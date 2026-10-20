@@ -7,6 +7,7 @@ from typing import Literal
 from ..contracts.fact_state import fact_identity_key
 from ..contracts.location import location_key_json
 from ..runtime.fact_retry_queue import FactQueueAttempt
+from ..runtime.pending_cycle_marker import PreparedPendingCycleMarker
 from ..runtime.pending_facts import PendingFactLease, PreparedPendingFact
 from ..runtime.queue_loss import LossStreamBinding, validate_loss_stream_bindings
 from .sqlite_baseline_validity import BaselineSeedWrite
@@ -31,6 +32,7 @@ class QueueAttemptBatchWrite:
     seeds: tuple[BaselineSeedWrite, ...] = ()
     prior_cycle: CycleFactBatchWrite | None = None
     prior_status: Literal["absent", "exact"] | None = None
+    lost_prior_boundary: PreparedPendingCycleMarker | None = None
     committed_prior: "QueueAttemptBatchWrite | None" = None
 
     def __post_init__(self) -> None:
@@ -152,6 +154,20 @@ class QueueAttemptBatchWrite:
                 raise ValueError("Baseline seed must reference a leased fact in this batch")
         if (self.prior_cycle is None) != (self.prior_status is None):
             raise ValueError("Prior cycle and expected status must be supplied together")
+        if self.lost_prior_boundary is not None:
+            if type(self.lost_prior_boundary) is not PreparedPendingCycleMarker:
+                raise TypeError("Lost prior boundary requires its prepared original")
+            if self.prior_status != "absent" or self.prior_cycle is None:
+                raise ValueError("Lost prior boundary requires an absent original cycle")
+            if self.lost_prior_boundary.marker is not self.prior_cycle.marker:
+                raise ValueError("Lost prior boundary differs from original cycle marker")
+            global_loss = self.attempt.global_loss
+            if (
+                global_loss is None
+                or global_loss.first_lost_at > self.lost_prior_boundary.loss_start
+                or global_loss.last_lost_at < self.lost_prior_boundary.marker.completed_at
+            ):
+                raise ValueError("Lost prior boundary lacks its global loss declaration")
         if self.prior_cycle is not None:
             if type(self.prior_cycle) is not CycleFactBatchWrite:
                 raise TypeError("Prior cycle probe requires its original batch")
@@ -167,6 +183,8 @@ class QueueAttemptBatchWrite:
                 ),
                 None,
             )
+            if self.lost_prior_boundary is not None and retained_prior is not None:
+                raise ValueError("A discarded prior boundary cannot be written as successful")
             if retained_prior is not None:
                 originals = {item.candidate.order: item for item in self.prior_cycle.items}
                 if any(
@@ -174,13 +192,14 @@ class QueueAttemptBatchWrite:
                 ):
                     raise ValueError("Retained prior facts differ from original references")
             if self.prior_status == "absent":
-                if retained_prior is None:
+                if retained_prior is None and self.lost_prior_boundary is None:
                     raise ValueError("Absent prior cycle needs its durable marker")
                 if not self.prior_cycle.items:
                     raise ValueError("Loss reconciliation needs prior accepted facts")
                 global_loss = self.attempt.global_loss
+                retained_items = () if retained_prior is None else retained_prior.items
                 for item in self.prior_cycle.items:
-                    if any(item is retained for retained in retained_prior.items):
+                    if any(item is retained for retained in retained_items):
                         continue
                     when = item.fact.when
                     globally_covered = (

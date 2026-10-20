@@ -11,6 +11,12 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "accept_absent_prior_without_lost_marker",
+        "if retained_prior is None and self.lost_prior_boundary is None:",
+        "if False:",
+        "absent_prior_cycle_can_declare_its_evicted_boundary",
+    ),
+    (
         "ignore_leased_cycle_boundary",
         "and not self._committed_boundary(boundary.marker):",
         "and False:",

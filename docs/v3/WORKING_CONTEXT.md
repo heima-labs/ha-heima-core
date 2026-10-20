@@ -4726,3 +4726,18 @@ passed at seed 3145; mypy 80 sources, Ruff, diff check and 11 selected owner
 mutants passed. Next: move multi-cycle in-flight owner marker admissions and
 receipts into the shared queue, then bound unresolved predecessor-chain
 memory. A2 remains open. No push, merge or deployment.
+
+## Checkpoint — A2 absent evicted predecessor boundary, 2026-10-20
+
+At clean implementation HEAD `b5c65d7`, planning HEAD `f4a5155` changed
+only an audit README; Layer 0 §§4.2/4.4/4.6 remains authoritative. A trial
+of immediate in-flight owner marker admission exposed the missing absent
+predecessor SQL shape and was reverted before this verified block. The
+compositor now accepts a prior cycle without a durable marker only with its
+original lost prepared boundary and global loss covering the full cycle
+interval; an equal copy is rejected. See
+`testing/A2_ABSENT_EVICTED_PRIOR_BOUNDARY.md`. Full V3: 2,852 passed at seed
+3145; mypy 80 sources, Ruff, diff check and 21 selected compositor mutants
+passed. Next: integrate marker admission and lost-marker accounting in the
+multi-cycle in-flight owner, including attempted versus later cohorts. A2
+remains open. No push, merge or deployment.
