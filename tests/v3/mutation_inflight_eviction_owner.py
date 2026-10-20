@@ -11,6 +11,18 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "omit_old_boundary_admission",
+        "admission = self._queue.admit_boundary(self._old_boundary)",
+        "admission = self._queue.admit(self._old_facts[0].prepared)",
+        "global_overflow_reconciles_inflight",
+    ),
+    (
+        "claim_evicted_boundary_retained",
+        "self._lost_boundaries.add(discarded.cycle_id)",
+        "pass",
+        "global_overflow_reconciles_inflight",
+    ),
+    (
         "retain_settled_exact_predecessor_chain",
         "self._attempted_loss_count = 0\n                self._next_write = None\n                self._next_attempted = False",
         "self._attempted_loss_count = 0\n                self._next_write = self._next_write\n                self._next_attempted = False",
@@ -66,8 +78,8 @@ MUTATIONS = (
     ),
     (
         "omit_later_completed_cycle_batch",
-        "self._run_id, self._next_markers, self._next_facts.values()",
-        "self._run_id, self._next_markers[:1], self._next_facts.values()",
+        "self._run_id,\n                self._next_markers,\n                self._next_facts.values(),",
+        "self._run_id,\n                self._next_markers[:1],\n                self._next_facts.values(),",
         "multiple_completed_cycles_reconcile",
     ),
     (
@@ -84,8 +96,8 @@ MUTATIONS = (
     ),
     (
         "omit_later_cycle_marker_accounting",
-        "for _marker, item in self._next_markers",
-        "for _marker, item in self._next_markers[:1]",
+        "for marker, item in self._next_markers",
+        "for marker, item in self._next_markers[:1]",
         "multiple_completed_cycles_reconcile",
     ),
     (
@@ -126,7 +138,7 @@ MUTATIONS = (
     ),
     (
         "omit_absent_old_marker",
-        'if prior_status == "absent" or retained_old:',
+        'if (\n                    (prior_status == "absent" and not old_lost)\n                    or retained_old\n                    or (self._old_boundary in queue_attempt.boundaries)\n                ):',
         "if False:",
         "evicted_old_fact_uses_probed_durability",
     ),
@@ -144,8 +156,8 @@ MUTATIONS = (
     ),
     (
         "omit_partial_old_exact_batch_reference",
-        'if prior_status == "absent" or retained_old:',
-        'if prior_status == "absent":',
+        'if (\n                    (prior_status == "absent" and not old_lost)\n                    or retained_old\n                    or (self._old_boundary in queue_attempt.boundaries)\n                ):',
+        'if prior_status == "absent" and not old_lost:',
         "partially_evicted_original_cycle",
     ),
     (

@@ -881,3 +881,14 @@ mypy 80 sources, Ruff and 21 selected compositor mutants pass. See
 the in-flight owner's old marker was reverted after it exposed this missing
 SQL case. Next: connect the multi-cycle owner to this proof and account for
 retained versus evicted marker cohorts. A2 remains open. No push or merge.
+
+## Latest next action — A2 in-flight charged boundaries, 2026-10-20
+
+`InFlightEvictionOwner` now admits, charges, leases and matches original cycle
+boundaries. Global overflow may discard a marker only with cycle-wide loss
+coverage; its continuity obligation then resolves as `loss_declared` on a
+matched receipt. Full V3: 2,852 passed (seed 3145); mypy 80 sources, Ruff,
+diff check and 32 selected owner mutants passed. See
+`testing/A2_INFLIGHT_CHARGED_BOUNDARIES.md`. Next: bound repeated unresolved
+exact-predecessor proof-chain memory, then audit A2 against Layer 0. A2 remains
+open. No push or merge.

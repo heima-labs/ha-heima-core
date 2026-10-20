@@ -13,6 +13,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 import custom_components.heima.v3.storage.inflight_eviction_owner as owner_module
+from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
 from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.fact_state import fact_identity_key
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
@@ -52,6 +53,16 @@ AUDIT_BINDINGS = (
     *BINDINGS,
     LossStreamBinding("event.audit", "event", "audit.event", WHERE),
 )
+MARKER_BYTES = len(
+    CycleCommitMarker(1, EvidenceInstant("2026-10-19T10:00:01.000001+00:00"))
+    .projection()
+    .canonical_bytes
+)
+
+
+def _pending_fact_orders(queue: FactRetryQueue) -> tuple[AppendOrder, ...]:
+    boundaries = {item.candidate.order for item in queue.pending_boundaries}
+    return tuple(order for order in queue.pending_orders if order not in boundaries)
 
 
 def _item(coordinator, cycle, value):
@@ -167,7 +178,8 @@ async def test_long_inflight_outage_drops_unattempted_evicted_fact_records(tmp_p
         StreamQueueLoss("state.signal", old.fact.when, old.fact.when).projection().canonical_bytes
     )
     queue = FactRetryQueue(
-        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old.byte_size + marker_bytes
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old.byte_size + marker_bytes + 2 * MARKER_BYTES,
     )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
@@ -239,7 +251,10 @@ async def test_inflight_audit_event_has_its_own_written_or_loss_obligation(
     )
     queue = FactRetryQueue(
         AUDIT_BINDINGS,
-        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + audit.byte_size + marker_bytes,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES
+        + audit.byte_size
+        + marker_bytes
+        + 2 * MARKER_BYTES,
     )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
@@ -504,7 +519,8 @@ async def test_late_loss_free_cycle_does_not_require_acknowledged_prior_loss(
         StreamQueueLoss("state.signal", old.fact.when, old.fact.when).projection().canonical_bytes
     )
     queue = FactRetryQueue(
-        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old.byte_size + marker_bytes
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old.byte_size + marker_bytes + 3 * MARKER_BYTES,
     )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
@@ -607,7 +623,11 @@ async def test_evicted_old_fact_uses_probed_durability_for_exact_accounting(
         .canonical_bytes
     )
     queue = FactRetryQueue(
-        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + marker_bytes
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES
+        + old_fact.byte_size
+        + marker_bytes
+        + 2 * MARKER_BYTES,
     )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
@@ -656,7 +676,7 @@ async def test_evicted_old_fact_uses_probed_durability_for_exact_accounting(
             _complete(coordinator, next_cycle),
             completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
         )
-        assert queue.pending_orders == (new_fact.candidate.order,)
+        assert _pending_fact_orders(queue) == (new_fact.candidate.order,)
         release.set()
         old_completion = await host.wait(old_attempt)
         assert (old_completion.error is None) == (old_result == "success")
@@ -673,7 +693,7 @@ async def test_evicted_old_fact_uses_probed_durability_for_exact_accounting(
         assert old_result_value.resolutions[0].outcome == (
             "loss_declared" if old_result == "absent" else "written"
         )
-        assert queue.pending_orders == (new_fact.candidate.order,)
+        assert _pending_fact_orders(queue) == (new_fact.candidate.order,)
         owner.settle_next(next_attempt, next_completion)
         assert queue.pending_orders == ()
         assert queue.stream_losses == ()
@@ -721,7 +741,11 @@ async def test_failed_old_write_reconciles_a_partially_evicted_original_cycle(
         .canonical_bytes
     )
     queue = FactRetryQueue(
-        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 2 * first.byte_size + marker_bytes
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES
+        + 2 * first.byte_size
+        + marker_bytes
+        + 2 * MARKER_BYTES,
     )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
@@ -768,7 +792,7 @@ async def test_failed_old_write_reconciles_a_partially_evicted_original_cycle(
         )
         newer = _item(coordinator, next_cycle, "new")
         owner.admit_next(newer)
-        assert queue.pending_orders == (second.candidate.order, newer.candidate.order)
+        assert _pending_fact_orders(queue) == (second.candidate.order, newer.candidate.order)
         owner.seal_next(
             _complete(coordinator, next_cycle),
             completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
@@ -817,7 +841,11 @@ async def test_independent_audit_blocks_inflight_reconciliation(tmp_path, monkey
         .canonical_bytes
     )
     queue = FactRetryQueue(
-        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + marker_bytes
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES
+        + old_fact.byte_size
+        + marker_bytes
+        + 2 * MARKER_BYTES,
     )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
@@ -873,7 +901,11 @@ async def test_failed_old_batch_and_any_next_cycle_length_resolve_each_original_
             .canonical_bytes
         )
         queue = FactRetryQueue(
-            BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + marker_bytes
+            BINDINGS,
+            capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES
+            + old_fact.byte_size
+            + marker_bytes
+            + 2 * MARKER_BYTES,
         )
         inventory = AccountingInventory()
         host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
@@ -907,7 +939,7 @@ async def test_failed_old_batch_and_any_next_cycle_length_resolve_each_original_
                     _complete(coordinator, next_cycle),
                     completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
                 )
-                assert queue.pending_orders == (next_facts[-1].candidate.order,)
+                assert _pending_fact_orders(queue) == (next_facts[-1].candidate.order,)
                 release.set()
                 old_completion = await host.wait(old_attempt)
                 owner.settle_old(old_attempt, old_completion)
@@ -954,7 +986,11 @@ async def test_cancelled_probe_wait_resumes_same_worker_completion(tmp_path, mon
         .canonical_bytes
     )
     queue = FactRetryQueue(
-        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + marker_bytes
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES
+        + old_fact.byte_size
+        + marker_bytes
+        + 2 * MARKER_BYTES,
     )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
@@ -998,7 +1034,7 @@ async def test_cancelled_probe_wait_resumes_same_worker_completion(tmp_path, mon
         with pytest.raises(asyncio.CancelledError):
             await first_waiter
         assert host.active is original_attempt
-        assert queue.pending_orders == (new_fact.candidate.order,)
+        assert _pending_fact_orders(queue) == (new_fact.candidate.order,)
         assert inventory.ranges()[0].outcome == "pending"
         release_probe.set()
         followup = await owner.dispatch_next()
@@ -1018,7 +1054,9 @@ async def test_inflight_global_baseline_seed_retries_absent_batch_atomically(tmp
     _schema(path)
     generation = object.__new__(PreparedStateProducerGeneration)
     coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
-    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 600)
+    queue = FactRetryQueue(
+        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 600 + 2 * MARKER_BYTES
+    )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     owner = InFlightEvictionOwner(
@@ -1054,7 +1092,7 @@ async def test_inflight_global_baseline_seed_retries_absent_batch_atomically(tmp
         seed_item = _item(coordinator, cycle, "new")
         owner.admit_next(seed_item)
         assert queue.global_loss is not None
-        assert queue.pending_orders == (seed_item.candidate.order,)
+        assert _pending_fact_orders(queue) == (seed_item.candidate.order,)
         owner.register_seed(BaselineSeedWrite("epoch-1", queue.global_loss, "run", seed_item))
         owner.seal_next(
             _complete(coordinator, cycle),
@@ -1092,7 +1130,9 @@ async def test_exact_seeded_followup_accepts_later_seed_without_rewriting_prior(
     bindings = (*BINDINGS, LossStreamBinding("state.other", "state", "other", WHERE))
     generation = object.__new__(PreparedStateProducerGeneration)
     coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
-    queue = FactRetryQueue(bindings, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 600)
+    queue = FactRetryQueue(
+        bindings, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 600 + 2 * MARKER_BYTES
+    )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     owner = InFlightEvictionOwner(
@@ -1272,7 +1312,12 @@ async def test_repeated_absent_followups_release_evicted_attempted_facts(tmp_pat
         StreamQueueLoss("state.signal", old.fact.when, old.fact.when).projection().canonical_bytes
     )
     queue = FactRetryQueue(
-        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old.byte_size + 800 + marker_bytes
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES
+        + old.byte_size
+        + 800
+        + marker_bytes
+        + 3 * MARKER_BYTES,
     )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
@@ -1367,7 +1412,11 @@ async def test_uncertain_followup_replays_or_proves_exact_commit(
         .canonical_bytes
     )
     queue = FactRetryQueue(
-        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + marker_bytes
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES
+        + old_fact.byte_size
+        + marker_bytes
+        + 2 * MARKER_BYTES,
     )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
@@ -1427,7 +1476,7 @@ async def test_uncertain_followup_replays_or_proves_exact_commit(
         assert uncertain.outcome == "uncertain"
         owner.settle_next(first_followup, uncertain)
         assert inventory.ranges()[0].outcome == "pending"
-        assert queue.pending_orders == (newer.candidate.order,)
+        assert _pending_fact_orders(queue) == (newer.candidate.order,)
         retry = await owner.dispatch_next()
         completion = await host.wait(retry)
         assert completion.error is None
@@ -1464,7 +1513,9 @@ async def test_global_overflow_reconciles_inflight_old_and_uncertain_followup(
         EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
     )
     old_fact = _item(coordinator, old_cycle, "old")
-    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size)
+    queue = FactRetryQueue(
+        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + MARKER_BYTES
+    )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     owner = InFlightEvictionOwner(
@@ -1521,6 +1572,9 @@ async def test_global_overflow_reconciles_inflight_old_and_uncertain_followup(
             _complete(coordinator, next_cycle),
             completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
         )
+        assert owner._old_boundary is not None
+        assert owner._old_boundary.marker.cycle_id in owner._lost_boundaries
+        assert all(boundary.marker.cycle_id != 1 for boundary in queue.pending_boundaries)
         release.set()
         old_completion = await host.wait(old_attempt)
         assert old_completion.error is not None
@@ -1535,7 +1589,7 @@ async def test_global_overflow_reconciles_inflight_old_and_uncertain_followup(
         assert completion.value is not None
         assert [entry.outcome for entry in completion.value.resolutions[:2]] == [
             "written" if old_durable else "loss_declared",
-            "written",
+            "written" if old_durable else "loss_declared",
         ]
         assert completion.value.forgotten_through == 3
         assert completion.value.resolutions[2].outcome == "written"
@@ -1551,8 +1605,8 @@ async def test_global_overflow_reconciles_inflight_old_and_uncertain_followup(
                 2 if old_durable else 1,
             )
             assert connection.execute(
-                "SELECT count(*) FROM cycle_commit_markers_v1"
-            ).fetchone() == (2,)
+                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+            ).fetchall() == ([(1,), (2,)] if old_durable else [(2,)])
     finally:
         release.set()
         if host.active is not None:
@@ -1693,7 +1747,11 @@ async def test_multiple_completed_cycles_reconcile_one_old_inflight_write(
         .canonical_bytes
     )
     queue = FactRetryQueue(
-        BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + old_fact.byte_size + marker_bytes
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES
+        + old_fact.byte_size
+        + marker_bytes
+        + 2 * MARKER_BYTES,
     )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
@@ -1769,6 +1827,27 @@ async def test_multiple_completed_cycles_reconcile_one_old_inflight_write(
         followup_release.set()
         completion = await host.wait(first)
         assert (completion.error is None) == (followup_committed and not receipt_lost)
+        first_stream_written = (
+            followup_committed
+            and owner._next_write is not None
+            and bool(owner._next_write.attempt.stream_losses)
+        )
+        first_marker_items = list(owner._next_markers)
+        if owner._old_batch is not None and owner._old_marker_item is not None:
+            first_marker_items.insert(0, (owner._old_batch.marker, owner._old_marker_item))
+        first_written_markers = (
+            {
+                marker.cycle_id
+                for marker, item in first_marker_items
+                if completion.value is not None
+                and any(
+                    resolution.item is item and resolution.outcome == "written"
+                    for resolution in completion.value.resolutions
+                )
+            }
+            if completion.error is None
+            else set()
+        )
         owner.settle_next(first, completion)
         if not late_during_write:
             if completion.error is None:
@@ -1776,7 +1855,7 @@ async def test_multiple_completed_cycles_reconcile_one_old_inflight_write(
                 with sqlite3.connect(path) as connection:
                     assert connection.execute(
                         "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-                    ).fetchall() == [(cycle_id,) for cycle_id in range(1, last_cycle + 1)]
+                    ).fetchall() == [(cycle_id,) for cycle_id in sorted(first_written_markers)]
                 return
             owner.admit_next(_item(coordinator, later, "late"))
             owner.seal_next(
@@ -1786,6 +1865,18 @@ async def test_multiple_completed_cycles_reconcile_one_old_inflight_write(
         retry = await owner.dispatch_next()
         completion = await host.wait(retry)
         assert completion.error is None
+        assert completion.value is not None
+        retry_marker_items = list(owner._next_markers)
+        if owner._old_batch is not None and owner._old_marker_item is not None:
+            retry_marker_items.insert(0, (owner._old_batch.marker, owner._old_marker_item))
+        written_markers = {
+            marker.cycle_id
+            for marker, item in retry_marker_items
+            if any(
+                resolution.item is item and resolution.outcome == "written"
+                for resolution in completion.value.resolutions
+            )
+        }
         owner.settle_next(retry, completion)
         assert all(item.outcome == "accounted" for item in inventory.ranges())
         assert queue.pending_orders == ()
@@ -1799,9 +1890,11 @@ async def test_multiple_completed_cycles_reconcile_one_old_inflight_write(
             )
             assert connection.execute(
                 "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == [(cycle_id,) for cycle_id in range(1, last_cycle + 2)]
+            ).fetchall() == [
+                (cycle_id,) for cycle_id in sorted(first_written_markers | written_markers)
+            ]
             assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
-                1 if followup_committed else 0,
+                1 if first_stream_written else 0,
             )
             assert connection.execute(
                 "SELECT count(*) FROM global_queue_loss_epochs_v1"

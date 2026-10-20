@@ -10,6 +10,7 @@ from ..contracts.fact_state import FactIdentityKey, fact_identity_key
 from ..contracts.instants import EvidenceInstant
 from ..contracts.location import Location
 from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
+from ..runtime.pending_cycle_marker import PreparedPendingCycleMarker, prepare_pending_cycle_marker
 from ..runtime.pending_facts import PreparedPendingFact
 from ..runtime.persistence_health import DurableWriteOutcome
 from ..runtime.queue_loss import LossStreamBinding, validate_loss_stream_bindings
@@ -41,6 +42,7 @@ def _cycle_batches(
     run_id: str,
     markers: list[tuple[CycleCommitMarker, AccountingItem]],
     records: Iterable[_AcceptedFact],
+    lost_cycles: frozenset[int] = frozenset(),
 ) -> tuple[CycleFactBatchWrite, ...]:
     """Group retained facts once while preserving cycle and append order."""
     by_cycle: dict[int, list[PreparedPendingFact]] = {
@@ -51,6 +53,8 @@ def _cycle_batches(
     for record in records:
         if record.prepared is None:
             continue
+        if record.order.cycle_id in lost_cycles:
+            raise RuntimeError("A discarded cycle boundary still has retained facts")
         group = by_cycle.get(record.order.cycle_id)
         if group is None:
             raise RuntimeError("Retained fact has no completed cycle marker")
@@ -58,6 +62,7 @@ def _cycle_batches(
     return tuple(
         CycleFactBatchWrite(run_id, marker, tuple(by_cycle[marker.cycle_id]))
         for marker, _item in markers
+        if marker.cycle_id not in lost_cycles
     )
 
 
@@ -117,6 +122,7 @@ class InFlightEvictionOwner:
         self._old_facts: list[_AcceptedFact] = []
         self._old_index: dict[AppendOrder, int] = {}
         self._old_batch: CycleFactBatchWrite | None = None
+        self._old_boundary: PreparedPendingCycleMarker | None = None
         self._old_marker_item: AccountingItem | None = None
         self._old_active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
         self._old_settled = False
@@ -132,6 +138,8 @@ class InFlightEvictionOwner:
         self._lost_by_stream: dict[str, tuple[EvidenceInstant, EvidenceInstant]] = {}
         self._late_lost_by_stream: dict[str, tuple[EvidenceInstant, EvidenceInstant]] = {}
         self._next_markers: list[tuple[CycleCommitMarker, AccountingItem]] = []
+        self._prepared_boundaries: dict[int, PreparedPendingCycleMarker] = {}
+        self._lost_boundaries: set[int] = set()
         self._loss_items: list[AccountingItem] = []
         self._next_active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
         self._next_attempted = False
@@ -225,6 +233,11 @@ class InFlightEvictionOwner:
                 self._run_id, marker, tuple(item for item in prepared if item is not None)
             )
             self._old_marker_item = self._inventory.register("continuity")
+            self._old_boundary = prepare_pending_cycle_marker(completed, marker)
+            self._prepared_boundaries[marker.cycle_id] = self._old_boundary
+            admission = self._queue.admit_boundary(self._old_boundary)
+            if not admission.retained or admission.discarded:
+                raise RuntimeError("First cycle boundary must remain loss-free before dispatch")
             self._last_cycle = marker.cycle_id
         except Exception:
             self._blocked = True
@@ -243,7 +256,8 @@ class InFlightEvictionOwner:
         if self._blocked or self._old_batch is None or self._old_active is not None:
             raise RuntimeError("First cycle cannot dispatch")
         self._require_owned_inventory(include_next_marker=False)
-        queue_attempt = self._queue.lease_through(self._old_facts[-1].order)
+        assert self._old_boundary is not None
+        queue_attempt = self._queue.lease_through(self._old_boundary.candidate.order)
         try:
             lease = queue_attempt.lease
             if (
@@ -257,6 +271,8 @@ class InFlightEvictionOwner:
                 raise RuntimeError("First-cycle queue lease differs from accepted facts")
             if queue_attempt.stream_losses or queue_attempt.global_loss is not None:
                 raise RuntimeError("First-cycle write cannot omit an existing loss marker")
+            if queue_attempt.boundaries != (self._old_boundary,):
+                raise RuntimeError("First-cycle queue lease differs from original boundary")
             write = QueueAttemptBatchWrite(queue_attempt, self._bindings, (self._old_batch,))
             assert self._old_marker_item is not None
             resolutions = tuple(
@@ -305,34 +321,40 @@ class InFlightEvictionOwner:
             self._next_accepted_count += 1
             self._next_last_order = order
             admission = self._queue.admit(prepared)
-            if admission.discarded and len(self._loss_items) == self._attempted_loss_count:
-                self._loss_items.append(self._inventory.register("loss"))
-            for discarded in admission.discarded:
-                if discarded in self._old_index:
-                    record = self._old_facts[self._old_index.pop(discarded)]
-                    record.prepared = None
-                    record.discarded = True
-                elif discarded in self._next_facts:
-                    record = self._next_facts[discarded]
-                    record.prepared = None
-                    record.discarded = True
-                    if record.obligation.sequence not in self._inventory._active_items and (
-                        self._attempted_fact_end is None
-                        or (record.order.cycle_id, record.order.ordinal)
-                        > (self._attempted_fact_end.cycle_id, self._attempted_fact_end.ordinal)
-                    ):
-                        self._forget_discarded_next(record, late=self._next_write is not None)
-                else:
-                    raise RuntimeError("Overflow discarded an unowned queue fact")
-            for key, seed in tuple(self._seeds.items()):
-                if (
-                    seed.item.candidate.order in admission.discarded
-                    or seed.expected_loss is not self._queue.global_loss
-                ):
-                    del self._seeds[key]
+            self._apply_queue_discarded(admission.discarded)
         except Exception:
             self._blocked = True
             raise
+
+    def _apply_queue_discarded(self, discarded_orders: tuple[AppendOrder, ...]) -> None:
+        if discarded_orders and len(self._loss_items) == self._attempted_loss_count:
+            self._loss_items.append(self._inventory.register("loss"))
+        for discarded in discarded_orders:
+            if discarded in self._old_index:
+                record = self._old_facts[self._old_index.pop(discarded)]
+                record.prepared = None
+                record.discarded = True
+            elif discarded in self._next_facts:
+                record = self._next_facts[discarded]
+                record.prepared = None
+                record.discarded = True
+                if record.obligation.sequence not in self._inventory._active_items and (
+                    self._attempted_fact_end is None
+                    or (record.order.cycle_id, record.order.ordinal)
+                    > (self._attempted_fact_end.cycle_id, self._attempted_fact_end.ordinal)
+                ):
+                    self._forget_discarded_next(record, late=self._next_write is not None)
+            else:
+                boundary = self._prepared_boundaries.get(discarded.cycle_id)
+                if boundary is None or boundary.candidate.order != discarded:
+                    raise RuntimeError("Overflow discarded an unowned queue item")
+                self._lost_boundaries.add(discarded.cycle_id)
+        for key, seed in tuple(self._seeds.items()):
+            if (
+                seed.item.candidate.order in discarded_orders
+                or seed.expected_loss is not self._queue.global_loss
+            ):
+                del self._seeds[key]
 
     def seal_next(
         self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant
@@ -345,6 +367,10 @@ class InFlightEvictionOwner:
                 raise ValueError("Next-cycle fact instant differs from cycle instant")
             marker = CycleCommitMarker(completed.input_barrier.cycle_id, completed_at)
             self._next_markers.append((marker, self._inventory.register("continuity")))
+            boundary = prepare_pending_cycle_marker(completed, marker)
+            self._prepared_boundaries[marker.cycle_id] = boundary
+            admission = self._queue.admit_boundary(boundary)
+            self._apply_queue_discarded(admission.discarded)
             self._last_cycle = marker.cycle_id
             self._next_appends = None
             self._next_cycle_when = None
@@ -370,6 +396,10 @@ class InFlightEvictionOwner:
             self._queue.retry(queue_attempt)
         else:
             self._queue.acknowledge(queue_attempt)
+            if self._old_boundary is not None:
+                self._lost_boundaries.discard(self._old_boundary.marker.cycle_id)
+                self._prepared_boundaries.pop(self._old_boundary.marker.cycle_id, None)
+                self._old_boundary = None
             self._old_batch = None
             for record in self._old_facts:
                 record.prepared = None
@@ -410,6 +440,28 @@ class InFlightEvictionOwner:
                 for loss in attempt.stream_losses
             ):
                 raise RuntimeError("Forgotten fact lacks its durable stream loss marker")
+        for cycle_id in self._lost_boundaries:
+            boundary = self._prepared_boundaries[cycle_id]
+            global_loss = attempt.global_loss
+            if (
+                global_loss is None
+                or global_loss.first_lost_at > boundary.loss_start
+                or global_loss.last_lost_at < boundary.marker.completed_at
+            ):
+                raise RuntimeError("Evicted cycle boundary lacks its durable global loss marker")
+
+    def _lease_end(self) -> AppendOrder:
+        if not self._next_markers:
+            raise RuntimeError("A follow-up requires a completed cycle boundary")
+        cycle_id = self._next_markers[-1][0].cycle_id
+        return self._prepared_boundaries[cycle_id].candidate.order
+
+    def _expected_boundaries(self, end: AppendOrder) -> tuple[PreparedPendingCycleMarker, ...]:
+        return tuple(
+            boundary
+            for cycle_id, boundary in self._prepared_boundaries.items()
+            if cycle_id <= end.cycle_id and cycle_id not in self._lost_boundaries
+        )
 
     async def dispatch_next(self) -> WriterAttempt[AccountedSQLResult]:
         """Probe the failed old cycle, then recheck it in the new write transaction."""
@@ -458,7 +510,8 @@ class InFlightEvictionOwner:
             prior_status = completion.value
         self._require_owned_inventory(include_next_marker=True)
         assert self._next_last_order is not None
-        queue_attempt = self._queue.lease_through(self._next_last_order)
+        end = self._lease_end()
+        queue_attempt = self._queue.lease_through(end)
         try:
             leased = () if queue_attempt.lease is None else queue_attempt.lease.items
             expected_retained = tuple(
@@ -471,13 +524,18 @@ class InFlightEvictionOwner:
                 for actual, expected in zip(leased, expected_retained, strict=True)
             ):
                 raise RuntimeError("Next-cycle lease differs from accepted retained facts")
+            if queue_attempt.boundaries != self._expected_boundaries(end):
+                raise RuntimeError("Next-cycle lease differs from accepted cycle boundaries")
             self._require_loss_coverage(queue_attempt)
             if proved_absent:
                 for record in tuple(self._next_facts.values()):
                     if record.discarded:
                         self._forget_discarded_next(record, late=False)
             next_batches = _cycle_batches(
-                self._run_id, self._next_markers, self._next_facts.values()
+                self._run_id,
+                self._next_markers,
+                self._next_facts.values(),
+                frozenset(self._lost_boundaries),
             )
             batches: tuple[CycleFactBatchWrite, ...] = next_batches
             if prior_status is not None:
@@ -485,7 +543,12 @@ class InFlightEvictionOwner:
                 retained_old = tuple(
                     record.prepared for record in self._old_facts if record.prepared is not None
                 )
-                if prior_status == "absent" or retained_old:
+                old_lost = prior_cycle.marker.cycle_id in self._lost_boundaries
+                if (
+                    (prior_status == "absent" and not old_lost)
+                    or retained_old
+                    or (self._old_boundary in queue_attempt.boundaries)
+                ):
                     batches = (
                         CycleFactBatchWrite(self._run_id, prior_cycle.marker, retained_old),
                         *next_batches,
@@ -506,6 +569,13 @@ class InFlightEvictionOwner:
                 ),
                 prior_cycle=prior_cycle,
                 prior_status=prior_status,
+                lost_prior_boundary=(
+                    self._old_boundary
+                    if prior_status == "absent"
+                    and prior_cycle is not None
+                    and prior_cycle.marker.cycle_id in self._lost_boundaries
+                    else None
+                ),
             )
             resolutions: tuple[AccountingResolution, ...] = ()
             if self._old_failed:
@@ -518,7 +588,16 @@ class InFlightEvictionOwner:
                         else "loss_declared",
                     )
                     for record in self._old_facts
-                ) + (AccountingResolution(self._old_marker_item, "written"),)
+                ) + (
+                    AccountingResolution(
+                        self._old_marker_item,
+                        "loss_declared"
+                        if prior_status == "absent"
+                        and prior_cycle is not None
+                        and prior_cycle.marker.cycle_id in self._lost_boundaries
+                        else "written",
+                    ),
+                )
             resolutions += tuple(
                 AccountingResolution(
                     record.obligation,
@@ -528,7 +607,11 @@ class InFlightEvictionOwner:
             )
             resolutions += tuple(AccountingResolution(item, "written") for item in self._loss_items)
             resolutions += tuple(
-                AccountingResolution(item, "written") for _marker, item in self._next_markers
+                AccountingResolution(
+                    item,
+                    "loss_declared" if marker.cycle_id in self._lost_boundaries else "written",
+                )
+                for marker, item in self._next_markers
             )
             forgotten_through = self._forgotten_through
 
@@ -575,10 +658,15 @@ class InFlightEvictionOwner:
         if self._next_accepted_count <= self._attempted_fact_count or not late_markers:
             raise RuntimeError("Later complete cycle needs its own accepted fact and marker")
         assert self._next_last_order is not None
-        queue_attempt = self._queue.lease_through(self._next_last_order)
+        end = self._lease_end()
+        queue_attempt = self._queue.lease_through(end)
         try:
             self._require_loss_coverage(queue_attempt, tuple(late_facts))
-            batches = _cycle_batches(self._run_id, late_markers, late_facts)
+            if queue_attempt.boundaries != self._expected_boundaries(end):
+                raise RuntimeError("Extended follow-up lease differs from cycle boundaries")
+            batches = _cycle_batches(
+                self._run_id, late_markers, late_facts, frozenset(self._lost_boundaries)
+            )
             write = QueueAttemptBatchWrite(
                 queue_attempt,
                 self._bindings,
@@ -614,7 +702,11 @@ class InFlightEvictionOwner:
                 for item in self._loss_items[self._attempted_loss_count :]
             )
             resolutions += tuple(
-                AccountingResolution(item, "written") for _marker, item in late_markers
+                AccountingResolution(
+                    item,
+                    "loss_declared" if marker.cycle_id in self._lost_boundaries else "written",
+                )
+                for marker, item in late_markers
             )
             forgotten_through = self._forgotten_through
 
@@ -672,7 +764,7 @@ class InFlightEvictionOwner:
         if write is None:
             raise RuntimeError("Exact follow-up lost its original SQL batch")
         assert self._next_last_order is not None
-        queue_attempt = self._queue.lease_through(self._next_last_order)
+        queue_attempt = self._queue.lease_through(self._lease_end())
         try:
             original = write.attempt
             leased = () if queue_attempt.lease is None else queue_attempt.lease.items
@@ -693,6 +785,8 @@ class InFlightEvictionOwner:
                 raise RuntimeError(
                     "Exact follow-up global loss marker changed after uncertain write"
                 )
+            if queue_attempt.boundaries != original.boundaries:
+                raise RuntimeError("Exact follow-up cycle boundary changed after uncertain write")
             resolutions = self._next_resolutions
             forgotten_through = self._forgotten_through
 
@@ -737,6 +831,16 @@ class InFlightEvictionOwner:
             if self._next_accepted_count > self._attempted_fact_count:
                 attempted_end = self._attempted_fact_end
                 assert attempted_end is not None
+                settled_cycles = {
+                    marker.cycle_id
+                    for marker, _item in self._next_markers[: self._attempted_marker_count]
+                }
+                if self._old_boundary is not None:
+                    settled_cycles.add(self._old_boundary.marker.cycle_id)
+                for cycle_id in settled_cycles:
+                    self._prepared_boundaries.pop(cycle_id, None)
+                self._lost_boundaries.difference_update(settled_cycles)
+                self._old_boundary = None
                 for order in tuple(self._next_facts):
                     if (order.cycle_id, order.ordinal) <= (
                         attempted_end.cycle_id,
@@ -781,6 +885,9 @@ class InFlightEvictionOwner:
                 self._old_failed = False
                 self._old_batch = None
                 self._old_marker_item = None
+                self._old_boundary = None
+                self._prepared_boundaries.clear()
+                self._lost_boundaries.clear()
                 self._next_write = None
                 self._next_resolutions = ()
                 self._next_attempted = False

@@ -4741,3 +4741,18 @@ interval; an equal copy is rejected. See
 passed. Next: integrate marker admission and lost-marker accounting in the
 multi-cycle in-flight owner, including attempted versus later cohorts. A2
 remains open. No push, merge or deployment.
+
+## Checkpoint — A2 in-flight charged boundaries, 2026-10-20
+
+At implementation HEAD `8a53091` before this block, the planning worktree was
+clean at `4b70938`; its intervening changes touched audit records, not the
+authoritative Layer 0 §§4.2/4.4/4.6 contract. `InFlightEvictionOwner` now
+charges, leases and matches each original completed marker in the shared
+queue. Exceptional global overflow can discard it, with a cycle-wide loss
+proof and a `loss_declared` continuity outcome on the matched receipt. The
+old in-flight write, uncertain follow-up and later completed cohorts remain
+separately accounted. See `testing/A2_INFLIGHT_CHARGED_BOUNDARIES.md`.
+Full V3: 2,852 passed at seed 3145; mypy 80 sources, Ruff, diff check and
+32 selected owner mutants passed. Next: bound repeated unresolved exact
+predecessor proof-chain memory, then audit A2 completeness against Layer 0.
+A2 remains open. No push, merge or deployment.
