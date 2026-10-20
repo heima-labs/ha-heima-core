@@ -177,13 +177,8 @@ class AccountingInventory:
             seen.add(sequence)
             if self._items.get(sequence) is not resolution.item:
                 raise ValueError("Accounting item is not a current pending obligation")
-            if (
-                resolution.item.kind in ("continuity", "loss")
-                and resolution.outcome == "loss_declared"
-            ):
-                raise ValueError(
-                    "A continuity or loss declaration cannot be resolved by its own loss"
-                )
+            if resolution.item.kind == "loss" and resolution.outcome == "loss_declared":
+                raise ValueError("A loss declaration cannot be resolved by its own loss")
 
     def dispatch(
         self,

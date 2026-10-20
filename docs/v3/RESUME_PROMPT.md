@@ -834,3 +834,14 @@ cycle and a proven two-cycle chain. Full V3: 2,849 passed (seed 3145), mypy
 `testing/A2_LEASED_BOUNDARY_SQL_MATCH.md`. Next: have the owners admit and
 account those markers through queue, SQL and matched receipt; then bound
 unresolved proof-chain memory. A2 remains open. No push or merge.
+
+## Latest next action — A2 lost boundary accounting, 2026-10-20
+
+`AccountingInventory` now permits a continuity boundary discarded by
+exceptional global overflow to resolve as `loss_declared`; a separate loss
+declaration still requires a written receipt. A real SQLite inventory test
+and selected mutant pass, along with 2,850 full V3 tests (seed 3145), mypy
+80 sources and Ruff. See `testing/A2_LOST_BOUNDARY_ACCOUNTING.md`. Next:
+connect the queue marker lease and its loss outcome to an owner that composes
+the exact SQL transaction and settles only after its matched receipt. A2
+remains open. No push or merge.

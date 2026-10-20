@@ -552,16 +552,38 @@ def test_registration_and_membership_boundaries():
         inventory._require_resolutions(
             (AccountingResolution(AccountingInventory().register("fact"), "written"),)
         )
-    with pytest.raises(ValueError, match="cannot be resolved"):
-        inventory._require_resolutions(
-            (AccountingResolution(inventory.register("continuity"), "loss_declared"),)
-        )
+    boundary = inventory.register("continuity")
+    inventory._require_resolutions((AccountingResolution(boundary, "loss_declared"),))
     with pytest.raises(ValueError, match="cannot be resolved"):
         inventory._require_resolutions(
             (AccountingResolution(inventory.register("loss"), "loss_declared"),)
         )
     with pytest.raises(ValueError, match="at least one"):
         inventory._require_resolutions(())
+
+
+async def test_evicted_continuity_boundary_settles_only_with_durable_loss_receipt(tmp_path):
+    path = tmp_path / "evicted-boundary.db"
+    writer = host(path)
+    inventory = AccountingInventory()
+    boundary = inventory.register("continuity")
+    declaration = inventory.register("loss")
+    try:
+        assert not accounted(inventory)
+        resolutions = (
+            AccountingResolution(boundary, "loss_declared"),
+            AccountingResolution(declaration, "written"),
+        )
+        attempt = inventory.dispatch(writer, "loss", resolutions, write(resolutions))
+        completion, _outcome = await settle(inventory, writer, attempt)
+        assert completion.error is None
+        assert rows(path) == ((1, "loss_declared"), (2, "written"))
+        assert accounted(inventory)
+        inventory.freeze_orderly_drain(NOW)
+        with pytest.raises(RuntimeError, match="declared loss"):
+            inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None)
+    finally:
+        await writer.aclose()
 
 
 @seed(3145)

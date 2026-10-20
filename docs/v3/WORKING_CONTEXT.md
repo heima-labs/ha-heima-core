@@ -4686,3 +4686,17 @@ mypy 80 sources, Ruff, diff check and 20 selected compositor mutants passed.
 Next: connect owner marker admission and matched accounting settlement, then
 bound repeated unresolved proof-chain memory. A2 remains open. No push,
 merge or deployment.
+
+## Checkpoint — A2 lost boundary accounting, 2026-10-20
+
+At clean implementation HEAD `331b5e2`, planning Layer 0 §§4.4/4.6 at
+`969d4a3` confirms that an individual continuity boundary may be lost in
+exceptional global overflow. `AccountingInventory` now permits that original
+continuity obligation to resolve as `loss_declared`; the distinct loss-marker
+obligation must still resolve as written. A real SQLite matched receipt and
+orderly-drain rejection are in `testing/A2_LOST_BOUNDARY_ACCOUNTING.md`.
+Full V3: 2,850 passed at seed 3145; mypy 80 sources, Ruff, diff check and
+one selected inventory mutant passed. Next: make an owner admit charged cycle
+markers, compose retained markers and global-loss declarations in SQL, and
+settle each original obligation only on a matched receipt. A2 remains open.
+No push, merge or deployment.
