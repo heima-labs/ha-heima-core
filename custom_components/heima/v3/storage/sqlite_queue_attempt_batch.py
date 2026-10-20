@@ -34,6 +34,27 @@ class QueueAttemptBatchWrite:
     committed_prior: "QueueAttemptBatchWrite | None" = None
 
     def __post_init__(self) -> None:
+        self._validated_chain()
+
+    def _validated_chain(self) -> tuple["QueueAttemptBatchWrite", ...]:
+        """Validate each immutable predecessor once, without recursive calls."""
+        chain: list[QueueAttemptBatchWrite] = []
+        seen: set[int] = set()
+        current: QueueAttemptBatchWrite | None = self
+        while current is not None:
+            if type(current) is not QueueAttemptBatchWrite:
+                raise TypeError("Committed predecessor requires an original queue batch")
+            identity = id(current)
+            if identity in seen:
+                raise ValueError("Committed predecessor chain contains a cycle")
+            seen.add(identity)
+            chain.append(current)
+            current = current.committed_prior
+        for batch in reversed(chain):
+            batch._validate_local()
+        return tuple(reversed(chain))
+
+    def _validate_local(self) -> None:
         if type(self.attempt) is not FactQueueAttempt:
             raise TypeError("Queue batch requires an original fact-queue attempt")
         validate_loss_stream_bindings(self.bindings)
@@ -63,7 +84,6 @@ class QueueAttemptBatchWrite:
                 raise TypeError("Committed predecessor requires an original queue batch")
             if prior is self:
                 raise ValueError("Queue batch cannot prove itself as committed")
-            prior.__post_init__()
             if not prior.cycle_batches or not self.cycle_batches:
                 raise ValueError("Committed predecessor and successor require cycle batches")
             if prior.cycle_batches[-1].marker.cycle_id >= self.cycle_batches[0].marker.cycle_id:
@@ -227,12 +247,17 @@ def probe_queue_batch(
     """
     if type(operation) is not QueueAttemptBatchWrite:
         raise TypeError("Follow-up probe requires its original queue batch")
-    QueueAttemptBatchWrite.__post_init__(operation)
-    if (
-        operation.committed_prior is not None
-        and probe_queue_batch(connection, operation.committed_prior) != "exact"
-    ):
-        raise ValueError("Committed prior batch is not durably exact")
+    chain = operation._validated_chain()
+    for prior in chain[:-1]:
+        if _probe_queue_batch_one(connection, prior) != "exact":
+            raise ValueError("Committed prior batch is not durably exact")
+    return _probe_queue_batch_one(connection, operation)
+
+
+def _probe_queue_batch_one(
+    connection: Connection, operation: QueueAttemptBatchWrite
+) -> Literal["absent", "exact"]:
+    """Probe one already validated batch inside its predecessor transaction."""
     if not operation.cycle_batches:
         raise ValueError("Follow-up probe requires cycle batches")
     if not connection.in_transaction:

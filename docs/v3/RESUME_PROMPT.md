@@ -789,3 +789,14 @@ The current planning head is `84f5263`. Its V3 specs, backlog, architecture reca
 ## Latest next action — A2 absent follow-up compaction, 2026-10-20
 
 After a serialized probe proves an uncertain follow-up absent, `InFlightEvictionOwner` now forgets its subsequently discarded attempted facts only after queue loss coverage is checked. Two consecutive pre-COMMIT follow-up failures with later state eviction leave one retained owner record after each probe and end with all four cycle markers and accounting resolved. Full V3: 2,822 passed (seed 3145); mypy 79 sources, Ruff and 28 selected owner mutants passed. See `testing/A2_REPEAT_UNCERTAIN_COMPACTION.md`. Next: charge cycle markers to the shared 32 MiB queue, compact long exact-predecessor proof chains, and compose in-flight baseline seeds. A2 remains open. No push, merge or deployment.
+
+## Latest next action — A2 iterative predecessor proof, 2026-10-20
+
+`QueueAttemptBatchWrite` now validates and probes exact predecessor chains
+iteratively, oldest first. A 90-cycle regression failed on the previous code
+with `RecursionError` and now passes; 2,830 full V3 tests, mypy 79 sources,
+Ruff and 19 selected compositor mutants passed. See
+`testing/A2_ITERATIVE_PREDECESSOR_PROOF.md`. Next: connect real continuity
+boundaries and their canonical bytes to the shared queue, then bound memory
+and cost of repeated unresolved predecessor proofs. A2 remains open; no
+push, merge or deployment.

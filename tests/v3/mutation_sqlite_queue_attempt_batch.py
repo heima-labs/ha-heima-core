@@ -11,6 +11,12 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "skip_iterative_prior_probe",
+        'if _probe_queue_batch_one(connection, prior) != "exact":',
+        "if False:",
+        "generated_predecessor_chain_requires_each_exact_cycle",
+    ),
+    (
         "reject_absent_inflight_seed_epoch",
         'if all(state == "absent" for state in states) and not any(present_losses):',
         'if False and all(state == "absent" for state in states) and not any(present_losses):',

@@ -2,7 +2,9 @@
 
 import asyncio
 import sqlite3
+import sys
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
 from threading import Event
@@ -79,6 +81,94 @@ def _cycle(cycle: int, *items):
         CycleCommitMarker(cycle, EvidenceInstant(f"2026-10-19T10:00:{cycle:02d}.000001+00:00")),
         tuple(items),
     )
+
+
+def _chain_cycle(cycle: int):
+    instant = datetime(2026, 10, 19, 10, tzinfo=timezone.utc) + timedelta(seconds=cycle)
+    when = EvidenceInstant(instant.isoformat(timespec="microseconds"))
+    completed_at = EvidenceInstant(
+        (instant + timedelta(microseconds=1)).isoformat(timespec="microseconds")
+    )
+    fact = build_house_fact(
+        fact_type="signal",
+        where=WHERE,
+        value=f"reading-{cycle}",
+        when=when,
+        source=FactSource("sensor", "sensor.a", correlation_id="origin"),
+        confidence=1,
+    ).fact
+    record = prepare_pending_fact(fact, AppendOrder(cycle, 1), "state")
+    return record, CycleFactBatchWrite("run", CycleCommitMarker(cycle, completed_at), (record,))
+
+
+def test_long_exact_predecessor_chain_uses_iterative_validation_and_probe(tmp_path):
+    """A long run of lost receipts must not consume Python call-stack depth."""
+    path = tmp_path / "predecessor-chain.sqlite3"
+    _schema(path)
+    prior = None
+    with sqlite3.connect(path) as connection:
+        connection.execute("BEGIN")
+        for cycle in range(1, 91):
+            record, batch = _chain_cycle(cycle)
+            queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+            queue.admit(record)
+            attempt = queue.lease_through(record.candidate.order)
+            current = QueueAttemptBatchWrite(attempt, BINDINGS, (batch,), committed_prior=prior)
+            assert current(connection)
+            prior = current
+        assert prior is not None
+        depth = 0
+        frame = sys._getframe()
+        while frame is not None:
+            depth += 1
+            frame = frame.f_back
+        original_limit = sys.getrecursionlimit()
+        try:
+            sys.setrecursionlimit(depth + 70)
+            assert probe_queue_batch(connection, prior) == "exact"
+        finally:
+            sys.setrecursionlimit(original_limit)
+
+
+@given(st.integers(min_value=2, max_value=12))
+def test_generated_predecessor_chain_requires_each_exact_cycle(length):
+    with sqlite3.connect(":memory:") as connection:
+        connection.execute("BEGIN")
+        prepare_cycle_batch_schema(connection)
+        prepare_queue_loss_schema(connection)
+        prepare_global_queue_loss_schema(connection)
+        prepare_baseline_validity_schema(connection)
+        prior = None
+        for cycle in range(1, length + 1):
+            record, batch = _chain_cycle(cycle)
+            queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+            queue.admit(record)
+            operation = QueueAttemptBatchWrite(
+                queue.lease_through(record.candidate.order),
+                BINDINGS,
+                (batch,),
+                committed_prior=prior,
+            )
+            assert operation(connection)
+            prior = operation
+        assert prior is not None
+        assert probe_queue_batch(connection, prior) == "exact"
+        connection.execute("DELETE FROM cycle_facts_v1 WHERE cycle_id = 1")
+        connection.execute("DELETE FROM cycle_commit_markers_v1 WHERE cycle_id = 1")
+        with pytest.raises(ValueError, match="Committed prior batch is not durably exact"):
+            probe_queue_batch(connection, prior)
+
+
+def test_predecessor_chain_rejects_reference_cycle():
+    first = _item(1, 1, "first")
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    queue.admit(first)
+    operation = QueueAttemptBatchWrite(
+        queue.lease_through(first.candidate.order), BINDINGS, (_cycle(1, first),)
+    )
+    object.__setattr__(operation, "committed_prior", operation)
+    with pytest.raises(ValueError, match="chain contains a cycle"):
+        operation.__post_init__()
 
 
 @given(st.integers(min_value=1, max_value=30))

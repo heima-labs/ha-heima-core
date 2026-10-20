@@ -4630,3 +4630,19 @@ bounded long-outage owner remains unproved. The focused runtime/storage A2 suite
 passed: 201 tests. No source or planning spec was changed. Next action: admit
 and charge real continuity boundaries in the shared queue, then prove its
 ordinary/global overflow and atomic cycle settlement under held/failed writes.
+
+## Checkpoint — A2 iterative exact-predecessor proof, 2026-10-20
+
+On clean branch `feat/v3-implementation` at `059fe00`, with planning clean at
+`84f5263`, rechecked Layer 0 §§4.2/4.4/4.6 and its registry closure. A long
+uncertain-receipt chain no longer recursively validates or probes predecessor
+batches; exact proof remains oldest-first and a reference cycle fails closed.
+The 90-cycle regression failed on prior code with `RecursionError` and passes
+after the fix. See `testing/A2_ITERATIVE_PREDECESSOR_PROOF.md`. Full V3:
+2,830 passed at seed 3145 with `pytest-v3.ini`; mypy 79 sources, Ruff and
+19 selected compositor mutants passed. Changed SQL compositor, tests,
+mutation runner and handoff/evidence only. Next: admit and charge individual
+continuity boundaries in the shared retry queue, preserving ordinary
+protection, exceptional oldest-item eviction and atomic cycle writes; then
+bound repeated unresolved proof-chain memory. A2 remains open. No push,
+merge or deployment.
