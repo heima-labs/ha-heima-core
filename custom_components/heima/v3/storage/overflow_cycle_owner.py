@@ -1,6 +1,7 @@
 """One completed overflow cycle with matched fact, loss and marker settlement."""
 
 from dataclasses import dataclass
+from typing import Literal
 
 from ..contracts.cycle_commit import CycleCommitMarker
 from ..contracts.instants import EvidenceInstant
@@ -76,13 +77,19 @@ class OverflowCycleOwner:
         self._committed = False
         self._active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
 
-    def admit_prepared(self, prepared: PreparedPendingFact) -> None:
+    def admit_prepared(
+        self, prepared: PreparedPendingFact, *, accounting_kind: Literal["fact", "audit"] = "fact"
+    ) -> None:
         """Register the original fact before handing it to the bounded queue."""
         if self._blocked or self._marker is not None or self._committed:
             raise RuntimeError("Overflow admission is blocked or sealed")
         try:
             if type(prepared) is not PreparedPendingFact:
                 raise TypeError("Overflow admission requires an original prepared fact")
+            if accounting_kind not in ("fact", "audit") or type(accounting_kind) is not str:
+                raise ValueError("Overflow admission requires fact or audit accounting")
+            if accounting_kind == "audit" and prepared.candidate.kind != "event":
+                raise ValueError("Audit accounting requires an event fact")
             order = prepared.candidate.order
             binding = next(
                 (
@@ -97,7 +104,7 @@ class OverflowCycleOwner:
                 raise ValueError("Overflow fact has no staged source binding")
             if self._appends is None:
                 self._appends = CycleAppendAccounting(self._inventory, order.cycle_id)
-            obligation = self._appends.register_append(order, "fact")
+            obligation = self._appends.register_append(order, accounting_kind)
             self._fact_index[order] = len(self._facts)
             self._facts.append(
                 _FactObligation(order, prepared.fact.when, binding, obligation, prepared)

@@ -58,21 +58,81 @@ def _item(coordinator, cycle, value):
     return prepare_pending_fact(fact, coordinator.allocate_order(cycle), "state")
 
 
-def _owner(path, capacity, *, epoch_id=None):
+def _owner(path, capacity, *, epoch_id=None, bindings=BINDINGS):
     with sqlite3.connect(path) as connection:
         connection.execute("BEGIN")
         prepare_cycle_batch_schema(connection)
         prepare_queue_loss_schema(connection)
         prepare_global_queue_loss_schema(connection)
-    queue = FactRetryQueue(BINDINGS, capacity_bytes=capacity)
+    queue = FactRetryQueue(bindings, capacity_bytes=capacity)
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     return (
-        OverflowCycleOwner(queue, inventory, host, BINDINGS, run_id="run", epoch_id=epoch_id),
+        OverflowCycleOwner(queue, inventory, host, bindings, run_id="run", epoch_id=epoch_id),
         queue,
         inventory,
         host,
     )
+
+
+@pytest.mark.asyncio
+async def test_inline_audit_event_is_accounted_with_loss_and_cycle_commit(tmp_path):
+    path = tmp_path / "audit-event.sqlite3"
+    coordinator, cycle = _cycle()
+    audit_fact = build_house_fact(
+        fact_type="audit.sample",
+        value="transition",
+        where=WHERE,
+        when=WHEN,
+        source=FactSource("sensor", "sensor.a", correlation_id="origin"),
+        confidence=1,
+    ).fact
+    audit = prepare_pending_fact(audit_fact, coordinator.allocate_order(cycle), "event")
+    state = _item(coordinator, cycle, "state")
+    audit_binding = LossStreamBinding("audit.sample", "event", "audit.sample", WHERE)
+    marker_size = len(StreamQueueLoss("audit.sample", WHEN, WHEN).projection().canonical_bytes)
+    owner, queue, inventory, host = _owner(
+        path,
+        GLOBAL_LOSS_RESERVE_BYTES + state.byte_size + marker_size,
+        bindings=(*BINDINGS, audit_binding),
+    )
+    try:
+        owner.admit_prepared(audit, accounting_kind="audit")
+        owner.admit_prepared(state)
+        assert queue.pending_orders == (state.candidate.order,)
+        coordinator.capture_input_barrier(cycle)
+        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        attempt = owner.dispatch()
+        completion = await host.wait(attempt)
+        assert completion.error is None
+        assert completion.value is not None
+        assert [entry.item.kind for entry in completion.value.resolutions[:2]] == ["audit", "fact"]
+        assert [entry.outcome for entry in completion.value.resolutions[:2]] == [
+            "loss_declared",
+            "written",
+        ]
+        owner.settle(attempt, completion)
+        assert inventory.ranges()[0].outcome == "accounted"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute("SELECT ordinal FROM cycle_facts_v1").fetchall() == [(2,)]
+            assert connection.execute(
+                "SELECT stream_ref FROM stream_queue_losses_v1"
+            ).fetchall() == [("audit.sample",)]
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_audit_accounting_requires_an_event_fact(tmp_path):
+    path = tmp_path / "audit-kind.sqlite3"
+    coordinator, cycle = _cycle()
+    state = _item(coordinator, cycle, "state")
+    owner, _queue, _inventory, host = _owner(path, GLOBAL_LOSS_RESERVE_BYTES + state.byte_size)
+    try:
+        with pytest.raises(ValueError, match="event fact"):
+            owner.admit_prepared(state, accounting_kind="audit")
+    finally:
+        await host.aclose()
 
 
 @pytest.mark.asyncio

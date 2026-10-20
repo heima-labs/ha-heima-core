@@ -11,6 +11,18 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "misclassify_inline_audit",
+        "self._appends.register_append(order, accounting_kind)",
+        'self._appends.register_append(order, "fact")',
+        "inline_audit_event_is_accounted",
+    ),
+    (
+        "accept_state_as_audit",
+        'if accounting_kind == "audit" and prepared.candidate.kind != "event":',
+        "if False:",
+        "audit_accounting_requires_an_event_fact",
+    ),
+    (
         "misreport_lost_fact_as_written",
         '"loss_declared" if record.prepared is None else "written",',
         '"written" if record.prepared is None else "written",',

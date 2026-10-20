@@ -129,8 +129,10 @@ ciclo originale quando assente, probe dell'intero batch quando già durabile.
 L'overflow globale sorto durante il vecchio write è ora composito con un ID
 stabile di epoca e un probe exact/absent dell'epoca e dei cicli.
 Restano generalizzazione a piu cicli,
-coordinamento con audit e
-baseline. Nessuno di questi sottoblocchi da autorita ai produttori o
+inventario audit indipendente e
+baseline. Gli audit inline event hanno ora una registrazione esplicita in
+`OverflowCycleOwner` e il medesimo receipt atomico del fact/loss/marker; prova
+in `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Nessuno di questi sottoblocchi da autorita ai produttori o
 completezza all'inventario A1.
 
 - **Dipende da:** meccanismo di admission/accounting A1 già verificato e tabelle

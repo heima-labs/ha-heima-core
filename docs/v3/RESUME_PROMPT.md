@@ -721,3 +721,7 @@ The two-cycle owner now reconciles a partially evicted old batch after a failed 
 ## Latest next action — A2 in-flight global loss, 2026-10-20
 
 The two-cycle owner now composes a stable caller-assigned global epoch id, verifies global loss coverage for discarded old/next facts and probes the exact persisted epoch during uncertain follow-up recovery. Four real SQLite old/follow-up COMMIT combinations and a conflicting-epoch probe pass; full V3: 2,752 tests, mypy on 79 sources, Ruff and 24 selected mutants pass. See `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. Continue A2 with broader cycle ownership, baseline/audit composition and bounded metadata. Planning remains read-only at `bea1204`; commit verified blocks, no push/merge/deploy.
+
+## Latest next action — A2 inline audit event accounting, 2026-10-20
+
+`OverflowCycleOwner` now registers explicit event audits at their append positions and settles their written/loss-declared outcome with fact, loss and cycle-marker SQL. A state fact cannot masquerade as audit. Real SQLite tests, 2,754 full V3 tests, mypy on 79 sources, Ruff and eight selected owner mutants pass. See `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Continue A2 with broader cycle ownership, baseline validity and independent audit completeness. This block does not prove active producer authority or complete admission. Planning remains read-only at `bea1204`; commit verified blocks, no push/merge/deploy.
