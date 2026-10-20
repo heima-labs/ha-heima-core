@@ -15,3 +15,25 @@ A follow-up real SQLite test injects an error after `SQLiteTransactionWriter.run
 ## Inline audit event accounting
 
 The owner now accepts an explicit `accounting_kind="audit"` for a prepared event fact. It registers the original audit identifier at its append position before queue admission. Overflow may discard that event; the same transaction records its stream loss, retained facts and cycle marker, then resolves the audit as `loss_declared` only on the matched successful receipt. A state fact cannot be classified as audit. Real SQLite tests cover both cases; the full V3 suite passed 2,754 tests, mypy passed on 79 sources, Ruff passed and eight selected owner mutants were killed. The caller still owns audit construction, source authority, append-once identity and complete admission; this narrow owner cannot discover an omitted audit.
+## Baseline seed admission with overflow receipt, 2026-10-20
+
+`OverflowCycleOwner.register_seed` now attaches a caller-validated
+`BaselineSeedWrite` to the exact retained state fact and current global
+invalidation. It keeps at most one pending seed per state key, removes a seed
+whose fact is discarded or whose global invalidation changes, and composes
+the remaining seed references into the same loss/fact/cycle SQLite batch.
+Only the matched transaction settles the fact obligation; the durable seed
+lookup remains false when the seed is discarded. This owner does not certify
+producer freshness or complete HA intake.
+
+Decision table: retained fresh seed, discarded seed and foreign equal-copy
+reference; the first recovers the key only after COMMIT, the others do not.
+Boundaries: one global opening, one retained seed, then a superseding
+admission; no second payload queue is created. The seed namespace,
+current-invalidation and original-reference checks each reject a mismatch.
+Hypothesis varies seed payload length 1–30 and requires the same durable
+reference after receipt. Three selected mutations that omit the seed,
+retain a discarded seed or accept a foreign reference were killed. The first
+SQLite regression failed at the missing `register_seed` API. Full V3:
+2,789 passed (seed 3145); mypy 79 sources, Ruff and 11 selected owner
+mutants passed. No live HA or process-kill test ran.

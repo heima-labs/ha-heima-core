@@ -4394,3 +4394,18 @@ This is storage accounting, not audit producer construction or complete A1
 inventory authority. Exact next action: implement bounded pending accounting
 and cycle-boundary retention under prolonged outage, then baseline
 admission/settlement. Keep A2 open until these are verified.
+
+## Checkpoint — A2 baseline seed in one overflow cycle, 2026-10-20
+
+`OverflowCycleOwner` now accepts a caller-validated seed tied to the exact
+retained state fact and current global invalidation, removes it when that
+fact is discarded or invalidation advances, and writes remaining seeds in
+the same SQLite batch as global loss, facts and cycle marker. A missing or
+foreign reference is rejected. Direct SQLite retained/discarded and generated
+seed-length tests first failed on the missing API. Full V3: 2,789 passed
+(seed 3145); mypy 79 sources, Ruff and 11 selected owner mutants passed.
+See `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. No live HA/process-kill test.
+This does not prove producer freshness or complete intake and does not yet
+compose seeds in the long-lived in-flight owner. Exact next action: finish
+bounded pending accounting/continuity retention under long outage, then
+extend baseline seed composition across in-flight retries. A2 remains open.

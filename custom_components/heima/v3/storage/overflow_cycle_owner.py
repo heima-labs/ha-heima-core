@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ..contracts.cycle_commit import CycleCommitMarker
+from ..contracts.fact_state import FactIdentityKey, fact_identity_key
 from ..contracts.instants import EvidenceInstant
 from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
 from ..runtime.pending_facts import PreparedPendingFact
@@ -17,6 +18,7 @@ from .accounting_inventory import (
     AccountingResolution,
 )
 from .cycle_append_accounting import CycleAppendAccounting
+from .sqlite_baseline_validity import BaselineSeedWrite
 from .sqlite_cycle_batch import CycleFactBatchWrite
 from .sqlite_queue_attempt_batch import QueueAttemptBatchWrite
 from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
@@ -71,6 +73,7 @@ class OverflowCycleOwner:
         self._facts: list[_FactObligation] = []
         self._fact_index: dict[AppendOrder, int] = {}
         self._loss_items: list[AccountingItem] = []
+        self._seeds: dict[FactIdentityKey, BaselineSeedWrite] = {}
         self._marker_item: AccountingItem | None = None
         self._marker: CycleCommitMarker | None = None
         self._blocked = False
@@ -114,9 +117,30 @@ class OverflowCycleOwner:
                 for discarded in admission.discarded:
                     self._facts[self._fact_index.pop(discarded)].prepared = None
                 self._loss_items.append(self._inventory.register("loss"))
+            for key, seed in tuple(self._seeds.items()):
+                if (
+                    seed.item.candidate.order in admission.discarded
+                    or seed.expected_loss is not self._queue.global_loss
+                ):
+                    del self._seeds[key]
         except Exception:
             self._blocked = True
             raise
+
+    def register_seed(self, seed: BaselineSeedWrite) -> None:
+        """Attach a caller-validated fresh assertion to its original queued fact."""
+        if self._blocked or self._marker is not None or self._committed:
+            raise RuntimeError("Baseline registration is blocked or sealed")
+        if type(seed) is not BaselineSeedWrite:
+            raise TypeError("Baseline registration requires an exact seed write")
+        BaselineSeedWrite.__post_init__(seed)
+        if seed.run_id != self._run_id or seed.epoch_id != self._epoch_id:
+            raise ValueError("Baseline seed differs from the owner namespace")
+        if seed.expected_loss is not self._queue.global_loss:
+            raise ValueError("Baseline seed requires the current global invalidation")
+        if not any(record.prepared is seed.item for record in self._facts):
+            raise ValueError("Baseline seed requires a retained original fact")
+        self._seeds[fact_identity_key(seed.item.fact)] = seed
 
     def seal(self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant) -> None:
         """Account the full allocator boundary, including discarded positions."""
@@ -186,6 +210,15 @@ class OverflowCycleOwner:
                 self._bindings,
                 (batch,),
                 epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,
+                seeds=tuple(
+                    sorted(
+                        self._seeds.values(),
+                        key=lambda seed: (
+                            seed.item.candidate.order.cycle_id,
+                            seed.item.candidate.order.ordinal,
+                        ),
+                    )
+                ),
             )
             resolutions = tuple(
                 AccountingResolution(

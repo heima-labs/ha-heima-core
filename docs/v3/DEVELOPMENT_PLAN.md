@@ -131,6 +131,10 @@ stabile di epoca e un probe exact/absent dell'epoca e dei cicli.
 Il probe del batch ora include il seed di baseline e la generazione globale;
 rigetta seed mancanti, invalidazioni cambiate e due seed della stessa chiave.
 Prova in `testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`.
+`OverflowCycleOwner` ora collega un seed fornito dal chiamante al riferimento
+originale trattenuto, lo omette se quel fatto viene scartato e lo committa
+atomicamente con fact, perdita e marker. L'autorità di freschezza resta al
+produttore e l'owner in-flight non compone ancora i seed.
 Un batch successivo può ora includere nella propria lease riferimenti del
 predecessore dal receipt incerto: prova atomicamente il batch precedente come
 durabile esatto e scrive solo i nuovi cicli. L'owner lo usa per ammettere

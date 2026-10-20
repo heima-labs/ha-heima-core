@@ -753,3 +753,7 @@ The owner now accepts further loss-free cycles after a clean success, recovers a
 ## Latest next action — A2 in-flight audit event accounting, 2026-10-20
 
 The owner now explicitly registers `audit` obligations for event facts in first and later cycles, resolves evicted audits only with durable loss, and rejects a state fact claiming audit. Real SQLite and generated append-count tests pass; full V3 2,785 passed (seed 3145), mypy 79 sources, Ruff and 20 selected owner mutants pass. See `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. Next: bounded pending inventory and continuity-boundary retention during long outage, then baseline admission/settlement. Audit producer construction and A1 completeness remain separate. Planning read-only at `bea1204`; commit verified blocks, no push/merge/deploy.
+
+## Latest next action — A2 baseline seed in one overflow cycle, 2026-10-20
+
+`OverflowCycleOwner` now attaches a caller-validated seed to its exact retained state fact and global invalidation, drops a seed whose fact is evicted or invalidation advances, and commits remaining seeds atomically with loss/fact/cycle. Real SQLite and generated seed-size tests pass; full V3 2,789 passed (seed 3145), mypy 79 sources, Ruff and 11 selected owner mutants pass. See `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. This is storage mechanism, not producer freshness authority. Next: bounded pending accounting and continuity boundaries under prolonged outage, then in-flight baseline/retry composition. Planning read-only at `bea1204`; commit verified blocks, no push/merge/deploy.

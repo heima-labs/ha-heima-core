@@ -11,6 +11,24 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "omit_baseline_seed_from_atomic_batch",
+        "self._seeds.values(),",
+        "(),",
+        "global_overflow_baseline_seed_settles",
+    ),
+    (
+        "retain_discarded_baseline_seed",
+        "del self._seeds[key]",
+        "pass",
+        "discarded_baseline_seed_does_not_recover_key",
+    ),
+    (
+        "accept_foreign_baseline_reference",
+        "record.prepared is seed.item",
+        "True",
+        "baseline_seed_requires_original_retained_reference",
+    ),
+    (
         "misclassify_inline_audit",
         "self._appends.register_append(order, accounting_kind)",
         'self._appends.register_append(order, "fact")',
