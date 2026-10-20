@@ -4583,3 +4583,17 @@ references and rejection when the new fact is omitted. See
 unbounded recursive exact-predecessor proofs and cycle-marker accounting in
 the 32 MiB shared budget still need work. No live HA speed claim, push or
 merge.
+
+## Checkpoint — A2 matched predecessor compaction, 2026-10-20
+
+After a matched follow-up commits while a later cycle is pending,
+`InFlightEvictionOwner` now advances its accounted prefix, removes the
+settled predecessor batch and leaves only later fact, seed, loss and cycle
+obligations. A real SQLite test holds ten successive follow-ups and verifies
+one pending cycle/fact after each settlement plus twelve final durable
+markers. Existing late-loss test initially failed on the retained predecessor
+and now passes. See `testing/A2_SETTLED_PREDECESSOR_COMPACTION.md`. Full V3:
+2,827 passed at seed 3145; mypy 79 files, Ruff lint/format, diff check and
+30 selected owner mutants passed. Still open: shared 32 MiB charge for cycle
+markers and bounds under repeated unresolved uncertain receipts. No live HA
+latency claim, push or merge.

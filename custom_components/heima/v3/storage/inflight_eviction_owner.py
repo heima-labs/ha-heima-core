@@ -752,8 +752,28 @@ class InFlightEvictionOwner:
                         del self._seeds[key]
                 self._lost_by_stream = self._late_lost_by_stream
                 self._late_lost_by_stream = {}
+                self._start_sequence += (
+                    len(self._old_facts)
+                    + (self._old_marker_item is not None)
+                    + self._attempted_fact_count
+                    + self._attempted_marker_count
+                    + self._attempted_loss_count
+                )
+                self._old_facts.clear()
+                self._old_index.clear()
+                self._old_marker_item = None
+                self._old_batch = None
+                self._old_failed = False
+                self._next_accepted_count -= self._attempted_fact_count
+                self._next_markers = self._next_markers[self._attempted_marker_count :]
+                self._loss_items = self._loss_items[self._attempted_loss_count :]
+                self._attempted_fact_count = 0
+                self._attempted_fact_end = None
+                self._attempted_marker_count = 0
+                self._attempted_loss_count = 0
+                self._next_write = None
                 self._next_attempted = False
-                self._next_uncertain = True
+                self._next_uncertain = False
                 self._next_resolutions = ()
             else:
                 self._start_sequence = self._inventory.through_sequence

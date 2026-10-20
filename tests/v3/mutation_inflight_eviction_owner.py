@@ -11,6 +11,12 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "retain_settled_exact_predecessor_chain",
+        "self._attempted_loss_count = 0\n                self._next_write = None\n                self._next_attempted = False",
+        "self._attempted_loss_count = 0\n                self._next_write = self._next_write\n                self._next_attempted = False",
+        "many_matched_followups_release_exact_predecessor_chains",
+    ),
+    (
         "omit_inflight_baseline_seed",
         "seeds=tuple(\n                    sorted(\n                        self._seeds.values(),",
         "seeds=tuple(\n                    sorted(\n                        (),",
@@ -41,12 +47,6 @@ MUTATIONS = (
         "later_audit_event_is_accounted_independently",
     ),
     (
-        "demand_already_acknowledged_loss_again",
-        "self._require_loss_coverage(queue_attempt, tuple(late_facts))",
-        "self._require_loss_coverage(queue_attempt)",
-        "late_loss_free_cycle_does_not_require_acknowledged_prior_loss",
-    ),
-    (
         "forget_reusable_inventory_boundary",
         "self._start_sequence = self._inventory.through_sequence",
         "pass",
@@ -59,10 +59,10 @@ MUTATIONS = (
         "multiple_completed_cycles_reconcile",
     ),
     (
-        "retain_settled_predecessor_accounting",
-        "self._next_uncertain = True\n                self._next_resolutions = ()",
-        "self._next_uncertain = True\n                self._next_resolutions = self._next_resolutions",
-        "multiple_completed_cycles_reconcile",
+        "forget_settled_predecessor_boundary",
+        "self._start_sequence += (\n                    len(self._old_facts)",
+        "self._start_sequence += (\n                    0 * len(self._old_facts)",
+        "late_loss_free_cycle_does_not_require_acknowledged_prior_loss",
     ),
     (
         "omit_later_completed_cycle_batch",

@@ -560,6 +560,7 @@ async def test_late_loss_free_cycle_does_not_require_acknowledged_prior_loss(
         assert first_completion.value.forgotten_through is None
         owner.settle_next(followup, first_completion)
         assert owner._next_facts
+        assert owner._next_write is None
         assert all(order.cycle_id == third.cycle_id for order in owner._next_facts)
         assert bool(owner._lost_by_stream) is late_loss
         assert bool(queue.stream_losses) is late_loss
@@ -1182,6 +1183,80 @@ async def test_exact_seeded_followup_accepts_later_seed_without_rewriting_prior(
             ).fetchall() == [(1,), (2,), (3,)]
         assert all(item.outcome == "accounted" for item in inventory.ranges())
     finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_many_matched_followups_release_exact_predecessor_chains(tmp_path, monkeypatch):
+    path = tmp_path / "matched-followup-chain.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
+    original_write = QueueAttemptBatchWrite.__call__
+    gates = [(Event(), Event()) for _ in range(10)]
+    writes = 0
+
+    def hold_each_followup(self, connection):
+        nonlocal writes
+        writes += 1
+        if writes <= len(gates):
+            started, release = gates[writes - 1]
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError("follow-up was not released")
+        return original_write(self, connection)
+
+    def admit_cycle(cycle_id):
+        cycle = coordinator.begin_cycle(
+            EvidenceInstant(f"2026-10-19T10:00:{cycle_id:02d}.000000+00:00"), "origin"
+        )
+        item = _item(coordinator, cycle, str(cycle_id))
+        owner.admit_next(item)
+        owner.seal_next(
+            _complete(coordinator, cycle),
+            completed_at=EvidenceInstant(f"2026-10-19T10:00:{cycle_id:02d}.000001+00:00"),
+        )
+
+    try:
+        first = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+        )
+        owner.admit_old(_item(coordinator, first, "old"))
+        owner.seal_old(
+            _complete(coordinator, first),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        old_attempt = owner.dispatch_old()
+        owner.settle_old(old_attempt, await host.wait(old_attempt))
+        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", hold_each_followup)
+        admit_cycle(2)
+        for index, (started, release) in enumerate(gates):
+            attempt = await owner.dispatch_next()
+            assert await asyncio.to_thread(started.wait, 5)
+            admit_cycle(index + 3)
+            release.set()
+            completion = await host.wait(attempt)
+            assert completion.error is None
+            owner.settle_next(attempt, completion)
+            assert owner._next_write is None
+            assert len(owner._next_markers) == 1
+            assert len(owner._next_facts) == 1
+        last = await owner.dispatch_next()
+        completion = await host.wait(last)
+        assert completion.error is None
+        owner.settle_next(last, completion)
+        assert all(item.outcome == "accounted" for item in inventory.ranges())
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (12,)
+    finally:
+        for _started, release in gates:
+            release.set()
         await host.aclose()
 
 
