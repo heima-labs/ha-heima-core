@@ -4330,3 +4330,22 @@ to separate the frozen attempted cohort from new admissions and settle both
 without acknowledging newer loss markers. Then complete bounded pending
 accounting, baseline/audit ownership and remaining A2 retry paths. Keep A1
 producer authority and historical completeness separate.
+
+## Checkpoint — A2 admission across an active or uncertain follow-up, 2026-10-20
+
+`InFlightEvictionOwner` now freezes attempted fact/marker/loss counts at
+dispatch and accepts later sealed fact-only cycles while that worker is active
+or after its failed/uncertain receipt. An absent batch is recomposed with the
+later cohort; an exact batch is proved atomically by `committed_prior` before
+writing only the later cycles. A successful receipt with later admission
+settles just its original membership and retains the later cohort. The
+regression first failed at the old admission guard. Real SQLite cases cover
+three/five preceding cycles, later admission during/after the worker,
+pre-COMMIT failure, lost receipt after COMMIT and matched success. Full V3:
+2,775 passed (seed 3145); mypy 79 sources, Ruff and 16 selected owner mutants
+passed. See `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. No live HA/process-kill
+test ran. Owner still finalizes after a successful write with no later work;
+bounded metadata, arbitrary retry chains, independent audits and baseline
+admission remain. Exact next action: make the owner reusable for subsequent
+cycles after a clean success and test no-overflow late admission, then address
+bounded pending accounting. Keep A1 producer authority separate.

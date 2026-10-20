@@ -25,3 +25,31 @@ The owner now accepts a stable caller-assigned epoch id and allows a global mark
 ## Multiple completed cycles behind the old write
 
 The owner now admits and seals several subsequent fact-only cycles while its first worker is in flight or before the follow-up dispatch. Each completed cycle has its own original marker and accounting obligation; the follow-up transaction writes the retained facts in their original cycle batches, including empty batches for fully evicted cycles. The single original old-cycle exact/absent guard and the uncertain follow-up probe still apply to the whole composed transaction. Real SQLite tests cover three and five total cycles with a pre-COMMIT follow-up failure or post-COMMIT lost receipt; all intermediate markers and obligations must settle. Full V3: 2,760 passed; mypy on 79 sources, Ruff and 15 selected owner mutants passed. Admission after a follow-up attempt has failed/turned uncertain is refused until that exact attempt is reconciled; further in-flight retry chains, active producer authority, independent audits, baseline admission and bounded metadata remain open.
+## Continued admission during uncertain follow-up, 2026-10-20
+
+The owner now accepts and seals later fact-only cycles while its follow-up worker
+is active or after a failed/uncertain receipt. It freezes fact, marker and loss
+counts at dispatch. If the follow-up is absent, the next lease recomposes all
+still-pending cycles and loss coverage under the original old-cycle guard. If
+the follow-up is exact, the next transaction proves its complete original
+batch inside SQLite and writes only later cycles. A successful follow-up with
+later admission settles its original membership and retains the later cohort
+for a separate write. Queue acknowledgement uses the original attempt, so a
+newer global marker remains pending.
+
+Decision table: before-COMMIT failure, after-COMMIT lost receipt and matched
+success, crossed with later admission during the worker or after its receipt;
+the successful receipt with no later admission closes normally. Boundary: three
+and five completed cycles before the follow-up, then one later cycle. The
+compound gate for later cohort presence is exercised with zero and one later
+cycle, while active/failed/settled writer states independently change the
+allowed transition. Existing generated cycle-length tests cover the ordering
+invariant; selected mutations that restore the admission block or retain
+already-settled accounting are killed by these cases. The regression failed
+first because `admit_next` rejected the new cycle.
+
+This owner still retains per-cycle metadata and finalizes after a successful
+write with no later admission. It is not yet the long-lived bounded A2 owner.
+Verification: 2,775 V3 tests passed (seed 3145), mypy passed on 79 sources,
+Ruff passed and 16 selected owner mutants were killed. No live HA or
+process-kill test ran.

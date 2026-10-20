@@ -88,6 +88,9 @@ class InFlightEvictionOwner:
         self._next_uncertain = False
         self._next_write: QueueAttemptBatchWrite | None = None
         self._next_resolutions: tuple[AccountingResolution, ...] = ()
+        self._attempted_fact_count = 0
+        self._attempted_marker_count = 0
+        self._attempted_loss_count = 0
         self._followup_probe_active: WriterAttempt[Literal["absent", "exact"]] | None = None
         self._blocked = False
         self._committed = False
@@ -189,13 +192,7 @@ class InFlightEvictionOwner:
 
     def admit_next(self, prepared: PreparedPendingFact) -> None:
         """Keep registering next-cycle facts while the first worker runs."""
-        if (
-            self._blocked
-            or (self._old_active is None and not self._old_settled)
-            or self._next_attempted
-            or self._next_write is not None
-            or self._committed
-        ):
+        if self._blocked or (self._old_active is None and not self._old_settled) or self._committed:
             raise RuntimeError("Next-cycle admission needs the active old write")
         try:
             if type(prepared) is not PreparedPendingFact:
@@ -237,7 +234,7 @@ class InFlightEvictionOwner:
     def seal_next(
         self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant
     ) -> None:
-        if self._blocked or self._next_appends is None or self._next_attempted:
+        if self._blocked or self._next_appends is None:
             raise RuntimeError("Next cycle is blocked, empty or already sealed")
         try:
             self._next_appends.seal(completed)
@@ -309,6 +306,8 @@ class InFlightEvictionOwner:
         if self._next_uncertain:
             exact = await self._probe_uncertain_followup()
             if exact:
+                if len(self._next_markers) > self._attempted_marker_count:
+                    return self._dispatch_extended_exact_followup()
                 return self._dispatch_exact_followup()
             self._next_uncertain = False
         if not self._loss_items:
@@ -422,6 +421,71 @@ class InFlightEvictionOwner:
         self._next_attempted = True
         self._next_write = write
         self._next_resolutions = resolutions
+        self._attempted_fact_count = len(self._next_facts)
+        self._attempted_marker_count = len(self._next_markers)
+        self._attempted_loss_count = len(self._loss_items)
+        return attempt
+
+    def _dispatch_extended_exact_followup(self) -> WriterAttempt[AccountedSQLResult]:
+        prior = self._next_write
+        if prior is None:
+            raise RuntimeError("Exact predecessor lost its original SQL batch")
+        late_facts = self._next_facts[self._attempted_fact_count :]
+        late_markers = self._next_markers[self._attempted_marker_count :]
+        if not late_facts or not late_markers:
+            raise RuntimeError("Later complete cycle needs its own accepted fact and marker")
+        queue_attempt = self._queue.lease_through(late_facts[-1].order)
+        try:
+            self._require_loss_coverage(queue_attempt)
+            batches = tuple(
+                CycleFactBatchWrite(
+                    self._run_id,
+                    marker,
+                    tuple(
+                        record.prepared
+                        for record in late_facts
+                        if record.order.cycle_id == marker.cycle_id and record.prepared is not None
+                    ),
+                )
+                for marker, _item in late_markers
+            )
+            write = QueueAttemptBatchWrite(
+                queue_attempt,
+                self._bindings,
+                batches,
+                epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,
+                committed_prior=prior,
+            )
+            resolutions = self._next_resolutions + tuple(
+                AccountingResolution(
+                    record.obligation, "loss_declared" if record.discarded else "written"
+                )
+                for record in late_facts
+            )
+            resolutions += tuple(
+                AccountingResolution(item, "written")
+                for item in self._loss_items[self._attempted_loss_count :]
+            )
+            resolutions += tuple(
+                AccountingResolution(item, "written") for _marker, item in late_markers
+            )
+
+            def operation(connection):
+                changed = write(connection)
+                return TransactionResult(AccountedSQLResult(resolutions), changed)
+
+            attempt = self._inventory.dispatch(self._host, "facts", resolutions, operation)
+        except Exception:
+            self._queue.retry(queue_attempt)
+            raise
+        self._next_active = (attempt, queue_attempt)
+        self._next_attempted = True
+        self._next_uncertain = False
+        self._next_write = write
+        self._next_resolutions = resolutions
+        self._attempted_fact_count = len(self._next_facts)
+        self._attempted_marker_count = len(self._next_markers)
+        self._attempted_loss_count = len(self._loss_items)
         return attempt
 
     async def _probe_uncertain_followup(self) -> bool:
@@ -499,15 +563,20 @@ class InFlightEvictionOwner:
         self._next_active = None
         if completion.error is None:
             self._queue.acknowledge(queue_attempt)
-            self._committed = True
-            self._old_batch = None
-            self._next_write = None
-            self._next_resolutions = ()
-            self._old_facts.clear()
-            self._next_facts.clear()
-            self._old_index.clear()
-            self._next_index.clear()
-            self._next_markers.clear()
+            if len(self._next_facts) > self._attempted_fact_count:
+                self._next_attempted = False
+                self._next_uncertain = True
+                self._next_resolutions = ()
+            else:
+                self._committed = True
+                self._old_batch = None
+                self._next_write = None
+                self._next_resolutions = ()
+                self._old_facts.clear()
+                self._next_facts.clear()
+                self._old_index.clear()
+                self._next_index.clear()
+                self._next_markers.clear()
         else:
             self._queue.retry(queue_attempt)
             self._next_attempted = False

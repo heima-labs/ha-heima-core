@@ -136,11 +136,13 @@ predecessore dal receipt incerto: prova atomicamente il batch precedente come
 durabile esatto e scrive solo i nuovi cicli. Il nuovo owner deve ancora usare
 questo meccanismo per ammettere mentre riconcilia.
 L'owner in-flight ora compone piu cicli completati dietro il primo write, con
-marker e obblighi distinti; l'ammissione durante un follow-up incerto resta
-fuori dal suo perimetro.
-Restano le catene di retry con ulteriore admission,
-inventario audit indipendente e
-baseline. Gli audit inline event hanno ora una registrazione esplicita in
+marker e obblighi distinti. L'ammissione durante un follow-up incerto è
+possibile in un ulteriore gruppo di cicli, sia mentre il worker scrive sia
+dopo un receipt fallito/incerto. Il gruppo precedente viene provato esatto o
+assente prima della transazione successiva. Mancano ancora il riuso illimitato
+dell'owner e la compattazione degli obblighi durante un outage lungo.
+Restano le catene di retry oltre un ulteriore gruppo, l'inventario audit
+indipendente e la baseline. Gli audit inline event hanno ora una registrazione esplicita in
 `OverflowCycleOwner` e il medesimo receipt atomico del fact/loss/marker; prova
 in `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Nessuno di questi sottoblocchi da autorita ai produttori o
 completezza all'inventario A1.

@@ -702,8 +702,10 @@ async def test_global_overflow_reconciles_inflight_old_and_uncertain_followup(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("followup_committed", [False, True])
 @pytest.mark.parametrize("last_cycle", [3, 5])
+@pytest.mark.parametrize("late_during_write", [False, True])
+@pytest.mark.parametrize("receipt_lost", [False, True])
 async def test_multiple_completed_cycles_reconcile_one_old_inflight_write(
-    tmp_path, monkeypatch, followup_committed, last_cycle
+    tmp_path, monkeypatch, followup_committed, last_cycle, late_during_write, receipt_lost
 ):
     path = tmp_path / "many-cycles.sqlite3"
     _schema(path)
@@ -723,10 +725,13 @@ async def test_multiple_completed_cycles_reconcile_one_old_inflight_write(
     )
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
-    owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
+    owner = InFlightEvictionOwner(
+        queue, inventory, host, BINDINGS, run_id="run", epoch_id="epoch-1"
+    )
     original_write = QueueAttemptBatchWrite.__call__
     original_run = SQLiteTransactionWriter.run
     started, release = Event(), Event()
+    followup_started, followup_release = Event(), Event()
     writes = 0
     runs = 0
 
@@ -738,15 +743,19 @@ async def test_multiple_completed_cycles_reconcile_one_old_inflight_write(
             if not release.wait(5):
                 raise TimeoutError("held old writer was not released")
             raise RuntimeError("old write before COMMIT")
-        if writes == 2 and not followup_committed:
-            raise RuntimeError("follow-up before COMMIT")
+        if writes == 2:
+            followup_started.set()
+            if not followup_release.wait(5):
+                raise TimeoutError("held follow-up writer was not released")
+            if not followup_committed:
+                raise RuntimeError("follow-up before COMMIT")
         return original_write(self, connection)
 
     def lose_followup_receipt(self, operation):
         nonlocal runs
         runs += 1
         result = original_run(self, operation)
-        if runs == 3 and followup_committed:
+        if runs == 3 and followup_committed and receipt_lost:
             self.close()
             raise RuntimeError("follow-up receipt lost after COMMIT")
         return result
@@ -774,15 +783,34 @@ async def test_multiple_completed_cycles_reconcile_one_old_inflight_write(
         old_completion = await host.wait(old_attempt)
         owner.settle_old(old_attempt, old_completion)
         first = await owner.dispatch_next()
-        completion = await host.wait(first)
-        assert completion.error is not None
-        owner.settle_next(first, completion)
         later = coordinator.begin_cycle(
             EvidenceInstant(f"2026-10-19T10:00:{last_cycle + 1:02d}.000000+00:00"),
             "origin",
         )
-        with pytest.raises(RuntimeError, match="Next-cycle admission"):
+        if late_during_write:
+            assert await asyncio.to_thread(followup_started.wait, 5)
             owner.admit_next(_item(coordinator, later, "late"))
+            owner.seal_next(
+                _complete(coordinator, later),
+                completed_at=EvidenceInstant(f"2026-10-19T10:00:{last_cycle + 1:02d}.000001+00:00"),
+            )
+        followup_release.set()
+        completion = await host.wait(first)
+        assert (completion.error is None) == (followup_committed and not receipt_lost)
+        owner.settle_next(first, completion)
+        if not late_during_write:
+            if completion.error is None:
+                assert queue.pending_orders == ()
+                with sqlite3.connect(path) as connection:
+                    assert connection.execute(
+                        "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                    ).fetchall() == [(cycle_id,) for cycle_id in range(1, last_cycle + 1)]
+                return
+            owner.admit_next(_item(coordinator, later, "late"))
+            owner.seal_next(
+                _complete(coordinator, later),
+                completed_at=EvidenceInstant(f"2026-10-19T10:00:{last_cycle + 1:02d}.000001+00:00"),
+            )
         retry = await owner.dispatch_next()
         completion = await host.wait(retry)
         assert completion.error is None
@@ -792,15 +820,23 @@ async def test_multiple_completed_cycles_reconcile_one_old_inflight_write(
         with sqlite3.connect(path) as connection:
             assert connection.execute(
                 "SELECT cycle_id, ordinal FROM cycle_facts_v1"
-            ).fetchall() == [(last_cycle, 1)]
+            ).fetchall() == (
+                [(last_cycle, 1), (last_cycle + 1, 1)]
+                if followup_committed
+                else [(last_cycle + 1, 1)]
+            )
             assert connection.execute(
                 "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == [(cycle_id,) for cycle_id in range(1, last_cycle + 1)]
+            ).fetchall() == [(cycle_id,) for cycle_id in range(1, last_cycle + 2)]
             assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
-                1,
+                1 if followup_committed else 0,
             )
+            assert connection.execute(
+                "SELECT count(*) FROM global_queue_loss_epochs_v1"
+            ).fetchone() == (1,)
     finally:
         release.set()
+        followup_release.set()
         if host.active is not None:
             active = host.active
             result = await host.wait(active)

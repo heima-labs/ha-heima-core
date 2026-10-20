@@ -11,9 +11,15 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
-        "admit_after_uncertain_followup",
-        "or self._next_write is not None",
-        "or False",
+        "block_admission_after_uncertain_followup",
+        "if self._blocked or (self._old_active is None and not self._old_settled) or self._committed:",
+        "if self._blocked or (self._old_active is None and not self._old_settled) or self._committed or self._next_write is not None:",
+        "multiple_completed_cycles_reconcile",
+    ),
+    (
+        "retain_settled_predecessor_accounting",
+        "self._next_uncertain = True\n                self._next_resolutions = ()",
+        "self._next_uncertain = True\n                self._next_resolutions = self._next_resolutions",
         "multiple_completed_cycles_reconcile",
     ),
     (
@@ -30,8 +36,8 @@ MUTATIONS = (
     ),
     (
         "omit_global_epoch_id_from_followup",
-        "epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,",
-        "epoch_id=None,",
+        "epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,\n                prior_cycle=prior_cycle,",
+        "epoch_id=None,\n                prior_cycle=prior_cycle,",
         "global_overflow_reconciles_inflight",
     ),
     (
@@ -96,8 +102,8 @@ MUTATIONS = (
     ),
     (
         "omit_followup_queue_ack",
-        "if completion.error is None:\n            self._queue.acknowledge(queue_attempt)\n            self._committed = True",
-        "if completion.error is None:\n            pass\n            self._committed = True",
+        "if completion.error is None:\n            self._queue.acknowledge(queue_attempt)\n            if len(self._next_facts)",
+        "if completion.error is None:\n            pass\n            if len(self._next_facts)",
         "evicted_old_fact_uses_probed_durability",
     ),
 )
