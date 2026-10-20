@@ -823,3 +823,14 @@ mutants passed. See `testing/A2_SHARED_BOUNDARY_QUEUE.md`. Next: compose
 leased markers with matching cycle facts and SQL commit/receipt in the owner,
 then bound repeated unresolved proof-chain memory. A2 remains open. No push
 or merge.
+
+## Latest next action — A2 leased marker SQL match, 2026-10-20
+
+`QueueAttemptBatchWrite` now rejects an omitted or equal-copy marker from a
+queue boundary lease. Its original marker must be in the cycle transaction
+or an exact committed predecessor. Real SQLite tests cover a marker-only
+cycle and a proven two-cycle chain. Full V3: 2,849 passed (seed 3145), mypy
+80 sources, Ruff and 20 selected compositor mutants passed. See
+`testing/A2_LEASED_BOUNDARY_SQL_MATCH.md`. Next: have the owners admit and
+account those markers through queue, SQL and matched receipt; then bound
+unresolved proof-chain memory. A2 remains open. No push or merge.

@@ -11,6 +11,12 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "ignore_leased_cycle_boundary",
+        "and not self._committed_boundary(boundary.marker):",
+        "and False:",
+        "leased_boundary_requires_exact_cycle_marker_in_sql_batch",
+    ),
+    (
         "skip_iterative_prior_probe",
         'if _probe_queue_batch_one(connection, prior) != "exact":',
         "if False:",

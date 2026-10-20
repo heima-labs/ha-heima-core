@@ -4673,3 +4673,16 @@ seed 3145; mypy 80 sources, Ruff, diff check and 20 selected queue mutants
 passed. Next: bind these marker leases to atomic matched SQL writes and exact
 receipts in the owner; then bound unresolved proof-chain memory. A2 remains
 open. No push, merge or deployment.
+
+## Checkpoint — A2 leased boundary SQL matching, 2026-10-20
+
+At clean implementation HEAD `ea04950`, planning HEAD `969d4a3` (review-only
+change to the same Layer 0 §§4.2/4.4/4.6 contract), the compositor now
+requires an original leased marker in its own cycle batch or an exact
+committed predecessor. Real SQLite tests cover marker-only commit, missing
+and equal-copy rejection, and proven prior durability. See
+`testing/A2_LEASED_BOUNDARY_SQL_MATCH.md`. Full V3: 2,849 passed at seed 3145;
+mypy 80 sources, Ruff, diff check and 20 selected compositor mutants passed.
+Next: connect owner marker admission and matched accounting settlement, then
+bound repeated unresolved proof-chain memory. A2 remains open. No push,
+merge or deployment.

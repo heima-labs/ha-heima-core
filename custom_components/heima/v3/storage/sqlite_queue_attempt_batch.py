@@ -75,6 +75,11 @@ class QueueAttemptBatchWrite:
         lease = self.attempt.lease
         if lease is not None and type(lease) is not PendingFactLease:
             raise TypeError("Queue batch requires a concrete fact lease")
+        for boundary in self.attempt.boundaries:
+            if not any(
+                boundary.marker is batch.marker for batch in self.cycle_batches
+            ) and not self._committed_boundary(boundary.marker):
+                raise ValueError("Leased cycle boundary lacks its exact durable cycle batch")
         leased = () if lease is None else lease.items
         scheduled = tuple(item for batch in self.cycle_batches for item in batch.items)
         committed: tuple[PreparedPendingFact, ...] = ()
@@ -200,6 +205,14 @@ class QueueAttemptBatchWrite:
                         raise ValueError(
                             "Absent prior fact has no matching durable loss declaration"
                         )
+
+    def _committed_boundary(self, marker: object) -> bool:
+        prior = self.committed_prior
+        while prior is not None:
+            if any(marker is batch.marker for batch in prior.cycle_batches):
+                return True
+            prior = prior.committed_prior
+        return False
 
     def __call__(self, connection: Connection) -> bool:
         self.__post_init__()

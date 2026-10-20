@@ -20,13 +20,18 @@ from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.fact_retry_queue import FactRetryQueue
+from custom_components.heima.v3.runtime.pending_cycle_marker import prepare_pending_cycle_marker
 from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
 from custom_components.heima.v3.runtime.queue_loss import (
     GLOBAL_LOSS_RESERVE_BYTES,
     LossStreamBinding,
     StreamQueueLoss,
 )
-from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
+from custom_components.heima.v3.runtime.state_acceptance import (
+    AppendOrder,
+    StateAcceptanceCoordinator,
+)
+from custom_components.heima.v3.runtime.state_producers import PreparedStateProducerGeneration
 from custom_components.heima.v3.storage.sqlite_baseline_validity import (
     BaselineSeedWrite,
     baseline_seed_current,
@@ -99,6 +104,70 @@ def _chain_cycle(cycle: int):
     ).fact
     record = prepare_pending_fact(fact, AppendOrder(cycle, 1), "state")
     return record, CycleFactBatchWrite("run", CycleCommitMarker(cycle, completed_at), (record,))
+
+
+def _queued_boundary(cycle: int):
+    generation = object.__new__(PreparedStateProducerGeneration)
+    owner = StateAcceptanceCoordinator(lambda: generation, lambda _: None, last_cycle_id=cycle - 1)
+    when = EvidenceInstant(f"2026-10-19T10:00:{cycle:02d}.000000+00:00")
+    context = owner.begin_cycle(when, "boundary")
+    owner.capture_input_barrier(context)
+    completed = owner.complete_cycle(context)
+    marker = CycleCommitMarker(cycle, when)
+    return prepare_pending_cycle_marker(completed, marker)
+
+
+def test_leased_boundary_requires_exact_cycle_marker_in_sql_batch(tmp_path):
+    path = tmp_path / "leased-boundary.sqlite3"
+    _schema(path)
+    boundary = _queued_boundary(1)
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 10_000)
+    queue.admit_boundary(boundary)
+    attempt = queue.lease_through(boundary.candidate.order)
+    with pytest.raises(ValueError, match="Leased cycle boundary"):
+        QueueAttemptBatchWrite(attempt, BINDINGS, (_cycle(2),))
+    equal_marker = CycleCommitMarker(1, boundary.marker.completed_at)
+    with pytest.raises(ValueError, match="Leased cycle boundary"):
+        QueueAttemptBatchWrite(attempt, BINDINGS, (CycleFactBatchWrite("run", equal_marker, ()),))
+    write = QueueAttemptBatchWrite(
+        attempt, BINDINGS, (CycleFactBatchWrite("run", boundary.marker, ()),)
+    )
+    with sqlite3.connect(path) as connection:
+        connection.execute("BEGIN")
+        assert write(connection)
+        assert probe_queue_batch(connection, write) == "exact"
+    queue.acknowledge(attempt)
+    assert queue.pending_orders == ()
+
+
+def test_leased_prior_boundary_may_be_proved_by_exact_committed_predecessor(tmp_path):
+    path = tmp_path / "committed-boundary-predecessor.sqlite3"
+    _schema(path)
+    old, new = _queued_boundary(1), _queued_boundary(2)
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 10_000)
+    queue.admit_boundary(old)
+    first_attempt = queue.lease_through(old.candidate.order)
+    first = QueueAttemptBatchWrite(
+        first_attempt, BINDINGS, (CycleFactBatchWrite("run", old.marker, ()),)
+    )
+    with sqlite3.connect(path) as connection:
+        connection.execute("BEGIN")
+        assert first(connection)
+    queue.retry(first_attempt)
+    queue.admit_boundary(new)
+    later_attempt = queue.lease_through(new.candidate.order)
+    later = QueueAttemptBatchWrite(
+        later_attempt,
+        BINDINGS,
+        (CycleFactBatchWrite("run", new.marker, ()),),
+        committed_prior=first,
+    )
+    with sqlite3.connect(path) as connection:
+        connection.execute("BEGIN")
+        assert later(connection)
+        assert probe_queue_batch(connection, later) == "exact"
+    queue.acknowledge(later_attempt)
+    assert queue.pending_orders == ()
 
 
 def test_long_exact_predecessor_chain_uses_iterative_validation_and_probe(tmp_path):
