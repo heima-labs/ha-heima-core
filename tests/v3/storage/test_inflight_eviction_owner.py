@@ -1083,6 +1083,109 @@ async def test_inflight_global_baseline_seed_retries_absent_batch_atomically(tmp
 
 
 @pytest.mark.asyncio
+async def test_exact_seeded_followup_accepts_later_seed_without_rewriting_prior(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "exact-seeded-followup.sqlite3"
+    _schema(path)
+    bindings = (*BINDINGS, LossStreamBinding("state.other", "state", "other", WHERE))
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    queue = FactRetryQueue(bindings, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 600)
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(
+        queue, inventory, host, bindings, run_id="run", epoch_id="epoch-1"
+    )
+    original_run = SQLiteTransactionWriter.run
+    runs = 0
+
+    def lose_seeded_followup_receipt(self, operation):
+        nonlocal runs
+        runs += 1
+        result = original_run(self, operation)
+        if runs == 2:
+            self.close()
+            raise RuntimeError("seeded follow-up receipt lost after COMMIT")
+        return result
+
+    try:
+        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_seeded_followup_receipt)
+        first = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+        )
+        owner.admit_old(_item(coordinator, first, "old"))
+        owner.seal_old(
+            _complete(coordinator, first),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        old_attempt = owner.dispatch_old()
+        owner.settle_old(old_attempt, await host.wait(old_attempt))
+
+        second = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        )
+        owner.admit_next(_item(coordinator, second, "X" * 8000))
+        first_seed_item = _item(coordinator, second, "first seed")
+        owner.admit_next(first_seed_item)
+        marker = queue.global_loss
+        assert marker is not None
+        owner.register_seed(BaselineSeedWrite("epoch-1", marker, "run", first_seed_item))
+        owner.seal_next(
+            _complete(coordinator, second),
+            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+        )
+        failed = await owner.dispatch_next()
+        failed_completion = await host.wait(failed)
+        assert failed_completion.error is not None
+        assert failed_completion.outcome == "uncertain"
+        owner.settle_next(failed, failed_completion)
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT seed_cycle_id FROM state_baseline_seeds_v1"
+            ).fetchone() == (2,)
+
+        queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+        third = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:03.000000+00:00"), "origin"
+        )
+        other_fact = build_house_fact(
+            fact_type="other",
+            value="second seed",
+            where=WHERE,
+            when=third.when,
+            source=FactSource("sensor", "sensor.b", correlation_id="origin"),
+            confidence=1,
+        ).fact
+        second_seed_item = prepare_pending_fact(
+            other_fact, coordinator.allocate_order(third), "state"
+        )
+        owner.admit_next(second_seed_item)
+        assert queue.global_loss is marker
+        owner.register_seed(BaselineSeedWrite("epoch-1", marker, "run", second_seed_item))
+        owner.seal_next(
+            _complete(coordinator, third),
+            completed_at=EvidenceInstant("2026-10-19T10:00:03.000001+00:00"),
+        )
+        retry = await owner.dispatch_next()
+        completion = await host.wait(retry)
+        assert completion.error is None
+        owner.settle_next(retry, completion)
+        with sqlite3.connect(path) as connection:
+            connection.execute("BEGIN")
+            assert baseline_seed_current(connection, fact_identity_key(second_seed_item.fact))
+            assert connection.execute(
+                "SELECT seed_cycle_id FROM state_baseline_seeds_v1 ORDER BY seed_cycle_id"
+            ).fetchall() == [(2,), (3,)]
+            assert connection.execute(
+                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+            ).fetchall() == [(1,), (2,), (3,)]
+        assert all(item.outcome == "accounted" for item in inventory.ranges())
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
 async def test_repeated_absent_followups_release_evicted_attempted_facts(tmp_path, monkeypatch):
     path = tmp_path / "repeated-absent-followups.sqlite3"
     _schema(path)

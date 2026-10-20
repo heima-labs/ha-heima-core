@@ -17,6 +17,12 @@ MUTATIONS = (
         "inflight_global_baseline_seed_retries_absent_batch_atomically",
     ),
     (
+        "repeat_prior_seed_in_extended_followup",
+        "> (attempted_end.cycle_id, attempted_end.ordinal)\n                        ),\n                        key=lambda seed:",
+        "> (-1, -1)\n                        ),\n                        key=lambda seed:",
+        "exact_seeded_followup_accepts_later_seed_without_rewriting_prior",
+    ),
+    (
         "restore_linear_binding_lookup",
         "binding = self._bindings_by_stream.get(\n            (prepared.candidate.kind, prepared.fact.fact_type, prepared.fact.where)\n        )",
         "binding = next((item for item in self._bindings if (item.kind, item.fact_type, item.where) == (prepared.candidate.kind, prepared.fact.fact_type, prepared.fact.where)), None)",

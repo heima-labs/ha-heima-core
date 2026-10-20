@@ -4559,3 +4559,14 @@ The before-COMMIT failure regression and direct SQLite probe pass; see
 mutants. Next: test extended exact seed follow-ups, then bound continuity
 markers in the shared 32 MiB queue and compact repeated exact-predecessor
 proof. A2 remains open. No live HA performance claim, push or merge.
+
+## Checkpoint — A2 exact seeded predecessor, 2026-10-20
+
+A real SQLite regression now proves an already-committed seeded follow-up
+after its receipt is lost, then writes a later cycle with another state key
+and seed. The exact predecessor is not rewritten; both validity rows remain
+durable. The new mutation that includes the prior seed in the extended batch
+is killed. See `testing/A2_INFLIGHT_BASELINE_SEEDS.md`. Full V3: 2,825 passed
+at seed 3145; mypy 79 files, Ruff lint/format, diff check and 30 selected
+owner mutants passed. Next: shared-budget continuity markers and long exact
+predecessor proof-chain cost. A2 remains open. No push or merge.

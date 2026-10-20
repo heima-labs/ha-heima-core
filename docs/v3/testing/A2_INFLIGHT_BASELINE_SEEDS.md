@@ -51,3 +51,20 @@ Verification: 77 focused owner/compositor tests and 2,824 full V3 tests
 passed with Hypothesis seed 3145. Mypy passed on 79 source files. Ruff lint
 and touched-file format passed with `ruff-v3.toml`. The selected owner runner
 killed 29 of 29 mutants; the compositor runner killed 18 of 18.
+
+## Exact predecessor with a later seed
+
+A separate real SQLite regression loses the receipt after the first seeded
+follow-up COMMIT, while keeping its fact and validity row durable. It then
+admits another cycle with a fresh state key and a second seed. The serialized
+probe proves the original batch exact; the extended successor writes only
+its later cycle and seed, preserving both distinct seed rows and all three
+cycle markers. This exercises the exact/late row of the decision table and
+the one-prior/one-later seed boundary. MC/DC varies the seed order across the
+`attempted_end` boundary. The selected mutation that repeats the prior seed
+in the extended batch is killed by this test. Generated seed counts remain
+covered by the shared compositor/single-cycle tests above.
+
+Verification for this follow-up slice: 1 focused regression and 2,825 full
+V3 tests passed at seed 3145; mypy passed on 79 source files, Ruff lint and
+touched-file format passed, and the owner runner killed 30 of 30 mutants.
