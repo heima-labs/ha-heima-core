@@ -4310,3 +4310,23 @@ The two-cycle owner now composes a caller-assigned stable global epoch id with i
 ## Checkpoint — A2 multiple cycles behind one in-flight write, 2026-10-20
 
 `InFlightEvictionOwner` now admits multiple sealed subsequent fact-only cycles while its original first-cycle worker runs or before the follow-up dispatch. It composes a marker and retained subset for each cycle into one exact lease transaction; empty intermediate cycles still receive durable markers and accounting settlement. Real SQLite tests exercise three and five total cycles with follow-up failure before COMMIT or receipt loss after COMMIT. Full V3: 2,760 passed, mypy: 79 sources, Ruff and 15 selected owner mutants passed. Admission after an uncertain follow-up is explicitly refused until its original attempt is reconciled. See `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`. This is still a narrow owner; no active intake or complete A2 claim.
+
+## Checkpoint — A2 exact predecessor proof inside later batch, 2026-10-20
+
+The user approved completing A2 to the Layer 0 specification, including continued
+admission during uncertain writes and bounded accounting metadata. A first SQL
+primitive is implemented: `QueueAttemptBatchWrite.committed_prior` accepts older
+original refs still present in a later queue lease, proves the prior whole batch
+exact within the later transaction, and writes only newly leased cycle facts.
+An absent predecessor aborts without later rows. Direct SQLite and generated
+cycle/ref tests first failed on the missing API. Full V3: 2,763 passed (seed
+3145); mypy 79 sources; Ruff and 16 selected queue mutants passed. See
+`testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`. No live HA/process-kill test ran.
+This primitive does not itself permit admission after the uncertain follow-up:
+the current in-flight owner still blocks it, and inventory metadata remains
+unbounded during long storage outages. Exact next action: add a failing owner
+regression for later admission through an uncertain follow-up; refactor owner
+to separate the frozen attempted cohort from new admissions and settle both
+without acknowledging newer loss markers. Then complete bounded pending
+accounting, baseline/audit ownership and remaining A2 retry paths. Keep A1
+producer authority and historical completeness separate.

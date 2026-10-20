@@ -159,6 +159,108 @@ def test_one_queue_lease_can_commit_two_completed_cycles(tmp_path):
         ).fetchall() == [(1,), (2,)]
 
 
+@pytest.mark.parametrize("prior_durable", [False, True])
+def test_later_lease_proves_uncertain_prior_before_writing_new_cycle(tmp_path, prior_durable):
+    path = tmp_path / "later-lease.sqlite3"
+    _schema(path)
+    first = _item(1, 1, "X" * 200)
+    second, third = _item(2, 1, "2"), _item(3, 1, "3")
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", first.fact.when, first.fact.when)
+        .projection()
+        .canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES
+        + second.byte_size
+        + third.byte_size
+        + marker_bytes,
+    )
+    queue.admit(first)
+    queue.admit(second)
+    prior_attempt = queue.lease_through(second.candidate.order)
+    assert prior_attempt.stream_losses
+    prior = QueueAttemptBatchWrite(prior_attempt, BINDINGS, (_cycle(1), _cycle(2, second)))
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        if prior_durable:
+            assert writer.run(prior)
+        queue.retry(prior_attempt)
+        queue.admit(third)
+        assert second.candidate.order in queue.pending_orders
+        later_attempt = queue.lease_through(third.candidate.order)
+        later = QueueAttemptBatchWrite(
+            later_attempt,
+            BINDINGS,
+            (_cycle(3, third),),
+            committed_prior=prior,
+        )
+        if prior_durable:
+            assert writer.run(later)
+            queue.acknowledge(later_attempt)
+            assert queue.pending_orders == ()
+        else:
+            with pytest.raises(ValueError, match="prior.*durable|prior.*exact"):
+                writer.run(later)
+    finally:
+        writer.close()
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+        ).fetchall() == ([(1,), (2,), (3,)] if prior_durable else [])
+
+
+@given(st.integers(min_value=1, max_value=27))
+def test_committed_prior_membership_keeps_only_new_original_refs(first_cycle):
+    first = _item(first_cycle, 1, "X" * 200)
+    second = _item(first_cycle + 1, 1, "2")
+    third = _item(first_cycle + 2, 1, "3")
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", first.fact.when, first.fact.when)
+        .projection()
+        .canonical_bytes
+    )
+    queue = FactRetryQueue(
+        BINDINGS,
+        capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES
+        + second.byte_size
+        + third.byte_size
+        + marker_bytes,
+    )
+    queue.admit(first)
+    queue.admit(second)
+    prior_attempt = queue.lease_through(second.candidate.order)
+    prior = QueueAttemptBatchWrite(
+        prior_attempt,
+        BINDINGS,
+        (_cycle(first_cycle), _cycle(first_cycle + 1, second)),
+    )
+    queue.retry(prior_attempt)
+    queue.admit(third)
+    later_attempt = queue.lease_through(third.candidate.order)
+    assert QueueAttemptBatchWrite(
+        later_attempt,
+        BINDINGS,
+        (_cycle(first_cycle + 2, third),),
+        committed_prior=prior,
+    )
+    with pytest.raises(ValueError, match="original leased references"):
+        QueueAttemptBatchWrite(
+            later_attempt,
+            BINDINGS,
+            (_cycle(first_cycle + 2),),
+            committed_prior=prior,
+        )
+    with pytest.raises(ValueError, match="must precede new cycles"):
+        QueueAttemptBatchWrite(
+            later_attempt,
+            BINDINGS,
+            (_cycle(first_cycle + 1, second), _cycle(first_cycle + 2, third)),
+            committed_prior=prior,
+        )
+
+
 def test_multi_cycle_queue_snapshot_rejects_order_run_and_omission():
     first, second = _item(1, 1, "first"), _item(2, 1, "second")
     queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)

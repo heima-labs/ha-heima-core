@@ -11,6 +11,12 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "skip_committed_predecessor_sql_proof",
+        'and probe_queue_batch(connection, self.committed_prior) != "exact"',
+        "and False",
+        "later_lease_proves_uncertain_prior",
+    ),
+    (
         "accept_duplicate_baseline_seed_key",
         "if identity in seen_seed_keys:",
         "if False:",
@@ -78,7 +84,7 @@ MUTATIONS = (
     ),
     (
         "accept_equal_copy",
-        "actual is not expected",
+        "actual is not scheduled[scheduled_index]",
         "False",
         "original_leased_reference",
     ),

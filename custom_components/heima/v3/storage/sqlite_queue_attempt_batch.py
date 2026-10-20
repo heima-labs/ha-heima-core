@@ -7,7 +7,7 @@ from typing import Literal
 from ..contracts.fact_state import fact_identity_key
 from ..contracts.location import location_key_json
 from ..runtime.fact_retry_queue import FactQueueAttempt
-from ..runtime.pending_facts import PendingFactLease
+from ..runtime.pending_facts import PendingFactLease, PreparedPendingFact
 from ..runtime.queue_loss import LossStreamBinding, validate_loss_stream_bindings
 from .sqlite_baseline_validity import BaselineSeedWrite
 from .sqlite_cycle_batch import CycleFactBatchWrite, probe_cycle_batch
@@ -31,6 +31,7 @@ class QueueAttemptBatchWrite:
     seeds: tuple[BaselineSeedWrite, ...] = ()
     prior_cycle: CycleFactBatchWrite | None = None
     prior_status: Literal["absent", "exact"] | None = None
+    committed_prior: "QueueAttemptBatchWrite | None" = None
 
     def __post_init__(self) -> None:
         if type(self.attempt) is not FactQueueAttempt:
@@ -55,13 +56,40 @@ class QueueAttemptBatchWrite:
             raise TypeError("Queue batch requires a concrete fact lease")
         leased = () if lease is None else lease.items
         scheduled = tuple(item for batch in self.cycle_batches for item in batch.items)
-        if leased:
-            if len(scheduled) != len(leased):
-                raise ValueError("Cycle batches must contain every leased fact")
-            if any(
-                actual is not expected for actual, expected in zip(scheduled, leased, strict=True)
+        committed: tuple[PreparedPendingFact, ...] = ()
+        if self.committed_prior is not None:
+            prior = self.committed_prior
+            if type(prior) is not QueueAttemptBatchWrite:
+                raise TypeError("Committed predecessor requires an original queue batch")
+            if prior is self:
+                raise ValueError("Queue batch cannot prove itself as committed")
+            prior.__post_init__()
+            if not prior.cycle_batches or not self.cycle_batches:
+                raise ValueError("Committed predecessor and successor require cycle batches")
+            if prior.cycle_batches[-1].marker.cycle_id >= self.cycle_batches[0].marker.cycle_id:
+                raise ValueError("Committed predecessor must precede new cycles")
+            if prior.cycle_batches[-1].run_id != self.cycle_batches[0].run_id:
+                raise ValueError("Committed predecessor must use the same run")
+            prior_lease = prior.attempt.lease
+            committed = () if prior_lease is None else prior_lease.items
+            if (
+                not prior.attempt.stream_losses
+                and prior.attempt.global_loss is None
+                and not prior.seeds
             ):
-                raise ValueError("Cycle batches differ from original leased references")
+                raise ValueError("Committed predecessor needs probeable metadata")
+        if leased:
+            if not committed and len(scheduled) != len(leased):
+                raise ValueError("Cycle batches must contain every leased fact")
+            scheduled_index = 0
+            for actual in leased:
+                if any(actual is prior_item for prior_item in committed):
+                    continue
+                if scheduled_index >= len(scheduled) or actual is not scheduled[scheduled_index]:
+                    raise ValueError("Cycle batches differ from original leased references")
+                scheduled_index += 1
+            if scheduled_index != len(scheduled):
+                raise ValueError("Cycle batches must contain every new leased fact")
         elif scheduled:
             raise ValueError("Cycle batches cannot write facts absent from the lease")
         if self.attempt.global_loss is None:
@@ -160,6 +188,11 @@ class QueueAttemptBatchWrite:
 
     def __call__(self, connection: Connection) -> bool:
         self.__post_init__()
+        if (
+            self.committed_prior is not None
+            and probe_queue_batch(connection, self.committed_prior) != "exact"
+        ):
+            raise ValueError("Committed prior batch is not durably exact")
         if self.prior_cycle is not None:
             observed = probe_cycle_batch(connection, self.prior_cycle)
             if observed != self.prior_status:
@@ -200,6 +233,11 @@ def probe_queue_batch(
     if type(operation) is not QueueAttemptBatchWrite:
         raise TypeError("Follow-up probe requires its original queue batch")
     QueueAttemptBatchWrite.__post_init__(operation)
+    if (
+        operation.committed_prior is not None
+        and probe_queue_batch(connection, operation.committed_prior) != "exact"
+    ):
+        raise ValueError("Committed prior batch is not durably exact")
     if (
         operation.attempt.global_loss is None
         and not operation.attempt.stream_losses
