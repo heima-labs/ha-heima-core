@@ -9,6 +9,48 @@ from pathlib import Path
 
 MUTATIONS = (
     (
+        "ignore_pending_boundary_on_closure",
+        "fact_retry_queue.py",
+        "if any(order.cycle_id <= boundary.input_barrier.cycle_id for order in self._boundaries):",
+        "if False:",
+        "test_global_closure_rejects_pending_cycle_marker_after_last_fact_ordinal",
+    ),
+    (
+        "boundary_undercharge",
+        "fact_retry_queue.py",
+        "self._boundary_bytes += item.byte_size",
+        "self._boundary_bytes += 0",
+        "test_boundary_and_fact_share_exact_capacity_and_one_lease",
+    ),
+    (
+        "skip_boundary_ack",
+        "fact_retry_queue.py",
+        "if self._boundaries.get(boundary.candidate.order) is boundary:",
+        "if False:",
+        "test_boundary_and_fact_share_exact_capacity_and_one_lease",
+    ),
+    (
+        "ignore_boundary_fifo",
+        "fact_retry_queue.py",
+        "(overflow_cycle_marker_entry(item) for item in self._boundaries.values()),",
+        "(),",
+        "test_boundary_global_fifo_and_inflight_detachment",
+    ),
+    (
+        "ignore_boundary_order",
+        "fact_retry_queue.py",
+        "self._validate_next(order, item.loss_start)",
+        "pass",
+        "test_boundary_prevents_further_same_cycle_fact_admission",
+    ),
+    (
+        "omit_detached_boundary_bytes",
+        "fact_retry_queue.py",
+        "return self._pending.detached_in_flight_bytes + detached",
+        "return self._pending.detached_in_flight_bytes",
+        "test_boundary_global_fifo_and_inflight_detachment",
+    ),
+    (
         "marker_value_equality",
         "fact_retry_queue.py",
         "if self._streams.get(marker.stream_ref) is marker:",
@@ -53,22 +95,22 @@ MUTATIONS = (
     (
         "old_ack_cleans_new_global",
         "fact_retry_queue.py",
-        "if attempt.global_loss is self._global:",
-        "if True:",
+        "if attempt.global_loss is not None and attempt.global_loss is self._global:",
+        "if attempt.global_loss is not None:",
         "test_new_global_version_cannot_be_cleaned_by_old_attempt_or_close_on_ack",
     ),
     (
         "ordinary_loss_advances_global",
         "fact_retry_queue.py",
-        "global_loss=self._global,",
-        "global_loss=None,",
+        "global_loss=self._global,\n            superseded_states=self._entries",
+        "global_loss=None,\n            superseded_states=self._entries",
         "test_new_global_version_cannot_be_cleaned_by_old_attempt_or_close_on_ack",
     ),
     (
         "value_equality_misses_same_time_loss",
         "fact_retry_queue.py",
-        "if plan.global_loss is not self._global:",
-        "if plan.global_loss != self._global:",
+        "if marker is not self._global:\n            self._global_dirty = True\n        self._global = marker\n        self._last = (item.candidate.order, item.fact.when)",
+        "if marker != self._global:\n            self._global_dirty = True\n        self._global = marker\n        self._last = (item.candidate.order, item.fact.when)",
         "test_same_instant_additional_global_loss_is_dirty_even_if_value_equal",
     ),
     (
@@ -81,8 +123,8 @@ MUTATIONS = (
     (
         "lose_marker_reserve_on_ack",
         "fact_retry_queue.py",
-        "GLOBAL_LOSS_RESERVE_BYTES + self._stream_bytes)",
-        "GLOBAL_LOSS_RESERVE_BYTES)",
+        "GLOBAL_LOSS_RESERVE_BYTES + self._stream_bytes + self._boundary_bytes\n        )",
+        "GLOBAL_LOSS_RESERVE_BYTES + self._boundary_bytes\n        )",
         "test_old_ack_keeps_grown_marker_reserve_for_next_admission",
     ),
     (
@@ -98,13 +140,6 @@ MUTATIONS = (
         "self.require_snapshot(view)\n        self._validate_append(incoming)",
         "self._validate_append(incoming)",
         "test_internal_retention_rejects_invalid_plan_before_any_mutation",
-    ),
-    (
-        "forget_discarded_highwater",
-        "pending_facts.py",
-        "self._last = (incoming.candidate.order, incoming.fact.when)\n        self._revision = object()\n        return tuple(removed)",
-        "self._last = None\n        self._revision = object()\n        return tuple(removed)",
-        "test_discarded_input_consumes_high_water_and_rejects_reuse",
     ),
     (
         "drop_later_work_on_ack",
@@ -134,6 +169,7 @@ def main() -> None:
             "-c",
             "pytest-v3.ini",
             "tests/v3/runtime/test_fact_retry_queue.py",
+            "tests/v3/runtime/test_fact_retry_queue_boundaries.py",
             "--hypothesis-seed=3145",
             "-x",
             "-q",

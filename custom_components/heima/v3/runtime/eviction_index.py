@@ -121,3 +121,10 @@ class FactEvictionIndex:
             if incoming.candidate.kind == "event":
                 addition = (incoming.candidate.order,)
         return chain(self._events, addition)
+
+    def superseded_existing(self) -> Iterator[AppendOrder]:
+        """Pressure from non-fact metadata still evicts existing states first."""
+        return self._superseded.ordered()
+
+    def events_existing(self) -> Iterator[AppendOrder]:
+        return iter(self._events)

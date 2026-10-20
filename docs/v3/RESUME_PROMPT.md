@@ -811,3 +811,15 @@ selected mutants passed. See `testing/A2_CANONICAL_CYCLE_BOUNDARY.md`.
 Next: store and charge markers in `FactRetryQueue`, including in-flight
 eviction and matched SQL receipt; this preparation alone does not complete
 the shared 32 MiB budget. A2 remains open. No push or merge.
+
+## Latest next action — A2 shared cycle-boundary queue, 2026-10-20
+
+`FactRetryQueue` now admits prepared cycle markers into the same canonical
+byte budget as facts and loss metadata. Prefix leases and acknowledgement
+carry markers; ordinary overflow protects them, exceptional global overflow
+evicts oldest individual items, and closure waits for pending markers. Full
+V3: 2,847 passed (seed 3145), mypy 80 sources, Ruff and 20 selected queue
+mutants passed. See `testing/A2_SHARED_BOUNDARY_QUEUE.md`. Next: compose
+leased markers with matching cycle facts and SQL commit/receipt in the owner,
+then bound repeated unresolved proof-chain memory. A2 remains open. No push
+or merge.

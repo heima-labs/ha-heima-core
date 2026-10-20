@@ -4660,3 +4660,16 @@ not yet place the marker in `FactRetryQueue` or bind its receipt to SQL.
 Next: admit the marker into the single shared byte budget, including in-flight
 and exceptional-global cases, then connect owner settlement without reporting
 a partial successful cycle. A2 remains open. No push, merge or deployment.
+
+## Checkpoint — A2 shared cycle-boundary queue, 2026-10-20
+
+At implementation HEAD `e2666f0`, with planning Layer 0 §§4.2/4.4/4.6 and
+`L0-RETRY-QUEUE` dependencies checked, `FactRetryQueue` now admits and charges
+real prepared cycle markers in the same capacity as facts and loss metadata.
+Ordered leases, matched acknowledgement, in-flight detachment, ordinary
+protection, exceptional oldest-individual eviction and closure guards are
+covered in `testing/A2_SHARED_BOUNDARY_QUEUE.md`. Full V3: 2,847 passed at
+seed 3145; mypy 80 sources, Ruff, diff check and 20 selected queue mutants
+passed. Next: bind these marker leases to atomic matched SQL writes and exact
+receipts in the owner; then bound unresolved proof-chain memory. A2 remains
+open. No push, merge or deployment.

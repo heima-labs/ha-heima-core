@@ -276,6 +276,33 @@ class BoundedPendingFacts:
         self._revision = object()
         return tuple(removed)
 
+    def _apply_metadata_loss_delta(
+        self,
+        discarded: tuple[AppendOrder, ...],
+        *,
+        payload_bytes: int,
+        reserved_bytes: int,
+    ) -> tuple[PreparedPendingFact, ...]:
+        """Apply fact evictions caused by one external continuity item."""
+        if type(discarded) is not tuple:
+            raise TypeError("Metadata discard delta requires immutable orders")
+        if type(payload_bytes) is not int or type(reserved_bytes) is not int:
+            raise TypeError("Metadata byte accounting requires integers")
+        if reserved_bytes < 0:
+            raise ValueError("Metadata reserve cannot be negative")
+        if len(set(discarded)) != len(discarded):
+            raise ValueError("Metadata discard delta repeats an order")
+        removed = tuple(self._items[order] for order in discarded)
+        actual = self._bytes - sum(item.byte_size for item in removed)
+        if actual != payload_bytes or actual + reserved_bytes > self._capacity:
+            raise ValueError("Metadata discard delta has inconsistent byte accounting")
+        for order in discarded:
+            del self._items[order]
+        self._bytes = actual
+        self._reserve = reserved_bytes
+        self._revision = object()
+        return removed
+
     def publish_capacity(self, capacity_bytes: int) -> None:
         """Apply the latest health-derived budget, without retroactive discards."""
         _positive_capacity(capacity_bytes)
