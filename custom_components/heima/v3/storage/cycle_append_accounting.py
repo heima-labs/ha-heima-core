@@ -59,7 +59,7 @@ class CycleAppendAccounting:
             raise TypeError("Append accounting requires a primitive cycle id")
         self._inventory = inventory
         self._cycle_id = cycle_id
-        self._ordinals: set[int] = set()
+        self._registered_count = 0
         self._sealed = False
 
     def register_append(self, order: AppendOrder, kind: Literal["fact", "audit"]) -> AccountingItem:
@@ -75,12 +75,12 @@ class CycleAppendAccounting:
             raise TypeError("Append accounting kind must be text")
         if kind not in ("fact", "audit"):
             raise ValueError("Append position requires a fact or audit obligation")
-        if order.ordinal in self._ordinals:
+        if order.ordinal <= self._registered_count:
             raise ValueError("Append position already has an obligation")
-        if order.ordinal != len(self._ordinals) + 1:
+        if order.ordinal != self._registered_count + 1:
             raise ValueError("Append obligations must follow coordinator order without gaps")
         item = self._inventory.register(kind)
-        self._ordinals.add(order.ordinal)
+        self._registered_count += 1
         return item
 
     def seal(self, completed: CompletedCycleBoundary) -> FullCycleAppendSnapshot:
@@ -98,12 +98,11 @@ class CycleAppendAccounting:
         final = CycleInputBarrier(intake.cycle_id, intake.when, completed.max_append_ordinal)
         if final.max_append_ordinal < intake.max_append_ordinal:
             raise ValueError("Completed append position precedes intake")
-        if len(self._ordinals) != final.max_append_ordinal:
+        if self._registered_count != final.max_append_ordinal:
             raise ValueError("Completed cycle has an unregistered append position")
         snapshot = object.__new__(FullCycleAppendSnapshot)
         object.__setattr__(snapshot, "completed", completed)
         object.__setattr__(snapshot, "accounting", self._inventory.barrier(intake.when))
         object.__setattr__(snapshot, "_inventory", self._inventory)
-        self._ordinals.clear()
         self._sealed = True
         return snapshot

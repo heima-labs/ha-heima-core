@@ -116,6 +116,41 @@ async def test_global_overflow_baseline_seed_settles_with_exact_fact_receipt(tmp
 
 
 @pytest.mark.asyncio
+async def test_long_outage_collapses_discarded_owner_records_and_loss_obligations(tmp_path):
+    path = tmp_path / "bounded-owner.sqlite3"
+    coordinator, cycle = _cycle()
+    first = _item(coordinator, cycle, "v")
+    marker_bytes = len(StreamQueueLoss("state.signal", WHEN, WHEN).projection().canonical_bytes)
+    owner, queue, inventory, host = _owner(
+        path, GLOBAL_LOSS_RESERVE_BYTES + first.byte_size + marker_bytes, epoch_id="epoch-1"
+    )
+    try:
+        owner.admit_prepared(first)
+        for _ in range(999):
+            owner.admit_prepared(_item(coordinator, cycle, "v"))
+        assert len(queue.pending_orders) == 1
+        assert len(owner._facts) == 1
+        assert len(owner._loss_items) <= 2
+        assert len(inventory._items) <= 3
+        coordinator.capture_input_barrier(cycle)
+        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        assert len(inventory._items) <= 4
+        attempt = owner.dispatch()
+        assert not inventory.ranges()[0].outcome == "accounted"
+        completion = await host.wait(attempt)
+        assert completion.error is None
+        owner.settle(attempt, completion)
+        assert inventory.ranges()[0].outcome == "accounted"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (1,)
+            assert connection.execute(
+                "SELECT count(*) FROM global_queue_loss_epochs_v1"
+            ).fetchone() == (1,)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
 async def test_discarded_baseline_seed_does_not_recover_key(tmp_path):
     path = tmp_path / "discarded-baseline.sqlite3"
     coordinator, cycle = _cycle()
@@ -166,7 +201,7 @@ async def test_baseline_seed_requires_original_retained_reference(tmp_path):
         assert copy == seed_item and copy is not seed_item
         with pytest.raises(ValueError, match="retained original fact"):
             owner.register_seed(BaselineSeedWrite("epoch-1", queue.global_loss, "run", copy))
-        assert inventory.through_sequence == 3
+        assert inventory.through_sequence == 4
     finally:
         await host.aclose()
 
@@ -223,6 +258,7 @@ async def test_inline_audit_event_is_accounted_with_loss_and_cycle_commit(tmp_pa
     )
     try:
         owner.admit_prepared(audit, accounting_kind="audit")
+        assert inventory._items[1].kind == "audit"
         owner.admit_prepared(state)
         assert queue.pending_orders == (state.candidate.order,)
         coordinator.capture_input_barrier(cycle)
@@ -231,10 +267,11 @@ async def test_inline_audit_event_is_accounted_with_loss_and_cycle_commit(tmp_pa
         completion = await host.wait(attempt)
         assert completion.error is None
         assert completion.value is not None
-        assert [entry.item.kind for entry in completion.value.resolutions[:2]] == ["audit", "fact"]
-        assert [entry.outcome for entry in completion.value.resolutions[:2]] == [
-            "loss_declared",
-            "written",
+        assert completion.value.forgotten_through == 1
+        assert [entry.item.kind for entry in completion.value.resolutions] == [
+            "fact",
+            "loss",
+            "continuity",
         ]
         owner.settle(attempt, completion)
         assert inventory.ranges()[0].outcome == "accounted"
@@ -274,8 +311,9 @@ async def test_overflow_resolves_original_fact_and_loss_only_after_matched_commi
         owner.admit_prepared(first)
         owner.admit_prepared(second)
         assert queue.pending_orders == (second.candidate.order,)
-        assert owner._facts[0].prepared is None
-        assert first.candidate.order not in owner._fact_index
+        assert first.candidate.order not in owner._facts
+        assert tuple(owner._facts) == (second.candidate.order,)
+        assert inventory._items.get(1) is None
         coordinator.capture_input_barrier(cycle)
         owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
         assert [item.outcome for item in inventory.ranges()] == ["pending"]
@@ -326,7 +364,7 @@ async def test_every_discarded_original_ordinal_is_settled_once(count):
             completion = await host.wait(attempt)
             assert completion.error is None
             owner.settle(attempt, completion)
-            assert inventory.through_sequence == 2 * count
+            assert inventory.through_sequence == count + 2
             assert inventory.ranges()[0].outcome == "accounted"
             with sqlite3.connect(path) as connection:
                 assert connection.execute("SELECT ordinal FROM cycle_facts_v1").fetchall() == [

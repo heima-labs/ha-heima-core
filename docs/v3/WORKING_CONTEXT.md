@@ -4429,3 +4429,17 @@ to forgotten-prefix proof, coalesce pending loss obligations, then add
 bounded cycle-boundary retention. Baseline composition must also be extended
 to in-flight retries before closing A2. A1 source completeness remains
 separate.
+
+## Checkpoint — A2 single-cycle owner compaction, 2026-10-20
+
+`OverflowCycleOwner` now forgets an accounting item only after its actual
+queue eviction, removes that fact record, aggregates lost bounds per stream
+and coalesces loss obligations. Exact matched SQL receipt includes the
+forgotten boundary. Append accounting retains a count rather than every
+ordinal. The 1,000-append stress regression first failed on unbounded owner
+records; full V3 2,795 passed (seed 3145), mypy 79 sources, Ruff and 12
+selected overflow owner mutants passed. See
+`testing/A2_COMPACT_PENDING_ACCOUNTING.md`. A2 remains open: apply this to
+the long-lived in-flight owner, account cycle boundaries within the 32 MiB
+queue budget, then compose baseline seeds through in-flight retries. No A1
+source completeness or live HA authority is claimed.

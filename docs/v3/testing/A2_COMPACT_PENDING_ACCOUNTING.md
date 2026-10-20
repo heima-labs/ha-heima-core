@@ -30,3 +30,21 @@ owner must call it only after actual eviction and bind a complete queue loss
 batch to `forgotten_through`; it must also bound pending cycle markers and
 coalesce loss obligations. Until those connections are verified, A2 remains
 open and no continuity watermark or gap closure authority is granted.
+
+## Single-cycle overflow owner connection
+
+`OverflowCycleOwner` now removes each actually evicted fact/audit record,
+forgets its accounting item and retains only the discarded prefix boundary
+plus min/max lost instant per stream. It registers at most one pending loss
+obligation per stream and one for the global epoch. Its SQL callback and
+inventory dispatch carry identical `forgotten_through` membership; the
+existing matched-commit gate resolves those missing positions only after
+loss coverage is checked. `CycleAppendAccounting` uses a sequential count
+instead of a set of every ordinal. A 1,000-append single-cycle outage test
+first failed with 1,000 retained owner records, then passed with one retained
+fact, at most two loss obligations and a bounded explicit inventory.
+Decision cases include an evicted audit, a global epoch, an unrelated
+independent audit, rollback and lost receipt. The full V3 suite passed
+2,795 tests (seed 3145); mypy checked 79 sources; Ruff and 12 selected
+overflow owner mutants passed. No live HA/process-kill test ran. The
+long-lived in-flight owner and cycle-boundary queue budget remain open.

@@ -168,6 +168,17 @@ def test_empty_completed_cycle_seals_without_inventing_a_fact():
     )
 
 
+def test_many_append_positions_use_constant_size_membership_metadata():
+    inventory = AccountingInventory()
+    appends = CycleAppendAccounting(inventory, 6)
+    for ordinal in range(1, 10_001):
+        item = appends.register_append(AppendOrder(6, ordinal), "fact")
+        inventory.forget_discarded(item)
+    assert inventory.through_sequence == 10_000
+    assert len(inventory._items) == 0
+    assert not any(isinstance(value, (set, dict, list)) for value in vars(appends).values())
+
+
 def test_snapshot_cannot_be_constructed_without_sealing():
     with pytest.raises(TypeError):
         FullCycleAppendSnapshot()

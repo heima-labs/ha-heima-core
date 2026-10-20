@@ -41,16 +41,16 @@ MUTATIONS = (
         "audit_accounting_requires_an_event_fact",
     ),
     (
-        "misreport_lost_fact_as_written",
-        '"loss_declared" if record.prepared is None else "written",',
-        '"written" if record.prepared is None else "written",',
-        "overflow_resolves_original_fact",
+        "omit_discarded_inventory_compaction",
+        "self._inventory.forget_discarded(record.item)",
+        "pass",
+        "long_outage_collapses_discarded_owner_records",
     ),
     (
         "retain_discarded_payload",
-        "self._facts[self._fact_index.pop(discarded)].prepared = None",
-        "self._facts[self._fact_index.pop(discarded)].prepared = prepared",
-        "overflow_resolves_original_fact",
+        "record = self._facts.pop(discarded)",
+        "record = self._facts[discarded]",
+        "long_outage_collapses_discarded_owner_records",
     ),
     (
         "omit_queue_ack",
@@ -60,9 +60,15 @@ MUTATIONS = (
     ),
     (
         "omit_loss_obligation",
-        '                self._loss_items.append(self._inventory.register("loss"))',
-        "                pass",
+        '                        self._loss_items[loss_key] = self._inventory.register("loss")',
+        "                        pass",
         "overflow_resolves_original_fact",
+    ),
+    (
+        "omit_forgotten_receipt_membership",
+        "AccountedSQLResult(resolutions, forgotten_through=self._forgotten_through)",
+        "AccountedSQLResult(resolutions, forgotten_through=None)",
+        "long_outage_collapses_discarded_owner_records",
     ),
     (
         "ack_failed_writer",

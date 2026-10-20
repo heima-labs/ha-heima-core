@@ -150,12 +150,15 @@ obblighi durante un outage lungo.
 `AccountingInventory` ora può rilasciare l'oggetto di un fact/audit scartato
 lasciando la sequenza pending; solo il callback SQL abbinato può risolvere
 un prefisso dimenticato come perdita dichiarata. Evidenza in
-`testing/A2_COMPACT_PENDING_ACCOUNTING.md`. L'owner deve ancora collegare
-questa prova ai marker di coda e limitare i boundary di ciclo.
+`testing/A2_COMPACT_PENDING_ACCOUNTING.md`. `OverflowCycleOwner` ora collega
+le evizioni effettive a quel prefisso, trattiene solo i fact in coda e
+accorpa gli obblighi di perdita per stream; il contatore degli append non
+trattiene piu un set di ordinali. Resta da applicare la stessa disciplina
+all'owner in-flight e da limitare i boundary di ciclo nella coda.
 L'owner ora riusa lo stesso perimetro dopo un successo pulito, compresi cicli
 senza perdita e receipt ordinari incerti; un nuovo ciclo senza perdita non
 richiede che il marker precedente già riconosciuto rimanga nella coda.
-Restano la compattazione dell'inventario durante gli outage e la baseline.
+Restano la compattazione dell'owner in-flight durante gli outage e la baseline.
 Gli audit event hanno ora una registrazione esplicita sia in
 `OverflowCycleOwner` sia nell'owner in-flight, con il medesimo receipt atomico
 del fact/loss/marker; prova

@@ -70,9 +70,12 @@ class OverflowCycleOwner:
         self._epoch_id = epoch_id
         self._start_sequence = inventory.through_sequence
         self._appends: CycleAppendAccounting | None = None
-        self._facts: list[_FactObligation] = []
-        self._fact_index: dict[AppendOrder, int] = {}
-        self._loss_items: list[AccountingItem] = []
+        self._facts: dict[AppendOrder, _FactObligation] = {}
+        self._accepted_count = 0
+        self._last_order: AppendOrder | None = None
+        self._forgotten_through: int | None = None
+        self._lost_by_stream: dict[str, tuple[EvidenceInstant, EvidenceInstant]] = {}
+        self._loss_items: dict[tuple[str, str], AccountingItem] = {}
         self._seeds: dict[FactIdentityKey, BaselineSeedWrite] = {}
         self._marker_item: AccountingItem | None = None
         self._marker: CycleCommitMarker | None = None
@@ -108,15 +111,31 @@ class OverflowCycleOwner:
             if self._appends is None:
                 self._appends = CycleAppendAccounting(self._inventory, order.cycle_id)
             obligation = self._appends.register_append(order, accounting_kind)
-            self._fact_index[order] = len(self._facts)
-            self._facts.append(
-                _FactObligation(order, prepared.fact.when, binding, obligation, prepared)
+            self._facts[order] = _FactObligation(
+                order, prepared.fact.when, binding, obligation, prepared
             )
+            self._accepted_count += 1
+            self._last_order = order
             admission = self._queue.admit(prepared)
             if admission.discarded:
                 for discarded in admission.discarded:
-                    self._facts[self._fact_index.pop(discarded)].prepared = None
-                self._loss_items.append(self._inventory.register("loss"))
+                    record = self._facts.pop(discarded)
+                    self._inventory.forget_discarded(record.item)
+                    self._forgotten_through = max(
+                        self._forgotten_through or 0, record.item.sequence
+                    )
+                    ref = record.binding.stream_ref
+                    bounds = self._lost_by_stream.get(ref)
+                    self._lost_by_stream[ref] = (
+                        record.when if bounds is None else min(bounds[0], record.when),
+                        record.when if bounds is None else max(bounds[1], record.when),
+                    )
+                    loss_key = ("stream", ref)
+                    if loss_key not in self._loss_items:
+                        self._loss_items[loss_key] = self._inventory.register("loss")
+            global_key = ("global", "")
+            if self._queue.global_loss is not None and global_key not in self._loss_items:
+                self._loss_items[global_key] = self._inventory.register("loss")
             for key, seed in tuple(self._seeds.items()):
                 if (
                     seed.item.candidate.order in admission.discarded
@@ -138,7 +157,7 @@ class OverflowCycleOwner:
             raise ValueError("Baseline seed differs from the owner namespace")
         if seed.expected_loss is not self._queue.global_loss:
             raise ValueError("Baseline seed requires the current global invalidation")
-        if not any(record.prepared is seed.item for record in self._facts):
+        if not any(record.prepared is seed.item for record in self._facts.values()):
             raise ValueError("Baseline seed requires a retained original fact")
         self._seeds[fact_identity_key(seed.item.fact)] = seed
 
@@ -150,7 +169,7 @@ class OverflowCycleOwner:
             if self._appends is None:
                 raise RuntimeError("Use the loss-free owner for an empty cycle")
             self._appends.seal(completed)
-            if any(record.when != completed.input_barrier.when for record in self._facts):
+            if any(record.when != completed.input_barrier.when for record in self._facts.values()):
                 raise ValueError("Accepted fact instant differs from cycle instant")
             self._marker = CycleCommitMarker(completed.input_barrier.cycle_id, completed_at)
             self._marker_item = self._inventory.register("continuity")
@@ -160,23 +179,22 @@ class OverflowCycleOwner:
 
     def _require_owned_inventory(self) -> None:
         if self._inventory.through_sequence != (
-            self._start_sequence + len(self._facts) + len(self._loss_items) + 1
+            self._start_sequence + self._accepted_count + len(self._loss_items) + 1
         ):
             raise RuntimeError("Overflow cycle has an independent obligation")
 
     def _require_loss_coverage(self, attempt: FactQueueAttempt) -> None:
-        for record in self._facts:
-            if record.prepared is not None:
-                continue
-            when = record.when
+        for stream_ref, (first, last) in self._lost_by_stream.items():
             global_loss = attempt.global_loss
             globally_covered = (
                 global_loss is not None
-                and global_loss.first_lost_at <= when <= global_loss.last_lost_at
+                and global_loss.first_lost_at <= first
+                and last <= global_loss.last_lost_at
             )
-            stream_ref = record.binding.stream_ref
             stream_covered = any(
-                loss.stream_ref == stream_ref and loss.first_lost_at <= when <= loss.last_lost_at
+                loss.stream_ref == stream_ref
+                and loss.first_lost_at <= first
+                and last <= loss.last_lost_at
                 for loss in attempt.stream_losses
             )
             if not (globally_covered or stream_covered):
@@ -189,13 +207,12 @@ class OverflowCycleOwner:
         self._require_owned_inventory()
         if not self._loss_items:
             raise RuntimeError("Use the loss-free owner when no overflow occurred")
-        end = self._facts[-1].order
+        assert self._last_order is not None
+        end = self._last_order
         queue_attempt = self._queue.lease_through(end)
         try:
             leased = () if queue_attempt.lease is None else queue_attempt.lease.items
-            expected_retained = tuple(
-                record.prepared for record in self._facts if record.prepared is not None
-            )
+            expected_retained = tuple(record.prepared for record in self._facts.values())
             if len(leased) != len(expected_retained) or any(
                 actual is not expected
                 for actual, expected in zip(leased, expected_retained, strict=True)
@@ -221,21 +238,25 @@ class OverflowCycleOwner:
                 ),
             )
             resolutions = tuple(
-                AccountingResolution(
-                    record.item,
-                    "loss_declared" if record.prepared is None else "written",
-                )
-                for record in self._facts
-            ) + tuple(AccountingResolution(item, "written") for item in self._loss_items)
+                AccountingResolution(record.item, "written") for record in self._facts.values()
+            ) + tuple(AccountingResolution(item, "written") for item in self._loss_items.values())
             assert self._marker_item is not None
             resolutions += (AccountingResolution(self._marker_item, "written"),)
 
             def operation(connection):
                 changed = write(connection)
-                return TransactionResult(AccountedSQLResult(resolutions), changed)
+                return TransactionResult(
+                    AccountedSQLResult(resolutions, forgotten_through=self._forgotten_through),
+                    changed,
+                )
 
             attempt = self._inventory.dispatch(
-                self._host, "facts", resolutions, operation, retry_failed=retry_failed
+                self._host,
+                "facts",
+                resolutions,
+                operation,
+                retry_failed=retry_failed,
+                forgotten_through=self._forgotten_through,
             )
         except Exception:
             self._queue.retry(queue_attempt)
