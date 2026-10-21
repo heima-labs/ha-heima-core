@@ -12,11 +12,14 @@ from custom_components.heima.v3.contracts.history_intervals import HistoryInterv
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.observation_gaps import assess_observation_coverage
+from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.queue_loss import LossStreamBinding
+from custom_components.heima.v3.storage.prune_source_age_gaps import PruneSourceAgeGaps
 from custom_components.heima.v3.storage.sqlite_queue_loss import (
     LossBindingWrite,
     prepare_queue_loss_schema,
 )
+from custom_components.heima.v3.storage.sqlite_retention_time_floors import RetentionTypeWindow
 from custom_components.heima.v3.storage.sqlite_source_age_gaps import (
     ReadSourceAgeGaps,
     SourceAgeGapBoundary,
@@ -124,3 +127,71 @@ def test_schema_and_reader_require_transaction(tmp_path):
             prepare_source_age_gap_schema(db)
         with pytest.raises(RuntimeError, match="explicit transaction"):
             ReadSourceAgeGaps(HistoryInterval(at(10), at(20), True, True), (), True)(db)
+
+
+def prune(writer, *, at_second=10, pending=True):
+    now = format_instant(START + timedelta(days=14, seconds=at_second))
+    return writer.run(
+        PruneSourceAgeGaps(now, (REQUIRED,), (RetentionTypeWindow("light.on", ()),), pending)
+    )
+
+
+def test_closed_gap_pruned_at_supported_floor_and_old_read_is_unknown(tmp_path):
+    writer = owner(tmp_path / "gaps.db")
+    boundary(writer, "required", "old", "opening", 2)
+    boundary(writer, "required", "old", "closing", 10)
+    boundary(writer, "required", "new", "opening", 11)
+    boundary(writer, "required", "new", "closing", 15)
+    boundary(writer, "other", "kept", "opening", 3)
+    boundary(writer, "other", "kept", "closing", 5)
+    assert prune(writer) == 1
+    assert prune(writer) == 0
+    assert not read(writer, 2, 5).metadata_trustworthy
+    assert read(writer, 10, 20).metadata_trustworthy
+    assert [gap.interval.start for gap in read(writer, 10, 20).gaps] == [at(11)]
+    assert len(read(writer, 2, 5, bindings=(OTHER,)).gaps) == 1
+
+
+def test_open_gap_and_pending_acknowledgement_block_pruning(tmp_path):
+    writer = owner(tmp_path / "gaps.db")
+    boundary(writer, "required", "open", "opening", 2)
+    assert prune(writer) == 0
+    assert len(read(writer, 10, 20).gaps) == 1
+    with pytest.raises(ValueError, match="pending boundaries"):
+        prune(writer, pending=False)
+
+
+def test_pruned_floor_survives_restart_and_longer_retention_declaration(tmp_path):
+    path = tmp_path / "gaps.db"
+    writer = owner(path)
+    boundary(writer, "required", "old", "opening", 2)
+    boundary(writer, "required", "old", "closing", 5)
+    assert prune(writer) == 1
+    writer.close()
+    restarted = owner(path)
+    longer = format_instant(START + timedelta(days=14, seconds=10))
+    assert (
+        restarted.run(
+            PruneSourceAgeGaps(
+                longer,
+                (REQUIRED,),
+                (RetentionTypeWindow("light.on", (Window(30 * 24 * 60 * 60),)),),
+                True,
+            )
+        )
+        == 0
+    )
+    assert not read(restarted, 2, 5).metadata_trustworthy
+    assert read(restarted, 10, 20).metadata_trustworthy
+
+
+@seed(3145)
+@settings(max_examples=16)
+@given(st.integers(min_value=1, max_value=10))
+def test_property_closed_gap_through_floor_is_pruned(end):
+    with TemporaryDirectory() as directory:
+        writer = owner(Path(directory) / "gaps.db")
+        boundary(writer, "required", "g1", "opening", 0)
+        boundary(writer, "required", "g1", "closing", end)
+        assert prune(writer) == 1
+        assert not read(writer, 0, end).metadata_trustworthy

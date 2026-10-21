@@ -24,6 +24,12 @@ def prepare_source_age_gap_schema(connection: Connection) -> None:
             PRIMARY KEY (stream_ref, gap_id, boundary)
         ) STRICT"""
     ).close()
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS source_age_gap_pruning_floor_v1 (
+            stream_ref TEXT PRIMARY KEY NOT NULL CHECK(stream_ref <> ''),
+            pruned_through TEXT NOT NULL
+        ) STRICT"""
+    ).close()
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +142,21 @@ class ReadSourceAgeGaps:
                     trustworthy = False
             finally:
                 cursor.close()
+            cursor = connection.execute(
+                "SELECT pruned_through FROM source_age_gap_pruning_floor_v1 WHERE stream_ref = ?",
+                (binding.stream_ref,),
+            )
+            try:
+                floor_row = cursor.fetchone()
+            finally:
+                cursor.close()
+            if floor_row is not None:
+                try:
+                    floor = parse_instant(floor_row[0])
+                    if parse_instant(self.request.start) < floor:
+                        trustworthy = False
+                except TypeError, ValueError:
+                    trustworthy = False
             cursor = connection.execute(
                 """SELECT gap_id, boundary, when_utc FROM source_age_gap_boundaries_v1
                    WHERE stream_ref = ? ORDER BY gap_id, boundary""",

@@ -1106,3 +1106,12 @@ for state streams; see `testing/A3_PRUNE_RETENTION_METADATA.md` and the
 final `WORKING_CONTEXT` checkpoint. Next: source-age and historical baseline
 metadata pruning, maintenance integration and critical A3 review. Planning
 `23d3e9d` remains authoritative and read-only. No push or merge.
+
+## Latest next action — A3 source-age metadata pruning, 2026-10-21
+
+`PruneSourceAgeGaps` removes closed source-age gaps outside staged supported
+windows, and a durable per-stream floor makes older reads untrusted; see
+`testing/A3_PRUNE_SOURCE_AGE_GAPS.md` and the final `WORKING_CONTEXT`
+checkpoint. Next: historical baseline reference pruning, maintenance
+integration and critical A3 review. Planning `23d3e9d` remains authoritative
+and read-only. No push or merge.

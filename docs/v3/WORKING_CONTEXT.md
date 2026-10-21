@@ -5107,3 +5107,17 @@ selected mutants killed. Full V3 2,985 passed (seed 3145); mypy 99
 sources, Ruff lint/format and diff check passed. Next: source-age and
 historical baseline metadata pruning, maintenance integration and critical
 A3 review. A3 remains open. No push or merge.
+
+## Checkpoint — A3 source-age metadata pruning, 2026-10-21
+
+At implementation parent `dcb91d6` and planning `23d3e9d`, reread Layer 0
+§4.4 and Layer 2 §3.2. New `storage/prune_source_age_gaps.py` removes only
+closed source-age gaps outside the staged supported history windows. The
+source-gap schema now retains a per-stream durable pruning floor; older
+reads become untrusted, including after restart or a longer new retention
+declaration. Open, newer and unrelated gaps remain. See
+`testing/A3_PRUNE_SOURCE_AGE_GAPS.md`. Focused 10 passed; three selected
+mutants killed. Full V3 2,989 passed (seed 3145); mypy 100 sources, Ruff
+lint/format and diff check passed. Next: historical baseline reference
+pruning, maintenance integration and critical A3 review. A3 remains open.
+No push or merge.
