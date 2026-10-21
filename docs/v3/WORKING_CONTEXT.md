@@ -5094,3 +5094,16 @@ mutants killed. Full V3 2,981 passed (seed 3145); mypy 98 sources, Ruff
 lint/format and diff check passed. Next: supported-window metadata pruning,
 maintenance/read integration and critical A3 review. A3 remains open.
 No push or merge.
+
+## Checkpoint — A3 obsolete early-pruning markers, 2026-10-21
+
+At implementation parent `56e408a` and planning `23d3e9d`, reread Layer 0
+§4.3. New `storage/prune_retention_metadata.py` discards a stream's
+early-pruning marker only when a durable *applied* ordinary cutoff is
+strictly later and, for state, a later protected latest record exists.
+It validates retained facts and runs in the background writer transaction.
+See `testing/A3_PRUNE_RETENTION_METADATA.md`. Focused 4 passed; three
+selected mutants killed. Full V3 2,985 passed (seed 3145); mypy 99
+sources, Ruff lint/format and diff check passed. Next: source-age and
+historical baseline metadata pruning, maintenance integration and critical
+A3 review. A3 remains open. No push or merge.

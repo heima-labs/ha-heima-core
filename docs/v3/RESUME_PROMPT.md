@@ -1097,3 +1097,12 @@ and the final `WORKING_CONTEXT` checkpoint. Next: one SQLite owner that
 reads all A3 evidence in one transaction, then metadata pruning and a
 critical A3 review. Planning `23d3e9d` is authoritative and read-only.
 No push or merge.
+
+## Latest next action — A3 obsolete early-pruning markers, 2026-10-21
+
+`PruneObsoleteEarlyMarkers` removes a marker only after an applied ordinary
+time cutoff makes it irrelevant, with a later protected latest state required
+for state streams; see `testing/A3_PRUNE_RETENTION_METADATA.md` and the
+final `WORKING_CONTEXT` checkpoint. Next: source-age and historical baseline
+metadata pruning, maintenance integration and critical A3 review. Planning
+`23d3e9d` remains authoritative and read-only. No push or merge.
