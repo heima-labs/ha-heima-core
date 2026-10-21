@@ -5067,3 +5067,16 @@ selected mutants killed. Full V3 2,969 passed (seed 3145); mypy 96 sources,
 Ruff lint/format and diff check passed. Next: compose
 the typed historical read and then integrate maintenance and metadata
 pruning into the A3 owner. No push or merge.
+
+## Checkpoint — A3 typed historical result composition, 2026-10-21
+
+At implementation parent `4971895` and planning `23d3e9d`, reread Layer 0
+§§4.1/4.3/4.4. `storage/historical_result.py` combines exact selected
+streams, retention floors/early markers and independent process, clock,
+ordinary/global queue and source coverage into the specified typed result.
+Missing proof cannot certify completeness. See `testing/A3_HISTORICAL_RESULT.md`.
+Focused 7 passed; four selected mutants killed. Full V3 2,976 passed
+(seed 3145); mypy 97 sources, Ruff lint/format and diff check passed.
+Next: one SQLite transaction owner for all A3 readers and result
+composition; then supported-window metadata pruning and A3 critical review.
+No push or merge.

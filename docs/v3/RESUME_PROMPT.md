@@ -1079,3 +1079,12 @@ atomic stream markers. See `testing/A3_GLOBAL_RETENTION_WATERMARK.md` and
 final `WORKING_CONTEXT` checkpoint. Next: typed historical-result composition,
 then integrate the A3 maintenance/read owners and metadata pruning. Planning
 `23d3e9d` is authoritative and read-only. No push or merge.
+
+## Latest next action — A3 typed historical result composition, 2026-10-21
+
+`historical_result.py` assembles selected facts and independent coverage
+evidence into `HistoricalReadResult`; see `testing/A3_HISTORICAL_RESULT.md`
+and the final `WORKING_CONTEXT` checkpoint. Next: one SQLite owner that
+reads all A3 evidence in one transaction, then metadata pruning and a
+critical A3 review. Planning `23d3e9d` is authoritative and read-only.
+No push or merge.
