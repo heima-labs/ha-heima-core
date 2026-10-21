@@ -114,6 +114,41 @@ def _seed_instant(
     return when
 
 
+def _next_seed_instant(
+    connection: Connection,
+    epoch_rows: tuple[tuple[object, ...], ...],
+    binding: LossStreamBinding,
+    where_key: str,
+) -> EvidenceInstant | None:
+    """A later invalidation's acknowledged seed also ends an older unseeded gap."""
+    for row in epoch_rows:
+        epoch_id, first, last, invalidated, cycle_id, ordinal, _open_slot = row
+        if type(epoch_id) is not str or not epoch_id:
+            raise ValueError("Historical seed epoch has an invalid identity")
+        if type(cycle_id) is not int or type(ordinal) is not int:
+            raise TypeError("Historical seed epoch has an invalid append position")
+        epoch = GlobalQueueLoss(
+            validate_instant(first),
+            validate_instant(last),
+            validate_instant(invalidated),
+            AppendOrder(cycle_id, ordinal),
+        )
+        cursor = connection.execute(
+            """SELECT invalidation_cycle_id, invalidation_ordinal,
+                      seed_run_id, seed_cycle_id, seed_ordinal
+               FROM state_baseline_seed_history_v1
+               WHERE epoch_id = ? AND fact_type = ? AND where_key = ?""",
+            (epoch_id, binding.fact_type, where_key),
+        )
+        try:
+            seed_row = cursor.fetchone()
+        finally:
+            cursor.close()
+        if seed_row is not None:
+            return _seed_instant(connection, epoch, binding, seed_row)
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class ReadGlobalQueueCoverage:
     """Project global gaps and required-state seed limits for one request.
@@ -157,7 +192,15 @@ class ReadGlobalQueueCoverage:
             epochs = tuple(cursor)
         finally:
             cursor.close()
-        for epoch_id, first, last, invalidated, cycle_id, ordinal, open_slot in epochs:
+        for index, (
+            epoch_id,
+            first,
+            last,
+            invalidated,
+            cycle_id,
+            ordinal,
+            open_slot,
+        ) in enumerate(epochs):
             try:
                 if type(epoch_id) is not str or not epoch_id:
                     raise ValueError("Global epoch has an invalid identity")
@@ -180,23 +223,11 @@ class ReadGlobalQueueCoverage:
                 ObservationGap(HistoryInterval(first, closure, True, False), "queue_overflow")
             )
             for (fact_type, where_key), binding in required_states.items():
-                cursor = connection.execute(
-                    """SELECT invalidation_cycle_id, invalidation_ordinal,
-                              seed_run_id, seed_cycle_id, seed_ordinal
-                       FROM state_baseline_seed_history_v1
-                       WHERE epoch_id = ? AND fact_type = ? AND where_key = ?""",
-                    (epoch_id, fact_type, where_key),
-                )
-                try:
-                    seed_row = cursor.fetchone()
-                finally:
-                    cursor.close()
                 seed_when = None
-                if seed_row is not None:
-                    try:
-                        seed_when = _seed_instant(connection, epoch, binding, seed_row)
-                    except TypeError, ValueError, KeyError, OverflowError:
-                        trustworthy = False
+                try:
+                    seed_when = _next_seed_instant(connection, epochs[index:], binding, where_key)
+                except TypeError, ValueError, KeyError, OverflowError:
+                    trustworthy = False
                 end = (
                     self.request.end
                     if seed_when is None or seed_when > self.request.end

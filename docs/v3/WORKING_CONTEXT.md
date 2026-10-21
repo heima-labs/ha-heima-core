@@ -5136,3 +5136,16 @@ seven selected mutants killed. Full V3 2,992 passed (seed 3145); mypy
 baseline references only after supported reads no longer need them; then
 integrate maintenance and perform critical A3 review. A3 remains open.
 No push or merge.
+
+## Checkpoint — A3 later-epoch historical seed, 2026-10-21
+
+At implementation parent `d50c5e2` and planning `23d3e9d`, reread Layer 0
+§4.6. A failing regression showed that an earlier unseeded state key
+stayed incomplete even after a later overflow epoch durably seeded it.
+`read_global_queue_coverage.py` now finds the first valid seed in the
+current or subsequent epochs and ends the earlier uncovered interval at
+that seed instant. See `testing/A3_LATER_EPOCH_SEED.md`. Focused 18 passed;
+eight selected mutants killed. Full V3 2,994 passed (seed 3145); mypy
+100 sources, Ruff lint/format and diff check passed. Next: bounded
+historical seed-reference pruning, maintenance integration and critical
+A3 review. A3 remains open. No push or merge.

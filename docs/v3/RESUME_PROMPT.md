@@ -1124,3 +1124,11 @@ unexplained absence; see `testing/A3_PRUNED_SEED_PROOF.md` and the final
 `WORKING_CONTEXT` checkpoint. Next: bounded historical seed-reference
 pruning, maintenance integration and critical A3 review. Planning `23d3e9d`
 remains authoritative and read-only. No push or merge.
+
+## Latest next action — A3 later-epoch historical seed, 2026-10-21
+
+A later epoch's valid acknowledged seed now ends the earlier unseeded gap
+for that key; see `testing/A3_LATER_EPOCH_SEED.md` and the final
+`WORKING_CONTEXT` checkpoint. Next: bounded historical seed-reference
+pruning, maintenance integration and critical A3 review. Planning
+`23d3e9d` remains authoritative and read-only. No push or merge.

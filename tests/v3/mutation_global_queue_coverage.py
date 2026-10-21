@@ -52,6 +52,12 @@ MUTATIONS = (
         "pass",
         "test_broken_historical_fact_proof_is_unknown",
     ),
+    (
+        "ignore_later_epoch_seed",
+        "connection, epochs[index:], binding, where_key",
+        "connection, epochs[index : index + 1], binding, where_key",
+        "test_later_seed_ends_earlier_unseeded_epoch_after_new_invalidation",
+    ),
 )
 
 

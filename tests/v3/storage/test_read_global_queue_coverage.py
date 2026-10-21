@@ -253,6 +253,36 @@ def test_later_epoch_preserves_earlier_seed_but_invalidates_later_window(tmp_pat
     assert read(owner, 33, 35).status == "complete"
 
 
+def test_later_seed_ends_earlier_unseeded_epoch_after_new_invalidation(tmp_path):
+    owner = writer(tmp_path / "global.db")
+    first = epoch()
+    owner.run(GlobalEpochWrite("epoch", first))
+    close(owner)
+    second = epoch(first=20, invalidated=24, cycle=24)
+    owner.run(GlobalEpochWrite("later", second))
+    close(owner, "later", when=30, cycle=30)
+    add_seed(owner, second, seed_fact(when=33, cycle=33), "later")
+    assert read(owner, 30, 33, include_end=False).reasons == ("queue_overflow",)
+    assert read(owner, 33, 35).status == "complete"
+
+
+@seed(3145)
+@settings(max_examples=12)
+@given(st.integers(min_value=31, max_value=40))
+def test_property_later_seed_ends_every_prior_unseeded_epoch(seed_second):
+    with TemporaryDirectory() as directory:
+        owner = writer(Path(directory) / "global.db")
+        first = epoch()
+        owner.run(GlobalEpochWrite("epoch", first))
+        close(owner)
+        second = epoch(first=20, invalidated=24, cycle=24)
+        owner.run(GlobalEpochWrite("later", second))
+        close(owner, "later", when=30, cycle=30)
+        add_seed(owner, second, seed_fact(when=seed_second, cycle=seed_second), "later")
+        assert read(owner, 30, seed_second, include_end=False).reasons == ("queue_overflow",)
+        assert read(owner, seed_second, 45).status == "complete"
+
+
 def test_missing_closure_receipt_and_invalid_epoch_fail_closed(tmp_path):
     owner = writer(tmp_path / "global.db")
     owner.run(GlobalEpochWrite("epoch", epoch()))
