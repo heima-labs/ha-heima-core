@@ -1070,3 +1070,12 @@ shares its validated inventory. See `testing/A3_COUNT_PRUNING.md` and final
 `WORKING_CONTEXT` checkpoint. Next: 512 MiB global watermark and typed
 historical-result composition. Planning `23d3e9d` is authoritative and
 read-only. No push or merge.
+
+## Latest next action — A3 global retention watermark, 2026-10-21
+
+`global_retention_watermark.py` prunes globally oldest eligible facts using
+the measured fact table and index footprint, with protected latest state and
+atomic stream markers. See `testing/A3_GLOBAL_RETENTION_WATERMARK.md` and
+final `WORKING_CONTEXT` checkpoint. Next: typed historical-result composition,
+then integrate the A3 maintenance/read owners and metadata pruning. Planning
+`23d3e9d` is authoritative and read-only. No push or merge.

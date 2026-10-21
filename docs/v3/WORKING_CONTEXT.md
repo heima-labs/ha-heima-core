@@ -5053,3 +5053,17 @@ mutants and four existing time-prune mutants killed. Full V3 2,964 passed
 (seed 3145); mypy 95 sources, Ruff lint/format and diff check passed.
 Next: 512 MiB global watermark, then historical result
 composition. No push or merge.
+
+## Checkpoint — A3 global retention watermark, 2026-10-21
+
+At implementation parent `cfdb60a` and planning `23d3e9d`, reread Layer 0
+§4.3 watermark and latest-state acceptance. New
+`storage/global_retention_watermark.py` measures the fact table plus indexes
+with SQLite dbstat, evicts globally oldest eligible records until at/below
+512 MiB (or a stricter staged limit), writes stream markers atomically and
+reports pressure when only latest states remain. See
+`testing/A3_GLOBAL_RETENTION_WATERMARK.md`. Focused 5 passed; three
+selected mutants killed. Full V3 2,969 passed (seed 3145); mypy 96 sources,
+Ruff lint/format and diff check passed. Next: compose
+the typed historical read and then integrate maintenance and metadata
+pruning into the A3 owner. No push or merge.
