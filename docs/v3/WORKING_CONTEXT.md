@@ -4984,3 +4984,16 @@ killed. Full V3 2,936 passed (seed 3145); mypy 88 sources, Ruff lint/format
 and diff check passed. Next: durable source-gap
 boundaries and reader, then typed historical-result composition. No push or
 merge.
+
+## Checkpoint — A3 durable source-age gaps, 2026-10-21
+
+At implementation parent `30de96a` and planning `23d3e9d`, reread Layer 0
+§4.4 and Layer 2 §3.2. `storage/sqlite_source_age_gaps.py` writes exact
+idempotent source-age opening/closing boundaries only for durably bound
+state streams and reads required streams into partial gap evidence. Open gaps
+extend through request end; orphan/reversed/mismatched/pending proof is
+unknown. See `testing/A3_SOURCE_AGE_GAP_SQL.md`. Focused 6 passed; three
+selected mutants killed. Full V3 2,942 passed (seed 3145); mypy 89 sources,
+Ruff lint/format and diff check passed. Next: durable
+retention metadata/pruning, then one typed historical read composition.
+No push or merge.

@@ -1027,3 +1027,11 @@ separately supplied source-age gaps into partial coverage; see
 checkpoint. Next: durable source-age gap boundaries/reader and retention
 metadata/pruning, then compose the full typed historical result. Planning
 `23d3e9d` remains authoritative and read-only. No push or merge.
+
+## Latest next action — A3 durable source-age gaps, 2026-10-21
+
+`sqlite_source_age_gaps.py` writes and reads durable source-age boundaries;
+see `testing/A3_SOURCE_AGE_GAP_SQL.md` and final `WORKING_CONTEXT` checkpoint.
+Next: durable retention metadata/pruning, then compose all A3 coverage and
+selected records into the typed historical result. Planning `23d3e9d` is
+authoritative and read-only. No push or merge.
