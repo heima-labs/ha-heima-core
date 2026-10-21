@@ -1018,3 +1018,12 @@ checkpoint for final gate results. This is record selection only. Next:
 durable retention/pruning metadata and required-source availability, then
 combine all A3 inputs into one typed historical result. Planning `23d3e9d`
 remains authoritative and read-only. No push or merge.
+
+## Latest next action — A3 source availability assessment, 2026-10-21
+
+`assess_source_availability` projects unavailable state intervals and
+separately supplied source-age gaps into partial coverage; see
+`testing/A3_SOURCE_AVAILABILITY.md` and the final `WORKING_CONTEXT`
+checkpoint. Next: durable source-age gap boundaries/reader and retention
+metadata/pruning, then compose the full typed historical result. Planning
+`23d3e9d` remains authoritative and read-only. No push or merge.

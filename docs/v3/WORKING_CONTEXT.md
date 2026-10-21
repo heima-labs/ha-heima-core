@@ -4970,3 +4970,17 @@ selected mutants killed. Full V3 2,929 passed (seed 3145); mypy 87
 sources, Ruff lint/format and diff check passed. Next: durable
 retention/pruning metadata and source availability, then compose the typed
 historical result. No push or merge.
+
+## Checkpoint — A3 source availability assessment, 2026-10-21
+
+At implementation parent `461a8cb` and clean planning `23d3e9d`, reread
+Layer 0 §4.4 source-validity rules and Layer 1 fact/provenance dependencies.
+`storage/source_availability.py` assesses `available=False` state intervals
+from selected committed records plus explicit source-age gaps. Missing
+predecessor or untrusted metadata reports unknown. This is a partial pure
+calculation; durable source-gap boundaries remain to implement. See
+`testing/A3_SOURCE_AVAILABILITY.md`. Focused 7 passed; four selected mutants
+killed. Full V3 2,936 passed (seed 3145); mypy 88 sources, Ruff lint/format
+and diff check passed. Next: durable source-gap
+boundaries and reader, then typed historical-result composition. No push or
+merge.
