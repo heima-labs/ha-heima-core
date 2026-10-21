@@ -1000,3 +1000,11 @@ explicit time-floor, early-pruning and state-predecessor evidence. See
 Next: durable retention metadata/pruning and a typed fact reader, then
 compose coverage with records. Planning `23d3e9d` is authoritative and
 read-only. No push or merge.
+
+## Latest next action — A3 canonical queued-fact decoder, 2026-10-21
+
+`decode_queued_fact` validates exact canonical persisted facts and uses a
+caller-supplied staged value decoder to restore named frozen values; see
+`testing/A3_QUEUED_FACT_CODEC.md`. Next: durable record selection,
+retention/pruning metadata and source availability before composing a full
+historical result. Planning `23d3e9d` is read-only. No push or merge.

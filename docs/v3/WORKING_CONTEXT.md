@@ -4941,3 +4941,17 @@ Focused 6 passed; five selected mutants killed. Full V3: 2,914 passed
 (seed 3145); mypy 85 sources, Ruff lint/format and diff check passed. Next:
 durable retention metadata/pruning and typed fact read; composing complete
 historical results remains A3. No push or merge.
+
+## Checkpoint — A3 canonical queued-fact decoder, 2026-10-21
+
+At clean implementation parent `4c276a6` and planning `23d3e9d`, reread
+Layer 0 §§4.0–4.4 and Layer 1 fact-value/provenance contracts. New
+`storage/queued_fact_codec.py` reconstructs a validated HouseFact and its
+append order from exact canonical queue bytes using an explicit staged
+value decoder. It handles named frozen values without silently converting
+their type, validates provenance and rejects byte-changing decode. See
+`testing/A3_QUEUED_FACT_CODEC.md`. Focused 9 passed; 3 selected
+non-equivalent mutants killed. Full V3: 2,923 passed (seed 3145); mypy 86
+sources, Ruff lint/format and diff check passed. Next: durable record
+selection plus pruning metadata and source availability; A3 is still open.
+No push or merge.
