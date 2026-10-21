@@ -1043,3 +1043,12 @@ fact instants; see `testing/A3_EARLY_PRUNING_MARKERS.md` and the final
 `WORKING_CONTEXT` checkpoint. Next: effective retention floor and atomic
 pruning owner, then compose the typed historical result. Planning `23d3e9d`
 is authoritative and read-only. No push or merge.
+
+## Latest next action — A3 retention time floors, 2026-10-21
+
+`retention_time_floors.py` computes default/declared per-type floors and
+`sqlite_retention_time_floors.py` preserves prior time-pruning cutoffs; see
+`testing/A3_RETENTION_TIME_FLOORS.md` and the final `WORKING_CONTEXT`
+checkpoint. Next: atomic background pruning with protected latest state,
+count/global pressure and coverage markers; then compose the typed read.
+Planning `23d3e9d` is authoritative and read-only. No push or merge.

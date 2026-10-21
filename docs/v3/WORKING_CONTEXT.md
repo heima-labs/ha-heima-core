@@ -5010,3 +5010,17 @@ mutants killed. Full V3 2,947 passed (seed 3145); mypy 90 sources, Ruff
 lint/format and diff check passed. Next: effective
 retention-floor metadata and pruning owner, then historical composition.
 No push or merge.
+
+## Checkpoint — A3 retention time floors, 2026-10-21
+
+At implementation parent `8ad1969` and planning `23d3e9d`, reread Layer 0
+§§3.2/4.3 and Layer 1 instant rules. `storage/retention_time_floors.py`
+computes the exact 14-day-or-longer staged per-type floor;
+`storage/sqlite_retention_time_floors.py` preserves the last applied
+time-pruning cutoff durably and combines it with that target at read time.
+No deletion or count/global pressure handling yet. See
+`testing/A3_RETENTION_TIME_FLOORS.md`. Focused 6 passed; three selected
+mutants killed. Full V3 2,953 passed (seed 3145); mypy 92 sources, Ruff
+lint/format and diff check passed. Next: atomic
+background pruning with latest-state protection and exact coverage markers,
+then typed historical-result composition. No push or merge.
