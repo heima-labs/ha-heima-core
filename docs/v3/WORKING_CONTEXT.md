@@ -5080,3 +5080,17 @@ Focused 7 passed; four selected mutants killed. Full V3 2,976 passed
 Next: one SQLite transaction owner for all A3 readers and result
 composition; then supported-window metadata pruning and A3 critical review.
 No push or merge.
+
+## Checkpoint — A3 one-transaction historical read, 2026-10-21
+
+At implementation parent `f38a30e` and planning `23d3e9d`, reread Layer 0
+§§4.1/4.3/4.4/4.6 and the Layer 1/2 dependencies. New
+`storage/read_historical_result.py` validates the exact staged request,
+streams and retention types; it reads committed facts and every partial
+retention/continuity proof in one explicit SQLite transaction and returns
+the typed result. Pending-boundary acknowledgements stay explicit. See
+`testing/A3_HISTORICAL_READ_OWNER.md`. Focused 5 passed; three selected
+mutants killed. Full V3 2,981 passed (seed 3145); mypy 98 sources, Ruff
+lint/format and diff check passed. Next: supported-window metadata pruning,
+maintenance/read integration and critical A3 review. A3 remains open.
+No push or merge.

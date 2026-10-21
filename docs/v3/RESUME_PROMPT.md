@@ -943,6 +943,15 @@ the bounded durable historical reader with independent retention and typed
 observation coverage, after reading Layer 0 §§4.0–4.4/4.6 and dependencies.
 No push or merge.
 
+## Latest next action — A3 one-transaction historical read, 2026-10-21
+
+`ReadHistoricalResult` validates staged partial readers and composes every
+retention/continuity proof with committed facts inside one explicit SQLite
+transaction; see `testing/A3_HISTORICAL_READ_OWNER.md` and the final
+`WORKING_CONTEXT` checkpoint. Next: supported-window metadata pruning,
+maintenance/read integration and critical A3 review. Planning `23d3e9d`
+remains authoritative and read-only. No push or merge.
+
 ## Latest next action — A3 ordinary stream-loss read, 2026-10-21
 
 `ReadStreamQueueLossCoverage` reads required ordinary overflow streams from
