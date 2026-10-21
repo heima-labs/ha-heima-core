@@ -973,3 +973,12 @@ validates exact committed seed evidence and keeps later epochs independent.
 See `testing/A3_GLOBAL_QUEUE_COVERAGE.md` and the last `WORKING_CONTEXT`
 checkpoint for final gate results. Next: build process/clock/source coverage,
 retention and record retrieval before claiming A3 complete. No push or merge.
+
+## Latest next action — planning 23d3e9d reconciled, 2026-10-21
+
+Read `testing/SPEC_RECONCILIATION_20261021.md`. Planning is authoritative
+at `23d3e9d` and read-only. Before resuming A3, fix the missing reserved
+`system.health` claim and duplicate Sensor read-path admission in separate
+verified blocks, each with a failing regression first. Then resume A3's
+process/clock/source coverage, retention and typed record retrieval. No
+push, merge or deploy.

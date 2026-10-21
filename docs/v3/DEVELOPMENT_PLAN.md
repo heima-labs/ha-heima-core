@@ -1,5 +1,15 @@
 # Heima V3 — piano di sviluppo per dipendenze
 
+## Riconciliazione planning 23d3e9d — 2026-10-21
+
+Prima di riprendere A3, correggere due violazioni del contratto ora autorevole:
+il claim riservato `system.health` mancante e due Sensor candidati sullo
+stesso readable signal path. Ciascuna correzione è un blocco separato con
+regressione fallente, cinque tecniche, gate V3 completo e commit. Il resto
+degli impatti CA4-133–150 è classificato in
+`testing/SPEC_RECONCILIATION_20261021.md` per A4/B1/C1/C2/D2. Poi continuare
+A3, A4, B1 e C1 nell'ordine di dipendenza già definito sotto.
+
 ## Integrazione CA4-118–126 — ordine delle dipendenze (2026-10-19)
 
 Queste voci sono lavoro futuro, non sottosistemi implementati in questo blocco.

@@ -4876,3 +4876,15 @@ mutants killed. Full V3: 2,895 passed at seed 3145; mypy 83 sources, Ruff
 lint/format and diff check passed. Next: compose process/clock/source
 coverage and retention with typed record retrieval; prune historical seed
 references only when no supported read needs them. No push or merge.
+
+## Checkpoint — riconciliazione planning 23d3e9d, 2026-10-21
+
+Implementation `f090342` pulito; planning `23d3e9d` pulito e solo lettura.
+Letti diff Layer 0–2 `e92234c..23d3e9d`, registry, workflow, backlog
+CA4-133–150 e piano. La matrice `testing/SPEC_RECONCILIATION_20261021.md`
+classifica gli impatti su codice/test e fasi. Due violazioni già presenti:
+manca il claim riservato `system.health` e il candidato Sensor accetta due
+producers sullo stesso readable signal path. Correggere ognuna in un blocco
+separato con regressione fallente, cinque tecniche e gate completo; poi
+riprendere A3 con la nuova spec. Nessun test runtime eseguito in questa sola
+riconciliazione. Nessun push, merge o deploy.
