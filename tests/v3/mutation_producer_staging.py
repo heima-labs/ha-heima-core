@@ -99,6 +99,24 @@ MUTATIONS = (
         "test_exact_core_reservations_always_included",
     ),
     (
+        "omit_system_health_claim",
+        '    FactTypeClaim("system.health", "layer6.system_health", "event"),\n',
+        "",
+        "test_exact_core_reservations_always_included",
+    ),
+    (
+        "wrong_system_health_owner",
+        '    FactTypeClaim("system.health", "layer6.system_health", "event"),',
+        '    FactTypeClaim("system.health", "layer0.system_health", "event"),',
+        "test_every_reserved_claim_protects_owner_and_kind",
+    ),
+    (
+        "wrong_system_health_kind",
+        '    FactTypeClaim("system.health", "layer6.system_health", "event"),',
+        '    FactTypeClaim("system.health", "layer6.system_health", "state"),',
+        "test_every_reserved_claim_protects_owner_and_kind",
+    ),
+    (
         "StaticStateClaim_frozen",
         "@dataclass(frozen=True, slots=True)\nclass StaticStateClaim:",
         "@dataclass(frozen=False, slots=True)\nclass StaticStateClaim:",

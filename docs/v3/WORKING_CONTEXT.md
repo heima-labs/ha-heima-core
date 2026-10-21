@@ -4888,3 +4888,15 @@ producers sullo stesso readable signal path. Correggere ognuna in un blocco
 separato con regressione fallente, cinque tecniche e gate completo; poi
 riprendere A3 con la nuova spec. Nessun test runtime eseguito in questa sola
 riconciliazione. Nessun push, merge o deploy.
+
+## Checkpoint — claim riservato system.health, 2026-10-21
+
+Planning `23d3e9d` Layer 0 §4 / Layer 1 §3.1 / CA4-143. Regressione
+introdotta e fallita prima della correzione (assenza nel set core e collisione
+con altro owner). `runtime/producer_staging.py` riserva ora l'esatto claim
+evento a `layer6.system_health`. Suite focalizzata 82 passati; 29/29 mutanti
+selezionati uccisi, compresi tre nuovi. Si veda
+`testing/SYSTEM_HEALTH_CLAIM_RECONCILIATION.md`. Full V3 2,896 passati
+(seed 3145), mypy 83 sorgenti, Ruff lint/format e diff check passati.
+Prossimo blocco: correggere la duplicazione del readable signal path nello
+staging Sensor con regressione prima del fix. Nessun push o merge.
