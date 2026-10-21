@@ -1052,3 +1052,12 @@ is authoritative and read-only. No push or merge.
 checkpoint. Next: atomic background pruning with protected latest state,
 count/global pressure and coverage markers; then compose the typed read.
 Planning `23d3e9d` is authoritative and read-only. No push or merge.
+
+## Latest next action — A3 ordinary time pruning, 2026-10-21
+
+`PruneExpiredFacts` performs ordinary time-based deletion in one transaction
+with cutoff update, protecting each latest state; see
+`testing/A3_TIME_PRUNING.md` and final `WORKING_CONTEXT` checkpoint. Next:
+per-type count ceiling and global watermark with stream-scoped early-pruning
+markers, then typed historical-result composition. Planning `23d3e9d` is
+authoritative and read-only. No push or merge.

@@ -5024,3 +5024,18 @@ mutants killed. Full V3 2,953 passed (seed 3145); mypy 92 sources, Ruff
 lint/format and diff check passed. Next: atomic
 background pruning with latest-state protection and exact coverage markers,
 then typed historical-result composition. No push or merge.
+
+## Checkpoint — A3 ordinary time pruning, 2026-10-21
+
+At implementation parent `3ada10e` and planning `23d3e9d`, reread Layer 0
+§4.3 acceptance for stable/latest state, superseded state and events.
+`storage/time_pruning.py` validates committed facts and bindings, removes
+expired superseded state and event records in background, protects latest
+state by FactIdentityKey, and advances the durable type cutoff atomically
+only when deletion occurs. Count/global pressure remains separate. See
+`testing/A3_TIME_PRUNING.md`. Focused 6 passed; four selected mutants
+killed. Full V3 2,959 passed (seed 3145); mypy 93 sources, Ruff lint and
+diff check passed. Format check and focused six passed after one test
+formatting fix. Next: per-type count ceiling,
+global watermark and early-pruning marker composition, then historical
+result composition. No push or merge.
