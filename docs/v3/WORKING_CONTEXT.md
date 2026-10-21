@@ -4913,3 +4913,18 @@ passati; 9/9 mutanti selezionati uccisi. Si veda
 (seed 3145), mypy 83 sorgenti, Ruff lint/format e diff check passati.
 Prossimo: riprendere A3 da planning `23d3e9d`, coverage process/clock/source,
 retention e recupero tipizzato. Nessun push o merge.
+
+## Checkpoint — A3 clock-gap read, 2026-10-21
+
+At implementation parent `31d818c` and clean planning `23d3e9d`, reread
+Layer 0 §§3.5/4.4, the registry closure and existing clock SQL/coverage.
+`storage/read_clock_gap_coverage.py` reads durable opening/closing rows by
+gap id in one SQLite transaction. Open gaps continue through the requested
+end; malformed/orphan/reversed metadata and pending acknowledgements cannot
+certify completeness. This is one partial coverage input. See
+`testing/A3_CLOCK_GAP_READ.md`: focused 7 passed, 4 selected mutants killed.
+Full V3: 2,908 passed (seed 3145); mypy 84 sources, Ruff lint/format and
+diff check passed. Next: compose process/clock/queue/global
+and required-source coverage with retention and typed record retrieval; keep
+historical seed pruning separate until supported windows are known. No push
+or merge.

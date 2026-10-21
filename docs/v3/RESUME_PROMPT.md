@@ -982,3 +982,12 @@ at `23d3e9d` and read-only. Before resuming A3, fix the missing reserved
 verified blocks, each with a failing regression first. Then resume A3's
 process/clock/source coverage, retention and typed record retrieval. No
 push, merge or deploy.
+
+## Latest next action — A3 durable clock-gap read, 2026-10-21
+
+Planning `23d3e9d` is authoritative and read-only. `ReadClockGapCoverage`
+reads durable clock boundaries as one partial coverage source; see
+`testing/A3_CLOCK_GAP_READ.md`. The spec reconciliation and two corrections
+are recorded in the latest `WORKING_CONTEXT` checkpoints. Next: assemble
+process/clock/queue/global and source coverage, then retention and typed
+record retrieval. Do not claim A3 complete yet. No push or merge.
