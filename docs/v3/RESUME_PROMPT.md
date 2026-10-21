@@ -1008,3 +1008,13 @@ caller-supplied staged value decoder to restore named frozen values; see
 `testing/A3_QUEUED_FACT_CODEC.md`. Next: durable record selection,
 retention/pruning metadata and source availability before composing a full
 historical result. Planning `23d3e9d` is read-only. No push or merge.
+
+## Latest next action — A3 durable record selection, 2026-10-21
+
+`ReadHistoryRecords` retrieves declared committed state/event streams and
+state predecessors with an expression index; see
+`testing/A3_HISTORY_RECORD_SELECTION.md` and the last `WORKING_CONTEXT`
+checkpoint for final gate results. This is record selection only. Next:
+durable retention/pruning metadata and required-source availability, then
+combine all A3 inputs into one typed historical result. Planning `23d3e9d`
+remains authoritative and read-only. No push or merge.

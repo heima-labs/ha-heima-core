@@ -4955,3 +4955,18 @@ non-equivalent mutants killed. Full V3: 2,923 passed (seed 3145); mypy 86
 sources, Ruff lint/format and diff check passed. Next: durable record
 selection plus pruning metadata and source availability; A3 is still open.
 No push or merge.
+
+## Checkpoint — A3 durable record selection, 2026-10-21
+
+At implementation parent `54624d8` and clean planning `23d3e9d`, reread
+Layer 0 §§4.0–4.4 and Layer 1 fact/time dependencies.
+`storage/history_record_selection.py` stages an expression index over
+existing and future committed facts and selects declared state/event streams
+in a transaction. State selection keeps the latest at-or-before predecessor
+and later ordered transitions; event selection follows both endpoint bits.
+Orphan/mismatched rows fail closed. It does not claim historical coverage.
+See `testing/A3_HISTORY_RECORD_SELECTION.md`. Focused 6 passed; four
+selected mutants killed. Full V3 2,929 passed (seed 3145); mypy 87
+sources, Ruff lint/format and diff check passed. Next: durable
+retention/pruning metadata and source availability, then compose the typed
+historical result. No push or merge.
