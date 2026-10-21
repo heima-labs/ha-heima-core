@@ -5121,3 +5121,18 @@ mutants killed. Full V3 2,989 passed (seed 3145); mypy 100 sources, Ruff
 lint/format and diff check passed. Next: historical baseline reference
 pruning, maintenance integration and critical A3 review. A3 remains open.
 No push or merge.
+
+## Checkpoint — A3 pruned historical seed proof, 2026-10-21
+
+At implementation parent `354d2ac` and planning `23d3e9d`, reread Layer 0
+§§4.3/4.4/4.6. A failing regression showed that legitimate ordinary time
+pruning of a superseded baseline seed made later global-overflow coverage
+unknown. `read_global_queue_coverage.py` now uses the durable seed ledger
+and cycle marker when an applied type cutoff or stream early-pruning marker
+explains the fact's absence. Unexplained deletion and present corruption
+stay unknown. See `testing/A3_PRUNED_SEED_PROOF.md`. Focused 16 passed;
+seven selected mutants killed. Full V3 2,992 passed (seed 3145); mypy
+100 sources, Ruff lint/format and diff check passed. Next: prune historical
+baseline references only after supported reads no longer need them; then
+integrate maintenance and perform critical A3 review. A3 remains open.
+No push or merge.

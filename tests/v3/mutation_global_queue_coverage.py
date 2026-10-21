@@ -34,6 +34,24 @@ MUTATIONS = (
         "False",
         "test_seed_from_wrong_invalidation_generation_is_unknown",
     ),
+    (
+        "ignore_time_pruned_seed_ledger",
+        "if fact_row is None:",
+        "if False:",
+        "test_time_pruned_seed_ledger_remains_valid_for_later_supported_window",
+    ),
+    (
+        "exclude_exact_count_pruning_marker",
+        "marker >= when",
+        "marker > when",
+        "test_count_pruned_seed_ledger_remains_valid_for_later_window",
+    ),
+    (
+        "accept_unproven_missing_seed_fact",
+        'raise ValueError("Historical seed lacks a durable pruning boundary")',
+        "pass",
+        "test_broken_historical_fact_proof_is_unknown",
+    ),
 )
 
 

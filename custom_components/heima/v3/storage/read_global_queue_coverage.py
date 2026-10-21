@@ -41,7 +41,47 @@ def _seed_instant(
         fact_row = cursor.fetchone()
     finally:
         cursor.close()
-    if fact_row is None or fact_row[0] != "state" or type(fact_row[1]) is not bytes:
+    if fact_row is None:
+        # A seed was verified when its ledger row was written. The fact may
+        # later be deleted by retention; require a durable deletion boundary
+        # from that path before using the ledger as the remaining proof.
+        cursor = connection.execute(
+            """SELECT completed_at FROM cycle_commit_markers_v1
+               WHERE run_id = ? AND cycle_id = ?""",
+            (run_id, cycle_id),
+        )
+        try:
+            cycle = cursor.fetchone()
+        finally:
+            cursor.close()
+        if cycle is None:
+            raise ValueError("Historical seed lacks its committed cycle")
+        when = validate_instant(cycle[0])
+        if when < epoch.invalidated_at:
+            raise ValueError("Historical seed instant predates invalidation")
+        cursor = connection.execute(
+            "SELECT last_cutoff FROM fact_type_time_pruning_v1 WHERE fact_type = ?",
+            (binding.fact_type,),
+        )
+        try:
+            cutoff_row = cursor.fetchone()
+        finally:
+            cursor.close()
+        cursor = connection.execute(
+            """SELECT last_early_pruning_at FROM stream_early_pruning_v1
+               WHERE stream_ref = ?""",
+            (binding.stream_ref,),
+        )
+        try:
+            marker_row = cursor.fetchone()
+        finally:
+            cursor.close()
+        cutoff = None if cutoff_row is None else validate_instant(cutoff_row[0])
+        marker = None if marker_row is None else validate_instant(marker_row[0])
+        if not ((cutoff is not None and cutoff > when) or (marker is not None and marker >= when)):
+            raise ValueError("Historical seed lacks a durable pruning boundary")
+        return when
+    if fact_row[0] != "state" or type(fact_row[1]) is not bytes:
         raise ValueError("Historical seed lacks its committed state fact")
     encoded = fact_row[1]
     projection = json.loads(encoded)

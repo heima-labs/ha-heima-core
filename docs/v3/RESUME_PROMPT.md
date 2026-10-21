@@ -1115,3 +1115,12 @@ windows, and a durable per-stream floor makes older reads untrusted; see
 checkpoint. Next: historical baseline reference pruning, maintenance
 integration and critical A3 review. Planning `23d3e9d` remains authoritative
 and read-only. No push or merge.
+
+## Latest next action — A3 pruned historical seed proof, 2026-10-21
+
+The global-overflow reader now accepts a durable historical seed ledger when
+time/count pruning legitimately removed its fact, but still rejects an
+unexplained absence; see `testing/A3_PRUNED_SEED_PROOF.md` and the final
+`WORKING_CONTEXT` checkpoint. Next: bounded historical seed-reference
+pruning, maintenance integration and critical A3 review. Planning `23d3e9d`
+remains authoritative and read-only. No push or merge.
