@@ -18,6 +18,9 @@ from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fac
 from custom_components.heima.v3.runtime.queue_loss import LossStreamBinding, open_global_loss
 from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
 from custom_components.heima.v3.storage.count_pruning import EnforceCountCeilings
+from custom_components.heima.v3.storage.prune_historical_seeds import (
+    PruneHistoricalBaselineSeeds,
+)
 from custom_components.heima.v3.storage.read_global_queue_coverage import ReadGlobalQueueCoverage
 from custom_components.heima.v3.storage.sqlite_baseline_validity import (
     BaselineSeedWrite,
@@ -281,6 +284,56 @@ def test_property_later_seed_ends_every_prior_unseeded_epoch(seed_second):
         add_seed(owner, second, seed_fact(when=seed_second, cycle=seed_second), "later")
         assert read(owner, 30, seed_second, include_end=False).reasons == ("queue_overflow",)
         assert read(owner, seed_second, 45).status == "complete"
+
+
+def test_old_seed_reference_pruned_only_after_next_seed_exits_supported_window(tmp_path):
+    owner = writer(tmp_path / "global.db")
+    first = epoch()
+    owner.run(GlobalEpochWrite("epoch", first))
+    close(owner)
+    add_seed(owner, first, seed_fact())
+    second = epoch(first=20, invalidated=24, cycle=24)
+    owner.run(GlobalEpochWrite("later", second))
+    close(owner, "later", when=30, cycle=30)
+    add_seed(owner, second, seed_fact(when=33, cycle=33), "later")
+
+    def prune_at(second):
+        now = format_instant(START + timedelta(days=14, seconds=second))
+        return owner.run(
+            PruneHistoricalBaselineSeeds(now, (STATE,), (RetentionTypeWindow("signal", ()),))
+        )
+
+    assert prune_at(32) == 0
+    assert read(owner, 12, 19).status == "complete"
+    assert prune_at(33) == 1
+    assert prune_at(40) == 0
+    assert owner.run(
+        lambda db: db.execute("SELECT epoch_id FROM state_baseline_seed_history_v1").fetchall()
+    ) == [("later",)]
+    assert read(owner, 33, 45).status == "complete"
+    assert read(owner, 12, 19).reasons == ("queue_overflow",)
+
+
+@seed(3145)
+@settings(max_examples=12)
+@given(st.integers(min_value=25, max_value=40))
+def test_property_seed_reference_pruning_follows_next_seed_floor(floor_second):
+    with TemporaryDirectory() as directory:
+        owner = writer(Path(directory) / "global.db")
+        first = epoch()
+        owner.run(GlobalEpochWrite("epoch", first))
+        close(owner)
+        add_seed(owner, first, seed_fact())
+        second = epoch(first=20, invalidated=24, cycle=24)
+        owner.run(GlobalEpochWrite("later", second))
+        close(owner, "later", when=30, cycle=30)
+        add_seed(owner, second, seed_fact(when=33, cycle=33), "later")
+        now = format_instant(START + timedelta(days=14, seconds=floor_second))
+        deleted = owner.run(
+            PruneHistoricalBaselineSeeds(now, (STATE,), (RetentionTypeWindow("signal", ()),))
+        )
+        assert deleted == int(floor_second >= 33)
+        assert read(owner, 33, 45).status == "complete"
 
 
 def test_missing_closure_receipt_and_invalid_epoch_fail_closed(tmp_path):

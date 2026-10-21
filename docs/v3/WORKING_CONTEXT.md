@@ -5149,3 +5149,16 @@ eight selected mutants killed. Full V3 2,994 passed (seed 3145); mypy
 100 sources, Ruff lint/format and diff check passed. Next: bounded
 historical seed-reference pruning, maintenance integration and critical
 A3 review. A3 remains open. No push or merge.
+
+## Checkpoint — A3 historical seed-reference pruning, 2026-10-21
+
+At implementation parent `c755637` and planning `23d3e9d`, reread Layer 0
+§§4.3/4.4/4.6. New `storage/prune_historical_seeds.py` deletes an older
+per-key/per-epoch seed reference only after a later valid seed for the same
+key is at or before the staged supported-read floor. It preserves the
+newest reference and validates durable proof before deletion. See
+`testing/A3_PRUNE_HISTORICAL_SEEDS.md`. Focused 20 passed; three selected
+mutants killed. Full V3 2,996 passed (seed 3145); mypy 101 sources, Ruff
+lint/format and diff check passed. Next: integrate A3 maintenance in one
+ordered owner, then run a critical A3 contract review. A3 remains open.
+No push or merge.

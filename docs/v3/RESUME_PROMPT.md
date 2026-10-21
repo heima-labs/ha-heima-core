@@ -1132,3 +1132,12 @@ for that key; see `testing/A3_LATER_EPOCH_SEED.md` and the final
 `WORKING_CONTEXT` checkpoint. Next: bounded historical seed-reference
 pruning, maintenance integration and critical A3 review. Planning
 `23d3e9d` remains authoritative and read-only. No push or merge.
+
+## Latest next action — A3 historical seed-reference pruning, 2026-10-21
+
+`PruneHistoricalBaselineSeeds` removes a superseded historical reference
+only when the later valid seed is outside all staged supported windows;
+see `testing/A3_PRUNE_HISTORICAL_SEEDS.md` and the final
+`WORKING_CONTEXT` checkpoint. Next: one ordered A3 maintenance owner and
+critical A3 review. Planning `23d3e9d` remains authoritative and read-only.
+No push or merge.
