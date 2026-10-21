@@ -932,3 +932,13 @@ tests with seed 3145. Read `testing/A2_CRITICAL_REVIEW_20261020.md` for its
 explicit A1/A4 integration boundaries. A2 is closed as the mechanism
 dependency for A3. Next: start A3 with the current Layer 0 §4.4 owning text
 and registry dependency closure. No push or merge.
+
+## Latest next action — A3 watermark owner, 2026-10-21
+
+`ContinuityWatermarkOwner` now persists a complete accepted prefix through a
+matched SQLite receipt and retains the exact barrier across uncertain writes.
+Full V3 2,864 passed at seed 3145; mypy 81 sources, Ruff and four selected
+mutants passed. See `testing/A3_WATERMARK_OWNER.md`. A3 is open: next build
+the bounded durable historical reader with independent retention and typed
+observation coverage, after reading Layer 0 §§4.0–4.4/4.6 and dependencies.
+No push or merge.

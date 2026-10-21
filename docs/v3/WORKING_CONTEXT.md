@@ -4812,3 +4812,20 @@ health-snapshot publication and orderly stop remain A1/A4 work; historical
 reads and the recurring watermark owner remain A3. This review changed no
 source and ran no new mutants, HA test or hardware benchmark. Next: first A3
 bounded block from current Layer 0 §4.4 and dependencies. No push or merge.
+
+## Checkpoint — A3 matched continuity watermark owner, 2026-10-21
+
+At clean parent `a95f055`, planning was clean at `e92234c` and Layer 0 §4.4,
+§4.6, §13 plus state-history/retention dependencies were reread. The new
+`storage/continuity_watermark_owner.py` composes a complete accepted prefix
+with the existing monotonic SQLite watermark and serialized writer. It keeps
+the exact barrier through uncertain COMMIT, blocks newer ticks until retry,
+and retires accounted identifiers only after the matched receipt. An empty
+period advances; pending audit/loss and failed audit-construction blockers do
+not. See `testing/A3_WATERMARK_OWNER.md`. Full V3: 2,864 passed (seed 3145);
+mypy 81 sources, Ruff lint/format and 4 selected owner mutants passed.
+The caller still owns the 60-second schedule and complete producer inventory;
+this block is not a historical reader or complete A3. Next: implement the
+bounded durable historical read with independent retention and typed
+observation coverage, using current Layer 0 §§4.0–4.4/4.6 and their registry
+closure. No push, merge or deployment.
