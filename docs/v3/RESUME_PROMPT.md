@@ -1061,3 +1061,12 @@ with cutoff update, protecting each latest state; see
 per-type count ceiling and global watermark with stream-scoped early-pruning
 markers, then typed historical-result composition. Planning `23d3e9d` is
 authoritative and read-only. No push or merge.
+
+## Latest next action — A3 per-type count ceiling, 2026-10-21
+
+`count_pruning.py` applies the 50,000-record per-type ceiling with protected
+latest state and atomic stream-scoped early-pruning markers; time pruning
+shares its validated inventory. See `testing/A3_COUNT_PRUNING.md` and final
+`WORKING_CONTEXT` checkpoint. Next: 512 MiB global watermark and typed
+historical-result composition. Planning `23d3e9d` is authoritative and
+read-only. No push or merge.

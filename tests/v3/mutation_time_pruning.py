@@ -7,30 +7,33 @@ import sys
 import tempfile
 from pathlib import Path
 
-SOURCE = "custom_components/heima/v3/storage/time_pruning.py"
 TEST = "tests/v3/storage/test_time_pruning.py"
 MUTATIONS = (
     (
+        "custom_components/heima/v3/storage/time_pruning.py",
         "evict_latest_state",
-        'if kind == "state" and latest[(fact.fact_type, fact.where)] == (',
-        "if False and latest[(fact.fact_type, fact.where)] == (",
+        'row.kind == "state"',
+        "False",
         "test_no_deletion_leaves_no_irreversible_cutoff",
     ),
     (
+        "custom_components/heima/v3/storage/time_pruning.py",
         "retain_old_event",
-        "if fact.when >= cutoff:",
-        'if fact.when >= cutoff or kind == "event":',
+        "if row.fact.when >= cutoff:",
+        'if row.fact.when >= cutoff or row.kind == "event":',
         "test_time_prunes_superseded_state_and_old_event_but_protects_stable_state",
     ),
     (
+        "custom_components/heima/v3/storage/time_pruning.py",
         "omit_durable_cutoff",
         "AdvanceTimePruningFloor(item.fact_type, cutoff)(connection)",
         "pass",
         "test_time_prunes_superseded_state_and_old_event_but_protects_stable_state",
     ),
     (
+        "custom_components/heima/v3/storage/retained_fact_inventory.py",
         "trust_wrong_kind",
-        "if binding != (kind,):",
+        "if binding is None or binding[1] != kind or type(binding[0]) is not str:",
         "if False:",
         "test_conflicting_kind_fails_closed_before_any_deletion",
     ),
@@ -44,8 +47,6 @@ def main() -> None:
         for name in ("custom_components", "tests"):
             shutil.copytree(root / name, work / name, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copyfile(root / "pytest-v3.ini", work / "pytest-v3.ini")
-        source = work / SOURCE
-        original = source.read_text()
         command = [
             sys.executable,
             "-m",
@@ -69,7 +70,9 @@ def main() -> None:
         )
         if baseline.returncode != 0:
             raise SystemExit("Time pruning baseline failed:\n" + baseline.stdout + baseline.stderr)
-        for name, target, replacement, expected in MUTATIONS:
+        for path, name, target, replacement, expected in MUTATIONS:
+            source = work / path
+            original = source.read_text()
             if original.count(target) != 1:
                 raise SystemExit("Time pruning mutation target changed: " + name)
             source.write_text(original.replace(target, replacement, 1))

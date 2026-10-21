@@ -5039,3 +5039,17 @@ diff check passed. Format check and focused six passed after one test
 formatting fix. Next: per-type count ceiling,
 global watermark and early-pruning marker composition, then historical
 result composition. No push or merge.
+
+## Checkpoint — A3 per-type count ceiling, 2026-10-21
+
+At implementation parent `0f4d472` and planning `23d3e9d`, reread Layer 0
+§4.3 and count/stream-isolation acceptance. The validated retained-fact
+inventory is shared by time pruning and new `storage/count_pruning.py`.
+Count maintenance defaults to 50,000 records per type, deletes oldest
+evictable records, protects each latest state, and writes per-stream latest
+evicted instants atomically. Protected cardinality over limit is reported.
+See `testing/A3_COUNT_PRUNING.md`. Count/time focused 11 passed; four new
+mutants and four existing time-prune mutants killed. Full V3 2,964 passed
+(seed 3145); mypy 95 sources, Ruff lint/format and diff check passed.
+Next: 512 MiB global watermark, then historical result
+composition. No push or merge.
