@@ -1035,3 +1035,11 @@ see `testing/A3_SOURCE_AGE_GAP_SQL.md` and final `WORKING_CONTEXT` checkpoint.
 Next: durable retention metadata/pruning, then compose all A3 coverage and
 selected records into the typed historical result. Planning `23d3e9d` is
 authoritative and read-only. No push or merge.
+
+## Latest next action — A3 early-pruning metadata, 2026-10-21
+
+`sqlite_retention_markers.py` persists and reads per-stream last early-pruned
+fact instants; see `testing/A3_EARLY_PRUNING_MARKERS.md` and the final
+`WORKING_CONTEXT` checkpoint. Next: effective retention floor and atomic
+pruning owner, then compose the typed historical result. Planning `23d3e9d`
+is authoritative and read-only. No push or merge.

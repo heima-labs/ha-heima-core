@@ -4997,3 +4997,16 @@ selected mutants killed. Full V3 2,942 passed (seed 3145); mypy 89 sources,
 Ruff lint/format and diff check passed. Next: durable
 retention metadata/pruning, then one typed historical read composition.
 No push or merge.
+
+## Checkpoint — A3 early-pruning metadata, 2026-10-21
+
+At implementation parent `ce59982` and planning `23d3e9d`, reread Layer 0
+§4.3. `storage/sqlite_retention_markers.py` stores monotonic per-stream
+latest-evicted-fact instants and reads them with durable binding/floor trust.
+It is composable with an eventual atomic deletion but neither owns the
+retention window nor performs pruning. See
+`testing/A3_EARLY_PRUNING_MARKERS.md`. Focused 5 passed; three selected
+mutants killed. Full V3 2,947 passed (seed 3145); mypy 90 sources, Ruff
+lint/format and diff check passed. Next: effective
+retention-floor metadata and pruning owner, then historical composition.
+No push or merge.
