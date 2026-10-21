@@ -16,7 +16,7 @@ from .producer_staging import (
     StaticStateClaim,
     compose_fact_producers,
 )
-from .read_binding_inventory import AttributeReadBinding, StateReadBinding
+from .read_binding_inventory import AttributeReadBinding, ReadBinding, StateReadBinding
 from .room_staging import StagedRoomInventory, presentation_name_key
 from .sensor_input_staging import StagedSensorInput
 from .topology_staging import StagedTopology
@@ -150,6 +150,7 @@ def stage_sensor_candidates(
     if zones.rooms is not rooms or topology.rooms is not rooms:
         raise ValueError("Sensor spatial candidates must share one Room inventory")
     by_id: dict[str, SensorDefinition] = {}
+    seen_paths: set[ReadBinding] = set()
     name_keys: set[tuple[Location, str]] = set()
     claims: list[StaticStateClaim] = []
     for sensor in sensors:
@@ -158,6 +159,10 @@ def stage_sensor_candidates(
         sensor.__post_init__()
         if sensor.sensor_id in by_id:
             raise ValueError("Duplicate Sensor id")
+        read_path = sensor.sensor_input.read.binding
+        if read_path in seen_paths:
+            raise ValueError("Duplicate Sensor read path")
+        seen_paths.add(read_path)
         _physical_evidence(sensor)
         if sensor.related_opening_id is not None:
             matched_opening = topology.by_opening_id.get(sensor.related_opening_id)

@@ -8,6 +8,10 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.calendar_interpretation import (
+    stage_calendar_interpretation,
+    stage_keyword_classifier,
+)
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
 from custom_components.heima.v3.runtime.numeric_interpretation import (
     NumericInterpretation,
@@ -15,6 +19,8 @@ from custom_components.heima.v3.runtime.numeric_interpretation import (
     stage_quantitative_unit_contract,
 )
 from custom_components.heima.v3.runtime.read_binding_inventory import (
+    AttributeReadBinding,
+    CalendarWindowReadBinding,
     StagedSensorRead,
     StateReadBinding,
 )
@@ -35,9 +41,11 @@ def _rooms():
     )
 
 
-def _mapped(sensor_id="sensor-a", entity_id="sensor.same"):
+def _mapped(sensor_id="sensor-a", entity_id=None):
     return stage_sensor_input(
-        StagedSensorRead(sensor_id, StateReadBinding(entity_id)),
+        StagedSensorRead(
+            sensor_id, StateReadBinding(f"sensor.{sensor_id}" if entity_id is None else entity_id)
+        ),
         stage_mapping_interpretation({"on": True}, default=False),
     )
 
@@ -70,15 +78,96 @@ def _stage(*sensors, openings=()):
     )
 
 
-def test_two_sensors_may_read_one_entity_and_claim_distinct_facts():
-    left = SensorDefinition(_mapped("left"), Location("room", room_id="living"), "light.enabled")
-    right = SensorDefinition(_mapped("right"), Location("room", room_id="living"), "light.mode")
+def test_two_sensors_may_read_distinct_paths_of_one_entity():
+    left = SensorDefinition(
+        _mapped("left", "sensor.same"), Location("room", room_id="living"), "light.enabled"
+    )
+    right_input = stage_sensor_input(
+        StagedSensorRead("right", AttributeReadBinding("sensor.same", "mode")),
+        stage_mapping_interpretation({"on": True}, default=False),
+    )
+    right = SensorDefinition(right_input, Location("room", room_id="living"), "light.mode")
     candidate = _stage(left, right)
     assert tuple(candidate.by_id) == ("left", "right")
     assert tuple(claim.fact_type for claim in candidate.producers.state_claims) == (
         "light.enabled",
         "light.mode",
     )
+
+
+def test_two_sensors_on_same_readable_path_are_rejected():
+    left = SensorDefinition(
+        _mapped("left", "sensor.same"), Location("room", room_id="living"), "light.enabled"
+    )
+    right = SensorDefinition(
+        _mapped("right", "sensor.same"), Location("room", room_id="living"), "light.mode"
+    )
+    with pytest.raises(ValueError, match="read path"):
+        _stage(left, right)
+
+
+def test_same_path_in_different_locations_is_still_one_readable_signal():
+    left = SensorDefinition(
+        _mapped("left", "sensor.same"), Location("room", room_id="living"), "light.enabled"
+    )
+    right = SensorDefinition(
+        _mapped("right", "sensor.same"), Location("room", room_id="bed"), "light.mode"
+    )
+    with pytest.raises(ValueError, match="read path"):
+        _stage(left, right)
+
+
+def test_distinct_attributes_of_one_entity_are_distinct_readable_paths():
+    def sensor(sensor_id, attribute, fact_type):
+        return SensorDefinition(
+            stage_sensor_input(
+                StagedSensorRead(sensor_id, AttributeReadBinding("climate.room", attribute)),
+                stage_mapping_interpretation({"on": True}, default=False),
+            ),
+            Location("room", room_id="living"),
+            fact_type,
+        )
+
+    assert (
+        len(
+            _stage(
+                sensor("left", "mode", "climate.mode"), sensor("right", "fan", "climate.fan")
+            ).sensors
+        )
+        == 2
+    )
+    with pytest.raises(ValueError, match="read path"):
+        _stage(sensor("left", "mode", "climate.mode"), sensor("right", "mode", "climate.fan"))
+
+
+def test_two_calendar_sensors_on_one_calendar_path_are_rejected():
+    classifier = stage_keyword_classifier({"vacation": ["holiday"]}, ["vacation"])
+
+    def sensor(sensor_id, fact_type):
+        return SensorDefinition(
+            stage_sensor_input(
+                StagedSensorRead(sensor_id, CalendarWindowReadBinding("calendar.home")),
+                stage_calendar_interpretation(classifier),
+            ),
+            Location("casa"),
+            fact_type,
+        )
+
+    with pytest.raises(ValueError, match="read path"):
+        _stage(sensor("left", "calendar.vacation"), sensor("right", "calendar.holiday"))
+
+
+@given(
+    st.text(alphabet="abc", min_size=1, max_size=5), st.text(alphabet="abc", min_size=1, max_size=5)
+)
+def test_state_read_path_identity_property(left_entity, right_entity):
+    left = SensorDefinition(_mapped("left", left_entity), Location("casa"), "light.enabled")
+    right = SensorDefinition(_mapped("right", right_entity), Location("casa"), "light.mode")
+    if left_entity == right_entity:
+        with pytest.raises(ValueError, match="read path"):
+            _stage(left, right)
+    else:
+        assert len(_stage(left, right).sensors) == 2
 
 
 def test_same_fact_type_in_distinct_rooms_is_valid_but_same_pair_is_not():

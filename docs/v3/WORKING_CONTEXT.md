@@ -4900,3 +4900,16 @@ selezionati uccisi, compresi tre nuovi. Si veda
 (seed 3145), mypy 83 sorgenti, Ruff lint/format e diff check passati.
 Prossimo blocco: correggere la duplicazione del readable signal path nello
 staging Sensor con regressione prima del fix. Nessun push o merge.
+
+## Checkpoint — Sensor readable signal path, 2026-10-21
+
+Planning `23d3e9d` Layer 2 §3 / CA4-140. Una regressione ha prima
+dimostrato che due Sensor con ID e fact diversi sul medesimo StateReadBinding
+erano accettati. `runtime/sensor_staging.py` ora vieta il secondo binding
+identico per State, Attribute e Calendar, anche se cambiano Location o fact;
+percorsi distinti della stessa entità restano validi. Test focalizzati: 30
+passati; 9/9 mutanti selezionati uccisi. Si veda
+`testing/SENSOR_READ_PATH_RECONCILIATION.md`. Full V3 2,901 passati
+(seed 3145), mypy 83 sorgenti, Ruff lint/format e diff check passati.
+Prossimo: riprendere A3 da planning `23d3e9d`, coverage process/clock/source,
+retention e recupero tipizzato. Nessun push o merge.

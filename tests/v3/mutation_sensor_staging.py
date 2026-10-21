@@ -11,6 +11,18 @@ from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
     (
+        "accept_duplicate_read_path",
+        "        if read_path in seen_paths:",
+        "        if False:",
+        "same_readable_path_are_rejected",
+    ),
+    (
+        "forget_prior_read_paths",
+        "        seen_paths.add(read_path)",
+        "        pass",
+        "same_path_in_different_locations",
+    ),
+    (
         "accept_casa_evidence_as_wrong_scope",
         '    if sensor.where.scope not in ("room", "casa"):',
         '    if sensor.where.scope != "room":',
