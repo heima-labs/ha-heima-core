@@ -991,3 +991,12 @@ reads durable clock boundaries as one partial coverage source; see
 are recorded in the latest `WORKING_CONTEXT` checkpoints. Next: assemble
 process/clock/queue/global and source coverage, then retention and typed
 record retrieval. Do not claim A3 complete yet. No push or merge.
+
+## Latest next action — A3 retention assessment, 2026-10-21
+
+`assess_retention_coverage` now applies the Layer-0 per-stream rules from
+explicit time-floor, early-pruning and state-predecessor evidence. See
+`testing/A3_RETENTION_ASSESSMENT.md`. It does not read or prune SQLite.
+Next: durable retention metadata/pruning and a typed fact reader, then
+compose coverage with records. Planning `23d3e9d` is authoritative and
+read-only. No push or merge.

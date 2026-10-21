@@ -4928,3 +4928,16 @@ diff check passed. Next: compose process/clock/queue/global
 and required-source coverage with retention and typed record retrieval; keep
 historical seed pruning separate until supported windows are known. No push
 or merge.
+
+## Checkpoint — A3 retention assessment, 2026-10-21
+
+At clean implementation parent `36178ea` and planning `23d3e9d`, reread
+Layer 0 §§4.1/4.3/4.4 and Layer 1 value/instant dependencies. New pure
+`storage/retention_coverage.py` assesses a required stream set from explicit
+effective time floors, early-pruning markers and state predecessors. It
+returns truncated on absent or untrusted proof; it never mistakes an
+unavailable observation for pruning. See `testing/A3_RETENTION_ASSESSMENT.md`.
+Focused 6 passed; five selected mutants killed. Full V3: 2,914 passed
+(seed 3145); mypy 85 sources, Ruff lint/format and diff check passed. Next:
+durable retention metadata/pruning and typed fact read; composing complete
+historical results remains A3. No push or merge.
