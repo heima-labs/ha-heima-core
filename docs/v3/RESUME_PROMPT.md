@@ -942,3 +942,14 @@ mutants passed. See `testing/A3_WATERMARK_OWNER.md`. A3 is open: next build
 the bounded durable historical reader with independent retention and typed
 observation coverage, after reading Layer 0 §§4.0–4.4/4.6 and dependencies.
 No push or merge.
+
+## Latest next action — A3 ordinary stream-loss read, 2026-10-21
+
+`ReadStreamQueueLossCoverage` reads required ordinary overflow streams from
+durable SQLite metadata with conservative missing/corrupt/pending handling.
+It is partial coverage; global overflow, baseline validity, source gaps,
+retention and record retrieval remain A3 work. Full V3 2,878 passed with
+seed 3145; mypy 82 sources, Ruff and four selected mutants passed. See
+`testing/A3_STREAM_QUEUE_LOSS_READ.md`. Next: global overflow epoch and
+per-key baseline coverage after reading current Layer 0 §§4.4/4.6 and
+dependencies. No push or merge.

@@ -4829,3 +4829,19 @@ this block is not a historical reader or complete A3. Next: implement the
 bounded durable historical read with independent retention and typed
 observation coverage, using current Layer 0 §§4.0–4.4/4.6 and their registry
 closure. No push, merge or deployment.
+
+## Checkpoint — A3 ordinary stream queue-loss read, 2026-10-21
+
+At clean implementation parent `bd8a1b0` and clean planning `e92234c`,
+rechecked Layer 0 §§4.0, 4.4, 4.6 and the registry closure. New
+`storage/read_stream_queue_losses.py` reads only declared required stream
+bindings and their durable ordinary overflow intervals inside one SQLite
+transaction. It validates the exact durable stream identity, treats pending
+boundaries and malformed metadata conservatively, and clips inclusive losses
+using the existing endpoint-aware coverage calculation. It is one partial
+coverage input, not the full historical reader. See
+`testing/A3_STREAM_QUEUE_LOSS_READ.md`. Full V3: 2,878 passed (seed 3145);
+mypy 82 sources, Ruff lint/format, diff check and four selected mutants passed.
+Next: compose global overflow epochs and state-baseline validity into typed
+request coverage, then build retention and record retrieval. Durable loss-row
+pruning and full HA integration remain separate work. No push or merge.
