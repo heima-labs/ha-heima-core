@@ -1141,3 +1141,11 @@ see `testing/A3_PRUNE_HISTORICAL_SEEDS.md` and the final
 `WORKING_CONTEXT` checkpoint. Next: one ordered A3 maintenance owner and
 critical A3 review. Planning `23d3e9d` remains authoritative and read-only.
 No push or merge.
+
+## Latest next action — A3 startup schema integration, 2026-10-21
+
+HA startup now stages and checks the A3 historical schema and lookup index
+in its atomic schema transaction; see `testing/A3_STARTUP_SCHEMA.md` and
+the final `WORKING_CONTEXT` checkpoint. Next: one ordered background A3
+maintenance owner, then critical A3 contract review. Planning `23d3e9d`
+remains authoritative and read-only. No push or merge.

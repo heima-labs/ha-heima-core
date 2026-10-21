@@ -70,6 +70,30 @@ async def test_fresh_start_opens_one_durable_process_gap(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_startup_stages_complete_a3_history_schema(tmp_path):
+    path = tmp_path / "v3.sqlite3"
+    owner = await start_ha_runtime(path)
+    try:
+        with sqlite3.connect(path) as connection:
+            names = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_schema WHERE type IN ('table', 'index')"
+                )
+            }
+        assert {
+            "state_baseline_seed_history_v1",
+            "source_age_gap_boundaries_v1",
+            "source_age_gap_pruning_floor_v1",
+            "fact_type_time_pruning_v1",
+            "stream_early_pruning_v1",
+            "cycle_facts_history_lookup_v1",
+        } <= names
+    finally:
+        await owner.aclose()
+
+
+@pytest.mark.asyncio
 async def test_restart_reads_persisted_candidate_without_activating_it(tmp_path):
     path = tmp_path / "v3.sqlite3"
     first = await start_ha_runtime(path)
@@ -163,6 +187,11 @@ async def test_unclean_restart_reuses_one_open_gap(tmp_path):
         "global_queue_loss_epochs_v1",
         "global_queue_loss_closures_v1",
         "state_baseline_seeds_v1",
+        "state_baseline_seed_history_v1",
+        "source_age_gap_boundaries_v1",
+        "source_age_gap_pruning_floor_v1",
+        "fact_type_time_pruning_v1",
+        "stream_early_pruning_v1",
     ],
 )
 async def test_restart_restores_each_missing_persistence_table_without_closing_gap(
@@ -183,6 +212,24 @@ async def test_restart_restores_each_missing_persistence_table_without_closing_g
             assert connection.execute(
                 "SELECT count(*) FROM process_interruption_closures_v1"
             ).fetchone() == (0,)
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
+async def test_restart_restores_missing_history_index(tmp_path):
+    path = tmp_path / "v3.sqlite3"
+    first = await start_ha_runtime(path)
+    await first.aclose()
+    with sqlite3.connect(path) as connection:
+        connection.execute("DROP INDEX cycle_facts_history_lookup_v1")
+    restarted = await start_ha_runtime(path)
+    try:
+        assert restarted.interruption_id == 1
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT name FROM sqlite_schema WHERE name = 'cycle_facts_history_lookup_v1'"
+            ).fetchone() == ("cycle_facts_history_lookup_v1",)
     finally:
         await restarted.aclose()
 

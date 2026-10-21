@@ -5162,3 +5162,15 @@ mutants killed. Full V3 2,996 passed (seed 3145); mypy 101 sources, Ruff
 lint/format and diff check passed. Next: integrate A3 maintenance in one
 ordered owner, then run a critical A3 contract review. A3 remains open.
 No push or merge.
+
+## Checkpoint — A3 startup schema integration, 2026-10-21
+
+At implementation parent `3f83770` and planning `23d3e9d`, reread Layer 0
+§§4.1/4.3/4.4/4.6. A failing startup regression showed that the HA writer
+did not stage A3 history/retention/source-age schema. The startup schema
+transaction now creates those tables and the history lookup index, and its
+required-object inventory detects missing tables/index on restart. See
+`testing/A3_STARTUP_SCHEMA.md`. Focused 23 passed; eight selected mutants
+killed. Full V3 3,003 passed (seed 3145); mypy 101 sources, Ruff lint/format
+and diff check passed. Next: one ordered background A3 maintenance owner,
+then critical A3 review. A3 remains open. No push or merge.

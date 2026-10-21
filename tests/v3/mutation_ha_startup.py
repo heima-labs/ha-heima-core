@@ -40,6 +40,24 @@ MUTATIONS = (
         "    pass  # mutant omits baseline references",
         "fresh_start_opens_one_durable_process_gap",
     ),
+    (
+        "omit_history_index",
+        "    prepare_history_query_index(connection)",
+        "    pass  # mutant omits the historical expression index",
+        "startup_stages_complete_a3_history_schema",
+    ),
+    (
+        "omit_source_age_schema",
+        "    prepare_source_age_gap_schema(connection)",
+        "    pass  # mutant omits source-age history metadata",
+        "startup_stages_complete_a3_history_schema",
+    ),
+    (
+        "omit_retention_marker_schema",
+        "    prepare_retention_marker_schema(connection)",
+        "    pass  # mutant omits pruning coverage metadata",
+        "startup_stages_complete_a3_history_schema",
+    ),
 )
 
 
