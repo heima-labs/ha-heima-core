@@ -28,3 +28,12 @@ claim live integration or performance certification. Full V3 suite:
 `PYTHONHASHSEED=3145 .venv-v3/bin/python -m pytest -c pytest-v3.ini tests/v3 -q`
 — 2,854 passed. No new source code, mutation run, live HA test or hardware
 benchmark was performed in this review.
+
+**Addendum, 2026-10-21:** A3 historical-read design found a missed A2 proof
+gap: the current-only baseline index overwrote prior epochs' seed references.
+It did not invalidate current baseline recovery, but it prevented specified
+historical per-key coverage from regaining completeness after older global
+epochs. The correction and tests are in
+[`A2_HISTORICAL_BASELINE_PROOF.md`](A2_HISTORICAL_BASELINE_PROOF.md). The
+original review result above is therefore superseded for historical seed
+provenance; no uncorrected defect is asserted by that review.

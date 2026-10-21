@@ -953,3 +953,14 @@ seed 3145; mypy 82 sources, Ruff and four selected mutants passed. See
 `testing/A3_STREAM_QUEUE_LOSS_READ.md`. Next: global overflow epoch and
 per-key baseline coverage after reading current Layer 0 §§4.4/4.6 and
 dependencies. No push or merge.
+
+## Latest next action — A2 historical seed proof corrected, 2026-10-21
+
+A3 design found an A2 historical proof gap: the current-only baseline index
+lost older epoch seed references. The atomic per-epoch ledger now preserves
+the first valid seed and is documented in
+`testing/A2_HISTORICAL_BASELINE_PROOF.md`; the critical A2 review has an
+addendum. Full V3 2,882 passed (seed 3145), mypy 82 sources, Ruff and four
+mutants passed. Next: A3 global overflow coverage must read and validate
+these references, then retention/record retrieval; prune ledger rows only
+when no supported read can require them. No push or merge.

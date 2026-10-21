@@ -27,6 +27,19 @@ def prepare_baseline_validity_schema(connection: Connection) -> None:
             PRIMARY KEY(fact_type, where_key)
         ) STRICT"""
     ).close()
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS state_baseline_seed_history_v1 (
+            epoch_id TEXT NOT NULL CHECK(epoch_id <> ''),
+            fact_type TEXT NOT NULL CHECK(fact_type <> ''),
+            where_key TEXT NOT NULL CHECK(where_key <> ''),
+            invalidation_cycle_id INTEGER NOT NULL,
+            invalidation_ordinal INTEGER NOT NULL CHECK(invalidation_ordinal >= 1),
+            seed_run_id TEXT NOT NULL CHECK(seed_run_id <> ''),
+            seed_cycle_id INTEGER NOT NULL,
+            seed_ordinal INTEGER NOT NULL CHECK(seed_ordinal >= 1),
+            PRIMARY KEY(epoch_id, fact_type, where_key)
+        ) STRICT"""
+    ).close()
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +123,52 @@ class BaselineSeedWrite:
             order.cycle_id,
             order.ordinal,
         )
+        historical = (
+            self.epoch_id,
+            *identity,
+            *desired[1:],
+        )
+        cursor = connection.execute(
+            """SELECT invalidation_cycle_id, invalidation_ordinal,
+                      seed_run_id, seed_cycle_id, seed_ordinal
+               FROM state_baseline_seed_history_v1
+               WHERE epoch_id = ? AND fact_type = ? AND where_key = ?""",
+            (self.epoch_id, *identity),
+        )
+        try:
+            earliest = cursor.fetchone()
+        finally:
+            cursor.close()
+        history_changed = False
+        if earliest is not None:
+            old_invalidation = (earliest[0], earliest[1])
+            new_invalidation = desired[1:3]
+            if new_invalidation < old_invalidation:
+                raise ValueError("Historical seed invalidation cannot regress")
+            if new_invalidation == old_invalidation:
+                old_seed = (earliest[3], earliest[4])
+                new_seed = (order.cycle_id, order.ordinal)
+                if new_seed == old_seed and earliest[2:] != desired[3:]:
+                    raise ValueError("One historical seed position has conflicting validity")
+                history_changed = new_seed < old_seed
+            else:
+                history_changed = True
+        else:
+            history_changed = True
+        if history_changed:
+            connection.execute(
+                """INSERT INTO state_baseline_seed_history_v1
+                   (epoch_id, fact_type, where_key, invalidation_cycle_id,
+                    invalidation_ordinal, seed_run_id, seed_cycle_id, seed_ordinal)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(epoch_id, fact_type, where_key) DO UPDATE SET
+                     invalidation_cycle_id = excluded.invalidation_cycle_id,
+                     invalidation_ordinal = excluded.invalidation_ordinal,
+                     seed_run_id = excluded.seed_run_id,
+                     seed_cycle_id = excluded.seed_cycle_id,
+                     seed_ordinal = excluded.seed_ordinal""",
+                historical,
+            ).close()
         cursor = connection.execute(
             """SELECT epoch_id, invalidation_cycle_id, invalidation_ordinal,
                       seed_run_id, seed_cycle_id, seed_ordinal
@@ -124,11 +183,11 @@ class BaselineSeedWrite:
             old_position = (old[4], old[5])
             new_position = (order.cycle_id, order.ordinal)
             if new_position < old_position:
-                return False
+                return history_changed
             if new_position == old_position:
                 if old != desired:
                     raise ValueError("One baseline position has conflicting validity")
-                return False
+                return history_changed
         connection.execute(
             """INSERT INTO state_baseline_seeds_v1
                (fact_type, where_key, epoch_id, invalidation_cycle_id,

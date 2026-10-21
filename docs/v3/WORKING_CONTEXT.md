@@ -4845,3 +4845,18 @@ mypy 82 sources, Ruff lint/format, diff check and four selected mutants passed.
 Next: compose global overflow epochs and state-baseline validity into typed
 request coverage, then build retention and record retrieval. Durable loss-row
 pruning and full HA integration remain separate work. No push or merge.
+
+## Checkpoint — A2 historical baseline proof correction, 2026-10-21
+
+While designing A3 global coverage at clean implementation parent `145a0b2`
+and planning `e92234c`, found that A2's current-only baseline seed table
+overwrote the first epoch's proof after a later seed/epoch. Added an atomic
+per-epoch historical seed reference alongside the current index; it keeps
+the earliest valid seed for the epoch's final invalidation generation and
+survives subsequent epochs. Late earlier receipts can move the historical
+start without rolling current state back. The A2 critical review has an
+addendum; see `testing/A2_HISTORICAL_BASELINE_PROOF.md`. Full V3: 2,882
+passed (seed 3145); mypy 82 sources, Ruff, diff check and four selected
+mutants passed. A3 must validate the referenced fact, compose global epoch
+coverage, and prune historical seed references under retention policy.
+No live HA test, push or merge.

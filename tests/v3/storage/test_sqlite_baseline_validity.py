@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import given, seed, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
@@ -75,6 +75,15 @@ def writer(path):
 def persisted(path):
     with closing(sqlite3.connect(path, autocommit=True)) as connection:
         return tuple(connection.execute("SELECT * FROM state_baseline_seeds_v1"))
+
+
+def persisted_history(path):
+    with closing(sqlite3.connect(path, autocommit=True)) as connection:
+        return tuple(
+            connection.execute(
+                "SELECT * FROM state_baseline_seed_history_v1 ORDER BY epoch_id, fact_type, where_key"
+            )
+        )
 
 
 def current(owner, seed):
@@ -201,6 +210,75 @@ def test_later_ack_cannot_be_rolled_back_by_old_seed(tmp_path):
     assert current(owner, second)
 
 
+def test_first_historical_seed_survives_newer_seed_and_next_global_epoch(tmp_path):
+    path = tmp_path / "historical-seeds.db"
+    owner = writer(path)
+    owner.run(GlobalEpochWrite("epoch", marker()))
+    first = item(cycle=6, when=10)
+    later = item(cycle=7, when=15, value="off")
+    assert write_seed(owner, first)
+    assert write_seed(owner, later)
+    assert persisted(path)[0][-2:] == (7, 1)
+    assert persisted_history(path) == (("epoch", "signal", '["casa"]', 5, 3, "run", 6, 1),)
+    owner.run(
+        lambda connection: connection.execute(
+            "UPDATE global_queue_loss_epochs_v1 SET open_slot = NULL WHERE epoch_id = 'epoch'"
+        ).close()
+    )
+    next_loss = open_global_loss(at(20), at(20), at(21), AppendOrder(8, 1))
+    owner.run(GlobalEpochWrite("next", next_loss))
+    next_seed = item(cycle=9, when=25, value="on")
+    assert write_seed(owner, next_seed, expected=next_loss, epoch_id="next")
+    assert current(owner, next_seed)
+    assert persisted_history(path) == (
+        ("epoch", "signal", '["casa"]', 5, 3, "run", 6, 1),
+        ("next", "signal", '["casa"]', 8, 1, "run", 9, 1),
+    )
+
+
+def test_new_invalidation_replaces_first_seed_only_for_its_epoch(tmp_path):
+    path = tmp_path / "advanced-history.db"
+    owner = writer(path)
+    original = marker()
+    owner.run(GlobalEpochWrite("epoch", original))
+    write_seed(owner, item(cycle=6, when=10))
+    advanced = advance_global_invalidation(original, at(12), AppendOrder(7, 1))
+    owner.run(GlobalEpochWrite("epoch", advanced))
+    assert not current(owner, item(cycle=6, when=10))
+    assert write_seed(owner, item(cycle=8, when=15, value="off"), expected=advanced)
+    assert persisted_history(path) == (("epoch", "signal", '["casa"]', 7, 1, "run", 8, 1),)
+
+
+def test_late_earlier_seed_moves_history_start_without_rolling_back_current(tmp_path):
+    path = tmp_path / "late-history.db"
+    owner = writer(path)
+    owner.run(GlobalEpochWrite("epoch", marker()))
+    first = item(cycle=6, when=10)
+    later = item(cycle=7, when=15, value="off")
+    assert write_seed(owner, later)
+    assert write_seed(owner, first)
+    assert persisted(path)[0][-2:] == (7, 1)
+    assert persisted_history(path)[0][-2:] == (6, 1)
+
+
+def test_historical_first_seed_rejects_equal_position_from_other_run(tmp_path):
+    path = tmp_path / "historical-collision.db"
+    owner = writer(path)
+    owner.run(GlobalEpochWrite("epoch", marker()))
+    first = item(cycle=6, when=10)
+    later = item(cycle=7, when=15, value="off")
+    write_seed(owner, first)
+    write_seed(owner, later)
+
+    def conflicting(connection):
+        CycleFactBatchWrite("other", CycleCommitMarker(6, at(10)), (first,))(connection)
+        BaselineSeedWrite("epoch", marker(), "other", first)(connection)
+
+    with pytest.raises(ValueError, match="historical seed position"):
+        owner.run(conflicting)
+    assert persisted_history(path)[0][-3:] == ("run", 6, 1)
+
+
 def test_same_seed_position_from_other_run_conflicts(tmp_path):
     path = tmp_path / "seed.db"
     owner = writer(path)
@@ -306,10 +384,12 @@ def test_failure_after_seed_rolls_back_cycle_and_validity(tmp_path):
     with pytest.raises(RuntimeError, match="later failure"):
         owner.run(failing)
     assert persisted(path) == ()
+    assert persisted_history(path) == ()
     with closing(sqlite3.connect(path, autocommit=True)) as connection:
         assert tuple(connection.execute("SELECT * FROM cycle_facts_v1")) == ()
 
 
+@seed(3145)
 @settings(max_examples=20, deadline=None)
 @given(st.integers(min_value=6, max_value=30), st.integers(min_value=31, max_value=60))
 def test_property_newer_seed_wins_and_old_replay_is_inert(first_cycle, second_cycle):
@@ -323,4 +403,5 @@ def test_property_newer_seed_wins_and_old_replay_is_inert(first_cycle, second_cy
         assert write_seed(owner, second)
         assert not write_seed(owner, first)
         assert persisted(path)[0][-2:] == (second_cycle, 1)
+        assert persisted_history(path)[0][-2:] == (first_cycle, 1)
         owner.close()
