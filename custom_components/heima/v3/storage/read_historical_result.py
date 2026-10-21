@@ -9,6 +9,7 @@ from .historical_result import HistoricalReadResult, assemble_historical_result
 from .history_record_selection import ReadHistoryRecords
 from .process_interruption_history import ReadProcessInterruptionCoverage
 from .read_clock_gap_coverage import ReadClockGapCoverage
+from .read_continuity_watermark import ReadContinuityWatermarkCoverage
 from .read_global_queue_coverage import ReadGlobalQueueCoverage
 from .read_stream_queue_losses import ReadStreamQueueLossCoverage
 from .sqlite_retention_markers import ReadEarlyPruningMarkers
@@ -29,6 +30,7 @@ class ReadHistoricalResult:
     required_streams: tuple[LossStreamBinding, ...]
     records: ReadHistoryRecords
     process: ReadProcessInterruptionCoverage
+    continuity: ReadContinuityWatermarkCoverage
     clock: ReadClockGapCoverage
     ordinary_queue: ReadStreamQueueLossCoverage
     global_queue: ReadGlobalQueueCoverage
@@ -45,6 +47,7 @@ class ReadHistoricalResult:
         readers = (
             (self.records, ReadHistoryRecords),
             (self.process, ReadProcessInterruptionCoverage),
+            (self.continuity, ReadContinuityWatermarkCoverage),
             (self.clock, ReadClockGapCoverage),
             (self.ordinary_queue, ReadStreamQueueLossCoverage),
             (self.global_queue, ReadGlobalQueueCoverage),
@@ -58,6 +61,7 @@ class ReadHistoricalResult:
         for reader in (
             self.records,
             self.process,
+            self.continuity,
             self.clock,
             self.ordinary_queue,
             self.global_queue,
@@ -86,6 +90,7 @@ class ReadHistoricalResult:
             raise RuntimeError("Historical read requires one explicit transaction")
         selected = self.records(connection)
         process = self.process(connection)
+        continuity = self.continuity(connection)
         clock = self.clock(connection)
         ordinary = self.ordinary_queue(connection)
         global_ = self.global_queue(connection)
@@ -100,6 +105,7 @@ class ReadHistoricalResult:
             early,
             source_age,
             process=process,
+            continuity=continuity,
             clock=clock,
             ordinary_queue=ordinary,
             global_queue=global_,

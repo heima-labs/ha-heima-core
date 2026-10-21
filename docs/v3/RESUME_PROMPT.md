@@ -1158,3 +1158,12 @@ failure; see `testing/A3_HISTORY_MAINTENANCE.md` and the final
 `WORKING_CONTEXT` checkpoint. Next: critical A3 contract review and A2/A4
 integration boundary. Planning `23d3e9d` remains authoritative and
 read-only. No push or merge.
+
+## Latest next action — A3 accounted-watermark read gate, 2026-10-21
+
+The historical result now requires a durable, matched accounted watermark
+through its requested end; missing or lagging proof is unknown. See
+`testing/A3_WATERMARK_READ_GATE.md` and the final `WORKING_CONTEXT`
+checkpoint. Next: finish critical A3 contract review and record A4 wiring
+boundaries. Planning `23d3e9d` remains authoritative and read-only.
+No push or merge.

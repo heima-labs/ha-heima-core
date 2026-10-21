@@ -28,6 +28,12 @@ MUTATIONS = (
         "floors = ()",
         "test_complete_event_interval_requires_all_staged_proof",
     ),
+    (
+        "omit_accounted_watermark",
+        "continuity = self.continuity(connection)",
+        "continuity = self.process(connection)",
+        "test_missing_accounted_watermark_cannot_certify_history",
+    ),
 )
 
 

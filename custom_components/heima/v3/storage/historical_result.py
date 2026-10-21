@@ -43,6 +43,7 @@ def assemble_historical_result(
     source_age: SourceAgeGapEvidence,
     *,
     process: ObservationCoverage,
+    continuity: ObservationCoverage,
     clock: ObservationCoverage,
     ordinary_queue: ObservationCoverage,
     global_queue: ObservationCoverage,
@@ -89,7 +90,7 @@ def assemble_historical_result(
         metadata_trustworthy=source_age.metadata_trustworthy,
     )
     observation = combine_observation_coverage(
-        process, (clock, ordinary_queue, global_queue, source)
+        process, (continuity, clock, ordinary_queue, global_queue, source)
     )
     rows = []
     for stream in selected:

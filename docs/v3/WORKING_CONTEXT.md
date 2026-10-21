@@ -5187,3 +5187,17 @@ passed; three selected mutants killed. Full V3 3,008 passed (seed 3145);
 mypy 102 sources, Ruff lint/format and diff check passed. Next: critical
 A3 review against current planning and the A2/A4 integration boundary.
 A3 remains open. No push or merge.
+
+## Checkpoint — A3 accounted-watermark read gate, 2026-10-21
+
+At implementation parent `f186325` and planning `23d3e9d`, reread Layer 0
+§4.4. A failing regression showed a historical read could claim complete
+observation without a durable accounted continuity watermark. New
+`storage/read_continuity_watermark.py` and mandatory input to both historical
+composers require a matched acknowledged watermark through the request end.
+Missing, lagging, malformed or pending proof returns
+`continuity_metadata_unknown`. See `testing/A3_WATERMARK_READ_GATE.md`.
+Focused 18 passed; 11 selected mutants across reader/owners killed. Full
+V3 3,014 passed (seed 3145); mypy 103 sources, Ruff lint/format and diff
+check passed. Next: finish critical A3 contract review and record remaining
+A4 wiring boundaries. A3 remains open. No push or merge.

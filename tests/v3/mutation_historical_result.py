@@ -18,8 +18,8 @@ MUTATIONS = (
     ),
     (
         "ignore_source_coverage",
-        "process, (clock, ordinary_queue, global_queue, source)",
-        "process, (clock, ordinary_queue, global_queue)",
+        "process, (continuity, clock, ordinary_queue, global_queue, source)",
+        "process, (continuity, clock, ordinary_queue, global_queue)",
         "test_coverage_combines_process_global_queue_and_source_age_without_loss",
     ),
     (

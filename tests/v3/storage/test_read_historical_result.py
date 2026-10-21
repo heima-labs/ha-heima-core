@@ -27,6 +27,9 @@ from custom_components.heima.v3.storage.process_interruption_history import (
     ReadProcessInterruptionCoverage,
 )
 from custom_components.heima.v3.storage.read_clock_gap_coverage import ReadClockGapCoverage
+from custom_components.heima.v3.storage.read_continuity_watermark import (
+    ReadContinuityWatermarkCoverage,
+)
 from custom_components.heima.v3.storage.read_global_queue_coverage import ReadGlobalQueueCoverage
 from custom_components.heima.v3.storage.read_historical_result import ReadHistoricalResult
 from custom_components.heima.v3.storage.read_stream_queue_losses import (
@@ -36,6 +39,9 @@ from custom_components.heima.v3.storage.sqlite_baseline_validity import (
     prepare_baseline_validity_schema,
 )
 from custom_components.heima.v3.storage.sqlite_clock_gaps import prepare_clock_gap_schema
+from custom_components.heima.v3.storage.sqlite_continuity_watermark import (
+    prepare_continuity_watermark_schema,
+)
 from custom_components.heima.v3.storage.sqlite_cycle_batch import (
     CycleFactBatchWrite,
     prepare_cycle_batch_schema,
@@ -80,7 +86,7 @@ def at(second):
 REQUEST = HistoryInterval(at(10), at(20), True, True)
 
 
-def staged_read(*, clock_acknowledged=True, bindings=(BINDING,)):
+def staged_read(*, clock_acknowledged=True, watermark_acknowledged=True, bindings=(BINDING,)):
     opening = ProcessInterruptionOpening(1, at(100), True)
     return ReadHistoricalResult(
         REQUEST,
@@ -89,6 +95,7 @@ def staged_read(*, clock_acknowledged=True, bindings=(BINDING,)):
         ReadProcessInterruptionCoverage(
             REQUEST, opening, None, ObservationCoverage("complete", (), None), True
         ),
+        ReadContinuityWatermarkCoverage(REQUEST, watermark_acknowledged),
         ReadClockGapCoverage(REQUEST, clock_acknowledged),
         ReadStreamQueueLossCoverage(REQUEST, bindings, True),
         ReadGlobalQueueCoverage(REQUEST, bindings, True),
@@ -98,7 +105,7 @@ def staged_read(*, clock_acknowledged=True, bindings=(BINDING,)):
     )
 
 
-def writer(tmp_path):
+def writer(tmp_path, *, watermark=True):
     owner = SQLiteTransactionWriter(tmp_path / "history.db", busy_timeout_ms=0)
 
     def stage(connection):
@@ -110,6 +117,7 @@ def writer(tmp_path):
         prepare_baseline_validity_schema(connection)
         prepare_process_interruption_schema(connection)
         prepare_clock_gap_schema(connection)
+        prepare_continuity_watermark_schema(connection)
         prepare_source_age_gap_schema(connection)
         prepare_retention_time_floor_schema(connection)
         prepare_retention_marker_schema(connection)
@@ -119,6 +127,11 @@ def writer(tmp_path):
             "VALUES (1, ?, 1)",
             (at(100),),
         ).close()
+        if watermark:
+            connection.execute(
+                "INSERT INTO continuity_watermark_v1 (slot, observed_at) VALUES (1, ?)",
+                (at(20),),
+            ).close()
 
     owner.run(stage)
     return owner
@@ -172,6 +185,25 @@ def test_historical_read_requires_explicit_transaction(tmp_path):
     connection = owner._connection
     with pytest.raises(RuntimeError, match="explicit transaction"):
         staged_read()(connection)
+
+
+def test_missing_accounted_watermark_cannot_certify_history(tmp_path):
+    owner = writer(tmp_path, watermark=False)
+    event_at(owner)
+    result = owner.run(staged_read())
+    assert result.observation_coverage.reasons == ("continuity_metadata_unknown",)
+    assert result.observation_coverage.first_incomplete_at == REQUEST.start
+
+
+def test_unacknowledged_or_lagging_watermark_is_unknown(tmp_path):
+    owner = writer(tmp_path)
+    assert owner.run(staged_read(watermark_acknowledged=False)).observation_coverage.reasons == (
+        "continuity_metadata_unknown",
+    )
+    owner.run(
+        lambda db: db.execute("UPDATE continuity_watermark_v1 SET observed_at = ?", (at(19),))
+    )
+    assert owner.run(staged_read()).observation_coverage.reasons == ("continuity_metadata_unknown",)
 
 
 @seed(3145)
