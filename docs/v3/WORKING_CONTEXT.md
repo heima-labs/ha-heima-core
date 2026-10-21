@@ -5201,3 +5201,19 @@ Focused 18 passed; 11 selected mutants across reader/owners killed. Full
 V3 3,014 passed (seed 3145); mypy 103 sources, Ruff lint/format and diff
 check passed. Next: finish critical A3 contract review and record remaining
 A4 wiring boundaries. A3 remains open. No push or merge.
+
+## Checkpoint — A3 critical review and mechanism closure, 2026-10-21
+
+At clean implementation `b8d2efe` and clean authoritative planning
+`23d3e9d`, reviewed Layer 0 §§4.0–4.4/4.6 with Layer 1/2 dependencies,
+the A3 reader/retention/watermark modules, startup staging and tests.
+The review found no remaining concrete storage/history mechanism mismatch
+after the separately verified startup, pruned-seed, later-seed and
+accounted-watermark corrections. See
+`testing/A3_CRITICAL_REVIEW_20261021.md`. A3 closes as the mechanism
+dependency for A4; HA scheduling, producer inventory/acknowledgements,
+source-age emission, diagnostics and live integration remain A4 work.
+The last code gate was 3,014 V3 tests passing (seed 3145), mypy 103
+sources, Ruff lint/format and diff check. This documentation-only review
+did not rerun tests. Next: read A4's owning spec and dependency closure
+before implementing its first verified block. No push or merge.

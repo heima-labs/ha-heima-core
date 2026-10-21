@@ -1167,3 +1167,12 @@ through its requested end; missing or lagging proof is unknown. See
 checkpoint. Next: finish critical A3 contract review and record A4 wiring
 boundaries. Planning `23d3e9d` remains authoritative and read-only.
 No push or merge.
+
+## Latest next action — A3 mechanism review complete, 2026-10-21
+
+The critical A3 review at implementation `b8d2efe` and planning `23d3e9d`
+found no remaining concrete storage/history mechanism mismatch after the
+verified corrections. Read `testing/A3_CRITICAL_REVIEW_20261021.md` for the
+explicit A4 integration boundaries. A3 is closed as the mechanism
+dependency; next read A4's current authoritative contract closure before
+its first verified implementation block. No push or merge.
