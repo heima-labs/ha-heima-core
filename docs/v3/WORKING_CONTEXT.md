@@ -5174,3 +5174,16 @@ required-object inventory detects missing tables/index on restart. See
 killed. Full V3 3,003 passed (seed 3145); mypy 101 sources, Ruff lint/format
 and diff check passed. Next: one ordered background A3 maintenance owner,
 then critical A3 review. A3 remains open. No push or merge.
+
+## Checkpoint — A3 ordered history maintenance, 2026-10-21
+
+At implementation parent `876e125` and planning `23d3e9d`, reread Layer 0
+§§4.3/4.4. New `storage/history_maintenance.py` composes time, count and
+global retention plus seed, early-marker and source-age metadata pruning in
+one writer transaction. It requires exact durable stream inventory; pending
+source boundaries skip only their metadata pruning, and a late error rolls
+back earlier deletions. See `testing/A3_HISTORY_MAINTENANCE.md`. Focused 5
+passed; three selected mutants killed. Full V3 3,008 passed (seed 3145);
+mypy 102 sources, Ruff lint/format and diff check passed. Next: critical
+A3 review against current planning and the A2/A4 integration boundary.
+A3 remains open. No push or merge.

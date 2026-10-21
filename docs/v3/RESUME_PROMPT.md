@@ -1149,3 +1149,12 @@ in its atomic schema transaction; see `testing/A3_STARTUP_SCHEMA.md` and
 the final `WORKING_CONTEXT` checkpoint. Next: one ordered background A3
 maintenance owner, then critical A3 contract review. Planning `23d3e9d`
 remains authoritative and read-only. No push or merge.
+
+## Latest next action — A3 ordered history maintenance, 2026-10-21
+
+`MaintainHistory` composes A3 fact and metadata pruning in one background
+writer transaction, with exact durable inventory and rollback on late
+failure; see `testing/A3_HISTORY_MAINTENANCE.md` and the final
+`WORKING_CONTEXT` checkpoint. Next: critical A3 contract review and A2/A4
+integration boundary. Planning `23d3e9d` remains authoritative and
+read-only. No push or merge.
