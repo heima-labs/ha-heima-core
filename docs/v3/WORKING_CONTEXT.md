@@ -4860,3 +4860,19 @@ passed (seed 3145); mypy 82 sources, Ruff, diff check and four selected
 mutants passed. A3 must validate the referenced fact, compose global epoch
 coverage, and prune historical seed references under retention policy.
 No live HA test, push or merge.
+
+## Checkpoint — A3 global overflow coverage, 2026-10-21
+
+At implementation parent `e836e8a` and clean planning `e92234c`, reread
+Layer 0 §§4.0, 4.4, 4.6, §13 and the relevant registry dependencies. New
+`storage/read_global_queue_coverage.py` projects open and closed global
+epochs, durable closure receipts and per-key historical seeds into one
+partial observation-coverage input. It validates a seed's committed state
+fact, identity, append order, canonical instant and final invalidation
+generation; absent or corrupt proof cannot certify state continuity. Two
+epochs retain independent historical limits. See
+`testing/A3_GLOBAL_QUEUE_COVERAGE.md`. Focused tests: 13 passed; four selected
+mutants killed. Full V3: 2,895 passed at seed 3145; mypy 83 sources, Ruff
+lint/format and diff check passed. Next: compose process/clock/source
+coverage and retention with typed record retrieval; prune historical seed
+references only when no supported read needs them. No push or merge.

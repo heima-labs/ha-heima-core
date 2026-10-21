@@ -964,3 +964,12 @@ addendum. Full V3 2,882 passed (seed 3145), mypy 82 sources, Ruff and four
 mutants passed. Next: A3 global overflow coverage must read and validate
 these references, then retention/record retrieval; prune ledger rows only
 when no supported read can require them. No push or merge.
+
+## Latest next action — A3 global overflow coverage, 2026-10-21
+
+`ReadGlobalQueueCoverage` combines durable global epochs, closure receipts
+and per-key historical seed references as a partial coverage input. It
+validates exact committed seed evidence and keeps later epochs independent.
+See `testing/A3_GLOBAL_QUEUE_COVERAGE.md` and the last `WORKING_CONTEXT`
+checkpoint for final gate results. Next: build process/clock/source coverage,
+retention and record retrieval before claiming A3 complete. No push or merge.
