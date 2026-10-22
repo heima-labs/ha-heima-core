@@ -1,13 +1,15 @@
 """Dirty critical-checkpoint owner with matched worker settlement."""
 
+from collections.abc import Mapping
 from datetime import timedelta
 from sqlite3 import Connection
 
 from ..contracts.instants import EvidenceInstant, format_instant, parse_instant
-from ..contracts.recovery_observations import RecoveryObservationSet
+from ..contracts.recovery_observations import RecoveryObservationMember, RecoveryObservationSet
 from ..contracts.recovery_view import RecoveryTargetSnapshot
 from ..runtime.persistence_health import DurableWriteOutcome
 from ..runtime.recovery_confirmation import PendingRecoveryTransition
+from ..runtime.recovery_targets import RecoveryChannelIdentity, RecoveryChannelKey
 from .sqlite_recovery_checkpoint import (
     PreparedCriticalCheckpointEntries,
     PreparedRecoveryTargets,
@@ -100,6 +102,43 @@ class RecoveryCheckpointOwner:
     def stage_targets(self, snapshots: tuple[RecoveryTargetSnapshot, ...]) -> None:
         """Coalesce accepted target changes for the next 60-second tick."""
         self._current_targets = prepare_recovery_targets(snapshots)
+
+    def replace_observation_set(
+        self,
+        entries: PreparedCriticalCheckpointEntries,
+        active_channels: Mapping[RecoveryChannelKey, RecoveryChannelIdentity],
+    ) -> None:
+        """Switch to a committed generation's complete Recovery membership."""
+        if type(entries) is not PreparedCriticalCheckpointEntries:
+            raise TypeError("Recovery cutover needs prepared critical entries")
+        PreparedCriticalCheckpointEntries.__post_init__(entries)
+        if not isinstance(active_channels, Mapping):
+            raise TypeError("Recovery cutover needs resolved active channels")
+        if self._active is not None or self._pending is not None:
+            raise RuntimeError("Settle the prior checkpoint before generation cutover")
+        members = frozenset(entries.observation_set.members)
+        retained = tuple(
+            entry.snapshot
+            for entry in self._current_targets.entries
+            if (
+                RecoveryObservationMember(
+                    f"{entry.snapshot.actuator_id}/{entry.snapshot.controlled_channel}",
+                    "actuator_channel",
+                )
+                in members
+                and active_channels.get(
+                    (entry.snapshot.actuator_id, entry.snapshot.controlled_channel)
+                )
+                == (
+                    entry.snapshot.actuator_configuration_fingerprint,
+                    entry.snapshot.policy,
+                )
+            )
+        )
+        prepared_targets = prepare_recovery_targets(retained)
+        self._observation_set = entries.observation_set
+        self._current = entries
+        self._current_targets = prepared_targets
 
     def dispatch_tick(self, observed_at: EvidenceInstant) -> WriterAttempt[bool] | None:
         parse_instant(observed_at)

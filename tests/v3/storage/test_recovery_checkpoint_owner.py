@@ -9,6 +9,10 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
+from custom_components.heima.v3.contracts.recovery_observations import (
+    RecoveryObservationMember,
+    build_recovery_observation_set,
+)
 from custom_components.heima.v3.contracts.recovery_view import (
     RecoveryFacetBaseline,
     RecoveryTargetSnapshot,
@@ -16,6 +20,7 @@ from custom_components.heima.v3.contracts.recovery_view import (
 from custom_components.heima.v3.storage.recovery_checkpoint_owner import RecoveryCheckpointOwner
 from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
     ReplaceCriticalCheckpointEntries,
+    prepare_critical_checkpoint_entries,
     prepare_recovery_checkpoint_schema,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
@@ -253,6 +258,117 @@ async def test_changed_set_replaces_old_checkpoint_even_without_new_projections(
                 "SELECT observation_set_fingerprint FROM recovery_checkpoint_v2 WHERE slot = 1"
             ).fetchone() == (new.observation_set.fingerprint,)
         assert not cutover.dirty
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_live_generation_cutover_replaces_set_and_drops_incompatible_targets(tmp_path):
+    path = tmp_path / "checkpoint.db"
+    host = await prepared_host(path)
+    try:
+        old = entries("old")
+        owner = RecoveryCheckpointOwner(host, old.observation_set)
+        owner.stage(old)
+        target = RecoveryTargetSnapshot(
+            "light.a",
+            "main",
+            "light.kitchen",
+            "light.state.v1",
+            (RecoveryFacetBaseline("on", "true", WHEN, "direct", None, None, "admin_command"),),
+            "reconcile",
+            "fp-old",
+        )
+        owner.stage_targets((target,))
+        first = owner.dispatch_tick(WHEN)
+        assert first is not None
+        owner.settle(first, await host.wait(first))
+        replacement = make_prepared(("sensor.power",), {"sensor.power": {"state": "on"}})
+        owner.replace_observation_set(replacement, {("light.a", "main"): ("fp-new", "reconcile")})
+        assert owner.dirty
+        attempt = owner.dispatch_tick(LATER)
+        assert attempt is not None
+        owner.settle(attempt, await host.wait(attempt))
+        with sqlite3.connect(path) as connection:
+            members = connection.execute(
+                "SELECT member_key FROM recovery_checkpoint_entities_v2"
+            ).fetchall()
+            targets = connection.execute(
+                "SELECT COUNT(*) FROM recovery_checkpoint_targets_v1"
+            ).fetchone()
+        assert members == [("sensor.power",)]
+        assert targets == (0,)
+        assert not owner.dirty
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@settings(max_examples=12, deadline=None)
+@given(st.booleans(), st.booleans(), st.booleans())
+async def test_cutover_keeps_target_exactly_for_present_matching_channel(
+    include_channel, matching_fingerprint, matching_policy
+):
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "checkpoint.db"
+        host = await prepared_host(path)
+        channel = RecoveryObservationMember("light.a/main", "actuator_channel")
+        old_set = build_recovery_observation_set("old", (channel,))
+        old = prepare_critical_checkpoint_entries(old_set, {channel: {"state": "on"}})
+        target = RecoveryTargetSnapshot(
+            "light.a",
+            "main",
+            "light.kitchen",
+            "light.state.v1",
+            (RecoveryFacetBaseline("on", "true", WHEN, "direct", None, None, "admin_command"),),
+            "reconcile",
+            "fp-a",
+        )
+        try:
+            owner = RecoveryCheckpointOwner(host, old_set)
+            owner.stage(old)
+            owner.stage_targets((target,))
+            first = owner.dispatch_tick(WHEN)
+            assert first is not None
+            owner.settle(first, await host.wait(first))
+            new_set = build_recovery_observation_set("new", (channel,) if include_channel else ())
+            replacement = prepare_critical_checkpoint_entries(
+                new_set, {channel: {"state": "on"}} if include_channel else {}
+            )
+            identity = (
+                "fp-a" if matching_fingerprint else "fp-b",
+                "reconcile" if matching_policy else "require_confirmation",
+            )
+            owner.replace_observation_set(replacement, {("light.a", "main"): identity})
+            attempt = owner.dispatch_tick(LATER)
+            assert attempt is not None
+            owner.settle(attempt, await host.wait(attempt))
+            with sqlite3.connect(path) as connection:
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM recovery_checkpoint_targets_v1"
+                ).fetchone()[0]
+            assert count == int(include_channel and matching_fingerprint and matching_policy)
+        finally:
+            await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cutover_rejects_an_unsettled_checkpoint_without_changing_active_set(tmp_path):
+    host = await prepared_host(tmp_path / "checkpoint.db")
+    try:
+        old = entries("old")
+        owner = RecoveryCheckpointOwner(host, old.observation_set)
+        owner.stage(old)
+        attempt = owner.dispatch_tick(WHEN)
+        assert attempt is not None
+        replacement = make_prepared((), {})
+        with pytest.raises(RuntimeError, match="Settle the prior checkpoint"):
+            owner.replace_observation_set(replacement, {})
+        with pytest.raises(ValueError, match="different observation set"):
+            owner.stage(replacement)
+        owner.settle(attempt, await host.wait(attempt))
+        owner.replace_observation_set(replacement, {})
+        assert owner.dirty
     finally:
         await host.aclose()
 

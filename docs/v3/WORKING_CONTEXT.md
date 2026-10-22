@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 checkpoint owner now accepts a
+> settled live `RecoveryObservationSet` cutover and drops incompatible target
+> snapshots; see final checkpoint and
+> `testing/A4_LIVE_RECOVERY_SET_CUTOVER.md`.
+
 > Latest implementation — 2026-10-22: A4 checkpoint cadence orderly close
 > now drains active immediate writes before SQLite shutdown; see final
 > checkpoint and the addendum in
@@ -5840,3 +5845,17 @@ no-deadline profile. Six selected serialization mutants killed, Ruff/format
 and mypy 133 sources passed. Next: compose cancellation-safe Layer-6/Layer-8
 occurrence handoff, active HA evaluator and C1/D2 producer boundaries. A4
 remains incomplete. No push or merge.
+
+## Checkpoint — A4 live Recovery set cutover, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §§7.1/7.3/7.4 and Layer 2 §2.5. The checkpoint
+owner now accepts prepared replacement membership only after its previous
+write is settled. It stages new critical entries, retains target snapshots
+only for present channels with matching semantic fingerprint and policy, and
+atomically replaces the durable partitions on the next tick. See
+`testing/A4_LIVE_RECOVERY_SET_CUTOVER.md`. Full V3 3,277 passed using the
+session-local Hypothesis no-deadline profile; four selected mutants killed;
+Ruff/format and mypy 133 sources passed. Next: produce the complete frozen
+set and resolved channel map from C1 staging, then connect that handoff to
+the composed-generation commit and active HA cycle. A4 remains incomplete;
+no push or merge.
