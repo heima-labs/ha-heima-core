@@ -1,5 +1,15 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: CA4-151/152 A4 episode/state owner
+> added against planning `0ca57a3`; see final checkpoint and
+> `testing/A4_RECOVERY_EPISODE.md`. Its producer inputs and cycle barrier
+> still need composition.
+
+> Latest contract reconciliation — 2026-10-22: planning `0ca57a3` resolves
+> CA4-151/152. The A4/C1 table at the end supersedes the earlier audit's
+> pending-precedence note. This is a documentation checkpoint, not a claim
+> that the complete lifecycle or generation composer exists.
+
 > Latest checkpoint — 2026-10-22: A4 HA orderly-stop coordinator added;
 > see final checkpoint and `testing/A4_HA_ORDERLY_STOP.md`. The active
 > producer ports remain incomplete until B1/C3/D1.
@@ -5523,6 +5533,17 @@ correction, then review the set-key constraints and episode owner. Full V3
 3,162 passed, four selected mutants killed, mypy 117 sources, Ruff and diff
 checks passed. No push/merge.
 
+## Checkpoint — A4 CA4-151 compliance audit, 2026-10-22
+
+Implementation `1e39b33` and planning `718d16b` were clean at review
+start. `testing/A4_CA4151_COMPLIANCE_REVIEW.md` maps the implemented A4
+slices to Layer 0/2 and records the still-open composition, checkpoint,
+health and C1 boundaries. A4 is not complete. Developer feedback is pending
+on the simultaneous power/degraded state precedence in §7.1; do not encode
+that choice before the answer. Next: use the answer for the episode-state
+owner, while independent immediate-checkpoint and §9 health work may proceed.
+The audit changed documentation only and did not rerun tests. No push/merge.
+
 ## Checkpoint — A4 recovery member-key parser correction, 2026-10-22
 
 Planning `718d16b` Layer 0 §7.1 / Layer 2 §6 does not restrict `/` inside
@@ -5567,3 +5588,43 @@ partitions and immediate triggers still need composition. Next: implement
 the immediate trigger boundary and review the episode-state decision. Full V3
 3,175 passed, three selected mutants killed, mypy 119 sources, Ruff and diff
 checks passed. No push/merge.
+
+## Contract reconciliation — CA4-151/152, 2026-10-22
+
+The authoritative planning worktree was clean at `0ca57a3` and was read
+only. Read its registry/workflow, Layer 0 §§7.1–7.3 and §13, Layer 2
+§§2.5/3, and the CA4-151/152 review records. This table maps the approved
+rules to existing slices and the remaining A4/C1 work.
+
+| Issue and contract | Existing implementation | Required A4/C1 boundary and acceptance |
+|---|---|---|
+| CA4-151 (`718d16b`): Layer 2 pushes one frozen `RecoveryObservationSet` at every composed-generation cutover. Members are every Actuator channel with `power_recovery_policy != "never"`, every Sensor marked `observed`, and at most one Sensor marked `power_evidence`; the latter must be a boolean state Sensor at casa. The set replaces the checkpoint allowlist. | `RecoveryObservationSet` validates canonical membership, order, generation and fingerprint. Sensor role and uniqueness staging exist; the `v2` checkpoint uses exact set membership. No complete Actuator/Sensor generation producer or commit handoff exists. | **C1** builds the complete set from the candidate generation, rejects a second/invalid power Sensor, and pushes it atomically with composition commit. **A4** switches intake, baseline matching and checkpoint membership at that cutover; no live Layer-2 registry lookup or separate allowlist. Test removal, policy change, changed fingerprint and empty set. |
+| CA4-151: Layer-0 core classification uses member `available` and time: startup ends at all first fresh reads or 60 s; power evidence is off→on during downtime or, without it, at least 50% of baselined members unavailable/changed at first read; degraded starts at `max(2, ceil(|S|/2))` unavailable; settling ends after 120 s without degradation or availability transition. Intake updates counters so each cycle is O(1). | Pure availability and power rules, fresh-intake counters and first-read baseline comparison exist as separate slices. Episode ownership, power-sensor transition source, generation cutover and frozen cycle view are not composed. | **A4** composes one pre-DAG owner, including the 60 s timeout for silent members, empty/singleton sets, exact 50% thresholds, transition reset at 119 s and absent baselines. Freeze `FrozenRecoveryView` at the cycle barrier; preserve O(1) cycle work. **C1** supplies the declared power-sensor role; A4 derives transition evidence from its intake. |
+| CA4-152 (`0ca57a3`): same-cycle precedence is `startup_recovery` > `degraded_recovery` > `power_recovery` > `recovery_settling` > `normal`. Power evidence still mints one `recovery_episode_id` while startup/degraded is shown. After degradation clears, the episode goes to settling, never back to power; §7.4 reconciles once, after `normal`. | The availability rule has no episode ID or combined precedence. The CA4-151 compliance audit's request for a developer decision is superseded by this planning commit. | **A4** owns a stable episode ID and state transitions independent of the displayed state; freeze the ID with each cycle view. Test startup+power, degraded+power, degradation during an open episode, clearing to settling, 120 s to normal and one §7.4 reconciliation. **C1** has no state-precedence rule. |
+
+The prior `testing/A4_CA4151_COMPLIANCE_REVIEW.md` remains historical
+evidence from planning `718d16b`; its open precedence finding is resolved
+by CA4-152. Next code block: implement and verify the A4 episode/state
+owner against both issues, then connect the frozen cycle view and
+checkpoint/confirmation paths. C1's full generation producer and commit
+handoff remain a separate implementation block. This reconciliation changed
+documentation only; no runtime test, lint, type check, mutation run, push,
+merge or deployment is claimed.
+
+## Checkpoint — A4 Recovery episode owner, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §7.1/§13 and CA4-151/152. A pure
+`RecoveryEpisodeOwner` now composes the existing availability rule with a
+caller-supplied power-evidence event. It gives startup and degraded states
+precedence, mints and retains one stable episode ID even when those states
+are shown, moves an episode from power/degraded to settling, and permits one
+completion only after `normal`; an interrupted evaluation keeps the episode
+eligible for the next cycle. The per-cycle path uses O(1) counters and no
+registry or disk access. See `testing/A4_RECOVERY_EPISODE.md`. The new test
+failed on the missing owner before implementation; focused 8 and full V3
+3,183 passed, five selected mutants killed, mypy 120 sources, Ruff and diff
+checks passed. Next: derive the power event from fresh intake and matched
+first reads, then freeze classification and ID at the cycle barrier. C1 owns
+the complete generation-scoped set producer and commit handoff. Full §7.4
+target/confirmation reconciliation and HA lifecycle remain incomplete.
+No push or merge.
