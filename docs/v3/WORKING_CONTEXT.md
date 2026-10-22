@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-22: A4 HA historical read boundary added
+> against clean planning `23d3e9d`. See final checkpoint and
+> `testing/A4_HA_HISTORY_READ.md`. The remaining A4 producer inventory,
+> recurrence, source-age, maintenance and live wiring follow.
+
 > Latest checkpoint — 2026-10-17: hard-crash startup interruption opening and
 > matched writer gate added. See final checkpoint and
 > `testing/PROCESS_INTERRUPTION_STARTUP.md`. Fresh-intake closure, orderly stop,
@@ -5217,3 +5222,18 @@ The last code gate was 3,014 V3 tests passing (seed 3145), mypy 103
 sources, Ruff lint/format and diff check. This documentation-only review
 did not rerun tests. Next: read A4's owning spec and dependency closure
 before implementing its first verified block. No push or merge.
+
+## Checkpoint — A4 HA historical read boundary, 2026-10-22
+
+At implementation parent `bb5a20b` and clean authoritative planning
+`23d3e9d`, read Layer 0 §§4.1/4.4, Layer 2 §3.2 and the Layer 3 slow-path
+consumer. `HAStartupRuntime.read_history` dispatches the staged A3 read on
+the dedicated SQLite worker, substitutes the matched startup process-gap
+reader, settles success/failure/cancellation, and permits an explicit retry
+after failure. Other partial readers still require the complete live producer
+inventory and matched acknowledgements; this boundary does not assert them.
+See `testing/A4_HA_HISTORY_READ.md`. Focused 12 passed; three selected
+mutants killed. Full V3 suite 3,019 passed (seed 3145); mypy 103 source
+files, Ruff lint/format and diff check passed. Next: compose the A4
+coordinator-owned producer inventory and matched end-of-cycle path before
+enabling periodic watermark advancement. No push or merge.

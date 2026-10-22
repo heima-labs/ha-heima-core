@@ -1,13 +1,16 @@
 """HA lifecycle boundary for the durable V3 process interruption opening."""
 
+from dataclasses import replace
 from pathlib import Path
 from sqlite3 import Connection
 
+from ...storage.historical_result import HistoricalReadResult
 from ...storage.history_record_selection import prepare_history_query_index
 from ...storage.read_composed_generation import (
     UnvalidatedComposition,
     read_latest_composed_generation,
 )
+from ...storage.read_historical_result import ReadHistoricalResult
 from ...storage.sqlite_baseline_validity import prepare_baseline_validity_schema
 from ...storage.sqlite_clock_gaps import prepare_clock_gap_schema
 from ...storage.sqlite_composed_generation import prepare_composed_generation_schema
@@ -102,6 +105,51 @@ class HAStartupRuntime:
     @property
     def interruption_id(self) -> int:
         return self._gate.require_durable_opening().interruption_id
+
+    async def read_history(
+        self,
+        prepared: ReadHistoricalResult,
+        *,
+        process_metadata_trustworthy: bool,
+        retry_failed: bool = False,
+    ) -> HistoricalReadResult:
+        """Read one staged interval off the evaluation path and fence its process gap.
+
+        Other partial readers must come from the active producer inventory and its
+        matched acknowledgements. The current process reader always comes from
+        this runtime's startup gate, including a pending closure.
+        """
+        if type(prepared) is not ReadHistoricalResult:
+            raise TypeError("Historical read requires a staged read")
+        if type(process_metadata_trustworthy) is not bool:
+            raise TypeError("Process metadata trust must be a boolean")
+        if type(retry_failed) is not bool:
+            raise TypeError("Read retry status must be a boolean")
+        staged = replace(
+            prepared,
+            process=self._gate.history_read(
+                prepared.request, metadata_trustworthy=process_metadata_trustworthy
+            ),
+        )
+        attempt = self._host.dispatch(
+            "historical_read",
+            lambda connection: TransactionResult(staged(connection), False),
+            write_pending=False,
+            retry_failed=retry_failed,
+        )
+        try:
+            completion = await self._host.wait(attempt)
+        except BaseException:
+            # A cancelled caller cannot abandon the one active worker operation.
+            completion = await self._host.wait(attempt)
+            self._host.settle(attempt, completion, retained=False)
+            raise
+        self._host.settle(attempt, completion, retained=False)
+        if completion.error is not None:
+            raise RuntimeError("V3 historical read failed") from completion.error
+        if type(completion.value) is not HistoricalReadResult:
+            raise RuntimeError("V3 historical read lost its result")
+        return completion.value
 
     async def aclose(self) -> None:
         await self._host.aclose()

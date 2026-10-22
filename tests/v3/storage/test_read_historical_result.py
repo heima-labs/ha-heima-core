@@ -1,14 +1,18 @@
 """A declared historical read consumes all durable proof in one transaction."""
 
+import asyncio
+import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 
 import pytest
 from hypothesis import given, seed, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
 from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.history_intervals import HistoryInterval
@@ -103,6 +107,139 @@ def staged_read(*, clock_acknowledged=True, watermark_acknowledged=True, binding
         ReadRetentionTimeFloors(at(20), (RetentionTypeWindow("signal.event", ()),)),
         ReadEarlyPruningMarkers(bindings, True),
     )
+
+
+@pytest.mark.asyncio
+async def test_ha_read_uses_its_own_open_process_gap(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "ha-history.db")
+    try:
+        requests = []
+        original_history_read = runtime._gate.history_read
+
+        def process_read(request, *, metadata_trustworthy):
+            requests.append((request, metadata_trustworthy))
+            return original_history_read(request, metadata_trustworthy=metadata_trustworthy)
+
+        monkeypatch.setattr(runtime._gate, "history_read", process_read)
+        with sqlite3.connect(tmp_path / "ha-history.db") as connection:
+            connection.execute(
+                "INSERT INTO continuity_watermark_v1 (slot, observed_at) VALUES (1, ?)",
+                (at(20),),
+            )
+        forged_complete = replace(
+            staged_read(),
+            process=ReadProcessInterruptionCoverage(
+                REQUEST,
+                ProcessInterruptionOpening(1, None, True),
+                None,
+                ObservationCoverage("complete", (), None),
+                True,
+            ),
+        )
+        result = await runtime.read_history(forged_complete, process_metadata_trustworthy=True)
+        assert requests == [(REQUEST, True)]
+        assert result.observation_coverage.status == "incomplete"
+        assert result.observation_coverage.reasons == ("continuity_metadata_unknown",)
+        assert result.records == ()
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@given(caller_claims_complete=st.booleans())
+@settings(max_examples=8, deadline=None)
+async def test_ha_process_coverage_is_independent_of_caller_claim(caller_claims_complete):
+    with TemporaryDirectory() as directory:
+        runtime = await start_ha_runtime(Path(directory) / "ha-history.db")
+        try:
+            claimed = (
+                ObservationCoverage("complete", (), None)
+                if caller_claims_complete
+                else ObservationCoverage("incomplete", ("process_interruption",), at(10))
+            )
+            prepared = replace(
+                staged_read(),
+                process=ReadProcessInterruptionCoverage(
+                    REQUEST, ProcessInterruptionOpening(1, None, True), None, claimed, True
+                ),
+            )
+            result = await runtime.read_history(prepared, process_metadata_trustworthy=True)
+            assert result.observation_coverage.reasons == ("continuity_metadata_unknown",)
+        finally:
+            await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_ha_read_requires_exact_staged_inputs(tmp_path):
+    runtime = await start_ha_runtime(tmp_path / "ha-history.db")
+    try:
+        with pytest.raises(TypeError):
+            await runtime.read_history(object(), process_metadata_trustworthy=True)  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            await runtime.read_history(staged_read(), process_metadata_trustworthy=1)  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            await runtime.read_history(
+                staged_read(),
+                process_metadata_trustworthy=True,
+                retry_failed=1,  # type: ignore[arg-type]
+            )
+        result = await runtime.read_history(staged_read(), process_metadata_trustworthy=False)
+        assert "continuity_metadata_unknown" in result.observation_coverage.reasons
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_ha_read_settles_worker_before_reuse(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "ha-history.db")
+    entered, released = Event(), Event()
+    original = ReadHistoricalResult.__call__
+
+    def delayed(self, connection):
+        entered.set()
+        assert released.wait(5)
+        return original(self, connection)
+
+    monkeypatch.setattr(ReadHistoricalResult, "__call__", delayed)
+    try:
+        task = asyncio.create_task(
+            runtime.read_history(staged_read(), process_metadata_trustworthy=True)
+        )
+        assert await asyncio.to_thread(entered.wait, 5)
+        task.cancel()
+        released.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        result = await runtime.read_history(staged_read(), process_metadata_trustworthy=True)
+        assert result.observation_coverage.status == "incomplete"
+    finally:
+        released.set()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_failed_ha_read_settles_worker_and_reports_cause(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "ha-history.db")
+    original = ReadHistoricalResult.__call__
+
+    def fail_once(self, connection):
+        monkeypatch.setattr(ReadHistoricalResult, "__call__", original)
+        raise ValueError("broken retained metadata")
+
+    monkeypatch.setattr(ReadHistoricalResult, "__call__", fail_once)
+    try:
+        with pytest.raises(RuntimeError, match="historical read failed") as failure:
+            await runtime.read_history(staged_read(), process_metadata_trustworthy=True)
+        assert isinstance(failure.value.__cause__, ValueError)
+        # The worker does not silently retry an uncertain read after its failure.
+        with pytest.raises(RuntimeError, match="historical read failed"):
+            await runtime.read_history(staged_read(), process_metadata_trustworthy=True)
+        result = await runtime.read_history(
+            staged_read(), process_metadata_trustworthy=True, retry_failed=True
+        )
+        assert result.observation_coverage.status == "incomplete"
+    finally:
+        await runtime.aclose()
 
 
 def writer(tmp_path, *, watermark=True):
