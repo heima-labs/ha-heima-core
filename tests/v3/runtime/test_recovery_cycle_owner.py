@@ -195,6 +195,33 @@ def test_barrier_exposes_only_eligible_baselines_after_normal():
     assert normal.baselines == (target,)
 
 
+def test_barrier_reads_durable_baselines_only_for_reconciliation_cycle():
+    owner, members = setup(1, power_sensor=True)
+    read(owner, members[0], 1)
+    read(owner, members[1], 1, power_transition=True)
+    calls = []
+
+    def eligible():
+        calls.append("read")
+        return ()
+
+    assert (
+        owner.capture_at_barrier(CycleInputBarrier(1, at(1), 0), eligible).state == "power_recovery"
+    )
+    assert (
+        owner.capture_at_barrier(CycleInputBarrier(2, at(2), 0), eligible).state
+        == "recovery_settling"
+    )
+    assert calls == []
+    normal = owner.capture_at_barrier(CycleInputBarrier(3, at(122), 0), eligible)
+    assert normal.state == "normal"
+    assert calls == ["read"]
+    assert normal.recovery_episode_id is not None
+    assert owner.complete_reconciliation(normal.recovery_episode_id)
+    assert owner.capture_at_barrier(CycleInputBarrier(4, at(123), 0), eligible).state == "normal"
+    assert calls == ["read"]
+
+
 @settings(max_examples=35)
 @given(st.integers(min_value=2, max_value=20), st.integers(min_value=0, max_value=20))
 def test_fewer_than_half_affected_baselines_do_not_mint_power(size: int, supplied: int):

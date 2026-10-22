@@ -32,6 +32,12 @@ MUTATIONS = (
         "        if cadence.checkpoint is not checkpoint:",
         "        if False:",
     ),
+    (
+        "runtime/recovery_cycle_owner.py",
+        "read_baselines_on_every_cycle",
+        "            baselines = eligible_baselines() if decision.reconciliation_ready else ()",
+        "            baselines = eligible_baselines()",
+    ),
 )
 
 
@@ -51,6 +57,7 @@ def main() -> None:
             "-c",
             "pytest-v3.ini",
             "tests/v3/adapters/ha/test_recovery_cycle.py",
+            "tests/v3/runtime/test_recovery_cycle_owner.py",
             "-q",
             "-x",
             "--hypothesis-seed=3145",

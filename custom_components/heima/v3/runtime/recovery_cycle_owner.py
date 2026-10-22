@@ -1,5 +1,6 @@
 """Pre-DAG CA4-151/152 intake and episode composition for a pushed set."""
 
+from collections.abc import Callable
 from datetime import timedelta
 
 from ..contracts.cycle_barrier import CycleInputBarrier
@@ -113,10 +114,17 @@ class RecoveryCycleOwner:
     def capture_at_barrier(
         self,
         barrier: CycleInputBarrier,
-        eligible_baselines: tuple[RecoveryTargetSnapshot, ...],
+        eligible_baselines: (
+            tuple[RecoveryTargetSnapshot, ...] | Callable[[], tuple[RecoveryTargetSnapshot, ...]]
+        ),
     ) -> FrozenRecoveryView:
         """Freeze Recovery once after the cycle's fresh intake is sealed."""
         if type(barrier) is not CycleInputBarrier:
             raise TypeError("Recovery view requires a cycle input barrier")
         barrier.__post_init__()
-        return freeze_recovery_view(self.classify(barrier.when), eligible_baselines)
+        decision = self.classify(barrier.when)
+        if callable(eligible_baselines):
+            baselines = eligible_baselines() if decision.reconciliation_ready else ()
+        else:
+            baselines = eligible_baselines
+        return freeze_recovery_view(decision, baselines)

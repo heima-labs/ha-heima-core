@@ -11,3 +11,9 @@ Five-method evidence:
 - **Mutation testing:** selected mutants omit the immediate normal checkpoint, accept a stale reconciliation view, expose an unflushed target or accept the wrong cadence owner; all are killed.
 
 The active HA evaluator still needs to call this boundary after fresh intake, pass its frozen view to Layer 5, and invoke completion only after its full result commit. The Layer-5 authority filter and proposal producer remain separate work.
+
+## Lazy baseline read addendum — 2026-10-22
+
+The cycle owner accepts a target snapshot supplier and calls it only when the classification is `normal` with a pending power episode ready for reconciliation. Startup, degradation, settling and later normal cycles after completion do no target traversal. This keeps CA4-151/152's classification work constant in the common case while still copying the required baseline once for the reconciliation view.
+
+Five-method evidence: the decision table is provider call on ready versus no call on each non-ready state; boundary cases include power, settling, first normal and normal after completion; the readiness predicate alone changes whether the provider is called; the existing seeded threshold properties cover state selection; a selected mutation calls the provider every cycle and is killed by the call-count regression. Updated gate totals are in the working context.

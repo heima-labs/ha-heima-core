@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 Recovery baseline traversal is
+> deferred to the one normal cycle with a pending reconciliation episode;
+> see final checkpoint and the addendum in
+> `testing/A4_RECOVERY_CYCLE_BOUNDARY.md`.
+
 > Latest implementation — 2026-10-22: A4 HA cycle boundary now freezes only
 > settled, generation-safe recovery targets and immediately checkpoints a
 > return to normal; see final checkpoint and
@@ -6015,3 +6020,17 @@ mutants killed; Ruff lint/format, mypy 137 sources and diff check passed.
 Next: bind this boundary to the active HA evaluator and composed-generation
 commit, then produce Layer-5 Recovery proposals and deliver Layer-6/Layer-8
 occurrences. A4 remains incomplete. No push or merge.
+
+## Checkpoint — A4 lazy Recovery baseline read, 2026-10-22
+
+`RecoveryCycleOwner.capture_at_barrier` now accepts a baseline supplier and
+invokes it only when the current classification is `normal` with a pending
+power episode. The HA boundary passes its settled, cutover-safe target
+supplier. Startup, power, degraded, settling and later normal cycles therefore
+avoid target traversal. See the addendum in
+`testing/A4_RECOVERY_CYCLE_BOUNDARY.md`. Focused 2 and full V3 3,298 passed
+with the session-local Hypothesis no-deadline profile; five selected cycle
+mutants killed; Ruff lint/format, mypy 137 sources and diff check passed.
+Next: compose this boundary with the active HA evaluator and Layer-5 policy,
+then finish composed-generation activation and Layer-6/Layer-8 delivery.
+A4 remains incomplete. No push or merge.

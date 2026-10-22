@@ -45,7 +45,9 @@ class HARecoveryCycle:
             raise RuntimeError("Recovery generation changed outside the between-cycle cutover")
         entries = prepare_critical_checkpoint_entries(self._cycle.observation_set, projections)
         self._checkpoint.stage(entries)
-        view = self._cycle.capture_at_barrier(barrier, self._checkpoint.eligible_durable_targets)
+        view = self._cycle.capture_at_barrier(
+            barrier, lambda: self._checkpoint.eligible_durable_targets
+        )
         self._last_view = view
         if self._previous_state != "normal" and view.state == "normal":
             self._normal_checkpoint_due = True
