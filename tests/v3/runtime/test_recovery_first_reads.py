@@ -68,7 +68,17 @@ def test_uncomparable_current_projection_does_not_claim_difference(tmp_path):
     owner = RecoveryFirstReads(OBSERVATION_SET, stored)
     owner.observe_first_read(MEMBERS[0], True, None)
     owner.observe_first_read(MEMBERS[1], True, {"state": object()})
+    assert owner.unavailable_or_changed_at_first_read == frozenset({MEMBERS[2]})
+    owner.observe_first_read(MEMBERS[2], True, {"state": "off"})
     assert not owner.unavailable_or_changed_at_first_read
+
+
+def test_unread_baselined_member_is_unavailable_at_startup_timeout(tmp_path):
+    stored = stored_checkpoint(tmp_path / "checkpoint.db")
+    owner = RecoveryFirstReads(OBSERVATION_SET, stored)
+    for member in MEMBERS[:2]:
+        owner.observe_first_read(member, True, {"state": "off"})
+    assert owner.unavailable_or_changed_at_first_read == frozenset({MEMBERS[2]})
 
 
 def test_durable_checkpoint_survives_reopen_for_first_read(tmp_path):
@@ -80,6 +90,8 @@ def test_durable_checkpoint_survives_reopen_for_first_read(tmp_path):
         connection.commit()
     owner = RecoveryFirstReads(OBSERVATION_SET, stored)
     owner.observe_first_read(MEMBERS[0], True, {"state": "on"})
+    owner.observe_first_read(MEMBERS[1], True, {"state": "off"})
+    owner.observe_first_read(MEMBERS[2], True, {"state": "off"})
     assert owner.unavailable_or_changed_at_first_read == frozenset({MEMBERS[0]})
 
 

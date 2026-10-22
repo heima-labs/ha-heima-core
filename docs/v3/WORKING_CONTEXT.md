@@ -5511,3 +5511,14 @@ episode, generation cutover, §7.2 labels and frozen view remain open. Next:
 compose episode state from the verified pure inputs. Full V3 3,161 passed,
 three selected mutants killed, mypy 117 sources, Ruff and diff checks passed.
 No push/merge.
+
+## Checkpoint — A4 silent baselined member correction, 2026-10-22
+
+Layer 0 §7.1 counts a member without a fresh post-start read as unavailable.
+Critical review found the first-read pattern omitted such a member at the
+60-second timeout. It now contributes to the unavailable numerator while
+unread and is replaced by its actual comparison when its first read arrives.
+See the addendum in `testing/A4_RECOVERY_FIRST_READS.md`. Next: settle this
+correction, then review the set-key constraints and episode owner. Full V3
+3,162 passed, four selected mutants killed, mypy 117 sources, Ruff and diff
+checks passed. No push/merge.

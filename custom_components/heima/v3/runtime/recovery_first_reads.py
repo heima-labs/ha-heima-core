@@ -58,4 +58,5 @@ class RecoveryFirstReads:
 
     @property
     def unavailable_or_changed_at_first_read(self) -> frozenset[RecoveryObservationMember]:
-        return frozenset(self._affected)
+        # At the 60-second startup boundary, a still-unread member is unavailable.
+        return frozenset(self._affected | (self._baselines.keys() - self._seen))

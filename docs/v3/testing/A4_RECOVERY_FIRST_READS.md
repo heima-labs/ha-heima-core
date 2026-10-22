@@ -23,3 +23,15 @@ Focused tests: 5 passed. Full V3 suite: 3,161 passed with
 `git diff --check` passed. This is local SQLite evidence, not live HA
 evidence. The producer that supplies normalized current projections and the
 episode owner remain A4/C1 integration work.
+
+## Silent-member correction
+
+A baselined member still unread when startup times out counts as unavailable
+under Layer 0 §7.1. The first-read snapshot now includes baselined members
+without a fresh read; a later first read can replace that temporary status
+with its actual comparison. The real SQLite tests cover a silent third
+member and a later equal read. A fourth targeted mutant that restored the
+prior omission was killed. This correction preserves the denominator and
+adds the missing unavailable member to the pattern numerator.
+The corrected full V3 suite passed 3,162 tests; four selected mutants were
+killed, mypy passed 117 sources, and Ruff/diff checks passed.

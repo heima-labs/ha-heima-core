@@ -11,6 +11,11 @@ MUTATIONS = (
     ("rewrite_first_read", "        if member in self._seen:\n", "        if False:\n"),
     ("ignore_unavailable", "        if not available:\n", "        if False:\n"),
     ("invert_comparison", "        if current != baseline:\n", "        if current == baseline:\n"),
+    (
+        "ignore_silent_baselined_member",
+        "        return frozenset(self._affected | (self._baselines.keys() - self._seen))\n",
+        "        return frozenset(self._affected)\n",
+    ),
 )
 
 
