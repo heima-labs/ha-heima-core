@@ -5465,3 +5465,15 @@ Next: implement the pure Layer-0 recovery classification and entity labels
 from §7.1–§7.2, then compose the 60-second recurrence, immediate triggers,
 target/confirmation partition and HA read-only view in verified blocks.
 Layer-2 full set production remains C1. A4 is not complete. No push/merge.
+
+## Checkpoint — A4 recovery availability rule, 2026-10-22
+
+Planning `718d16b` Layer 0 §7.1/§13. The pure O(1) rule for startup,
+degraded and settling states now consumes declared set size, first-read and
+unavailable counts, and the last availability transition. It enforces the
+60-second startup and 120-second stable settling boundaries. See
+`testing/A4_RECOVERY_AVAILABILITY.md`. Power-episode detection, intake
+counter ownership, generation cutover and `FrozenRecoveryView` remain open.
+Full V3 3,140 passed, three selected mutants killed, mypy 114 sources,
+Ruff and diff checks passed. Next: implement the CA4-151 power-pattern and
+power-evidence rules without reading the live Layer-2 registry. No push/merge.
