@@ -63,6 +63,10 @@ class HARecoveryCheckpointRecurrence:
             str, tuple[RecoveryConfirmationOccurrence, ApprovedRecoveryDispatch | None]
         ] = {}
 
+    @property
+    def checkpoint(self) -> RecoveryCheckpointOwner:
+        return self._owner
+
     def committed_confirmations(
         self,
     ) -> tuple[tuple[RecoveryConfirmationOccurrence, ApprovedRecoveryDispatch | None], ...]:

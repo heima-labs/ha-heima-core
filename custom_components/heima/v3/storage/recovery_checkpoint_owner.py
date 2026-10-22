@@ -111,6 +111,11 @@ class RecoveryCheckpointOwner:
         return self._observation_set
 
     @property
+    def eligible_durable_targets(self) -> tuple[RecoveryTargetSnapshot, ...]:
+        """Last settled target snapshot, narrowed by any later generation cutovers."""
+        return tuple(entry.snapshot for entry in self._immediate_targets.entries)
+
+    @property
     def failed_pending(self) -> bool:
         return self._pending is not None and self._active is None
 

@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 HA cycle boundary now freezes only
+> settled, generation-safe recovery targets and immediately checkpoints a
+> return to normal; see final checkpoint and
+> `testing/A4_RECOVERY_CYCLE_BOUNDARY.md`.
+
 > Latest implementation — 2026-10-22: A4 bootstrap now closes every prior-run
 > open confirmation through serialized immediate checkpoints with exact retry;
 > see final checkpoint and the addendum in
@@ -5994,3 +5999,19 @@ six selected bootstrap mutants killed; Ruff lint/format, mypy 136 sources and
 diff check passed. Next: connect the active composed-generation and evaluator
 owners, Layer-5 recovery proposal production, and Layer-6/Layer-8 occurrence
 delivery with startup replay. A4 remains incomplete. No push or merge.
+
+## Checkpoint — A4 Recovery cycle boundary, 2026-10-22
+
+An HA boundary now stages bounded critical projections, freezes the cycle's
+Recovery view from only settled and cutover-safe targets, and immediately
+checkpoints a non-normal to normal transition. A newer unflushed target stays
+out of the baseline until the periodic tick. Reconciliation completion
+requires the latest exact frozen view and the caller's full result commit.
+It rejects a cadence wired to another checkpoint owner. See
+`testing/A4_RECOVERY_CYCLE_BOUNDARY.md`. The focused cycle/recurrence gate
+passed 11 tests after the final owner guard; full V3 3,297 passed immediately
+before that guard, whose focused case and mypy then passed. Four selected
+mutants killed; Ruff lint/format, mypy 137 sources and diff check passed.
+Next: bind this boundary to the active HA evaluator and composed-generation
+commit, then produce Layer-5 Recovery proposals and deliver Layer-6/Layer-8
+occurrences. A4 remains incomplete. No push or merge.
