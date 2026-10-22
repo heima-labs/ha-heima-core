@@ -281,8 +281,52 @@ async def test_confirmation_waits_for_tick_and_is_published_only_after_commit(
         released.set()
         occurrence, dispatch = await write
         assert occurrence.phase == "opened" and dispatch is None
+        assert cadence.committed_confirmations() == ((occurrence, dispatch),)
         assert owner.open_requests()[0].request_id == pending.request.request_id
         assert faults == []
+    finally:
+        released.set()
+        await cadence.aclose()
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_confirmation_wait_retains_committed_occurrence(tmp_path, monkeypatch):
+    path = tmp_path / "checkpoint.db"
+    cadence, checkpoint, host, _source, _timer, _faults, _diagnostics = await setup(path)
+    entered, released = Event(), Event()
+    original = WriteRecoveryConfirmationTransition.__call__
+
+    def held(operation, connection):
+        entered.set()
+        assert released.wait(5)
+        return original(operation, connection)
+
+    monkeypatch.setattr(WriteRecoveryConfirmationTransition, "__call__", held)
+    owner = RecoveryConfirmationOwner(run_id="run-a")
+    confirmation = RecoveryConfirmationCheckpointOwner(
+        checkpoint, owner, ResponseIngress(lambda _: None)
+    )
+    pending = owner.begin_outcome(
+        proposal(), generation_fingerprint="generation-a", now=T0, monotonic_ns=0
+    )
+    assert pending is not None
+    try:
+        write = asyncio.create_task(cadence.write_confirmation(confirmation))
+        assert await asyncio.to_thread(entered.wait, 5)
+        write.cancel()
+        released.set()
+        with pytest.raises(asyncio.CancelledError):
+            await write
+        retained = cadence.committed_confirmations()
+        assert len(retained) == 1
+        occurrence, dispatch = retained[0]
+        assert occurrence.phase == "opened" and dispatch is None
+        assert occurrence.request_id == pending.request.request_id
+        assert owner.open_requests()[0].request_id == pending.request.request_id
+        assert cadence.acknowledge_committed_confirmation(occurrence.operation_id)
+        assert not cadence.acknowledge_committed_confirmation(occurrence.operation_id)
+        assert cadence.committed_confirmations() == ()
     finally:
         released.set()
         await cadence.aclose()
@@ -315,6 +359,7 @@ async def test_failed_confirmation_is_retried_only_by_confirmation_owner(tmp_pat
     try:
         with pytest.raises(RuntimeError, match="confirmation checkpoint write failed"):
             await cadence.write_confirmation(confirmation)
+        assert cadence.committed_confirmations() == ()
         assert checkpoint.failed_pending and checkpoint.confirmation_pending
         fire(source, timer, 60)
         await cadence.wait_idle()
@@ -323,6 +368,7 @@ async def test_failed_confirmation_is_retried_only_by_confirmation_owner(tmp_pat
             await cadence.write_immediate_normal(T0)
         occurrence, dispatch = await cadence.write_confirmation(confirmation)
         assert occurrence.phase == "opened" and dispatch is None
+        assert cadence.committed_confirmations() == ((occurrence, dispatch),)
         assert owner.open_requests()[0].request_id == pending.request.request_id
     finally:
         await cadence.aclose()

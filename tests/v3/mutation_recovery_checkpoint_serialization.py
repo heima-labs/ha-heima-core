@@ -38,6 +38,16 @@ MUTATIONS = (
         "    async def aclose(self) -> None:\n        self._closing = True",
         "    async def aclose(self) -> None:\n        self._closing = False",
     ),
+    (
+        "cancel_drops_committed_occurrence",
+        "                self._retain_confirmation(occurrence, dispatch)\n                raise",
+        "                raise",
+    ),
+    (
+        "normal_write_drops_committed_occurrence",
+        "            self._retain_confirmation(occurrence, dispatch)\n            if completion.error is not None:",
+        "            if completion.error is not None:",
+    ),
 )
 
 

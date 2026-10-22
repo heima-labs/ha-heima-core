@@ -59,6 +59,32 @@ class HARecoveryCheckpointRecurrence:
         self._started = False
         self._write_lock = asyncio.Lock()
         self._closing = False
+        self._committed_confirmations: dict[
+            str, tuple[RecoveryConfirmationOccurrence, ApprovedRecoveryDispatch | None]
+        ] = {}
+
+    def committed_confirmations(
+        self,
+    ) -> tuple[tuple[RecoveryConfirmationOccurrence, ApprovedRecoveryDispatch | None], ...]:
+        """Return settled transitions awaiting the caller's delivery acknowledgment."""
+        return tuple(self._committed_confirmations.values())
+
+    def acknowledge_committed_confirmation(self, operation_id: str) -> bool:
+        """Caller invokes after taking responsibility for occurrence and dispatch."""
+        return self._committed_confirmations.pop(operation_id, None) is not None
+
+    def _retain_confirmation(
+        self,
+        occurrence: RecoveryConfirmationOccurrence | None,
+        dispatch: ApprovedRecoveryDispatch | None,
+    ) -> None:
+        if occurrence is None:
+            return
+        value = (occurrence, dispatch)
+        prior = self._committed_confirmations.get(occurrence.operation_id)
+        if prior is not None and prior != value:
+            raise RuntimeError("Recovery occurrence operation id has conflicting payload")
+        self._committed_confirmations[occurrence.operation_id] = value
 
     def start(self) -> Unrepresentable | None:
         if self._closing:
@@ -144,9 +170,11 @@ class HARecoveryCheckpointRecurrence:
                 completion = await self._host.wait(attempt)
             except BaseException:
                 completion = await self._host.wait(attempt)
-                confirmation.settle(attempt, completion)
+                _, occurrence, dispatch = confirmation.settle(attempt, completion)
+                self._retain_confirmation(occurrence, dispatch)
                 raise
             _, occurrence, dispatch = confirmation.settle(attempt, completion)
+            self._retain_confirmation(occurrence, dispatch)
             if completion.error is not None:
                 raise RuntimeError(
                     "Recovery confirmation checkpoint write failed"

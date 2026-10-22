@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 confirmation checkpoints retain
+> committed occurrences and approved-dispatch tokens across a cancelled HA
+> wait until the caller acknowledges the handoff; see final checkpoint and
+> `testing/A4_RECOVERY_CHECKPOINT_SERIALIZATION.md` addendum.
+
 > Latest implementation — 2026-10-22: A4 immediate checkpoints now preserve
 > generation cutover target invalidation across consecutive cutovers; see the
 > final checkpoint and `testing/A4_LIVE_RECOVERY_SET_CUTOVER.md` addendum.
@@ -5915,3 +5920,19 @@ selected cutover mutants killed; Ruff lint/format, mypy 135 sources and diff
 check passed. Next: bind the generation handoff to the durable composed-
 generation activation, then complete active HA evaluation and the Layer-5/
 Layer-6 proposal and occurrence path. A4 remains incomplete. No push or merge.
+
+## Checkpoint — A4 committed confirmation handoff, 2026-10-22
+
+The HA checkpoint cadence now retains each successfully settled confirmation
+occurrence and optional approved-dispatch token by operation id before normal
+return or propagation of a cancelled caller wait. A failed checkpoint retains
+neither. The caller can read pending committed items and acknowledge after
+consumer handoff; acknowledgment is idempotent. See the addendum in
+`testing/A4_RECOVERY_CHECKPOINT_SERIALIZATION.md`. The cancellation regression
+failed against the prior cadence; focused recurrence tests 10 and full V3
+3,290 passed with the session-local Hypothesis no-deadline profile; eight
+selected serialization mutants killed; Ruff lint/format, mypy 135 sources and
+diff check passed. Next: connect a durable Layer-6 operation-id outbox and
+Layer-8 pending-items consumer, including startup replay, then complete the
+active HA evaluator and C1/D2 composition. A4 remains incomplete. No push or
+merge.
