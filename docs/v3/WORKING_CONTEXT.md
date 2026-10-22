@@ -5420,3 +5420,18 @@ five mutants killed; mypy 109 sources, Ruff and diff checks passed.
 Next: complete A4 restart/clock/stop matrix and critical spec audit before
 declaring the Layer-0/1 mechanism milestone. B1/C3/D1 own real producer
 ports. No push or merge.
+
+## Checkpoint — A4 durable clock floor and restart matrix, 2026-10-22
+
+Planning `23d3e9d` Layer 0 §§3.5/4.1/4.4. Startup now reads the greatest
+durably committed cycle or observation boundary on the SQLite worker and
+exposes one floor-seeded `CycleClock` for both cycle and periodic comparisons.
+Tests cover every persisted boundary, clock regression/equality/forward
+start, corrupt metadata and five real SIGKILL commit boundaries (marker,
+opening, stop). See `testing/A4_DURABLE_CLOCK_FLOOR.md`. Focused 45 passed;
+full V3 3,101 passed; four mutants killed, mypy 110 sources, Ruff and diff
+checks passed. A4 is **not yet complete**: Layer 0 §7 Recovery/checkpoint
+and parts of §9 runtime health remain unimplemented, with §7.4 command and
+confirmation behavior dependent on C1/D2. Next: define the A4-owned minimal
+Recovery/checkpoint mechanism from the authoritative §7 contract and its
+Layer-2/5 dependencies, then verify it in a separate block. No push/merge.

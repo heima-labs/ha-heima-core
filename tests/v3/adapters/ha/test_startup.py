@@ -31,6 +31,9 @@ async def test_fresh_start_opens_one_durable_process_gap(tmp_path):
     try:
         assert owner.interruption_id == 1
         assert owner.stored_composition is None
+        assert owner.durable_clock_floor is None
+        assert owner.cycle_clock.previous_instant is None
+        assert owner.cycle_clock is owner.cycle_clock
         with sqlite3.connect(path) as connection:
             assert connection.execute(
                 "SELECT interruption_id, start_at, open_slot FROM process_interruptions_v1"
@@ -67,6 +70,52 @@ async def test_fresh_start_opens_one_durable_process_gap(tmp_path):
             }
     finally:
         await owner.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "wall,expected,discontinuity",
+    [
+        ("2026-10-20T00:00:03.000000+00:00", "2026-10-20T00:00:05.000001+00:00", "backward"),
+        ("2026-10-20T00:00:05.000000+00:00", "2026-10-20T00:00:05.000001+00:00", None),
+        ("2026-10-20T00:00:07.000000+00:00", "2026-10-20T00:00:07.000000+00:00", None),
+    ],
+)
+async def test_restart_seeds_cycle_clock_from_latest_durable_boundary(
+    tmp_path, wall, expected, discontinuity
+):
+    path = tmp_path / "v3.sqlite3"
+    first = await start_ha_runtime(path)
+    await first.aclose()
+
+    def seed_boundaries():
+        writer = SQLiteTransactionWriter(path, busy_timeout_ms=5000)
+        try:
+            writer.run(
+                lambda connection: connection.execute(
+                    "INSERT INTO cycle_commit_markers_v1 VALUES ('run', 1, ?)",
+                    ("2026-10-20T00:00:04.000000+00:00",),
+                ).close()
+            )
+            writer.run(
+                lambda connection: connection.execute(
+                    "INSERT INTO clock_gap_boundaries_v1 VALUES ('gap', 'opening', ?, 1)",
+                    ("2026-10-20T00:00:05.000000+00:00",),
+                ).close()
+            )
+        finally:
+            writer.close()
+
+    await asyncio.to_thread(seed_boundaries)
+    restarted = await start_ha_runtime(path)
+    try:
+        assert restarted.durable_clock_floor == "2026-10-20T00:00:05.000000+00:00"
+        tick = restarted.cycle_clock.next_cycle(EvidenceInstant(wall), 0)
+        assert tick.when == expected
+        assert tick.comparison.discontinuity == discontinuity
+        assert restarted.cycle_clock.previous_instant == expected
+    finally:
+        await restarted.aclose()
 
 
 @pytest.mark.asyncio
@@ -148,7 +197,24 @@ async def test_restart_rejects_corrupt_persisted_composition(tmp_path):
                 manifest_bytes, effective_at)
                VALUES ('broken', NULL, x'7b7d', '2026-10-18T12:00:00.000000+00:00')"""
         )
-    with pytest.raises(RuntimeError, match="stored configuration could not be read"):
+    with pytest.raises(RuntimeError, match="startup state could not be read"):
+        await start_ha_runtime(path)
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT interruption_id, open_slot FROM process_interruptions_v1"
+        ).fetchall() == [(1, 1)]
+
+
+@pytest.mark.asyncio
+async def test_restart_rejects_corrupt_durable_clock_boundary(tmp_path):
+    path = tmp_path / "v3.sqlite3"
+    first = await start_ha_runtime(path)
+    await first.aclose()
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "INSERT INTO clock_gap_boundaries_v1 VALUES ('gap', 'opening', 'invalid', 1)"
+        )
+    with pytest.raises(RuntimeError, match="startup state could not be read"):
         await start_ha_runtime(path)
     with sqlite3.connect(path) as connection:
         assert connection.execute(

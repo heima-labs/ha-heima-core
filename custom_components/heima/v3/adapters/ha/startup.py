@@ -7,6 +7,7 @@ from sqlite3 import Connection
 
 from ...contracts.cycle_commit import CycleCommitMarker
 from ...contracts.instants import EvidenceInstant
+from ...runtime.clock import CycleClock
 from ...runtime.intake_evidence import CompleteIntakeEvidence
 from ...runtime.previous_cycle import PreviousCycleOwner
 from ...storage.accounting_inventory import AccountingInventory
@@ -18,6 +19,7 @@ from ...storage.read_composed_generation import (
     UnvalidatedComposition,
     read_latest_composed_generation,
 )
+from ...storage.read_durable_clock_floor import read_durable_clock_floor
 from ...storage.read_historical_result import ReadHistoricalResult
 from ...storage.sqlite_baseline_validity import prepare_baseline_validity_schema
 from ...storage.sqlite_clean_shutdown import (
@@ -109,10 +111,13 @@ class HAStartupRuntime:
         host: SQLiteWriterHost,
         gate: StartupInterruptionGate,
         stored_composition: UnvalidatedComposition | None,
+        durable_clock_floor: EvidenceInstant | None,
     ) -> None:
         self._host = host
         self._gate = gate
         self._stored_composition = stored_composition
+        self._durable_clock_floor = durable_clock_floor
+        self._cycle_clock = CycleClock(durable_clock_floor)
         self._prehydration_attempted = False
         self._closing_intake: CompleteIntakeEvidence | None = None
         self._closure_failed = False
@@ -121,6 +126,15 @@ class HAStartupRuntime:
     def stored_composition(self) -> UnvalidatedComposition | None:
         """Persistence snapshot only; callers must stage all layers before activation."""
         return self._stored_composition
+
+    @property
+    def durable_clock_floor(self) -> EvidenceInstant | None:
+        return self._durable_clock_floor
+
+    @property
+    def cycle_clock(self) -> CycleClock:
+        """Share one floor-seeded clock across cycle and periodic comparisons."""
+        return self._cycle_clock
 
     @property
     def interruption_id(self) -> int:
@@ -322,17 +336,19 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
         read_attempt = host.dispatch(
             "configuration_read",
             lambda connection: TransactionResult(
-                read_latest_composed_generation(connection), False
+                (read_latest_composed_generation(connection), read_durable_clock_floor(connection)),
+                False,
             ),
             write_pending=False,
         )
         read_completion = await host.wait(read_attempt)
         host.settle(read_attempt, read_completion, retained=False)
         if read_completion.error is not None:
-            raise RuntimeError(
-                "V3 stored configuration could not be read"
-            ) from read_completion.error
-        return HAStartupRuntime(host, gate, read_completion.value)
+            raise RuntimeError("V3 startup state could not be read") from read_completion.error
+        if read_completion.value is None:
+            raise RuntimeError("V3 startup read lost its result")
+        stored_composition, durable_clock_floor = read_completion.value
+        return HAStartupRuntime(host, gate, stored_composition, durable_clock_floor)
     except BaseException:
         active = host.active
         if active is not None:

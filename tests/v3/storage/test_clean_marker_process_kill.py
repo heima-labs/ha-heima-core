@@ -10,10 +10,15 @@ from pathlib import Path
 import pytest
 
 from custom_components.heima.v3.storage.sqlite_clean_shutdown import RecordCleanCycleMarker
-from custom_components.heima.v3.storage.sqlite_process_interruption import OpenStartupInterruption
+from custom_components.heima.v3.storage.sqlite_continuity_watermark import ContinuityWatermarkWrite
+from custom_components.heima.v3.storage.sqlite_process_interruption import (
+    CloseProcessInterruption,
+    OpenStartupInterruption,
+)
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 from tests.v3.storage.test_continuity_accounting import instant
 from tests.v3.storage.test_sqlite_clean_shutdown import marker, prepared, records
+from tests.v3.storage.test_sqlite_process_interruption import intake, writer
 
 CHILD = """
 import sys
@@ -24,6 +29,7 @@ from custom_components.heima.v3.storage.sqlite_process_interruption import OpenS
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 from tests.v3.storage.test_sqlite_clean_shutdown import marker
 from tests.v3.storage.test_continuity_accounting import instant
+from tests.v3.storage.test_sqlite_process_interruption import drained_stop
 
 path, stage = Path(sys.argv[1]), sys.argv[2]
 writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
@@ -39,6 +45,16 @@ elif stage == 'after_commit':
     time.sleep(30)
 elif stage == 'after_opening':
     writer.run(OpenStartupInterruption())
+    print('READY', flush=True)
+    time.sleep(30)
+elif stage == 'before_stop_commit':
+    def held_stop(connection):
+        drained_stop(7)(connection)
+        print('READY', flush=True)
+        time.sleep(30)
+    writer.run(held_stop)
+elif stage == 'after_stop_commit':
+    writer.run(drained_stop(7))
     print('READY', flush=True)
     time.sleep(30)
 else:
@@ -109,5 +125,26 @@ def test_real_kill_after_startup_commit_cannot_reuse_clean_marker(tmp_path):
         assert not reopened.opened
         assert reopened.consumed_clean_cycle is None
         assert reopened.start_at == instant(7)
+    finally:
+        restarted.close()
+
+
+@pytest.mark.parametrize(
+    "stage,expected_start",
+    [("before_stop_commit", 4), ("after_stop_commit", 7)],
+)
+def test_real_kill_uses_only_durable_stop_boundary(tmp_path, stage, expected_start):
+    path = tmp_path / "stop-kill.db"
+    initial = writer(path)
+    initial.run(ContinuityWatermarkWrite(instant(4)))
+    opening = initial.run(OpenStartupInterruption())
+    initial.run(CloseProcessInterruption(opening, intake(1, 6)))
+    initial.close()
+    kill_at_boundary(path, stage)
+    restarted = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        reopened = restarted.run(OpenStartupInterruption())
+        assert reopened.start_at == instant(expected_start)
+        assert reopened.consumed_clean_cycle is None
     finally:
         restarted.close()
