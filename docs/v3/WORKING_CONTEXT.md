@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-22: A4 single-use clean marker and atomic
+> startup consumption added; see final checkpoint and
+> `testing/A4_CLEAN_MARKER_CONSUMPTION.md`. Value pre-hydration remains.
+
 > Latest checkpoint — 2026-10-22: A4 clock and accounted watermark
 > recurrence added; see final checkpoint and
 > `testing/A4_CLOCK_WATERMARK_RECURRENCE.md`. No producer completeness
@@ -5352,3 +5356,16 @@ Failed watermark writes retry their original observation instant. See
 eight targeted recurrence mutants killed; mypy/Ruff/diff checks passed.
 Next: clean-shutdown marker single-use startup prehydration, orderly drain
 and stop, then crash/restart validation. No push or merge.
+
+## Checkpoint — A4 clean-marker atomic startup consumption, 2026-10-22
+
+Planning `23d3e9d` Layer 0 §4.1 and CA4-138. A versioned clean-cycle
+marker now requires an exact orderly observation stop and the latest
+committed cycle for its run. Startup removes it in the same SQLite
+transaction that opens the process interruption and returns only a
+candidate token. A mismatched token is spent without hydration; rollback
+preserves it. See `testing/A4_CLEAN_MARKER_CONSUMPTION.md`. Focused 60
+passed, full V3 3,066 passed, four mutants killed, mypy 108 sources,
+Ruff and diff checks passed. Next: stage active generation and declared
+keys, read exact prior values after successful single-use consumption,
+then orderly drain/stop and crash/restart validation. No push or merge.

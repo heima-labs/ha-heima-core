@@ -8,6 +8,11 @@ from ..contracts.payloads import freeze_persisted_projection
 from ..runtime.intake_evidence import CompleteIntakeEvidence
 from .accounting_inventory import OrderlyDrainProof
 from .continuity_accounting import ContinuityAccountingBarrier
+from .sqlite_clean_shutdown import (
+    CleanCycleMarker,
+    consume_clean_cycle_marker,
+    prepare_clean_shutdown_schema,
+)
 
 
 def _transaction(connection: Connection) -> None:
@@ -18,6 +23,7 @@ def _transaction(connection: Connection) -> None:
 def prepare_process_interruption_schema(connection: Connection) -> None:
     """Stage one open process gap and durable closure identity per interruption."""
     _transaction(connection)
+    prepare_clean_shutdown_schema(connection)
     connection.execute(
         """CREATE TABLE IF NOT EXISTS process_interruptions_v1 (
             interruption_id INTEGER PRIMARY KEY,
@@ -134,6 +140,7 @@ class ProcessInterruptionOpening:
     interruption_id: int
     start_at: EvidenceInstant | None
     opened: bool
+    consumed_clean_cycle: CleanCycleMarker | None = None
 
     def __post_init__(self) -> None:
         if type(self.interruption_id) is not int or self.interruption_id < 1:
@@ -142,6 +149,10 @@ class ProcessInterruptionOpening:
             parse_instant(self.start_at)
         if type(self.opened) is not bool:
             raise TypeError("Process interruption mutation status requires boolean")
+        if self.consumed_clean_cycle is not None:
+            if type(self.consumed_clean_cycle) is not CleanCycleMarker:
+                raise TypeError("Consumed clean cycle requires a concrete marker")
+            CleanCycleMarker.__post_init__(self.consumed_clean_cycle)
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +166,7 @@ class OpenStartupInterruption:
 
     def __call__(self, connection: Connection) -> ProcessInterruptionOpening:
         _transaction(connection)
+        clean_cycle = consume_clean_cycle_marker(connection)
         cursor = connection.execute(
             """SELECT interruption_id, start_at, closed_at, closed_cycle_id, open_slot
                FROM process_interruptions_v1 WHERE open_slot = 1"""
@@ -212,7 +224,7 @@ class OpenStartupInterruption:
             cursor.close()
         if interruption_id is None:
             raise RuntimeError("Process interruption insert returned no durable ID")
-        return ProcessInterruptionOpening(interruption_id, start_at, True)
+        return ProcessInterruptionOpening(interruption_id, start_at, True, clean_cycle)
 
 
 # Retain the internal name used by the earlier hard-crash-only slice.

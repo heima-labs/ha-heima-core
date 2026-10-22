@@ -13,6 +13,7 @@ from ...storage.read_composed_generation import (
 )
 from ...storage.read_historical_result import ReadHistoricalResult
 from ...storage.sqlite_baseline_validity import prepare_baseline_validity_schema
+from ...storage.sqlite_clean_shutdown import CleanCycleMarker
 from ...storage.sqlite_clock_gaps import prepare_clock_gap_schema
 from ...storage.sqlite_composed_generation import prepare_composed_generation_schema
 from ...storage.sqlite_continuity_watermark import prepare_continuity_watermark_schema
@@ -34,6 +35,7 @@ _REQUIRED_TABLES = frozenset(
         "process_interruptions_v1",
         "process_interruption_closures_v1",
         "orderly_observation_stops_v1",
+        "clean_shutdown_markers_v1",
         "layer_generations_v1",
         "composed_generations_v1",
         "cycle_facts_v1",
@@ -106,6 +108,11 @@ class HAStartupRuntime:
     @property
     def interruption_id(self) -> int:
         return self._gate.require_durable_opening().interruption_id
+
+    @property
+    def consumed_clean_cycle(self) -> CleanCycleMarker | None:
+        """Untrusted restart candidate; matching staging and hydration follow."""
+        return self._gate.require_durable_opening().consumed_clean_cycle
 
     async def read_history(
         self,
