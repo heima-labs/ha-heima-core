@@ -5477,3 +5477,15 @@ counter ownership, generation cutover and `FrozenRecoveryView` remain open.
 Full V3 3,140 passed, three selected mutants killed, mypy 114 sources,
 Ruff and diff checks passed. Next: implement the CA4-151 power-pattern and
 power-evidence rules without reading the live Layer-2 registry. No push/merge.
+
+## Checkpoint — A4 CA4-151 power evidence, 2026-10-22
+
+Planning `718d16b` Layer 0 §7.1/§13. A pure post-start assessment now
+distinguishes a declared power Sensor's off-to-on evidence from the fallback
+pattern of at least half the checkpoint-baselined members; an empty baseline
+cannot establish a pattern. See `testing/A4_RECOVERY_POWER_EVIDENCE.md`.
+The upstream first-read comparison, episode identity, availability counter
+owner, §7.2 labels and frozen cycle view remain open. Next: compose those
+owners and verify the full Recovery state machine. Full V3 3,150 passed,
+three selected mutants killed, mypy 115 sources, Ruff and diff checks passed.
+No push/merge.
