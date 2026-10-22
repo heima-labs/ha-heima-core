@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 immediate checkpoints now preserve
+> generation cutover target invalidation across consecutive cutovers; see the
+> final checkpoint and `testing/A4_LIVE_RECOVERY_SET_CUTOVER.md` addendum.
+
 > Latest implementation — 2026-10-22: A4/C1 committed-generation Recovery
 > cutover now pushes one frozen set to cycle, target and checkpoint owners;
 > see final checkpoint and `testing/A4_C1_RECOVERY_GENERATION_CUTOVER.md`.
@@ -5897,3 +5901,17 @@ mutants killed; Ruff/format and mypy 135 sources passed. Next: bind this
 coordinator to the durable composed-generation activation after full Actuator
 staging, then connect the active HA evaluation and D2/Layer-6 proposal and
 occurrence paths. A4 remains incomplete. No push or merge.
+
+## Checkpoint — A4 immediate target safety after cutover, 2026-10-22
+
+An immediate normal checkpoint after a generation change now writes only the
+still-compatible subset of durable targets. Consecutive cutovers cannot
+resurrect a previously invalidated target before the next write. Newly staged
+targets still wait for the periodic checkpoint. The first regression failed
+against the prior code; both temporal cases pass. See the addendum in
+`testing/A4_LIVE_RECOVERY_SET_CUTOVER.md`. Focused checkpoint tests 13 and full
+V3 3,289 passed with the session-local Hypothesis no-deadline profile; six
+selected cutover mutants killed; Ruff lint/format, mypy 135 sources and diff
+check passed. Next: bind the generation handoff to the durable composed-
+generation activation, then complete active HA evaluation and the Layer-5/
+Layer-6 proposal and occurrence path. A4 remains incomplete. No push or merge.

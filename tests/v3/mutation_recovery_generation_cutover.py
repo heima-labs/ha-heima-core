@@ -15,18 +15,28 @@ MUTATIONS = (
     ),
     (
         "retain_target_for_removed_member",
-        "                in members\n                and active_channels.get(",
+        "            in members\n            and active_channels.get(",
         "                and active_channels.get(",
     ),
     (
         "accept_wrong_fingerprint_or_policy",
-        "                == (\n                    entry.snapshot.actuator_configuration_fingerprint,",
-        "                != (\n                    entry.snapshot.actuator_configuration_fingerprint,",
+        "            == (\n                entry.snapshot.actuator_configuration_fingerprint,",
+        "            != (\n                entry.snapshot.actuator_configuration_fingerprint,",
     ),
     (
         "reuse_old_critical_entries",
         "        self._current = entries\n        self._current_targets = prepared_targets",
         "        self._current = self._committed\n        self._current_targets = prepared_targets",
+    ),
+    (
+        "resurrect_invalidated_target_on_immediate",
+        "        self._pending = (when, self._current, self._immediate_targets)",
+        "        self._pending = (when, self._current, self._committed_targets)",
+    ),
+    (
+        "resurrect_target_after_consecutive_cutovers",
+        "        immediate_targets = _compatible_targets(self._immediate_targets, members, active_channels)",
+        "        immediate_targets = _compatible_targets(self._committed_targets, members, active_channels)",
     ),
 )
 

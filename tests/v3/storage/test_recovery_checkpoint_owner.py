@@ -374,6 +374,83 @@ async def test_cutover_rejects_an_unsettled_checkpoint_without_changing_active_s
 
 
 @pytest.mark.asyncio
+async def test_immediate_after_cutover_never_rewrites_invalidated_durable_target(tmp_path):
+    path = tmp_path / "checkpoint.db"
+    host = await prepared_host(path)
+    try:
+        channel = RecoveryObservationMember("light.a/main", "actuator_channel")
+        old_set = build_recovery_observation_set("old", (channel,))
+        old_entries = prepare_critical_checkpoint_entries(old_set, {})
+        owner = RecoveryCheckpointOwner(host, old_set)
+        owner.stage(old_entries)
+        snapshot = RecoveryTargetSnapshot(
+            "light.a",
+            "main",
+            "light.kitchen",
+            "light.state.v1",
+            (RecoveryFacetBaseline("on", "true", WHEN, "direct", None, None, "admin_command"),),
+            "reconcile",
+            "fp-old",
+        )
+        owner.stage_targets((snapshot,))
+        first = owner.dispatch_tick(WHEN)
+        assert first is not None
+        owner.settle(first, await host.wait(first))
+        new_set = build_recovery_observation_set("new", (channel,))
+        new_entries = prepare_critical_checkpoint_entries(new_set, {})
+        owner.replace_observation_set(new_entries, {("light.a", "main"): ("fp-new", "reconcile")})
+        immediate = owner.dispatch_immediate(LATER)
+        owner.settle(immediate, await host.wait(immediate))
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM recovery_checkpoint_targets_v1"
+            ).fetchone() == (0,)
+            assert connection.execute(
+                "SELECT generation_id FROM recovery_checkpoint_v2 WHERE slot = 1"
+            ).fetchone() == ("new",)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_consecutive_cutovers_cannot_resurrect_an_invalidated_durable_target(tmp_path):
+    path = tmp_path / "checkpoint.db"
+    host = await prepared_host(path)
+    try:
+        channel = RecoveryObservationMember("light.a/main", "actuator_channel")
+        old_set = build_recovery_observation_set("old", (channel,))
+        owner = RecoveryCheckpointOwner(host, old_set)
+        owner.stage(prepare_critical_checkpoint_entries(old_set, {}))
+        snapshot = RecoveryTargetSnapshot(
+            "light.a",
+            "main",
+            "light.kitchen",
+            "light.state.v1",
+            (RecoveryFacetBaseline("on", "true", WHEN, "direct", None, None, "admin_command"),),
+            "reconcile",
+            "fp-old",
+        )
+        owner.stage_targets((snapshot,))
+        first = owner.dispatch_tick(WHEN)
+        assert first is not None
+        owner.settle(first, await host.wait(first))
+        for generation, fingerprint in (("changed", "fp-new"), ("reverted", "fp-old")):
+            observation_set = build_recovery_observation_set(generation, (channel,))
+            owner.replace_observation_set(
+                prepare_critical_checkpoint_entries(observation_set, {}),
+                {("light.a", "main"): (fingerprint, "reconcile")},
+            )
+        immediate = owner.dispatch_immediate(LATER)
+        owner.settle(immediate, await host.wait(immediate))
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM recovery_checkpoint_targets_v1"
+            ).fetchone() == (0,)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
 @settings(max_examples=12, deadline=None)
 @given(st.lists(st.text(alphabet="abc", min_size=1, max_size=8), min_size=1, max_size=20))
 async def test_staging_is_memory_only_and_last_value_wins_before_dispatch(values):

@@ -20,6 +20,30 @@ from .sqlite_recovery_confirmation import WriteRecoveryConfirmationTransition
 from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
 
 
+def _compatible_targets(
+    source: PreparedRecoveryTargets,
+    members: frozenset[RecoveryObservationMember],
+    active_channels: Mapping[RecoveryChannelKey, RecoveryChannelIdentity],
+) -> PreparedRecoveryTargets:
+    retained = tuple(
+        entry.snapshot
+        for entry in source.entries
+        if (
+            RecoveryObservationMember(
+                f"{entry.snapshot.actuator_id}/{entry.snapshot.controlled_channel}",
+                "actuator_channel",
+            )
+            in members
+            and active_channels.get((entry.snapshot.actuator_id, entry.snapshot.controlled_channel))
+            == (
+                entry.snapshot.actuator_configuration_fingerprint,
+                entry.snapshot.policy,
+            )
+        )
+    )
+    return prepare_recovery_targets(retained)
+
+
 class RecoveryCheckpointOwner:
     """Coalesce staged critical entries and retry a failed exact snapshot.
 
@@ -65,6 +89,7 @@ class RecoveryCheckpointOwner:
             committed_targets if committed_targets is not None else empty_targets
         )
         self._current_targets = self._committed_targets
+        self._immediate_targets = self._committed_targets
         self._pending: (
             tuple[EvidenceInstant, PreparedCriticalCheckpointEntries, PreparedRecoveryTargets]
             | None
@@ -128,28 +153,12 @@ class RecoveryCheckpointOwner:
             else self._current_targets
         )
         members = frozenset(entries.observation_set.members)
-        retained = tuple(
-            entry.snapshot
-            for entry in source_targets.entries
-            if (
-                RecoveryObservationMember(
-                    f"{entry.snapshot.actuator_id}/{entry.snapshot.controlled_channel}",
-                    "actuator_channel",
-                )
-                in members
-                and active_channels.get(
-                    (entry.snapshot.actuator_id, entry.snapshot.controlled_channel)
-                )
-                == (
-                    entry.snapshot.actuator_configuration_fingerprint,
-                    entry.snapshot.policy,
-                )
-            )
-        )
-        prepared_targets = prepare_recovery_targets(retained)
+        prepared_targets = _compatible_targets(source_targets, members, active_channels)
+        immediate_targets = _compatible_targets(self._immediate_targets, members, active_channels)
         self._observation_set = entries.observation_set
         self._current = entries
         self._current_targets = prepared_targets
+        self._immediate_targets = immediate_targets
 
     def dispatch_tick(self, observed_at: EvidenceInstant) -> WriterAttempt[bool] | None:
         parse_instant(observed_at)
@@ -192,7 +201,7 @@ class RecoveryCheckpointOwner:
                 when = format_instant(parse_instant(self._committed_at) + timedelta(microseconds=1))
             except (ValueError, OverflowError) as error:
                 raise ValueError("Checkpoint instant has no canonical successor") from error
-        self._pending = (when, self._current, self._committed_targets)
+        self._pending = (when, self._current, self._immediate_targets)
         self._pending_confirmation = confirmation
         return self._submit(retry_failed=False)
 
@@ -239,6 +248,7 @@ class RecoveryCheckpointOwner:
         when, entries, targets = self._pending
         self._committed = entries
         self._committed_targets = targets
+        self._immediate_targets = targets
         self._committed_at = when
         self._durable_set_unknown = False
         self._pending = None

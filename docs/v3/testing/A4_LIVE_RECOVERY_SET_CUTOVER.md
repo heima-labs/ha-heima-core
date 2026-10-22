@@ -11,3 +11,17 @@ Five-method evidence:
 - **Mutation testing:** isolated-copy `mutation_recovery_generation_cutover.py` killed 4/4 selected mutants: allow in-flight cutover, retain removed member, accept wrong fingerprint/policy, and reuse old critical entries.
 
 The live-cutover regression failed against the prior code because the checkpoint owner had no cutover operation. Focused checkpoint/recovery tests: 21 passed before the generated matrix; full V3 after it: 3,277 passed with the session-local Hypothesis no-deadline profile for pre-existing SQLite timing variability. Ruff lint/format, mypy 133 sources and diff check passed. C1 still needs to build the complete set and resolved channel map, and the active composition coordinator must apply it between cycles.
+
+## Immediate-write invalidation addendum — 2026-10-22
+
+An immediate return-to-normal checkpoint after a generation cutover must not rewrite a target invalidated by that cutover. The immediate target snapshot now tracks the still-compatible subset of the last durable target snapshot. Each successive cutover filters that subset, so reverting a channel fingerprint before the next write cannot resurrect an invalidated target. A successful checkpoint resets the immediate subset to exactly what it durably wrote. Ordinary newly staged targets remain queued for the periodic tick.
+
+Five-method evidence:
+
+- **Decision table:** matching target survives a cutover; mismatched target is dropped; immediate normal writes only the retained durable subset; a second cutover restoring the old fingerprint still leaves a previously dropped target absent.
+- **Boundary values:** one durable target, one invalidating cutover, two consecutive cutovers, and the immediate write before any periodic tick.
+- **MC/DC:** the prior member/fingerprint/policy matrix isolates each retention condition; the new immediate and consecutive-cutover cases isolate the choice of eligible source snapshot.
+- **Property based:** the existing seeded three-boolean generated test covers all retention combinations at periodic settlement; the new temporal regressions cover the immediate path that the generated test did not exercise.
+- **Mutation testing:** selected mutations replace the immediate subset with all previously committed targets, or derive it afresh from those targets at each cutover. The new regressions kill both.
+
+The immediate-write regression failed against the prior implementation for the expected durable target count; the consecutive-cutover case killed the corresponding selected mutation. Focused checkpoint tests: 13 passed. Full-suite and mutation totals are recorded in the working-context checkpoint.
