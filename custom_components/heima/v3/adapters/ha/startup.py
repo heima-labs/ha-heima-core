@@ -5,6 +5,7 @@ from pathlib import Path
 from sqlite3 import Connection
 
 from ...storage.historical_result import HistoricalReadResult
+from ...storage.history_maintenance import HistoryMaintenanceResult, MaintainHistory
 from ...storage.history_record_selection import prepare_history_query_index
 from ...storage.read_composed_generation import (
     UnvalidatedComposition,
@@ -149,6 +150,44 @@ class HAStartupRuntime:
             raise RuntimeError("V3 historical read failed") from completion.error
         if type(completion.value) is not HistoricalReadResult:
             raise RuntimeError("V3 historical read lost its result")
+        return completion.value
+
+    async def maintain_history(
+        self, prepared: MaintainHistory, *, retry_failed: bool = False
+    ) -> HistoryMaintenanceResult:
+        """Run staged retention off the cycle path in one worker transaction."""
+        if type(prepared) is not MaintainHistory:
+            raise TypeError("History maintenance requires a staged operation")
+        prepared.__post_init__()
+        if type(retry_failed) is not bool:
+            raise TypeError("Maintenance retry status must be a boolean")
+
+        def maintain(connection: Connection) -> TransactionResult[HistoryMaintenanceResult]:
+            result = prepared(connection)
+            mutated = bool(
+                any(deleted for _, deleted in result.time.deleted_by_type)
+                or any(item.deleted for item in result.count)
+                or result.global_watermark.deleted
+                or result.historical_seeds_pruned
+                or result.early_markers_pruned
+                or result.source_age_gaps_pruned
+            )
+            return TransactionResult(result, mutated)
+
+        attempt = self._host.dispatch(
+            "history_maintenance", maintain, write_pending=True, retry_failed=retry_failed
+        )
+        try:
+            completion = await self._host.wait(attempt)
+        except BaseException:
+            completion = await self._host.wait(attempt)
+            self._host.settle(attempt, completion, retained=completion.error is not None)
+            raise
+        self._host.settle(attempt, completion, retained=completion.error is not None)
+        if completion.error is not None:
+            raise RuntimeError("V3 history maintenance failed") from completion.error
+        if type(completion.value) is not HistoryMaintenanceResult:
+            raise RuntimeError("V3 history maintenance lost its result")
         return completion.value
 
     async def aclose(self) -> None:

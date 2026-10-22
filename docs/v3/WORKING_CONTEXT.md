@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-22: A4 HA history maintenance boundary
+> added after the read boundary. See final checkpoint and
+> `testing/A4_HA_HISTORY_MAINTENANCE.md`. Recurrence, exact producer
+> accounting, source-age emission and live HA wiring remain.
+
 > Latest checkpoint — 2026-10-22: A4 HA historical read boundary added
 > against clean planning `23d3e9d`. See final checkpoint and
 > `testing/A4_HA_HISTORY_READ.md`. The remaining A4 producer inventory,
@@ -5237,3 +5242,17 @@ mutants killed. Full V3 suite 3,019 passed (seed 3145); mypy 103 source
 files, Ruff lint/format and diff check passed. Next: compose the A4
 coordinator-owned producer inventory and matched end-of-cycle path before
 enabling periodic watermark advancement. No push or merge.
+
+## Checkpoint — A4 HA history maintenance boundary, 2026-10-22
+
+At implementation parent `8a5fe9a` and planning `23d3e9d`, reread Layer 0
+§§4.3/4.4 and the A3 maintenance owner. `HAStartupRuntime.maintain_history`
+dispatches the staged operation on the dedicated SQLite worker, exposes its
+typed retention/pressure result, distinguishes deletion from a no-op, and
+settles failure/cancellation with explicit retry. The A3 operation itself
+rejects a mismatched durable binding inventory. See
+`testing/A4_HA_HISTORY_MAINTENANCE.md`. Focused 4 passed; three mutants
+killed. Full V3 3,023 passed (seed 3145); mypy 103 sources, Ruff lint/format
+and diff check passed. Next: establish a complete coordinator-owned producer
+inventory and end-of-cycle acknowledgement path, then schedule the 60-second
+watermark and maintenance recurrence. No push or merge.
