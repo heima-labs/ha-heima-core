@@ -10,7 +10,7 @@ from pathlib import Path
 MUTATIONS = (
     (
         "skip_stale_baseline_removal",
-        '        connection.execute("DELETE FROM recovery_checkpoint_entities_v1").close()\n',
+        '        connection.execute("DELETE FROM recovery_checkpoint_entities_v2").close()\n',
         "",
     ),
     (
@@ -20,8 +20,13 @@ MUTATIONS = (
     ),
     (
         "accept_wrong_identity",
-        '        if data["entity_id"] != entity_id:\n',
-        '        if data["entity_id"] == entity_id:\n',
+        '        if data["member"] != {"member_key": member_key, "kind": member_kind}:\n',
+        '        if data["member"] == {"member_key": member_key, "kind": member_kind}:\n',
+    ),
+    (
+        "ignore_observation_fingerprint",
+        "            or self.observation_set_fingerprint != observation_set.fingerprint\n",
+        "",
     ),
 )
 

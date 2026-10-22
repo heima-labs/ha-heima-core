@@ -95,6 +95,64 @@ def test_two_sensors_may_read_distinct_paths_of_one_entity():
     )
 
 
+def test_recovery_power_evidence_requires_one_boolean_casa_state_sensor():
+    first = SensorDefinition(
+        _mapped("power_one"),
+        Location("casa"),
+        "power.available",
+        recovery_observation="power_evidence",
+    )
+    assert _stage(first).by_id["power_one"] is first
+    second = SensorDefinition(
+        _mapped("power_two"), Location("casa"), "power.other", recovery_observation="power_evidence"
+    )
+    with pytest.raises(ValueError, match="one power-evidence"):
+        _stage(first, second)
+
+
+def test_recovery_observation_sensor_roles_reject_invalid_shapes():
+    observed = SensorDefinition(
+        _numeric(),
+        Location("room", room_id="living"),
+        "room.temperature",
+        recovery_observation="observed",
+    )
+    assert _stage(observed).by_id[observed.sensor_id] is observed
+    with pytest.raises(ValueError, match="Unknown Sensor recovery"):
+        SensorDefinition(_mapped(), Location("casa"), "lab.value", recovery_observation="unknown")
+    with pytest.raises(ValueError, match="boolean state at casa"):
+        SensorDefinition(
+            _mapped(),
+            Location("room", room_id="living"),
+            "lab.value",
+            recovery_observation="power_evidence",
+        )
+    attribute_input = stage_sensor_input(
+        StagedSensorRead("attribute_power", AttributeReadBinding("sensor.power", "present")),
+        stage_mapping_interpretation({"on": True}, default=False),
+    )
+    with pytest.raises(ValueError, match="boolean state at casa"):
+        SensorDefinition(
+            attribute_input, Location("casa"), "lab.value", recovery_observation="power_evidence"
+        )
+    nonboolean_input = stage_sensor_input(
+        StagedSensorRead("string_power", StateReadBinding("sensor.power")),
+        stage_mapping_interpretation({"on": "present"}, default="absent"),
+    )
+    with pytest.raises(ValueError, match="boolean state at casa"):
+        SensorDefinition(
+            nonboolean_input, Location("casa"), "lab.value", recovery_observation="power_evidence"
+        )
+    empty_input = stage_sensor_input(
+        StagedSensorRead("empty_power", StateReadBinding("sensor.power")),
+        stage_mapping_interpretation({}, default=None),
+    )
+    with pytest.raises(ValueError, match="boolean state at casa"):
+        SensorDefinition(
+            empty_input, Location("casa"), "lab.value", recovery_observation="power_evidence"
+        )
+
+
 def test_two_sensors_on_same_readable_path_are_rejected():
     left = SensorDefinition(
         _mapped("left", "sensor.same"), Location("room", room_id="living"), "light.enabled"

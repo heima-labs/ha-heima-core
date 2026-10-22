@@ -9,7 +9,9 @@ from typing import Literal, cast
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_types import FactTypeClaim, validate_fact_type
 from ..contracts.location import Location
+from ..contracts.payloads import PreparedPayload
 from ..contracts.timing import Window
+from .mapping_interpretation import NO_DEFAULT, MappingInterpretation
 from .numeric_interpretation import NumericInterpretation
 from .producer_staging import (
     ComposedFactProducers,
@@ -23,6 +25,7 @@ from .topology_staging import StagedTopology
 from .zone_staging import StagedZoneInventory
 
 type PhysicalEvidenceAdmission = Literal["immediate", "corroborating"]
+type RecoveryObservation = Literal["none", "observed", "power_evidence"]
 _SENSOR_OWNER = "layer2.registry"
 
 
@@ -56,6 +59,7 @@ class SensorDefinition:
     expected_state_class: str | None = None
     reliability: float = 1.0
     physical_evidence_admission: PhysicalEvidenceAdmission | None = None
+    recovery_observation: RecoveryObservation = "none"
     correlation_group: str | None = None
     display_name: str | None = None
 
@@ -80,6 +84,26 @@ class SensorDefinition:
                 _identifier(value, label)
         if self.display_name is not None:
             presentation_name_key(self.display_name, explicit=True)
+        if self.recovery_observation not in ("none", "observed", "power_evidence"):
+            raise ValueError("Unknown Sensor recovery observation role")
+        if self.recovery_observation == "power_evidence":
+            interpretation = self.sensor_input.interpretation
+            boolean_default = type(interpretation) is MappingInterpretation and (
+                interpretation.default is NO_DEFAULT
+                or (
+                    isinstance(interpretation.default, PreparedPayload)
+                    and type(interpretation.default.value) is bool
+                )
+            )
+            if (
+                self.where.scope != "casa"
+                or type(self.sensor_input.read.binding) is not StateReadBinding
+                or type(interpretation) is not MappingInterpretation
+                or not interpretation.mapping
+                or any(type(value.value) is not bool for value in interpretation.mapping.values())
+                or not boolean_default
+            ):
+                raise ValueError("Power-evidence Sensor requires a boolean state at casa")
         if not _finite_number(self.reliability):
             raise ValueError("Sensor reliability must be a finite non-boolean number")
         if not 0 <= self.reliability <= 1:
@@ -153,10 +177,15 @@ def stage_sensor_candidates(
     seen_paths: set[ReadBinding] = set()
     name_keys: set[tuple[Location, str]] = set()
     claims: list[StaticStateClaim] = []
+    power_evidence_seen = False
     for sensor in sensors:
         if type(sensor) is not SensorDefinition:
             raise TypeError("Sensor staging needs concrete definitions")
         sensor.__post_init__()
+        if sensor.recovery_observation == "power_evidence":
+            if power_evidence_seen:
+                raise ValueError("Generation permits one power-evidence Sensor")
+            power_evidence_seen = True
         if sensor.sensor_id in by_id:
             raise ValueError("Duplicate Sensor id")
         read_path = sensor.sensor_input.read.binding

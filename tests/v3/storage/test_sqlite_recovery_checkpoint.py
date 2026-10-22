@@ -7,6 +7,10 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
+from custom_components.heima.v3.contracts.recovery_observations import (
+    RecoveryObservationMember,
+    build_recovery_observation_set,
+)
 from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
     PreparedCriticalCheckpointEntries,
     ReplaceCriticalCheckpointEntries,
@@ -21,6 +25,24 @@ WHEN = EvidenceInstant("2026-10-22T12:00:00.000000+00:00")
 LATER = EvidenceInstant("2026-10-22T12:00:00.000001+00:00")
 
 
+def member(member_key):
+    return RecoveryObservationMember(member_key, "sensor")
+
+
+def make_entry(member_key, projection):
+    return prepare_critical_entity_checkpoint(member(member_key), projection)
+
+
+def make_prepared(allowed, projections):
+    observation_set = build_recovery_observation_set(
+        "generation-1", tuple(member(member_key) for member_key in allowed)
+    )
+    return prepare_critical_checkpoint_entries(
+        observation_set,
+        {member(member_key): projection for member_key, projection in projections.items()},
+    )
+
+
 def writer(path):
     result = SQLiteTransactionWriter(path, busy_timeout_ms=0)
     result.run(prepare_recovery_checkpoint_schema)
@@ -30,65 +52,93 @@ def writer(path):
 def stored(path):
     with sqlite3.connect(path) as connection:
         return connection.execute(
-            "SELECT entity_id, envelope_bytes FROM recovery_checkpoint_entities_v1 ORDER BY entity_id"
+            "SELECT member_key, envelope_bytes FROM recovery_checkpoint_entities_v2 ORDER BY member_key"
         ).fetchall()
 
 
 def test_prepared_entry_is_detached_and_bounded():
     original = {"state": "on", "attributes": {"brightness": 42}}
-    entry = prepare_critical_entity_checkpoint("light.hall", original)
+    entry = make_entry("light.hall", original)
     original["state"] = "off"
     assert b'"on"' in entry.envelope_bytes
     assert b'"off"' not in entry.envelope_bytes
     with pytest.raises(ValueError, match="8 KiB"):
-        prepare_critical_entity_checkpoint("light.hall", {"state": "x" * 8180})
+        make_entry("light.hall", {"state": "x" * 8180})
 
 
 def test_invalid_projection_omits_only_that_entity_and_deletes_stale_baseline(tmp_path):
     path = tmp_path / "checkpoint.db"
     durable = writer(path)
     try:
-        first = prepare_critical_checkpoint_entries(
+        first = make_prepared(
             ("light.a", "light.b"), {"light.a": {"state": "on"}, "light.b": {"state": "off"}}
         )
         durable.run(ReplaceCriticalCheckpointEntries(WHEN, first))
-        second = prepare_critical_checkpoint_entries(
+        second = make_prepared(
             ("light.a", "light.b"),
             {"light.a": {"state": "ready"}, "light.b": {"state": "x" * 9000}},
         )
-        assert second.omitted_entity_ids == ("light.b",)
+        assert second.omitted_members == (member("light.b"),)
         durable.run(ReplaceCriticalCheckpointEntries(LATER, second))
         assert [row[0] for row in stored(path)] == ["light.a"]
         assert b"ready" in stored(path)[0][1]
         result = durable.run(read_critical_checkpoint_entries)
         assert result is not None
         assert result.completed_at == LATER
-        assert [entity_id for entity_id, _ in result.entities] == ["light.a"]
+        assert [member_value.member_key for member_value, _ in result.entities] == ["light.a"]
         assert result.entities[0][1].value["state"] == "ready"
+        assert result.for_observation_set(second.observation_set) == result.entities
+        assert result.for_observation_set(first.observation_set) == result.entities
+        changed_set = build_recovery_observation_set("generation-2", second.observation_set.members)
+        assert result.for_observation_set(changed_set) is None
+        removed_set = build_recovery_observation_set("generation-1", (member("light.a"),))
+        assert result.for_observation_set(removed_set) is None
+        expanded_set = build_recovery_observation_set(
+            "generation-1", second.observation_set.members + (member("light.c"),)
+        )
+        assert result.for_observation_set(expanded_set) is None
     finally:
         durable.close()
 
 
 def test_missing_allowed_entity_has_no_checkpoint_baseline():
-    prepared = prepare_critical_checkpoint_entries(
-        ("light.a", "light.b"), {"light.a": {"state": "on"}}
-    )
-    assert [entry.entity_id for entry in prepared.entries] == ["light.a"]
-    assert prepared.omitted_entity_ids == ("light.b",)
+    prepared = make_prepared(("light.a", "light.b"), {"light.a": {"state": "on"}})
+    assert [entry.member.member_key for entry in prepared.entries] == ["light.a"]
+    assert prepared.omitted_members == (member("light.b"),)
+
+
+def test_prior_development_schema_cannot_be_mistaken_for_new_observation_set(tmp_path):
+    path = tmp_path / "checkpoint.db"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE recovery_checkpoint_v1 (slot INTEGER PRIMARY KEY, completed_at TEXT)"
+        )
+        connection.execute("INSERT INTO recovery_checkpoint_v1 VALUES (1, ?)", (WHEN,))
+    durable = writer(path)
+    try:
+        assert durable.run(read_critical_checkpoint_entries) is None
+        prepared = make_prepared(("light.a",), {"light.a": {"state": "on"}})
+        durable.run(ReplaceCriticalCheckpointEntries(LATER, prepared))
+        restored = durable.run(read_critical_checkpoint_entries)
+        assert restored is not None
+        assert restored.for_observation_set(prepared.observation_set) == restored.entities
+    finally:
+        durable.close()
 
 
 def test_rejects_allowlist_escape_and_duplicate_ids():
-    with pytest.raises(ValueError, match="outside critical allowlist"):
-        prepare_critical_checkpoint_entries(("light.a",), {"light.b": {"state": "on"}})
-    with pytest.raises(ValueError, match="distinct"):
-        prepare_critical_checkpoint_entries(("light.a", "light.a"), {})
+    with pytest.raises(ValueError, match="outside recovery observation set"):
+        make_prepared(("light.a",), {"light.b": {"state": "on"}})
+    with pytest.raises(ValueError, match="unique"):
+        make_prepared(("light.a", "light.a"), {})
     with pytest.raises(ValueError, match="nonempty"):
-        prepare_critical_checkpoint_entries(("",), {})
-    with pytest.raises(ValueError, match="canonical entity order"):
+        make_prepared(("",), {})
+    with pytest.raises(ValueError, match="canonical member order"):
         PreparedCriticalCheckpointEntries(
+            build_recovery_observation_set("generation-1", (member("light.a"), member("light.b"))),
             (
-                prepare_critical_entity_checkpoint("light.b", {}),
-                prepare_critical_entity_checkpoint("light.a", {}),
+                make_entry("light.b", {}),
+                make_entry("light.a", {}),
             ),
             (),
         )
@@ -98,10 +148,10 @@ def test_failed_replacement_rolls_back_all_entries(tmp_path):
     path = tmp_path / "checkpoint.db"
     durable = writer(path)
     try:
-        first = prepare_critical_checkpoint_entries(("light.a",), {"light.a": {"state": "on"}})
+        first = make_prepared(("light.a",), {"light.a": {"state": "on"}})
         durable.run(ReplaceCriticalCheckpointEntries(WHEN, first))
         before = stored(path)
-        second = prepare_critical_checkpoint_entries(("light.b",), {"light.b": {"state": "off"}})
+        second = make_prepared(("light.b",), {"light.b": {"state": "off"}})
 
         def fail_after_replacement(connection):
             ReplaceCriticalCheckpointEntries(LATER, second)(connection)
@@ -118,8 +168,8 @@ def test_replay_is_exact_and_older_checkpoint_cannot_replace_newer(tmp_path):
     path = tmp_path / "checkpoint.db"
     durable = writer(path)
     try:
-        current = prepare_critical_checkpoint_entries(("light.a",), {"light.a": {"state": "on"}})
-        changed = prepare_critical_checkpoint_entries(("light.a",), {"light.a": {"state": "off"}})
+        current = make_prepared(("light.a",), {"light.a": {"state": "on"}})
+        changed = make_prepared(("light.a",), {"light.a": {"state": "off"}})
         durable.run(ReplaceCriticalCheckpointEntries(LATER, current))
         baseline = stored(path)
         durable.run(ReplaceCriticalCheckpointEntries(LATER, current))
@@ -143,9 +193,7 @@ def test_checkpoint_requires_explicit_transaction_and_canonical_time():
         with pytest.raises(RuntimeError, match="transaction"):
             read_critical_checkpoint_entries(connection)
         with pytest.raises(ValueError, match="six fractional digits"):
-            ReplaceCriticalCheckpointEntries(
-                EvidenceInstant("bad"), prepare_critical_checkpoint_entries((), {})
-            )
+            ReplaceCriticalCheckpointEntries(EvidenceInstant("bad"), make_prepared((), {}))
     finally:
         connection.close()
 
@@ -153,9 +201,9 @@ def test_checkpoint_requires_explicit_transaction_and_canonical_time():
 @pytest.mark.parametrize(
     "corrupt_bytes",
     [
-        b'{"entity_id":"light.a","projection":{"state":"on","state":"off"}}',
-        b'{"entity_id":"light.b","projection":{"state":"on"}}',
-        b'{"entity_id":"light.a","projection":{"state":NaN}}',
+        b'{"member":{"kind":"sensor","member_key":"light.a"},"projection":{"state":"on","state":"off"}}',
+        b'{"member":{"kind":"sensor","member_key":"light.b"},"projection":{"state":"on"}}',
+        b'{"member":{"kind":"sensor","member_key":"light.a"},"projection":{"state":NaN}}',
         b"not json",
     ],
 )
@@ -163,11 +211,11 @@ def test_corrupt_checkpoint_entry_denies_the_whole_snapshot(tmp_path, corrupt_by
     path = tmp_path / "checkpoint.db"
     durable = writer(path)
     try:
-        prepared = prepare_critical_checkpoint_entries(("light.a",), {"light.a": {"state": "on"}})
+        prepared = make_prepared(("light.a",), {"light.a": {"state": "on"}})
         durable.run(ReplaceCriticalCheckpointEntries(WHEN, prepared))
         with sqlite3.connect(path) as connection:
             connection.execute(
-                "UPDATE recovery_checkpoint_entities_v1 SET envelope_bytes = ? WHERE entity_id = 'light.a'",
+                "UPDATE recovery_checkpoint_entities_v2 SET envelope_bytes = ? WHERE member_key = 'light.a'",
                 (corrupt_bytes,),
             )
         with pytest.raises(ValueError):
@@ -180,7 +228,7 @@ def test_corrupt_checkpoint_entry_denies_the_whole_snapshot(tmp_path, corrupt_by
 @given(st.dictionaries(st.text(min_size=1, max_size=10), st.text(max_size=20), max_size=10))
 def test_valid_small_projections_never_alias_input(values):
     projection = {"values": values}
-    entry = prepare_critical_entity_checkpoint("sensor.one", projection)
+    entry = make_entry("sensor.one", projection)
     baseline = entry.envelope_bytes
     values["later"] = "mutation"
     assert entry.envelope_bytes == baseline

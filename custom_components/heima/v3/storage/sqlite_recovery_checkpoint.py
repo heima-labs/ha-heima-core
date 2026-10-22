@@ -13,21 +13,26 @@ from ..contracts.payloads import (
     PreparedPayload,
     freeze_persisted_projection,
 )
+from ..contracts.recovery_observations import RecoveryObservationMember, RecoveryObservationSet
 
 
 def prepare_recovery_checkpoint_schema(connection: Connection) -> None:
     if not connection.in_transaction:
         raise RuntimeError("Recovery checkpoint schema requires a transaction")
     connection.execute(
-        """CREATE TABLE IF NOT EXISTS recovery_checkpoint_v1 (
+        """CREATE TABLE IF NOT EXISTS recovery_checkpoint_v2 (
             slot INTEGER PRIMARY KEY CHECK(slot = 1),
-            completed_at TEXT NOT NULL
+            completed_at TEXT NOT NULL,
+            generation_id TEXT NOT NULL,
+            observation_set_fingerprint TEXT NOT NULL
         ) STRICT"""
     ).close()
     connection.execute(
-        """CREATE TABLE IF NOT EXISTS recovery_checkpoint_entities_v1 (
-            entity_id TEXT PRIMARY KEY NOT NULL CHECK(entity_id <> ''),
-            envelope_bytes BLOB NOT NULL
+        """CREATE TABLE IF NOT EXISTS recovery_checkpoint_entities_v2 (
+            member_kind TEXT NOT NULL CHECK(member_kind IN ('sensor', 'actuator_channel', 'power_evidence')),
+            member_key TEXT NOT NULL CHECK(member_key <> ''),
+            envelope_bytes BLOB NOT NULL,
+            PRIMARY KEY(member_kind, member_key)
         ) STRICT"""
     ).close()
 
@@ -36,7 +41,7 @@ def prepare_recovery_checkpoint_schema(connection: Connection) -> None:
 class CriticalEntityCheckpoint:
     """Detached typed envelope; producer already selected/redacted attributes."""
 
-    entity_id: str
+    member: RecoveryObservationMember
     envelope_bytes: bytes
 
     def __init__(self) -> None:
@@ -44,67 +49,73 @@ class CriticalEntityCheckpoint:
 
 
 def prepare_critical_entity_checkpoint(
-    entity_id: str, normalized_projection: dict[str, object]
+    member: RecoveryObservationMember, normalized_projection: dict[str, object]
 ) -> CriticalEntityCheckpoint:
-    if type(entity_id) is not str or not entity_id:
-        raise ValueError("Critical checkpoint entity id must be nonempty text")
+    if type(member) is not RecoveryObservationMember:
+        raise TypeError("Checkpoint requires a recovery observation member")
+    RecoveryObservationMember.__post_init__(member)
     projection = freeze_persisted_projection(normalized_projection)
-    encoded = canonical_json_bytes({"entity_id": entity_id, "projection": projection.value})
+    encoded = canonical_json_bytes({"member": member, "projection": projection.value})
     if len(encoded) > MAX_PAYLOAD_BYTES:
         raise ValueError("Critical checkpoint envelope exceeds 8 KiB")
     entry = object.__new__(CriticalEntityCheckpoint)
-    object.__setattr__(entry, "entity_id", entity_id)
+    object.__setattr__(entry, "member", member)
     object.__setattr__(entry, "envelope_bytes", encoded)
     return entry
 
 
 @dataclass(frozen=True, slots=True)
 class PreparedCriticalCheckpointEntries:
+    observation_set: RecoveryObservationSet
     entries: tuple[CriticalEntityCheckpoint, ...]
-    omitted_entity_ids: tuple[str, ...]
+    omitted_members: tuple[RecoveryObservationMember, ...]
 
     def __post_init__(self) -> None:
-        if type(self.entries) is not tuple or type(self.omitted_entity_ids) is not tuple:
+        if type(self.observation_set) is not RecoveryObservationSet:
+            raise TypeError("Checkpoint needs a staged recovery observation set")
+        RecoveryObservationSet.__post_init__(self.observation_set)
+        if type(self.entries) is not tuple or type(self.omitted_members) is not tuple:
             raise TypeError("Checkpoint preparation requires immutable tuples")
         if any(type(entry) is not CriticalEntityCheckpoint for entry in self.entries):
             raise TypeError("Checkpoint preparation requires critical-entity entries")
-        ids = tuple(entry.entity_id for entry in self.entries) + self.omitted_entity_ids
-        if any(type(entity_id) is not str or not entity_id for entity_id in ids):
-            raise ValueError("Checkpoint preparation requires nonempty entity ids")
-        if len(ids) != len(set(ids)):
-            raise ValueError("Checkpoint preparation has duplicate entity ids")
-        entry_ids = tuple(entry.entity_id for entry in self.entries)
-        if entry_ids != tuple(sorted(entry_ids)):
-            raise ValueError("Checkpoint entries must be in canonical entity order")
+        members = tuple(entry.member for entry in self.entries) + self.omitted_members
+        if any(type(member) is not RecoveryObservationMember for member in members):
+            raise TypeError("Checkpoint preparation requires observation members")
+        if set(members) != set(self.observation_set.members) or len(members) != len(
+            self.observation_set.members
+        ):
+            raise ValueError("Checkpoint entries must exactly cover the observation set")
+        entry_members = tuple(entry.member for entry in self.entries)
+        if entry_members != tuple(
+            sorted(entry_members, key=lambda item: (item.kind, item.member_key))
+        ):
+            raise ValueError("Checkpoint entries must be in canonical member order")
 
 
 def prepare_critical_checkpoint_entries(
-    allowed_entity_ids: tuple[str, ...],
-    normalized_projections: dict[str, dict[str, object]],
+    observation_set: RecoveryObservationSet,
+    normalized_projections: dict[RecoveryObservationMember, dict[str, object]],
 ) -> PreparedCriticalCheckpointEntries:
     """An invalid entry loses its old baseline, without discarding valid peers."""
-    if type(allowed_entity_ids) is not tuple or len(set(allowed_entity_ids)) != len(
-        allowed_entity_ids
-    ):
-        raise ValueError("Critical checkpoint allowlist must be distinct")
-    if any(type(entity_id) is not str or not entity_id for entity_id in allowed_entity_ids):
-        raise ValueError("Critical checkpoint allowlist needs nonempty entity ids")
+    if type(observation_set) is not RecoveryObservationSet:
+        raise TypeError("Checkpoint requires a recovery observation set")
+    RecoveryObservationSet.__post_init__(observation_set)
     if type(normalized_projections) is not dict:
         raise TypeError("Critical checkpoint projections require a mapping")
-    if set(normalized_projections) - set(allowed_entity_ids):
-        raise ValueError("Checkpoint projection outside critical allowlist")
+    if set(normalized_projections) - set(observation_set.members):
+        raise ValueError("Checkpoint projection outside recovery observation set")
     entries = []
     omitted = []
-    for entity_id in sorted(allowed_entity_ids):
-        projection = normalized_projections.get(entity_id)
+    for member in observation_set.members:
+        projection = normalized_projections.get(member)
         if projection is None:
-            omitted.append(entity_id)
+            omitted.append(member)
             continue
         try:
-            entries.append(prepare_critical_entity_checkpoint(entity_id, projection))
+            entries.append(prepare_critical_entity_checkpoint(member, projection))
         except PayloadValidationError, ValueError:
-            omitted.append(entity_id)
-    return PreparedCriticalCheckpointEntries(tuple(entries), tuple(omitted))
+            omitted.append(member)
+    return PreparedCriticalCheckpointEntries(observation_set, tuple(entries), tuple(omitted))
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,12 +129,12 @@ class ReplaceCriticalCheckpointEntries:
             raise TypeError("Checkpoint replacement requires prepared entries")
         PreparedCriticalCheckpointEntries.__post_init__(self.prepared)
 
-    def __call__(self, connection: Connection) -> None:
+    def __call__(self, connection: Connection) -> bool:
         self.__post_init__()
         if not connection.in_transaction:
             raise RuntimeError("Recovery checkpoint replacement requires a transaction")
         old_meta = connection.execute(
-            "SELECT completed_at FROM recovery_checkpoint_v1 WHERE slot = 1"
+            "SELECT completed_at, generation_id, observation_set_fingerprint FROM recovery_checkpoint_v2 WHERE slot = 1"
         ).fetchone()
         if old_meta is not None:
             parse_instant(old_meta[0])
@@ -132,32 +143,59 @@ class ReplaceCriticalCheckpointEntries:
             if self.completed_at == old_meta[0]:
                 old_entries = tuple(
                     connection.execute(
-                        "SELECT entity_id, envelope_bytes FROM recovery_checkpoint_entities_v1 ORDER BY entity_id"
+                        "SELECT member_kind, member_key, envelope_bytes FROM recovery_checkpoint_entities_v2 ORDER BY member_kind, member_key"
                     ).fetchall()
                 )
                 expected = tuple(
-                    (entry.entity_id, entry.envelope_bytes) for entry in self.prepared.entries
+                    (entry.member.kind, entry.member.member_key, entry.envelope_bytes)
+                    for entry in self.prepared.entries
                 )
-                if old_entries != expected:
+                member_set = self.prepared.observation_set
+                if old_entries != expected or old_meta[1:] != (
+                    member_set.generation_id,
+                    member_set.fingerprint,
+                ):
                     raise ValueError("Checkpoint instant already has different content")
-                return
-        connection.execute("DELETE FROM recovery_checkpoint_entities_v1").close()
+                return False
+        connection.execute("DELETE FROM recovery_checkpoint_entities_v2").close()
         for entry in self.prepared.entries:
             connection.execute(
-                "INSERT INTO recovery_checkpoint_entities_v1 VALUES (?, ?)",
-                (entry.entity_id, entry.envelope_bytes),
+                "INSERT INTO recovery_checkpoint_entities_v2 VALUES (?, ?, ?)",
+                (entry.member.kind, entry.member.member_key, entry.envelope_bytes),
             ).close()
         connection.execute(
-            """INSERT INTO recovery_checkpoint_v1 VALUES (1, ?)
-               ON CONFLICT(slot) DO UPDATE SET completed_at = excluded.completed_at""",
-            (self.completed_at,),
+            """INSERT INTO recovery_checkpoint_v2 VALUES (1, ?, ?, ?)
+               ON CONFLICT(slot) DO UPDATE SET completed_at = excluded.completed_at,
+               generation_id = excluded.generation_id,
+               observation_set_fingerprint = excluded.observation_set_fingerprint""",
+            (
+                self.completed_at,
+                self.prepared.observation_set.generation_id,
+                self.prepared.observation_set.fingerprint,
+            ),
         ).close()
+        return True
 
 
 @dataclass(frozen=True, slots=True)
 class StoredCriticalCheckpointEntries:
     completed_at: EvidenceInstant
-    entities: tuple[tuple[str, PreparedPayload], ...]
+    generation_id: str
+    observation_set_fingerprint: str
+    entities: tuple[tuple[RecoveryObservationMember, PreparedPayload], ...]
+
+    def for_observation_set(
+        self, observation_set: RecoveryObservationSet
+    ) -> tuple[tuple[RecoveryObservationMember, PreparedPayload], ...] | None:
+        """A previous generation or changed membership cannot supply a baseline."""
+        RecoveryObservationSet.__post_init__(observation_set)
+        if (
+            self.generation_id != observation_set.generation_id
+            or self.observation_set_fingerprint != observation_set.fingerprint
+            or any(member not in observation_set.members for member, _ in self.entities)
+        ):
+            return None
+        return self.entities
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -180,10 +218,10 @@ def read_critical_checkpoint_entries(
     if not connection.in_transaction:
         raise RuntimeError("Recovery checkpoint read requires a transaction")
     meta = connection.execute(
-        "SELECT completed_at FROM recovery_checkpoint_v1 WHERE slot = 1"
+        "SELECT completed_at, generation_id, observation_set_fingerprint FROM recovery_checkpoint_v2 WHERE slot = 1"
     ).fetchone()
     rows = connection.execute(
-        "SELECT entity_id, envelope_bytes FROM recovery_checkpoint_entities_v1 ORDER BY entity_id"
+        "SELECT member_kind, member_key, envelope_bytes FROM recovery_checkpoint_entities_v2 ORDER BY member_kind, member_key"
     ).fetchall()
     if meta is None:
         if rows:
@@ -191,7 +229,10 @@ def read_critical_checkpoint_entries(
         return None
     parse_instant(meta[0])
     entities = []
-    for entity_id, encoded in rows:
+    if type(meta[1]) is not str or not meta[1] or type(meta[2]) is not str or not meta[2]:
+        raise ValueError("Checkpoint observation set identity is invalid")
+    for member_kind, member_key, encoded in rows:
+        member = RecoveryObservationMember(member_key, member_kind)
         if type(encoded) is not bytes or len(encoded) > MAX_PAYLOAD_BYTES:
             raise ValueError("Checkpoint envelope is not bounded bytes")
         try:
@@ -202,16 +243,16 @@ def read_critical_checkpoint_entries(
             )
         except (UnicodeError, json.JSONDecodeError) as error:
             raise ValueError("Checkpoint envelope is not UTF-8 JSON") from error
-        if type(data) is not dict or data.keys() != {"entity_id", "projection"}:
+        if type(data) is not dict or data.keys() != {"member", "projection"}:
             raise ValueError("Checkpoint envelope has an invalid field set")
-        if data["entity_id"] != entity_id:
+        if data["member"] != {"member_key": member_key, "kind": member_kind}:
             raise ValueError("Checkpoint envelope identity differs from its key")
         raw_projection = data["projection"]
         if type(raw_projection) is not dict:
             raise ValueError("Checkpoint projection must be an object")
         projection = cast(dict[str, object], raw_projection)
-        prepared = prepare_critical_entity_checkpoint(entity_id, projection)
+        prepared = prepare_critical_entity_checkpoint(member, projection)
         if prepared.envelope_bytes != encoded:
             raise ValueError("Checkpoint envelope is not canonical JSON")
-        entities.append((entity_id, freeze_persisted_projection(projection)))
-    return StoredCriticalCheckpointEntries(meta[0], tuple(entities))
+        entities.append((member, freeze_persisted_projection(projection)))
+    return StoredCriticalCheckpointEntries(meta[0], meta[1], meta[2], tuple(entities))

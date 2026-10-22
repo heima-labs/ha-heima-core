@@ -5450,3 +5450,18 @@ Next: own the dirty checkpoint and 60-second cadence, then freeze the
 read-only Recovery view. Classification thresholds and settling transitions
 remain an open user-spec decision; Layer-2/5/6 target and confirmation
 behavior follows C1/D2. No push/merge.
+
+## Checkpoint — A4 CA4-151 observation-set alignment, 2026-10-22
+
+Planning `718d16b` supersedes the earlier open classification decision.
+Layer 0 §7.1 now defines the recovery rule and Layer 2 §2.5 pushes a frozen
+`RecoveryObservationSet`; its Sensor field is staged. The formerly separate
+critical allowlist is replaced by exact set membership and a generation/
+fingerprint-gated `v2` SQLite checkpoint. The observation-entry dirty owner
+coalesces changes and retries the original failed snapshot. See
+`testing/A4_CA4151_OBSERVATION_CHECKPOINT.md`. Full V3 3,129 passed, six
+selected mutants killed, mypy 113 sources, Ruff and diff checks passed.
+Next: implement the pure Layer-0 recovery classification and entity labels
+from §7.1–§7.2, then compose the 60-second recurrence, immediate triggers,
+target/confirmation partition and HA read-only view in verified blocks.
+Layer-2 full set production remains C1. A4 is not complete. No push/merge.
