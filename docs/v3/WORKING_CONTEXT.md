@@ -5500,3 +5500,14 @@ value comparison, episode state and FrozenRecoveryView remain open. Full V3
 3,156 passed, three selected mutants killed, mypy 116 sources, Ruff and diff
 checks passed. Next: compose the first-read/baseline and episode owner.
 No push/merge.
+
+## Checkpoint — A4 first-read baseline comparison, 2026-10-22
+
+Planning `718d16b` Layer 0 §§7.1/7.3/13. The first-read owner now matches
+the active observation-set identity to the durable checkpoint and records
+only baselined members and first-read unavailable/different flags. See
+`testing/A4_RECOVERY_FIRST_READS.md`. The current-value producer, power
+episode, generation cutover, §7.2 labels and frozen view remain open. Next:
+compose episode state from the verified pure inputs. Full V3 3,161 passed,
+three selected mutants killed, mypy 117 sources, Ruff and diff checks passed.
+No push/merge.
