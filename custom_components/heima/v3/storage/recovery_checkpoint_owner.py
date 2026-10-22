@@ -83,6 +83,11 @@ class RecoveryCheckpointOwner:
     def failed_pending(self) -> bool:
         return self._pending is not None and self._active is None
 
+    @property
+    def confirmation_pending(self) -> bool:
+        """Distinguish a confirmation retry from an ordinary checkpoint retry."""
+        return self._pending_confirmation is not None
+
     def stage(self, entries: PreparedCriticalCheckpointEntries) -> None:
         """Memory-only update; multiple changes before a tick coalesce."""
         if type(entries) is not PreparedCriticalCheckpointEntries:

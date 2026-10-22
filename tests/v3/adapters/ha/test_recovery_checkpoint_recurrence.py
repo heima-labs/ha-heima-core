@@ -21,16 +21,25 @@ from custom_components.heima.v3.contracts.recovery_observations import (
 )
 from custom_components.heima.v3.runtime.clock import CycleClock
 from custom_components.heima.v3.runtime.interval_recurrences import IntervalRecurrences
+from custom_components.heima.v3.runtime.recovery_confirmation import RecoveryConfirmationOwner
+from custom_components.heima.v3.runtime.response_ingress import ResponseIngress
 from custom_components.heima.v3.runtime.timing import AtJobScheduler
 from custom_components.heima.v3.runtime.timing_clock import ClockSample, TimingClock
 from custom_components.heima.v3.storage.recovery_checkpoint_owner import RecoveryCheckpointOwner
+from custom_components.heima.v3.storage.recovery_confirmation_checkpoint_owner import (
+    RecoveryConfirmationCheckpointOwner,
+)
 from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
     ReplaceCriticalCheckpointEntries,
     prepare_critical_checkpoint_entries,
     prepare_recovery_checkpoint_schema,
 )
+from custom_components.heima.v3.storage.sqlite_recovery_confirmation import (
+    WriteRecoveryConfirmationTransition,
+)
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost, TransactionResult
+from tests.v3.storage.test_recovery_confirmation_checkpoint_owner import proposal
 
 T0 = EvidenceInstant("2026-10-22T12:00:00.000000+00:00")
 MEMBER = RecoveryObservationMember("sensor.power", "sensor")
@@ -193,6 +202,162 @@ async def test_overlapping_ticks_share_one_worker_and_write_later_stage(tmp_path
         assert not owner.dirty and faults == []
     finally:
         released.set()
+        await cadence.aclose()
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_immediate_normal_waits_for_active_tick_and_commits_latest_observation(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "checkpoint.db"
+    cadence, owner, host, source, timer, faults, _diagnostics = await setup(path)
+    entered, released = Event(), Event()
+    original = ReplaceCriticalCheckpointEntries.__call__
+    count = 0
+
+    def held_first(operation, connection):
+        nonlocal count
+        count += 1
+        if count == 1:
+            entered.set()
+            assert released.wait(5)
+        return original(operation, connection)
+
+    monkeypatch.setattr(ReplaceCriticalCheckpointEntries, "__call__", held_first)
+    try:
+        owner.stage(prepared("first"))
+        fire(source, timer, 60)
+        assert await asyncio.to_thread(entered.wait, 5)
+        owner.stage(prepared("latest"))
+        immediate = asyncio.create_task(
+            cadence.write_immediate_normal(
+                format_instant(datetime(2026, 10, 22, 12, 1, 1, tzinfo=UTC))
+            )
+        )
+        await asyncio.sleep(0)
+        assert not immediate.done()
+        released.set()
+        await immediate
+        await cadence.wait_idle()
+        assert b'"latest"' in durable(path)[1]
+        assert count == 2 and faults == []
+    finally:
+        released.set()
+        await cadence.aclose()
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_confirmation_waits_for_tick_and_is_published_only_after_commit(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "checkpoint.db"
+    cadence, checkpoint, host, source, timer, faults, _diagnostics = await setup(path)
+    entered, released = Event(), Event()
+    original = ReplaceCriticalCheckpointEntries.__call__
+
+    def held_first(operation, connection):
+        if not entered.is_set():
+            entered.set()
+            assert released.wait(5)
+        return original(operation, connection)
+
+    monkeypatch.setattr(ReplaceCriticalCheckpointEntries, "__call__", held_first)
+    owner = RecoveryConfirmationOwner(run_id="run-a")
+    ingress = ResponseIngress(lambda _: None)
+    confirmation = RecoveryConfirmationCheckpointOwner(checkpoint, owner, ingress)
+    try:
+        checkpoint.stage(prepared("first"))
+        fire(source, timer, 60)
+        assert await asyncio.to_thread(entered.wait, 5)
+        pending = owner.begin_outcome(
+            proposal(), generation_fingerprint="generation-a", now=T0, monotonic_ns=0
+        )
+        assert pending is not None
+        write = asyncio.create_task(cadence.write_confirmation(confirmation))
+        await asyncio.sleep(0)
+        assert not write.done() and owner.open_requests() == ()
+        released.set()
+        occurrence, dispatch = await write
+        assert occurrence.phase == "opened" and dispatch is None
+        assert owner.open_requests()[0].request_id == pending.request.request_id
+        assert faults == []
+    finally:
+        released.set()
+        await cadence.aclose()
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_failed_confirmation_is_retried_only_by_confirmation_owner(tmp_path, monkeypatch):
+    path = tmp_path / "checkpoint.db"
+    cadence, checkpoint, host, source, timer, faults, _diagnostics = await setup(path)
+    owner = RecoveryConfirmationOwner(run_id="run-a")
+    confirmation = RecoveryConfirmationCheckpointOwner(
+        checkpoint, owner, ResponseIngress(lambda _: None)
+    )
+    pending = owner.begin_outcome(
+        proposal(), generation_fingerprint="generation-a", now=T0, monotonic_ns=0
+    )
+    assert pending is not None
+    original = WriteRecoveryConfirmationTransition.__call__
+    fail = True
+
+    def fail_once(operation, connection):
+        nonlocal fail
+        if fail:
+            fail = False
+            raise OSError("injected")
+        return original(operation, connection)
+
+    monkeypatch.setattr(WriteRecoveryConfirmationTransition, "__call__", fail_once)
+    try:
+        with pytest.raises(RuntimeError, match="confirmation checkpoint write failed"):
+            await cadence.write_confirmation(confirmation)
+        assert checkpoint.failed_pending and checkpoint.confirmation_pending
+        fire(source, timer, 60)
+        await cadence.wait_idle()
+        assert faults and checkpoint.failed_pending and owner.open_requests() == ()
+        with pytest.raises(RuntimeError, match="needs its owner retry"):
+            await cadence.write_immediate_normal(T0)
+        occurrence, dispatch = await cadence.write_confirmation(confirmation)
+        assert occurrence.phase == "opened" and dispatch is None
+        assert owner.open_requests()[0].request_id == pending.request.request_id
+    finally:
+        await cadence.aclose()
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_immediate_normal_retries_failed_periodic_snapshot_first(tmp_path, monkeypatch):
+    path = tmp_path / "checkpoint.db"
+    cadence, owner, host, source, timer, faults, _diagnostics = await setup(path)
+    original = ReplaceCriticalCheckpointEntries.__call__
+    writes = []
+    fail = True
+
+    def fail_first(operation, connection):
+        nonlocal fail
+        writes.append(operation.prepared.entries[0].envelope_bytes)
+        if fail:
+            fail = False
+            raise OSError("injected")
+        return original(operation, connection)
+
+    monkeypatch.setattr(ReplaceCriticalCheckpointEntries, "__call__", fail_first)
+    try:
+        owner.stage(prepared("prior"))
+        fire(source, timer, 60)
+        await cadence.wait_idle()
+        assert owner.failed_pending and faults
+        owner.stage(prepared("normal"))
+        await cadence.write_immediate_normal(T0)
+        assert len(writes) == 3
+        assert writes[0] == writes[1] == prepared("prior").entries[0].envelope_bytes
+        assert writes[2] == prepared("normal").entries[0].envelope_bytes
+        assert b'"normal"' in durable(path)[1]
+    finally:
         await cadence.aclose()
         await host.aclose()
 

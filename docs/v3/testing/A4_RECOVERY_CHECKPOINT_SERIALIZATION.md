@@ -1,0 +1,13 @@
+# A4 Recovery checkpoint serialization — 2026-10-22
+
+Contract: planning `0ca57a3`, Layer 0 §§7.3/7.4.1. The 60-second recurrence now serializes its periodic write with immediate return-to-normal and confirmation checkpoint calls through one async lock. An immediate normal write waits for an active tick and writes the latest staged observations. A failed periodic write is retried exactly before a new immediate write. A failed confirmation write remains owned by `RecoveryConfirmationCheckpointOwner`; neither a later tick nor a normal write may bypass that owner, since only its matched settlement publishes the request/occurrence. The confirmation path waits behind an active tick and returns the occurrence only after matched durable success. This boundary must be used by the eventual active HA caller; direct dispatch to the checkpoint owner remains a lower-level port.
+
+Five-method evidence:
+
+- **Decision table:** clean tick no write; dirty tick one write; active tick plus immediate normal/confirmation serializes two writes; failed periodic plus immediate normal retries exact old snapshot then writes current; failed confirmation plus tick/normal blocks; matched confirmation retry publishes once.
+- **Boundary values:** 60-second first tick, two overlapping ticks, immediate at the following second, one injected failed write, one retry, and multiple coalesced pre-tick updates.
+- **MC/DC:** failed-pending and confirmation-pending independently change retry ownership: no failure uses a new write; failed periodic retries from the cadence; failed confirmation blocks cadence and retries via confirmation owner. The active write lock is independently tested by holding the worker for each immediate mode.
+- **Property based:** existing 8-example Hypothesis list property verifies that pre-tick changes coalesce to the final snapshot; seed 3145.
+- **Mutation testing:** isolated-copy `mutation_recovery_checkpoint_serialization.py` killed 4/4 selected mutations: tick retries confirmation directly, immediate normal skips prior retry, immediate normal retries a failed confirmation, and confirmation skips the shared lock.
+
+The new immediate-normal regression test failed against the prior code because the method did not exist. Focused recurrence and confirmation tests: 8 passed before the final retry test; full V3 after it: 3,273 passed with a session-local Hypothesis no-deadline profile for known SQLite timing variability. Ruff lint/format, mypy 133 sources and diff check passed. Cancellation after a durable confirmation settlement can still prevent the calling Layer-6 producer from observing the returned occurrence; active delivery composition must own this handoff before A4 is complete. No active HA evaluator is wired yet.

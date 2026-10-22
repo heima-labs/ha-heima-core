@@ -34,6 +34,10 @@ class RecoveryConfirmationCheckpointOwner:
         self._ingress = ingress
         self._active: WriterAttempt[bool] | None = None
 
+    @property
+    def checkpoint(self) -> RecoveryCheckpointOwner:
+        return self._checkpoint
+
     def dispatch(self, *, retry_failed: bool = False) -> WriterAttempt[bool]:
         if self._active is not None:
             raise RuntimeError("Recovery confirmation write is already active")

@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 periodic/immediate Recovery
+> checkpoint writes share a serialized HA boundary and preserve confirmation
+> retry ownership; see final checkpoint and
+> `testing/A4_RECOVERY_CHECKPOINT_SERIALIZATION.md`.
+
 > Latest implementation — 2026-10-22: A4 meaningful-event to result-commit
 > process timing adapter added; see final checkpoint and
 > `testing/A4_CYCLE_RESOURCE_TIMING.md`. Active HA evaluator calls remain.
@@ -5802,3 +5807,19 @@ exists. See `testing/A4_CYCLE_RESOURCE_TIMING.md`. Focused 11 and full V3
 selected mutants killed, Ruff/format and mypy 133 sources passed. Next:
 serialize periodic and immediate Recovery checkpoint writes, then complete
 active HA generation/proposal/delivery composition. No push or merge.
+
+## Checkpoint — A4 Recovery checkpoint serialization, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §§7.3/7.4.1. The HA 60-second recurrence now
+serializes periodic, immediate-normal and confirmation writes through one
+lock. Failed periodic snapshots retry exactly before a new immediate write;
+failed confirmation writes cannot be settled by a tick or normal transition
+without their request owner. Confirmation occurrence is returned only after
+matched durable settlement. See
+`testing/A4_RECOVERY_CHECKPOINT_SERIALIZATION.md`. Focused recurrence and
+confirmation tests passed, full V3 3,273 passed with the session-local
+Hypothesis no-deadline profile, four selected mutants killed, Ruff/format and
+mypy 133 sources passed. Next: route returned confirmation occurrences to
+Layer 6 and Layer 8 with cancellation-safe delivery ownership; connect the
+active HA evaluator, C1 observation-set producer and D2 proposal producer.
+A4 remains incomplete. No push or merge.

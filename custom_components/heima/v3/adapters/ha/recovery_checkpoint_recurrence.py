@@ -8,9 +8,14 @@ from ...contracts.deadlines import Unrepresentable
 from ...contracts.instants import EvidenceInstant
 from ...contracts.timing import CronEntry, IntervalRecurrence, Window
 from ...runtime.interval_recurrences import IntervalRecurrences
+from ...runtime.recovery_confirmation import (
+    ApprovedRecoveryDispatch,
+    RecoveryConfirmationOccurrence,
+)
 from ...runtime.timing_clock import TimingClock
 from ...storage.recovery_checkpoint_owner import RecoveryCheckpointOwner
-from ...storage.writer_host import SQLiteWriterHost
+from ...storage.recovery_confirmation_checkpoint_owner import RecoveryConfirmationCheckpointOwner
+from ...storage.writer_host import SQLiteWriterHost, WriterAttempt
 
 _CHECKPOINT_ENTRY = CronEntry(
     "recovery_checkpoint",
@@ -52,6 +57,7 @@ class HARecoveryCheckpointRecurrence:
         self._latest_observed_at: EvidenceInstant | None = None
         self._tick_pending = False
         self._started = False
+        self._write_lock = asyncio.Lock()
 
     def start(self) -> Unrepresentable | None:
         if self._started:
@@ -73,22 +79,68 @@ class HARecoveryCheckpointRecurrence:
             observed_at = self._latest_observed_at
             assert observed_at is not None
             try:
-                attempt = (
-                    self._owner.retry()
-                    if self._owner.failed_pending
-                    else self._owner.dispatch_tick(observed_at)
-                )
-                if attempt is None:
-                    continue
-                completion = await self._host.wait(attempt)
-                self._owner.settle(attempt, completion)
-                if completion.error is not None:
-                    raise RuntimeError("Recovery checkpoint write failed") from completion.error
+                async with self._write_lock:
+                    if self._owner.failed_pending and self._owner.confirmation_pending:
+                        raise RuntimeError("Confirmation checkpoint needs its owner retry")
+                    attempt = (
+                        self._owner.retry()
+                        if self._owner.failed_pending
+                        else self._owner.dispatch_tick(observed_at)
+                    )
+                    if attempt is not None:
+                        await self._settle(attempt)
             except Exception as error:
                 self._report(
                     RecoveryCheckpointRecurrenceFault(type(error).__qualname__, str(error))
                 )
                 return
+
+    async def _settle(self, attempt: WriterAttempt[bool]) -> None:
+        try:
+            completion = await self._host.wait(attempt)
+        except BaseException:
+            completion = await self._host.wait(attempt)
+            self._owner.settle(attempt, completion)
+            raise
+        self._owner.settle(attempt, completion)
+        if completion.error is not None:
+            raise RuntimeError("Recovery checkpoint write failed") from completion.error
+
+    async def write_immediate_normal(self, observed_at: EvidenceInstant) -> None:
+        """Serialize a non-normal to normal snapshot behind an active periodic write."""
+        async with self._write_lock:
+            if self._owner.failed_pending and self._owner.confirmation_pending:
+                raise RuntimeError("Confirmation checkpoint needs its owner retry")
+            if self._owner.failed_pending:
+                await self._settle(self._owner.retry())
+            await self._settle(self._owner.dispatch_immediate(observed_at))
+
+    async def write_confirmation(
+        self, confirmation: RecoveryConfirmationCheckpointOwner
+    ) -> tuple[RecoveryConfirmationOccurrence, ApprovedRecoveryDispatch | None]:
+        """Serialize a pending request transition with periodic and normal writes."""
+        if type(confirmation) is not RecoveryConfirmationCheckpointOwner:
+            raise TypeError("Confirmation write needs its matched owner")
+        if confirmation.checkpoint is not self._owner:
+            raise ValueError("Confirmation write has a different checkpoint owner")
+        async with self._write_lock:
+            if self._owner.failed_pending and not self._owner.confirmation_pending:
+                await self._settle(self._owner.retry())
+            attempt = confirmation.dispatch(retry_failed=self._owner.failed_pending)
+            try:
+                completion = await self._host.wait(attempt)
+            except BaseException:
+                completion = await self._host.wait(attempt)
+                confirmation.settle(attempt, completion)
+                raise
+            _, occurrence, dispatch = confirmation.settle(attempt, completion)
+            if completion.error is not None:
+                raise RuntimeError(
+                    "Recovery confirmation checkpoint write failed"
+                ) from completion.error
+            if occurrence is None:
+                raise RuntimeError("Recovery confirmation checkpoint lost its occurrence")
+            return occurrence, dispatch
 
     async def wait_idle(self) -> None:
         task = self._task
