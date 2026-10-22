@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 bootstrap composes its cycle,
+> checkpoint, target and confirmation owners from one validated C1 handoff
+> and durable trace; see final checkpoint and
+> `testing/A4_RECOVERY_BOOTSTRAP_COMPOSITION.md`.
+
 > Latest implementation — 2026-10-22: A4 HA bootstrap now reads critical
 > checkpoint, recovery targets and confirmation audit in one read-only worker
 > transaction; see final checkpoint and `testing/A4_RECOVERY_BOOTSTRAP_READ.md`.
@@ -5953,3 +5958,19 @@ partition omissions, killed; Ruff lint/format, mypy 135 sources and diff check
 passed. Next: construct the A4 owners from this snapshot after validating a
 composed generation, drop incompatible targets and invalidate pre-restart
 requests before exposing new ones. A4 remains incomplete. No push or merge.
+
+## Checkpoint — A4 Recovery bootstrap composition, 2026-10-22
+
+One factory now stages the A4 cycle, target, checkpoint, confirmation and
+generation-cutover owners from the durable Recovery trace and a validated C1
+handoff. Exact critical set identity retains the baseline without a spurious
+write; changed identity makes the checkpoint dirty. Actuator fingerprint/policy
+filters restored targets. Prior-run open confirmation records remain audit-only
+and are not declared to ingress. See
+`testing/A4_RECOVERY_BOOTSTRAP_COMPOSITION.md`. Focused 4 and full V3 3,295
+passed with the session-local Hypothesis no-deadline profile; four selected
+mutants killed; Ruff lint/format, mypy 136 sources and diff check passed.
+Next: durably invalidate pre-restart open requests before any replacement
+request, then connect committed occurrences to Layer 6 and Layer 8. The
+active composed-generation coordinator and Layer-5 producer are still needed.
+A4 remains incomplete. No push or merge.
