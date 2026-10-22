@@ -5533,3 +5533,14 @@ that the component alphabet is slash-free. See
 audit the unresolved A4/C1 interfaces. Full
 V3 3,161 passed, two selected mutants killed, mypy 117 sources, Ruff and
 diff checks passed. No push/merge.
+
+## Checkpoint — A4 Recovery entity labels, 2026-10-22
+
+Planning `718d16b` Layer 0 §7.2. A pure rule now distinguishes an already
+established checkpoint difference with known power-on/reset behavior from
+one with unknown cause; neither label proves an offline action. See
+`testing/A4_RECOVERY_ENTITY_LABELS.md`. Real Layer-2 known-behavior input,
+full episode composition and FrozenRecoveryView remain open. Next: complete
+the simultaneous power/degraded precedence after the requested developer
+feedback. Full V3 3,167 passed, two selected mutants killed, mypy 118
+sources, Ruff and diff checks passed. No push/merge.
