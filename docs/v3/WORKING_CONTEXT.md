@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-22: A4 HA orderly-stop coordinator added;
+> see final checkpoint and `testing/A4_HA_ORDERLY_STOP.md`. The active
+> producer ports remain incomplete until B1/C3/D1.
+
 > Latest checkpoint — 2026-10-22: A4 generation-matched, single-use
 > `previous_cycle` pre-hydration mechanism added; see final checkpoint and
 > `testing/A4_PREVIOUS_CYCLE_PREHYDRATION.md`.
@@ -5401,3 +5405,18 @@ startup reader itself grants no generation authority. See
 3,073 passed, six mutants killed, mypy 108 sources and Ruff/diff checks
 passed. Next: orderly drain/stop coordination and crash/restart matrix.
 No push/merge.
+
+## Checkpoint — A4 HA orderly stop, 2026-10-22
+
+Planning `23d3e9d` Layer 0 §§4.1/4.4. `HAStartupRuntime` now has a
+complete-intake closure method and binds `HAOrderlyStop` to its gate and
+worker. The shutdown owner quiesces intake, waits for the standing clock
+recurrence, freezes accounting, drains accepted work, records a matched
+observation stop and only then writes the clean-cycle marker. An unavailable
+producer inventory, blocked producer or pending audit leaves the stop
+unrecorded. Failed and cancelled writes retain exact retry state. See
+`testing/A4_HA_ORDERLY_STOP.md`. Focused 9 passed, full V3 3,082 passed,
+five mutants killed; mypy 109 sources, Ruff and diff checks passed.
+Next: complete A4 restart/clock/stop matrix and critical spec audit before
+declaring the Layer-0/1 mechanism milestone. B1/C3/D1 own real producer
+ports. No push or merge.

@@ -1,10 +1,15 @@
 """HA lifecycle boundary for the durable V3 process interruption opening."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 from sqlite3 import Connection
 
+from ...contracts.cycle_commit import CycleCommitMarker
+from ...contracts.instants import EvidenceInstant
+from ...runtime.intake_evidence import CompleteIntakeEvidence
 from ...runtime.previous_cycle import PreviousCycleOwner
+from ...storage.accounting_inventory import AccountingInventory
 from ...storage.historical_result import HistoricalReadResult
 from ...storage.history_maintenance import HistoryMaintenanceResult, MaintainHistory
 from ...storage.history_record_selection import prepare_history_query_index
@@ -34,6 +39,8 @@ from ...storage.sqlite_source_age_gaps import prepare_source_age_gap_schema
 from ...storage.sqlite_transactions import SQLiteTransactionWriter
 from ...storage.startup_interruption_gate import StartupInterruptionGate
 from ...storage.writer_host import SQLiteWriterHost, TransactionResult
+from .clock_recurrence import ProducerAccountingState
+from .orderly_stop import HAOrderlyStop
 
 _REQUIRED_TABLES = frozenset(
     {
@@ -107,6 +114,8 @@ class HAStartupRuntime:
         self._gate = gate
         self._stored_composition = stored_composition
         self._prehydration_attempted = False
+        self._closing_intake: CompleteIntakeEvidence | None = None
+        self._closure_failed = False
 
     @property
     def stored_composition(self) -> UnvalidatedComposition | None:
@@ -149,6 +158,51 @@ class HAStartupRuntime:
             return False
         owner.install_pre_hydrated(snapshot)
         return True
+
+    async def close_interruption(self, intake: CompleteIntakeEvidence) -> None:
+        """Close only from one fresh complete intake and its matched SQL receipt."""
+        if type(intake) is not CompleteIntakeEvidence:
+            raise TypeError("Process gap closure requires complete intake evidence")
+        if self._closing_intake is not None and intake is not self._closing_intake:
+            raise RuntimeError("Process gap retry changed its intake barrier")
+        self._closing_intake = intake
+        attempt = self._gate.dispatch_close(self._host, intake, retry_failed=self._closure_failed)
+        try:
+            completion = await self._host.wait(attempt)
+        except BaseException:
+            completion = await self._host.wait(attempt)
+            self._gate.settle_close(self._host, attempt, completion)
+            self._closure_failed = completion.error is not None
+            raise
+        self._gate.settle_close(self._host, attempt, completion)
+        if completion.error is not None:
+            self._closure_failed = True
+            raise RuntimeError("Process interruption closure failed") from completion.error
+        self._closure_failed = False
+
+    def orderly_stop(
+        self,
+        inventory: AccountingInventory,
+        previous: PreviousCycleOwner,
+        *,
+        quiesce_intake: Callable[[], Awaitable[None]],
+        stop_clock_recurrence: Callable[[], Awaitable[None]],
+        drain_accepted: Callable[[], Awaitable[None]],
+        read_producer_accounting: Callable[[EvidenceInstant], ProducerAccountingState],
+        read_last_clean_cycle: Callable[[], tuple[CycleCommitMarker, str] | None],
+    ) -> HAOrderlyStop:
+        """Bind a shutdown owner to this runtime's matched gate and worker."""
+        return HAOrderlyStop(
+            self._gate,
+            inventory,
+            self._host,
+            previous,
+            quiesce_intake=quiesce_intake,
+            stop_clock_recurrence=stop_clock_recurrence,
+            drain_accepted=drain_accepted,
+            read_producer_accounting=read_producer_accounting,
+            read_last_clean_cycle=read_last_clean_cycle,
+        )
 
     async def read_history(
         self,
