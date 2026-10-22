@@ -25,8 +25,18 @@ MUTATIONS = (
     ),
     (
         "confirmation_skips_shared_lock",
-        "        async with self._write_lock:\n            if self._owner.failed_pending and not self._owner.confirmation_pending:",
-        "        if True:\n            if self._owner.failed_pending and not self._owner.confirmation_pending:",
+        '        async with self._write_lock:\n            if self._closing:\n                raise RuntimeError("Recovery checkpoint cadence is closing")\n            if self._owner.failed_pending and not self._owner.confirmation_pending:',
+        '        if True:\n            if self._closing:\n                raise RuntimeError("Recovery checkpoint cadence is closing")\n            if self._owner.failed_pending and not self._owner.confirmation_pending:',
+    ),
+    (
+        "close_skips_immediate_drain",
+        "        async with self._write_lock:\n            pass",
+        "        return",
+    ),
+    (
+        "close_keeps_accepting_writes",
+        "    async def aclose(self) -> None:\n        self._closing = True",
+        "    async def aclose(self) -> None:\n        self._closing = False",
     ),
 )
 

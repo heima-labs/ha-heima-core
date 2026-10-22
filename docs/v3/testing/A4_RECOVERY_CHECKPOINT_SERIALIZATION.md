@@ -11,3 +11,7 @@ Five-method evidence:
 - **Mutation testing:** isolated-copy `mutation_recovery_checkpoint_serialization.py` killed 4/4 selected mutations: tick retries confirmation directly, immediate normal skips prior retry, immediate normal retries a failed confirmation, and confirmation skips the shared lock.
 
 The new immediate-normal regression test failed against the prior code because the method did not exist. Focused recurrence and confirmation tests: 8 passed before the final retry test; full V3 after it: 3,273 passed with a session-local Hypothesis no-deadline profile for known SQLite timing variability. Ruff lint/format, mypy 133 sources and diff check passed. Cancellation after a durable confirmation settlement can still prevent the calling Layer-6 producer from observing the returned occurrence; active delivery composition must own this handoff before A4 is complete. No active HA evaluator is wired yet.
+
+## Orderly-close addendum
+
+The cadence now stops accepting new immediate writes on close, waits for its periodic drain, then acquires the shared write lock to drain an already active immediate normal or confirmation write before the SQLite host closes. A regression test failed against the prior `aclose` because it returned while the immediate worker attempt was active. Focused recurrence tests: 9 passed. The mutation runner now kills 6/6 selected mutants, including omitted immediate drain and acceptance after close. Full V3: 3,274 passed using the same session-local no-deadline profile; Ruff lint/format, mypy 133 sources and diff check passed.

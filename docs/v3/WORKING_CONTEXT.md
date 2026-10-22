@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 checkpoint cadence orderly close
+> now drains active immediate writes before SQLite shutdown; see final
+> checkpoint and the addendum in
+> `testing/A4_RECOVERY_CHECKPOINT_SERIALIZATION.md`.
+
 > Latest implementation — 2026-10-22: A4 periodic/immediate Recovery
 > checkpoint writes share a serialized HA boundary and preserve confirmation
 > retry ownership; see final checkpoint and
@@ -5823,3 +5828,15 @@ mypy 133 sources passed. Next: route returned confirmation occurrences to
 Layer 6 and Layer 8 with cancellation-safe delivery ownership; connect the
 active HA evaluator, C1 observation-set producer and D2 proposal producer.
 A4 remains incomplete. No push or merge.
+
+## Checkpoint — A4 checkpoint orderly close, 2026-10-22
+
+The shared checkpoint cadence now rejects new immediate writes during close,
+waits for the periodic task and drains the shared write lock before the SQLite
+host can close. An active immediate normal/confirmation transaction therefore
+settles first. The regression test failed against the prior early return;
+focused recurrence 9 and full V3 3,274 passed with the session-local Hypothesis
+no-deadline profile. Six selected serialization mutants killed, Ruff/format
+and mypy 133 sources passed. Next: compose cancellation-safe Layer-6/Layer-8
+occurrence handoff, active HA evaluator and C1/D2 producer boundaries. A4
+remains incomplete. No push or merge.

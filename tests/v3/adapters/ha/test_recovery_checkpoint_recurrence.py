@@ -363,6 +363,37 @@ async def test_immediate_normal_retries_failed_periodic_snapshot_first(tmp_path,
 
 
 @pytest.mark.asyncio
+async def test_close_drains_active_immediate_write_before_writer_shutdown(tmp_path, monkeypatch):
+    path = tmp_path / "checkpoint.db"
+    cadence, owner, host, _source, _timer, _faults, _diagnostics = await setup(path)
+    entered, released = Event(), Event()
+    original = ReplaceCriticalCheckpointEntries.__call__
+
+    def held(operation, connection):
+        entered.set()
+        assert released.wait(5)
+        return original(operation, connection)
+
+    monkeypatch.setattr(ReplaceCriticalCheckpointEntries, "__call__", held)
+    try:
+        owner.stage(prepared("normal"))
+        immediate = asyncio.create_task(cadence.write_immediate_normal(T0))
+        assert await asyncio.to_thread(entered.wait, 5)
+        closing = asyncio.create_task(cadence.aclose())
+        await asyncio.sleep(0)
+        assert not closing.done()
+        released.set()
+        await immediate
+        await closing
+        assert b'"normal"' in durable(path)[1]
+        with pytest.raises(RuntimeError, match="closing"):
+            await cadence.write_immediate_normal(T0)
+    finally:
+        released.set()
+        await host.aclose()
+
+
+@pytest.mark.asyncio
 @settings(max_examples=8, deadline=None)
 @given(st.lists(st.text(alphabet="abc", min_size=1, max_size=6), min_size=1, max_size=8))
 async def test_generated_pre_tick_updates_coalesce_to_latest_value(values):

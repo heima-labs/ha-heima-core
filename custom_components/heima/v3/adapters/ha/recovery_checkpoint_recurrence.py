@@ -58,8 +58,11 @@ class HARecoveryCheckpointRecurrence:
         self._tick_pending = False
         self._started = False
         self._write_lock = asyncio.Lock()
+        self._closing = False
 
     def start(self) -> Unrepresentable | None:
+        if self._closing:
+            raise RuntimeError("Recovery checkpoint cadence is closing")
         if self._started:
             raise RuntimeError("Recovery checkpoint cadence is already installed")
         rejected = self._recurrences.register(_CHECKPOINT_ENTRY, self._on_due)
@@ -68,6 +71,8 @@ class HARecoveryCheckpointRecurrence:
         return rejected
 
     def _on_due(self, _job: object) -> None:
+        if self._closing:
+            return
         self._latest_observed_at = self._clock.read_execution().cycle_instant
         self._tick_pending = True
         if self._task is None or self._task.done():
@@ -108,7 +113,11 @@ class HARecoveryCheckpointRecurrence:
 
     async def write_immediate_normal(self, observed_at: EvidenceInstant) -> None:
         """Serialize a non-normal to normal snapshot behind an active periodic write."""
+        if self._closing:
+            raise RuntimeError("Recovery checkpoint cadence is closing")
         async with self._write_lock:
+            if self._closing:
+                raise RuntimeError("Recovery checkpoint cadence is closing")
             if self._owner.failed_pending and self._owner.confirmation_pending:
                 raise RuntimeError("Confirmation checkpoint needs its owner retry")
             if self._owner.failed_pending:
@@ -123,7 +132,11 @@ class HARecoveryCheckpointRecurrence:
             raise TypeError("Confirmation write needs its matched owner")
         if confirmation.checkpoint is not self._owner:
             raise ValueError("Confirmation write has a different checkpoint owner")
+        if self._closing:
+            raise RuntimeError("Recovery checkpoint cadence is closing")
         async with self._write_lock:
+            if self._closing:
+                raise RuntimeError("Recovery checkpoint cadence is closing")
             if self._owner.failed_pending and not self._owner.confirmation_pending:
                 await self._settle(self._owner.retry())
             attempt = confirmation.dispatch(retry_failed=self._owner.failed_pending)
@@ -148,7 +161,10 @@ class HARecoveryCheckpointRecurrence:
             await asyncio.shield(task)
 
     async def aclose(self) -> None:
+        self._closing = True
         if self._started:
             self._recurrences.cancel(_CHECKPOINT_ENTRY.owner, _CHECKPOINT_ENTRY.job_id)
             self._started = False
         await self.wait_idle()
+        async with self._write_lock:
+            pass
