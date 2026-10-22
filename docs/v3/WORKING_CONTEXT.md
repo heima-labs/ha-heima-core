@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 bootstrap now closes every prior-run
+> open confirmation through serialized immediate checkpoints with exact retry;
+> see final checkpoint and the addendum in
+> `testing/A4_RECOVERY_BOOTSTRAP_COMPOSITION.md`.
+
 > Latest implementation — 2026-10-22: A4 bootstrap composes its cycle,
 > checkpoint, target and confirmation owners from one validated C1 handoff
 > and durable trace; see final checkpoint and
@@ -5974,3 +5979,18 @@ Next: durably invalidate pre-restart open requests before any replacement
 request, then connect committed occurrences to Layer 6 and Layer 8. The
 active composed-generation coordinator and Layer-5 producer are still needed.
 A4 remains incomplete. No push or merge.
+
+## Checkpoint — A4 durable prior-run confirmation invalidation, 2026-10-22
+
+The bootstrap owners now close all old open requests through the serialized
+immediate checkpoint before the active caller admits a fresh proposal. Failed
+writes retain the exact transition for the next call's retry; each successful
+transition yields a `closed` occurrence retained by the cadence until consumer
+acknowledgment. A two-request restart with one injected failure verifies the
+order and durable terminal rows. See the addendum in
+`testing/A4_RECOVERY_BOOTSTRAP_COMPOSITION.md`. Focused bootstrap tests 5 and
+full V3 3,296 passed with the session-local Hypothesis no-deadline profile;
+six selected bootstrap mutants killed; Ruff lint/format, mypy 136 sources and
+diff check passed. Next: connect the active composed-generation and evaluator
+owners, Layer-5 recovery proposal production, and Layer-6/Layer-8 occurrence
+delivery with startup replay. A4 remains incomplete. No push or merge.

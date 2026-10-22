@@ -28,6 +28,16 @@ MUTATIONS = (
         "    matched = stored.for_observation_set(observation_set) if stored is not None else None",
         "    matched = stored.entities if stored is not None else None",
     ),
+    (
+        "skip_pending_invalidation_retry",
+        "            pending = self.confirmation.retry_pending()",
+        "            pending = None",
+    ),
+    (
+        "stop_after_one_prior_request",
+        "            completed.append(occurrence)",
+        "            completed.append(occurrence)\n            return tuple(completed)",
+    ),
 )
 
 

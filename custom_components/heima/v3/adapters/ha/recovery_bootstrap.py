@@ -5,7 +5,10 @@ from dataclasses import dataclass
 from typing import cast
 
 from ...contracts.instants import EvidenceInstant
-from ...runtime.recovery_confirmation import RecoveryConfirmationOwner
+from ...runtime.recovery_confirmation import (
+    RecoveryConfirmationOccurrence,
+    RecoveryConfirmationOwner,
+)
 from ...runtime.recovery_cycle_owner import RecoveryCycleOwner
 from ...runtime.recovery_generation_cutover import RecoveryGenerationCutover
 from ...runtime.recovery_generation_handoff import RecoveryGenerationHandoff
@@ -18,6 +21,7 @@ from ...storage.sqlite_recovery_checkpoint import (
     prepare_recovery_targets,
 )
 from ...storage.writer_host import SQLiteWriterHost
+from .recovery_checkpoint_recurrence import HARecoveryCheckpointRecurrence
 from .startup import RecoveryBootstrapSnapshot
 
 
@@ -29,6 +33,28 @@ class RecoveryBootstrapOwners:
     confirmation: RecoveryConfirmationOwner
     confirmation_checkpoint: RecoveryConfirmationCheckpointOwner
     cutover: RecoveryGenerationCutover
+
+    async def invalidate_prior_requests(
+        self, cadence: HARecoveryCheckpointRecurrence, now: EvidenceInstant
+    ) -> tuple[RecoveryConfirmationOccurrence, ...]:
+        """Durably close every old open request before new proposals are admitted."""
+        if type(cadence) is not HARecoveryCheckpointRecurrence:
+            raise TypeError("Restart invalidation needs the Recovery checkpoint cadence")
+        completed: list[RecoveryConfirmationOccurrence] = []
+        while True:
+            pending = self.confirmation.retry_pending()
+            if pending is None:
+                pending = self.confirmation.begin_restart_invalidation(now=now)
+            elif pending.request.state != "invalidated":
+                raise RuntimeError("Another confirmation transition owns the checkpoint")
+            if pending is None:
+                return tuple(completed)
+            occurrence, dispatch = await cadence.write_confirmation(self.confirmation_checkpoint)
+            if occurrence.phase != "closed" or occurrence.terminal_state != "invalidated":
+                raise RuntimeError("Restart invalidation produced a different occurrence")
+            if dispatch is not None:
+                raise RuntimeError("Restart invalidation cannot dispatch a command")
+            completed.append(occurrence)
 
 
 def compose_recovery_bootstrap(
@@ -50,6 +76,8 @@ def compose_recovery_bootstrap(
         raise TypeError("Recovery bootstrap needs its writer and response ingress")
     observation_set = handoff.observation_set
     stored = snapshot.critical
+    if stored is None and snapshot.targets:
+        raise ValueError("Recovery targets exist without a critical checkpoint")
     matched = stored.for_observation_set(observation_set) if stored is not None else None
     projections = (
         {
@@ -66,7 +94,9 @@ def compose_recovery_bootstrap(
         observation_set,
         committed=entries if matched is not None else None,
         committed_at=stored.completed_at if stored is not None else None,
-        committed_targets=prepare_recovery_targets(snapshot.targets),
+        committed_targets=prepare_recovery_targets(snapshot.targets)
+        if stored is not None
+        else None,
     )
     checkpoint.replace_observation_set(entries, dict(handoff.active_channels))
     targets.retain_compatible(dict(handoff.active_channels))
