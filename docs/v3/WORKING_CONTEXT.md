@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 slow-path resource health
+> publication now updates the retry-queue budget and hands the same snapshot
+> to a Layer-8 projection port; see final checkpoint and
+> `testing/A4_RESOURCE_HEALTH_PUBLICATION.md`.
+
 > Latest implementation — 2026-10-22: A4 Layer-0 runtime resource health
 > sampling and cgroup-v2/portable probe added; see final checkpoint and
 > `testing/A4_RUNTIME_RESOURCE_HEALTH.md`. Active cycle timing and health
@@ -5768,3 +5773,16 @@ passed with a session-local Hypothesis `deadline=None` profile; standard
 SQLite tests. Next: connect cycle timing and slow-path health publication,
 then complete remaining A4 live lifecycle/producer boundaries. No push or
 merge.
+
+## Checkpoint — A4 resource health publication, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §§4.6/9 and Layer 8 §10.3. A slow-path publisher
+recomputes `BoundedPendingFacts` capacity from the latest capability-explicit
+enforceable memory limit and hands the exact immutable snapshot to a Layer-8
+projection callback. Failed probes retain their prior limit and project stale
+status; absent limits use the 32 MiB floor. See
+`testing/A4_RESOURCE_HEALTH_PUBLICATION.md`. Full V3 3,265 passed with the
+session-local Hypothesis no-deadline profile; seven selected resource mutants
+killed; Ruff and mypy 132 sources passed. Next: connect timing at the actual
+meaningful-event to evaluation/commit span, then audit the active A4 recovery
+cycle, confirmation and HA boundaries. No push or merge.

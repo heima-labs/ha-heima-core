@@ -38,6 +38,18 @@ MUTATIONS = (
         "        memory_limit = min(limits) if limits else None",
         "        memory_limit = max(limits) if limits else None",
     ),
+    (
+        "runtime/resource_health_publication.py",
+        "ignore_probe_memory_limit",
+        "        budget = retry_queue_budget(memory_limit)",
+        "        budget = retry_queue_budget(None)",
+    ),
+    (
+        "runtime/resource_health_publication.py",
+        "omit_health_projection",
+        "        self._project_health(snapshot)",
+        "        pass",
+    ),
 )
 
 
@@ -58,6 +70,7 @@ def main() -> None:
             "pytest-v3.ini",
             "tests/v3/runtime/test_resource_health.py",
             "tests/v3/adapters/ha/test_resource_probe.py",
+            "tests/v3/runtime/test_resource_health_publication.py",
             "-q",
             "-x",
             "--hypothesis-seed=3145",
