@@ -13,6 +13,12 @@ SOURCE = Path("custom_components/heima/v3/runtime/cycle_runner.py")
 TEST = "tests/v3/runtime/test_cycle_runner.py"
 MUTATIONS = (
     (
+        "omit_clock_gap_handoff",
+        "self._finish_clock_gaps(tick)",
+        "pass  # mutant drops clock-gap completion",
+        "test_clock_correction_intent_uses_same_cycle_clock_without_durable_claim",
+    ),
+    (
         "ignore_previous_generation_swap",
         "if self._previous.snapshot().records is not lease.previous.records:",
         "if False:",

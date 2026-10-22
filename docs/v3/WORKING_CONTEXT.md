@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-22: the A4 system 60-second clock recurrence
+> and cycle-tick gap handoff are added; see final checkpoint and
+> `testing/A4_CLOCK_RECURRENCE.md`. Accounted watermark extension,
+> clean-marker lifecycle, orderly stop and recovery remain.
+
 > Latest checkpoint — 2026-10-22: A4 clock-gap boundary owner added; see
 > final checkpoint and `testing/A4_CLOCK_GAP_OWNER.md`. The HA recurrence,
 > clean marker, orderly lifecycle and recovery remain.
@@ -5313,3 +5318,18 @@ passed; three mutants killed. Full V3 3,046 passed (seed 3145); mypy 106
 sources, Ruff lint/format and diff check passed. Next: connect this owner to
 the clock observer and system recurrence, then implement clean marker,
 orderly drain/stop and crash/restart validation. No push or merge.
+
+## Checkpoint — A4 system clock recurrence, 2026-10-22
+
+At implementation parent `5ba35cc` and planning `23d3e9d`, reread Layer 0
+§§3.5/4.4. New `adapters/ha/clock_recurrence.py` installs one 60-second
+standing interval, calls the periodic clock comparator and drains the
+`ClockGapOwner` through the worker outside the HA event loop. Failed
+boundaries remain pending for an explicit next-tick retry, and overlapping
+ticks do not start a second worker task. The Layer-0/1 runner now calls the
+same gap owner's cycle-tick completion port before opening its state context.
+See `testing/A4_CLOCK_RECURRENCE.md`. Focused 11 passed; five selected
+mutants killed. Full V3 3,051 passed (seed 3145); mypy 107 sources, Ruff
+lint/format and diff check passed. Next: extend this one recurrence with a
+watermark attempt only from complete accounting/producer proof; then clean
+marker, orderly stop and recovery. No push or merge.

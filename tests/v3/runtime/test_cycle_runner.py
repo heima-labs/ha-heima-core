@@ -33,7 +33,7 @@ class Timer:
         raise AssertionError("No policy job belongs to this cycle runner test")
 
 
-def setup(wall_offsets=(0, 1), monotonic_ns=(0, 1_000_000_000), *, declared=()):
+def setup(wall_offsets=(0, 1), monotonic_ns=(0, 1_000_000_000), *, declared=(), finish=None):
     prepared = generation()
     active = {"value": prepared}
 
@@ -53,7 +53,14 @@ def setup(wall_offsets=(0, 1), monotonic_ns=(0, 1_000_000_000), *, declared=()):
         CycleClock(), source, AtJobScheduler(Timer()), comparisons.append, lambda _: None
     )
     previous = PreviousCycleOwner(declared)
-    return Layer01CycleRunner(clock, states, previous), states, previous, port, active, comparisons
+    return (
+        Layer01CycleRunner(clock, states, previous, finish or (lambda _tick: None)),
+        states,
+        previous,
+        port,
+        active,
+        comparisons,
+    )
 
 
 def test_successful_cycle_seals_only_final_state_after_intake_barrier():
@@ -126,8 +133,9 @@ def test_previous_declarations_cannot_change_mid_cycle():
 
 
 def test_clock_correction_intent_uses_same_cycle_clock_without_durable_claim():
+    finished = []
     runner, _states, _previous, _port, _active, comparisons = setup(
-        wall_offsets=(0, 10), monotonic_ns=(0, 1_000_000_000)
+        wall_offsets=(0, 10), monotonic_ns=(0, 1_000_000_000), finish=finished.append
     )
     first = runner.begin("one")
     runner.capture_after_intake(first)
@@ -136,6 +144,24 @@ def test_clock_correction_intent_uses_same_cycle_clock_without_durable_claim():
     assert second.tick.comparison.discontinuity == "forward"
     assert second.tick.comparison.gap is not None
     assert comparisons[-1] is second.tick.comparison
+    assert finished == [first.tick, second.tick]
+    runner.abort(second)
+
+
+def test_failed_clock_gap_handoff_never_opens_a_cycle():
+    attempts = 0
+
+    def finish(_tick):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("clock gap queue failed")
+
+    runner, _states, _previous, _port, _active, _comparisons = setup(finish=finish)
+    with pytest.raises(RuntimeError, match="clock gap queue failed"):
+        runner.begin("first")
+    second = runner.begin("second")
+    assert second.state.cycle_id == 1
     runner.abort(second)
 
 

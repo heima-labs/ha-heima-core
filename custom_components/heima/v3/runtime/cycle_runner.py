@@ -1,5 +1,6 @@
 """Synchronous Layer-0/1 cycle lease; no HA read or durability authority."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from ..contracts.cycle_barrier import CycleInputBarrier
@@ -41,6 +42,7 @@ class Layer01CycleRunner:
         clock: TimingClock,
         states: StateAcceptanceCoordinator,
         previous: PreviousCycleOwner,
+        finish_clock_gaps: Callable[[CycleTick], None],
     ) -> None:
         if type(clock) is not TimingClock:
             raise TypeError("Cycle runner requires its timing clock")
@@ -48,15 +50,19 @@ class Layer01CycleRunner:
             raise TypeError("Cycle runner requires state admission")
         if type(previous) is not PreviousCycleOwner:
             raise TypeError("Cycle runner requires a previous-cycle owner")
+        if not callable(finish_clock_gaps):
+            raise TypeError("Cycle runner requires a clock-gap completion port")
         self._clock = clock
         self._states = states
         self._previous = previous
+        self._finish_clock_gaps = finish_clock_gaps
         self._active: CycleLease | None = None
 
     def begin(self, correlation_id: str) -> CycleLease:
         if self._active is not None:
             raise RuntimeError("A Layer-0/1 cycle is already open")
         tick = self._clock.next_cycle()
+        self._finish_clock_gaps(tick)
         state = self._states.begin_cycle(tick.when, correlation_id)
         lease = object.__new__(CycleLease)
         object.__setattr__(lease, "tick", tick)
