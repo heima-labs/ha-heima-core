@@ -5555,3 +5555,15 @@ projection and clears stale durable entries. See
 recurrence and immediate-write triggers. Full V3 3,171
 passed, five selected mutants killed, mypy 118 sources, Ruff and diff checks
 passed. No push/merge.
+
+## Checkpoint — A4 checkpoint 60-second recurrence, 2026-10-22
+
+Planning `718d16b` Layer 0 §§3.1/7.3. A system-owned elapsed
+`IntervalRecurrence(Window(60))` drives the observation-entry checkpoint
+through the serialized writer, with clean-tick no-I/O, exact retry and
+coalesced overlapping ticks. See `testing/A4_CHECKPOINT_RECURRENCE.md`.
+It is not yet installed into HA startup because target and confirmation
+partitions and immediate triggers still need composition. Next: implement
+the immediate trigger boundary and review the episode-state decision. Full V3
+3,175 passed, three selected mutants killed, mypy 119 sources, Ruff and diff
+checks passed. No push/merge.
