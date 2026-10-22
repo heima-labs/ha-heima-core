@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 meaningful-event to result-commit
+> process timing adapter added; see final checkpoint and
+> `testing/A4_CYCLE_RESOURCE_TIMING.md`. Active HA evaluator calls remain.
+
 > Latest implementation — 2026-10-22: A4 slow-path resource health
 > publication now updates the retry-queue budget and hands the same snapshot
 > to a Layer-8 projection port; see final checkpoint and
@@ -5786,3 +5790,15 @@ session-local Hypothesis no-deadline profile; seven selected resource mutants
 killed; Ruff and mypy 132 sources passed. Next: connect timing at the actual
 meaningful-event to evaluation/commit span, then audit the active A4 recovery
 cycle, confirmation and HA boundaries. No push or merge.
+
+## Checkpoint — A4 cycle resource timing boundary, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §9/§13. A HA boundary samples standard-library
+monotonic/process clocks once at first meaningful intake and once after
+evaluation/result commit; repeated equal-cycle events yield one sample, and
+empty/aborted cycles yield none. This is a call port until the active evaluator
+exists. See `testing/A4_CYCLE_RESOURCE_TIMING.md`. Focused 11 and full V3
+3,269 passed with the session-local Hypothesis no-deadline profile; three
+selected mutants killed, Ruff/format and mypy 133 sources passed. Next:
+serialize periodic and immediate Recovery checkpoint writes, then complete
+active HA generation/proposal/delivery composition. No push or merge.
