@@ -1,15 +1,17 @@
 """HA lifecycle boundary for the durable V3 process interruption opening."""
 
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from sqlite3 import Connection
 
 from ...contracts.cycle_commit import CycleCommitMarker
 from ...contracts.instants import EvidenceInstant
+from ...contracts.recovery_view import RecoveryTargetSnapshot
 from ...runtime.clock import CycleClock
 from ...runtime.intake_evidence import CompleteIntakeEvidence
 from ...runtime.previous_cycle import PreviousCycleOwner
+from ...runtime.recovery_confirmation import PendingRecoveryTransition
 from ...storage.accounting_inventory import AccountingInventory
 from ...storage.historical_result import HistoricalReadResult
 from ...storage.history_maintenance import HistoryMaintenanceResult, MaintainHistory
@@ -35,7 +37,13 @@ from ...storage.sqlite_global_queue_closure import prepare_global_queue_closure_
 from ...storage.sqlite_global_queue_loss import prepare_global_queue_loss_schema
 from ...storage.sqlite_process_interruption import prepare_process_interruption_schema
 from ...storage.sqlite_queue_loss import prepare_queue_loss_schema
-from ...storage.sqlite_recovery_checkpoint import prepare_recovery_checkpoint_schema
+from ...storage.sqlite_recovery_checkpoint import (
+    StoredCriticalCheckpointEntries,
+    prepare_recovery_checkpoint_schema,
+    read_critical_checkpoint_entries,
+    read_recovery_target_snapshots,
+)
+from ...storage.sqlite_recovery_confirmation import read_recovery_confirmation_requests
 from ...storage.sqlite_retention_markers import prepare_retention_marker_schema
 from ...storage.sqlite_retention_time_floors import prepare_retention_time_floor_schema
 from ...storage.sqlite_source_age_gaps import prepare_source_age_gap_schema
@@ -80,6 +88,15 @@ _REQUIRED_INDEXES = frozenset(
         "recovery_confirmation_one_open_v1",
     }
 )
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveryBootstrapSnapshot:
+    """Untrusted durable trace to validate against the staged active generation."""
+
+    critical: StoredCriticalCheckpointEntries | None
+    targets: tuple[RecoveryTargetSnapshot, ...]
+    confirmations: tuple[PendingRecoveryTransition, ...]
 
 
 def _prepare_startup_schema(connection: Connection) -> TransactionResult[None]:
@@ -228,6 +245,38 @@ class HAStartupRuntime:
             read_producer_accounting=read_producer_accounting,
             read_last_clean_cycle=read_last_clean_cycle,
         )
+
+    async def read_recovery_bootstrap(
+        self, *, retry_failed: bool = False
+    ) -> RecoveryBootstrapSnapshot:
+        """Read all Recovery partitions in one worker transaction before activation."""
+        if type(retry_failed) is not bool:
+            raise TypeError("Recovery bootstrap retry status must be a boolean")
+        attempt = self._host.dispatch(
+            "recovery_checkpoint",
+            lambda connection: TransactionResult(
+                RecoveryBootstrapSnapshot(
+                    read_critical_checkpoint_entries(connection),
+                    read_recovery_target_snapshots(connection),
+                    read_recovery_confirmation_requests(connection),
+                ),
+                False,
+            ),
+            write_pending=False,
+            retry_failed=retry_failed,
+        )
+        try:
+            completion = await self._host.wait(attempt)
+        except BaseException:
+            completion = await self._host.wait(attempt)
+            self._host.settle(attempt, completion, retained=False)
+            raise
+        self._host.settle(attempt, completion, retained=False)
+        if completion.error is not None:
+            raise RuntimeError("V3 Recovery bootstrap could not be read") from completion.error
+        if type(completion.value) is not RecoveryBootstrapSnapshot:
+            raise RuntimeError("V3 Recovery bootstrap lost its result")
+        return completion.value
 
     async def read_history(
         self,

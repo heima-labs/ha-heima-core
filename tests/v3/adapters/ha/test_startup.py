@@ -17,13 +17,24 @@ from custom_components.heima.v3.contracts.generations import (
     LayerGenerationRef,
 )
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
+from custom_components.heima.v3.runtime.recovery_confirmation import RecoveryConfirmationOwner
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     ComposedGenerationWrite,
     stage_layer_record,
 )
+from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
+    ReplaceCriticalCheckpointEntries,
+    prepare_recovery_targets,
+)
+from custom_components.heima.v3.storage.sqlite_recovery_confirmation import (
+    WriteRecoveryConfirmationTransition,
+)
 from custom_components.heima.v3.storage.sqlite_transactions import (
     SQLiteTransactionWriter,
 )
+from tests.v3.storage.test_sqlite_recovery_checkpoint import make_prepared
+from tests.v3.storage.test_sqlite_recovery_confirmation import proposal
+from tests.v3.storage.test_sqlite_recovery_targets import target
 
 
 @pytest.mark.asyncio
@@ -72,6 +83,53 @@ async def test_fresh_start_opens_one_durable_process_gap(tmp_path):
             }
     finally:
         await owner.aclose()
+
+
+@pytest.mark.asyncio
+async def test_recovery_bootstrap_reads_three_partitions_without_activating_requests(tmp_path):
+    path = tmp_path / "v3.sqlite3"
+    first = await start_ha_runtime(path)
+    assert (await first.read_recovery_bootstrap()).critical is None
+    await first.aclose()
+    entries = make_prepared(("sensor.a",), {"sensor.a": {"state": "on"}})
+    confirmation_owner = RecoveryConfirmationOwner(run_id="run-before-restart")
+    opening = confirmation_owner.begin_outcome(
+        proposal(),
+        generation_fingerprint="generation-a",
+        now=EvidenceInstant("2026-10-22T12:00:00.000000+00:00"),
+        monotonic_ns=0,
+    )
+    assert opening is not None
+
+    def persist_recovery():
+        durable = SQLiteTransactionWriter(path, busy_timeout_ms=5000)
+
+        def seed(connection):
+            ReplaceCriticalCheckpointEntries(
+                EvidenceInstant("2026-10-22T12:00:00.000000+00:00"),
+                entries,
+                prepare_recovery_targets((target(),)),
+            )(connection)
+            WriteRecoveryConfirmationTransition(opening)(connection)
+
+        try:
+            durable.run(seed)
+        finally:
+            durable.close()
+
+    await asyncio.to_thread(persist_recovery)
+    restarted = await start_ha_runtime(path)
+    try:
+        snapshot = await restarted.read_recovery_bootstrap()
+        assert snapshot.critical is not None
+        assert snapshot.critical.for_observation_set(entries.observation_set) is not None
+        assert snapshot.targets == (target(),)
+        assert len(snapshot.confirmations) == 1
+        assert snapshot.confirmations[0].request.request_id == opening.request.request_id
+        assert snapshot.confirmations[0].request.state == "open"
+        assert await restarted.read_recovery_bootstrap() == snapshot
+    finally:
+        await restarted.aclose()
 
 
 @pytest.mark.asyncio

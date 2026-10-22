@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 HA bootstrap now reads critical
+> checkpoint, recovery targets and confirmation audit in one read-only worker
+> transaction; see final checkpoint and `testing/A4_RECOVERY_BOOTSTRAP_READ.md`.
+
 > Latest implementation — 2026-10-22: A4 confirmation checkpoints retain
 > committed occurrences and approved-dispatch tokens across a cancelled HA
 > wait until the caller acknowledges the handoff; see final checkpoint and
@@ -5936,3 +5940,16 @@ diff check passed. Next: connect a durable Layer-6 operation-id outbox and
 Layer-8 pending-items consumer, including startup replay, then complete the
 active HA evaluator and C1/D2 composition. A4 remains incomplete. No push or
 merge.
+
+## Checkpoint — A4 Recovery bootstrap read, 2026-10-22
+
+After its durable process opening, the HA startup runtime can now read all
+three Recovery partitions in one read-only worker transaction. It returns an
+untrusted `RecoveryBootstrapSnapshot`; no old request becomes actionable by
+reading it. See `testing/A4_RECOVERY_BOOTSTRAP_READ.md`. The populated startup
+integration test and full V3 3,291 passed with the session-local Hypothesis
+no-deadline profile; all 11 HA startup mutants, including three independent
+partition omissions, killed; Ruff lint/format, mypy 135 sources and diff check
+passed. Next: construct the A4 owners from this snapshot after validating a
+composed generation, drop incompatible targets and invalidate pre-restart
+requests before exposing new ones. A4 remains incomplete. No push or merge.

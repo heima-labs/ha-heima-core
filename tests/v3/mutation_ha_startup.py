@@ -58,6 +58,24 @@ MUTATIONS = (
         "    pass  # mutant omits pruning coverage metadata",
         "startup_stages_complete_a3_history_schema",
     ),
+    (
+        "omit_recovery_critical_read",
+        "                    read_critical_checkpoint_entries(connection),",
+        "                    None,",
+        "recovery_bootstrap_reads_three_partitions",
+    ),
+    (
+        "omit_recovery_target_read",
+        "                    read_recovery_target_snapshots(connection),",
+        "                    (),",
+        "recovery_bootstrap_reads_three_partitions",
+    ),
+    (
+        "omit_recovery_confirmation_read",
+        "                    read_recovery_confirmation_requests(connection),",
+        "                    (),",
+        "recovery_bootstrap_reads_three_partitions",
+    ),
 )
 
 
