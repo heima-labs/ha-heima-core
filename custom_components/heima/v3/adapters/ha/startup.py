@@ -71,9 +71,15 @@ _REQUIRED_TABLES = frozenset(
         "recovery_checkpoint_v2",
         "recovery_checkpoint_entities_v2",
         "recovery_checkpoint_targets_v1",
+        "recovery_confirmation_requests_v1",
     }
 )
-_REQUIRED_INDEXES = frozenset({"cycle_facts_history_lookup_v1"})
+_REQUIRED_INDEXES = frozenset(
+    {
+        "cycle_facts_history_lookup_v1",
+        "recovery_confirmation_one_open_v1",
+    }
+)
 
 
 def _prepare_startup_schema(connection: Connection) -> TransactionResult[None]:
@@ -278,7 +284,9 @@ class HAStartupRuntime:
         if type(retry_failed) is not bool:
             raise TypeError("Maintenance retry status must be a boolean")
 
-        def maintain(connection: Connection) -> TransactionResult[HistoryMaintenanceResult]:
+        def maintain(
+            connection: Connection,
+        ) -> TransactionResult[HistoryMaintenanceResult]:
             result = prepared(connection)
             mutated = bool(
                 any(deleted for _, deleted in result.time.deleted_by_type)
@@ -291,7 +299,10 @@ class HAStartupRuntime:
             return TransactionResult(result, mutated)
 
         attempt = self._host.dispatch(
-            "history_maintenance", maintain, write_pending=True, retry_failed=retry_failed
+            "history_maintenance",
+            maintain,
+            write_pending=True,
+            retry_failed=retry_failed,
         )
         try:
             completion = await self._host.wait(attempt)
@@ -341,7 +352,10 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
         read_attempt = host.dispatch(
             "configuration_read",
             lambda connection: TransactionResult(
-                (read_latest_composed_generation(connection), read_durable_clock_floor(connection)),
+                (
+                    read_latest_composed_generation(connection),
+                    read_durable_clock_floor(connection),
+                ),
                 False,
             ),
             write_pending=False,

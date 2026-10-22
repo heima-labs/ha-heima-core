@@ -1,5 +1,11 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 process-local recovery confirmation
+> owner, SQL audit partition, immediate matched writer gate and occurrences
+> added; see final checkpoint and `testing/A4_RECOVERY_CONFIRMATION.md`.
+> Combined §7.3 immediate snapshot, common response ingress, Layer-5 proposal
+> producer, Layer-6 delivery and active HA cycle wiring remain.
+
 > Latest implementation — 2026-10-22: A4 coalesced target owner and atomic
 > target checkpoint partition added; see final checkpoint and
 > `testing/A4_RECOVERY_TARGET_CHECKPOINT.md`. Confirmation and immediate
@@ -5689,3 +5695,19 @@ Next: implement the process-local confirmation lifecycle and its durable
 checkpoint-owned fields, then immediate confirmation/return-to-normal
 writes. C1 and D2 still supply the active generation and Layer-5 proposal
 inputs; no live HA or complete A4 claim yet. No push or merge.
+
+## Checkpoint — A4 recovery confirmation lifecycle, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §§5.1.3/7.3/7.4.1/13 and Layer 5 §6.0.
+Process-local confirmation now owns request identity, monotonic 24-hour
+expiry, two-hour admin escalation, fresh-proposal comparison, restart
+invalidation, stable opened/closed occurrences and one pending transition.
+The new SQLite audit partition and immediate shared-writer gate commit the
+transition before publication or approval dispatch; uncertain writes retry
+the exact pending operation. Startup prepares and checks its table/index.
+See `testing/A4_RECOVERY_CONFIRMATION.md`. Full V3 3,238 passed; four
+selected mutants killed, mypy 126 sources and Ruff V3 lint passed.
+Next: compose confirmation and return-to-normal immediate writes with the
+current critical-entity snapshot per §7.3, then wire the common verified
+response ingress, Layer-5 producer, Layer-6 occurrence consumer and active
+HA cycle. The A4 acceptance set is not yet complete. No push or merge.

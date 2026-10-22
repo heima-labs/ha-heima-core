@@ -15,6 +15,7 @@ from ..contracts.payloads import (
 )
 from ..contracts.recovery_observations import RecoveryObservationMember, RecoveryObservationSet
 from ..contracts.recovery_view import RecoveryFacetBaseline, RecoveryTargetSnapshot
+from .sqlite_recovery_confirmation import prepare_recovery_confirmation_schema
 
 
 def prepare_recovery_checkpoint_schema(connection: Connection) -> None:
@@ -44,6 +45,7 @@ def prepare_recovery_checkpoint_schema(connection: Connection) -> None:
             PRIMARY KEY(actuator_id, controlled_channel)
         ) STRICT"""
     ).close()
+    prepare_recovery_confirmation_schema(connection)
 
 
 @dataclass(frozen=True, slots=True, init=False)

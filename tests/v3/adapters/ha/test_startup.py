@@ -21,7 +21,9 @@ from custom_components.heima.v3.storage.sqlite_composed_generation import (
     ComposedGenerationWrite,
     stage_layer_record,
 )
-from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from custom_components.heima.v3.storage.sqlite_transactions import (
+    SQLiteTransactionWriter,
+)
 
 
 @pytest.mark.asyncio
@@ -76,7 +78,11 @@ async def test_fresh_start_opens_one_durable_process_gap(tmp_path):
 @pytest.mark.parametrize(
     "wall,expected,discontinuity",
     [
-        ("2026-10-20T00:00:03.000000+00:00", "2026-10-20T00:00:05.000001+00:00", "backward"),
+        (
+            "2026-10-20T00:00:03.000000+00:00",
+            "2026-10-20T00:00:05.000001+00:00",
+            "backward",
+        ),
         ("2026-10-20T00:00:05.000000+00:00", "2026-10-20T00:00:05.000001+00:00", None),
         ("2026-10-20T00:00:07.000000+00:00", "2026-10-20T00:00:07.000000+00:00", None),
     ],
@@ -140,6 +146,8 @@ async def test_startup_stages_complete_a3_history_schema(tmp_path):
             "recovery_checkpoint_v2",
             "recovery_checkpoint_entities_v2",
             "recovery_checkpoint_targets_v1",
+            "recovery_confirmation_requests_v1",
+            "recovery_confirmation_one_open_v1",
         } <= names
     finally:
         await owner.aclose()
@@ -264,6 +272,7 @@ async def test_unclean_restart_reuses_one_open_gap(tmp_path):
         "recovery_checkpoint_v2",
         "recovery_checkpoint_entities_v2",
         "recovery_checkpoint_targets_v1",
+        "recovery_confirmation_requests_v1",
     ],
 )
 async def test_restart_restores_each_missing_persistence_table_without_closing_gap(
