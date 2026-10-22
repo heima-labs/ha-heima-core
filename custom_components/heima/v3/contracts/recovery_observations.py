@@ -20,10 +20,8 @@ class RecoveryObservationMember:
         canonical_json_bytes(self.member_key)
         if self.kind not in ("sensor", "actuator_channel", "power_evidence"):
             raise ValueError("Unknown recovery observation kind")
-        if self.kind == "actuator_channel":
-            parts = self.member_key.split("/")
-            if len(parts) != 2 or not all(parts):
-                raise ValueError("Actuator member key requires actuator/channel")
+        if self.kind == "actuator_channel" and "/" not in self.member_key:
+            raise ValueError("Actuator member key requires actuator/channel")
 
 
 def _ordered(members: tuple[RecoveryObservationMember, ...]) -> bool:

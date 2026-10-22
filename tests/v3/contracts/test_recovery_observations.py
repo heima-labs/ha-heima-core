@@ -38,10 +38,25 @@ def test_duplicate_and_second_power_evidence_rejected():
         )
 
 
-@pytest.mark.parametrize("key", ["", "blind", "blind/", "/front", "a/b/c"])
-def test_actuator_channel_key_requires_two_nonempty_parts(key):
+@pytest.mark.parametrize("key", ["", "blind"])
+def test_actuator_channel_key_requires_separator(key):
     with pytest.raises(ValueError):
         RecoveryObservationMember(key, "actuator_channel")
+
+
+def test_actuator_channel_key_does_not_restrict_layer2_id_characters():
+    member = RecoveryObservationMember("blind/group/front", "actuator_channel")
+    assert member.member_key == "blind/group/front"
+
+
+@settings(max_examples=30)
+@given(
+    st.text(alphabet="abc/", min_size=1, max_size=8),
+    st.text(alphabet="xyz/", min_size=1, max_size=8),
+)
+def test_valid_layer2_component_strings_can_form_a_member_key(actuator_id, channel):
+    member = RecoveryObservationMember(f"{actuator_id}/{channel}", "actuator_channel")
+    assert member.member_key == f"{actuator_id}/{channel}"
 
 
 @settings(max_examples=40)

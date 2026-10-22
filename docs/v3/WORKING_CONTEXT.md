@@ -5522,3 +5522,14 @@ See the addendum in `testing/A4_RECOVERY_FIRST_READS.md`. Next: settle this
 correction, then review the set-key constraints and episode owner. Full V3
 3,162 passed, four selected mutants killed, mypy 117 sources, Ruff and diff
 checks passed. No push/merge.
+
+## Checkpoint — A4 recovery member-key parser correction, 2026-10-22
+
+Planning `718d16b` Layer 0 §7.1 / Layer 2 §6 does not restrict `/` inside
+Actuator IDs or channel IDs. The prior exact-one-separator parser rejected a
+potentially valid pushed key. It now requires a separator without claiming
+that the component alphabet is slash-free. See
+`testing/A4_RECOVERY_MEMBER_KEYS.md`. Next: compose the episode owner and
+audit the unresolved A4/C1 interfaces. Full
+V3 3,161 passed, two selected mutants killed, mypy 117 sources, Ruff and
+diff checks passed. No push/merge.
