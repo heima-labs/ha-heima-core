@@ -82,6 +82,10 @@ class RecoveryCheckpointOwner:
         )
 
     @property
+    def observation_set(self) -> RecoveryObservationSet:
+        return self._observation_set
+
+    @property
     def failed_pending(self) -> bool:
         return self._pending is not None and self._active is None
 
@@ -107,6 +111,8 @@ class RecoveryCheckpointOwner:
         self,
         entries: PreparedCriticalCheckpointEntries,
         active_channels: Mapping[RecoveryChannelKey, RecoveryChannelIdentity],
+        *,
+        current_targets: tuple[RecoveryTargetSnapshot, ...] | None = None,
     ) -> None:
         """Switch to a committed generation's complete Recovery membership."""
         if type(entries) is not PreparedCriticalCheckpointEntries:
@@ -116,10 +122,15 @@ class RecoveryCheckpointOwner:
             raise TypeError("Recovery cutover needs resolved active channels")
         if self._active is not None or self._pending is not None:
             raise RuntimeError("Settle the prior checkpoint before generation cutover")
+        source_targets = (
+            prepare_recovery_targets(current_targets)
+            if current_targets is not None
+            else self._current_targets
+        )
         members = frozenset(entries.observation_set.members)
         retained = tuple(
             entry.snapshot
-            for entry in self._current_targets.entries
+            for entry in source_targets.entries
             if (
                 RecoveryObservationMember(
                     f"{entry.snapshot.actuator_id}/{entry.snapshot.controlled_channel}",

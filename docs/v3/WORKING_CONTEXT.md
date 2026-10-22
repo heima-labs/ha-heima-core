@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4/C1 committed-generation Recovery
+> cutover now pushes one frozen set to cycle, target and checkpoint owners;
+> see final checkpoint and `testing/A4_C1_RECOVERY_GENERATION_CUTOVER.md`.
+
 > Latest implementation — 2026-10-22: C1's narrow Recovery generation
 > handoff now composes the pushed set and active channel identities from
 > validated Sensor and resolved Actuator channel inputs; see final checkpoint
@@ -5878,3 +5882,18 @@ mutants killed; Ruff/format and mypy 134 sources passed. Next: implement the
 full Actuator candidate staging that supplies this resolved channel tuple,
 then bind the handoff to the atomic composed-generation activation and A4
 cycle owner/checkpoint cutover. A4 is not complete. No push or merge.
+
+## Checkpoint — A4/C1 Recovery generation cutover, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §§7.1/7.3/7.4 and Layer 2 §2.5. A between-cycle
+coordinator now validates one C1 handoff and pushes its frozen set to the
+Recovery cycle owner, checkpoint owner and target snapshot filter. A pending
+checkpoint or mismatched prepared entries aborts before any owner changes.
+The checkpoint cutover now uses current coalesced target snapshots, including
+updates not yet staged at a periodic tick. See
+`testing/A4_C1_RECOVERY_GENERATION_CUTOVER.md`. Focused 14 and full V3 3,287
+passed with the session-local Hypothesis no-deadline profile; four selected
+mutants killed; Ruff/format and mypy 135 sources passed. Next: bind this
+coordinator to the durable composed-generation activation after full Actuator
+staging, then connect the active HA evaluation and D2/Layer-6 proposal and
+occurrence paths. A4 remains incomplete. No push or merge.
