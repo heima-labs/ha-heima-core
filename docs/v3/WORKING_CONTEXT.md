@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: C1's narrow Recovery generation
+> handoff now composes the pushed set and active channel identities from
+> validated Sensor and resolved Actuator channel inputs; see final checkpoint
+> and `testing/C1_RECOVERY_GENERATION_HANDOFF.md`.
+
 > Latest implementation — 2026-10-22: A4 checkpoint owner now accepts a
 > settled live `RecoveryObservationSet` cutover and drops incompatible target
 > snapshots; see final checkpoint and
@@ -5859,3 +5864,17 @@ Ruff/format and mypy 133 sources passed. Next: produce the complete frozen
 set and resolved channel map from C1 staging, then connect that handoff to
 the composed-generation commit and active HA cycle. A4 remains incomplete;
 no push or merge.
+
+## Checkpoint — C1 Recovery generation handoff for A4, 2026-10-22
+
+Planning `0ca57a3` Layer 2 §§2.5/3/6 and Layer 0 §7.1. A narrow composer
+now builds the complete frozen `RecoveryObservationSet` and target-compatible
+channel identity map from a staged Sensor candidate and the resolved output
+of Actuator staging. It excludes policy `never`, rejects duplicate/mixed
+Actuator channels and rejects ambiguous member-key collisions. See
+`testing/C1_RECOVERY_GENERATION_HANDOFF.md`. Focused 7 and full V3 3,284
+passed with the session-local Hypothesis no-deadline profile; four selected
+mutants killed; Ruff/format and mypy 134 sources passed. Next: implement the
+full Actuator candidate staging that supplies this resolved channel tuple,
+then bind the handoff to the atomic composed-generation activation and A4
+cycle owner/checkpoint cutover. A4 is not complete. No push or merge.
