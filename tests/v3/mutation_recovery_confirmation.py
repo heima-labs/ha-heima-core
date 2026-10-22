@@ -44,6 +44,24 @@ MUTATIONS = (
         "        self._pending = (when, self._current, self._committed_targets)\n",
         "        self._pending = (when, self._current, self._current_targets)\n",
     ),
+    (
+        "runtime/response_ingress.py",
+        "accept_expired_response",
+        "            and monotonic_ns >= active.monotonic_deadline_ns\n",
+        "            and False\n",
+    ),
+    (
+        "runtime/response_ingress.py",
+        "accept_unknown_action",
+        "        if action not in active.declaration.allowed_actions:\n",
+        "        if False:\n",
+    ),
+    (
+        "runtime/response_ingress.py",
+        "accept_duplicate_report",
+        "        if report_key in self._seen_reports:\n",
+        "        if False:\n",
+    ),
 )
 
 
@@ -63,6 +81,7 @@ def main() -> None:
             "-c",
             "pytest-v3.ini",
             "tests/v3/runtime/test_recovery_confirmation.py",
+            "tests/v3/runtime/test_response_ingress.py",
             "tests/v3/storage/test_sqlite_recovery_confirmation.py",
             "tests/v3/storage/test_recovery_confirmation_checkpoint_owner.py",
             "tests/v3/storage/test_recovery_checkpoint_owner.py",

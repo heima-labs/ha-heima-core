@@ -11,6 +11,7 @@ from ..contracts.deadlines import Unrepresentable, derive_instant
 from ..contracts.fact_sources import UserActor
 from ..contracts.instants import EvidenceInstant, parse_instant
 from ..contracts.location import Location
+from ..contracts.response_ingress import ResponseRequestDeclaration, VerifiedResponse
 from ..contracts.timing import Window
 
 RecoveryRequestState = Literal[
@@ -102,27 +103,6 @@ class RecoveryConfirmationRequest:
 
 
 @dataclass(frozen=True, slots=True)
-class VerifiedRecoveryResponse:
-    request_id: str
-    action: Literal["approve", "dismiss"]
-    user_actor: UserActor
-    actor_ref: str
-    ingress_id: str
-    occurred_at: EvidenceInstant
-    causal_id: str
-
-    def __post_init__(self) -> None:
-        if self.action not in ("approve", "dismiss"):
-            raise ValueError("Unknown recovery response")
-        if type(self.user_actor) is not UserActor:
-            raise TypeError("Recovery response requires verified UserActor")
-        for value in (self.request_id, self.actor_ref, self.ingress_id, self.causal_id):
-            if type(value) is not str or not value:
-                raise ValueError("Recovery response identity must be nonempty")
-        parse_instant(self.occurred_at)
-
-
-@dataclass(frozen=True, slots=True)
 class ApprovedRecoveryDispatch:
     request_id: str
     user_actor: UserActor
@@ -137,6 +117,18 @@ class PendingRecoveryTransition:
     deadline_ns: int
     dispatch: ApprovedRecoveryDispatch | None = None
     actor_ref: str | None = None
+
+
+def confirmation_declaration(transition: PendingRecoveryTransition) -> ResponseRequestDeclaration:
+    if transition.request.state != "open":
+        raise ValueError("Only an open recovery request is actionable")
+    return ResponseRequestDeclaration(
+        transition.request.request_id,
+        "layer0.recovery_confirmation",
+        frozenset({"approve", "dismiss"}),
+        frozenset({"resident", "admin"}),
+        transition.request.expires_at,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,7 +381,7 @@ class RecoveryConfirmationOwner:
 
     def begin_response(
         self,
-        response: VerifiedRecoveryResponse,
+        response: VerifiedResponse,
         fresh_proposal: RecoveryConfirmationProposal | Literal["already_satisfied", "inadmissible"],
         *,
         generation_fingerprint: str,
@@ -399,9 +391,11 @@ class RecoveryConfirmationOwner:
     ) -> PendingRecoveryTransition | Literal["awaiting_resident_answer"] | None:
         if self._pending is not None:
             raise RuntimeError("Recovery confirmation transition pending checkpoint")
-        if type(response) is not VerifiedRecoveryResponse:
+        if type(response) is not VerifiedResponse:
             raise TypeError("Only verified recovery responses are accepted")
         response.__post_init__()
+        if response.owner_id != "layer0.recovery_confirmation":
+            return None
         parse_instant(now)
         if type(monotonic_ns) is not int or monotonic_ns < 0:
             raise ValueError("Recovery response needs monotonic time")
@@ -427,9 +421,9 @@ class RecoveryConfirmationOwner:
             or generation_fingerprint != old.request.generation_fingerprint
         ):
             state = "invalidated"
-        elif response.user_actor.household_role == "resident":
+        elif response.actor.household_role == "resident":
             state = "approved" if response.action == "approve" else "dismissed"
-        elif not response.user_actor.ha_admin:
+        elif not response.actor.ha_admin:
             return None
         elif (
             resident_recipient_exists and monotonic_ns < old.deadline_ns - _DAY_NS + _ESCALATION_NS
@@ -438,7 +432,7 @@ class RecoveryConfirmationOwner:
         else:
             state = "approved" if response.action == "approve" else "dismissed"
         dispatch = (
-            ApprovedRecoveryDispatch(response.request_id, response.user_actor, response.causal_id)
+            ApprovedRecoveryDispatch(response.request_id, response.actor, response.correlation_id)
             if state == "approved"
             else None
         )

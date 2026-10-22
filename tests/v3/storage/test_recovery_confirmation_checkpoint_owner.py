@@ -11,11 +11,12 @@ from custom_components.heima.v3.contracts.recovery_observations import (
     RecoveryObservationMember,
     build_recovery_observation_set,
 )
+from custom_components.heima.v3.contracts.response_ingress import VerifiedResponse
 from custom_components.heima.v3.runtime.recovery_confirmation import (
     RecoveryConfirmationOwner,
     RecoveryConfirmationProposal,
-    VerifiedRecoveryResponse,
 )
+from custom_components.heima.v3.runtime.response_ingress import ResponseIngress
 from custom_components.heima.v3.storage.recovery_checkpoint_owner import RecoveryCheckpointOwner
 from custom_components.heima.v3.storage.recovery_confirmation_checkpoint_owner import (
     RecoveryConfirmationCheckpointOwner,
@@ -78,12 +79,21 @@ def recovery_checkpoint(host, state):
     return checkpoint
 
 
+def ingress():
+    return ResponseIngress(
+        lambda user_id: UserActor("resident", False) if user_id == "ha-user" else None
+    )
+
+
 @pytest.mark.asyncio
 async def test_failure_blocks_open_and_retries_same_request(tmp_path, monkeypatch):
     host = await host_for(tmp_path / "confirmation.db")
     try:
         owner = RecoveryConfirmationOwner(run_id="run-a")
-        checkpoint = RecoveryConfirmationCheckpointOwner(recovery_checkpoint(host, "on"), owner)
+        responses = ingress()
+        checkpoint = RecoveryConfirmationCheckpointOwner(
+            recovery_checkpoint(host, "on"), owner, responses
+        )
         pending = owner.begin_outcome(
             proposal(),
             generation_fingerprint="gen-a",
@@ -107,6 +117,17 @@ async def test_failure_blocks_open_and_retries_same_request(tmp_path, monkeypatc
         outcome, occurrence, dispatch = checkpoint.settle(first, failed)
         assert outcome is not None and outcome.outcome == "uncertain"
         assert occurrence is None and dispatch is None and owner.open_requests() == ()
+        assert (
+            responses.receive(
+                request_id=pending.request.request_id,
+                action="approve",
+                ha_user_id="ha-user",
+                report_id="report-a",
+                received_at=WHEN,
+                monotonic_ns=0,
+            )
+            == "unknown_request"
+        )
         assert owner.retry_pending() is pending
         with sqlite3.connect(tmp_path / "confirmation.db") as connection:
             assert connection.execute("SELECT COUNT(*) FROM recovery_checkpoint_v2").fetchone() == (
@@ -119,6 +140,17 @@ async def test_failure_blocks_open_and_retries_same_request(tmp_path, monkeypatc
         assert occurrence is not None and occurrence.phase == "opened"
         assert (
             dispatch is None and owner.open_requests()[0].request_id == pending.request.request_id
+        )
+        assert isinstance(
+            responses.receive(
+                request_id=pending.request.request_id,
+                action="approve",
+                ha_user_id="ha-user",
+                report_id="report-a",
+                received_at=WHEN,
+                monotonic_ns=0,
+            ),
+            VerifiedResponse,
         )
         with sqlite3.connect(tmp_path / "confirmation.db") as connection:
             assert connection.execute("SELECT COUNT(*) FROM recovery_checkpoint_v2").fetchone() == (
@@ -136,7 +168,10 @@ async def test_approval_dispatch_only_after_matched_commit(tmp_path):
     host = await host_for(tmp_path / "confirmation.db")
     try:
         owner = RecoveryConfirmationOwner(run_id="run-a")
-        checkpoint = RecoveryConfirmationCheckpointOwner(recovery_checkpoint(host, "on"), owner)
+        responses = ingress()
+        checkpoint = RecoveryConfirmationCheckpointOwner(
+            recovery_checkpoint(host, "on"), owner, responses
+        )
         opened = owner.begin_outcome(
             proposal(),
             generation_fingerprint="gen-a",
@@ -146,15 +181,15 @@ async def test_approval_dispatch_only_after_matched_commit(tmp_path):
         assert opened is not None
         attempt = checkpoint.dispatch()
         checkpoint.settle(attempt, await host.wait(attempt))
-        response = VerifiedRecoveryResponse(
-            opened.request.request_id,
-            "approve",
-            UserActor("resident", False),
-            "ha-user",
-            "ingress-a",
-            LATER,
-            "cause-a",
+        response = responses.receive(
+            request_id=opened.request.request_id,
+            action="approve",
+            ha_user_id="ha-user",
+            report_id="report-a",
+            received_at=LATER,
+            monotonic_ns=1_000_000_000,
         )
+        assert isinstance(response, VerifiedResponse)
         approved = owner.begin_response(
             response,
             proposal(),
@@ -171,6 +206,17 @@ async def test_approval_dispatch_only_after_matched_commit(tmp_path):
         assert occurrence is not None and occurrence.terminal_state == "approved"
         assert dispatch is not None and dispatch.request_id == response.request_id
         assert owner.open_requests() == ()
+        assert (
+            responses.receive(
+                request_id=response.request_id,
+                action="approve",
+                ha_user_id="ha-user",
+                report_id="report-b",
+                received_at=LATER,
+                monotonic_ns=1_000_000_000,
+            )
+            == "unknown_request"
+        )
         read_attempt = host.dispatch(
             "recovery_checkpoint",
             lambda connection: TransactionResult(

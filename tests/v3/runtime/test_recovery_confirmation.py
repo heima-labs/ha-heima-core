@@ -12,10 +12,10 @@ from custom_components.heima.v3.contracts.instants import (
     format_instant,
 )
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.response_ingress import VerifiedResponse
 from custom_components.heima.v3.runtime.recovery_confirmation import (
     RecoveryConfirmationOwner,
     RecoveryConfirmationProposal,
-    VerifiedRecoveryResponse,
     confirmation_occurrence,
 )
 
@@ -37,9 +37,16 @@ def proposal(fingerprint: str = "proposal-a") -> RecoveryConfirmationProposal:
     )
 
 
-def response(request_id: str, action: str, actor: UserActor) -> VerifiedRecoveryResponse:
-    return VerifiedRecoveryResponse(
-        request_id, action, actor, "ha-user", "ingress-a", at(1), "causal-a"
+def response(request_id: str, action: str, actor: UserActor) -> VerifiedResponse:
+    return VerifiedResponse(
+        request_id,
+        "layer0.recovery_confirmation",
+        action,
+        actor,
+        "ha-user",
+        "ingress-a",
+        at(1),
+        "causal-a",
     )
 
 

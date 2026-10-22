@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 generic response ingress and
+> post-checkpoint declaration/withdrawal added; see final checkpoint and
+> `testing/A4_RESPONSE_INGRESS.md`. Active HA authentication and Layer-6
+> delivery connection still require composed generations.
+
 > Latest implementation — 2026-10-22: A4 combined §7.3 immediate
 > critical-snapshot and confirmation transaction added; see final checkpoint
 > and `testing/A4_IMMEDIATE_RECOVERY_CHECKPOINT.md`. Live HA cycle calls,
@@ -5730,3 +5735,16 @@ See `testing/A4_IMMEDIATE_RECOVERY_CHECKPOINT.md`. Full V3 3,239 passed;
 six selected mutants killed. Next: wire the active HA cycle and producer
 ports, shared response ingress and Layer-6 occurrence consumer; verify the
 remaining A4 acceptance matrix. No push or merge.
+
+## Checkpoint — A4 generic response ingress, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §§5.1.3/7.4.1/13. A closed generic request
+declaration and verified response now support the three initial owners.
+Ingress uses a trusted HA authentication callback, both `UserActor` axes,
+monotonic deadline, action vocabulary and report deduplication. The A4
+confirmation owner consumes only its generic verified owner response.
+Matched checkpoint settlement declares or withdraws each request at the
+ingress. See `testing/A4_RESPONSE_INGRESS.md`. Full V3 3,246 passed;
+nine selected mutants killed. Next: connect actual HA authentication,
+Layer-6 occurrence delivery and the active cycle generation/proposal ports;
+audit all A4 criteria before declaring completion. No push or merge.

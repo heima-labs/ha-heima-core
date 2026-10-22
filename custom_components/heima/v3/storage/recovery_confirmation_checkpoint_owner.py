@@ -6,8 +6,10 @@ from ..runtime.recovery_confirmation import (
     PendingRecoveryTransition,
     RecoveryConfirmationOccurrence,
     RecoveryConfirmationOwner,
+    confirmation_declaration,
     confirmation_occurrence,
 )
+from ..runtime.response_ingress import ResponseIngress
 from .recovery_checkpoint_owner import RecoveryCheckpointOwner
 from .writer_host import WriterAttempt, WriterCompletion
 
@@ -19,13 +21,17 @@ class RecoveryConfirmationCheckpointOwner:
         self,
         checkpoint: RecoveryCheckpointOwner,
         owner: RecoveryConfirmationOwner,
+        ingress: ResponseIngress,
     ) -> None:
         if type(checkpoint) is not RecoveryCheckpointOwner:
             raise TypeError("Recovery confirmation needs the critical checkpoint owner")
         if type(owner) is not RecoveryConfirmationOwner:
             raise TypeError("Recovery confirmation needs its request owner")
+        if type(ingress) is not ResponseIngress:
+            raise TypeError("Recovery confirmation needs the shared response ingress")
         self._checkpoint = checkpoint
         self._owner = owner
+        self._ingress = ingress
         self._active: WriterAttempt[bool] | None = None
 
     def dispatch(self, *, retry_failed: bool = False) -> WriterAttempt[bool]:
@@ -62,5 +68,12 @@ class RecoveryConfirmationCheckpointOwner:
             return outcome, None, None
         if type(completion.value) is not bool:
             raise RuntimeError("Recovery confirmation completion has no result")
+        if pending.request.state == "open":
+            self._ingress.declare(
+                confirmation_declaration(pending),
+                monotonic_deadline_ns=pending.deadline_ns,
+            )
+        else:
+            self._ingress.withdraw(pending.request.request_id)
         dispatch = self._owner.commit(pending)
         return outcome, confirmation_occurrence(pending), dispatch
