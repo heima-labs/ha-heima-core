@@ -32,6 +32,18 @@ MUTATIONS = (
         "        if completion.error is not None:\n            return outcome, None, None\n",
         "        if False:\n            return outcome, None, None\n",
     ),
+    (
+        "storage/recovery_checkpoint_owner.py",
+        "skip_confirmation_partition_in_immediate_write",
+        "                changed = confirmation(connection) or changed\n",
+        "                changed = changed\n",
+    ),
+    (
+        "storage/recovery_checkpoint_owner.py",
+        "flush_target_on_immediate_write",
+        "        self._pending = (when, self._current, self._committed_targets)\n",
+        "        self._pending = (when, self._current, self._current_targets)\n",
+    ),
 )
 
 
@@ -53,6 +65,7 @@ def main() -> None:
             "tests/v3/runtime/test_recovery_confirmation.py",
             "tests/v3/storage/test_sqlite_recovery_confirmation.py",
             "tests/v3/storage/test_recovery_confirmation_checkpoint_owner.py",
+            "tests/v3/storage/test_recovery_checkpoint_owner.py",
             "-q",
             "-x",
             "--hypothesis-seed=3145",

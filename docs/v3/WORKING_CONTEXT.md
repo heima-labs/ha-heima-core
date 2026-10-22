@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 combined §7.3 immediate
+> critical-snapshot and confirmation transaction added; see final checkpoint
+> and `testing/A4_IMMEDIATE_RECOVERY_CHECKPOINT.md`. Live HA cycle calls,
+> ingress, proposal producer and Layer-6 delivery remain.
+
 > Latest implementation — 2026-10-22: A4 process-local recovery confirmation
 > owner, SQL audit partition, immediate matched writer gate and occurrences
 > added; see final checkpoint and `testing/A4_RECOVERY_CONFIRMATION.md`.
@@ -5711,3 +5716,17 @@ Next: compose confirmation and return-to-normal immediate writes with the
 current critical-entity snapshot per §7.3, then wire the common verified
 response ingress, Layer-5 producer, Layer-6 occurrence consumer and active
 HA cycle. The A4 acceptance set is not yet complete. No push or merge.
+
+## Checkpoint — A4 combined immediate checkpoint, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §§7.3/7.4.1. Immediate writes now atomically
+commit the current critical-observation snapshot and optional confirmation
+transition through the existing RecoveryCheckpointOwner and shared SQLite
+writer. Failed transactions retain the exact pending operation; approval
+dispatch and opened/closed occurrences appear only after matched settlement.
+The immediate path leaves coalesced target changes for the next periodic
+tick. A return to `normal` can invoke it without a confirmation transition.
+See `testing/A4_IMMEDIATE_RECOVERY_CHECKPOINT.md`. Full V3 3,239 passed;
+six selected mutants killed. Next: wire the active HA cycle and producer
+ports, shared response ingress and Layer-6 occurrence consumer; verify the
+remaining A4 acceptance matrix. No push or merge.

@@ -1,5 +1,8 @@
 # A4 recovery confirmation lifecycle — 2026-10-22
 
+The later `A4_IMMEDIATE_RECOVERY_CHECKPOINT.md` composes this partition with
+the current critical-observation snapshot in one immediate transaction.
+
 Planning `0ca57a3`, Layer 0 §§5.1.3/7.3/7.4.1/13 and Layer 5 §6.0.
 Layer 0 owns one process-local request per episode/channel and requires an
 identical fresh Layer-5 proposal to retain its id and deadline. A changed

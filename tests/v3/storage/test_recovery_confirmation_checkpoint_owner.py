@@ -1,21 +1,31 @@
 """A4 immediate durable gate before confirmation occurrence or dispatch."""
 
+import sqlite3
+
 import pytest
 
 from custom_components.heima.v3.contracts.fact_sources import UserActor
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.recovery_observations import (
+    RecoveryObservationMember,
+    build_recovery_observation_set,
+)
 from custom_components.heima.v3.runtime.recovery_confirmation import (
     RecoveryConfirmationOwner,
     RecoveryConfirmationProposal,
     VerifiedRecoveryResponse,
 )
+from custom_components.heima.v3.storage.recovery_checkpoint_owner import RecoveryCheckpointOwner
 from custom_components.heima.v3.storage.recovery_confirmation_checkpoint_owner import (
     RecoveryConfirmationCheckpointOwner,
 )
+from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
+    prepare_critical_checkpoint_entries,
+    prepare_recovery_checkpoint_schema,
+)
 from custom_components.heima.v3.storage.sqlite_recovery_confirmation import (
     WriteRecoveryConfirmationTransition,
-    prepare_recovery_confirmation_schema,
     read_recovery_confirmation_requests,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import (
@@ -34,7 +44,7 @@ async def host_for(path):
     host = SQLiteWriterHost(lambda: SQLiteTransactionWriter(path, busy_timeout_ms=0))
 
     def prepare(connection):
-        prepare_recovery_confirmation_schema(connection)
+        prepare_recovery_checkpoint_schema(connection)
         return TransactionResult(None, True)
 
     attempt = host.dispatch("recovery_checkpoint", prepare, write_pending=True)
@@ -55,12 +65,25 @@ def proposal():
     )
 
 
+def recovery_checkpoint(host, state):
+    member = RecoveryObservationMember("sensor.power", "sensor")
+    observation_set = build_recovery_observation_set("generation-a", (member,))
+    checkpoint = RecoveryCheckpointOwner(host, observation_set)
+    checkpoint.stage(
+        prepare_critical_checkpoint_entries(
+            observation_set,
+            {member: {"state": state}},
+        )
+    )
+    return checkpoint
+
+
 @pytest.mark.asyncio
 async def test_failure_blocks_open_and_retries_same_request(tmp_path, monkeypatch):
     host = await host_for(tmp_path / "confirmation.db")
     try:
         owner = RecoveryConfirmationOwner(run_id="run-a")
-        checkpoint = RecoveryConfirmationCheckpointOwner(host, owner)
+        checkpoint = RecoveryConfirmationCheckpointOwner(recovery_checkpoint(host, "on"), owner)
         pending = owner.begin_outcome(
             proposal(),
             generation_fingerprint="gen-a",
@@ -85,6 +108,10 @@ async def test_failure_blocks_open_and_retries_same_request(tmp_path, monkeypatc
         assert outcome is not None and outcome.outcome == "uncertain"
         assert occurrence is None and dispatch is None and owner.open_requests() == ()
         assert owner.retry_pending() is pending
+        with sqlite3.connect(tmp_path / "confirmation.db") as connection:
+            assert connection.execute("SELECT COUNT(*) FROM recovery_checkpoint_v2").fetchone() == (
+                0,
+            )
         retry = checkpoint.dispatch(retry_failed=True)
         committed = await host.wait(retry)
         outcome, occurrence, dispatch = checkpoint.settle(retry, committed)
@@ -93,6 +120,13 @@ async def test_failure_blocks_open_and_retries_same_request(tmp_path, monkeypatc
         assert (
             dispatch is None and owner.open_requests()[0].request_id == pending.request.request_id
         )
+        with sqlite3.connect(tmp_path / "confirmation.db") as connection:
+            assert connection.execute("SELECT COUNT(*) FROM recovery_checkpoint_v2").fetchone() == (
+                1,
+            )
+            assert connection.execute(
+                "SELECT COUNT(*) FROM recovery_checkpoint_entities_v2"
+            ).fetchone() == (1,)
     finally:
         await host.aclose()
 
@@ -102,7 +136,7 @@ async def test_approval_dispatch_only_after_matched_commit(tmp_path):
     host = await host_for(tmp_path / "confirmation.db")
     try:
         owner = RecoveryConfirmationOwner(run_id="run-a")
-        checkpoint = RecoveryConfirmationCheckpointOwner(host, owner)
+        checkpoint = RecoveryConfirmationCheckpointOwner(recovery_checkpoint(host, "on"), owner)
         opened = owner.begin_outcome(
             proposal(),
             generation_fingerprint="gen-a",

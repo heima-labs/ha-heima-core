@@ -7,12 +7,14 @@ from ..contracts.instants import EvidenceInstant, format_instant, parse_instant
 from ..contracts.recovery_observations import RecoveryObservationSet
 from ..contracts.recovery_view import RecoveryTargetSnapshot
 from ..runtime.persistence_health import DurableWriteOutcome
+from ..runtime.recovery_confirmation import PendingRecoveryTransition
 from .sqlite_recovery_checkpoint import (
     PreparedCriticalCheckpointEntries,
     PreparedRecoveryTargets,
     ReplaceCriticalCheckpointEntries,
     prepare_recovery_targets,
 )
+from .sqlite_recovery_confirmation import WriteRecoveryConfirmationTransition
 from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
 
 
@@ -66,6 +68,7 @@ class RecoveryCheckpointOwner:
             | None
         ) = None
         self._active: WriterAttempt[bool] | None = None
+        self._pending_confirmation: PendingRecoveryTransition | None = None
 
     @property
     def dirty(self) -> bool:
@@ -108,6 +111,34 @@ class RecoveryCheckpointOwner:
             except (ValueError, OverflowError) as error:
                 raise ValueError("Checkpoint instant has no canonical successor") from error
         self._pending = (when, self._current, self._current_targets)
+        self._pending_confirmation = None
+        return self._submit(retry_failed=False)
+
+    def dispatch_immediate(
+        self,
+        observed_at: EvidenceInstant,
+        confirmation: PendingRecoveryTransition | None = None,
+    ) -> WriterAttempt[bool]:
+        """Flush current critical observations and a confirmation transition atomically.
+
+        Target changes stay queued for the next periodic tick. A return to normal
+        calls this with no confirmation and still forces the critical snapshot.
+        """
+        parse_instant(observed_at)
+        if self._active is not None:
+            raise RuntimeError("Recovery checkpoint write is already active")
+        if self._pending is not None:
+            raise RuntimeError("Retry the failed checkpoint before a new one")
+        if confirmation is not None and type(confirmation) is not PendingRecoveryTransition:
+            raise TypeError("Immediate confirmation checkpoint needs a typed transition")
+        when = observed_at
+        if self._committed_at is not None and when <= self._committed_at:
+            try:
+                when = format_instant(parse_instant(self._committed_at) + timedelta(microseconds=1))
+            except (ValueError, OverflowError) as error:
+                raise ValueError("Checkpoint instant has no canonical successor") from error
+        self._pending = (when, self._current, self._committed_targets)
+        self._pending_confirmation = confirmation
         return self._submit(retry_failed=False)
 
     def retry(self) -> WriterAttempt[bool]:
@@ -121,9 +152,16 @@ class RecoveryCheckpointOwner:
         assert self._pending is not None
         when, entries, targets = self._pending
         operation = ReplaceCriticalCheckpointEntries(when, entries, targets)
+        confirmation = (
+            WriteRecoveryConfirmationTransition(self._pending_confirmation)
+            if self._pending_confirmation is not None
+            else None
+        )
 
         def write(connection: Connection) -> TransactionResult[bool]:
             changed = operation(connection)
+            if confirmation is not None:
+                changed = confirmation(connection) or changed
             return TransactionResult(changed, changed)
 
         attempt = self._host.dispatch(
@@ -149,4 +187,5 @@ class RecoveryCheckpointOwner:
         self._committed_at = when
         self._durable_set_unknown = False
         self._pending = None
+        self._pending_confirmation = None
         return outcome

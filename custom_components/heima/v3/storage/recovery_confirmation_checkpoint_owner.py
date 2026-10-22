@@ -1,7 +1,5 @@
 """Immediate confirmation checkpoint before request publication or approval dispatch."""
 
-from sqlite3 import Connection
-
 from ..runtime.persistence_health import DurableWriteOutcome
 from ..runtime.recovery_confirmation import (
     ApprovedRecoveryDispatch,
@@ -10,24 +8,23 @@ from ..runtime.recovery_confirmation import (
     RecoveryConfirmationOwner,
     confirmation_occurrence,
 )
-from .sqlite_recovery_confirmation import WriteRecoveryConfirmationTransition
-from .writer_host import (
-    SQLiteWriterHost,
-    TransactionResult,
-    WriterAttempt,
-    WriterCompletion,
-)
+from .recovery_checkpoint_owner import RecoveryCheckpointOwner
+from .writer_host import WriterAttempt, WriterCompletion
 
 
 class RecoveryConfirmationCheckpointOwner:
     """Settle an exact SQL attempt before exposing its occurrence or dispatch token."""
 
-    def __init__(self, host: SQLiteWriterHost, owner: RecoveryConfirmationOwner) -> None:
-        if type(host) is not SQLiteWriterHost:
-            raise TypeError("Recovery confirmation needs the shared writer host")
+    def __init__(
+        self,
+        checkpoint: RecoveryCheckpointOwner,
+        owner: RecoveryConfirmationOwner,
+    ) -> None:
+        if type(checkpoint) is not RecoveryCheckpointOwner:
+            raise TypeError("Recovery confirmation needs the critical checkpoint owner")
         if type(owner) is not RecoveryConfirmationOwner:
             raise TypeError("Recovery confirmation needs its request owner")
-        self._host = host
+        self._checkpoint = checkpoint
         self._owner = owner
         self._active: WriterAttempt[bool] | None = None
 
@@ -37,17 +34,10 @@ class RecoveryConfirmationCheckpointOwner:
         pending = self._owner.retry_pending()
         if pending is None:
             raise RuntimeError("No recovery confirmation transition needs checkpoint")
-        operation = WriteRecoveryConfirmationTransition(pending)
-
-        def write(connection: Connection) -> TransactionResult[bool]:
-            changed = operation(connection)
-            return TransactionResult(changed, changed)
-
-        attempt = self._host.dispatch(
-            "recovery_checkpoint",
-            write,
-            write_pending=True,
-            retry_failed=retry_failed,
+        attempt = (
+            self._checkpoint.retry()
+            if retry_failed
+            else self._checkpoint.dispatch_immediate(pending.occurred_at, pending)
         )
         self._active = attempt
         return attempt
@@ -66,7 +56,7 @@ class RecoveryConfirmationCheckpointOwner:
         pending: PendingRecoveryTransition | None = self._owner.retry_pending()
         if pending is None:
             raise RuntimeError("Recovery confirmation transition disappeared")
-        outcome = self._host.settle(attempt, completion, retained=completion.error is not None)
+        outcome = self._checkpoint.settle(attempt, completion)
         self._active = None
         if completion.error is not None:
             return outcome, None, None

@@ -9,6 +9,10 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
+from custom_components.heima.v3.contracts.recovery_view import (
+    RecoveryFacetBaseline,
+    RecoveryTargetSnapshot,
+)
 from custom_components.heima.v3.storage.recovery_checkpoint_owner import RecoveryCheckpointOwner
 from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
     ReplaceCriticalCheckpointEntries,
@@ -70,6 +74,43 @@ async def test_clean_tick_has_no_disk_write_and_busy_tick_coalesces(tmp_path):
         assert b'"on"' not in stored_state(path)
         assert not owner.dirty
         assert owner.dispatch_tick(LATER) is None
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_immediate_normal_snapshot_keeps_target_changes_for_periodic_tick(tmp_path):
+    path = tmp_path / "checkpoint.db"
+    host = await prepared_host(path)
+    try:
+        owner = RecoveryCheckpointOwner(host, entries("on").observation_set)
+        owner.stage(entries("on"))
+        snapshot = RecoveryTargetSnapshot(
+            "light.a",
+            "main",
+            "light.kitchen",
+            "light.state.v1",
+            (RecoveryFacetBaseline("on", "true", WHEN, "direct", None, None, "admin_command"),),
+            "reconcile",
+            "fp-a",
+        )
+        owner.stage_targets((snapshot,))
+        immediate = owner.dispatch_immediate(WHEN)
+        owner.settle(immediate, await host.wait(immediate))
+        assert b'"on"' in stored_state(path)
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM recovery_checkpoint_targets_v1"
+            ).fetchone() == (0,)
+        assert owner.dirty
+        periodic = owner.dispatch_tick(LATER)
+        assert periodic is not None
+        owner.settle(periodic, await host.wait(periodic))
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM recovery_checkpoint_targets_v1"
+            ).fetchone() == (1,)
+        assert not owner.dirty
     finally:
         await host.aclose()
 
