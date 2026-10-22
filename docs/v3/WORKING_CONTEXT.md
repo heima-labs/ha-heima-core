@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-22: A4 clock-gap boundary owner added; see
+> final checkpoint and `testing/A4_CLOCK_GAP_OWNER.md`. The HA recurrence,
+> clean marker, orderly lifecycle and recovery remain.
+
 > Latest checkpoint — 2026-10-22: A4 Layer-0/1 cycle lease added; see final
 > checkpoint and `testing/A4_CYCLE_RUNNER.md`. It does not claim complete
 > HA intake or durable history. Clean-marker startup/stop, clock continuity,
@@ -5296,3 +5300,16 @@ V3 3,042 passed (seed 3145); mypy 105 sources, Ruff lint/format and diff
 check passed. Next: clean-shutdown marker and single-use startup hydration,
 then orderly drain/stop and clock-boundary ownership. Real producer and HA
 intake proof follows B1/C3/D1. No push or merge.
+
+## Checkpoint — A4 clock-gap boundary owner, 2026-10-22
+
+At implementation parent `0c3108a` and planning `23d3e9d`, reread Layer 0
+§§3.5/4.4. New `storage/clock_gap_owner.py` records independent correction
+intents, assigns stable run-scoped ids, tracks periodic ends at a later cycle,
+registers each boundary as a continuity obligation, and publishes opening/
+closing receipts only after matched SQLite settlement. Failed writes remain
+pending for explicit retry. See `testing/A4_CLOCK_GAP_OWNER.md`. Focused 4
+passed; three mutants killed. Full V3 3,046 passed (seed 3145); mypy 106
+sources, Ruff lint/format and diff check passed. Next: connect this owner to
+the clock observer and system recurrence, then implement clean marker,
+orderly drain/stop and crash/restart validation. No push or merge.
