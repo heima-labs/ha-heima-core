@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-22: A4 Layer-0/1 cycle lease added; see final
+> checkpoint and `testing/A4_CYCLE_RUNNER.md`. It does not claim complete
+> HA intake or durable history. Clean-marker startup/stop, clock continuity,
+> recovery and periodic recurrence remain.
+
 > Latest checkpoint — 2026-10-22: A4 previous-cycle snapshot mechanism
 > added against planning `23d3e9d`; see final checkpoint and
 > `testing/A4_PREVIOUS_CYCLE.md`. Runner, clean-marker pre-hydration,
@@ -5275,3 +5280,19 @@ killed. Full V3 3,036 passed (seed 3145); mypy 104 sources, Ruff lint/format
 and diff check passed. Next: compose the Layer 0/1 runner around one clock
 instant, pinned generation and explicit successful-cycle seal, then add
 clean-marker startup/stop and clock continuity. No push or merge.
+
+## Checkpoint — A4 Layer-0/1 cycle lease, 2026-10-22
+
+At implementation parent `3900229` and planning `23d3e9d`, reread Layer 0
+§§3.5/4.1/4.4 and the A4 development plan. New
+`runtime/cycle_runner.py` composes one clock tick, pinned state-generation
+context and frozen prior view, requires an explicit input barrier, validates
+final keys before state completion and seals prior state only on success.
+It refuses a state-generation or previous-declaration swap during the cycle;
+abort releases the allocator. `PreviousCycleOwner.validate_seal` supports
+the ordering without mutating the prior view. See
+`testing/A4_CYCLE_RUNNER.md`. Focused 19 passed; three mutants killed. Full
+V3 3,042 passed (seed 3145); mypy 105 sources, Ruff lint/format and diff
+check passed. Next: clean-shutdown marker and single-use startup hydration,
+then orderly drain/stop and clock-boundary ownership. Real producer and HA
+intake proof follows B1/C3/D1. No push or merge.

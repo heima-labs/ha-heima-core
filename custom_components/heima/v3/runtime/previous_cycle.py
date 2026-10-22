@@ -80,6 +80,26 @@ class PreviousCycleOwner:
         final_facts: tuple[tuple[FactIdentityKey, HouseFact | None], ...],
     ) -> PreviousCycleSnapshot:
         """Replace the prior view only after one complete successful cycle."""
+        result = self._validated_final_records(cycle_id, completed_at, final_facts)
+        self._records = MappingProxyType(result)
+        self._last_cycle_id = cycle_id
+        return self.snapshot()
+
+    def validate_seal(
+        self,
+        cycle_id: int,
+        completed_at: EvidenceInstant,
+        final_facts: tuple[tuple[FactIdentityKey, HouseFact | None], ...],
+    ) -> None:
+        """Check final state before another owner closes its cycle."""
+        self._validated_final_records(cycle_id, completed_at, final_facts)
+
+    def _validated_final_records(
+        self,
+        cycle_id: int,
+        completed_at: EvidenceInstant,
+        final_facts: tuple[tuple[FactIdentityKey, HouseFact | None], ...],
+    ) -> dict[FactIdentityKey, HouseFact]:
         if type(cycle_id) is not int or cycle_id <= self._last_cycle_id:
             raise ValueError("Completed cycle id must increase")
         parse_instant(completed_at)
@@ -102,6 +122,4 @@ class PreviousCycleOwner:
                 if fact.when > completed_at:
                     raise ValueError("Final fact postdates its completed cycle")
                 result[key] = fact
-        self._records = MappingProxyType(result)
-        self._last_cycle_id = cycle_id
-        return self.snapshot()
+        return result
