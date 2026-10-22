@@ -1,8 +1,9 @@
 """Dirty critical-checkpoint owner with matched worker settlement."""
 
+from datetime import timedelta
 from sqlite3 import Connection
 
-from ..contracts.instants import EvidenceInstant, parse_instant
+from ..contracts.instants import EvidenceInstant, format_instant, parse_instant
 from ..contracts.recovery_observations import RecoveryObservationSet
 from ..runtime.persistence_health import DurableWriteOutcome
 from .sqlite_recovery_checkpoint import (
@@ -25,6 +26,7 @@ class RecoveryCheckpointOwner:
         host: SQLiteWriterHost,
         observation_set: RecoveryObservationSet,
         committed: PreparedCriticalCheckpointEntries | None = None,
+        committed_at: EvidenceInstant | None = None,
     ) -> None:
         if type(host) is not SQLiteWriterHost:
             raise TypeError("Recovery checkpoint owner requires its writer host")
@@ -35,17 +37,27 @@ class RecoveryCheckpointOwner:
             raise TypeError("Committed checkpoint entries must be prepared")
         if committed is not None and committed.observation_set != observation_set:
             raise ValueError("Committed checkpoint has a different observation set")
+        if committed is not None and committed_at is None:
+            raise ValueError("Committed checkpoint needs its durable instant")
+        if committed_at is not None:
+            parse_instant(committed_at)
         empty = PreparedCriticalCheckpointEntries(observation_set, (), observation_set.members)
         self._host = host
         self._observation_set = observation_set
         self._committed = committed if committed is not None else empty
+        self._committed_at = committed_at
+        self._durable_set_unknown = committed_at is not None and committed is None
         self._current = self._committed
         self._pending: tuple[EvidenceInstant, PreparedCriticalCheckpointEntries] | None = None
         self._active: WriterAttempt[bool] | None = None
 
     @property
     def dirty(self) -> bool:
-        return self._pending is not None or self._current != self._committed
+        return (
+            self._pending is not None
+            or self._durable_set_unknown
+            or self._current != self._committed
+        )
 
     @property
     def failed_pending(self) -> bool:
@@ -68,7 +80,13 @@ class RecoveryCheckpointOwner:
             raise RuntimeError("Retry the failed checkpoint before a new one")
         if not self.dirty:
             return None
-        self._pending = (observed_at, self._current)
+        when = observed_at
+        if self._committed_at is not None and when <= self._committed_at:
+            try:
+                when = format_instant(parse_instant(self._committed_at) + timedelta(microseconds=1))
+            except (ValueError, OverflowError) as error:
+                raise ValueError("Checkpoint instant has no canonical successor") from error
+        self._pending = (when, self._current)
         return self._submit(retry_failed=False)
 
     def retry(self) -> WriterAttempt[bool]:
@@ -104,7 +122,9 @@ class RecoveryCheckpointOwner:
             return outcome
         if type(completion.value) is not bool:
             raise RuntimeError("Recovery checkpoint completion has no result")
-        _when, entries = self._pending
+        when, entries = self._pending
         self._committed = entries
+        self._committed_at = when
+        self._durable_set_unknown = False
         self._pending = None
         return outcome

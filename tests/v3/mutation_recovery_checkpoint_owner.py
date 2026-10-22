@@ -18,6 +18,21 @@ MUTATIONS = (
         "        if completion.error is not None:\n            return outcome\n",
         "        if completion.error is not None:\n            self._pending = None\n            return outcome\n",
     ),
+    (
+        "ignore_committed_clock_floor",
+        "        if self._committed_at is not None and when <= self._committed_at:\n",
+        "        if False:\n",
+    ),
+    (
+        "forget_committed_instant",
+        "        self._committed_at = when\n",
+        "        self._committed_at = None\n",
+    ),
+    (
+        "ignore_changed_observation_set",
+        "            or self._durable_set_unknown\n",
+        "",
+    ),
 )
 
 

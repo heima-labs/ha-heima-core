@@ -5544,3 +5544,14 @@ full episode composition and FrozenRecoveryView remain open. Next: complete
 the simultaneous power/degraded precedence after the requested developer
 feedback. Full V3 3,167 passed, two selected mutants killed, mypy 118
 sources, Ruff and diff checks passed. No push/merge.
+
+## Checkpoint — A4 checkpoint clock floor and set cutover, 2026-10-22
+
+Planning `718d16b` Layer 0 §§3.5/7.1/7.3. The dirty checkpoint owner now
+floors a write after wall-clock regression to the successor of its last
+matched durable instant. A changed pushed set starts dirty even with no new
+projection and clears stale durable entries. See
+`testing/A4_CHECKPOINT_CLOCK_FLOOR.md`. Next: attach the 60-second
+recurrence and immediate-write triggers. Full V3 3,171
+passed, five selected mutants killed, mypy 118 sources, Ruff and diff checks
+passed. No push/merge.

@@ -117,6 +117,106 @@ async def test_failed_checkpoint_retries_original_then_writes_newer_stage(tmp_pa
 
 
 @pytest.mark.asyncio
+async def test_checkpoint_write_uses_successor_after_clock_regression(tmp_path):
+    path = tmp_path / "checkpoint.db"
+    host = await prepared_host(path)
+    try:
+        observation_set = entries("first").observation_set
+        owner = RecoveryCheckpointOwner(host, observation_set)
+        owner.stage(entries("first"))
+        first = owner.dispatch_tick(WHEN)
+        assert first is not None
+        owner.settle(first, await host.wait(first))
+        owner.stage(entries("second"))
+        second = owner.dispatch_tick(WHEN)
+        assert second is not None
+        owner.settle(second, await host.wait(second))
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT completed_at FROM recovery_checkpoint_v2 WHERE slot = 1"
+            ).fetchone() == (LATER,)
+        assert b'"second"' in stored_state(path)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_restart_carries_durable_checkpoint_instant_as_floor(tmp_path):
+    path = tmp_path / "checkpoint.db"
+    host = await prepared_host(path)
+    try:
+        prepared = entries("first")
+        operation = ReplaceCriticalCheckpointEntries(LATER, prepared)
+        attempt = host.dispatch(
+            "recovery_checkpoint",
+            lambda connection: TransactionResult(operation(connection), True),
+            write_pending=True,
+        )
+        completion = await host.wait(attempt)
+        host.settle(attempt, completion, retained=False)
+        assert completion.error is None
+        owner = RecoveryCheckpointOwner(host, prepared.observation_set, committed_at=LATER)
+        owner.stage(entries("second"))
+        followup = owner.dispatch_tick(WHEN)
+        assert followup is not None
+        settled = await host.wait(followup)
+        owner.settle(followup, settled)
+        assert settled.error is None
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT completed_at FROM recovery_checkpoint_v2 WHERE slot = 1"
+            ).fetchone() == (EvidenceInstant("2026-10-22T12:00:00.000002+00:00"),)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_floor_requires_durable_time_and_a_successor(tmp_path):
+    host = await prepared_host(tmp_path / "checkpoint.db")
+    try:
+        prepared = entries("first")
+        with pytest.raises(ValueError, match="durable instant"):
+            RecoveryCheckpointOwner(host, prepared.observation_set, committed=prepared)
+        last = EvidenceInstant("9999-12-31T23:59:59.999999+00:00")
+        owner = RecoveryCheckpointOwner(host, prepared.observation_set, committed_at=last)
+        owner.stage(prepared)
+        with pytest.raises(ValueError, match="no canonical successor"):
+            owner.dispatch_tick(last)
+        assert owner.dirty and not owner.failed_pending
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_changed_set_replaces_old_checkpoint_even_without_new_projections(tmp_path):
+    path = tmp_path / "checkpoint.db"
+    host = await prepared_host(path)
+    try:
+        old = entries("old")
+        owner = RecoveryCheckpointOwner(host, old.observation_set)
+        owner.stage(old)
+        first = owner.dispatch_tick(WHEN)
+        assert first is not None
+        owner.settle(first, await host.wait(first))
+        new = make_prepared((), {})
+        cutover = RecoveryCheckpointOwner(host, new.observation_set, committed_at=WHEN)
+        assert cutover.dirty
+        replacement = cutover.dispatch_tick(WHEN)
+        assert replacement is not None
+        cutover.settle(replacement, await host.wait(replacement))
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM recovery_checkpoint_entities_v2"
+            ).fetchone() == (0,)
+            assert connection.execute(
+                "SELECT observation_set_fingerprint FROM recovery_checkpoint_v2 WHERE slot = 1"
+            ).fetchone() == (new.observation_set.fingerprint,)
+        assert not cutover.dirty
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
 @settings(max_examples=12, deadline=None)
 @given(st.lists(st.text(alphabet="abc", min_size=1, max_size=8), min_size=1, max_size=20))
 async def test_staging_is_memory_only_and_last_value_wins_before_dispatch(values):
