@@ -34,18 +34,41 @@ class PowerRecoveryObservation:
 def assess_power_recovery_evidence(
     observation: PowerRecoveryObservation, *, after_startup: bool
 ) -> PowerRecoveryCause | None:
-    """Return evidence only after startup; episode confirmation is a separate owner."""
+    """Evaluate a validated set snapshot; the count rule owns the policy."""
     observation.__post_init__()
-    if type(after_startup) is not bool:
-        raise TypeError("Startup completion must be boolean")
-    if not after_startup:
-        return None
-    has_declared_sensor = any(
-        member.kind == "power_evidence" for member in observation.observation_set.members
+    return assess_power_recovery_counts(
+        has_declared_sensor=any(
+            member.kind == "power_evidence" for member in observation.observation_set.members
+        ),
+        power_off_to_on_during_downtime=observation.power_off_to_on_during_downtime,
+        baselined_count=len(observation.baselined_members),
+        affected_count=len(observation.unavailable_or_changed_at_first_read),
+        after_startup=after_startup,
     )
+
+
+def assess_power_recovery_counts(
+    *,
+    has_declared_sensor: bool,
+    power_off_to_on_during_downtime: bool,
+    baselined_count: int,
+    affected_count: int,
+    after_startup: bool,
+) -> PowerRecoveryCause | None:
+    """O(1) CA4-151 evidence rule; CA4-152 permits an ID during startup."""
+    if any(
+        type(value) is not bool
+        for value in (has_declared_sensor, power_off_to_on_during_downtime, after_startup)
+    ):
+        raise TypeError("Power evidence flags must be boolean")
+    if (
+        type(baselined_count) is not int
+        or type(affected_count) is not int
+        or not 0 <= affected_count <= baselined_count
+    ):
+        raise ValueError("Power evidence counts are inconsistent")
     if has_declared_sensor:
-        return "declared_sensor" if observation.power_off_to_on_during_downtime else None
-    count = len(observation.baselined_members)
-    if count and 2 * len(observation.unavailable_or_changed_at_first_read) >= count:
+        return "declared_sensor" if power_off_to_on_during_downtime else None
+    if after_startup and baselined_count and 2 * affected_count >= baselined_count:
         return "baseline_pattern"
     return None

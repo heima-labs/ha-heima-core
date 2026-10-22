@@ -49,6 +49,7 @@ def test_first_read_comparison_uses_only_matched_durable_baselines(tmp_path):
     owner.observe_first_read(MEMBERS[3], True, {"state": "changed"})
     assert owner.baselined_members == frozenset(MEMBERS[:3])
     assert owner.unavailable_or_changed_at_first_read == frozenset(MEMBERS[1:3])
+    assert (owner.baselined_count, owner.affected_or_unread_count) == (3, 2)
     owner.observe_first_read(MEMBERS[0], True, {"state": "later"})
     assert owner.unavailable_or_changed_at_first_read == frozenset(MEMBERS[1:3])
 
@@ -69,6 +70,7 @@ def test_uncomparable_current_projection_does_not_claim_difference(tmp_path):
     owner.observe_first_read(MEMBERS[0], True, None)
     owner.observe_first_read(MEMBERS[1], True, {"state": object()})
     assert owner.unavailable_or_changed_at_first_read == frozenset({MEMBERS[2]})
+    assert (owner.baselined_count, owner.affected_or_unread_count) == (3, 1)
     owner.observe_first_read(MEMBERS[2], True, {"state": "off"})
     assert not owner.unavailable_or_changed_at_first_read
 

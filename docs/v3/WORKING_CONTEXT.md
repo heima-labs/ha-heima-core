@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: CA4-151/152 intake, first-read
+> counters and episode composition added; see final checkpoint and
+> `testing/A4_RECOVERY_CYCLE_INTAKE.md`. C1 producer and A4 cycle-barrier
+> composition remain.
+
 > Latest implementation — 2026-10-22: CA4-151/152 A4 episode/state owner
 > added against planning `0ca57a3`; see final checkpoint and
 > `testing/A4_RECOVERY_EPISODE.md`. Its producer inputs and cycle barrier
@@ -5627,4 +5632,22 @@ checks passed. Next: derive the power event from fresh intake and matched
 first reads, then freeze classification and ID at the cycle barrier. C1 owns
 the complete generation-scoped set producer and commit handoff. Full §7.4
 target/confirmation reconciliation and HA lifecycle remain incomplete.
+No push or merge.
+
+## Checkpoint — A4 recovery cycle intake composition, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §7.1/§13, Layer 2 §§2.5/3. The A4
+`RecoveryCycleOwner` now composes a pushed observation set, incremental
+availability, matched checkpoint first reads and the episode owner. It
+accepts an explicit declared power-Sensor transition event, defers pattern
+assessment until startup completes, uses O(1) first-read counts per cycle,
+and replaces members/baselines at a committed generation cutover without
+discarding an open episode. The pure power rule now permits declared
+evidence during startup and shares one count-based decision with the owner.
+See `testing/A4_RECOVERY_CYCLE_INTAKE.md`.
+Focused 26 and full V3 3,193 passed; five selected mutants killed, mypy
+121 sources, Ruff and diff checks passed. Next: freeze the classification
+and eligible target baselines at the cycle input barrier, then compose the
+checkpoint target/confirmation partitions and immediate triggers. C1 owns
+the complete set producer; D2 owns the Layer-5 proposal/confirmation input.
 No push or merge.

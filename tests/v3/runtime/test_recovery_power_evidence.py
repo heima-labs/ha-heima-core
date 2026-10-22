@@ -63,7 +63,7 @@ def test_declared_power_sensor_disables_pattern_fallback():
         assess_power_recovery_evidence(
             observation(4, 4, with_power_sensor=True, transition=True), after_startup=False
         )
-        is None
+        == "declared_sensor"
     )
 
 

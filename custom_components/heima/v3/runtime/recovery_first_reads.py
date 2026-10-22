@@ -23,6 +23,7 @@ class RecoveryFirstReads:
         self._baselines: dict[RecoveryObservationMember, PreparedPayload] = dict(matched or ())
         self._seen: set[RecoveryObservationMember] = set()
         self._affected: set[RecoveryObservationMember] = set()
+        self._unread_baselined_count = len(self._baselines)
 
     def observe_first_read(
         self,
@@ -40,6 +41,7 @@ class RecoveryFirstReads:
         baseline = self._baselines.get(member)
         if baseline is None:
             return
+        self._unread_baselined_count -= 1
         if not available:
             self._affected.add(member)
             return
@@ -55,6 +57,15 @@ class RecoveryFirstReads:
     @property
     def baselined_members(self) -> frozenset[RecoveryObservationMember]:
         return frozenset(self._baselines)
+
+    @property
+    def baselined_count(self) -> int:
+        return len(self._baselines)
+
+    @property
+    def affected_or_unread_count(self) -> int:
+        """The power-pattern numerator without rebuilding member sets per cycle."""
+        return len(self._affected) + self._unread_baselined_count
 
     @property
     def unavailable_or_changed_at_first_read(self) -> frozenset[RecoveryObservationMember]:
