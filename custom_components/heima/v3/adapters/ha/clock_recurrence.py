@@ -5,11 +5,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ...contracts.deadlines import Unrepresentable
+from ...contracts.instants import EvidenceInstant, parse_instant
 from ...contracts.timing import CronEntry, IntervalRecurrence, Window
 from ...runtime.interval_recurrences import IntervalRecurrences
 from ...runtime.timing_clock import TimingClock
 from ...storage.clock_gap_owner import ClockGapOwner
-from ...storage.writer_host import SQLiteWriterHost
+from ...storage.continuity_watermark_owner import ContinuityWatermarkOwner
+from ...storage.sqlite_continuity_watermark import ContinuityWatermarkResult
+from ...storage.writer_host import SQLiteWriterHost, WriterAttempt
 
 _CLOCK_ENTRY = CronEntry(
     "continuity_clock",
@@ -25,13 +28,32 @@ class ClockRecurrenceFault:
     message: str
 
 
+@dataclass(frozen=True, slots=True)
+class ProducerAccountingState:
+    """Coordinator claim; only a validated active producer owner may assert true."""
+
+    inventory_complete: bool
+    producer_blocked_at: EvidenceInstant | None
+
+    def __post_init__(self) -> None:
+        if type(self.inventory_complete) is not bool:
+            raise TypeError("Producer inventory completeness must be boolean")
+        if self.producer_blocked_at is not None:
+            parse_instant(self.producer_blocked_at)
+
+
+def no_active_producer_inventory(_observed_at: EvidenceInstant) -> ProducerAccountingState:
+    """Fail closed until B1/C3/D1 supplies an active complete owner."""
+    return ProducerAccountingState(False, None)
+
+
 class HAClockGapRecurrence:
     """Compare each 60 seconds and settle clock metadata off the HA loop.
 
     TimingClock's observe port must be this gap owner's `observe`. The same
     owner receives each cycle tick through `Layer01CycleRunner`'s finish port.
-    Watermark advancement needs the later complete producer inventory and is
-    deliberately not authorized by this clock-only recurrence.
+    Watermark advancement requires the later complete producer inventory; the
+    clock recurrence itself supplies no such proof.
     """
 
     def __init__(
@@ -40,21 +62,32 @@ class HAClockGapRecurrence:
         clock: TimingClock,
         gaps: ClockGapOwner,
         host: SQLiteWriterHost,
+        watermark: ContinuityWatermarkOwner,
+        read_producer_accounting: Callable[[EvidenceInstant], ProducerAccountingState],
         report: Callable[[ClockRecurrenceFault], None],
     ) -> None:
         if type(recurrences) is not IntervalRecurrences or type(clock) is not TimingClock:
             raise TypeError("Clock recurrence requires timing owners")
         if type(gaps) is not ClockGapOwner or type(host) is not SQLiteWriterHost:
             raise TypeError("Clock recurrence requires its gap owner and worker")
+        if type(watermark) is not ContinuityWatermarkOwner:
+            raise TypeError("Clock recurrence requires its watermark owner")
+        if not callable(read_producer_accounting):
+            raise TypeError("Clock recurrence requires a producer accounting port")
         if not callable(report):
             raise TypeError("Clock recurrence requires a diagnostic sink")
         self._recurrences = recurrences
         self._clock = clock
         self._gaps = gaps
         self._host = host
+        self._watermark = watermark
+        self._read_producer_accounting = read_producer_accounting
         self._report = report
         self._task: asyncio.Task[None] | None = None
         self._retry_failed = False
+        self._watermark_failed = False
+        self._latest_observed_at: EvidenceInstant | None = None
+        self._tick_pending = False
         self._started = False
 
     def start(self) -> Unrepresentable | None:
@@ -66,25 +99,57 @@ class HAClockGapRecurrence:
         return rejected
 
     def _on_due(self, _job) -> None:
-        self._clock.check_periodic()
+        comparison = self._clock.check_periodic()
+        assert comparison.execution_clock is not None
+        self._latest_observed_at = comparison.execution_clock.cycle_instant
+        self._tick_pending = True
         if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._drain_boundaries())
+            self._task = asyncio.create_task(self._drain_ticks())
 
-    async def _drain_boundaries(self) -> None:
-        try:
-            while True:
-                attempt = self._gaps.dispatch(retry_failed=self._retry_failed)
-                if attempt is None:
-                    self._retry_failed = False
-                    return
-                completion = await self._host.wait(attempt)
-                self._gaps.settle(attempt, completion)
-                if completion.error is not None:
-                    self._retry_failed = True
-                    raise RuntimeError("Clock boundary write failed") from completion.error
+    async def _drain_ticks(self) -> None:
+        while self._tick_pending:
+            self._tick_pending = False
+            observed_at = self._latest_observed_at
+            assert observed_at is not None
+            try:
+                await self._drain_one_tick(observed_at)
+            except Exception as error:
+                self._report(ClockRecurrenceFault(type(error).__qualname__, str(error)))
+
+    async def _drain_one_tick(self, observed_at: EvidenceInstant) -> None:
+        while True:
+            attempt = self._gaps.dispatch(retry_failed=self._retry_failed)
+            if attempt is None:
                 self._retry_failed = False
-        except Exception as error:
-            self._report(ClockRecurrenceFault(type(error).__qualname__, str(error)))
+                break
+            gap_completion = await self._host.wait(attempt)
+            self._gaps.settle(attempt, gap_completion)
+            if gap_completion.error is not None:
+                self._retry_failed = True
+                raise RuntimeError("Clock boundary write failed") from gap_completion.error
+            self._retry_failed = False
+        watermark_attempt: WriterAttempt[ContinuityWatermarkResult] | None
+        if self._watermark_failed:
+            watermark_attempt = self._watermark.retry()
+        else:
+            proof = self._read_producer_accounting(observed_at)
+            if type(proof) is not ProducerAccountingState:
+                raise TypeError("Producer accounting port returned no proof state")
+            ProducerAccountingState.__post_init__(proof)
+            watermark_attempt = self._watermark.dispatch(
+                observed_at,
+                inventory_complete=proof.inventory_complete,
+                producer_blocked_at=proof.producer_blocked_at,
+            )
+        if watermark_attempt is not None:
+            watermark_completion = await self._host.wait(watermark_attempt)
+            self._watermark.settle(watermark_attempt, watermark_completion)
+            if watermark_completion.error is not None:
+                self._watermark_failed = True
+                raise RuntimeError(
+                    "Continuity watermark write failed"
+                ) from watermark_completion.error
+            self._watermark_failed = False
 
     async def wait_idle(self) -> None:
         task = self._task

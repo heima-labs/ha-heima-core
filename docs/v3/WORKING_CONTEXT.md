@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-22: A4 clock and accounted watermark
+> recurrence added; see final checkpoint and
+> `testing/A4_CLOCK_WATERMARK_RECURRENCE.md`. No producer completeness
+> is asserted without a validated active generation.
+
 > Latest checkpoint — 2026-10-22: the A4 system 60-second clock recurrence
 > and cycle-tick gap handoff are added; see final checkpoint and
 > `testing/A4_CLOCK_RECURRENCE.md`. Accounted watermark extension,
@@ -5333,3 +5338,17 @@ mutants killed. Full V3 3,051 passed (seed 3145); mypy 107 sources, Ruff
 lint/format and diff check passed. Next: extend this one recurrence with a
 watermark attempt only from complete accounting/producer proof; then clean
 marker, orderly stop and recovery. No push or merge.
+
+## Checkpoint — A4 accounted clock recurrence, 2026-10-22
+
+Planning `23d3e9d` Layer 0 §§4.1/4.4 and A4 plan. The existing 60-second
+HA recurrence now drains matched clock boundaries and then invokes the A3
+continuity watermark owner with explicit producer accounting state. The
+default unavailable-producer state is incomplete, so no empty tick can
+certify history until B1/C3/D1 supplies a validated active inventory. The
+same accounting inventory and SQLite host carry both kinds of work.
+Failed watermark writes retry their original observation instant. See
+`testing/A4_CLOCK_WATERMARK_RECURRENCE.md`. Full V3 suite: 3,056 passed;
+eight targeted recurrence mutants killed; mypy/Ruff/diff checks passed.
+Next: clean-shutdown marker single-use startup prehydration, orderly drain
+and stop, then crash/restart validation. No push or merge.

@@ -20,8 +20,8 @@ MUTATIONS = (
     ),
     (
         "omit_periodic_comparison",
-        "self._clock.check_periodic()",
-        "pass  # mutant omits clock comparison",
+        "comparison = self._clock.check_periodic()",
+        "comparison = self._clock.next_cycle().comparison",
         "test_periodic_correction_opens_gap_then_next_cycle_ends_it",
     ),
     (
@@ -35,6 +35,30 @@ MUTATIONS = (
         "self._retry_failed = True",
         "self._retry_failed = False",
         "test_failed_boundary_retries_on_next_tick_without_false_receipt",
+    ),
+    (
+        "fabricate_complete_inventory",
+        "return ProducerAccountingState(False, None)",
+        "return ProducerAccountingState(True, None)",
+        "test_without_active_producer_inventory_empty_tick_never_certifies_history",
+    ),
+    (
+        "ignore_pending_accounting",
+        "inventory_complete=proof.inventory_complete,",
+        "inventory_complete=True,",
+        "test_without_active_producer_inventory_empty_tick_never_certifies_history",
+    ),
+    (
+        "forget_watermark_retry",
+        "self._watermark_failed = True",
+        "self._watermark_failed = False",
+        "test_failed_watermark_retries_original_instant_before_new_tick",
+    ),
+    (
+        "skip_gap_drain_before_watermark",
+        "attempt = self._gaps.dispatch(retry_failed=self._retry_failed)",
+        "attempt = None  # mutant skips clock boundary work",
+        "test_gap_boundary_is_committed_before_watermark_at_same_tick",
     ),
 )
 
