@@ -1,23 +1,12 @@
 """CA4-152 cycle state and pending power episode ownership."""
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from hashlib import sha256
-from typing import Literal
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.instants import EvidenceInstant, parse_instant
+from ..contracts.recovery_view import RecoveryCycleClassification, RecoveryState
 from .recovery_availability import RecoveryAvailabilityInput, assess_recovery_availability
-
-type RecoveryState = Literal[
-    "normal", "startup_recovery", "power_recovery", "degraded_recovery", "recovery_settling"
-]
-
-
-@dataclass(frozen=True, slots=True)
-class RecoveryCycleClassification:
-    state: RecoveryState
-    recovery_episode_id: str | None
-    reconciliation_ready: bool
 
 
 class RecoveryEpisodeOwner:

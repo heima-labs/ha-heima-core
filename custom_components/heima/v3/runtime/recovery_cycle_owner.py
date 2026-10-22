@@ -2,8 +2,14 @@
 
 from datetime import timedelta
 
+from ..contracts.cycle_barrier import CycleInputBarrier
 from ..contracts.instants import EvidenceInstant, parse_instant
 from ..contracts.recovery_observations import RecoveryObservationMember, RecoveryObservationSet
+from ..contracts.recovery_view import (
+    FrozenRecoveryView,
+    RecoveryTargetSnapshot,
+    freeze_recovery_view,
+)
 from ..storage.sqlite_recovery_checkpoint import StoredCriticalCheckpointEntries
 from .recovery_episode import RecoveryCycleClassification, RecoveryEpisodeOwner
 from .recovery_first_reads import RecoveryFirstReads
@@ -103,3 +109,14 @@ class RecoveryCycleOwner:
 
     def complete_reconciliation(self, episode_id: str) -> bool:
         return self._episode.complete_reconciliation(episode_id)
+
+    def capture_at_barrier(
+        self,
+        barrier: CycleInputBarrier,
+        eligible_baselines: tuple[RecoveryTargetSnapshot, ...],
+    ) -> FrozenRecoveryView:
+        """Freeze Recovery once after the cycle's fresh intake is sealed."""
+        if type(barrier) is not CycleInputBarrier:
+            raise TypeError("Recovery view requires a cycle input barrier")
+        barrier.__post_init__()
+        return freeze_recovery_view(self.classify(barrier.when), eligible_baselines)

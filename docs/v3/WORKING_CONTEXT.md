@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: typed frozen Recovery view and
+> cycle-barrier capture added; see final checkpoint and
+> `testing/A4_FROZEN_RECOVERY_VIEW.md`. Durable targets, confirmation
+> partition and live cycle wiring remain.
+
 > Latest implementation — 2026-10-22: CA4-151/152 intake, first-read
 > counters and episode composition added; see final checkpoint and
 > `testing/A4_RECOVERY_CYCLE_INTAKE.md`. C1 producer and A4 cycle-barrier
@@ -5651,3 +5656,17 @@ and eligible target baselines at the cycle input barrier, then compose the
 checkpoint target/confirmation partitions and immediate triggers. C1 owns
 the complete set producer; D2 owns the Layer-5 proposal/confirmation input.
 No push or merge.
+
+## Checkpoint — A4 frozen Recovery view, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §7.4/§13. A typed immutable
+`FrozenRecoveryView` now validates canonical per-facet authority/value and
+target ordering and hashes state, episode and copied baselines. The A4
+owner captures classification at a `CycleInputBarrier`, exposing supplied
+eligible snapshots only for a normal pending power episode. See
+`testing/A4_FROZEN_RECOVERY_VIEW.md`. Focused 30 and full V3 3,205 passed;
+four selected mutants killed, mypy 122 sources, Ruff and diff checks passed.
+Next: implement the target snapshot checkpoint partition and coalescing,
+then the confirmation lifecycle and immediate checkpoint triggers. The
+caller-side current authority filter, Layer-4/5 transport and HA live
+cycle wiring depend on later C1/D2 integration. No push or merge.

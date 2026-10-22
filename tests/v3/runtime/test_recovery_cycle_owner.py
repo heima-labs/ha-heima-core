@@ -6,11 +6,16 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.cycle_barrier import CycleInputBarrier
 from custom_components.heima.v3.contracts.instants import EvidenceInstant, format_instant
 from custom_components.heima.v3.contracts.payloads import freeze_persisted_projection
 from custom_components.heima.v3.contracts.recovery_observations import (
     RecoveryObservationMember,
     build_recovery_observation_set,
+)
+from custom_components.heima.v3.contracts.recovery_view import (
+    RecoveryFacetBaseline,
+    RecoveryTargetSnapshot,
 )
 from custom_components.heima.v3.runtime.recovery_cycle_owner import RecoveryCycleOwner
 from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
@@ -159,6 +164,35 @@ def test_rejected_backward_read_keeps_first_read_baseline_pending():
         read(owner, members[0], 0, state="on")
     read(owner, members[0], 2, state="off")
     assert owner.classify(at(2)).recovery_episode_id is None
+
+
+def test_cycle_barrier_freezes_view_before_later_intake():
+    owner, members = setup(1, power_sensor=True)
+    read(owner, members[0], 1)
+    read(owner, members[1], 1, power_transition=True)
+    first = owner.capture_at_barrier(CycleInputBarrier(1, at(1), 0), ())
+    assert first.state == "power_recovery"
+    read(owner, members[0], 2, available=False)
+    second = owner.capture_at_barrier(CycleInputBarrier(2, at(2), 0), ())
+    assert second.state == "recovery_settling"
+    assert second.fingerprint != first.fingerprint
+    assert first.state == "power_recovery"
+
+
+def test_barrier_exposes_only_eligible_baselines_after_normal():
+    owner, members = setup(1, power_sensor=True)
+    read(owner, members[0], 1)
+    read(owner, members[1], 1, power_transition=True)
+    facet = RecoveryFacetBaseline("on", "true", at(1), "direct", None, None, "admin_command")
+    target = RecoveryTargetSnapshot(
+        "light.a", "main", "light.kitchen", "light.state.v1", (facet,), "reconcile", "fp-a"
+    )
+    first = owner.capture_at_barrier(CycleInputBarrier(1, at(1), 0), (target,))
+    assert first.baselines == ()
+    owner.capture_at_barrier(CycleInputBarrier(2, at(2), 0), (target,))
+    normal = owner.capture_at_barrier(CycleInputBarrier(3, at(122), 0), (target,))
+    assert normal.state == "normal"
+    assert normal.baselines == (target,)
 
 
 @settings(max_examples=35)
