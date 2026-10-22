@@ -137,6 +137,8 @@ async def test_startup_stages_complete_a3_history_schema(tmp_path):
             "fact_type_time_pruning_v1",
             "stream_early_pruning_v1",
             "cycle_facts_history_lookup_v1",
+            "recovery_checkpoint_v1",
+            "recovery_checkpoint_entities_v1",
         } <= names
     finally:
         await owner.aclose()
@@ -258,6 +260,8 @@ async def test_unclean_restart_reuses_one_open_gap(tmp_path):
         "source_age_gap_pruning_floor_v1",
         "fact_type_time_pruning_v1",
         "stream_early_pruning_v1",
+        "recovery_checkpoint_v1",
+        "recovery_checkpoint_entities_v1",
     ],
 )
 async def test_restart_restores_each_missing_persistence_table_without_closing_gap(

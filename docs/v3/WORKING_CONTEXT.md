@@ -5435,3 +5435,18 @@ and parts of §9 runtime health remain unimplemented, with §7.4 command and
 confirmation behavior dependent on C1/D2. Next: define the A4-owned minimal
 Recovery/checkpoint mechanism from the authoritative §7 contract and its
 Layer-2/5 dependencies, then verify it in a separate block. No push/merge.
+
+## Checkpoint — A4 critical-entity checkpoint partition, 2026-10-22
+
+Planning `23d3e9d` Layer 0 §§4.1/7.3/8 and Layer 1 §3. The startup schema
+now includes the critical-entity checkpoint partition. A prepared allowlist
+copies and bounds each normalized projection; invalid or missing entries
+omit only that entity and erase its stale baseline in the next atomic
+replacement. Strict reads deny malformed or noncanonical snapshots, and
+replay cannot replace a newer checkpoint instant. See
+`testing/A4_CRITICAL_ENTITY_CHECKPOINT.md`. Focused 41 passed, full V3
+3,115 passed, three mutants killed, mypy 111 sources, Ruff/diff passed.
+Next: own the dirty checkpoint and 60-second cadence, then freeze the
+read-only Recovery view. Classification thresholds and settling transitions
+remain an open user-spec decision; Layer-2/5/6 target and confirmation
+behavior follows C1/D2. No push/merge.

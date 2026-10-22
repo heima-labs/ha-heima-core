@@ -35,6 +35,7 @@ from ...storage.sqlite_global_queue_closure import prepare_global_queue_closure_
 from ...storage.sqlite_global_queue_loss import prepare_global_queue_loss_schema
 from ...storage.sqlite_process_interruption import prepare_process_interruption_schema
 from ...storage.sqlite_queue_loss import prepare_queue_loss_schema
+from ...storage.sqlite_recovery_checkpoint import prepare_recovery_checkpoint_schema
 from ...storage.sqlite_retention_markers import prepare_retention_marker_schema
 from ...storage.sqlite_retention_time_floors import prepare_retention_time_floor_schema
 from ...storage.sqlite_source_age_gaps import prepare_source_age_gap_schema
@@ -67,6 +68,8 @@ _REQUIRED_TABLES = frozenset(
         "source_age_gap_pruning_floor_v1",
         "fact_type_time_pruning_v1",
         "stream_early_pruning_v1",
+        "recovery_checkpoint_v1",
+        "recovery_checkpoint_entities_v1",
     }
 )
 _REQUIRED_INDEXES = frozenset({"cycle_facts_history_lookup_v1"})
@@ -92,6 +95,7 @@ def _prepare_startup_schema(connection: Connection) -> TransactionResult[None]:
     prepare_source_age_gap_schema(connection)
     prepare_retention_time_floor_schema(connection)
     prepare_retention_marker_schema(connection)
+    prepare_recovery_checkpoint_schema(connection)
     return TransactionResult(
         None,
         not _REQUIRED_TABLES.issubset(present) or not _REQUIRED_INDEXES.issubset(present_indexes),
