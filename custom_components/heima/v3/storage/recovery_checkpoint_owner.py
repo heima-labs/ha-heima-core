@@ -5,10 +5,13 @@ from sqlite3 import Connection
 
 from ..contracts.instants import EvidenceInstant, format_instant, parse_instant
 from ..contracts.recovery_observations import RecoveryObservationSet
+from ..contracts.recovery_view import RecoveryTargetSnapshot
 from ..runtime.persistence_health import DurableWriteOutcome
 from .sqlite_recovery_checkpoint import (
     PreparedCriticalCheckpointEntries,
+    PreparedRecoveryTargets,
     ReplaceCriticalCheckpointEntries,
+    prepare_recovery_targets,
 )
 from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
 
@@ -16,9 +19,9 @@ from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, Wri
 class RecoveryCheckpointOwner:
     """Coalesce staged critical entries and retry a failed exact snapshot.
 
-    Layer 2 supplies the observation set; the caller owns source normalization. A future
-    composed checkpoint will add target and confirmation partitions to the
-    same transaction; this owner currently covers only critical entries.
+    Layer 2 supplies the observation set; the caller owns source normalization.
+    Observations and coalesced targets share one transaction. Confirmation
+    records remain a separate future partition.
     """
 
     def __init__(
@@ -27,6 +30,7 @@ class RecoveryCheckpointOwner:
         observation_set: RecoveryObservationSet,
         committed: PreparedCriticalCheckpointEntries | None = None,
         committed_at: EvidenceInstant | None = None,
+        committed_targets: PreparedRecoveryTargets | None = None,
     ) -> None:
         if type(host) is not SQLiteWriterHost:
             raise TypeError("Recovery checkpoint owner requires its writer host")
@@ -41,14 +45,26 @@ class RecoveryCheckpointOwner:
             raise ValueError("Committed checkpoint needs its durable instant")
         if committed_at is not None:
             parse_instant(committed_at)
+        if committed_targets is not None and committed_at is None:
+            raise ValueError("Committed recovery targets need their durable instant")
+        if committed_targets is not None:
+            PreparedRecoveryTargets.__post_init__(committed_targets)
         empty = PreparedCriticalCheckpointEntries(observation_set, (), observation_set.members)
+        empty_targets = prepare_recovery_targets(())
         self._host = host
         self._observation_set = observation_set
         self._committed = committed if committed is not None else empty
         self._committed_at = committed_at
         self._durable_set_unknown = committed_at is not None and committed is None
         self._current = self._committed
-        self._pending: tuple[EvidenceInstant, PreparedCriticalCheckpointEntries] | None = None
+        self._committed_targets = (
+            committed_targets if committed_targets is not None else empty_targets
+        )
+        self._current_targets = self._committed_targets
+        self._pending: (
+            tuple[EvidenceInstant, PreparedCriticalCheckpointEntries, PreparedRecoveryTargets]
+            | None
+        ) = None
         self._active: WriterAttempt[bool] | None = None
 
     @property
@@ -57,6 +73,7 @@ class RecoveryCheckpointOwner:
             self._pending is not None
             or self._durable_set_unknown
             or self._current != self._committed
+            or self._current_targets != self._committed_targets
         )
 
     @property
@@ -72,6 +89,10 @@ class RecoveryCheckpointOwner:
             raise ValueError("Checkpoint entries use a different observation set")
         self._current = entries
 
+    def stage_targets(self, snapshots: tuple[RecoveryTargetSnapshot, ...]) -> None:
+        """Coalesce accepted target changes for the next 60-second tick."""
+        self._current_targets = prepare_recovery_targets(snapshots)
+
     def dispatch_tick(self, observed_at: EvidenceInstant) -> WriterAttempt[bool] | None:
         parse_instant(observed_at)
         if self._active is not None:
@@ -86,7 +107,7 @@ class RecoveryCheckpointOwner:
                 when = format_instant(parse_instant(self._committed_at) + timedelta(microseconds=1))
             except (ValueError, OverflowError) as error:
                 raise ValueError("Checkpoint instant has no canonical successor") from error
-        self._pending = (when, self._current)
+        self._pending = (when, self._current, self._current_targets)
         return self._submit(retry_failed=False)
 
     def retry(self) -> WriterAttempt[bool]:
@@ -98,8 +119,8 @@ class RecoveryCheckpointOwner:
 
     def _submit(self, *, retry_failed: bool) -> WriterAttempt[bool]:
         assert self._pending is not None
-        when, entries = self._pending
-        operation = ReplaceCriticalCheckpointEntries(when, entries)
+        when, entries, targets = self._pending
+        operation = ReplaceCriticalCheckpointEntries(when, entries, targets)
 
         def write(connection: Connection) -> TransactionResult[bool]:
             changed = operation(connection)
@@ -122,8 +143,9 @@ class RecoveryCheckpointOwner:
             return outcome
         if type(completion.value) is not bool:
             raise RuntimeError("Recovery checkpoint completion has no result")
-        when, entries = self._pending
+        when, entries, targets = self._pending
         self._committed = entries
+        self._committed_targets = targets
         self._committed_at = when
         self._durable_set_unknown = False
         self._pending = None

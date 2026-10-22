@@ -70,6 +70,7 @@ _REQUIRED_TABLES = frozenset(
         "stream_early_pruning_v1",
         "recovery_checkpoint_v2",
         "recovery_checkpoint_entities_v2",
+        "recovery_checkpoint_targets_v1",
     }
 )
 _REQUIRED_INDEXES = frozenset({"cycle_facts_history_lookup_v1"})

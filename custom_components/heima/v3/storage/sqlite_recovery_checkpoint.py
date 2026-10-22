@@ -3,7 +3,7 @@
 import json
 from dataclasses import dataclass
 from sqlite3 import Connection
-from typing import cast
+from typing import Literal, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.instants import EvidenceInstant, parse_instant
@@ -14,6 +14,7 @@ from ..contracts.payloads import (
     freeze_persisted_projection,
 )
 from ..contracts.recovery_observations import RecoveryObservationMember, RecoveryObservationSet
+from ..contracts.recovery_view import RecoveryFacetBaseline, RecoveryTargetSnapshot
 
 
 def prepare_recovery_checkpoint_schema(connection: Connection) -> None:
@@ -35,6 +36,69 @@ def prepare_recovery_checkpoint_schema(connection: Connection) -> None:
             PRIMARY KEY(member_kind, member_key)
         ) STRICT"""
     ).close()
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS recovery_checkpoint_targets_v1 (
+            actuator_id TEXT NOT NULL CHECK(actuator_id <> ''),
+            controlled_channel TEXT NOT NULL CHECK(controlled_channel <> ''),
+            envelope_bytes BLOB NOT NULL,
+            PRIMARY KEY(actuator_id, controlled_channel)
+        ) STRICT"""
+    ).close()
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class PreparedRecoveryTarget:
+    snapshot: RecoveryTargetSnapshot
+    envelope_bytes: bytes
+
+    def __init__(self) -> None:
+        raise TypeError("Prepare a recovery target checkpoint envelope")
+
+
+def prepare_recovery_target_checkpoint(snapshot: RecoveryTargetSnapshot) -> PreparedRecoveryTarget:
+    if type(snapshot) is not RecoveryTargetSnapshot:
+        raise TypeError("Recovery checkpoint requires a typed target")
+    snapshot.__post_init__()
+    encoded = canonical_json_bytes({"snapshot": snapshot})
+    if len(encoded) > MAX_PAYLOAD_BYTES:
+        raise ValueError("Recovery target checkpoint envelope exceeds 8 KiB")
+    prepared = object.__new__(PreparedRecoveryTarget)
+    object.__setattr__(prepared, "snapshot", snapshot)
+    object.__setattr__(prepared, "envelope_bytes", encoded)
+    return prepared
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedRecoveryTargets:
+    entries: tuple[PreparedRecoveryTarget, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.entries) is not tuple:
+            raise TypeError("Recovery targets require an immutable tuple")
+        if any(type(entry) is not PreparedRecoveryTarget for entry in self.entries):
+            raise TypeError("Recovery targets require prepared entries")
+        keys = tuple(
+            (entry.snapshot.actuator_id, entry.snapshot.controlled_channel)
+            for entry in self.entries
+        )
+        if keys != tuple(sorted(set(keys))):
+            raise ValueError("Recovery targets require canonical unique channel order")
+        for entry in self.entries:
+            if (
+                prepare_recovery_target_checkpoint(entry.snapshot).envelope_bytes
+                != entry.envelope_bytes
+            ):
+                raise ValueError("Prepared recovery target content changed")
+
+
+def prepare_recovery_targets(
+    snapshots: tuple[RecoveryTargetSnapshot, ...],
+) -> PreparedRecoveryTargets:
+    if type(snapshots) is not tuple:
+        raise TypeError("Recovery targets require a tuple")
+    return PreparedRecoveryTargets(
+        tuple(prepare_recovery_target_checkpoint(snapshot) for snapshot in snapshots)
+    )
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -122,12 +186,17 @@ def prepare_critical_checkpoint_entries(
 class ReplaceCriticalCheckpointEntries:
     completed_at: EvidenceInstant
     prepared: PreparedCriticalCheckpointEntries
+    targets: PreparedRecoveryTargets | None = None
 
     def __post_init__(self) -> None:
         parse_instant(self.completed_at)
         if type(self.prepared) is not PreparedCriticalCheckpointEntries:
             raise TypeError("Checkpoint replacement requires prepared entries")
         PreparedCriticalCheckpointEntries.__post_init__(self.prepared)
+        if self.targets is not None:
+            if type(self.targets) is not PreparedRecoveryTargets:
+                raise TypeError("Checkpoint targets must be prepared")
+            self.targets.__post_init__()
 
     def __call__(self, connection: Connection) -> bool:
         self.__post_init__()
@@ -156,6 +225,22 @@ class ReplaceCriticalCheckpointEntries:
                     member_set.fingerprint,
                 ):
                     raise ValueError("Checkpoint instant already has different content")
+                if self.targets is not None:
+                    old_targets = tuple(
+                        connection.execute(
+                            "SELECT actuator_id, controlled_channel, envelope_bytes FROM recovery_checkpoint_targets_v1 ORDER BY actuator_id, controlled_channel"
+                        ).fetchall()
+                    )
+                    expected_targets = tuple(
+                        (
+                            entry.snapshot.actuator_id,
+                            entry.snapshot.controlled_channel,
+                            entry.envelope_bytes,
+                        )
+                        for entry in self.targets.entries
+                    )
+                    if old_targets != expected_targets:
+                        raise ValueError("Checkpoint instant already has different content")
                 return False
         connection.execute("DELETE FROM recovery_checkpoint_entities_v2").close()
         for entry in self.prepared.entries:
@@ -163,6 +248,17 @@ class ReplaceCriticalCheckpointEntries:
                 "INSERT INTO recovery_checkpoint_entities_v2 VALUES (?, ?, ?)",
                 (entry.member.kind, entry.member.member_key, entry.envelope_bytes),
             ).close()
+        if self.targets is not None:
+            connection.execute("DELETE FROM recovery_checkpoint_targets_v1").close()
+            for target_entry in self.targets.entries:
+                connection.execute(
+                    "INSERT INTO recovery_checkpoint_targets_v1 VALUES (?, ?, ?)",
+                    (
+                        target_entry.snapshot.actuator_id,
+                        target_entry.snapshot.controlled_channel,
+                        target_entry.envelope_bytes,
+                    ),
+                ).close()
         connection.execute(
             """INSERT INTO recovery_checkpoint_v2 VALUES (1, ?, ?, ?)
                ON CONFLICT(slot) DO UPDATE SET completed_at = excluded.completed_at,
@@ -256,3 +352,116 @@ def read_critical_checkpoint_entries(
             raise ValueError("Checkpoint envelope is not canonical JSON")
         entities.append((member, freeze_persisted_projection(projection)))
     return StoredCriticalCheckpointEntries(meta[0], meta[1], meta[2], tuple(entities))
+
+
+def _required_text(value: object) -> str:
+    if type(value) is not str:
+        raise ValueError("Recovery target field must be text")
+    return value
+
+
+def _optional_text(value: object) -> str | None:
+    return None if value is None else _required_text(value)
+
+
+def _recovery_target_from_json(value: object) -> RecoveryTargetSnapshot:
+    if type(value) is not dict:
+        raise ValueError("Recovery target must be an object")
+    data = cast(dict[str, object], value)
+    if set(data) != {
+        "actuator_id",
+        "controlled_channel",
+        "entity_id",
+        "target_contract_id",
+        "facets",
+        "policy",
+        "actuator_configuration_fingerprint",
+    }:
+        raise ValueError("Recovery target has an invalid field set")
+    raw_facets = data["facets"]
+    if type(raw_facets) is not list:
+        raise ValueError("Recovery target facets must be an array")
+    facets: list[RecoveryFacetBaseline] = []
+    for raw in cast(list[object], raw_facets):
+        if type(raw) is not dict:
+            raise ValueError("Recovery facet must be an object")
+        facet = cast(dict[str, object], raw)
+        if set(facet) != {
+            "facet",
+            "value",
+            "captured_at",
+            "authority_kind",
+            "reaction_id",
+            "configuration_generation_id",
+            "direct_source_kind",
+        }:
+            raise ValueError("Recovery facet has an invalid field set")
+        authority = _required_text(facet["authority_kind"])
+        direct_source = _optional_text(facet["direct_source_kind"])
+        if authority not in ("reaction", "direct") or direct_source not in (
+            None,
+            "admin_command",
+            "user_response",
+        ):
+            raise ValueError("Recovery facet has an invalid authority")
+        facets.append(
+            RecoveryFacetBaseline(
+                _required_text(facet["facet"]),
+                _required_text(facet["value"]),
+                EvidenceInstant(_required_text(facet["captured_at"])),
+                cast(Literal["reaction", "direct"], authority),
+                _optional_text(facet["reaction_id"]),
+                _optional_text(facet["configuration_generation_id"]),
+                cast(Literal["admin_command", "user_response"] | None, direct_source),
+            )
+        )
+    policy = _required_text(data["policy"])
+    if policy not in ("reconcile", "require_confirmation"):
+        raise ValueError("Recovery target has an invalid policy")
+    return RecoveryTargetSnapshot(
+        _required_text(data["actuator_id"]),
+        _required_text(data["controlled_channel"]),
+        _required_text(data["entity_id"]),
+        _required_text(data["target_contract_id"]),
+        tuple(facets),
+        cast(Literal["reconcile", "require_confirmation"], policy),
+        _required_text(data["actuator_configuration_fingerprint"]),
+    )
+
+
+def read_recovery_target_snapshots(connection: Connection) -> tuple[RecoveryTargetSnapshot, ...]:
+    """Strictly decode only targets from the last completed checkpoint."""
+    if not connection.in_transaction:
+        raise RuntimeError("Recovery target read requires a transaction")
+    meta = connection.execute(
+        "SELECT completed_at FROM recovery_checkpoint_v2 WHERE slot = 1"
+    ).fetchone()
+    rows = connection.execute(
+        "SELECT actuator_id, controlled_channel, envelope_bytes FROM recovery_checkpoint_targets_v1 ORDER BY actuator_id, controlled_channel"
+    ).fetchall()
+    if meta is None:
+        if rows:
+            raise ValueError("Recovery targets exist without a completed checkpoint")
+        return ()
+    parse_instant(meta[0])
+    result: list[RecoveryTargetSnapshot] = []
+    for actuator_id, controlled_channel, encoded in rows:
+        if type(encoded) is not bytes or len(encoded) > MAX_PAYLOAD_BYTES:
+            raise ValueError("Recovery target envelope is not bounded bytes")
+        try:
+            data = json.loads(
+                encoded.decode("utf-8"),
+                object_pairs_hook=_unique_object,
+                parse_constant=_reject_constant,
+            )
+        except (UnicodeError, json.JSONDecodeError) as error:
+            raise ValueError("Recovery target envelope is not UTF-8 JSON") from error
+        if type(data) is not dict or set(data) != {"snapshot"}:
+            raise ValueError("Recovery target envelope has an invalid field set")
+        snapshot = _recovery_target_from_json(data["snapshot"])
+        if (snapshot.actuator_id, snapshot.controlled_channel) != (actuator_id, controlled_channel):
+            raise ValueError("Recovery target key differs from its envelope")
+        if prepare_recovery_target_checkpoint(snapshot).envelope_bytes != encoded:
+            raise ValueError("Recovery target envelope is not canonical JSON")
+        result.append(snapshot)
+    return tuple(result)

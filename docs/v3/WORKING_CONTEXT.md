@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 coalesced target owner and atomic
+> target checkpoint partition added; see final checkpoint and
+> `testing/A4_RECOVERY_TARGET_CHECKPOINT.md`. Confirmation and immediate
+> trigger lifecycle remain.
+
 > Latest implementation — 2026-10-22: typed frozen Recovery view and
 > cycle-barrier capture added; see final checkpoint and
 > `testing/A4_FROZEN_RECOVERY_VIEW.md`. Durable targets, confirmation
@@ -5670,3 +5675,17 @@ Next: implement the target snapshot checkpoint partition and coalescing,
 then the confirmation lifecycle and immediate checkpoint triggers. The
 caller-side current authority filter, Layer-4/5 transport and HA live
 cycle wiring depend on later C1/D2 integration. No push or merge.
+
+## Checkpoint — A4 recovery target checkpoint, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §§4.1/7.3/7.4. Accepted target snapshots now
+coalesce per channel and facet in memory, with 8 KiB envelope enforcement
+and generation compatibility filtering. A new SQLite target partition is
+replaced atomically with observation entries; the owner stages target-only
+changes for the next tick and retries the exact failed snapshot. See
+`testing/A4_RECOVERY_TARGET_CHECKPOINT.md`. Focused 61 and full V3 3,217
+passed; five selected mutants killed, mypy 123 sources, Ruff/diff passed.
+Next: implement the process-local confirmation lifecycle and its durable
+checkpoint-owned fields, then immediate confirmation/return-to-normal
+writes. C1 and D2 still supply the active generation and Layer-5 proposal
+inputs; no live HA or complete A4 claim yet. No push or merge.

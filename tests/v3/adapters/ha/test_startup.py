@@ -139,6 +139,7 @@ async def test_startup_stages_complete_a3_history_schema(tmp_path):
             "cycle_facts_history_lookup_v1",
             "recovery_checkpoint_v2",
             "recovery_checkpoint_entities_v2",
+            "recovery_checkpoint_targets_v1",
         } <= names
     finally:
         await owner.aclose()
@@ -262,6 +263,7 @@ async def test_unclean_restart_reuses_one_open_gap(tmp_path):
         "stream_early_pruning_v1",
         "recovery_checkpoint_v2",
         "recovery_checkpoint_entities_v2",
+        "recovery_checkpoint_targets_v1",
     ],
 )
 async def test_restart_restores_each_missing_persistence_table_without_closing_gap(
