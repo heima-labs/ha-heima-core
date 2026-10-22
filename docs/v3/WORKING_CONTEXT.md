@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-22: A4 Layer-0 runtime resource health
+> sampling and cgroup-v2/portable probe added; see final checkpoint and
+> `testing/A4_RUNTIME_RESOURCE_HEALTH.md`. Active cycle timing and health
+> publication handoffs remain.
+
 > Latest implementation — 2026-10-22: A4 generic response ingress and
 > post-checkpoint declaration/withdrawal added; see final checkpoint and
 > `testing/A4_RESPONSE_INGRESS.md`. Active HA authentication and Layer-6
@@ -5748,3 +5753,18 @@ ingress. See `testing/A4_RESPONSE_INGRESS.md`. Full V3 3,246 passed;
 nine selected mutants killed. Next: connect actual HA authentication,
 Layer-6 occurrence delivery and the active cycle generation/proposal ports;
 audit all A4 criteria before declaring completion. No push or merge.
+
+## Checkpoint — A4 runtime resource health measurement, 2026-10-22
+
+Planning `0ca57a3` Layer 0 §9/§13. New immutable capability-explicit
+resource and health snapshots, bounded O(1) cycle samples, slow-path
+distribution/CPU aggregation and background standard-library cgroup-v2/
+portable probe. Nested cgroups use effective ancestor limits; failed refresh
+retains the prior complete probe and marks it stale. See
+`testing/A4_RUNTIME_RESOURCE_HEALTH.md`. Focused 15 passed, five selected
+mutants killed, Ruff/format and mypy 131 sources passed. Full V3: 3,261
+passed with a session-local Hypothesis `deadline=None` profile; standard
+200 ms deadline produced intermittent timing-only failures in existing
+SQLite tests. Next: connect cycle timing and slow-path health publication,
+then complete remaining A4 live lifecycle/producer boundaries. No push or
+merge.
