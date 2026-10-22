@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-22: A4 clean-marker SQLite process-kill
+> boundary tests added; see final checkpoint and
+> `testing/A4_CLEAN_MARKER_CONSUMPTION.md`.
+
 > Latest checkpoint — 2026-10-22: A4 single-use clean marker and atomic
 > startup consumption added; see final checkpoint and
 > `testing/A4_CLEAN_MARKER_CONSUMPTION.md`. Value pre-hydration remains.
@@ -5369,3 +5373,13 @@ passed, full V3 3,066 passed, four mutants killed, mypy 108 sources,
 Ruff and diff checks passed. Next: stage active generation and declared
 keys, read exact prior values after successful single-use consumption,
 then orderly drain/stop and crash/restart validation. No push or merge.
+
+## Checkpoint — A4 clean-marker process-kill boundaries, 2026-10-22
+
+Three real child processes were killed with `SIGKILL` before marker COMMIT,
+after marker COMMIT, and after startup-opening COMMIT. Reopening the disk
+database proved rollback, exactly-once marker consumption and retention of
+the open process gap after the second crash. See
+`testing/A4_CLEAN_MARKER_CONSUMPTION.md`. Full V3 suite: 3,069 passed;
+mypy 108 sources, Ruff and diff checks passed. Next: generation-matched
+previous-cycle pre-hydration and orderly stop composition. No push/merge.

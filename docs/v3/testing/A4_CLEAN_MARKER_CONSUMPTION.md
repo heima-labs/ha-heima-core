@@ -19,6 +19,13 @@ match, nonlatest cycle and mismatched-marker hydration.
 
 Focused clean-marker and related startup/interruption tests: 60 passed.
 Full V3 suite: 3,066 passed with `PYTHONHASHSEED=3145`. Mypy: 108 V3
-source files. Ruff lint/format and `git diff --check` passed. No live HA
-restart or process kill ran in this slice. Value pre-hydration and the
-orderly-stop lifecycle remain separate A4 work.
+source files. Ruff lint/format and `git diff --check` passed. Value
+pre-hydration and the orderly-stop lifecycle remain separate A4 work.
+
+Follow-up real-process test: a child process is killed with `SIGKILL` before
+marker COMMIT, after marker COMMIT and after startup-opening COMMIT. SQLite
+rolls back the first write; the second marker is consumed exactly once;
+the third restart finds an open gap and no reusable marker. All three tests
+passed. Full V3 suite after the follow-up: 3,069 passed; mypy 108 sources,
+Ruff and diff checks passed. These are process-kill tests against SQLite on
+disk, without live Home Assistant.
