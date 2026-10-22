@@ -11,6 +11,13 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
+from custom_components.heima.v3.contracts.fact_sources import FactSource
+from custom_components.heima.v3.contracts.fact_state import fact_identity_key
+from custom_components.heima.v3.contracts.house_facts import build_house_fact
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
+from custom_components.heima.v3.runtime.previous_cycle import PreviousCycleOwner
+from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
 from custom_components.heima.v3.storage.accounting_inventory import AccountingInventory
 from custom_components.heima.v3.storage.sqlite_clean_shutdown import (
     CleanCycleMarker,
@@ -49,9 +56,57 @@ def marker():
     return CleanCycleMarker("run-one", 1, instant(5), "generation-one")
 
 
+def state(room, when, value):
+    return build_house_fact(
+        fact_type="signal",
+        value=value,
+        where=Location("room", room_id=room),
+        when=instant(when),
+        source=FactSource("sensor", "sensor.a"),
+        confidence=1,
+        available=True,
+    ).fact
+
+
 def records(path):
     with connect(path) as connection:
         return tuple(connection.execute("SELECT * FROM clean_shutdown_markers_v1"))
+
+
+def snapshot_prepared(path, *, changed=False, old_absent=False):
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    writer.run(prepare_continuity_watermark_schema)
+    writer.run(prepare_process_interruption_schema)
+    writer.run(prepare_cycle_batch_schema)
+    first = state("a", 5, "old")
+    old_b = state("b", 5, "stale")
+    first_items = (prepare_pending_fact(first, AppendOrder(1, 1), "state"),)
+    if old_absent:
+        first_items += (prepare_pending_fact(old_b, AppendOrder(1, 2), "state"),)
+    writer.run(
+        CycleFactBatchWrite(
+            "run-one",
+            CycleCommitMarker(1, instant(5)),
+            first_items,
+        )
+    )
+    second = state("a", 6, "new") if changed else None
+    writer.run(
+        CycleFactBatchWrite(
+            "run-one",
+            CycleCommitMarker(2, instant(6)),
+            () if second is None else (prepare_pending_fact(second, AppendOrder(2, 1), "state"),),
+        )
+    )
+    inventory = AccountingInventory()
+    inventory.freeze_orderly_drain(instant(7))
+    proof = inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None)
+    writer.run(compose_orderly_observation_stop("run-one", proof))
+    a, b = fact_identity_key(first), fact_identity_key(old_b)
+    previous = PreviousCycleOwner((a, b))
+    previous.seal(1, instant(5), ((a, first), (b, None)))
+    previous.seal(2, instant(6), ((a, first), (b, None)))
+    return writer, previous.snapshot(), first
 
 
 def test_clean_marker_is_written_after_stop_and_consumed_with_startup_opening(tmp_path):
@@ -67,6 +122,33 @@ def test_clean_marker_is_written_after_stop_and_consumed_with_startup_opening(tm
     assert records(path) == ()
     repeated = writer.run(OpenStartupInterruption())
     assert repeated.consumed_clean_cycle is None
+
+
+def test_snapshot_keeps_exact_present_and_absent_previous_keys(tmp_path):
+    path = tmp_path / "snapshot.db"
+    writer, snapshot, first = snapshot_prepared(path, old_absent=True)
+    clean = CleanCycleMarker("run-one", 2, instant(6), "generation-one")
+    operation = RecordCleanCycleMarker(clean, instant(7), snapshot)
+    assert writer.run(operation).recorded
+    assert not writer.run(operation).recorded
+    opening = writer.run(OpenStartupInterruption())
+    assert opening.consumed_clean_cycle == clean
+    assert len(opening.consumed_snapshot_rows) == 2
+    present, absent = opening.consumed_snapshot_rows
+    assert present.fact_type == absent.fact_type == "signal"
+    assert present.fact_bytes is not None and first.value == "old"
+    assert absent.fact_bytes is None
+    with connect(path) as connection:
+        assert connection.execute("SELECT count(*) FROM clean_cycle_snapshot_v1").fetchone() == (0,)
+
+
+def test_snapshot_rejects_old_value_when_later_durable_state_changed(tmp_path):
+    path = tmp_path / "stale-snapshot.db"
+    writer, snapshot, _first = snapshot_prepared(path, changed=True)
+    clean = CleanCycleMarker("run-one", 2, instant(6), "generation-one")
+    with pytest.raises(ValueError, match="latest durable state"):
+        writer.run(RecordCleanCycleMarker(clean, instant(7), snapshot))
+    assert records(path) == ()
 
 
 @pytest.mark.asyncio
@@ -90,6 +172,69 @@ async def test_ha_startup_exposes_only_once_the_consumed_candidate(tmp_path):
         assert restarted.consumed_clean_cycle is None
     finally:
         await restarted.aclose()
+
+
+@pytest.mark.asyncio
+async def test_matching_clean_restart_pre_hydrates_exact_previous_values(tmp_path):
+    path = tmp_path / "hydrated.db"
+
+    def prepare_disk():
+        writer, snapshot, _first = snapshot_prepared(path, old_absent=True)
+        clean = CleanCycleMarker("run-one", 2, instant(6), "generation-one")
+        writer.run(RecordCleanCycleMarker(clean, instant(7), snapshot))
+        writer.close()
+        return tuple(snapshot.declared)
+
+    declared = await asyncio.to_thread(prepare_disk)
+    runtime = await start_ha_runtime(path)
+    previous = PreviousCycleOwner(declared)
+    try:
+        assert runtime.prehydrate_previous_cycle(
+            previous,
+            active_generation_id="generation-one",
+            value_decoder=lambda _kind, value: value,
+        )
+        by_room = {key.where.room_id: previous.snapshot().read(key) for key in declared}
+        assert by_room["a"] is not None and by_room["a"].value == "old"
+        assert by_room["b"] is None
+        with pytest.raises(RuntimeError, match="already attempted"):
+            runtime.prehydrate_previous_cycle(
+                previous,
+                active_generation_id="generation-one",
+                value_decoder=lambda _kind, value: value,
+            )
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_changed_generation_does_not_pre_hydrate_previous_values(tmp_path):
+    path = tmp_path / "generation.db"
+
+    def prepare_disk():
+        writer, snapshot, _first = snapshot_prepared(path)
+        writer.run(
+            RecordCleanCycleMarker(
+                CleanCycleMarker("run-one", 2, instant(6), "generation-one"),
+                instant(7),
+                snapshot,
+            )
+        )
+        writer.close()
+        return tuple(snapshot.declared)
+
+    declared = await asyncio.to_thread(prepare_disk)
+    runtime = await start_ha_runtime(path)
+    previous = PreviousCycleOwner(declared)
+    try:
+        assert not runtime.prehydrate_previous_cycle(
+            previous,
+            active_generation_id="generation-two",
+            value_decoder=lambda _kind, value: value,
+        )
+        assert previous.snapshot().records == {}
+    finally:
+        await runtime.aclose()
 
 
 def test_rollback_of_startup_opening_preserves_single_use_marker(tmp_path):

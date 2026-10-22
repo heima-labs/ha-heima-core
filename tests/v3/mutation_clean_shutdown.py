@@ -26,15 +26,27 @@ MUTATIONS = (
     ),
     (
         "allow_nonlatest_cycle",
-        "if latest != (marker.cycle_id, marker.completed_at):",
+        "if latest is None or latest[:2] != (marker.cycle_id, marker.completed_at):",
         "if False:",
         "test_marker_write_rejects_unmatched_durable_boundary",
     ),
     (
         "hydrate_mismatched_marker",
-        "return marker if latest == (marker.cycle_id, marker.completed_at) else None",
-        "return marker",
+        "if latest != (marker.cycle_id, marker.completed_at):\n        return None",
+        "if False:\n        return None",
         "test_mismatched_stored_marker_is_consumed_without_hydration",
+    ),
+    (
+        "trust_stale_previous_state",
+        'or canonical_json_bytes(decoded["fact"]) != house_fact_canonical_bytes(fact)',
+        "or False",
+        "test_snapshot_rejects_old_value_when_later_durable_state_changed",
+    ),
+    (
+        "forget_absent_previous_key",
+        "rows.append((key.fact_type, where_json, encoded))",
+        "if encoded is not None:\n                rows.append((key.fact_type, where_json, encoded))",
+        "test_snapshot_keeps_exact_present_and_absent_previous_keys",
     ),
 )
 

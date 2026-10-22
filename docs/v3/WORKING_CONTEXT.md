@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-22: A4 generation-matched, single-use
+> `previous_cycle` pre-hydration mechanism added; see final checkpoint and
+> `testing/A4_PREVIOUS_CYCLE_PREHYDRATION.md`.
+
 > Latest checkpoint — 2026-10-22: A4 clean-marker SQLite process-kill
 > boundary tests added; see final checkpoint and
 > `testing/A4_CLEAN_MARKER_CONSUMPTION.md`.
@@ -5383,3 +5387,17 @@ the open process gap after the second crash. See
 `testing/A4_CLEAN_MARKER_CONSUMPTION.md`. Full V3 suite: 3,069 passed;
 mypy 108 sources, Ruff and diff checks passed. Next: generation-matched
 previous-cycle pre-hydration and orderly stop composition. No push/merge.
+
+## Checkpoint — A4 previous-cycle clean pre-hydration, 2026-10-22
+
+Planning `23d3e9d` Layer 0 §4.1, Layer 2 §5.8 and CA4-138. The clean
+marker write now persists exact snapshot rows for all declared prior-cycle
+keys, including absent values, after matching each present value to the
+latest committed durable state. Startup atomically consumes marker and
+rows. The HA boundary decodes and installs them only with a matching
+validated active generation ID and exact declarations; the current
+startup reader itself grants no generation authority. See
+`testing/A4_PREVIOUS_CYCLE_PREHYDRATION.md`. Focused 50 passed, full V3
+3,073 passed, six mutants killed, mypy 108 sources and Ruff/diff checks
+passed. Next: orderly drain/stop coordination and crash/restart matrix.
+No push/merge.

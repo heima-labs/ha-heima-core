@@ -10,6 +10,7 @@ from .accounting_inventory import OrderlyDrainProof
 from .continuity_accounting import ContinuityAccountingBarrier
 from .sqlite_clean_shutdown import (
     CleanCycleMarker,
+    CleanSnapshotRow,
     consume_clean_cycle_marker,
     prepare_clean_shutdown_schema,
 )
@@ -141,6 +142,7 @@ class ProcessInterruptionOpening:
     start_at: EvidenceInstant | None
     opened: bool
     consumed_clean_cycle: CleanCycleMarker | None = None
+    consumed_snapshot_rows: tuple[CleanSnapshotRow, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.interruption_id) is not int or self.interruption_id < 1:
@@ -153,6 +155,12 @@ class ProcessInterruptionOpening:
             if type(self.consumed_clean_cycle) is not CleanCycleMarker:
                 raise TypeError("Consumed clean cycle requires a concrete marker")
             CleanCycleMarker.__post_init__(self.consumed_clean_cycle)
+        if type(self.consumed_snapshot_rows) is not tuple or any(
+            type(row) is not CleanSnapshotRow for row in self.consumed_snapshot_rows
+        ):
+            raise TypeError("Consumed clean snapshot rows must be immutable")
+        if self.consumed_clean_cycle is None and self.consumed_snapshot_rows:
+            raise ValueError("Clean snapshot rows require a consumed marker")
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,7 +174,7 @@ class OpenStartupInterruption:
 
     def __call__(self, connection: Connection) -> ProcessInterruptionOpening:
         _transaction(connection)
-        clean_cycle = consume_clean_cycle_marker(connection)
+        consumed = consume_clean_cycle_marker(connection)
         cursor = connection.execute(
             """SELECT interruption_id, start_at, closed_at, closed_cycle_id, open_slot
                FROM process_interruptions_v1 WHERE open_slot = 1"""
@@ -224,7 +232,13 @@ class OpenStartupInterruption:
             cursor.close()
         if interruption_id is None:
             raise RuntimeError("Process interruption insert returned no durable ID")
-        return ProcessInterruptionOpening(interruption_id, start_at, True, clean_cycle)
+        return ProcessInterruptionOpening(
+            interruption_id,
+            start_at,
+            True,
+            None if consumed is None else consumed.marker,
+            () if consumed is None else consumed.rows,
+        )
 
 
 # Retain the internal name used by the earlier hard-crash-only slice.

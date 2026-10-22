@@ -47,9 +47,26 @@ class PreviousCycleOwner:
         self._declared = _declared_keys(declared)
         self._records: Mapping[FactIdentityKey, HouseFact] = MappingProxyType({})
         self._last_cycle_id = 0
+        self._hydrated = False
 
     def snapshot(self) -> PreviousCycleSnapshot:
         return PreviousCycleSnapshot(self._declared, self._records)
+
+    def install_pre_hydrated(self, snapshot: PreviousCycleSnapshot) -> None:
+        """Install a startup-validated clean snapshot before the first DAG."""
+        if type(snapshot) is not PreviousCycleSnapshot:
+            raise TypeError("Pre-hydration requires a frozen previous-cycle snapshot")
+        if self._last_cycle_id != 0 or self._hydrated:
+            raise RuntimeError("Previous-cycle pre-hydration is only for bootstrap")
+        if snapshot.declared != self._declared:
+            raise ValueError("Pre-hydration declarations differ from active generation")
+        if not snapshot.records.keys() <= self._declared:
+            raise ValueError("Pre-hydration contains an undeclared key")
+        for key, fact in snapshot.records.items():
+            if type(fact) is not HouseFact or fact_identity_key(fact) != key:
+                raise ValueError("Pre-hydration fact differs from its declared key")
+        self._records = MappingProxyType(dict(snapshot.records))
+        self._hydrated = True
 
     def activate(
         self,

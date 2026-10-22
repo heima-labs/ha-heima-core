@@ -4,16 +4,22 @@ from dataclasses import replace
 from pathlib import Path
 from sqlite3 import Connection
 
+from ...runtime.previous_cycle import PreviousCycleOwner
 from ...storage.historical_result import HistoricalReadResult
 from ...storage.history_maintenance import HistoryMaintenanceResult, MaintainHistory
 from ...storage.history_record_selection import prepare_history_query_index
+from ...storage.queued_fact_codec import FactValueDecoder
 from ...storage.read_composed_generation import (
     UnvalidatedComposition,
     read_latest_composed_generation,
 )
 from ...storage.read_historical_result import ReadHistoricalResult
 from ...storage.sqlite_baseline_validity import prepare_baseline_validity_schema
-from ...storage.sqlite_clean_shutdown import CleanCycleMarker
+from ...storage.sqlite_clean_shutdown import (
+    CleanCycleMarker,
+    ConsumedCleanCycle,
+    restore_clean_cycle_snapshot,
+)
 from ...storage.sqlite_clock_gaps import prepare_clock_gap_schema
 from ...storage.sqlite_composed_generation import prepare_composed_generation_schema
 from ...storage.sqlite_continuity_watermark import prepare_continuity_watermark_schema
@@ -36,6 +42,7 @@ _REQUIRED_TABLES = frozenset(
         "process_interruption_closures_v1",
         "orderly_observation_stops_v1",
         "clean_shutdown_markers_v1",
+        "clean_cycle_snapshot_v1",
         "layer_generations_v1",
         "composed_generations_v1",
         "cycle_facts_v1",
@@ -99,6 +106,7 @@ class HAStartupRuntime:
         self._host = host
         self._gate = gate
         self._stored_composition = stored_composition
+        self._prehydration_attempted = False
 
     @property
     def stored_composition(self) -> UnvalidatedComposition | None:
@@ -113,6 +121,34 @@ class HAStartupRuntime:
     def consumed_clean_cycle(self) -> CleanCycleMarker | None:
         """Untrusted restart candidate; matching staging and hydration follow."""
         return self._gate.require_durable_opening().consumed_clean_cycle
+
+    def prehydrate_previous_cycle(
+        self,
+        owner: PreviousCycleOwner,
+        *,
+        active_generation_id: str,
+        value_decoder: FactValueDecoder,
+    ) -> bool:
+        """Restore once after the caller validates and activates its generation."""
+        if self._prehydration_attempted:
+            raise RuntimeError("Clean startup pre-hydration was already attempted")
+        if type(owner) is not PreviousCycleOwner:
+            raise TypeError("Clean startup requires its previous-cycle owner")
+        opening = self._gate.require_durable_opening()
+        self._prehydration_attempted = True
+        marker = opening.consumed_clean_cycle
+        if marker is None:
+            return False
+        snapshot = restore_clean_cycle_snapshot(
+            ConsumedCleanCycle(marker, opening.consumed_snapshot_rows),
+            active_generation_id=active_generation_id,
+            declared=owner.snapshot().declared,
+            value_decoder=value_decoder,
+        )
+        if snapshot is None:
+            return False
+        owner.install_pre_hydrated(snapshot)
+        return True
 
     async def read_history(
         self,
