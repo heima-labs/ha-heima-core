@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest checkpoint — 2026-10-22: A4 previous-cycle snapshot mechanism
+> added against planning `23d3e9d`; see final checkpoint and
+> `testing/A4_PREVIOUS_CYCLE.md`. Runner, clean-marker pre-hydration,
+> clock/stop lifecycle and recovery remain.
+
 > Latest checkpoint — 2026-10-22: A4 HA history maintenance boundary
 > added after the read boundary. See final checkpoint and
 > `testing/A4_HA_HISTORY_MAINTENANCE.md`. Recurrence, exact producer
@@ -5256,3 +5261,17 @@ killed. Full V3 3,023 passed (seed 3145); mypy 103 sources, Ruff lint/format
 and diff check passed. Next: establish a complete coordinator-owned producer
 inventory and end-of-cycle acknowledgement path, then schedule the 60-second
 watermark and maintenance recurrence. No push or merge.
+
+## Checkpoint — A4 previous-cycle snapshot, 2026-10-22
+
+At implementation parent `408e2fe` and planning `23d3e9d`, reread Layer 0
+§4.1 and Layer 1 state identity. New `runtime/previous_cycle.py` holds an
+immutable declared-key view, accepts exactly one final result per key after a
+successful cycle, leaves genuine absence as `None`, preserves frozen older
+views, and invalidates impacted keys at a generation boundary. It does not
+pre-hydrate from durability without the future single-use clean marker.
+See `testing/A4_PREVIOUS_CYCLE.md`. Focused 13 passed; three selected mutants
+killed. Full V3 3,036 passed (seed 3145); mypy 104 sources, Ruff lint/format
+and diff check passed. Next: compose the Layer 0/1 runner around one clock
+instant, pinned generation and explicit successful-cycle seal, then add
+clean-marker startup/stop and clock continuity. No push or merge.
