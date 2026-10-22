@@ -5489,3 +5489,14 @@ owner, §7.2 labels and frozen cycle view remain open. Next: compose those
 owners and verify the full Recovery state machine. Full V3 3,150 passed,
 three selected mutants killed, mypy 115 sources, Ruff and diff checks passed.
 No push/merge.
+
+## Checkpoint — A4 recovery observation intake, 2026-10-22
+
+Planning `718d16b` Layer 0 §7.1/§13. A process-start owner now maintains
+unread, unavailable and last-transition state for the pushed set at fresh
+intake, and gives the pure availability rule O(1) cycle inputs. See
+`testing/A4_RECOVERY_OBSERVATION_INTAKE.md`. Generation cutover, checkpoint
+value comparison, episode state and FrozenRecoveryView remain open. Full V3
+3,156 passed, three selected mutants killed, mypy 116 sources, Ruff and diff
+checks passed. Next: compose the first-read/baseline and episode owner.
+No push/merge.
