@@ -230,7 +230,7 @@ di specifica `F-L0-06` resta pendente per la decisione sul watermark A3.
   watermark e unione delle cause; SQLite su disco e riavvio.
 - **Sblocca:** una verifica storica end to end quando esisterà intake attivo.
 
-### A4. Ciclo runtime, clock, recovery e stop ordinato
+### A4. Ciclo runtime, clock, recovery e stop ordinato — **meccanismi completati**
 
 - **Dipende da:** A1–A3; il collegamento a produttori reali segue B1/C3.
 - **Motivo:** le primitive temporali e di interruzione non hanno ancora un
@@ -249,6 +249,10 @@ di specifica `F-L0-06` resta pendente per la decisione sul watermark A3.
   proprietà di snapshot e idempotenza; mutanti dei fence; process kill reale
   attorno ai confini SQLite.
 - **Sblocca:** collegamento al vero adapter HA e milestone M1.
+
+Verifica dei meccanismi isolati: `testing/A4_MECHANISM_CLOSURE.md` (2026-10-23).
+Il completamento di A4 non certifica ancora M1 nel suo complesso né il wiring
+dei produttori B1/C3/D1 o le funzioni Layer 5/6 della fase D.
 
 **Milestone M1:** meccanismi Layer 0/1 con invarianti e persistenza verificati
 in isolamento. Non equivale ancora a "funzionanti con HA reale" e non chiude

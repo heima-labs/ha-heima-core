@@ -1,5 +1,11 @@
 # V3 implementation working context
 
+> A4 Phase-A mechanism status — 2026-10-23: complete within the isolated
+> Layer-0/1 scope of `DEVELOPMENT_PLAN.md`; see
+> `testing/A4_MECHANISM_CLOSURE.md`. The older checkpoint notes saying A4
+> remains incomplete predate this closure. M1 and live HA behavior still
+> require the named A1/B1/C1/C3/D1 and phase-D producer gates.
+
 > Latest implementation — 2026-10-23: A4 Recovery reconciliation now rejects
 > a frozen view captured before either owner changes generation; see the
 > final checkpoint and `testing/A4_RECOVERY_CYCLE_BOUNDARY.md` addendum.
@@ -6066,3 +6072,19 @@ session-local Hypothesis no-deadline profile. All six selected Recovery-cycle
 mutants killed; Ruff lint/format, mypy 137 sources and diff check passed.
 See `testing/A4_RECOVERY_CYCLE_BOUNDARY.md`. A4 mechanism closure audit is next.
 No push or merge.
+
+## Checkpoint — A4 Phase-A mechanism closure, 2026-10-23
+
+Audited the isolated A4 result and acceptance conditions against planning
+`0ca57a3`, Layer 0 §§3.5/4.1/4.4/7–9/13 and Layer 2 §§2.5/3. The evidence
+matrix in `testing/A4_MECHANISM_CLOSURE.md` maps cycle generation and prior
+view, crash/clock gaps, clean-marker and real process-kill cases, Recovery,
+drain/stop, and worker-only SQLite I/O to implemented owners and tests. A4's
+Phase-A mechanism scope is complete; `DEVELOPMENT_PLAN.md` is marked
+accordingly. This docs-only closure ran `git diff --check`; its underlying
+final code gate was 3,301 V3 tests, six Recovery-cycle mutants killed, Ruff
+lint/format and mypy 137 sources. A1's complete producer inventory still
+blocks M1 as a whole. B1/C1/C3/D1 must provide active HA inputs and
+generation/producer proofs; phase D owns Layer-5/6 actions and delivery.
+Next work: resume A1's authentic admission and complete inventory, then
+continue the plan's dependency order. No push or merge.
