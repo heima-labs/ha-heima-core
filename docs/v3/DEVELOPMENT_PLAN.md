@@ -321,6 +321,8 @@ validazione del risultato e confidence, è verificato in
 I quattro meccanismi generici hanno ora un valutatore puro per disponibilità,
 voti e confidence in `testing/C1_GENERIC_FUSION_EVALUATION.md`; emissione,
 stabilità e valutazione Formula integrata restano aperte.
+Il percorso sorgente Fusion ha un fingerprint stabile verificato in
+`testing/C1_FUSION_ROUTE_FINGERPRINT.md`; il fatto derivato non è ancora emesso.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

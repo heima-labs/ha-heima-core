@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: Fusion route fingerprints now use
+> selected/considered FactRefs and stable source fingerprints; see final
+> checkpoint and `testing/C1_FUSION_ROUTE_FINGERPRINT.md`.
+
 > Latest C1 prerequisite — 2026-10-23: the four generic Fusion strategies now
 > have a pure same-cycle evaluator for availability, votes and confidence;
 > see final checkpoint and `testing/C1_GENERIC_FUSION_EVALUATION.md`.
@@ -6373,4 +6377,18 @@ mutants killed; Ruff lint/format, mypy 150 sources and diff check passed.
 Evidence: `testing/C1_GENERIC_FUSION_EVALUATION.md`. Next: integrate
 versioned Formula execution and stability into the full Fusion cycle, then
 complete core formulas and C1 generation composition. No active generation
+is claimed. No push or merge.
+
+## Checkpoint — C1 Fusion source-route fingerprint, 2026-10-23
+
+Added pure SHA-256/RFC-8785 route identity for staged Fusion inputs. Direct
+and Precedence include only their selected available source; Unanimity,
+WeightedQuorum and Formula include all available inputs in canonical FactRef
+order. The projection includes each source's stable fingerprint and excludes
+values, confidence, time, evidence and correlation ids. Focused 6 and full
+V3 3,437 passed with seed 3145 and the session-local Hypothesis no-deadline
+profile; four selected mutants killed; Ruff lint/format, mypy 151 sources
+and diff check passed. Evidence: `testing/C1_FUSION_ROUTE_FINGERPRINT.md`.
+Next: bind this route to analyzer `HouseFact` emission and complete Fusion
+stability/formula cycle, then C1 generation composition. No active generation
 is claimed. No push or merge.
