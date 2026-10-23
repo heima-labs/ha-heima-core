@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest B1 prerequisite — 2026-10-23: HA `calendar.get_events` now refreshes
+> the Layer-0 timeline asynchronously through a shape-checked adapter; see
+> final checkpoint and `testing/B1_HA_CALENDAR_PROVIDER.md`. Change/boundary
+> scheduling and a live calendar probe remain.
+
 > Latest B1 prerequisite — 2026-10-23: the calendar `active_now` result is
 > frozen per Sensor cycle and consumed by `HASensorReader`; see final checkpoint
 > and `testing/B1_CALENDAR_SENSOR_VIEW.md`. HA provider refresh remains.
@@ -6190,3 +6195,17 @@ no-deadline profile; three selected mutants killed; Ruff lint/format, mypy
 `testing/B1_CALENDAR_SENSOR_VIEW.md`. Next: implement the asynchronous HA
 calendar provider refresh and boundary scheduling; no complete B1 intake or
 active manifest is claimed. No push or merge.
+
+## Checkpoint — B1 HA calendar provider extraction, 2026-10-23
+
+Added `adapters/ha/calendar_provider.py` for asynchronous
+`calendar.get_events` calls and strict per-entity response extraction into
+`CalendarTimeline`. Inspected the isolated HA 2026.6.3 calendar service
+implementation directly for its current signature and ISO output. A malformed
+event yields a diagnostic without losing siblings; service/response failure
+clears the previous usable snapshot. Focused 8 and full V3 3,356 passed with
+seed 3145 and the session-local Hypothesis no-deadline profile; three selected
+mutants killed; Ruff lint/format, mypy 143 sources and diff check passed.
+Evidence: `testing/B1_HA_CALENDAR_PROVIDER.md`. Next: asynchronous
+change/boundary scheduling, live calendar entity probe and active generation
+composition. No push or merge.

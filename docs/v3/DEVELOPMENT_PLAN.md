@@ -270,8 +270,11 @@ HA V3 ha verificato State reale, `last_reported`, deriva unità e fact. Restano
 la sorgente calendario attiva e il collegamento alla coda/inventario D1. Il
 primo meccanismo della timeline calendario è verificato in
 `testing/B1_CALENDAR_TIMELINE.md`. La vista `active_now` congelata al confine
-Sensor è verificata in `testing/B1_CALENDAR_SENSOR_VIEW.md`; restano il refresh
-asincrono dal provider HA e il collegamento al ciclo attivo.
+Sensor è verificata in `testing/B1_CALENDAR_SENSOR_VIEW.md`. Il fetch/parse
+asincrono da `calendar.get_events` è verificato in
+`testing/B1_HA_CALENDAR_PROVIDER.md`; restano la schedulazione per cambio e
+boundary, il probe con un calendario reale nel lab e il collegamento al ciclo
+attivo.
 
 - **Dipende da:** M1; candidati Sensor/Room/Zone/Topology, senza attivarli.
 - **Motivo:** Layer 0/1 non può provare fresh intake con porte di test inventate.
