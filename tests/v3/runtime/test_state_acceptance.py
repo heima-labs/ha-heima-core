@@ -30,6 +30,7 @@ from custom_components.heima.v3.runtime.state_acceptance import (
 from custom_components.heima.v3.runtime.state_producers import (
     FixedStateProducerRegistration,
     InactiveProducerGeneration,
+    VariableRouteStateProducerRegistration,
     prepare_state_producer_generation,
 )
 
@@ -77,6 +78,31 @@ def setup(*, last_cycle_id=0, sink=None):
     return coordinator, active, prepared.bind(CLAIM, reader), diagnostics
 
 
+def variable_setup(*, sink=None):
+    fixed = generation()
+    analyzer = FactSourceFingerprint("analyzer", "fusion.a", None, "heima", "semantic", None)
+    prepared = prepare_state_producer_generation(
+        fixed.manifest,
+        fixed.composition,
+        (),
+        variable_registrations=(VariableRouteStateProducerRegistration(CLAIM, analyzer),),
+    )
+    active = {"value": prepared}
+
+    def reader():
+        return active["value"]
+
+    diagnostics = []
+    coordinator = StateAcceptanceCoordinator(reader, diagnostics.extend if sink is None else sink)
+    return coordinator, active, prepared.bind_variable(CLAIM, reader), diagnostics
+
+
+def accept_variable(coordinator, cycle, port, **overrides):
+    args = dict(value="on", confidence=0.8, route_fingerprint="a" * 64)
+    args.update(overrides)
+    return coordinator.accept_variable(cycle, port, **args)
+
+
 def accept(coordinator, cycle, port, **overrides):
     args = dict(value="on", confidence=1)
     args.update(overrides)
@@ -100,6 +126,59 @@ def test_on_off_on_keeps_every_transition_at_one_instant_and_last_current():
     assert c.current(key) is transitions[2]
     assert c.allocate_order(cycle) == AppendOrder(1, 4)
     assert diags == []
+
+
+def test_variable_route_changes_admit_a_state_edge_without_value_change():
+    coordinator, active, port, diagnostics = variable_setup()
+    cycle = coordinator.begin_cycle(WHEN, "origin")
+    first = accept_variable(coordinator, cycle, port)
+    assert first is not None
+    assert accept_variable(coordinator, cycle, port) is None
+    second = accept_variable(coordinator, cycle, port, route_fingerprint="b" * 64)
+    assert second is not None
+    assert (first.order, second.order) == (AppendOrder(1, 1), AppendOrder(1, 2))
+    assert second.fact.value == first.fact.value
+    assert second.fact.how.source.route_fingerprint == "b" * 64
+    assert coordinator.current(fact_identity_key(first.fact)) is second
+    assert diagnostics == []
+
+
+def test_variable_admission_checks_generation_route_and_diagnostic_before_order():
+    coordinator, active, port, diagnostics = variable_setup()
+    cycle = coordinator.begin_cycle(WHEN, "origin")
+    with pytest.raises(ValueError, match="SHA-256"):
+        accept_variable(coordinator, cycle, port, route_fingerprint="not-a-digest")
+    assert accept_variable(coordinator, cycle, port, evidence=None) is not None
+    assert [diagnostic.code for diagnostic in diagnostics] == [PayloadErrorCode.MAPPING]
+    assert coordinator.allocate_order(cycle) == AppendOrder(1, 2)
+    active["value"] = generation("other")
+    with pytest.raises(InactiveProducerGeneration):
+        accept_variable(coordinator, cycle, port, route_fingerprint="b" * 64)
+
+
+def test_variable_admission_rejects_wrong_port_and_old_generation_in_new_cycle():
+    coordinator, active, old_port, diagnostics = variable_setup()
+    _, replacement, _, _ = variable_setup()
+    active["value"] = replacement["value"]
+    cycle = coordinator.begin_cycle(WHEN, "origin")
+    with pytest.raises(TypeError, match="variable state admission|Variable state admission"):
+        accept_variable(coordinator, cycle, None)
+    with pytest.raises(InactiveProducerGeneration):
+        accept_variable(coordinator, cycle, old_port)
+    assert coordinator.allocate_order(cycle) == AppendOrder(1, 1)
+    assert diagnostics == []
+
+
+@settings(max_examples=15)
+@given(st.binary(min_size=32, max_size=32))
+def test_property_variable_route_is_compared_as_source_identity(route):
+    coordinator, active, port, diagnostics = variable_setup()
+    cycle = coordinator.begin_cycle(WHEN, "origin")
+    first = accept_variable(coordinator, cycle, port, route_fingerprint=route.hex())
+    changed = bytes((route[0] ^ 1,)) + route[1:]
+    second = accept_variable(coordinator, cycle, port, route_fingerprint=changed.hex())
+    assert first is not None and second is not None
+    assert second.order.ordinal == first.order.ordinal + 1
 
 
 @pytest.mark.parametrize(

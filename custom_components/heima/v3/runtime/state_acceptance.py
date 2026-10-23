@@ -12,7 +12,7 @@ from ..contracts.fact_state import (
     fact_change_fingerprint,
     fact_identity_key,
 )
-from ..contracts.house_facts import HouseFact
+from ..contracts.house_facts import FactBuildResult, HouseFact
 from ..contracts.instants import EvidenceInstant, parse_instant
 from ..contracts.payloads import PayloadDiagnostic
 from .state_producers import (
@@ -20,6 +20,7 @@ from .state_producers import (
     FixedSourceStateProducer,
     InactiveProducerGeneration,
     PreparedStateProducerGeneration,
+    VariableRouteStateProducer,
 )
 
 _OMITTED = object()
@@ -238,15 +239,47 @@ class StateAcceptanceCoordinator:
                 available=available,
                 evidence={} if evidence is _OMITTED else evidence,
             )
-            key = fact_identity_key(built.fact)
-            fingerprint = fact_change_fingerprint(built.fact)
-            if built.diagnostics:
-                self._report_diagnostics(built.diagnostics)
+            return self._accept_built(cycle, built)
+
+    def accept_variable(
+        self,
+        cycle: StateCycleContext,
+        producer: VariableRouteStateProducer,
+        *,
+        value: object,
+        confidence: float | None,
+        route_fingerprint: str,
+        available: bool = True,
+        evidence: object = _OMITTED,
+    ) -> AcceptedStateTransition | None:
+        """Admit one active analyzer result with its evaluated source route."""
+        with self._mutation():
             self._require_current(cycle)
-            previous = self._current.get(key)
-            if previous is not None:
-                if previous.fingerprint == fingerprint:
-                    return None
-            transition = AcceptedStateTransition(built.fact, self._allocate_order(cycle))
-            self._current[key] = _CurrentState(transition, fingerprint)
-            return transition
+            if type(producer) is not VariableRouteStateProducer:
+                raise TypeError("Variable state admission requires a bound analyzer producer")
+            producer.require_generation(cycle.generation)
+            built = producer.build(
+                value=value,
+                when=cycle.when,
+                correlation_id=cycle.correlation_id,
+                confidence=confidence,
+                route_fingerprint=route_fingerprint,
+                available=available,
+                evidence={} if evidence is _OMITTED else evidence,
+            )
+            return self._accept_built(cycle, built)
+
+    def _accept_built(
+        self, cycle: StateCycleContext, built: FactBuildResult
+    ) -> AcceptedStateTransition | None:
+        key = fact_identity_key(built.fact)
+        fingerprint = fact_change_fingerprint(built.fact)
+        if built.diagnostics:
+            self._report_diagnostics(built.diagnostics)
+        self._require_current(cycle)
+        previous = self._current.get(key)
+        if previous is not None and previous.fingerprint == fingerprint:
+            return None
+        transition = AcceptedStateTransition(built.fact, self._allocate_order(cycle))
+        self._current[key] = _CurrentState(transition, fingerprint)
+        return transition

@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: the state coordinator now admits
+> generation-fenced variable-route analyzer outputs with ordinary state
+> comparison and append order; see final checkpoint and
+> `testing/C1_VARIABLE_ROUTE_ADMISSION.md`.
+
 > Latest C1 prerequisite — 2026-10-23: Fusion staging now freezes each
 > rule's same-cycle downstream recomputation order for targeted deadline
 > callbacks; see final checkpoint and `testing/C1_FUSION_TARGETED_DAG_ORDER.md`.
@@ -6511,3 +6516,18 @@ callback to fresh in-memory input resolution, stability decisions and this
 targeted order, then compose the active C1 generation. Numeric Formula
 unit-claim validation awaits the user's external spec analysis. Planning
 `0ca57a3` was read only. No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 variable-route state admission, 2026-10-23
+
+Added `StateAcceptanceCoordinator.accept_variable` for a bound analyzer port
+with an evaluated route digest. Fixed and variable producers now share the
+same diagnostic, complete fingerprint, live-index and append-order step;
+the active generation is checked before build and after diagnostics. Focused
+state acceptance 42 and full V3 3,471 passed with seed 3145 and the
+session-local Hypothesis no-deadline profile; three selected mutants killed;
+Ruff lint/format, mypy 155 sources and diff check passed. Evidence:
+`testing/C1_VARIABLE_ROUTE_ADMISSION.md`. Next: connect fresh in-memory Fusion
+input resolution, targeted DAG order, stability decisions and variable-route
+admission under one cycle lease. Numeric Formula unit-claim validation still
+awaits the external contract analysis. Planning `0ca57a3` was read only.
+No active generation is claimed. No push or merge.
