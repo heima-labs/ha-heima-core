@@ -1,5 +1,11 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: the pure Formula result boundary now
+> checks available-input floor, ordered inputs, result variants, confidence
+> and payload validity; see final checkpoint and
+> `testing/C1_FORMULA_RESULT_BOUNDARY.md`. Fusion cycle integration and core
+> numeric/environmental formulas remain.
+
 > Latest C1 prerequisite — 2026-10-23: Fusion staging now resolves each
 > Formula against the frozen core registry, compiles immutable configuration,
 > validates exact previous-cycle self-memory and the core destination rule;
@@ -6336,3 +6342,17 @@ selected Fusion mutants killed; Ruff, mypy 149 sources and diff check passed.
 Evidence: `testing/C1_FORMULA_FUSION_BINDING.md`. Next: implement required
 closed core formulas and runtime Fusion evaluator, then compose full C1
 generation. No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 Formula result boundary, 2026-10-23
+
+Added pure `evaluate_formula_result` to call a staged core Formula only after
+its available-input floor is met, with all declared facts in order. It
+validates result variant and mode, confidence population or inherited source,
+and Layer-1 value shape; invalid results and compute failures yield an
+unavailable result marked for a producer diagnostic. Focused tests and full
+V3 3,425 passed with seed 3145 and the session-local Hypothesis no-deadline
+profile; six selected Formula mutants killed; Ruff lint/format, mypy 149
+sources and diff check passed. Evidence:
+`testing/C1_FORMULA_RESULT_BOUNDARY.md`. Next: typed numeric claims and core
+formula definitions, then Fusion cycle execution and generation composition.
+No active generation is claimed. No push or merge.

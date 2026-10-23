@@ -8,6 +8,7 @@ from typing import Literal, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.house_facts import HouseFact
+from ..contracts.payloads import freeze_house_fact_value
 
 type FormulaConfidenceMode = Literal["continuous", "categorical", "inherit_input"]
 
@@ -32,6 +33,17 @@ class InheritedFormulaResult:
 
 
 type FormulaResult = ContinuousFormulaResult | CategoricalFormulaResult | InheritedFormulaResult
+
+
+@dataclass(frozen=True, slots=True)
+class FormulaEvaluation:
+    value: object = None
+    confidence: float | None = None
+    contract_violation: bool = False
+
+    @property
+    def available(self) -> bool:
+        return self.confidence is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,3 +174,61 @@ class CoreFormulaRegistry:
             return self._frozen[formula_id]
         except KeyError as error:
             raise ValueError("Formula id is not registered by core") from error
+
+
+def evaluate_formula_result(
+    formula: RegisteredFormula,
+    facts: Sequence[HouseFact],
+    binding: ResolvedFormulaBinding,
+) -> FormulaEvaluation:
+    """Execute one staged formula and validate its declared result mode."""
+    if type(formula) is not RegisteredFormula or type(binding) is not ResolvedFormulaBinding:
+        raise TypeError("Formula evaluation requires a staged core binding")
+    if any(type(fact) is not HouseFact for fact in facts):
+        raise TypeError("Formula inputs require concrete HouseFacts")
+    if sum(fact.how.available for fact in facts) < formula.min_inputs:
+        return FormulaEvaluation()
+    try:
+        result = formula.compute(facts, binding.compiled_configuration)
+        if result is None:
+            return FormulaEvaluation()
+        value: object
+        if formula.confidence_mode == "continuous" and type(result) is ContinuousFormulaResult:
+            if type(result.value) is not float or not isfinite(result.value):
+                return FormulaEvaluation(contract_violation=True)
+            if (
+                type(result.dispersion) not in (int, float)
+                or not isfinite(float(result.dispersion))
+                or result.dispersion < 0
+            ):
+                return FormulaEvaluation(contract_violation=True)
+            assert formula.scale is not None and formula.floor is not None
+            confidence = max(formula.floor, 1.0 - result.dispersion / formula.scale)
+            value = result.value
+        elif formula.confidence_mode == "categorical" and type(result) is CategoricalFormulaResult:
+            if (
+                type(result.support) not in (int, float)
+                or type(result.total) not in (int, float)
+                or not isfinite(float(result.support))
+                or not isfinite(float(result.total))
+                or result.total <= 0
+                or not 0 <= result.support <= result.total
+            ):
+                return FormulaEvaluation(contract_violation=True)
+            confidence = result.support / result.total
+            value = result.value
+        elif formula.confidence_mode == "inherit_input" and type(result) is InheritedFormulaResult:
+            index = result.confidence_input_index
+            if type(index) is not int or not 0 <= index < len(facts):
+                return FormulaEvaluation(contract_violation=True)
+            source = facts[index]
+            if not source.how.available or source.how.confidence is None:
+                return FormulaEvaluation(contract_violation=True)
+            confidence = source.how.confidence
+            value = result.value
+        else:
+            return FormulaEvaluation(contract_violation=True)
+        frozen = freeze_house_fact_value(value)
+        return FormulaEvaluation(frozen.value, confidence)
+    except Exception:
+        return FormulaEvaluation(contract_violation=True)

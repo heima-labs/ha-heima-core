@@ -28,6 +28,24 @@ MUTATIONS = (
         "    frozen = value",
         "configuration_is_bounded",
     ),
+    (
+        "call_compute_below_floor",
+        "    if sum(fact.how.available for fact in facts) < formula.min_inputs:",
+        "    if False:",
+        "formula_result_modes_and_unavailable_floor",
+    ),
+    (
+        "accept_invalid_inherited_index",
+        "            if type(index) is not int or not 0 <= index < len(facts):",
+        "            if False:",
+        "formula_result_contract_violations_are_unavailable",
+    ),
+    (
+        "skip_result_payload_validation",
+        "        frozen = freeze_house_fact_value(value)",
+        "        frozen = type('Unchecked', (), {'value': value})()",
+        "formula_result_contract_violations_are_unavailable",
+    ),
 )
 
 

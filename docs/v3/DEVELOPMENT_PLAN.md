@@ -315,6 +315,9 @@ Il catalogo Formula bootstrap-only e il confine JSON sono verificati in
 `testing/C1_FORMULA_REGISTRY_CORE.md`; il binding Formula con permessi
 `previous_cycle` e destinazione core è verificato in
 `testing/C1_FORMULA_FUSION_BINDING.md`. Formule core ed esecuzione restano aperte.
+Il confine comune di esecuzione Formula, inclusi floor di disponibilità,
+validazione del risultato e confidence, è verificato in
+`testing/C1_FORMULA_RESULT_BOUNDARY.md`; la valutazione Fusion integrata resta aperta.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e
