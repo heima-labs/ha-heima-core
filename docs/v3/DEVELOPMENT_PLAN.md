@@ -348,6 +348,10 @@ La risoluzione degli input Fusion conserva le posizioni configurate, usa la
 memoria del ciclo precedente solo per self-memory Formula e materializza
 assenze indisponibili solo per la valutazione; prova in
 `testing/C1_FUSION_INPUT_RESOLUTION.md`. Resta il binding dei port al ciclo.
+Le viste live sono ora collegate all'indice di stato e allo snapshot sigillato
+attraverso una chiave WHAT+WHERE validata; prova in
+`testing/C1_FUSION_LIVE_INPUT_VIEWS.md`. Resta il fallback del produttore
+autentico e l'esecuzione del callback sotto lease.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

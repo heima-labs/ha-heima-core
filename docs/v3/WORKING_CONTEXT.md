@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: Fusion current and previous-cycle
+> reads now bind to the state coordinator and sealed prior snapshot through
+> validated exact state keys; see final checkpoint and
+> `testing/C1_FUSION_LIVE_INPUT_VIEWS.md`.
+
 > Latest C1 prerequisite — 2026-10-23: Fusion input resolution now separates
 > current facts from sealed previous-cycle self-memory and preserves unavailable
 > positions; see final checkpoint and `testing/C1_FUSION_INPUT_RESOLUTION.md`.
@@ -6550,3 +6555,18 @@ ports to actual cycle views and staged producers, then connect targeted DAG
 order, stability and variable-route admission. Numeric Formula unit-claim
 validation awaits the external analysis. Planning `0ca57a3` was read only.
 No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 Fusion live input views, 2026-10-23
+
+Added `state_identity_key` to construct a validated exact state lookup key
+without building a fact. `resolve_fusion_from_live_state` now binds Fusion's
+current refs to the coordinator's live index and self-memory refs to a sealed
+`PreviousCycleSnapshot`, with declared-key checking and a caller-owned
+unavailable fallback. Focused contract/input tests 60 and full V3 3,480
+passed with seed 3145 and the session-local Hypothesis no-deadline profile;
+three selected mutants killed; Ruff lint/format, mypy 156 sources and diff
+check passed. Evidence: `testing/C1_FUSION_LIVE_INPUT_VIEWS.md`. Next: bind
+unavailable fallbacks to authentic staged producer ports, then execute the
+Fusion DAG and timer callbacks under one cycle lease. Numeric Formula
+unit-claim validation awaits the external analysis. Planning `0ca57a3`
+was read only. No active generation is claimed. No push or merge.

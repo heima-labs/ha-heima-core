@@ -2,8 +2,11 @@
 
 from collections.abc import Callable
 
+from ..contracts.fact_state import state_identity_key
 from ..contracts.house_facts import HouseFact
 from .fusion_staging import FactRef, FormulaStrategy, FusionRule
+from .previous_cycle import PreviousCycleSnapshot
+from .state_acceptance import StateAcceptanceCoordinator
 
 type FactRefRead = Callable[[FactRef], HouseFact | None]
 type UnavailableFact = Callable[[FactRef], HouseFact]
@@ -47,3 +50,28 @@ def resolve_fusion_inputs(
             raise ValueError("Resolved Fusion input differs from its staged FactRef")
         resolved.append(fact)
     return tuple(resolved)
+
+
+def resolve_fusion_from_live_state(
+    rule: FusionRule,
+    *,
+    states: StateAcceptanceCoordinator,
+    previous: PreviousCycleSnapshot,
+    unavailable: UnavailableFact,
+) -> tuple[HouseFact, ...]:
+    """Bind current state and sealed prior view without HA or storage reads."""
+    if type(states) is not StateAcceptanceCoordinator:
+        raise TypeError("Fusion current reads require the state coordinator")
+    if type(previous) is not PreviousCycleSnapshot:
+        raise TypeError("Fusion prior reads require a sealed snapshot")
+
+    def read_current(ref: FactRef) -> HouseFact | None:
+        transition = states.current(state_identity_key(ref.fact_type, ref.where))
+        return None if transition is None else transition.fact
+
+    def read_previous(ref: FactRef) -> HouseFact | None:
+        return previous.read(state_identity_key(ref.fact_type, ref.where))
+
+    return resolve_fusion_inputs(
+        rule, read_current=read_current, read_previous=read_previous, unavailable=unavailable
+    )

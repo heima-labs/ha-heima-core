@@ -4,15 +4,34 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from custom_components.heima.v3.contracts.fact_sources import FactSource
+from custom_components.heima.v3.contracts.fact_sources import FactSource, FactSourceFingerprint
+from custom_components.heima.v3.contracts.fact_state import state_identity_key
+from custom_components.heima.v3.contracts.fact_types import FactTypeClaim
+from custom_components.heima.v3.contracts.generations import (
+    ComposedGenerationManifest,
+    LayerGenerationRef,
+)
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.location import Location
-from custom_components.heima.v3.runtime.fusion_inputs import resolve_fusion_inputs
+from custom_components.heima.v3.runtime.fusion_inputs import (
+    resolve_fusion_from_live_state,
+    resolve_fusion_inputs,
+)
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
     FormulaStrategy,
     FusionRule,
+)
+from custom_components.heima.v3.runtime.previous_cycle import PreviousCycleOwner
+from custom_components.heima.v3.runtime.producer_staging import (
+    StaticStateClaim,
+    compose_fact_producers,
+)
+from custom_components.heima.v3.runtime.state_acceptance import StateAcceptanceCoordinator
+from custom_components.heima.v3.runtime.state_producers import (
+    FixedStateProducerRegistration,
+    prepare_state_producer_generation,
 )
 
 WHERE = Location("casa")
@@ -37,6 +56,37 @@ def _rule(*refs):
     return FusionRule("formula", refs, FormulaStrategy("core.memory"), MEMORY.fact_type, WHERE)
 
 
+def _live_states():
+    claim = StaticStateClaim(CURRENT.fact_type, WHERE, "layer2.registry")
+    manifest = ComposedGenerationManifest(
+        "generation",
+        None,
+        tuple(
+            LayerGenerationRef(layer, layer, layer + "-fp")
+            for layer in ("layer2", "layer3", "layer4", "layer5", "layer6")
+        ),
+        "impact",
+        (),
+        "system",
+        WHEN,
+    )
+    composition = compose_fact_producers(
+        type_claims=(FactTypeClaim(CURRENT.fact_type, "layer2.registry", "state"),),
+        state_claims=(claim,),
+        room_ids=frozenset(),
+        zone_ids=frozenset(),
+    )
+    source = FactSourceFingerprint("sensor", "sensor", None, "heima", "semantic", None)
+    prepared = prepare_state_producer_generation(
+        manifest, composition, (FixedStateProducerRegistration(claim, source),)
+    )
+    states = StateAcceptanceCoordinator(lambda: prepared, lambda _diagnostics: None)
+    producer = prepared.bind(claim, lambda: prepared)
+    cycle = states.begin_cycle(WHEN, "cycle")
+    states.accept(cycle, producer, value=9, confidence=0.8)
+    return states
+
+
 def test_current_and_previous_reads_keep_positions_and_never_cross_views():
     rule = _rule(CURRENT, MEMORY)
     current, previous = _fact(CURRENT, value=4), _fact(MEMORY, value=3)
@@ -58,6 +108,43 @@ def test_current_and_previous_reads_keep_positions_and_never_cross_views():
     )
     assert result == (current, previous)
     assert calls == [("current", CURRENT), ("previous", MEMORY)]
+
+
+def test_live_state_adapter_reads_current_index_and_sealed_prior_snapshot():
+    states = _live_states()
+    key = state_identity_key(MEMORY.fact_type, MEMORY.where)
+    owner = PreviousCycleOwner((key,))
+    prior = _fact(MEMORY, value=3)
+    owner.seal(1, WHEN, ((key, prior),))
+    sealed = owner.snapshot()
+    result = resolve_fusion_from_live_state(
+        _rule(CURRENT, MEMORY),
+        states=states,
+        previous=sealed,
+        unavailable=lambda _ref: pytest.fail("Both inputs are present"),
+    )
+    assert result[0].value == 9
+    assert result[1] is prior
+
+
+def test_live_adapter_first_cycle_uses_unavailable_memory_without_disk_read():
+    states = _live_states()
+    owner = PreviousCycleOwner((state_identity_key(MEMORY.fact_type, MEMORY.where),))
+    result = resolve_fusion_from_live_state(
+        _rule(CURRENT, MEMORY),
+        states=states,
+        previous=owner.snapshot(),
+        unavailable=lambda ref: _fact(ref, available=False),
+    )
+    assert result[0].value == 9
+    assert result[1].how.available is False
+    with pytest.raises(KeyError, match="not declared"):
+        resolve_fusion_from_live_state(
+            _rule(CURRENT, MEMORY),
+            states=states,
+            previous=PreviousCycleOwner(()).snapshot(),
+            unavailable=lambda ref: _fact(ref, available=False),
+        )
 
 
 @pytest.mark.parametrize("missing", [CURRENT, MEMORY])

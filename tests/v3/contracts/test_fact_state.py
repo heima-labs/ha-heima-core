@@ -16,6 +16,7 @@ from custom_components.heima.v3.contracts.fact_state import (
     FactIdentityKey,
     fact_change_fingerprint,
     fact_identity_key,
+    state_identity_key,
 )
 from custom_components.heima.v3.contracts.house_facts import HouseFact, build_house_fact
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
@@ -220,6 +221,16 @@ def test_exact_envelopes_and_source_projection():
             setattr(record, field, None)
     assert change.__eq__(object()) is NotImplemented
     assert change != object()
+
+
+def test_staged_state_lookup_key_matches_builder_identity():
+    built = fact()
+    assert state_identity_key(built.fact_type, built.where) == fact_identity_key(built)
+    assert hash(state_identity_key(built.fact_type, built.where)) == hash(fact_identity_key(built))
+    with pytest.raises(TypeError, match="Location"):
+        state_identity_key(built.fact_type, object())
+    with pytest.raises(ValueError):
+        state_identity_key("bad.*", built.where)
 
 
 @pytest.mark.parametrize("record", [FactIdentityKey, FactChangeFingerprint])

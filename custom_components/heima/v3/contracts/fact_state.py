@@ -6,6 +6,7 @@ from types import MappingProxyType
 
 from .canonical_json import canonical_json_bytes
 from .fact_sources import FactSourceFingerprint, fact_source_fingerprint
+from .fact_types import validate_fact_type
 from .house_facts import HouseFact
 from .location import Location
 
@@ -49,6 +50,18 @@ def fact_identity_key(fact: HouseFact) -> FactIdentityKey:
     key = object.__new__(FactIdentityKey)
     object.__setattr__(key, "fact_type", fact.fact_type)
     object.__setattr__(key, "where", fact.where)
+    return key
+
+
+def state_identity_key(fact_type: str, where: Location) -> FactIdentityKey:
+    """Construct a validated exact state lookup key from a staged claim."""
+    validate_fact_type(fact_type)
+    if type(where) is not Location:
+        raise TypeError("State lookup requires a concrete Location")
+    Location.__post_init__(where)
+    key = object.__new__(FactIdentityKey)
+    object.__setattr__(key, "fact_type", fact_type)
+    object.__setattr__(key, "where", where)
     return key
 
 
