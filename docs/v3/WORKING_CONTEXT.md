@@ -6674,3 +6674,18 @@ profiles in `validate_binding`, then implement correlated-group computation
 and core registration. Numeric Formula unit-claim validation awaits the user's
 external spec analysis. Planning `0ca57a3` was read only. No active generation
 is claimed. No push or merge.
+
+## Checkpoint — C1 physical-evidence computation, 2026-10-23
+
+Added pure correlated-group voting for the typed physical-evidence Formula
+plan. Available non-booleans become contract violations through the common
+result boundary; conflicted groups contribute no vote; the primary/immediate
+true path and required-for-false groups follow Layer 2 §5.3. Focused 19 and
+full V3 3,521 passed with seed 3145 and the session-local Hypothesis
+no-deadline profile; three selected mutants killed; Ruff lint/format, mypy
+161 sources and diff check passed. Evidence:
+`testing/C1_PHYSICAL_EVIDENCE_COMPUTE.md`. Next: staged Sensor profile
+binding and core registration, then full C1 composition. The
+`validate_binding` claim-context signature awaits the user's external spec
+analysis. Planning `0ca57a3` was read only. No active generation is claimed.
+No push or merge.

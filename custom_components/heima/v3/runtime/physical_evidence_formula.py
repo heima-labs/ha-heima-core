@@ -1,9 +1,12 @@
 """Closed configuration compiler for the core physical-evidence formula."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from typing import Literal, cast
+
+from ..contracts.house_facts import HouseFact
+from .formula_registry import CategoricalFormulaResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,6 +21,20 @@ class PhysicalEvidenceBinding:
 @dataclass(frozen=True, slots=True)
 class PhysicalEvidenceWeightedConfig:
     bindings: tuple[PhysicalEvidenceBinding, ...]
+    true_threshold: float
+    false_threshold: float
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedPhysicalEvidenceBinding:
+    binding: PhysicalEvidenceBinding
+    admission: Literal["immediate", "corroborating"]
+    correlation_group: str
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedPhysicalEvidencePlan:
+    bindings: tuple[ResolvedPhysicalEvidenceBinding, ...]
     true_threshold: float
     false_threshold: float
 
@@ -90,3 +107,67 @@ def compile_physical_evidence_configuration(
     if true_threshold > true_total or false_threshold > false_total:
         raise ValueError("Physical evidence threshold exceeds configured weight")
     return PhysicalEvidenceWeightedConfig(tuple(bindings), true_threshold, false_threshold)
+
+
+def compute_physical_evidence(
+    facts: Sequence[HouseFact], configuration: object
+) -> CategoricalFormulaResult | None:
+    """Reduce correlated observations before directional weighted voting."""
+    if type(configuration) is not ResolvedPhysicalEvidencePlan:
+        raise TypeError("Physical evidence needs a resolved core plan")
+    plan = configuration
+    if len(facts) != len(plan.bindings):
+        raise ValueError("Physical evidence input count differs from its plan")
+    groups: dict[str, list[tuple[bool, float, ResolvedPhysicalEvidenceBinding]]] = {}
+    required_false = {
+        item.correlation_group for item in plan.bindings if item.binding.required_for_false
+    }
+    for item in plan.bindings:
+        index = item.binding.input_index
+        if not 0 <= index < len(facts):
+            raise ValueError("Physical evidence binding index is outside input count")
+        fact = facts[index]
+        if type(fact) is not HouseFact:
+            raise TypeError("Physical evidence needs concrete HouseFacts")
+        if not fact.how.available:
+            continue
+        if type(fact.value) is not bool:
+            raise ValueError("Available physical evidence must be exact boolean")
+        confidence = fact.how.confidence
+        if confidence is None:
+            raise ValueError("Available physical evidence needs confidence")
+        groups.setdefault(item.correlation_group, []).append((fact.value, confidence, item))
+    true_score = false_score = total = 0.0
+    immediate = False
+    represented_false: set[str] = set()
+    for group, observations in groups.items():
+        directions = {value for value, _, _ in observations}
+        if len(directions) != 1:
+            continue
+        direction = next(iter(directions))
+        selected = max(
+            observations,
+            key=lambda observation: (
+                (
+                    observation[2].binding.true_weight
+                    if direction
+                    else observation[2].binding.false_weight
+                )
+                * observation[1]
+            ),
+        )
+        _, confidence, item = selected
+        if direction:
+            true_score += item.binding.true_weight * confidence
+            total += item.binding.true_weight
+            if item.binding.role == "primary" and item.admission == "immediate":
+                immediate = True
+        else:
+            false_score += item.binding.false_weight * confidence
+            total += item.binding.false_weight
+            represented_false.add(group)
+    if immediate or true_score >= plan.true_threshold:
+        return CategoricalFormulaResult(True, true_score, total)
+    if required_false <= represented_false and false_score >= plan.false_threshold:
+        return CategoricalFormulaResult(False, false_score, total)
+    return None

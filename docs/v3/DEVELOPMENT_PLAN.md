@@ -375,6 +375,10 @@ La configurazione JSON della Formula core `physical_evidence.weighted_evidence`
 è compilata in un tipo immutabile con indici, pesi e soglie validati; prova
 in `testing/C1_PHYSICAL_EVIDENCE_CONFIG.md`. Restano il binding dei profili
 Sensor, la valutazione e la registrazione core.
+La valutazione pura dell'evidenza fisica riduce i gruppi correlati, scarta
+i conflitti e calcola scorciatoia immediata, soglie e confidence categorica;
+prova in `testing/C1_PHYSICAL_EVIDENCE_COMPUTE.md`. Restano binding Sensor e
+registrazione nel catalogo core.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e
