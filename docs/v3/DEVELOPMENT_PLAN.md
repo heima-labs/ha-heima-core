@@ -332,6 +332,9 @@ ancora legarlo ai claim Fusion autentici.
 L'assemblaggio di un singolo fatto Fusion da valutazione, route e port
 attivo è verificato in `testing/C1_FUSION_FACT_COMPOSITION.md`; dwell/grace,
 ciclo DAG e composer generazionale restano aperti.
+Il nucleo puro dwell/grace con token e scadenze è verificato in
+`testing/C1_FUSION_STABILITY_RUNTIME.md`; l'adapter `AtJob` e il ciclo DAG
+restano aperti.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

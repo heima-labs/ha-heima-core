@@ -1,5 +1,11 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: pure Fusion dwell and unavailable
+> grace transitions now carry generation/token deadlines; see final checkpoint
+> and `testing/C1_FUSION_STABILITY_RUNTIME.md`. The user requested a Claude
+> analysis prompt for the numeric Formula unit-claim gap; planning remains
+> untouched and no contract decision has been made.
+
 > Latest C1 prerequisite — 2026-10-23: one resolved Fusion rule now builds
 > an analyzer `HouseFact` from generic or version-matched Formula evaluation,
 > source route and an active-generation port; see final checkpoint and
@@ -6449,3 +6455,21 @@ no-deadline profile; three selected mutants killed; Ruff lint/format, mypy
 then the complete DAG cycle and C1 generation composition. The numeric
 Formula validator's unit-claim context remains a planning-contract question.
 No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 Fusion stability runtime core, 2026-10-23
+
+Added pure ephemeral `FusionStabilityState` transitions and deadline tokens
+for symmetric or directional dwell and bounded unavailability grace. Raw
+candidate unavailability cancels pending dwell; repeated values retain their
+original due time; stale generation/token callbacks are inert; a valid due
+uses the latest recomputed candidate. Same-value confidence or source-route
+changes commit immediately by complete `FactChangeFingerprint`, while
+canonical value identity keeps boolean `True` distinct from numeric `1`.
+Focused 8 and full V3 3,459 passed with seed 3145 and the session-local
+Hypothesis no-deadline profile; four selected mutants killed; Ruff
+lint/format, mypy 154 sources and diff check passed. Evidence:
+`testing/C1_FUSION_STABILITY_RUNTIME.md`. Next: bind deadlines to Layer-0
+elapsed `AtJob` and complete the DAG cycle owner. Numeric Formula unit-claim
+validation remains a planning-contract question; the user requested a Claude
+analysis prompt and explicitly kept planning read-only. No active generation
+is claimed. No push or merge.
