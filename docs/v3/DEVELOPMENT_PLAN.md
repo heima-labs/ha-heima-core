@@ -338,6 +338,9 @@ restano aperti.
 L'adapter elapsed `AtJob` è verificato in
 `testing/C1_FUSION_DEADLINE_ATJOB.md`; il callback deve ancora essere
 connesso al ricalcolo mirato del DAG.
+L'ordine di ricalcolo mirato per ciascuna regola Fusion è congelato nello
+staging in `testing/C1_FUSION_TARGETED_DAG_ORDER.md`; il callback deve ancora
+eseguire il ciclo e pubblicare gli esiti.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

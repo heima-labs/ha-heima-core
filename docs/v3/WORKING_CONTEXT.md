@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: Fusion staging now freezes each
+> rule's same-cycle downstream recomputation order for targeted deadline
+> callbacks; see final checkpoint and `testing/C1_FUSION_TARGETED_DAG_ORDER.md`.
+
 > Latest C1 prerequisite — 2026-10-23: Fusion dwell/grace deadline intents
 > now arm Layer-0 elapsed `AtJob`s with captured generation/token callbacks;
 > see final checkpoint and `testing/C1_FUSION_DEADLINE_ATJOB.md`.
@@ -6492,3 +6496,18 @@ that recomputes a targeted rule and its DAG dependents on callback, then
 compose the active C1 generation. Numeric Formula unit-claim validation
 still awaits the planning decision; the planning worktree was not changed.
 No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 Fusion targeted DAG order, 2026-10-23
+
+Added immutable `FusionCandidate.recompute_order_by_id` at staging. Each
+entry contains the root rule and every same-cycle dependent in the existing
+topological order, deduplicating diamond paths and excluding independent
+rules. Validated `previous_cycle` self-memory contributes no edge. Focused
+Fusion staging 15 and full V3 3,467 passed with seed 3145 and the session-local
+Hypothesis no-deadline profile; three selected mutants killed; Ruff
+lint/format, mypy 155 sources and diff check passed. Evidence:
+`testing/C1_FUSION_TARGETED_DAG_ORDER.md`. Next: connect the deadline
+callback to fresh in-memory input resolution, stability decisions and this
+targeted order, then compose the active C1 generation. Numeric Formula
+unit-claim validation awaits the user's external spec analysis. Planning
+`0ca57a3` was read only. No active generation is claimed. No push or merge.

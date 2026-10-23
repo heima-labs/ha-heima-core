@@ -24,7 +24,9 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     WeightedQuorumStrategy,
     stage_fusion_candidates,
 )
-from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
+from custom_components.heima.v3.runtime.mapping_interpretation import (
+    stage_mapping_interpretation,
+)
 from custom_components.heima.v3.runtime.read_binding_inventory import (
     StagedSensorRead,
     StateReadBinding,
@@ -60,7 +62,9 @@ def _stage(*rules, sensors=None, formulas=None):
         (Room("living", None, "Living", 0), Room("bed", None, "Bedroom", 0)),
         ha_area_names={},
     )
-    zones = stage_zones((Zone("ground", "Ground", frozenset({"living", "bed"})),), (), rooms=rooms)
+    zones = stage_zones(
+        (Zone("ground", "Ground", frozenset({"living", "bed"})),), (), rooms=rooms
+    )
     sensor_defs = (
         (
             _sensor("motion", "motion.seen", LIVING),
@@ -86,7 +90,8 @@ def _formulas(*, validator=None, min_inputs=1):
             min_inputs,
             "inherit_input",
             lambda configuration: configuration,
-            validator or (lambda _rule, _strategy, compiled: ResolvedFormulaBinding(compiled)),
+            validator
+            or (lambda _rule, _strategy, compiled: ResolvedFormulaBinding(compiled)),
             lambda _facts, _compiled: None,
         )
     )
@@ -106,13 +111,64 @@ def _rule(name, inputs, produces, where=HOUSE, strategy=None, stability=None):
 
 
 def test_chained_fusion_dag_is_sorted_independent_of_input_order():
-    first = _rule("a", (FactRef("motion.seen", LIVING),), "motion.copy", LIVING, DirectStrategy())
-    second = _rule("b", (FactRef("motion.copy", LIVING), FactRef("door.open", BED)), "house.active")
-    third = _rule("c", (FactRef("house.active", HOUSE),), "house.flag", HOUSE, DirectStrategy())
+    first = _rule(
+        "a", (FactRef("motion.seen", LIVING),), "motion.copy", LIVING, DirectStrategy()
+    )
+    second = _rule(
+        "b", (FactRef("motion.copy", LIVING), FactRef("door.open", BED)), "house.active"
+    )
+    third = _rule(
+        "c", (FactRef("house.active", HOUSE),), "house.flag", HOUSE, DirectStrategy()
+    )
     for order in permutations((first, second, third)):
         candidate = _stage(*order)
         assert candidate.evaluation_order == ("a", "b", "c")
+        assert candidate.recompute_order_by_id == {
+            "a": ("a", "b", "c"),
+            "b": ("b", "c"),
+            "c": ("c",),
+        }
         assert len(candidate.producers.state_claims) == 5
+
+
+def test_targeted_recompute_closure_deduplicates_diamond_and_excludes_sibling():
+    first = _rule("a", (FactRef("motion.seen", LIVING),), "motion.copy", LIVING)
+    left = _rule("b", (FactRef("motion.copy", LIVING),), "house.left")
+    right = _rule("c", (FactRef("motion.copy", LIVING),), "house.right")
+    joined = _rule(
+        "d",
+        (FactRef("house.left", HOUSE), FactRef("house.right", HOUSE)),
+        "house.joined",
+    )
+    sibling = _rule("e", (FactRef("door.open", BED),), "house.sibling")
+    candidate = _stage(joined, sibling, right, first, left)
+    assert candidate.recompute_order_by_id == {
+        "a": ("a", "b", "c", "d"),
+        "b": ("b", "d"),
+        "c": ("c", "d"),
+        "d": ("d",),
+        "e": ("e",),
+    }
+    with pytest.raises(TypeError):
+        candidate.recompute_order_by_id["a"] = ()
+
+
+@settings(max_examples=12)
+@given(st.integers(min_value=1, max_value=7))
+def test_property_chain_recompute_is_topological_suffix(length):
+    rules = []
+    for index in range(length):
+        source = (
+            FactRef("motion.seen", LIVING)
+            if index == 0
+            else FactRef(f"chain.value{index - 1}", HOUSE)
+        )
+        rules.append(_rule(f"rule{index}", (source,), f"chain.value{index}"))
+    candidate = _stage(*reversed(rules))
+    for index in range(length):
+        assert candidate.recompute_order_by_id[f"rule{index}"] == tuple(
+            f"rule{other}" for other in range(index, length)
+        )
 
 
 def test_duplicate_output_id_missing_input_and_cycles_rejected():
@@ -132,10 +188,24 @@ def test_duplicate_output_id_missing_input_and_cycles_rejected():
 
 def test_strategy_arity_weight_and_location_gates():
     with pytest.raises(ValueError, match="same-location"):
-        _stage(_rule("a", (FactRef("motion.seen", LIVING),), "house.copy", HOUSE, DirectStrategy()))
+        _stage(
+            _rule(
+                "a",
+                (FactRef("motion.seen", LIVING),),
+                "house.copy",
+                HOUSE,
+                DirectStrategy(),
+            )
+        )
     with pytest.raises(ValueError, match="min_available"):
         _stage(
-            _rule("a", (FactRef("motion.seen", LIVING),), "house.vote", HOUSE, UnanimityStrategy(2))
+            _rule(
+                "a",
+                (FactRef("motion.seen", LIVING),),
+                "house.vote",
+                HOUSE,
+                UnanimityStrategy(2),
+            )
         )
     with pytest.raises(ValueError, match="unknown input or invalid weight"):
         _stage(
@@ -255,6 +325,7 @@ def test_formula_previous_cycle_requires_exact_authorized_self_memory():
     )
     candidate = _stage(rule, formulas=permitted)
     assert candidate.evaluation_order == ("memory",)
+    assert candidate.recompute_order_by_id["memory"] == ("memory",)
     assert candidate.stability_paths["memory"].to_true_path == ("memory",)
     with pytest.raises(ValueError, match="exact previous-cycle positions"):
         _stage(rule, formulas=_formulas())
@@ -300,7 +371,13 @@ def test_formula_destination_rule_is_core_declared():
     assert _stage(rule, formulas=first_input).evaluation_order == ("difference",)
     with pytest.raises(ValueError, match="first input"):
         _stage(
-            _rule("wrong", rule.inputs, "room.difference", BED, FormulaStrategy("test.formula")),
+            _rule(
+                "wrong",
+                rule.inputs,
+                "room.difference",
+                BED,
+                FormulaStrategy("test.formula"),
+            ),
             formulas=first_input,
         )
 
@@ -362,9 +439,16 @@ def test_stability_paths_sum_directional_delays_and_keep_instant_on():
 
 def test_symmetric_window_adds_to_both_paths_and_ties_are_deterministic():
     a = _rule(
-        "a", (FactRef("motion.seen", LIVING),), "motion.a", LIVING, DirectStrategy(), Window(5)
+        "a",
+        (FactRef("motion.seen", LIVING),),
+        "motion.a",
+        LIVING,
+        DirectStrategy(),
+        Window(5),
     )
-    b = _rule("b", (FactRef("door.open", BED),), "door.b", BED, DirectStrategy(), Window(5))
+    b = _rule(
+        "b", (FactRef("door.open", BED),), "door.b", BED, DirectStrategy(), Window(5)
+    )
     combined = _rule(
         "combined",
         (FactRef("motion.a", LIVING), FactRef("door.b", BED)),
@@ -394,10 +478,14 @@ def test_directional_stability_is_only_for_boolean_strategy():
 
 
 @settings(max_examples=20)
-@given(st.lists(st.integers(min_value=0, max_value=8), min_size=1, max_size=6, unique=True))
+@given(
+    st.lists(st.integers(min_value=0, max_value=8), min_size=1, max_size=6, unique=True)
+)
 def test_property_independent_fusions_have_stable_sorted_order(ids):
     rules = tuple(
         _rule(f"f{number}", (FactRef("motion.seen", LIVING),), f"copy.value_{number}")
         for number in ids
     )
-    assert _stage(*rules).evaluation_order == tuple(sorted(rule.fusion_id for rule in rules))
+    assert _stage(*rules).evaluation_order == tuple(
+        sorted(rule.fusion_id for rule in rules)
+    )

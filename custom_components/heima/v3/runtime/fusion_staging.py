@@ -17,7 +17,11 @@ from .formula_registry import (
     ResolvedFormulaBinding,
     freeze_formula_configuration,
 )
-from .producer_staging import ComposedFactProducers, StaticStateClaim, compose_fact_producers
+from .producer_staging import (
+    ComposedFactProducers,
+    StaticStateClaim,
+    compose_fact_producers,
+)
 from .room_staging import StagedRoomInventory
 from .sensor_staging import SensorCandidate
 from .zone_staging import StagedZoneInventory
@@ -75,7 +79,9 @@ class FormulaStrategy:
         if type(self.formula_id) is not str or not self.formula_id:
             raise ValueError("Formula needs a nonempty core id")
         canonical_json_bytes(self.formula_id)
-        object.__setattr__(self, "configuration", freeze_formula_configuration(self.configuration))
+        object.__setattr__(
+            self, "configuration", freeze_formula_configuration(self.configuration)
+        )
 
 
 type FusionStrategy = (
@@ -139,8 +145,13 @@ class FusionRule:
                 Window.__post_init__(self.stability)
             elif type(self.stability) is Stability:
                 Stability.__post_init__(self.stability)
-                if type(self.strategy) not in (UnanimityStrategy, WeightedQuorumStrategy):
-                    raise ValueError("Directional Stability requires a boolean strategy")
+                if type(self.strategy) not in (
+                    UnanimityStrategy,
+                    WeightedQuorumStrategy,
+                ):
+                    raise ValueError(
+                        "Directional Stability requires a boolean strategy"
+                    )
             else:
                 raise TypeError("Fusion stability requires a Window or Stability")
 
@@ -165,6 +176,7 @@ class StagedFormulaPlan:
 class FusionCandidate:
     rules: tuple[FusionRule, ...]
     evaluation_order: tuple[str, ...]
+    recompute_order_by_id: Mapping[str, tuple[str, ...]]
     by_id: Mapping[str, FusionRule]
     producers: ComposedFactProducers
     stability_paths: Mapping[str, StabilityPathSummary]
@@ -220,9 +232,9 @@ def _validate_strategy(
         if len(rule.inputs) != 1 or rule.where != rule.inputs[0].where:
             raise ValueError("Direct Fusion requires one same-location input")
     elif type(strategy) is UnanimityStrategy:
-        if type(strategy.min_available) is not int or not 1 <= strategy.min_available <= len(
-            rule.inputs
-        ):
+        if type(
+            strategy.min_available
+        ) is not int or not 1 <= strategy.min_available <= len(rule.inputs):
             raise ValueError("Unanimity min_available is outside input count")
     elif type(strategy) is WeightedQuorumStrategy:
         WeightedQuorumStrategy.__post_init__(strategy)
@@ -240,7 +252,9 @@ def _validate_strategy(
             not _nonnegative_number(strategy.min_available_weight)
             or strategy.min_available_weight > total
         ):
-            raise ValueError("Quorum available-weight floor is outside configured weight")
+            raise ValueError(
+                "Quorum available-weight floor is outside configured weight"
+            )
     if type(strategy) is FormulaStrategy and formula_plan is None:
         raise ValueError("Formula Fusion requires a registered core formula binding")
     if (
@@ -295,11 +309,30 @@ def _summarize_stability_paths(
             total = largest + _own_delay(rule, to_true=to_true)
             if not isfinite(total):
                 raise ValueError("Fusion cumulative stability delay is unrepresentable")
-            directions.append((Window(total) if total > 0 else None, (*parent, fusion_id)))
+            directions.append(
+                (Window(total) if total > 0 else None, (*parent, fusion_id))
+            )
         paths[fusion_id] = StabilityPathSummary(
             directions[0][0], directions[0][1], directions[1][0], directions[1][1]
         )
     return MappingProxyType(paths)
+
+
+def _recompute_orders(
+    order: tuple[str, ...], edges: Mapping[str, set[str]]
+) -> Mapping[str, tuple[str, ...]]:
+    """Freeze each rule's same-cycle downstream closure in topological order."""
+    result: dict[str, tuple[str, ...]] = {}
+    for root in order:
+        affected = {root}
+        pending = [root]
+        while pending:
+            for dependent in edges[pending.pop()]:
+                if dependent not in affected:
+                    affected.add(dependent)
+                    pending.append(dependent)
+        result[root] = tuple(fusion_id for fusion_id in order if fusion_id in affected)
+    return MappingProxyType(result)
 
 
 def stage_fusion_candidates(
@@ -341,10 +374,14 @@ def stage_fusion_candidates(
         plan = None
         if type(rule.strategy) is FormulaStrategy:
             if type(formulas) is not CoreFormulaRegistry:
-                raise ValueError("Formula Fusion requires a registered core formula binding")
+                raise ValueError(
+                    "Formula Fusion requires a registered core formula binding"
+                )
             registered: RegisteredFormula = formulas.resolve(rule.strategy.formula_id)
             if registered.min_inputs > len(rule.inputs):
-                raise ValueError("Formula available-input floor exceeds configured inputs")
+                raise ValueError(
+                    "Formula available-input floor exceeds configured inputs"
+                )
             configuration = freeze_formula_configuration(rule.strategy.configuration)
             compiled = registered.compile_configuration(configuration)
             binding = registered.validate_binding(rule, rule.strategy, compiled)
@@ -355,7 +392,9 @@ def stage_fusion_candidates(
                 index for index, ref in enumerate(rule.inputs) if ref.previous_cycle
             )
             if binding.permitted_previous_positions != actual_previous:
-                raise ValueError("Core formula did not authorize exact previous-cycle positions")
+                raise ValueError(
+                    "Core formula did not authorize exact previous-cycle positions"
+                )
             plan = StagedFormulaPlan(
                 registered.formula_id,
                 registered.implementation_version,
@@ -367,13 +406,17 @@ def stage_fusion_candidates(
         for index, ref in enumerate(rule.inputs):
             if ref.previous_cycle:
                 if type(rule.strategy) is not FormulaStrategy or plan is None:
-                    raise ValueError("Previous-cycle Fusion needs a registered formula self-memory")
+                    raise ValueError(
+                        "Previous-cycle Fusion needs a registered formula self-memory"
+                    )
                 if (
                     index not in plan.binding.permitted_previous_positions
                     or ref.fact_type != rule.produces
                     or ref.where != rule.where
                 ):
-                    raise ValueError("Previous-cycle Fusion must be authorized exact self-memory")
+                    raise ValueError(
+                        "Previous-cycle Fusion must be authorized exact self-memory"
+                    )
                 continue
             key = (ref.fact_type, ref.where)
             if key not in output_by_key:
@@ -409,6 +452,9 @@ def stage_fusion_candidates(
     result = object.__new__(FusionCandidate)
     object.__setattr__(result, "rules", rules)
     object.__setattr__(result, "evaluation_order", tuple(order))
+    object.__setattr__(
+        result, "recompute_order_by_id", _recompute_orders(tuple(order), edges)
+    )
     object.__setattr__(result, "by_id", MappingProxyType(by_id))
     object.__setattr__(result, "producers", producers)
     object.__setattr__(
