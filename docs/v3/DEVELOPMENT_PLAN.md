@@ -379,6 +379,10 @@ La valutazione pura dell'evidenza fisica riduce i gruppi correlati, scarta
 i conflitti e calcola scorciatoia immediata, soglie e confidence categorica;
 prova in `testing/C1_PHYSICAL_EVIDENCE_COMPUTE.md`. Restano binding Sensor e
 registrazione nel catalogo core.
+Lo staging delle classificazioni `Person` con ruolo e link utente verifica
+gli ID contro snapshot dei registri HA e congela le mappe del candidato;
+prova in `testing/C1_PERSON_CANDIDATE.md`. Restano i produttori core derivati
+e l'inclusione nella generazione composta.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e
