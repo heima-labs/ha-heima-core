@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-23: A4 Recovery reconciliation now rejects
+> a frozen view captured before either owner changes generation; see the
+> final checkpoint and `testing/A4_RECOVERY_CYCLE_BOUNDARY.md` addendum.
+
 > Latest implementation — 2026-10-23: A4 orderly stop now awaits Recovery
 > checkpoint cadence closure before freezing producer accounting; see the
 > final checkpoint and `testing/A4_HA_ORDERLY_STOP.md` addendum.
@@ -6050,3 +6054,15 @@ skip-port mutant pass; all six orderly-stop mutants are killed. Full V3
 3,298 passed with the session-local Hypothesis no-deadline profile; Ruff
 lint/format and mypy 137 sources passed. See
 `testing/A4_HA_ORDERLY_STOP.md`. A4 closure audit continues. No push or merge.
+
+## Checkpoint — A4 Recovery reconciliation generation fence, 2026-10-23
+
+`HARecoveryCycle` records the observation set of its latest frozen view and
+refuses reconciliation completion after the cycle or checkpoint owner changes
+sets. A new regression first failed on the prior code, which completed a
+prior-generation episode after cutover. The final test checks either owner
+changing alone and both changing; focused 4 and full V3 3,301 passed with the
+session-local Hypothesis no-deadline profile. All six selected Recovery-cycle
+mutants killed; Ruff lint/format, mypy 137 sources and diff check passed.
+See `testing/A4_RECOVERY_CYCLE_BOUNDARY.md`. A4 mechanism closure audit is next.
+No push or merge.

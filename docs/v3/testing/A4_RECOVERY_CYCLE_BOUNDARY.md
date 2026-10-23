@@ -17,3 +17,9 @@ The active HA evaluator still needs to call this boundary after fresh intake, pa
 The cycle owner accepts a target snapshot supplier and calls it only when the classification is `normal` with a pending power episode ready for reconciliation. Startup, degradation, settling and later normal cycles after completion do no target traversal. This keeps CA4-151/152's classification work constant in the common case while still copying the required baseline once for the reconciliation view.
 
 Five-method evidence: the decision table is provider call on ready versus no call on each non-ready state; boundary cases include power, settling, first normal and normal after completion; the readiness predicate alone changes whether the provider is called; the existing seeded threshold properties cover state selection; a selected mutation calls the provider every cycle and is killed by the call-count regression. Updated gate totals are in the working context.
+
+## Generation cutover completion fence addendum — 2026-10-23
+
+The boundary records the observation set used to capture its latest view and rejects reconciliation completion if either the cycle owner or checkpoint owner has since changed sets. This prevents a committed C1 generation cutover between capture and completion from reconciling a prior-generation episode.
+
+Five-method evidence: the decision table accepts only the latest view with both owners on its captured set; the boundary cases change the cycle owner alone, checkpoint owner alone, and both after a pending normal view; each side independently changes the compound guard while the other remains fixed (MC/DC); the existing generated intake and threshold properties continue to cover the view's state; a selected mutant removes the generation guard and is killed by the regression. The new test failed on the prior implementation because completion incorrectly succeeded. Focused and full-suite totals are in the working-context checkpoint.

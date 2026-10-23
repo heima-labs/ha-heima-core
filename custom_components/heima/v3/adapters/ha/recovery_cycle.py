@@ -1,7 +1,7 @@
 """HA cycle boundary for A4 Recovery classification and critical checkpointing."""
 
 from ...contracts.cycle_barrier import CycleInputBarrier
-from ...contracts.recovery_observations import RecoveryObservationMember
+from ...contracts.recovery_observations import RecoveryObservationMember, RecoveryObservationSet
 from ...contracts.recovery_view import FrozenRecoveryView, RecoveryState
 from ...runtime.recovery_cycle_owner import RecoveryCycleOwner
 from ...storage.recovery_checkpoint_owner import RecoveryCheckpointOwner
@@ -34,6 +34,7 @@ class HARecoveryCycle:
         self._previous_state: RecoveryState = "startup_recovery"
         self._normal_checkpoint_due = False
         self._last_view: FrozenRecoveryView | None = None
+        self._last_view_set: RecoveryObservationSet | None = None
 
     async def capture_after_intake(
         self,
@@ -49,6 +50,7 @@ class HARecoveryCycle:
             barrier, lambda: self._checkpoint.eligible_durable_targets
         )
         self._last_view = view
+        self._last_view_set = self._cycle.observation_set
         if self._previous_state != "normal" and view.state == "normal":
             self._normal_checkpoint_due = True
         self._previous_state = view.state
@@ -64,6 +66,11 @@ class HARecoveryCycle:
         view.__post_init__()
         if view is not self._last_view:
             raise RuntimeError("Recovery completion requires the latest cycle view")
+        if (
+            self._cycle.observation_set != self._last_view_set
+            or self._checkpoint.observation_set != self._last_view_set
+        ):
+            raise RuntimeError("Recovery generation changed after the cycle view")
         return view.recovery_episode_id is not None and self._cycle.complete_reconciliation(
             view.recovery_episode_id
         )

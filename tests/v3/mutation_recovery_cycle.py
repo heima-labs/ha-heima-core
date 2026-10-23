@@ -21,6 +21,13 @@ MUTATIONS = (
         "        if False:",
     ),
     (
+        "adapters/ha/recovery_cycle.py",
+        "accept_prior_generation_view",
+        "        if (\n            self._cycle.observation_set != self._last_view_set\n"
+        "            or self._checkpoint.observation_set != self._last_view_set\n        ):",
+        "        if False:",
+    ),
+    (
         "storage/recovery_checkpoint_owner.py",
         "expose_unflushed_target",
         "        return tuple(entry.snapshot for entry in self._immediate_targets.entries)",

@@ -84,3 +84,37 @@ async def test_normal_barrier_exposes_only_prior_durable_target_and_writes_immed
     finally:
         await cadence.aclose()
         await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed_owner", ("cycle", "checkpoint", "both"))
+async def test_generation_cutover_rejects_unreconciled_prior_cycle_view(tmp_path, changed_owner):
+    host = await prepared_host(tmp_path / "checkpoint.db")
+    power = RecoveryObservationMember("sensor.power", "power_evidence")
+    old_set = build_recovery_observation_set("old", (power,))
+    checkpoint = RecoveryCheckpointOwner(host, old_set)
+    cycle = RecoveryCycleOwner(old_set, None, START, run_id="run-a")
+    source = Source()
+    timer = Timer()
+    scheduler = AtJobScheduler(timer)
+    clock = TimingClock(CycleClock(), source, scheduler, lambda _: None, lambda _: None)
+    clock.next_cycle()
+    recurrence = IntervalRecurrences(scheduler, clock.read_execution, lambda _: None)
+    cadence = HARecoveryCheckpointRecurrence(recurrence, clock, checkpoint, host, lambda _: None)
+    boundary = HARecoveryCycle(cycle, checkpoint, cadence)
+    try:
+        cycle.read_fresh(power, True, {"state": True}, at(1), power_off_to_on_during_downtime=True)
+        await boundary.capture_after_intake(CycleInputBarrier(1, at(1), 0), {})
+        await boundary.capture_after_intake(CycleInputBarrier(2, at(2), 0), {})
+        normal = await boundary.capture_after_intake(CycleInputBarrier(3, at(122), 0), {})
+        assert normal.state == "normal" and normal.recovery_episode_id is not None
+        new_set = build_recovery_observation_set("new", (power,))
+        if changed_owner in ("checkpoint", "both"):
+            checkpoint.replace_observation_set(prepare_critical_checkpoint_entries(new_set, {}), {})
+        if changed_owner in ("cycle", "both"):
+            cycle.replace_observation_set(new_set, None)
+        with pytest.raises(RuntimeError, match="generation changed"):
+            boundary.complete_reconciliation(normal)
+    finally:
+        await cadence.aclose()
+        await host.aclose()
