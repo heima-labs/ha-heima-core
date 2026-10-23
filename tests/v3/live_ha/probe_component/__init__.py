@@ -1,9 +1,20 @@
 """Isolated live probe of Heima's HA State registry adapter."""
 
+import asyncio
 import logging
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import callback
 
 from custom_components.heima.v3.adapters.ha.binding_reader import HABindingReader
+from custom_components.heima.v3.adapters.ha.calendar_ha_lifecycle import (
+    start_ha_calendar_timeline,
+)
+from custom_components.heima.v3.adapters.ha.calendar_sensor_view import (
+    freeze_calendar_sensor_inputs,
+)
 from custom_components.heima.v3.adapters.ha.sensor_admission import HASensorAdmission
 from custom_components.heima.v3.adapters.ha.sensor_reader import HASensorReader
 from custom_components.heima.v3.contracts.fact_sources import FactSourceFingerprint
@@ -15,6 +26,11 @@ from custom_components.heima.v3.contracts.generations import (
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.calendar_interpretation import (
+    stage_calendar_interpretation,
+    stage_keyword_classifier,
+)
+from custom_components.heima.v3.runtime.calendar_timeline import CalendarTimeline
 from custom_components.heima.v3.runtime.numeric_interpretation import (
     NumericInterpretation,
     build_core_unit_conversion_registry,
@@ -26,6 +42,7 @@ from custom_components.heima.v3.runtime.producer_staging import (
 )
 from custom_components.heima.v3.runtime.read_binding_inventory import (
     AttributeReadBinding,
+    CalendarWindowReadBinding,
     StagedSensorRead,
     StateReadBinding,
 )
@@ -38,6 +55,47 @@ from custom_components.heima.v3.runtime.state_producers import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+async def _probe_live_calendar(hass):
+    entity_id = "calendar.heima_v3_lab_calendar"
+    timeline = CalendarTimeline((entity_id,), ZoneInfo(hass.config.time_zone))
+    refreshed = asyncio.Event()
+    notifications = []
+
+    def changed(_entity):
+        notifications.append(_entity)
+        if len(notifications) == 2:
+            refreshed.set()
+
+    lifecycle = await start_ha_calendar_timeline(hass, timeline, {entity_id: None}, changed=changed)
+    try:
+        when = format_instant(datetime.now(UTC))
+        view = freeze_calendar_sensor_inputs(timeline, (entity_id,), when)
+        interpretation = stage_calendar_interpretation(
+            stage_keyword_classifier({"holiday": ["holiday"]}, ["holiday"])
+        )
+        sensor = SensorDefinition(
+            stage_sensor_input(
+                StagedSensorRead("lab-calendar", CalendarWindowReadBinding(entity_id)),
+                interpretation,
+            ),
+            Location("casa"),
+            "lab.calendar_holiday",
+        )
+        assessed = HASensorReader(hass.states, calendar_active_now=view.read).assess(sensor, when)
+        if not (assessed.available and assessed.value == "holiday"):
+            raise RuntimeError("HA live calendar Sensor did not classify active event")
+        hass.bus.async_fire(
+            "state_changed",
+            {"entity_id": entity_id, "old_state": None, "new_state": hass.states.get(entity_id)},
+        )
+        await asyncio.wait_for(refreshed.wait(), timeout=10)
+        if timeline.snapshot(entity_id).status != "ready":
+            raise RuntimeError("HA calendar change did not refresh the timeline")
+        _LOGGER.warning("HEIMA_V3_LAB_CALENDAR_SENSOR_PASS")
+    finally:
+        await lifecycle.aclose()
 
 
 async def async_setup(hass, config):
@@ -157,4 +215,10 @@ async def async_setup(hass, config):
     _LOGGER.warning("HEIMA_V3_LAB_NUMERIC_UNIT_GATE_PASS")
     _LOGGER.warning("HEIMA_V3_LAB_SENSOR_ASSESSMENT_PASS")
     _LOGGER.warning("HEIMA_V3_LAB_SENSOR_FACT_PASS")
+
+    @callback
+    def on_started(_event):
+        hass.async_create_task(_probe_live_calendar(hass))
+
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, on_started)
     return True

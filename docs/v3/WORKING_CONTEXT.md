@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest B1 prerequisite — 2026-10-23: async calendar startup/change/boundary
+> refresh and a real `CalendarEntity` lab probe now pass; see final checkpoint
+> and `testing/B1_CALENDAR_REFRESH_LIFECYCLE.md`. Active generation and D1
+> producer accounting remain separate gates.
+
 > Latest B1 prerequisite — 2026-10-23: HA `calendar.get_events` now refreshes
 > the Layer-0 timeline asynchronously through a shape-checked adapter; see
 > final checkpoint and `testing/B1_HA_CALENDAR_PROVIDER.md`. Change/boundary
@@ -6209,3 +6214,20 @@ mutants killed; Ruff lint/format, mypy 143 sources and diff check passed.
 Evidence: `testing/B1_HA_CALENDAR_PROVIDER.md`. Next: asynchronous
 change/boundary scheduling, live calendar entity probe and active generation
 composition. No push or merge.
+
+## Checkpoint — B1 calendar refresh lifecycle and live probe, 2026-10-23
+
+Added per-entity refresh planning and HA lifecycle adapters, including
+startup fetch before change notification, serialized provider calls, known
+boundary/prefetch timers, state-change refresh and orderly close. An isolated
+HA 2026.6.3 `CalendarEntity` served a live `calendar.get_events` response;
+the staged Sensor classified its active event and a state-change event caused
+a second refresh. The first lab run exposed a thread-unsafe probe callback;
+that callback and the production timer/change callbacks are now HA loop
+callbacks. The latest lab log shows `HEIMA_V3_LAB_CALENDAR_SENSOR_PASS` with
+no new thread-safety error. Focused 15 and full V3 3,371 passed with seed
+3145 and the session-local Hypothesis no-deadline profile; three selected
+mutants killed; Ruff lint/format, mypy 146 sources and diff check passed.
+Evidence: `testing/B1_CALENDAR_REFRESH_LIFECYCLE.md`. B1 extraction now
+crosses HA for State, attribute and calendar; C1/D1 must supply active
+generation, complete intake and producer accounting. No push or merge.

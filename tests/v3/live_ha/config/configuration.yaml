@@ -4,6 +4,9 @@ heima:
 
 heima_v3_lab:
 
+calendar:
+  - platform: heima_v3_lab
+
 input_boolean:
   heima_v3_probe:
     name: Heima V3 probe

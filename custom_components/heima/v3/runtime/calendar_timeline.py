@@ -120,6 +120,10 @@ class CalendarTimeline:
         previous = self._require(entity_id)
         self._snapshots[entity_id] = CalendarWindowRead("failed", (), previous.refreshed_at)
 
+    def snapshot(self, entity_id: str) -> CalendarWindowRead:
+        """Expose the immutable current timeline for refresh planning."""
+        return self._require(entity_id)
+
     def active_now(self, entity_id: str, now: EvidenceInstant) -> CalendarWindowRead:
         snapshot = self._require(entity_id)
         parse_instant(now)
