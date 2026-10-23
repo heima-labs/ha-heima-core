@@ -6630,3 +6630,19 @@ serially in staged DAG order and feed deadline settlement, state admission and
 forwarding back into the cycle owner. Numeric Formula unit-claim validation
 awaits external analysis. Planning `0ca57a3` was read only. No active
 generation is claimed. No push or merge.
+
+## Checkpoint — C1 Fusion cycle DAG owner, 2026-10-23
+
+Added `FusionCycleOwner` with staged producer-port checks, an intake-barrier
+guard, serial full-DAG admission/inline forwarding, elapsed deadline
+settlement and generation/token-fenced callback recomputation of only the
+root and descendants from fresh input. If a Sensor becomes unavailable
+before a dwell callback, the candidate is withdrawn and unavailable output
+is propagated. Focused 7 and full V3 3,500 passed with seed 3145 and the
+session-local Hypothesis no-deadline profile; three selected mutants killed;
+Ruff lint/format, mypy 159 sources and diff check passed. Evidence:
+`testing/C1_FUSION_CYCLE_OWNER.md`. Next: connect deadline delivery to a
+`Layer01CycleRunner` lease, then assemble the full C1 generation. Numeric
+Formula unit-claim validation awaits the user's external spec analysis.
+Planning `0ca57a3` was read only. No active generation is claimed. No push
+or merge.

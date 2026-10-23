@@ -182,6 +182,13 @@ class StateAcceptanceCoordinator:
                 self._input_barrier = CycleInputBarrier(cycle.cycle_id, cycle.when, self._ordinal)
             return self._input_barrier
 
+    def require_input_barrier(self, cycle: StateCycleContext) -> CycleInputBarrier:
+        """Allow a DAG owner to run only after this cycle's intake was frozen."""
+        self._require_current(cycle)
+        if self._input_barrier is None:
+            raise RuntimeError("DAG evaluation requires a captured intake barrier")
+        return self._input_barrier
+
     def complete_cycle(self, cycle: StateCycleContext) -> CompletedCycleBoundary:
         """Phase owner declares completion; close allocation at its final position."""
         with self._mutation():

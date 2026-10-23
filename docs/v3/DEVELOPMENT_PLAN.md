@@ -362,6 +362,11 @@ ammissione e forwarding nell'ordine DAG.
 Il settlement del deadline scarta lo stato pending se un nuovo arm non è
 rappresentabile, conservando il contatore token; prova in
 `testing/C1_FUSION_DEADLINE_SETTLEMENT.md`.
+Il proprietario seriale del ciclo Fusion esegue il DAG dopo la barriera di
+intake, pubblica e inoltra ogni antenato prima dei discendenti, e verifica
+generazione/token dei callback per il ricalcolo mirato da input freschi;
+prova in `testing/C1_FUSION_CYCLE_OWNER.md`. Resta da collegare il callback
+al lease esterno e comporre la generazione C1 completa.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

@@ -1,0 +1,293 @@
+"""The Fusion DAG publishes each committed ancestor before its descendants."""
+
+from dataclasses import dataclass, replace
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from custom_components.heima.v3.contracts.fact_sources import FactSourceFingerprint
+from custom_components.heima.v3.contracts.fact_state import state_identity_key
+from custom_components.heima.v3.contracts.generations import (
+    ComposedGenerationManifest,
+    LayerGenerationRef,
+)
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.clock import ExecutionClockReading
+from custom_components.heima.v3.runtime.fusion_cycle import FusionCycleOwner
+from custom_components.heima.v3.runtime.fusion_staging import (
+    DirectStrategy,
+    FactRef,
+    FusionRule,
+    stage_fusion_candidates,
+)
+from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
+from custom_components.heima.v3.runtime.previous_cycle import PreviousCycleOwner
+from custom_components.heima.v3.runtime.read_binding_inventory import (
+    StagedSensorRead,
+    StateReadBinding,
+)
+from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
+from custom_components.heima.v3.runtime.sensor_staging import (
+    SensorDefinition,
+    stage_sensor_candidates,
+)
+from custom_components.heima.v3.runtime.state_acceptance import StateAcceptanceCoordinator
+from custom_components.heima.v3.runtime.state_producers import (
+    FixedStateProducerRegistration,
+    VariableRouteStateProducerRegistration,
+    prepare_state_producer_generation,
+)
+from custom_components.heima.v3.runtime.timing import AtJobScheduler
+from custom_components.heima.v3.runtime.topology_staging import stage_topology
+from custom_components.heima.v3.runtime.zone_staging import stage_zones
+
+WHERE = Location("casa")
+WHEN = "2026-10-23T12:00:00.000000+00:00"
+NEXT = "2026-10-23T12:00:05.000000+00:00"
+
+
+@dataclass
+class _Handle:
+    callback: object
+    cancelled: bool = False
+
+    def cancel(self):
+        self.cancelled = True
+
+    def fire(self):
+        self.callback()
+
+
+class _Timer:
+    def __init__(self):
+        self.handles = []
+
+    def call_later(self, seconds, callback):
+        handle = _Handle(callback)
+        self.handles.append((seconds, handle))
+        return handle
+
+
+def _setup(
+    *,
+    dwell=None,
+    value=True,
+    capture=True,
+    independent=False,
+    missing_input=False,
+    missing_output=False,
+):
+    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    zones = stage_zones((), (), rooms=rooms)
+    sensor = SensorDefinition(
+        stage_sensor_input(
+            StagedSensorRead("motion", StateReadBinding("binary_sensor.motion")),
+            stage_mapping_interpretation({"on": True}, default=False),
+        ),
+        WHERE,
+        "sensor.value",
+    )
+    sensors = stage_sensor_candidates(
+        (sensor,), rooms=rooms, zones=zones, topology=stage_topology((), rooms=rooms)
+    )
+    a = FusionRule(
+        "a", (FactRef("sensor.value", WHERE),), DirectStrategy(), "fusion.a", WHERE, dwell
+    )
+    b = FusionRule("b", (FactRef("fusion.a", WHERE),), DirectStrategy(), "fusion.b", WHERE)
+    c = FusionRule("c", (FactRef("sensor.value", WHERE),), DirectStrategy(), "fusion.c", WHERE)
+    candidate = stage_fusion_candidates(
+        (b, a, c) if independent else (b, a), sensors=sensors, rooms=rooms, zones=zones
+    )
+    fusion_ids = ("a", "b", "c") if independent else ("a", "b")
+    claims = {claim.fact_type: claim for claim in candidate.producers.state_claims}
+    manifest = ComposedGenerationManifest(
+        "g",
+        None,
+        tuple(
+            LayerGenerationRef(layer, layer, layer + "-fp")
+            for layer in ("layer2", "layer3", "layer4", "layer5", "layer6")
+        ),
+        "impact",
+        (),
+        "system",
+        WHEN,
+    )
+    prepared = prepare_state_producer_generation(
+        manifest,
+        candidate.producers,
+        (
+            FixedStateProducerRegistration(
+                claims["sensor.value"],
+                FactSourceFingerprint("sensor", "motion", None, "heima", "semantic", None),
+            ),
+        ),
+        variable_registrations=tuple(
+            VariableRouteStateProducerRegistration(
+                claims[f"fusion.{fusion_id}"],
+                FactSourceFingerprint("analyzer", fusion_id, None, "heima", "semantic", None),
+            )
+            for fusion_id in fusion_ids
+        ),
+    )
+
+    def read_active():
+        return prepared
+
+    fixed = prepared.bind(claims["sensor.value"], read_active)
+    outputs = {
+        fusion_id: prepared.bind_variable(claims[f"fusion.{fusion_id}"], read_active)
+        for fusion_id in fusion_ids
+    }
+    input_ports = {(claims["sensor.value"].fact_type, WHERE): fixed}
+    input_ports.update(
+        {
+            (claims[f"fusion.{fusion_id}"].fact_type, WHERE): port
+            for fusion_id, port in outputs.items()
+        }
+    )
+    if missing_input:
+        del input_ports[("sensor.value", WHERE)]
+    if missing_output:
+        del outputs["b"]
+    states = StateAcceptanceCoordinator(read_active, lambda _diagnostics: None)
+    cycle = states.begin_cycle(WHEN, "cycle")
+    states.accept(cycle, fixed, value=value, confidence=0.8)
+    if capture:
+        states.capture_input_barrier(cycle)
+    timer = _Timer()
+    forwarded = []
+    deadlines = []
+    owner = FusionCycleOwner(
+        candidate,
+        states=states,
+        scheduler=AtJobScheduler(timer),
+        input_producers=input_ports,
+        output_producers=outputs,
+        formulas=None,
+        forward=forwarded.append,
+        on_deadline=lambda fusion_id, deadline: deadlines.append((fusion_id, deadline)),
+    )
+    return owner, states, cycle, timer, forwarded, deadlines, fixed
+
+
+def _run(owner, cycle, *, when=WHEN, now=0.0, callback=None, fusion_id=None):
+    return owner.run(
+        cycle,
+        PreviousCycleOwner(()).snapshot(),
+        now_seconds=now,
+        clock=ExecutionClockReading(when, when),
+        callback=callback,
+        fusion_id=fusion_id,
+    )
+
+
+def test_full_dag_forwards_ancestor_before_descendant_in_one_cycle():
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup()
+    result = _run(owner, cycle)
+    assert [transition.fact.fact_type for transition in result.transitions] == [
+        "fusion.a",
+        "fusion.b",
+    ]
+    assert result.transitions == tuple(forwarded)
+    assert states.current(state_identity_key("fusion.b", WHERE)).fact.value is True
+    assert timer.handles == []
+    assert result.unrepresentable == result.producer_contract_violations == ()
+
+
+def test_dwell_callback_recomputes_root_and_its_descendant():
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(dwell=Window(5))
+    initial = _run(owner, cycle)
+    assert [item.fact.fact_type for item in initial.transitions] == ["fusion.b"]
+    assert initial.transitions[0].fact.how.available is False
+    assert len(timer.handles) == 1
+    states.complete_cycle(cycle)
+    next_cycle = states.begin_cycle(NEXT, "next")
+    states.capture_input_barrier(next_cycle)
+    timer.handles[0][1].fire()
+    assert deadlines[0][0] == "a"
+    root, deadline = deadlines[0]
+    result = _run(owner, next_cycle, when=NEXT, now=5.0, callback=deadline, fusion_id=root)
+    assert [item.fact.fact_type for item in result.transitions] == ["fusion.a", "fusion.b"]
+    assert all(item.fact.how.available for item in result.transitions)
+    assert (
+        _run(owner, next_cycle, when=NEXT, now=5.0, callback=deadline, fusion_id=root).transitions
+        == ()
+    )
+
+
+def test_dwell_callback_withdraws_stale_candidate_after_input_becomes_unavailable():
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(dwell=Window(5))
+    _run(owner, cycle)
+    states.complete_cycle(cycle)
+    next_cycle = states.begin_cycle(NEXT, "next")
+    states.accept(next_cycle, fixed, value=True, confidence=None, available=False)
+    states.capture_input_barrier(next_cycle)
+    timer.handles[0][1].fire()
+    root, deadline = deadlines[0]
+    result = _run(owner, next_cycle, when=NEXT, now=5.0, callback=deadline, fusion_id=root)
+    assert all(not item.fact.how.available for item in result.transitions)
+    assert states.current(state_identity_key("fusion.a", WHERE)).fact.how.available is False
+    assert len(timer.handles) == 1
+    assert (
+        _run(owner, next_cycle, when=NEXT, now=5.0, callback=deadline, fusion_id=root).transitions
+        == ()
+    )
+
+
+def test_targeted_callback_excludes_independent_rule_and_old_generation():
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(
+        dwell=Window(5), independent=True
+    )
+    initial = _run(owner, cycle)
+    assert [item.fact.fact_type for item in initial.transitions] == ["fusion.b", "fusion.c"]
+    assert states.current(state_identity_key("fusion.c", WHERE)).fact.value is True
+    states.complete_cycle(cycle)
+    next_cycle = states.begin_cycle(NEXT, "next")
+    states.accept(next_cycle, fixed, value=False, confidence=0.8)
+    states.capture_input_barrier(next_cycle)
+    timer.handles[0][1].fire()
+    root, deadline = deadlines[0]
+    assert (
+        _run(
+            owner,
+            next_cycle,
+            when=NEXT,
+            now=5.0,
+            callback=replace(deadline, generation_id="old"),
+            fusion_id=root,
+        ).transitions
+        == ()
+    )
+    assert len(timer.handles) == 1
+    result = _run(owner, next_cycle, when=NEXT, now=5.0, callback=deadline, fusion_id=root)
+    assert result.transitions == ()
+    assert states.current(state_identity_key("fusion.c", WHERE)).fact.value is True
+
+
+def test_dag_requires_frozen_intake_barrier_and_same_cycle_clock():
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(capture=False)
+    with pytest.raises(RuntimeError, match="captured intake barrier"):
+        _run(owner, cycle)
+    states.capture_input_barrier(cycle)
+    with pytest.raises(ValueError, match="paired clock"):
+        _run(owner, cycle, when=NEXT)
+    assert _run(owner, cycle).transitions
+
+
+def test_owner_rejects_incomplete_staged_port_bindings():
+    with pytest.raises(ValueError, match="input ports"):
+        _setup(missing_input=True)
+    with pytest.raises(ValueError, match="output ports"):
+        _setup(missing_output=True)
+
+
+@settings(max_examples=12)
+@given(st.booleans())
+def test_property_direct_chain_preserves_boolean_and_order(value):
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(value=value)
+    result = _run(owner, cycle)
+    assert tuple(item.fact.value for item in result.transitions) == (value, value)
+    assert tuple(item.fact.fact_type for item in forwarded) == ("fusion.a", "fusion.b")
