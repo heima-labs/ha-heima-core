@@ -267,7 +267,10 @@ Primi sottoblocchi: assessment puro delle condizioni di disponibilità Sensor
 (`testing/B1_HA_SENSOR_READER.md`). Il ponte `testing/B1_SENSOR_ADMISSION.md`
 costruisce un `HouseFact` con fonte e generazione trattenute; il probe nel lab
 HA V3 ha verificato State reale, `last_reported`, deriva unità e fact. Restano
-la sorgente calendario attiva e il collegamento alla coda/inventario D1.
+la sorgente calendario attiva e il collegamento alla coda/inventario D1. Il
+primo meccanismo della timeline calendario è verificato in
+`testing/B1_CALENDAR_TIMELINE.md`; refresh asincrono e binding `active_now`
+restano da comporre.
 
 - **Dipende da:** M1; candidati Sensor/Room/Zone/Topology, senza attivarli.
 - **Motivo:** Layer 0/1 non può provare fresh intake con porte di test inventate.

@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest B1 prerequisite — 2026-10-23: Layer-0 calendar timeline core now
+> normalizes raw HA windows and distinguishes ready/failed snapshots; see
+> final checkpoint and `testing/B1_CALENDAR_TIMELINE.md`. Provider refresh
+> and Sensor `active_now` binding remain.
+
 > Latest B1 implementation — 2026-10-23: a staged Sensor now yields a
 > source-stamped `HouseFact` through pinned cycle admission and inline
 > forwarding. The isolated HA 2026.6.3 lab passed the real-State fact probe;
@@ -6154,3 +6159,17 @@ gap. B1 still needs the active calendar source and D1 queue/inventory wiring;
 C1/C2/C3 must provide real composed generations. Next: complete the B1
 calendar source and then advance C1 staging while preserving A1's fail-closed
 inventory. No push or merge.
+
+## Checkpoint — B1 calendar timeline core, 2026-10-23
+
+Added `runtime/calendar_timeline.py` for per-entity ready/failed snapshots,
+UTC timed and HA-local all-day normalization, per-event diagnostics,
+half-open active reads and exact-horizon upcoming reads. An invalid event
+does not poison usable siblings, and a failed refresh exposes no old
+windows. Evidence: `testing/B1_CALENDAR_TIMELINE.md`. Focused 8 and full
+V3 3,343 passed with seed 3145 and the session-local Hypothesis no-deadline
+profile; five selected mutants killed; Ruff lint/format, mypy 141 sources
+and diff check passed. No provider I/O or live calendar probe ran in this
+block. Next: bind a ready timeline snapshot to the Sensor reader, then
+implement the asynchronous HA provider refresh and boundary scheduling.
+No push or merge.
