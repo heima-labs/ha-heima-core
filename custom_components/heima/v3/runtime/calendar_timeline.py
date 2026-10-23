@@ -100,6 +100,7 @@ class CalendarTimeline:
         self._snapshots: dict[str, CalendarWindowRead] = {
             entity_id: CalendarWindowRead("failed", (), None) for entity_id in entities
         }
+        self._refresh_attempted: set[str] = set()
 
     def _require(self, entity_id: str) -> CalendarWindowRead:
         try:
@@ -114,11 +115,18 @@ class CalendarTimeline:
         parse_instant(refreshed_at)
         windows, diagnostics = normalize_calendar_events(entity_id, events, self._local_zone)
         self._snapshots[entity_id] = CalendarWindowRead("ready", windows, refreshed_at)
+        self._refresh_attempted.add(entity_id)
         return diagnostics
 
     def replace_failure(self, entity_id: str) -> None:
         previous = self._require(entity_id)
         self._snapshots[entity_id] = CalendarWindowRead("failed", (), previous.refreshed_at)
+        self._refresh_attempted.add(entity_id)
+
+    def has_initial_refresh(self, entity_id: str) -> bool:
+        """A startup fetch attempt completed, even if its read failed."""
+        self._require(entity_id)
+        return entity_id in self._refresh_attempted
 
     def snapshot(self, entity_id: str) -> CalendarWindowRead:
         """Expose the immutable current timeline for refresh planning."""

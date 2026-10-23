@@ -6732,3 +6732,18 @@ and declared-context runtime policies, then full C1 composition. Formula
 validator claim-context decision awaits the user's external spec analysis.
 Planning `0ca57a3` was read only. No active generation is claimed. No push
 or merge.
+
+## Checkpoint — C1 frozen calendar view, 2026-10-23
+
+Added frozen active/upcoming calendar reads keyed by staged requirement id
+at one `CycleInputBarrier`, with a canonical results fingerprint and no HA
+I/O. The cache now records completion of its first refresh attempt per
+entity; a later failed read remains failed in the frozen view, while a
+pre-refresh view is rejected. Focused frozen-view/timeline 12 and full V3
+3,542 passed with seed 3145 and the session-local Hypothesis no-deadline
+profile; three selected mutants killed; Ruff lint/format, mypy 165 sources
+and diff check passed. Evidence: `testing/C1_FROZEN_CALENDAR_VIEW.md`. Next:
+attach this view at the live intake barrier and implement declared-context
+result policies, then full C1 composition. Formula validator claim-context
+decision awaits the user's external spec analysis. Planning `0ca57a3` was
+read only. No active generation is claimed. No push or merge.

@@ -389,8 +389,12 @@ separati per i due fatti; prova in `testing/C1_DECLARED_CONTEXT_CANDIDATE.md`.
 Restano la vista calendario congelata di Layer 0 e i due calcoli runtime.
 Le sorgenti dichiarate generano ora un `CalendarViewRequirement` per coppia
 categoria/calendario, con orizzonte fisso di un'ora o 14 giorni; prova in
-`testing/C1_DECLARED_CALENDAR_REQUIREMENTS.md`. Restano cache/frozen view
-e i due calcoli runtime.
+`testing/C1_DECLARED_CALENDAR_REQUIREMENTS.md`. Restano il collegamento
+alla cache e i due calcoli runtime.
+La vista calendario congelata cattura letture attive/future dal cache dopo
+il primo refresh per entità, conserva lo stato `failed` e calcola un
+fingerprint canonico; prova in `testing/C1_FROZEN_CALENDAR_VIEW.md`. Resta
+il collegamento alla barriera nel ciclo attivo e ai due calcoli runtime.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e
