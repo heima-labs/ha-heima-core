@@ -403,7 +403,12 @@ Il calcolo puro di `household.guest_stay` unisce finestre attive e
 dichiarazioni panel, conserva l'indisponibilità del calendario salvo una
 dichiarazione attiva e filtra le Room rimosse; prova in
 `testing/C1_GUEST_STAY_EVALUATION.md`. Restano persistenza/autorizzazione
-delle dichiarazioni e il calcolo di `household.planned_absence`.
+delle dichiarazioni e l'integrazione nel ciclo composto.
+Il calcolo puro di `household.planned_absence` unisce intervalli calendario
+e dichiarazioni attive, coalescendo sovrapposizioni/adiacenze e limitando
+l'estremo finale all'orizzonte di 14 giorni; prova in
+`testing/C1_PLANNED_ABSENCE_EVALUATION.md`. Resta l'integrazione nel ciclo
+e la persistenza/autorizzazione delle dichiarazioni.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

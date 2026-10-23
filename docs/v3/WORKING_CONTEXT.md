@@ -6775,3 +6775,18 @@ Ruff lint/format, mypy 166 sources and diff check passed. Evidence:
 declaration command/save authority and full C1 composition. Formula validator
 claim-context decision awaits the user's external spec analysis. Planning
 `0ca57a3` was read only. No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 planned-absence evaluation, 2026-10-23
+
+Added pure `household.planned_absence` evaluation from frozen active/upcoming
+calendar windows and current panel declarations. Exact duplicates collapse,
+adjacent or overlapping intervals coalesce, and an active interval ending
+beyond 14 days is capped with its explicit flag. Any configured calendar
+failure yields unavailable. Focused planned-absence/guest-stay 13 and full
+V3 3,556 passed with seed 3145 and the session-local Hypothesis no-deadline
+profile; three selected mutants killed; Ruff lint/format, mypy 167 sources
+and diff check passed. Evidence: `testing/C1_PLANNED_ABSENCE_EVALUATION.md`.
+Next: declaration persistence/authority and full C1 cycle/generation
+integration. Formula validator claim-context decision awaits the user's
+external spec analysis. Planning `0ca57a3` was read only. No active
+generation is claimed. No push or merge.
