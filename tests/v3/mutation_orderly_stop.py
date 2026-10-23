@@ -19,6 +19,12 @@ MUTATIONS = (
         "test_orderly_stop_quiesces_before_freezing_and_writes_after_drain",
     ),
     (
+        "skip_recovery_checkpoint_quiescence",
+        "await self._stop_recovery_checkpoint_recurrence()",
+        "pass  # mutant leaves the checkpoint cadence active",
+        "test_orderly_stop_quiesces_before_freezing_and_writes_after_drain",
+    ),
+    (
         "skip_drain",
         "await self._drain_accepted()",
         "pass  # mutant skips drain port",

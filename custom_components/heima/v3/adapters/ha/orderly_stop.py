@@ -33,6 +33,7 @@ class HAOrderlyStop:
         *,
         quiesce_intake: Callable[[], Awaitable[None]],
         stop_clock_recurrence: Callable[[], Awaitable[None]],
+        stop_recovery_checkpoint_recurrence: Callable[[], Awaitable[None]],
         drain_accepted: Callable[[], Awaitable[None]],
         read_producer_accounting: Callable[[EvidenceInstant], ProducerAccountingState],
         read_last_clean_cycle: Callable[[], tuple[CycleCommitMarker, str] | None],
@@ -46,6 +47,7 @@ class HAOrderlyStop:
             for port in (
                 quiesce_intake,
                 stop_clock_recurrence,
+                stop_recovery_checkpoint_recurrence,
                 drain_accepted,
                 read_producer_accounting,
                 read_last_clean_cycle,
@@ -58,6 +60,7 @@ class HAOrderlyStop:
         self._previous = previous
         self._quiesce_intake = quiesce_intake
         self._stop_clock_recurrence = stop_clock_recurrence
+        self._stop_recovery_checkpoint_recurrence = stop_recovery_checkpoint_recurrence
         self._drain_accepted = drain_accepted
         self._read_producer_accounting = read_producer_accounting
         self._read_last_clean_cycle = read_last_clean_cycle
@@ -80,6 +83,7 @@ class HAOrderlyStop:
         try:
             await self._quiesce_intake()
             await self._stop_clock_recurrence()
+            await self._stop_recovery_checkpoint_recurrence()
             self._gate.begin_orderly_drain(self._inventory, run_id, observed_at)
             self._run_id = run_id
             self._observed_at = observed_at

@@ -73,6 +73,9 @@ def stop_owner(runtime, inventory, events, *, proof=complete, last=lambda: None)
     async def clock():
         events.append("clock")
 
+    async def recovery():
+        events.append("recovery")
+
     async def drain():
         events.append("drain")
 
@@ -81,6 +84,7 @@ def stop_owner(runtime, inventory, events, *, proof=complete, last=lambda: None)
         PreviousCycleOwner(()),
         quiesce_intake=quiesce,
         stop_clock_recurrence=clock,
+        stop_recovery_checkpoint_recurrence=recovery,
         drain_accepted=drain,
         read_producer_accounting=proof,
         read_last_clean_cycle=last,
@@ -96,11 +100,11 @@ async def test_orderly_stop_quiesces_before_freezing_and_writes_after_drain(tmp_
     owner = stop_owner(runtime, inventory, events, last=lambda: (marker, "generation-one"))
     try:
         await owner.begin("run-one", instant(9))
-        assert events == ["quiesce", "clock"]
+        assert events == ["quiesce", "clock", "recovery"]
         with pytest.raises(RuntimeError, match="frozen"):
             inventory.register("fact")
         assert await owner.finish()
-        assert events == ["quiesce", "clock", "drain"]
+        assert events == ["quiesce", "clock", "recovery", "drain"]
         assert await asyncio.to_thread(disk_rows, path) == (((instant(9),),), ((1,),))
         with pytest.raises(RuntimeError, match="complete"):
             await owner.finish()

@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest implementation — 2026-10-23: A4 orderly stop now awaits Recovery
+> checkpoint cadence closure before freezing producer accounting; see the
+> final checkpoint and `testing/A4_HA_ORDERLY_STOP.md` addendum.
+
 > Latest implementation — 2026-10-22: A4 Recovery baseline traversal is
 > deferred to the one normal cycle with a pending reconciliation episode;
 > see final checkpoint and the addendum in
@@ -6034,3 +6038,15 @@ mutants killed; Ruff lint/format, mypy 137 sources and diff check passed.
 Next: compose this boundary with the active HA evaluator and Layer-5 policy,
 then finish composed-generation activation and Layer-6/Layer-8 delivery.
 A4 remains incomplete. No push or merge.
+
+## Checkpoint — A4 Recovery cadence in orderly stop, 2026-10-23
+
+`HAOrderlyStop.begin` now awaits the Recovery checkpoint recurrence close
+after intake and clock quiescence and before the producer accounting freeze.
+`HAStartupRuntime.orderly_stop` requires and forwards this port. The active
+caller must supply `HARecoveryCheckpointRecurrence.aclose`, which already
+drains periodic and immediate writes. The ordering regression and selected
+skip-port mutant pass; all six orderly-stop mutants are killed. Full V3
+3,298 passed with the session-local Hypothesis no-deadline profile; Ruff
+lint/format and mypy 137 sources passed. See
+`testing/A4_HA_ORDERLY_STOP.md`. A4 closure audit continues. No push or merge.

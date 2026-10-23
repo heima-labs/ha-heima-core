@@ -27,3 +27,9 @@ Focused orderly-stop tests: 9 passed. Full V3 suite: 3,082 passed with
 passed. The active producer coordinator must supply truthful intake,
 inventory, last-batch and lifecycle ports in B1/C3/D1. The current
 unavailable-producer port cannot record an orderly stop.
+
+## Recovery checkpoint cadence drain addendum — 2026-10-22
+
+The orderly-stop coordinator now requires a second system-recurrence stop port for the 60-second Recovery checkpoint cadence. It awaits that port after quiescing intake and stopping the clock recurrence, before freezing accounting and recording the durable observation stop. The active caller must pass the cadence's `aclose` operation, which separately drains active immediate writes under its shared lock.
+
+Five-method evidence: the shutdown decision table adds Recovery cadence stopped as a prerequisite; the boundary is an in-flight or idle cadence before the accounting freeze; the Recovery stop port independently changes whether `begin` reaches the freeze; the existing generated audit-prefix property still proves no incomplete durable obligation can grant the stop; a selected mutation omits the new awaited port and is killed by the ordering regression. Focused and full-suite totals are in the working-context checkpoint.
