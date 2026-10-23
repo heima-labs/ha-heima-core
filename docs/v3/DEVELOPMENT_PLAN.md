@@ -383,6 +383,10 @@ Lo staging delle classificazioni `Person` con ruolo e link utente verifica
 gli ID contro snapshot dei registri HA e congela le mappe del candidato;
 prova in `testing/C1_PERSON_CANDIDATE.md`. Restano i produttori core derivati
 e l'inclusione nella generazione composta.
+Le sorgenti calendario dichiarate di §2.9 e i default delle stanze ospiti
+sono candidati immutabili con riferimenti HA/Room verificati e classifier
+separati per i due fatti; prova in `testing/C1_DECLARED_CONTEXT_CANDIDATE.md`.
+Restano le richieste di vista calendario Layer 0 e i due calcoli runtime.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

@@ -6703,3 +6703,18 @@ tracked-resident household presence, then include them in full C1 composition.
 The Formula `validate_binding` context question awaits the user's external
 spec analysis. Planning `0ca57a3` was read only. No active generation is
 claimed. No push or merge.
+
+## Checkpoint — C1 declared-context calendar candidate, 2026-10-23
+
+Added immutable staged sources for `household.guest_stay` and
+`household.planned_absence`, each with its own single-category classifier,
+plus validated guest-room defaults. Unknown HA calendars/Rooms, duplicate
+fact sources and malformed keyword/calendar inventories are rejected.
+Focused 8 and full V3 3,537 passed with seed 3145 and the session-local
+Hypothesis no-deadline profile; three selected mutants killed; Ruff
+lint/format, mypy 163 sources and diff check passed. Evidence:
+`testing/C1_DECLARED_CONTEXT_CANDIDATE.md`. Next: Layer-0 calendar view
+requirements and runtime union policies, then full C1 composition. Formula
+validator claim-context decision awaits the user's external spec analysis.
+Planning `0ca57a3` was read only. No active generation is claimed. No push
+or merge.
