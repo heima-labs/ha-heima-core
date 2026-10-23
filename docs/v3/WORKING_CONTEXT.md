@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: Fusion dwell/grace deadline intents
+> now arm Layer-0 elapsed `AtJob`s with captured generation/token callbacks;
+> see final checkpoint and `testing/C1_FUSION_DEADLINE_ATJOB.md`.
+
 > Latest C1 prerequisite — 2026-10-23: pure Fusion dwell and unavailable
 > grace transitions now carry generation/token deadlines; see final checkpoint
 > and `testing/C1_FUSION_STABILITY_RUNTIME.md`. The user requested a Claude
@@ -6473,3 +6477,18 @@ elapsed `AtJob` and complete the DAG cycle owner. Numeric Formula unit-claim
 validation remains a planning-contract question; the user requested a Claude
 analysis prompt and explicitly kept planning read-only. No active generation
 is claimed. No push or merge.
+
+## Checkpoint — C1 Fusion elapsed AtJob adapter, 2026-10-23
+
+Added a planner/adapter from one Fusion dwell or grace deadline intent to a
+Layer-0 `AtJob(basis="elapsed")` keyed by fusion id. It derives due time from
+the paired execution clock, cancels superseded arms, passes the exact captured
+token/generation to the owner callback, and returns unrepresentable deadlines
+without leaving a timer armed. Focused 6 and full V3 3,465 passed with seed
+3145 and the session-local Hypothesis no-deadline profile; three selected
+mutants killed; Ruff lint/format, mypy 155 sources and diff check passed.
+Evidence: `testing/C1_FUSION_DEADLINE_ATJOB.md`. Next: complete the owner
+that recomputes a targeted rule and its DAG dependents on callback, then
+compose the active C1 generation. Numeric Formula unit-claim validation
+still awaits the planning decision; the planning worktree was not changed.
+No active generation is claimed. No push or merge.

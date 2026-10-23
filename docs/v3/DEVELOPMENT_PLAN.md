@@ -335,6 +335,9 @@ ciclo DAG e composer generazionale restano aperti.
 Il nucleo puro dwell/grace con token e scadenze è verificato in
 `testing/C1_FUSION_STABILITY_RUNTIME.md`; l'adapter `AtJob` e il ciclo DAG
 restano aperti.
+L'adapter elapsed `AtJob` è verificato in
+`testing/C1_FUSION_DEADLINE_ATJOB.md`; il callback deve ancora essere
+connesso al ricalcolo mirato del DAG.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e
