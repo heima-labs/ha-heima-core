@@ -323,6 +323,9 @@ voti e confidence in `testing/C1_GENERIC_FUSION_EVALUATION.md`; emissione,
 stabilità e valutazione Formula integrata restano aperte.
 Il percorso sorgente Fusion ha un fingerprint stabile verificato in
 `testing/C1_FUSION_ROUTE_FINGERPRINT.md`; il fatto derivato non è ancora emesso.
+Le tre funzioni confidence sono ora centralizzate in Layer 1 e usate dai
+valutatori Formula/Fusion; correzione verificata in
+`testing/L1_CENTRAL_CONFIDENCE.md`.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

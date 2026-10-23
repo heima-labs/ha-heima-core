@@ -7,6 +7,7 @@ from types import MappingProxyType
 from typing import Literal, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.confidence import categorical_confidence, continuous_confidence
 from ..contracts.house_facts import HouseFact
 from ..contracts.payloads import freeze_house_fact_value
 
@@ -203,7 +204,7 @@ def evaluate_formula_result(
             ):
                 return FormulaEvaluation(contract_violation=True)
             assert formula.scale is not None and formula.floor is not None
-            confidence = max(formula.floor, 1.0 - result.dispersion / formula.scale)
+            confidence = continuous_confidence(result.dispersion, formula.scale, formula.floor)
             value = result.value
         elif formula.confidence_mode == "categorical" and type(result) is CategoricalFormulaResult:
             if (
@@ -215,7 +216,7 @@ def evaluate_formula_result(
                 or not 0 <= result.support <= result.total
             ):
                 return FormulaEvaluation(contract_violation=True)
-            confidence = result.support / result.total
+            confidence = categorical_confidence(result.support, result.total)
             value = result.value
         elif formula.confidence_mode == "inherit_input" and type(result) is InheritedFormulaResult:
             index = result.confidence_input_index

@@ -24,8 +24,8 @@ MUTATIONS = (
     ),
     (
         "use_weakest_dissent",
-        "            confidence = max(\n                _available_confidence(fact) for _, fact in considered if not fact.value\n            )",
-        "            confidence = min(\n                _available_confidence(fact) for _, fact in considered if not fact.value\n            )",
+        '                "max",',
+        '                "min",',
         "unanimity_excludes_unavailable",
     ),
     (

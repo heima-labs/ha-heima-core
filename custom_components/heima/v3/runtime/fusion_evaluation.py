@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from math import fsum
 
+from ..contracts.confidence import categorical_confidence, combined_confidence
 from ..contracts.house_facts import HouseFact
 from .fusion_staging import (
     DirectStrategy,
@@ -69,10 +70,13 @@ def evaluate_generic_fusion(rule: FusionRule, inputs: Sequence[HouseFact]) -> Fu
             return FusionEvaluation()
         true_votes = all(fact.value for _, fact in considered)
         if true_votes:
-            confidence = min(_available_confidence(fact) for _, fact in considered)
+            confidence = combined_confidence(
+                tuple(_available_confidence(fact) for _, fact in considered), "min"
+            )
         else:
-            confidence = max(
-                _available_confidence(fact) for _, fact in considered if not fact.value
+            confidence = combined_confidence(
+                tuple(_available_confidence(fact) for _, fact in considered if not fact.value),
+                "max",
             )
         return FusionEvaluation(true_votes, confidence)
     assert type(strategy) is WeightedQuorumStrategy
@@ -82,4 +86,4 @@ def evaluate_generic_fusion(rule: FusionRule, inputs: Sequence[HouseFact]) -> Fu
     support = fsum(strategy.weights.get(ref, 1.0) for ref, fact in considered if fact.value)
     outcome = support >= strategy.threshold
     winning = support if outcome else total - support
-    return FusionEvaluation(outcome, max(0.0, min(1.0, winning / total)))
+    return FusionEvaluation(outcome, categorical_confidence(winning, total))

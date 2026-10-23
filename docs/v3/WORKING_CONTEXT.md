@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> C1/Layer-1 correction — 2026-10-23: confidence calculations now use
+> central Layer-1 functions shared by Fusion and Formula; see final checkpoint
+> and `testing/L1_CENTRAL_CONFIDENCE.md`.
+
 > Latest C1 prerequisite — 2026-10-23: Fusion route fingerprints now use
 > selected/considered FactRefs and stable source fingerprints; see final
 > checkpoint and `testing/C1_FUSION_ROUTE_FINGERPRINT.md`.
@@ -6392,3 +6396,16 @@ and diff check passed. Evidence: `testing/C1_FUSION_ROUTE_FINGERPRINT.md`.
 Next: bind this route to analyzer `HouseFact` emission and complete Fusion
 stability/formula cycle, then C1 generation composition. No active generation
 is claimed. No push or merge.
+
+## Checkpoint — Layer-1 central confidence correction, 2026-10-23
+
+Reviewing Fusion fact emission exposed a contract mismatch: generic Fusion
+and Formula result boundaries computed standardized confidence locally.
+Added Layer-1 categorical, continuous and combined confidence functions
+with closed validation, and changed both callers to use them. Focused 36
+and full V3 3,441 passed with seed 3145 and the session-local Hypothesis
+no-deadline profile; three new confidence mutants and all existing Fusion/
+Formula selected mutants killed; Ruff lint/format, mypy 152 sources and diff
+check passed. Evidence: `testing/L1_CENTRAL_CONFIDENCE.md`. Next: variable
+route analyzer `HouseFact` emission, then full Fusion cycle and C1 generation
+composition. No active generation is claimed. No push or merge.
