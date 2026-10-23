@@ -93,6 +93,11 @@ class FixedSourceStateProducer:
     def __init__(self) -> None:
         raise TypeError("Bind a producer through a prepared generation")
 
+    @property
+    def registration(self) -> FixedStateProducerRegistration:
+        """Read-only staged claim/source for an adapter's exact Sensor match."""
+        return self._registration
+
     def _require_active(self) -> None:
         if self._read_active() is not self._generation:
             raise InactiveProducerGeneration("Producer generation is not active")

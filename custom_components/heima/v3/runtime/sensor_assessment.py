@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Literal
 
 from ..contracts.instants import EvidenceInstant, parse_instant
-from .sensor_input_staging import PreparedSensorValue
+from ..contracts.payloads import PreparedPayload
 from .sensor_staging import SensorDefinition
 
 type SensorDiagnostic = Literal[
@@ -24,7 +24,7 @@ type SensorDiagnostic = Literal[
 @dataclass(frozen=True, slots=True)
 class AssessedSensorReading:
     available: bool
-    value: PreparedSensorValue
+    value: object
     confidence: float | None
     diagnostics: tuple[SensorDiagnostic, ...]
 
@@ -79,4 +79,5 @@ def assess_sensor_reading(
         ):
             diagnostics.append("numeric_out_of_bounds")
             return AssessedSensorReading(False, None, None, tuple(diagnostics))
-    return AssessedSensorReading(True, decoded.value, sensor.reliability, tuple(diagnostics))
+    fact_value = decoded.value.value if type(decoded.value) is PreparedPayload else decoded.value
+    return AssessedSensorReading(True, fact_value, sensor.reliability, tuple(diagnostics))

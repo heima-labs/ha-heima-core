@@ -264,8 +264,10 @@ nessun gap: manca una sorgente attiva validata.
 
 Primi sottoblocchi: assessment puro delle condizioni di disponibilità Sensor
 (`testing/B1_SENSOR_ASSESSMENT.md`) e reader State/attribute/calendar in memoria
-(`testing/B1_HA_SENSOR_READER.md`). Costruzione/admission del `HouseFact` e
-prova con oggetti HA reali nel laboratorio restano da collegare.
+(`testing/B1_HA_SENSOR_READER.md`). Il ponte `testing/B1_SENSOR_ADMISSION.md`
+costruisce un `HouseFact` con fonte e generazione trattenute; il probe nel lab
+HA V3 ha verificato State reale, `last_reported`, deriva unità e fact. Restano
+la sorgente calendario attiva e il collegamento alla coda/inventario D1.
 
 - **Dipende da:** M1; candidati Sensor/Room/Zone/Topology, senza attivarli.
 - **Motivo:** Layer 0/1 non può provare fresh intake con porte di test inventate.

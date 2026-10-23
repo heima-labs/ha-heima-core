@@ -1,12 +1,28 @@
 """Isolated live probe of Heima's HA State registry adapter."""
 
 import logging
+from datetime import UTC, datetime
 
 from custom_components.heima.v3.adapters.ha.binding_reader import HABindingReader
+from custom_components.heima.v3.adapters.ha.sensor_admission import HASensorAdmission
+from custom_components.heima.v3.adapters.ha.sensor_reader import HASensorReader
+from custom_components.heima.v3.contracts.fact_sources import FactSourceFingerprint
+from custom_components.heima.v3.contracts.fact_types import FactTypeClaim
+from custom_components.heima.v3.contracts.generations import (
+    ComposedGenerationManifest,
+    LayerGenerationRef,
+)
+from custom_components.heima.v3.contracts.instants import format_instant
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.numeric_interpretation import (
     NumericInterpretation,
     build_core_unit_conversion_registry,
     stage_quantitative_unit_contract,
+)
+from custom_components.heima.v3.runtime.producer_staging import (
+    StaticStateClaim,
+    compose_fact_producers,
 )
 from custom_components.heima.v3.runtime.read_binding_inventory import (
     AttributeReadBinding,
@@ -14,6 +30,12 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
     StateReadBinding,
 )
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
+from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
+from custom_components.heima.v3.runtime.state_acceptance import StateAcceptanceCoordinator
+from custom_components.heima.v3.runtime.state_producers import (
+    FixedStateProducerRegistration,
+    prepare_state_producer_generation,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,6 +85,76 @@ async def async_setup(hass, config):
     hass.states.async_set("sensor.heima_v3_lab_temperature", "68", {"unit_of_measurement": "°F"})
     if numeric_reader.read_sensor(numeric_read) or len(decoded) != 1:
         raise RuntimeError("HA numeric Sensor accepted source-unit drift")
+    sensor = SensorDefinition(
+        staged,
+        Location("casa"),
+        "lab.temperature",
+        max_source_age=Window(60),
+        numeric_bounds=(20, 21),
+    )
+    hass.states.async_set("sensor.heima_v3_lab_temperature", "20.5", {"unit_of_measurement": "°C"})
+    assessed = HASensorReader(hass.states).assess(sensor, format_instant(datetime.now(UTC)))
+    if not (assessed.available and assessed.value == 20.5 and assessed.confidence == 1.0):
+        raise RuntimeError("HA Sensor assessment rejected a valid current report")
+    hass.states.async_set("sensor.heima_v3_lab_temperature", "68", {"unit_of_measurement": "°F"})
+    drift = HASensorReader(hass.states).assess(sensor, format_instant(datetime.now(UTC)))
+    if drift.available or "source_unit_drift" not in drift.diagnostics:
+        raise RuntimeError("HA Sensor assessment accepted a changed unit")
+    # This candidate is local to the probe; it is never installed or persisted.
+    claim = StaticStateClaim("lab.temperature", Location("casa"), "layer2.registry")
+    candidate = compose_fact_producers(
+        type_claims=(FactTypeClaim("lab.temperature", "layer2.registry", "state"),),
+        state_claims=(claim,),
+        room_ids=frozenset(),
+        zone_ids=frozenset(),
+    )
+    hass.states.async_set("sensor.heima_v3_lab_temperature", "20.5", {"unit_of_measurement": "°C"})
+    cycle_when = format_instant(datetime.now(UTC))
+    manifest = ComposedGenerationManifest(
+        "lab-probe-only",
+        None,
+        tuple(
+            LayerGenerationRef(layer, layer + "-lab", layer + "-probe")
+            for layer in ("layer2", "layer3", "layer4", "layer5", "layer6")
+        ),
+        "lab-probe",
+        (),
+        "system",
+        cycle_when,
+    )
+    prepared = prepare_state_producer_generation(
+        manifest,
+        candidate,
+        (
+            FixedStateProducerRegistration(
+                claim,
+                FactSourceFingerprint(
+                    "sensor", "lab-temperature", "temperature", "heima", "lab-sensor", None
+                ),
+            ),
+        ),
+    )
+    forwarded = []
+    coordinator = StateAcceptanceCoordinator(lambda: prepared, lambda _: None)
+    cycle = coordinator.begin_cycle(cycle_when, "lab-cycle")
+    admitted = HASensorAdmission(
+        sensor,
+        prepared.bind(claim, lambda: prepared),
+        coordinator,
+        HASensorReader(hass.states),
+        report_diagnostics=lambda _: None,
+        forward_state=forwarded.append,
+    ).accept(cycle)
+    if not (
+        admitted is forwarded[0]
+        and admitted.fact.value == 20.5
+        and admitted.fact.how.available
+        and admitted.fact.how.source.source_id == "lab-temperature"
+    ):
+        raise RuntimeError("HA Sensor did not build one correctly sourced HouseFact")
+    coordinator.end_cycle(cycle)
     _LOGGER.warning("HEIMA_V3_LAB_BINDING_READER_PASS real_state_attribute_missing")
     _LOGGER.warning("HEIMA_V3_LAB_NUMERIC_UNIT_GATE_PASS")
+    _LOGGER.warning("HEIMA_V3_LAB_SENSOR_ASSESSMENT_PASS")
+    _LOGGER.warning("HEIMA_V3_LAB_SENSOR_FACT_PASS")
     return True

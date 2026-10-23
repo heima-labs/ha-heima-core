@@ -10,4 +10,4 @@ Five-method evidence:
 - **Property based:** seeded generated numeric HA state strings are read, then the registry value is changed to `20`; the next read always returns the current value and makes a second `states.get` call.
 - **Mutation:** five selected mutants are killed: accepting an unavailable HA state, forgetting attribute presence, losing `last_reported`, losing the live unit and replacing the active calendar tuple.
 
-The local tests use protocol-compatible State doubles. The isolated V3 HA lab still must exercise actual Home Assistant State objects before B1 acceptance; fact construction and active-generation admission are separate next steps.
+The local tests use protocol-compatible State doubles. The isolated V3 HA lab running Home Assistant 2026.6.3 was restarted on 2026-10-23 and logged `HEIMA_V3_LAB_SENSOR_ASSESSMENT_PASS` after assessing an actual State's `last_reported`, numeric value and unit drift. The lab also logged `HEIMA_V3_LAB_SENSOR_FACT_PASS` for the separate fact-admission bridge. Its manifest is ephemeral probe data; no active-generation or complete-intake claim follows.

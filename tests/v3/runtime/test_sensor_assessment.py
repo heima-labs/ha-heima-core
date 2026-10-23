@@ -62,6 +62,11 @@ def test_missing_input_skips_interpretation_and_reports_unavailable():
     )
 
 
+def test_mapping_value_is_the_fact_value_without_a_preparation_envelope():
+    result = read(mapped())
+    assert result.available and result.value is True
+
+
 @pytest.mark.parametrize(
     ("reported", "available"),
     [

@@ -40,6 +40,12 @@ MUTATIONS = (
         '            diagnostics.append("device_class_drift")\n            return AssessedSensorReading(False, None, None, tuple(diagnostics))',
         "quantitative_unit_drift",
     ),
+    (
+        "retain_preparation_envelope",
+        "    return AssessedSensorReading(True, fact_value, sensor.reliability, tuple(diagnostics))",
+        "    return AssessedSensorReading(True, decoded.value, sensor.reliability, tuple(diagnostics))",
+        "mapping_value_is_the_fact_value",
+    ),
 )
 
 

@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest B1 implementation — 2026-10-23: a staged Sensor now yields a
+> source-stamped `HouseFact` through pinned cycle admission and inline
+> forwarding. The isolated HA 2026.6.3 lab passed the real-State fact probe;
+> see final checkpoint and `testing/B1_SENSOR_ADMISSION.md`.
+
 > Latest B1 implementation — 2026-10-23: `HASensorReader` now extracts one
 > current State/attribute or pre-DAG calendar input and passes HA report
 > metadata to the pure assessment; see final checkpoint and
@@ -6129,3 +6134,23 @@ killed; Ruff lint/format, mypy 139 sources and diff check passed. Evidence:
 doubles; actual HA State objects, fact construction/admission and the lab
 probe remain. Next: connect the active Sensor source/`HouseFact` boundary,
 then probe actual State objects in the isolated V3 lab. No push or merge.
+
+## Checkpoint — B1 Sensor fact admission and isolated HA probe, 2026-10-23
+
+Added `adapters/ha/sensor_admission.py` and a read-only fixed-source producer
+registration view. The admission boundary matches Sensor identity and the
+captured generation before reading, sends the assessed semantic value to
+`StateAcceptanceCoordinator`, forwards each accepted transition inline and
+blocks further admission on any failure. Corrected the assessment to unwrap
+`PreparedPayload`; its new regression first failed because the fact value
+was an envelope. Focused Sensor admission/assessment 23 and full V3 3,335
+passed with seed 3145 and the session-local Hypothesis no-deadline profile;
+12 selected mutants killed; Ruff lint/format and mypy 140 sources passed.
+Evidence: `testing/B1_SENSOR_ADMISSION.md`. Restarted only the isolated V3
+HA 2026.6.3 container; logs showed `HEIMA_V3_LAB_SENSOR_ASSESSMENT_PASS` and
+`HEIMA_V3_LAB_SENSOR_FACT_PASS` with real HA State objects. The lab probe used
+an ephemeral candidate generation and did not activate a manifest or close a
+gap. B1 still needs the active calendar source and D1 queue/inventory wiring;
+C1/C2/C3 must provide real composed generations. Next: complete the B1
+calendar source and then advance C1 staging while preserving A1's fail-closed
+inventory. No push or merge.

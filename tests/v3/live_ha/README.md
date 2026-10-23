@@ -14,6 +14,13 @@ It also stages a quantitative state input against the actual HA State unit,
 decodes `20.5 °C`, then changes the unit to `°F` and verifies the reader refuses
 the raw `68` before interpretation. That check writes
 `HEIMA_V3_LAB_NUMERIC_UNIT_GATE_PASS`.
+The current B1 Sensor reader also checks the actual HA State `last_reported`,
+canonical numeric bounds and source-unit drift and writes
+`HEIMA_V3_LAB_SENSOR_ASSESSMENT_PASS`.
+It also constructs one source-stamped `HouseFact` from a real HA State through
+the B1 admission bridge and writes `HEIMA_V3_LAB_SENSOR_FACT_PASS`. The probe
+uses an ephemeral candidate generation and grants no active-manifest or
+complete-cycle authority.
 The Heima integration itself exposes no entities or commands and does not close
 the interruption: generation and intake ownership are pending.
 
