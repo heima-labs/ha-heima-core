@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: a frozen core Formula catalog and
+> bounded immutable configuration boundary are verified; see final checkpoint
+> and `testing/C1_FORMULA_REGISTRY_CORE.md`. Fusion binding and core formulas
+> remain.
+
 > C1 correction — 2026-10-23: Actuator staging now excludes live HA fallback
 > names from uniqueness checks per Layer 2 §2.7; see final checkpoint and
 > `testing/C1_ACTUATOR_CANDIDATE.md` addendum.
@@ -6298,3 +6303,14 @@ passed with seed 3145 and the session-local Hypothesis no-deadline profile;
 four existing selected mutants killed; Ruff lint/format, mypy 148 sources
 and diff check passed. Updated `testing/C1_ACTUATOR_CANDIDATE.md`. Next:
 continue Formula registration and C1 composition. No push or merge.
+
+## Checkpoint — C1 core Formula registry boundary, 2026-10-23
+
+Added `runtime/formula_registry.py` for bootstrap-only registrations,
+immutable resolution, confidence-mode metadata and bounded deep-frozen
+configuration before formula compilation. Focused 10 and full V3 3,405
+passed with seed 3145 and the session-local Hypothesis no-deadline profile;
+three selected mutants killed; Ruff lint/format, mypy 149 sources and diff
+check passed. Evidence: `testing/C1_FORMULA_REGISTRY_CORE.md`. Next:
+integrate formula binding with Fusion staging and implement the required
+closed core formulas. No active generation is claimed. No push or merge.
