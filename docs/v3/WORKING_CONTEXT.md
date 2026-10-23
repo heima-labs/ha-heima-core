@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest B1 implementation — 2026-10-23: `HASensorReader` now extracts one
+> current State/attribute or pre-DAG calendar input and passes HA report
+> metadata to the pure assessment; see final checkpoint and
+> `testing/B1_HA_SENSOR_READER.md`. Actual HA State proof remains.
+
 > Current work — 2026-10-23: after A4 mechanism closure, advancing the
 > A1/B1/C1/C3/D1 dependency chain. The first B1 Sensor availability
 > assessment is verified; see the final checkpoint and
@@ -6109,3 +6114,18 @@ actual State objects, generation authority, fact admission and live lab test
 remain B1 work. A1 complete producer authority still waits C3/D1. Next:
 connect this assessment to one HA State/attribute/calendar extraction and
 fact construction, then run the isolated V3 lab probe. No push or merge.
+
+## Checkpoint — B1 HA Sensor reader, 2026-10-23
+
+Added `adapters/ha/sensor_reader.py` to extract one current in-memory HA
+State/attribute or ready pre-DAG calendar value for each staged Sensor and
+pass report time/unit/class metadata to the pure assessment. Missing and
+unavailable sources fail closed; a present null attribute reaches
+interpretation. A new regression first failed at import before the adapter
+existed. Focused 7 and full V3 3,323 passed with seed 3145 and the
+session-local Hypothesis no-deadline profile; all five selected mutants
+killed; Ruff lint/format, mypy 139 sources and diff check passed. Evidence:
+`testing/B1_HA_SENSOR_READER.md`. Tests used protocol-compatible State
+doubles; actual HA State objects, fact construction/admission and the lab
+probe remain. Next: connect the active Sensor source/`HouseFact` boundary,
+then probe actual State objects in the isolated V3 lab. No push or merge.

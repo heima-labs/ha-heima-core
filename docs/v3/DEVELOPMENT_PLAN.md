@@ -262,9 +262,10 @@ nessun gap: manca una sorgente attiva validata.
 
 ### B1. Ingresso Sensor reale da HA V3 isolato
 
-Primo sottoblocco: assessment puro delle condizioni di disponibilità Sensor,
-con evidenza in `testing/B1_SENSOR_ASSESSMENT.md`. L'estrazione HA autentica,
-la costruzione/admission di `HouseFact` e il test live restano da collegare.
+Primi sottoblocchi: assessment puro delle condizioni di disponibilità Sensor
+(`testing/B1_SENSOR_ASSESSMENT.md`) e reader State/attribute/calendar in memoria
+(`testing/B1_HA_SENSOR_READER.md`). Costruzione/admission del `HouseFact` e
+prova con oggetti HA reali nel laboratorio restano da collegare.
 
 - **Dipende da:** M1; candidati Sensor/Room/Zone/Topology, senza attivarli.
 - **Motivo:** Layer 0/1 non può provare fresh intake con porte di test inventate.
