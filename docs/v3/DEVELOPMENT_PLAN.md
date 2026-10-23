@@ -326,6 +326,9 @@ Il percorso sorgente Fusion ha un fingerprint stabile verificato in
 Le tre funzioni confidence sono ora centralizzate in Layer 1 e usate dai
 valutatori Formula/Fusion; correzione verificata in
 `testing/L1_CENTRAL_CONFIDENCE.md`.
+Il port analyzer con route variabile e guardia di generazione attiva è
+verificato in `testing/C1_VARIABLE_ROUTE_PRODUCER.md`; il composer C1 deve
+ancora legarlo ai claim Fusion autentici.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

@@ -51,11 +51,25 @@ class FixedStateProducerRegistration:
         canonical_json_bytes(source)
 
 
+@dataclass(frozen=True, slots=True)
+class VariableRouteStateProducerRegistration:
+    claim: StaticStateClaim
+    source: FactSourceFingerprint
+
+    def __post_init__(self) -> None:
+        FixedStateProducerRegistration(self.claim, self.source)
+        if self.source.kind != "analyzer" or self.source.route_fingerprint is not None:
+            raise ValueError(
+                "Variable-route producer needs an analyzer source without a fixed route"
+            )
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class PreparedStateProducerGeneration:
     manifest: ComposedGenerationManifest
     composition: ComposedFactProducers
     _producers: Mapping[_StateKey, FixedStateProducerRegistration]
+    _variable_producers: Mapping[_StateKey, VariableRouteStateProducerRegistration]
 
     def __init__(self) -> None:
         raise TypeError("Use prepare_state_producer_generation")
@@ -78,6 +92,22 @@ class PreparedStateProducerGeneration:
         if not callable(read_active):
             raise TypeError("Producer binding requires an active-generation reader")
         port = object.__new__(FixedSourceStateProducer)
+        object.__setattr__(port, "_generation", self)
+        object.__setattr__(port, "_registration", registration)
+        object.__setattr__(port, "_read_active", read_active)
+        return port
+
+    def bind_variable(
+        self, claim: StaticStateClaim, read_active: ActiveStateGeneration
+    ) -> VariableRouteStateProducer:
+        if type(claim) is not StaticStateClaim:
+            raise TypeError("Variable producer binding requires a concrete static claim")
+        registration = self._variable_producers.get((claim.fact_type, claim.where))
+        if registration is None or registration.claim != claim:
+            raise ValueError("Variable-route producer was not prepared")
+        if not callable(read_active):
+            raise TypeError("Variable producer binding requires an active-generation reader")
+        port = object.__new__(VariableRouteStateProducer)
         object.__setattr__(port, "_generation", self)
         object.__setattr__(port, "_registration", registration)
         object.__setattr__(port, "_read_active", read_active)
@@ -150,10 +180,67 @@ class FixedSourceStateProducer:
         return result
 
 
+@dataclass(frozen=True, slots=True, init=False)
+class VariableRouteStateProducer:
+    _generation: PreparedStateProducerGeneration
+    _registration: VariableRouteStateProducerRegistration
+    _read_active: ActiveStateGeneration
+
+    def __init__(self) -> None:
+        raise TypeError("Bind a variable producer through a prepared generation")
+
+    def require_generation(self, expected: PreparedStateProducerGeneration) -> None:
+        if self._generation is not expected or self._read_active() is not expected:
+            raise InactiveProducerGeneration("Variable producer generation is not active")
+
+    def build(
+        self,
+        *,
+        value: object,
+        when: EvidenceInstant,
+        correlation_id: str,
+        confidence: float | None,
+        route_fingerprint: str,
+        available: bool = True,
+        evidence: object = _OMITTED,
+    ) -> FactBuildResult:
+        self.require_generation(self._generation)
+        if (
+            type(route_fingerprint) is not str
+            or len(route_fingerprint) != 64
+            or any(character not in "0123456789abcdef" for character in route_fingerprint)
+        ):
+            raise ValueError("Variable source route requires a SHA-256 hex digest")
+        registration = self._registration
+        source = registration.source
+        result = build_house_fact(
+            fact_type=registration.claim.fact_type,
+            where=registration.claim.where,
+            value=value,
+            when=when,
+            source=FactSource(
+                source.kind,
+                source.source_id,
+                source.source_type,
+                source.configuration_fingerprint,
+                route_fingerprint,
+                source.actor_type,
+                correlation_id,
+            ),
+            confidence=confidence,
+            available=available,
+            evidence={} if evidence is _OMITTED else evidence,
+        )
+        self.require_generation(self._generation)
+        return result
+
+
 def prepare_state_producer_generation(
     manifest: ComposedGenerationManifest,
     composition: ComposedFactProducers,
     registrations: tuple[FixedStateProducerRegistration, ...],
+    *,
+    variable_registrations: tuple[VariableRouteStateProducerRegistration, ...] = (),
 ) -> PreparedStateProducerGeneration:
     """Prepare a fixed-source subset; core registry owners assign its source data.
 
@@ -168,6 +255,8 @@ def prepare_state_producer_generation(
         raise TypeError("Producer generation requires composed declarations")
     if type(registrations) is not tuple:
         raise TypeError("Fixed-source registrations require an immutable tuple")
+    if type(variable_registrations) is not tuple:
+        raise TypeError("Variable-route registrations require an immutable tuple")
     producers: dict[_StateKey, FixedStateProducerRegistration] = {}
     declared = frozenset(composition.state_claims)
     for registration in registrations:
@@ -191,8 +280,31 @@ def prepare_state_producer_generation(
             source.route_fingerprint,
         )
         producers[key] = FixedStateProducerRegistration(owned_claim, owned_source)
+    variable: dict[_StateKey, VariableRouteStateProducerRegistration] = {}
+    for variable_registration in variable_registrations:
+        if type(variable_registration) is not VariableRouteStateProducerRegistration:
+            raise TypeError("Variable-route registrations require concrete records")
+        variable_registration.__post_init__()
+        claim = variable_registration.claim
+        owned_claim = StaticStateClaim(claim.fact_type, claim.where, claim.owner_id)
+        if owned_claim not in declared:
+            raise ValueError("Variable-route producer has no matching static declaration")
+        key = (owned_claim.fact_type, owned_claim.where)
+        if key in producers or key in variable:
+            raise ValueError("State producer registered twice")
+        source = variable_registration.source
+        owned_source = FactSourceFingerprint(
+            source.kind,
+            source.source_id,
+            source.source_type,
+            source.actor_type,
+            source.configuration_fingerprint,
+            None,
+        )
+        variable[key] = VariableRouteStateProducerRegistration(owned_claim, owned_source)
     prepared = object.__new__(PreparedStateProducerGeneration)
     object.__setattr__(prepared, "manifest", manifest)
     object.__setattr__(prepared, "composition", composition)
     object.__setattr__(prepared, "_producers", MappingProxyType(producers))
+    object.__setattr__(prepared, "_variable_producers", MappingProxyType(variable))
     return prepared

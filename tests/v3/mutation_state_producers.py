@@ -76,8 +76,8 @@ MUTATIONS = (
     ),
     (
         "lost_evidence_diagnostic",
-        "return result",
-        "return FactBuildResult(result.fact, ())",
+        "        self._require_active()\n        return result",
+        "        self._require_active()\n        return FactBuildResult(result.fact, ())",
         "test_hard_value_failure_and_soft_evidence_diagnostic_are_preserved",
     ),
     (

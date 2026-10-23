@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1/A4 prerequisite — 2026-10-23: variable-route analyzer facts now
+> use an installed-generation-fenced producer port; see final checkpoint
+> and `testing/C1_VARIABLE_ROUTE_PRODUCER.md`.
+
 > C1/Layer-1 correction — 2026-10-23: confidence calculations now use
 > central Layer-1 functions shared by Fusion and Formula; see final checkpoint
 > and `testing/L1_CENTRAL_CONFIDENCE.md`.
@@ -6409,3 +6413,18 @@ Formula selected mutants killed; Ruff lint/format, mypy 152 sources and diff
 check passed. Evidence: `testing/L1_CENTRAL_CONFIDENCE.md`. Next: variable
 route analyzer `HouseFact` emission, then full Fusion cycle and C1 generation
 composition. No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 variable-route analyzer producer, 2026-10-23
+
+Extended the prepared state-producer generation with separate, immutable
+variable-route analyzer registrations. Its bound port requires the exact
+installed generation before and after `HouseFact` construction, copies the
+staged analyzer identity, and accepts only a lowercase SHA-256 route digest
+from the Fusion evaluator. Fixed-route and variable-route registrations
+cannot claim the same state key. Focused 28 and full V3 3,446 passed with
+seed 3145 and the session-local Hypothesis no-deadline profile; three new
+and 13 existing state-producer mutants killed; Ruff lint/format, mypy 152
+sources and diff check passed. Evidence:
+`testing/C1_VARIABLE_ROUTE_PRODUCER.md`. Next: assemble Fusion cycle
+evaluation and generation composition so this port is bound from authentic
+C1 claims. No active generation is claimed. No push or merge.
