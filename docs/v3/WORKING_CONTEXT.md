@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Current work — 2026-10-23: after A4 mechanism closure, advancing the
+> A1/B1/C1/C3/D1 dependency chain. The first B1 Sensor availability
+> assessment is verified; see the final checkpoint and
+> `testing/B1_SENSOR_ASSESSMENT.md`. No full HA intake is claimed.
+
 > A4 Phase-A mechanism status — 2026-10-23: complete within the isolated
 > Layer-0/1 scope of `DEVELOPMENT_PLAN.md`; see
 > `testing/A4_MECHANISM_CLOSURE.md`. The older checkpoint notes saying A4
@@ -6088,3 +6093,19 @@ blocks M1 as a whole. B1/C1/C3/D1 must provide active HA inputs and
 generation/producer proofs; phase D owns Layer-5/6 actions and delivery.
 Next work: resume A1's authentic admission and complete inventory, then
 continue the plan's dependency order. No push or merge.
+
+## Checkpoint — B1 pure Sensor assessment, 2026-10-23
+
+Added `runtime/sensor_assessment.py` to apply staged interpretation, HA
+`last_reported` age, quantitative live unit, canonical numeric bounds and
+metadata drift to one extracted input. Missing or invalid readings are
+unavailable with no confidence; valid readings use declared reliability.
+A large positive age window regression failed first on a `timedelta`
+overflow and now passes. `testing/B1_SENSOR_ASSESSMENT.md` records the five
+methods. Focused 15 and full V3 3,316 passed with seed 3145 and the
+session-local Hypothesis no-deadline profile; five selected mutants killed;
+Ruff lint/format, mypy 138 sources and diff check passed. The HA adapter,
+actual State objects, generation authority, fact admission and live lab test
+remain B1 work. A1 complete producer authority still waits C3/D1. Next:
+connect this assessment to one HA State/attribute/calendar extraction and
+fact construction, then run the isolated V3 lab probe. No push or merge.
