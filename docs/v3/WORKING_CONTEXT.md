@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 candidate — 2026-10-23: Actuator spatial/channel staging now
+> resolves frozen Recovery identities; see final checkpoint and
+> `testing/C1_ACTUATOR_CANDIDATE.md`. Fusion and full generation composition
+> remain, and no candidate is activated.
+
 > Latest B1 prerequisite — 2026-10-23: async calendar startup/change/boundary
 > refresh and a real `CalendarEntity` lab probe now pass; see final checkpoint
 > and `testing/B1_CALENDAR_REFRESH_LIFECYCLE.md`. Active generation and D1
@@ -6231,3 +6236,16 @@ mutants killed; Ruff lint/format, mypy 146 sources and diff check passed.
 Evidence: `testing/B1_CALENDAR_REFRESH_LIFECYCLE.md`. B1 extraction now
 crosses HA for State, attribute and calendar; C1/D1 must supply active
 generation, complete intake and producer accounting. No push or merge.
+
+## Checkpoint — C1 Actuator candidate inventory, 2026-10-23
+
+Added `runtime/actuator_staging.py` for endpoint/Location/Opening ownership,
+exterior exposure, effective name and supplied core-channel binding checks.
+Its immutable candidate emits sorted `ResolvedRecoveryChannel` records with
+an execution semantic fingerprint; a test composes those directly into the
+CA4-151/152 Recovery set. Focused 14 and full V3 3,385 passed with seed 3145
+and the session-local Hypothesis no-deadline profile; four selected mutants
+killed; Ruff lint/format, mypy 147 sources and diff check passed. Evidence:
+`testing/C1_ACTUATOR_CANDIDATE.md`. This is not a full installed core binding
+registry or an active C1 generation. Next: Fusion staging and cross-registry
+composition, then the C2/C3/D1 gates. No push or merge.

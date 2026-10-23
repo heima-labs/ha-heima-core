@@ -302,6 +302,11 @@ fresh intake completo o storico completo.
 
 ### C1. Completare Layer 2 RegistryGeneration
 
+Primo sottoblocco Actuator candidato: endpoint/Opening/canale e identità
+Recovery congelate in `testing/C1_ACTUATOR_CANDIDATE.md`. Fusion, registro
+core dei binding, nomi effettivi cross-registry e composizione completa
+restano aperti.
+
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e
   Actuator e la validazione dei nomi effettivi sono ancora assenti (Layer 1
