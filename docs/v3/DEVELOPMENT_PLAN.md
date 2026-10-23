@@ -302,6 +302,12 @@ fresh intake completo o storico completo.
 
 ### C1. Completare Layer 2 RegistryGeneration
 
+I produttori core derivati da `Person` ora generano un Sensor di evidenza per
+persona, la Fusion `presence.household` per i soli residenti tracciati e il
+claim senza regola nel caso zero tracciati; prova in
+`testing/C1_PERSON_PRODUCERS.md`. Restano l'emissione iniziale unavailable,
+i diagnostici HA e la composizione/attivazione completa della generazione.
+
 Primo sottoblocco Actuator candidato: endpoint/Opening/canale e identità
 Recovery congelate in `testing/C1_ACTUATOR_CANDIDATE.md`. Fusion, registro
 core dei binding, nomi effettivi cross-registry e composizione completa

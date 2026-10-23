@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
 from types import MappingProxyType
-from typing import Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_types import FactTypeClaim, validate_fact_type
@@ -13,6 +13,7 @@ from ..contracts.payloads import PreparedPayload
 from ..contracts.timing import Window
 from .mapping_interpretation import NO_DEFAULT, MappingInterpretation
 from .numeric_interpretation import NumericInterpretation
+from .person_state_interpretation import PersonStateInterpretation
 from .producer_staging import (
     ComposedFactProducers,
     StaticStateClaim,
@@ -23,6 +24,9 @@ from .room_staging import StagedRoomInventory, presentation_name_key
 from .sensor_input_staging import StagedSensorInput
 from .topology_staging import StagedTopology
 from .zone_staging import StagedZoneInventory
+
+if TYPE_CHECKING:
+    from .person_producers import PersonProducerPlan
 
 type PhysicalEvidenceAdmission = Literal["immediate", "corroborating"]
 type RecoveryObservation = Literal["none", "observed", "power_evidence"]
@@ -140,7 +144,7 @@ class SensorCandidate:
         raise TypeError("Stage Sensor definitions before composition")
 
 
-def _physical_evidence(sensor: SensorDefinition) -> None:
+def _physical_evidence(sensor: SensorDefinition, *, core_person: bool) -> None:
     parts = sensor.fact_type.split(".")
     if len(parts) >= 2 and parts[:2] == ["presence", "evidence"]:
         raise ValueError("Household person evidence is core-derived")
@@ -154,7 +158,16 @@ def _physical_evidence(sensor: SensorDefinition) -> None:
     if sensor.where.scope not in ("room", "casa"):
         raise ValueError("Physical evidence has the wrong Location scope")
     if parts[2] == "person":
-        raise ValueError("HA Person evidence is core-derived")
+        if not core_person:
+            raise ValueError("HA Person evidence is core-derived")
+    elif core_person:
+        raise ValueError("Core Person Sensor has the wrong evidence namespace")
+    elif (
+        sensor.where.scope == "casa" and type(sensor.sensor_input.read.binding) is StateReadBinding
+    ):
+        entity_id = sensor.sensor_input.read.binding.entity_id
+        if entity_id.startswith(("person.", "device_tracker.")):
+            raise ValueError("Casa physical evidence cannot read an identity tracker")
     if sensor.physical_evidence_admission not in ("immediate", "corroborating"):
         raise ValueError("Physical evidence needs explicit admission")
     _identifier(sensor.correlation_group, "Physical evidence correlation group")
@@ -166,9 +179,16 @@ def stage_sensor_candidates(
     rooms: StagedRoomInventory,
     zones: StagedZoneInventory,
     topology: StagedTopology,
+    person_plan: "PersonProducerPlan | None" = None,
 ) -> SensorCandidate:
+    from .person_producers import PersonProducerPlan
+
     if type(sensors) is not tuple or type(rooms) is not StagedRoomInventory:
         raise TypeError("Sensor staging needs immutable definitions and staged Rooms")
+    if person_plan is not None and type(person_plan) is not PersonProducerPlan:
+        raise TypeError("Core Person Sensors need a derived producer plan")
+    core_sensors = person_plan.sensors if person_plan is not None else ()
+    sensors = (*sensors, *core_sensors)
     if type(zones) is not StagedZoneInventory or type(topology) is not StagedTopology:
         raise TypeError("Sensor staging needs staged Zones and Topology")
     if zones.rooms is not rooms or topology.rooms is not rooms:
@@ -182,6 +202,8 @@ def stage_sensor_candidates(
         if type(sensor) is not SensorDefinition:
             raise TypeError("Sensor staging needs concrete definitions")
         sensor.__post_init__()
+        if sensor.fact_type == "presence.household":
+            raise ValueError("Household presence is core-derived")
         if sensor.recovery_observation == "power_evidence":
             if power_evidence_seen:
                 raise ValueError("Generation permits one power-evidence Sensor")
@@ -192,7 +214,13 @@ def stage_sensor_candidates(
         if read_path in seen_paths:
             raise ValueError("Duplicate Sensor read path")
         seen_paths.add(read_path)
-        _physical_evidence(sensor)
+        core_person = any(sensor is generated for generated in core_sensors)
+        if (
+            type(sensor.sensor_input.interpretation) is PersonStateInterpretation
+            and not core_person
+        ):
+            raise ValueError("Person state interpretation is core-derived")
+        _physical_evidence(sensor, core_person=core_person)
         if sensor.related_opening_id is not None:
             matched_opening = topology.by_opening_id.get(sensor.related_opening_id)
             if matched_opening is None:

@@ -12,6 +12,7 @@ from .numeric_interpretation import (
     NumericInterpretation,
     StagedQuantitativeUnitContract,
 )
+from .person_state_interpretation import PersonStateInterpretation
 from .read_binding_inventory import (
     AttributeReadBinding,
     CalendarWindowReadBinding,
@@ -20,7 +21,11 @@ from .read_binding_inventory import (
 )
 
 type SensorInterpretation = (
-    MappingInterpretation | NumericInterpretation | BucketInterpretation | CalendarInterpretation
+    MappingInterpretation
+    | NumericInterpretation
+    | BucketInterpretation
+    | CalendarInterpretation
+    | PersonStateInterpretation
 )
 type PreparedSensorValue = PreparedPayload | float | str | None
 type InputDiagnostic = Literal[
@@ -62,6 +67,11 @@ class StagedSensorInput:
         if type(interpretation) is MappingInterpretation:
             mapped = interpretation.decode(raw)
             return PreparedSensorInput(mapped.available, mapped.value, mapped.diagnostic)
+        if type(interpretation) is PersonStateInterpretation:
+            person_state = interpretation.decode(raw)
+            return PreparedSensorInput(
+                person_state.available, person_state.value, person_state.diagnostic
+            )
         if type(interpretation) is CalendarInterpretation:
             calendar = interpretation.decode(raw)
             return PreparedSensorInput(calendar.available, calendar.value, calendar.diagnostic)
@@ -98,6 +108,7 @@ def stage_sensor_input(
     elif type(binding) in (StateReadBinding, AttributeReadBinding):
         if type(interpretation) not in (
             MappingInterpretation,
+            PersonStateInterpretation,
             NumericInterpretation,
             BucketInterpretation,
         ):
@@ -105,6 +116,8 @@ def stage_sensor_input(
     else:
         raise TypeError("Sensor input has an unknown read binding")
     quantitative = type(interpretation) in (NumericInterpretation, BucketInterpretation)
+    if type(interpretation) is PersonStateInterpretation and type(binding) is not StateReadBinding:
+        raise ValueError("Person state interpretation requires a state binding")
     if quantitative != (type(unit_contract) is StagedQuantitativeUnitContract):
         raise ValueError("Only quantitative interpretation requires a staged unit contract")
     if expected_unit is not None:

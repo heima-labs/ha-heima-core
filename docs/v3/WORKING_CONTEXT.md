@@ -1,5 +1,12 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: core-derived Person Sensors and the
+> tracked-resident `presence.household` Fusion now stage together; the
+> zero-tracked case reserves its claim with no rule. See final checkpoint and
+> `testing/C1_PERSON_PRODUCERS.md`. Activation's unavailable fact/diagnostic,
+> HA registry adapter and full generation composer remain. The numeric Formula
+> claim-context decision awaits Claude; planning stays read only.
+
 > Latest C1 prerequisite — 2026-10-23: unrepresentable Fusion deadline
 > replacement now settles to no pending state while canceling the withdrawn
 > old timer and preserving the token counter; see final checkpoint and
@@ -6790,3 +6797,18 @@ Next: declaration persistence/authority and full C1 cycle/generation
 integration. Formula validator claim-context decision awaits the user's
 external spec analysis. Planning `0ca57a3` was read only. No active
 generation is claimed. No push or merge.
+
+## Checkpoint — C1 Person-derived producers, 2026-10-23
+
+Added core Person state interpretation, frozen HA source snapshots, one casa
+Sensor per classified Person, and a generated household-presence Fusion over
+tracked residents only. The zero-tracked case reserves the household claim
+without an invalid empty rule. Admin Sensors/Fusions cannot claim core person
+evidence or household presence; casa physical evidence rejects identity
+trackers. Focused 29 and full V3 3,585 passed, seed 3145, with two benign
+rewrite warnings. Three selected mutants killed; Ruff lint/format (changed
+standalone files), mypy 169 sources and diff check passed. Evidence:
+`testing/C1_PERSON_PRODUCERS.md`. Next: emit the no-tracked unavailable fact
+at activation and wire HA Person registry snapshots into the complete C1
+composer. Numeric Formula claim-context decision awaits Claude. Planning
+`0ca57a3` remained read only. No active generation is claimed. No push/merge.

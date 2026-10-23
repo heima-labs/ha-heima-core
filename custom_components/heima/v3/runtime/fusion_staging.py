@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from heapq import heappop, heappush
 from math import isfinite
 from types import MappingProxyType
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_types import FactTypeClaim, validate_fact_type
@@ -25,6 +25,9 @@ from .producer_staging import (
 from .room_staging import StagedRoomInventory
 from .sensor_staging import SensorCandidate
 from .zone_staging import StagedZoneInventory
+
+if TYPE_CHECKING:
+    from .person_producers import PersonProducerPlan
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,10 +345,22 @@ def stage_fusion_candidates(
     rooms: StagedRoomInventory,
     zones: StagedZoneInventory,
     formulas: CoreFormulaRegistry | None = None,
+    person_plan: "PersonProducerPlan | None" = None,
 ) -> FusionCandidate:
     """Resolve non-formula rules and precompute one deterministic DAG order."""
+    from .person_producers import PersonProducerPlan
+
     if type(rules) is not tuple or type(sensors) is not SensorCandidate:
         raise TypeError("Fusion staging requires immutable rules and staged Sensors")
+    if person_plan is not None and type(person_plan) is not PersonProducerPlan:
+        raise TypeError("Household presence needs a derived Person producer plan")
+    if person_plan is not None:
+        if not all(
+            any(sensor is staged for staged in sensors.sensors) for sensor in person_plan.sensors
+        ):
+            raise ValueError("Person Fusion requires its core Sensors in the same candidate")
+        if person_plan.household_rule is not None:
+            rules = (*rules, person_plan.household_rule)
     if type(rooms) is not StagedRoomInventory or type(zones) is not StagedZoneInventory:
         raise TypeError("Fusion staging requires staged Rooms and Zones")
     if zones.rooms is not rooms:
@@ -355,10 +370,19 @@ def stage_fusion_candidates(
     for sensor in sensors.sensors:
         output_by_key[(sensor.fact_type, sensor.where)] = None
     claims: list[StaticStateClaim] = list(sensors.producers.state_claims)
+    if person_plan is not None and person_plan.household_rule is None:
+        # The activation owner emits one unavailable fact for this reserved claim.
+        empty_presence = ("presence.household", Location("casa"))
+        output_by_key[empty_presence] = None
+        claims.append(StaticStateClaim(*empty_presence, "layer2.registry"))
     for rule in rules:
         if type(rule) is not FusionRule:
             raise TypeError("Fusion staging requires concrete rules")
         rule.__post_init__()
+        if rule.produces == "presence.household" and (
+            person_plan is None or rule is not person_plan.household_rule
+        ):
+            raise ValueError("Household presence Fusion is core-derived")
         if rule.fusion_id in by_id:
             raise ValueError("Duplicate Fusion id")
         output = (rule.produces, rule.where)
