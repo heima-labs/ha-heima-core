@@ -6761,3 +6761,17 @@ Evidence: `testing/C1_CALENDAR_VIEW_CYCLE_LEASE.md`. Next: declared-context
 result policies and full C1 composition. Formula validator claim-context
 decision awaits the user's external spec analysis. Planning `0ca57a3` was
 read only. No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 guest-stay evaluation, 2026-10-23
+
+Added pure `household.guest_stay` evaluation over frozen active calendar
+windows and active panel declarations. The value unions canonical room ids
+and drops Rooms removed by the current generation; a failed configured
+calendar yields unavailable unless a panel declaration is active. Focused
+guest-stay/context 16 and full V3 3,550 passed with seed 3145 and the
+session-local Hypothesis no-deadline profile; three selected mutants killed;
+Ruff lint/format, mypy 166 sources and diff check passed. Evidence:
+`testing/C1_GUEST_STAY_EVALUATION.md`. Next: planned-absence union policy,
+declaration command/save authority and full C1 composition. Formula validator
+claim-context decision awaits the user's external spec analysis. Planning
+`0ca57a3` was read only. No active generation is claimed. No push or merge.

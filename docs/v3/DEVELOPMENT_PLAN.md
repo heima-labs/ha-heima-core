@@ -399,6 +399,11 @@ Il runner ora espone la vista congelata solo sotto lease attivo e dopo la
 barriera di intake già catturata; prova in
 `testing/C1_CALENDAR_VIEW_CYCLE_LEASE.md`. Restano i calcoli dei due fatti
 dichiarati e l'inclusione nel ciclo composto.
+Il calcolo puro di `household.guest_stay` unisce finestre attive e
+dichiarazioni panel, conserva l'indisponibilità del calendario salvo una
+dichiarazione attiva e filtra le Room rimosse; prova in
+`testing/C1_GUEST_STAY_EVALUATION.md`. Restano persistenza/autorizzazione
+delle dichiarazioni e il calcolo di `household.planned_absence`.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

@@ -59,6 +59,7 @@ class GuestStayDefaults:
 
 @dataclass(frozen=True, slots=True, init=False)
 class StagedDeclaredContext:
+    rooms: StagedRoomInventory
     sources: tuple[DeclaredContextCalendarSource, ...]
     by_fact_type: Mapping[str, DeclaredContextCalendarSource]
     classifiers: Mapping[str, KeywordClassifier]
@@ -114,6 +115,7 @@ def stage_declared_context(
                 )
             )
     result = object.__new__(StagedDeclaredContext)
+    object.__setattr__(result, "rooms", rooms)
     object.__setattr__(result, "sources", sources)
     object.__setattr__(result, "by_fact_type", MappingProxyType(by_fact))
     object.__setattr__(result, "classifiers", MappingProxyType(classifiers))
