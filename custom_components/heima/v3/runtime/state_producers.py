@@ -189,6 +189,10 @@ class VariableRouteStateProducer:
     def __init__(self) -> None:
         raise TypeError("Bind a variable producer through a prepared generation")
 
+    @property
+    def registration(self) -> VariableRouteStateProducerRegistration:
+        return self._registration
+
     def require_generation(self, expected: PreparedStateProducerGeneration) -> None:
         if self._generation is not expected or self._read_active() is not expected:
             raise InactiveProducerGeneration("Variable producer generation is not active")

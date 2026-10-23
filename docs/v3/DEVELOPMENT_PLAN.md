@@ -329,6 +329,9 @@ valutatori Formula/Fusion; correzione verificata in
 Il port analyzer con route variabile e guardia di generazione attiva è
 verificato in `testing/C1_VARIABLE_ROUTE_PRODUCER.md`; il composer C1 deve
 ancora legarlo ai claim Fusion autentici.
+L'assemblaggio di un singolo fatto Fusion da valutazione, route e port
+attivo è verificato in `testing/C1_FUSION_FACT_COMPOSITION.md`; dwell/grace,
+ciclo DAG e composer generazionale restano aperti.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

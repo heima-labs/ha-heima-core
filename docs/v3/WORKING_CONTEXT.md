@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: one resolved Fusion rule now builds
+> an analyzer `HouseFact` from generic or version-matched Formula evaluation,
+> source route and an active-generation port; see final checkpoint and
+> `testing/C1_FUSION_FACT_COMPOSITION.md`.
+
 > Latest C1/A4 prerequisite — 2026-10-23: variable-route analyzer facts now
 > use an installed-generation-fenced producer port; see final checkpoint
 > and `testing/C1_VARIABLE_ROUTE_PRODUCER.md`.
@@ -6428,3 +6433,19 @@ sources and diff check passed. Evidence:
 `testing/C1_VARIABLE_ROUTE_PRODUCER.md`. Next: assemble Fusion cycle
 evaluation and generation composition so this port is bound from authentic
 C1 claims. No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 single Fusion fact composition, 2026-10-23
+
+Added `build_fusion_fact` to join a staged rule's resolved ordered inputs,
+generic or matching versioned Formula result, stable route fingerprint and
+generation-fenced variable analyzer port. It verifies the staged producer id,
+output claim, formula id/version/configuration and input addresses before
+building the ordinary `HouseFact`. Ordinary unavailability and producer
+contract violations remain distinct for Layer-0 diagnostics. Focused 10 and
+full V3 3,451 passed with seed 3145 and the session-local Hypothesis
+no-deadline profile; three selected mutants killed; Ruff lint/format, mypy
+153 sources and diff check passed. Evidence:
+`testing/C1_FUSION_FACT_COMPOSITION.md`. Next: Fusion stability/grace owner,
+then the complete DAG cycle and C1 generation composition. The numeric
+Formula validator's unit-claim context remains a planning-contract question.
+No active generation is claimed. No push or merge.
