@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: unavailable Fusion inputs now use
+> matching active-generation Sensor/Fusion producer ports without publication;
+> see final checkpoint and `testing/C1_FUSION_UNAVAILABLE_FALLBACK.md`.
+
 > Latest C1 prerequisite — 2026-10-23: Fusion current and previous-cycle
 > reads now bind to the state coordinator and sealed prior snapshot through
 > validated exact state keys; see final checkpoint and
@@ -6570,3 +6574,19 @@ unavailable fallbacks to authentic staged producer ports, then execute the
 Fusion DAG and timer callbacks under one cycle lease. Numeric Formula
 unit-claim validation awaits the external analysis. Planning `0ca57a3`
 was read only. No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 Fusion unavailable input fallback, 2026-10-23
+
+Added `runtime/fusion_unavailable.py`: an absent `FactRef` is materialized
+only for evaluation through its matching Sensor fixed-source or Fusion
+variable-route producer, with an exact expected/installed-generation fence.
+The resulting fact has unavailable confidence/value, a canonical empty route
+for Fusion, and is never admitted to live state. Focused 5 and full V3 3,485
+passed with seed 3145 and the session-local Hypothesis no-deadline profile;
+three selected mutants killed; Ruff lint/format, mypy 157 sources and diff
+check passed. Evidence: `testing/C1_FUSION_UNAVAILABLE_FALLBACK.md`. Next:
+compose these input views, authentic fallback, Fusion evaluation, stability
+and variable-route state admission into a cycle DAG owner and targeted
+deadline callback. Numeric Formula unit-claim validation awaits the external
+analysis. Planning `0ca57a3` was read only. No active generation is claimed.
+No push or merge.

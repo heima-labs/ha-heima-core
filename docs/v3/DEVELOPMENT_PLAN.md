@@ -352,6 +352,9 @@ Le viste live sono ora collegate all'indice di stato e allo snapshot sigillato
 attraverso una chiave WHAT+WHERE validata; prova in
 `testing/C1_FUSION_LIVE_INPUT_VIEWS.md`. Resta il fallback del produttore
 autentico e l'esecuzione del callback sotto lease.
+Il fallback indisponibile di un input mancante usa ora il port Sensor o Fusion
+autentico della generazione attiva senza pubblicare un fatto; prova in
+`testing/C1_FUSION_UNAVAILABLE_FALLBACK.md`. Resta l'esecuzione del DAG.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e
