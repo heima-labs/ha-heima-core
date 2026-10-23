@@ -7,12 +7,14 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
     FormulaStrategy,
     FusionRule,
     PrecedenceStrategy,
+    Stability,
     UnanimityStrategy,
     WeightedQuorumStrategy,
     stage_fusion_candidates,
@@ -68,9 +70,14 @@ def _stage(*rules, sensors=None):
     return stage_fusion_candidates(tuple(rules), sensors=candidate, rooms=rooms, zones=zones)
 
 
-def _rule(name, inputs, produces, where=HOUSE, strategy=None):
+def _rule(name, inputs, produces, where=HOUSE, strategy=None, stability=None):
     return FusionRule(
-        name, tuple(inputs), PrecedenceStrategy() if strategy is None else strategy, produces, where
+        name,
+        tuple(inputs),
+        PrecedenceStrategy() if strategy is None else strategy,
+        produces,
+        where,
+        stability,
     )
 
 
@@ -178,6 +185,64 @@ def test_temporal_or_unregistered_formula_rule_is_rejected():
                 "house.formula",
                 HOUSE,
                 FormulaStrategy("f"),
+            )
+        )
+
+
+def test_stability_paths_sum_directional_delays_and_keep_instant_on():
+    room = _rule(
+        "room",
+        (FactRef("motion.seen", LIVING),),
+        "room.occupied",
+        LIVING,
+        UnanimityStrategy(1),
+        Stability(to_false=Window(120), unavailable_grace=Window(30)),
+    )
+    zone = _rule(
+        "zone",
+        (FactRef("room.occupied", LIVING),),
+        "zone.occupied",
+        ZONE,
+        UnanimityStrategy(1),
+        Stability(to_false=Window(60)),
+    )
+    candidate = _stage(zone, room)
+    path = candidate.stability_paths["zone"]
+    assert path.to_true_delay is None
+    assert path.to_true_path == ("room", "zone")
+    assert path.to_false_delay == Window(180)
+    assert path.to_false_path == ("room", "zone")
+
+
+def test_symmetric_window_adds_to_both_paths_and_ties_are_deterministic():
+    a = _rule(
+        "a", (FactRef("motion.seen", LIVING),), "motion.a", LIVING, DirectStrategy(), Window(5)
+    )
+    b = _rule("b", (FactRef("door.open", BED),), "door.b", BED, DirectStrategy(), Window(5))
+    combined = _rule(
+        "combined",
+        (FactRef("motion.a", LIVING), FactRef("door.b", BED)),
+        "house.combined",
+        HOUSE,
+        UnanimityStrategy(1),
+        Window(2),
+    )
+    summary = _stage(combined, b, a).stability_paths["combined"]
+    assert summary.to_true_delay == Window(7)
+    assert summary.to_false_delay == Window(7)
+    assert summary.to_true_path == ("a", "combined")
+
+
+def test_directional_stability_is_only_for_boolean_strategy():
+    with pytest.raises(ValueError, match="boolean strategy"):
+        _stage(
+            _rule(
+                "x",
+                (FactRef("motion.seen", LIVING),),
+                "motion.copy",
+                LIVING,
+                DirectStrategy(),
+                Stability(to_false=Window(10)),
             )
         )
 

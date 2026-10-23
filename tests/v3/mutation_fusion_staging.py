@@ -34,6 +34,18 @@ MUTATIONS = (
         "            if False:",
         "duplicate_output_id_missing_input_and_cycles",
     ),
+    (
+        "omit_upstream_stability",
+        "            total = largest + _own_delay(rule, to_true=to_true)",
+        "            total = _own_delay(rule, to_true=to_true)",
+        "stability_paths_sum",
+    ),
+    (
+        "nondeterministic_tied_path",
+        "            parent = min(path for delay, path in upstream if delay == largest)",
+        "            parent = max(path for delay, path in upstream if delay == largest)",
+        "symmetric_window_adds",
+    ),
 )
 
 

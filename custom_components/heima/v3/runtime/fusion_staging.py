@@ -10,6 +10,7 @@ from typing import cast
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_types import FactTypeClaim, validate_fact_type
 from ..contracts.location import Location
+from ..contracts.timing import Window
 from .producer_staging import ComposedFactProducers, StaticStateClaim, compose_fact_producers
 from .room_staging import StagedRoomInventory
 from .sensor_staging import SensorCandidate
@@ -80,12 +81,27 @@ type FusionStrategy = (
 
 
 @dataclass(frozen=True, slots=True)
+class Stability:
+    to_true: Window | None = None
+    to_false: Window | None = None
+    unavailable_grace: Window | None = None
+
+    def __post_init__(self) -> None:
+        for value in (self.to_true, self.to_false, self.unavailable_grace):
+            if value is not None:
+                if type(value) is not Window:
+                    raise TypeError("Fusion stability needs positive Windows")
+                Window.__post_init__(value)
+
+
+@dataclass(frozen=True, slots=True)
 class FusionRule:
     fusion_id: str
     inputs: tuple[FactRef, ...]
     strategy: FusionStrategy
     produces: str
     where: Location
+    stability: Window | Stability | None = None
 
     def __post_init__(self) -> None:
         if type(self.fusion_id) is not str or not self.fusion_id:
@@ -111,6 +127,23 @@ class FusionRule:
         if type(self.where) is not Location:
             raise TypeError("Fusion output requires a concrete Location")
         Location.__post_init__(self.where)
+        if self.stability is not None:
+            if type(self.stability) is Window:
+                Window.__post_init__(self.stability)
+            elif type(self.stability) is Stability:
+                Stability.__post_init__(self.stability)
+                if type(self.strategy) not in (UnanimityStrategy, WeightedQuorumStrategy):
+                    raise ValueError("Directional Stability requires a boolean strategy")
+            else:
+                raise TypeError("Fusion stability requires a Window or Stability")
+
+
+@dataclass(frozen=True, slots=True)
+class StabilityPathSummary:
+    to_true_delay: Window | None
+    to_true_path: tuple[str, ...]
+    to_false_delay: Window | None
+    to_false_path: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -119,6 +152,7 @@ class FusionCandidate:
     evaluation_order: tuple[str, ...]
     by_id: Mapping[str, FusionRule]
     producers: ComposedFactProducers
+    stability_paths: Mapping[str, StabilityPathSummary]
 
     def __init__(self) -> None:
         raise TypeError("Stage Fusion rules before composition")
@@ -197,6 +231,49 @@ def _validate_strategy(
                 raise ValueError("Fusion destination does not cover every input source")
 
 
+def _own_delay(rule: FusionRule, *, to_true: bool) -> float:
+    stability = rule.stability
+    if type(stability) is Window:
+        return stability.seconds
+    if type(stability) is Stability:
+        direction = stability.to_true if to_true else stability.to_false
+        return direction.seconds if direction is not None else 0.0
+    return 0.0
+
+
+def _summarize_stability_paths(
+    order: tuple[str, ...],
+    by_id: Mapping[str, FusionRule],
+    output_by_key: Mapping[tuple[str, Location], str | None],
+) -> Mapping[str, StabilityPathSummary]:
+    paths: dict[str, StabilityPathSummary] = {}
+    for fusion_id in order:
+        rule = by_id[fusion_id]
+        directions: list[tuple[Window | None, tuple[str, ...]]] = []
+        for to_true in (True, False):
+            upstream: list[tuple[float, tuple[str, ...]]] = []
+            for ref in rule.inputs:
+                producer = output_by_key[(ref.fact_type, ref.where)]
+                if producer is None:
+                    continue
+                summary = paths[producer]
+                delay = summary.to_true_delay if to_true else summary.to_false_delay
+                path = summary.to_true_path if to_true else summary.to_false_path
+                upstream.append((delay.seconds if delay is not None else 0.0, path))
+            if not upstream:
+                upstream.append((0.0, ()))
+            largest = max(delay for delay, _ in upstream)
+            parent = min(path for delay, path in upstream if delay == largest)
+            total = largest + _own_delay(rule, to_true=to_true)
+            if not isfinite(total):
+                raise ValueError("Fusion cumulative stability delay is unrepresentable")
+            directions.append((Window(total) if total > 0 else None, (*parent, fusion_id)))
+        paths[fusion_id] = StabilityPathSummary(
+            directions[0][0], directions[0][1], directions[1][0], directions[1][1]
+        )
+    return MappingProxyType(paths)
+
+
 def stage_fusion_candidates(
     rules: tuple[FusionRule, ...],
     *,
@@ -271,4 +348,9 @@ def stage_fusion_candidates(
     object.__setattr__(result, "evaluation_order", tuple(order))
     object.__setattr__(result, "by_id", MappingProxyType(by_id))
     object.__setattr__(result, "producers", producers)
+    object.__setattr__(
+        result,
+        "stability_paths",
+        _summarize_stability_paths(tuple(order), by_id, output_by_key),
+    )
     return result

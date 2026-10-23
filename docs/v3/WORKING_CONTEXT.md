@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 candidate — 2026-10-23: Fusion stability shapes and cumulative
+> direction-specific path summaries are staged; see final checkpoint and
+> `testing/C1_FUSION_STABILITY_PATHS.md`. Runtime dwell/grace and formulas
+> remain.
+
 > Latest C1 candidate — 2026-10-23: non-formula Fusion output claims and
 > current-cycle DAG order are staged; see final checkpoint and
 > `testing/C1_FUSION_DEPENDENCY_CANDIDATE.md`. Formula, stability and full
@@ -6267,3 +6272,14 @@ killed; Ruff lint/format, mypy 148 sources and diff check passed. Evidence:
 `testing/C1_FUSION_DEPENDENCY_CANDIDATE.md`. Next: formula registry,
 stability summaries, real Fusion evaluation and full C1 generation
 composition. No push or merge.
+
+## Checkpoint — C1 Fusion stability path summaries, 2026-10-23
+
+Added symmetric and directional `FusionRule.stability` validation and
+immutable cumulative delay/path summaries after DAG ordering. Tests cover
+instant-on with a 120+60-second false path, symmetric dwell and deterministic
+tied paths. Focused Fusion 9 and full V3 3,394 passed with seed 3145 and the
+session-local Hypothesis no-deadline profile; six selected Fusion mutants
+killed; Ruff lint/format, mypy 148 sources and diff check passed. Evidence:
+`testing/C1_FUSION_STABILITY_PATHS.md`. Runtime dwell/grace, formulas and
+complete C1 composition remain. No push or merge.
