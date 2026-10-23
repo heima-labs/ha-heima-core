@@ -312,7 +312,9 @@ restano aperti.
 Le forme di stabilità e i riepiloghi cumulativi delle latenze sono verificati
 in `testing/C1_FUSION_STABILITY_PATHS.md`; il runtime dwell/grace resta aperto.
 Il catalogo Formula bootstrap-only e il confine JSON sono verificati in
-`testing/C1_FORMULA_REGISTRY_CORE.md`; binding ed esecuzione restano aperti.
+`testing/C1_FORMULA_REGISTRY_CORE.md`; il binding Formula con permessi
+`previous_cycle` e destinazione core è verificato in
+`testing/C1_FORMULA_FUSION_BINDING.md`. Formule core ed esecuzione restano aperte.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

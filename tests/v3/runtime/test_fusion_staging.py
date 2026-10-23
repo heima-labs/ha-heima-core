@@ -8,6 +8,11 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.formula_registry import (
+    CoreFormulaRegistry,
+    RegisteredFormula,
+    ResolvedFormulaBinding,
+)
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
@@ -50,7 +55,7 @@ def _sensor(name, fact_type, where):
     )
 
 
-def _stage(*rules, sensors=None):
+def _stage(*rules, sensors=None, formulas=None):
     rooms = stage_rooms(
         (Room("living", None, "Living", 0), Room("bed", None, "Bedroom", 0)),
         ha_area_names={},
@@ -67,7 +72,26 @@ def _stage(*rules, sensors=None):
     candidate = stage_sensor_candidates(
         sensor_defs, rooms=rooms, zones=zones, topology=stage_topology((), rooms=rooms)
     )
-    return stage_fusion_candidates(tuple(rules), sensors=candidate, rooms=rooms, zones=zones)
+    return stage_fusion_candidates(
+        tuple(rules), sensors=candidate, rooms=rooms, zones=zones, formulas=formulas
+    )
+
+
+def _formulas(*, validator=None, min_inputs=1):
+    registry = CoreFormulaRegistry()
+    registry.register(
+        RegisteredFormula(
+            "test.formula",
+            "1",
+            min_inputs,
+            "inherit_input",
+            lambda configuration: configuration,
+            validator or (lambda _rule, _strategy, compiled: ResolvedFormulaBinding(compiled)),
+            lambda _facts, _compiled: None,
+        )
+    )
+    registry.freeze()
+    return registry
 
 
 def _rule(name, inputs, produces, where=HOUSE, strategy=None, stability=None):
@@ -187,6 +211,128 @@ def test_temporal_or_unregistered_formula_rule_is_rejected():
                 FormulaStrategy("f"),
             )
         )
+
+
+def test_formula_compiles_frozen_configuration_and_records_versioned_plan():
+    seen = []
+
+    def validate(rule, strategy, compiled):
+        seen.append((rule.fusion_id, strategy.formula_id, compiled))
+        with pytest.raises(TypeError):
+            compiled["nested"][0]["value"] = 4
+        return ResolvedFormulaBinding(compiled)
+
+    source = {"nested": [{"value": 3}]}
+    rule = _rule(
+        "f",
+        (FactRef("motion.seen", LIVING),),
+        "house.formula",
+        HOUSE,
+        FormulaStrategy("test.formula", source),
+    )
+    candidate = _stage(rule, formulas=_formulas(validator=validate))
+    source["nested"][0]["value"] = 8
+    plan = candidate.formula_plans["f"]
+    assert seen[0][:2] == ("f", "test.formula")
+    assert plan.formula_id == "test.formula"
+    assert plan.implementation_version == "1"
+    assert plan.configuration_json == b'{"nested":[{"value":3}]}'
+    assert plan.binding.compiled_configuration["nested"][0]["value"] == 3
+
+
+def test_formula_previous_cycle_requires_exact_authorized_self_memory():
+    permitted = _formulas(
+        validator=lambda _rule, _strategy, compiled: ResolvedFormulaBinding(
+            compiled, frozenset({1})
+        )
+    )
+    rule = _rule(
+        "memory",
+        (FactRef("motion.seen", LIVING), FactRef("house.memory", HOUSE, True)),
+        "house.memory",
+        HOUSE,
+        FormulaStrategy("test.formula"),
+    )
+    candidate = _stage(rule, formulas=permitted)
+    assert candidate.evaluation_order == ("memory",)
+    assert candidate.stability_paths["memory"].to_true_path == ("memory",)
+    with pytest.raises(ValueError, match="exact previous-cycle positions"):
+        _stage(rule, formulas=_formulas())
+    with pytest.raises(ValueError, match="exact previous-cycle positions"):
+        _stage(
+            _rule(
+                "no_memory",
+                (FactRef("motion.seen", LIVING),),
+                "house.no_memory",
+                HOUSE,
+                FormulaStrategy("test.formula"),
+            ),
+            formulas=permitted,
+        )
+    with pytest.raises(ValueError, match="exact self-memory"):
+        _stage(
+            _rule(
+                "wrong",
+                (FactRef("motion.seen", LIVING), FactRef("house.other", HOUSE, True)),
+                "house.memory",
+                HOUSE,
+                FormulaStrategy("test.formula"),
+            ),
+            formulas=permitted,
+        )
+
+
+def test_formula_destination_rule_is_core_declared():
+    rule = _rule(
+        "difference",
+        (FactRef("motion.seen", LIVING), FactRef("door.open", BED)),
+        "room.difference",
+        LIVING,
+        FormulaStrategy("test.formula"),
+    )
+    with pytest.raises(ValueError, match="does not cover"):
+        _stage(rule, formulas=_formulas())
+    first_input = _formulas(
+        validator=lambda _rule, _strategy, compiled: ResolvedFormulaBinding(
+            compiled, destination_rule="first_input"
+        )
+    )
+    assert _stage(rule, formulas=first_input).evaluation_order == ("difference",)
+    with pytest.raises(ValueError, match="first input"):
+        _stage(
+            _rule("wrong", rule.inputs, "room.difference", BED, FormulaStrategy("test.formula")),
+            formulas=first_input,
+        )
+
+
+def test_formula_registration_and_compilation_fail_closed():
+    rule = _rule(
+        "f",
+        (FactRef("motion.seen", LIVING),),
+        "house.formula",
+        HOUSE,
+        FormulaStrategy("test.formula"),
+    )
+    with pytest.raises(ValueError, match="available-input floor"):
+        _stage(rule, formulas=_formulas(min_inputs=2))
+    with pytest.raises(ValueError, match="not registered"):
+        _stage(
+            _rule("f", rule.inputs, rule.produces, HOUSE, FormulaStrategy("missing")),
+            formulas=_formulas(),
+        )
+    with pytest.raises(ValueError, match="16 KiB"):
+        _stage(
+            _rule(
+                "f",
+                rule.inputs,
+                rule.produces,
+                HOUSE,
+                FormulaStrategy("test.formula", {"x": "z" * 16384}),
+            ),
+            formulas=_formulas(),
+        )
+    with pytest.raises(TypeError, match="resolved binding"):
+        _stage(rule, formulas=_formulas(validator=lambda *_args: None))
 
 
 def test_stability_paths_sum_directional_delays_and_keep_instant_on():

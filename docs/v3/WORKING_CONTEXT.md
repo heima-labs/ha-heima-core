@@ -1,5 +1,11 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: Fusion staging now resolves each
+> Formula against the frozen core registry, compiles immutable configuration,
+> validates exact previous-cycle self-memory and the core destination rule;
+> see final checkpoint and `testing/C1_FORMULA_FUSION_BINDING.md`. Required
+> core formulas, runtime compute and complete RegistryGeneration remain.
+
 > Latest C1 prerequisite — 2026-10-23: a frozen core Formula catalog and
 > bounded immutable configuration boundary are verified; see final checkpoint
 > and `testing/C1_FORMULA_REGISTRY_CORE.md`. Fusion binding and core formulas
@@ -6314,3 +6320,19 @@ three selected mutants killed; Ruff lint/format, mypy 149 sources and diff
 check passed. Evidence: `testing/C1_FORMULA_REGISTRY_CORE.md`. Next:
 integrate formula binding with Fusion staging and implement the required
 closed core formulas. No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 Formula/Fusion staging binding, 2026-10-23
+
+`FormulaStrategy` now freezes configuration at construction. Fusion staging
+resolves the frozen core formula, checks its available-input floor, runs the
+pure compiler and binding validator, and stores the versioned canonical
+configuration plus resolved plan. Only the validator's exact positions can
+read previous-cycle self-memory, and every such reference must equal the
+rule's own output. The core-declared first-input destination exception is
+checked separately from the ordinary join rule. Previous-cycle inputs make
+no DAG edge or cumulative stability path. Focused 23 and full V3 3,409 passed
+with seed 3145 and the session-local Hypothesis no-deadline profile; nine
+selected Fusion mutants killed; Ruff, mypy 149 sources and diff check passed.
+Evidence: `testing/C1_FORMULA_FUSION_BINDING.md`. Next: implement required
+closed core formulas and runtime Fusion evaluator, then compose full C1
+generation. No active generation is claimed. No push or merge.

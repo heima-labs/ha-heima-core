@@ -38,12 +38,15 @@ type FormulaResult = ContinuousFormulaResult | CategoricalFormulaResult | Inheri
 class ResolvedFormulaBinding:
     compiled_configuration: object
     permitted_previous_positions: frozenset[int] = frozenset()
+    destination_rule: Literal["join", "first_input"] = "join"
 
     def __post_init__(self) -> None:
         if type(self.permitted_previous_positions) is not frozenset:
             raise TypeError("Formula self-memory positions must be immutable")
         if any(type(index) is not int or index < 0 for index in self.permitted_previous_positions):
             raise ValueError("Formula self-memory positions must be nonnegative integers")
+        if self.destination_rule not in ("join", "first_input"):
+            raise ValueError("Unknown core Formula destination rule")
 
 
 @dataclass(frozen=True, slots=True)

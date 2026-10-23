@@ -46,6 +46,24 @@ MUTATIONS = (
         "            parent = max(path for delay, path in upstream if delay == largest)",
         "symmetric_window_adds",
     ),
+    (
+        "ignore_formula_available_floor",
+        "            if registered.min_inputs > len(rule.inputs):",
+        "            if False:",
+        "formula_registration_and_compilation_fail_closed",
+    ),
+    (
+        "accept_unpermitted_previous_position",
+        "            if binding.permitted_previous_positions != actual_previous:",
+        "            if False:",
+        "formula_previous_cycle_requires_exact_authorized_self_memory",
+    ),
+    (
+        "skip_formula_destination_rule",
+        "        if rule.where != rule.inputs[0].where:",
+        "        if False:",
+        "formula_destination_rule_is_core_declared",
+    ),
 )
 
 
