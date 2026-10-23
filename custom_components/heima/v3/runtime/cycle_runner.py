@@ -3,10 +3,13 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..contracts.calendar_views import CalendarViewRequirement
 from ..contracts.cycle_barrier import CycleInputBarrier
 from ..contracts.fact_state import FactIdentityKey
 from ..contracts.house_facts import HouseFact
+from .calendar_timeline import CalendarTimeline
 from .clock import CycleTick
+from .frozen_calendar_view import FrozenCalendarView, freeze_calendar_view
 from .previous_cycle import PreviousCycleOwner, PreviousCycleSnapshot
 from .state_acceptance import (
     CompletedCycleBoundary,
@@ -89,6 +92,17 @@ class Layer01CycleRunner:
             (key, current.fact if (current := self._states.current(key)) is not None else None)
             for key in lease.previous.declared
         )
+
+    def frozen_calendar_view(
+        self,
+        lease: CycleLease,
+        requirements: tuple[CalendarViewRequirement, ...],
+        timeline: CalendarTimeline,
+    ) -> FrozenCalendarView:
+        """Freeze staged calendar reads only after this lease's intake barrier."""
+        self._require_active(lease)
+        barrier = self._states.require_input_barrier(lease.state)
+        return freeze_calendar_view(barrier, requirements, timeline)
 
     def complete(
         self,

@@ -394,7 +394,11 @@ alla cache e i due calcoli runtime.
 La vista calendario congelata cattura letture attive/future dal cache dopo
 il primo refresh per entità, conserva lo stato `failed` e calcola un
 fingerprint canonico; prova in `testing/C1_FROZEN_CALENDAR_VIEW.md`. Resta
-il collegamento alla barriera nel ciclo attivo e ai due calcoli runtime.
+il collegamento al ciclo composto e i due calcoli runtime.
+Il runner ora espone la vista congelata solo sotto lease attivo e dopo la
+barriera di intake già catturata; prova in
+`testing/C1_CALENDAR_VIEW_CYCLE_LEASE.md`. Restano i calcoli dei due fatti
+dichiarati e l'inclusione nel ciclo composto.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

@@ -1,13 +1,17 @@
 """One Layer-0/1 cycle instant, pinned state generation and prior view."""
 
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.calendar_views import CalendarViewRequirement
 from custom_components.heima.v3.contracts.fact_state import fact_identity_key
 from custom_components.heima.v3.contracts.instants import format_instant
+from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.calendar_timeline import CalendarTimeline
 from custom_components.heima.v3.runtime.clock import CycleClock
 from custom_components.heima.v3.runtime.cycle_runner import Layer01CycleRunner
 from custom_components.heima.v3.runtime.previous_cycle import PreviousCycleOwner
@@ -163,6 +167,23 @@ def test_failed_clock_gap_handoff_never_opens_a_cycle():
     second = runner.begin("second")
     assert second.state.cycle_id == 1
     runner.abort(second)
+
+
+def test_calendar_view_requires_active_lease_and_captured_intake_barrier():
+    runner, _states, _previous, _port, _active, _comparisons = setup()
+    timeline = CalendarTimeline(("calendar.home",), ZoneInfo("UTC"))
+    timeline.replace_failure("calendar.home")
+    requirements = (CalendarViewRequirement("guest", "calendar.home", Window(3600)),)
+    lease = runner.begin("calendar")
+    with pytest.raises(RuntimeError, match="captured intake barrier"):
+        runner.frozen_calendar_view(lease, requirements, timeline)
+    barrier = runner.capture_after_intake(lease)
+    frozen = runner.frozen_calendar_view(lease, requirements, timeline)
+    assert frozen.barrier is barrier
+    assert frozen.active("guest").status == "failed"
+    runner.complete(lease, ())
+    with pytest.raises(RuntimeError, match="no longer active"):
+        runner.frozen_calendar_view(lease, requirements, timeline)
 
 
 @given(st.integers(min_value=1, max_value=7))

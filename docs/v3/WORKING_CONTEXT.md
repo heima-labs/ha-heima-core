@@ -6747,3 +6747,17 @@ attach this view at the live intake barrier and implement declared-context
 result policies, then full C1 composition. Formula validator claim-context
 decision awaits the user's external spec analysis. Planning `0ca57a3` was
 read only. No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 calendar view under cycle lease, 2026-10-23
+
+Added `Layer01CycleRunner.frozen_calendar_view` so staged calendar views
+require the exact active lease and its previously captured intake barrier.
+Focused runner/view 12 and full V3 3,543 passed with seed 3145 and the
+session-local Hypothesis no-deadline profile; two selected mutants killed;
+Ruff lint/format, mypy 165 sources and diff check passed. A stale generated
+`.pyc` from the temporary mutation probe caused one false full-suite
+failure; clearing those bytecode files and rerunning gave 3,543 passes.
+Evidence: `testing/C1_CALENDAR_VIEW_CYCLE_LEASE.md`. Next: declared-context
+result policies and full C1 composition. Formula validator claim-context
+decision awaits the user's external spec analysis. Planning `0ca57a3` was
+read only. No active generation is claimed. No push or merge.
