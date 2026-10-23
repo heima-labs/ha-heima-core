@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: the four generic Fusion strategies now
+> have a pure same-cycle evaluator for availability, votes and confidence;
+> see final checkpoint and `testing/C1_GENERIC_FUSION_EVALUATION.md`.
+
 > Latest C1 prerequisite — 2026-10-23: the pure Formula result boundary now
 > checks available-input floor, ordered inputs, result variants, confidence
 > and payload validity; see final checkpoint and
@@ -6356,3 +6360,17 @@ sources and diff check passed. Evidence:
 `testing/C1_FORMULA_RESULT_BOUNDARY.md`. Next: typed numeric claims and core
 formula definitions, then Fusion cycle execution and generation composition.
 No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 generic Fusion evaluation, 2026-10-23
+
+Added pure same-cycle evaluation for Direct, Precedence, Unanimity and
+WeightedQuorum. It consumes ordered resolved facts, excludes unavailable
+members, checks boolean vote types, applies the declared availability floors
+and confidence rules, and preserves the quorum's absolute threshold even
+when availability shrinks. Focused 6 and full V3 3,431 passed with seed
+3145 and the session-local Hypothesis no-deadline profile; five selected
+mutants killed; Ruff lint/format, mypy 150 sources and diff check passed.
+Evidence: `testing/C1_GENERIC_FUSION_EVALUATION.md`. Next: integrate
+versioned Formula execution and stability into the full Fusion cycle, then
+complete core formulas and C1 generation composition. No active generation
+is claimed. No push or merge.

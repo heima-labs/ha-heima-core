@@ -318,6 +318,9 @@ Il catalogo Formula bootstrap-only e il confine JSON sono verificati in
 Il confine comune di esecuzione Formula, inclusi floor di disponibilità,
 validazione del risultato e confidence, è verificato in
 `testing/C1_FORMULA_RESULT_BOUNDARY.md`; la valutazione Fusion integrata resta aperta.
+I quattro meccanismi generici hanno ora un valutatore puro per disponibilità,
+voti e confidence in `testing/C1_GENERIC_FUSION_EVALUATION.md`; emissione,
+stabilità e valutazione Formula integrata restano aperte.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e
