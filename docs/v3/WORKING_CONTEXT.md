@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest B1 prerequisite — 2026-10-23: the calendar `active_now` result is
+> frozen per Sensor cycle and consumed by `HASensorReader`; see final checkpoint
+> and `testing/B1_CALENDAR_SENSOR_VIEW.md`. HA provider refresh remains.
+
 > Latest B1 prerequisite — 2026-10-23: Layer-0 calendar timeline core now
 > normalizes raw HA windows and distinguishes ready/failed snapshots; see
 > final checkpoint and `testing/B1_CALENDAR_TIMELINE.md`. Provider refresh
@@ -6173,3 +6177,16 @@ and diff check passed. No provider I/O or live calendar probe ran in this
 block. Next: bind a ready timeline snapshot to the Sensor reader, then
 implement the asynchronous HA provider refresh and boundary scheduling.
 No push or merge.
+
+## Checkpoint — B1 frozen calendar Sensor view, 2026-10-23
+
+Added `adapters/ha/calendar_sensor_view.py` to capture declared calendars'
+ready/failed `active_now` inputs at one cycle boundary. A reader integration
+test proves a staged calendar Sensor uses this frozen input without HA State
+lookup and keeps the captured value after provider failure. Focused 5 and
+full V3 3,348 passed with seed 3145 and the session-local Hypothesis
+no-deadline profile; three selected mutants killed; Ruff lint/format, mypy
+142 sources and diff check passed. Evidence:
+`testing/B1_CALENDAR_SENSOR_VIEW.md`. Next: implement the asynchronous HA
+calendar provider refresh and boundary scheduling; no complete B1 intake or
+active manifest is claimed. No push or merge.
