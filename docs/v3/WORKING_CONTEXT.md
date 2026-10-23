@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: the zero-tracked household claim now
+> has a generation-fenced unavailable-fact builder and internal diagnostic;
+> see final checkpoint and `testing/C1_INITIAL_UNAVAILABLE_PRESENCE.md`.
+> Lifecycle admission at activation remains to be wired.
+
 > Latest C1 prerequisite — 2026-10-23: core-derived Person Sensors and the
 > tracked-resident `presence.household` Fusion now stage together; the
 > zero-tracked case reserves its claim with no rule. See final checkpoint and
@@ -6812,3 +6817,18 @@ standalone files), mypy 169 sources and diff check passed. Evidence:
 at activation and wire HA Person registry snapshots into the complete C1
 composer. Numeric Formula claim-context decision awaits Claude. Planning
 `0ca57a3` remained read only. No active generation is claimed. No push/merge.
+
+## Checkpoint — C1 initial unavailable household presence, 2026-10-23
+
+The zero-tracked Person plan now exposes its fixed state claim and a builder
+that requires the exact installed-generation producer with system provenance.
+It returns a null/unavailable `presence.household` fact and an internal
+`no_tracked_resident` diagnostic. The lifecycle owner still must call it once
+at activation, admit the fact and publish the diagnostic. Focused Person tests
+30 and full V3 3,586 passed, seed 3145, with two benign rewrite warnings.
+Two selected mutants killed; Ruff lint/format, mypy 169 sources and diff check
+passed. Evidence: `testing/C1_INITIAL_UNAVAILABLE_PRESENCE.md`. Next: wire
+this activation handoff and HA Person registry snapshots into full C1
+composition, then continue independent declaration command/persistence work.
+Numeric Formula claim-context decision awaits Claude. Planning `0ca57a3`
+remained read only. No active generation is claimed. No push/merge.

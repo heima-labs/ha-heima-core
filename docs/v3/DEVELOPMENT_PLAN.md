@@ -307,6 +307,10 @@ persona, la Fusion `presence.household` per i soli residenti tracciati e il
 claim senza regola nel caso zero tracciati; prova in
 `testing/C1_PERSON_PRODUCERS.md`. Restano l'emissione iniziale unavailable,
 i diagnostici HA e la composizione/attivazione completa della generazione.
+Il builder del fatto iniziale unavailable e del diagnostico interno, vincolato
+alla generazione attiva, è verificato in
+`testing/C1_INITIAL_UNAVAILABLE_PRESENCE.md`; resta la chiamata una sola volta
+dal lifecycle di attivazione, con ammissione e pubblicazione del diagnostico.
 
 Primo sottoblocco Actuator candidato: endpoint/Opening/canale e identità
 Recovery congelate in `testing/C1_ACTUATOR_CANDIDATE.md`. Fusion, registro

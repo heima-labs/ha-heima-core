@@ -370,11 +370,12 @@ def stage_fusion_candidates(
     for sensor in sensors.sensors:
         output_by_key[(sensor.fact_type, sensor.where)] = None
     claims: list[StaticStateClaim] = list(sensors.producers.state_claims)
-    if person_plan is not None and person_plan.household_rule is None:
+    if person_plan is not None and person_plan.initial_unavailable_claim is not None:
         # The activation owner emits one unavailable fact for this reserved claim.
-        empty_presence = ("presence.household", Location("casa"))
+        claim = person_plan.initial_unavailable_claim
+        empty_presence = (claim.fact_type, claim.where)
         output_by_key[empty_presence] = None
-        claims.append(StaticStateClaim(*empty_presence, "layer2.registry"))
+        claims.append(claim)
     for rule in rules:
         if type(rule) is not FusionRule:
             raise TypeError("Fusion staging requires concrete rules")

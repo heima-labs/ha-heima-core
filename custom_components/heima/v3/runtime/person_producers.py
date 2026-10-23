@@ -2,15 +2,20 @@
 
 from dataclasses import dataclass
 from re import fullmatch
+from typing import Literal
 
+from ..contracts.house_facts import FactBuildResult
+from ..contracts.instants import EvidenceInstant
 from ..contracts.location import Location
 from ..contracts.timing import Window
 from .fusion_staging import FactRef, FusionRule, Stability, WeightedQuorumStrategy
 from .person_staging import StagedPersonInventory
 from .person_state_interpretation import PersonStateInterpretation
+from .producer_staging import StaticStateClaim
 from .read_binding_inventory import StagedSensorRead, StateReadBinding
 from .sensor_input_staging import stage_sensor_input
 from .sensor_staging import SensorDefinition
+from .state_producers import FixedSourceStateProducer, PreparedStateProducerGeneration
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +42,7 @@ class HAPersonSource:
 class PersonProducerPlan:
     sensors: tuple[SensorDefinition, ...]
     household_rule: FusionRule | None
+    initial_unavailable_claim: StaticStateClaim | None
     untracked_resident_ids: tuple[str, ...]
 
     def __init__(self) -> None:
@@ -100,5 +106,46 @@ def derive_person_producers(
     result = object.__new__(PersonProducerPlan)
     object.__setattr__(result, "sensors", tuple(sensors))
     object.__setattr__(result, "household_rule", rule)
+    object.__setattr__(
+        result,
+        "initial_unavailable_claim",
+        StaticStateClaim("presence.household", casa, "layer2.registry") if rule is None else None,
+    )
     object.__setattr__(result, "untracked_resident_ids", tuple(untracked))
     return result
+
+
+@dataclass(frozen=True, slots=True)
+class InitialUnavailablePresence:
+    built: FactBuildResult
+    diagnostic: Literal["no_tracked_resident"] = "no_tracked_resident"
+
+
+def build_initial_unavailable_presence(
+    plan: PersonProducerPlan,
+    producer: FixedSourceStateProducer,
+    generation: PreparedStateProducerGeneration,
+    *,
+    when: EvidenceInstant,
+    correlation_id: str,
+) -> InitialUnavailablePresence:
+    """Build once at activation; the lifecycle owner admits the returned fact."""
+    if type(plan) is not PersonProducerPlan or plan.initial_unavailable_claim is None:
+        raise ValueError("Initial unavailable presence requires no tracked resident")
+    if type(producer) is not FixedSourceStateProducer:
+        raise TypeError("Initial unavailable presence needs a fixed core producer")
+    if producer.registration.claim != plan.initial_unavailable_claim:
+        raise ValueError("Initial unavailable presence producer has the wrong claim")
+    source = producer.registration.source
+    if source.kind != "system" or source.source_id != "presence.household":
+        raise ValueError("Initial unavailable presence needs its system source")
+    producer.require_generation(generation)
+    return InitialUnavailablePresence(
+        producer.build(
+            value=None,
+            when=when,
+            correlation_id=correlation_id,
+            confidence=None,
+            available=False,
+        )
+    )
