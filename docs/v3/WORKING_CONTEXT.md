@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: one Fusion rule now prepares its
+> fresh candidate and stability decision from live inputs and the last
+> committed output; see final checkpoint and `testing/C1_FUSION_RULE_STEP.md`.
+
 > Latest C1 prerequisite — 2026-10-23: unavailable Fusion inputs now use
 > matching active-generation Sensor/Fusion producer ports without publication;
 > see final checkpoint and `testing/C1_FUSION_UNAVAILABLE_FALLBACK.md`.
@@ -6590,3 +6594,18 @@ and variable-route state admission into a cycle DAG owner and targeted
 deadline callback. Numeric Formula unit-claim validation awaits the external
 analysis. Planning `0ca57a3` was read only. No active generation is claimed.
 No push or merge.
+
+## Checkpoint — C1 Fusion rule step, 2026-10-23
+
+Added `runtime/fusion_step.py` to prepare one Fusion rule from current and
+sealed prior views with authentic missing-input fallbacks, a versioned
+Formula binding when present, a generation-fenced analyzer candidate and an
+ephemeral stability decision against the last accepted output. Stale
+callback token/generation exits before recomputation. Focused 6 and full
+V3 3,491 passed with seed 3145 and the session-local Hypothesis no-deadline
+profile; three selected mutants killed; Ruff lint/format, mypy 158 sources
+and diff check passed. Evidence: `testing/C1_FUSION_RULE_STEP.md`. Next:
+apply steps serially in the staged DAG order, arm/cancel deadlines and
+admit/forward committed results under one cycle lease. Numeric Formula
+unit-claim validation awaits external analysis. Planning `0ca57a3` was
+read only. No active generation is claimed. No push or merge.
