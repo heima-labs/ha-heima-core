@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: Fusion input resolution now separates
+> current facts from sealed previous-cycle self-memory and preserves unavailable
+> positions; see final checkpoint and `testing/C1_FUSION_INPUT_RESOLUTION.md`.
+
 > Latest C1 prerequisite — 2026-10-23: the state coordinator now admits
 > generation-fenced variable-route analyzer outputs with ordinary state
 > comparison and append order; see final checkpoint and
@@ -6530,4 +6534,19 @@ Ruff lint/format, mypy 155 sources and diff check passed. Evidence:
 input resolution, targeted DAG order, stability decisions and variable-route
 admission under one cycle lease. Numeric Formula unit-claim validation still
 awaits the external contract analysis. Planning `0ca57a3` was read only.
+No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 Fusion input resolution, 2026-10-23
+
+Added `runtime/fusion_inputs.py` to resolve configured input positions from
+separate current and sealed previous-cycle in-memory read ports, using a
+trusted unavailable-fact fallback only when a read is absent. It rejects
+nonself/nonformula temporal refs and wrong or available fallback facts;
+no fallback is published. Focused 6 and full V3 3,477 passed with seed 3145
+and the session-local Hypothesis no-deadline profile; three selected mutants
+killed; Ruff lint/format, mypy 156 sources and diff check passed. Evidence:
+`testing/C1_FUSION_INPUT_RESOLUTION.md`. Next: bind the three read/fallback
+ports to actual cycle views and staged producers, then connect targeted DAG
+order, stability and variable-route admission. Numeric Formula unit-claim
+validation awaits the external analysis. Planning `0ca57a3` was read only.
 No active generation is claimed. No push or merge.

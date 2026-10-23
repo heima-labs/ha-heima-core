@@ -344,6 +344,10 @@ eseguire il ciclo e pubblicare gli esiti.
 L'ammissione dei fatti analyzer con route variabile condivide indice, ordine,
 deduplicazione e diagnostica del coordinatore dei fatti di stato; prova in
 `testing/C1_VARIABLE_ROUTE_ADMISSION.md`. Resta da collegare il ciclo Fusion.
+La risoluzione degli input Fusion conserva le posizioni configurate, usa la
+memoria del ciclo precedente solo per self-memory Formula e materializza
+assenze indisponibili solo per la valutazione; prova in
+`testing/C1_FUSION_INPUT_RESOLUTION.md`. Resta il binding dei port al ciclo.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e
