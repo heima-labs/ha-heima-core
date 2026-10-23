@@ -11,6 +11,7 @@ from custom_components.heima.v3.runtime.clock import ExecutionClockReading
 from custom_components.heima.v3.runtime.fusion_deadline_jobs import (
     apply_fusion_deadline_decision,
     plan_fusion_deadline_job,
+    settle_fusion_deadline_decision,
 )
 from custom_components.heima.v3.runtime.fusion_stability import (
     FusionDeadline,
@@ -138,6 +139,56 @@ def test_unrepresentable_due_does_not_leave_an_arm():
     )
     assert isinstance(result, Unrepresentable)
     assert scheduler.pending_jobs == ()
+
+
+def test_unrepresentable_replacement_cancels_old_timer_and_drops_pending_state():
+    near_end = ExecutionClockReading(
+        "9999-12-31T23:59:59.000000+00:00", "9999-12-31T23:59:59.000000+00:00"
+    )
+    timer = _Timer()
+    scheduler = AtJobScheduler(timer)
+    old = FusionDeadline("dwell", 0.5, 1, "g1")
+    apply_fusion_deadline_decision(
+        scheduler,
+        "fusion",
+        _decision(old),
+        now_seconds=0.0,
+        clock=near_end,
+        callback=lambda _deadline: None,
+    )
+    assert len(scheduler.pending_jobs) == 1
+    new = FusionDeadline("dwell", 3.0, 2, "g1")
+    state = FusionStabilityState("g1", 2, pending_value=True, pending=new)
+    settlement = settle_fusion_deadline_decision(
+        scheduler,
+        "fusion",
+        FusionStabilityDecision(state, cancel_token=1, arm=new),
+        now_seconds=0.0,
+        clock=near_end,
+        callback=lambda _deadline: None,
+    )
+    assert isinstance(settlement.unrepresentable, Unrepresentable)
+    assert settlement.state == FusionStabilityState("g1", 2)
+    assert scheduler.pending_jobs == ()
+    assert timer.handles[0][1].cancelled
+
+
+def test_successful_settlement_keeps_the_exact_pending_state():
+    timer = _Timer()
+    scheduler = AtJobScheduler(timer)
+    arm = FusionDeadline("dwell", 2.0, 1, "g1")
+    state = FusionStabilityState("g1", 1, pending_value=True, pending=arm)
+    settlement = settle_fusion_deadline_decision(
+        scheduler,
+        "fusion",
+        FusionStabilityDecision(state, arm=arm),
+        now_seconds=0.0,
+        clock=CLOCK,
+        callback=lambda _deadline: None,
+    )
+    assert settlement.unrepresentable is None
+    assert settlement.state is state
+    assert len(scheduler.pending_jobs) == 1
 
 
 def test_planner_rejects_expired_or_invalid_arm():

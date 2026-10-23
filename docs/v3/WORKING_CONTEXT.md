@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-23: unrepresentable Fusion deadline
+> replacement now settles to no pending state while canceling the withdrawn
+> old timer and preserving the token counter; see final checkpoint and
+> `testing/C1_FUSION_DEADLINE_SETTLEMENT.md`.
+
 > Latest C1 prerequisite — 2026-10-23: one Fusion rule now prepares its
 > fresh candidate and stability decision from live inputs and the last
 > committed output; see final checkpoint and `testing/C1_FUSION_RULE_STEP.md`.
@@ -6609,3 +6614,19 @@ apply steps serially in the staged DAG order, arm/cancel deadlines and
 admit/forward committed results under one cycle lease. Numeric Formula
 unit-claim validation awaits external analysis. Planning `0ca57a3` was
 read only. No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 Fusion deadline settlement, 2026-10-23
+
+Added `FusionDeadlineSettlement` and `settle_fusion_deadline_decision` so an
+unrepresentable replacement cancels the withdrawn old timer and returns no
+pending runtime state while preserving the monotonic token counter. A
+representable arm retains the exact proposed state. The existing adapter
+cancellation order was confirmed correct; no cancellation behavior changed.
+Focused 8 and full V3 3,493 passed with seed 3145 and the session-local
+Hypothesis no-deadline profile; three selected mutants killed; Ruff
+lint/format, mypy 158 sources and diff check passed. Evidence:
+`testing/C1_FUSION_DEADLINE_SETTLEMENT.md`. Next: apply Fusion rule steps
+serially in staged DAG order and feed deadline settlement, state admission and
+forwarding back into the cycle owner. Numeric Formula unit-claim validation
+awaits external analysis. Planning `0ca57a3` was read only. No active
+generation is claimed. No push or merge.

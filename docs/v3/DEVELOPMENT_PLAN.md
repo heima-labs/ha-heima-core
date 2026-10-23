@@ -359,6 +359,9 @@ Un passo Fusion risolve gli input live, costruisce il candidato autentico e
 calcola dwell/grace contro l'ultimo output committato senza effetti; prova in
 `testing/C1_FUSION_RULE_STEP.md`. Resta l'applicazione seriale di timer,
 ammissione e forwarding nell'ordine DAG.
+Il settlement del deadline scarta lo stato pending se un nuovo arm non è
+rappresentabile, conservando il contatore token; prova in
+`testing/C1_FUSION_DEADLINE_SETTLEMENT.md`.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

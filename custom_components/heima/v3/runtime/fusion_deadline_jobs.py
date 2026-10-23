@@ -1,16 +1,23 @@
 """Bridge Layer-2 Fusion deadline intents to Layer-0 elapsed AtJobs."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from math import isfinite
 
 from ..contracts.deadlines import Unrepresentable, derive_instant
 from ..contracts.timing import AtJob, Window
 from .clock import ExecutionClockReading
-from .fusion_stability import FusionDeadline, FusionStabilityDecision
+from .fusion_stability import FusionDeadline, FusionStabilityDecision, FusionStabilityState
 from .timing import AtJobScheduler
 
 _OWNER = "layer2.fusion"
 type FusionDeadlineCallback = Callable[[FusionDeadline], None]
+
+
+@dataclass(frozen=True, slots=True)
+class FusionDeadlineSettlement:
+    state: FusionStabilityState
+    unrepresentable: Unrepresentable | None = None
 
 
 def plan_fusion_deadline_job(
@@ -59,3 +66,29 @@ def apply_fusion_deadline_decision(
         return job
     scheduler.register(job, clock, lambda _job: callback(arm))
     return None
+
+
+def settle_fusion_deadline_decision(
+    scheduler: AtJobScheduler,
+    fusion_id: str,
+    decision: FusionStabilityDecision,
+    *,
+    now_seconds: float,
+    clock: ExecutionClockReading,
+    callback: FusionDeadlineCallback,
+) -> FusionDeadlineSettlement:
+    """Never retain pending runtime state when its new deadline cannot arm."""
+    failure = apply_fusion_deadline_decision(
+        scheduler,
+        fusion_id,
+        decision,
+        now_seconds=now_seconds,
+        clock=clock,
+        callback=callback,
+    )
+    if isinstance(failure, Unrepresentable):
+        state = decision.state
+        return FusionDeadlineSettlement(
+            FusionStabilityState(state.generation_id, state.next_token), failure
+        )
+    return FusionDeadlineSettlement(decision.state)
