@@ -215,14 +215,14 @@ def stage_actuators(
             or room_exterior
             or (actuator.is_external is None and opening_exterior)
         )
-        display = actuator.display_name or ha_entity_names[actuator.entity_id]
-        key = (
-            actuator.where,
-            presentation_name_key(display, explicit=actuator.display_name is not None),
-        )
-        if key in names:
-            raise ValueError("Duplicate effective Actuator name within Location")
-        names.add(key)
+        if actuator.display_name is not None:
+            key = (
+                actuator.where,
+                presentation_name_key(actuator.display_name, explicit=True),
+            )
+            if key in names:
+                raise ValueError("Duplicate explicit Actuator name within Location")
+            names.add(key)
         seen_channels: set[str] = set()
         channel_fingerprint: list[tuple[object, ...]] = []
         for channel in actuator.channels:

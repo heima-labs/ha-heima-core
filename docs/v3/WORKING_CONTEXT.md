@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> C1 correction — 2026-10-23: Actuator staging now excludes live HA fallback
+> names from uniqueness checks per Layer 2 §2.7; see final checkpoint and
+> `testing/C1_ACTUATOR_CANDIDATE.md` addendum.
+
 > Latest C1 candidate — 2026-10-23: Fusion stability shapes and cumulative
 > direction-specific path summaries are staged; see final checkpoint and
 > `testing/C1_FUSION_STABILITY_PATHS.md`. Runtime dwell/grace and formulas
@@ -6283,3 +6287,14 @@ session-local Hypothesis no-deadline profile; six selected Fusion mutants
 killed; Ruff lint/format, mypy 148 sources and diff check passed. Evidence:
 `testing/C1_FUSION_STABILITY_PATHS.md`. Runtime dwell/grace, formulas and
 complete C1 composition remain. No push or merge.
+
+## Checkpoint — C1 Actuator live-name correction, 2026-10-23
+
+Corrected `stage_actuators` so only administrator-supplied explicit names
+participate in within-Location uniqueness. A live HA fallback name remains
+render-time metadata and may change after staging. The new regression would
+have failed under the earlier check; focused Actuator 15 and full V3 3,395
+passed with seed 3145 and the session-local Hypothesis no-deadline profile;
+four existing selected mutants killed; Ruff lint/format, mypy 148 sources
+and diff check passed. Updated `testing/C1_ACTUATOR_CANDIDATE.md`. Next:
+continue Formula registration and C1 composition. No push or merge.

@@ -105,11 +105,19 @@ def test_duplicate_ids_endpoints_channels_and_effective_names_rejected():
         _stage(_actuator(), _actuator(actuator_id="other"))
     with pytest.raises(ValueError, match="Duplicate controlled channel"):
         _stage(_actuator(channels=(_channel(), _channel())))
-    with pytest.raises(ValueError, match="Duplicate effective Actuator name"):
+    with pytest.raises(ValueError, match="Duplicate explicit Actuator name"):
         _stage(
-            _actuator(),
+            _actuator(display_name="Lamp"),
             _actuator(actuator_id="plug", entity_id="switch.plug", display_name=" lamp "),
         )
+
+
+def test_live_ha_fallback_name_does_not_constrain_explicit_names():
+    candidate = _stage(
+        _actuator(),
+        _actuator(actuator_id="plug", entity_id="switch.plug", display_name="Lamp"),
+    )
+    assert len(candidate.by_id) == 2
 
 
 def test_channel_requires_compatible_core_binding_and_complete_facet_proof():
