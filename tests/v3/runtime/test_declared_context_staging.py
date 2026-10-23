@@ -4,6 +4,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.calendar_views import CalendarViewRequirement
+from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.declared_context_staging import (
     DeclaredContextCalendarSource,
     GuestStayDefaults,
@@ -37,6 +39,10 @@ def test_separate_categories_can_match_one_calendar_event():
         staged.classifiers[absence.fact_type].classify(("ospiti in vacanza",)) == "planned_absence"
     )
     assert staged.defaults.guest_room_ids == ("living",)
+    requirements = {item.requirement_id: item for item in staged.calendar_requirements}
+    assert len(requirements) == 2
+    assert {item.upcoming_horizon.seconds for item in requirements.values()} == {3600, 1209600}
+    assert {item.entity_id for item in requirements.values()} == {"calendar.home"}
     with pytest.raises(TypeError):
         staged.by_fact_type["extra"] = guest
 
@@ -63,6 +69,13 @@ def test_rejects_missing_calendar_room_and_duplicate_fact_source():
         _stage(defaults=GuestStayDefaults(("missing",)))
     with pytest.raises(ValueError, match="Duplicate declared-context"):
         _stage(_source(), _source())
+
+
+def test_calendar_view_requirement_rejects_unbounded_or_wrong_entity():
+    with pytest.raises(ValueError, match="canonical calendar"):
+        CalendarViewRequirement("id", "sensor.other", Window(3600))
+    with pytest.raises(TypeError, match="positive bounded"):
+        CalendarViewRequirement("id", "calendar.home", None)
 
 
 @settings(max_examples=15)

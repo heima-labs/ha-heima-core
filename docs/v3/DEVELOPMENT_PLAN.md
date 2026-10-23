@@ -386,7 +386,11 @@ e l'inclusione nella generazione composta.
 Le sorgenti calendario dichiarate di §2.9 e i default delle stanze ospiti
 sono candidati immutabili con riferimenti HA/Room verificati e classifier
 separati per i due fatti; prova in `testing/C1_DECLARED_CONTEXT_CANDIDATE.md`.
-Restano le richieste di vista calendario Layer 0 e i due calcoli runtime.
+Restano la vista calendario congelata di Layer 0 e i due calcoli runtime.
+Le sorgenti dichiarate generano ora un `CalendarViewRequirement` per coppia
+categoria/calendario, con orizzonte fisso di un'ora o 14 giorni; prova in
+`testing/C1_DECLARED_CALENDAR_REQUIREMENTS.md`. Restano cache/frozen view
+e i due calcoli runtime.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

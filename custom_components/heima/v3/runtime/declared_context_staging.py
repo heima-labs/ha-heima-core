@@ -6,7 +6,9 @@ from re import fullmatch
 from types import MappingProxyType
 from typing import Literal
 
+from ..contracts.calendar_views import CalendarViewRequirement
 from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.timing import Window
 from .calendar_interpretation import KeywordClassifier, stage_keyword_classifier
 from .room_staging import StagedRoomInventory
 
@@ -60,6 +62,7 @@ class StagedDeclaredContext:
     sources: tuple[DeclaredContextCalendarSource, ...]
     by_fact_type: Mapping[str, DeclaredContextCalendarSource]
     classifiers: Mapping[str, KeywordClassifier]
+    calendar_requirements: tuple[CalendarViewRequirement, ...]
     defaults: GuestStayDefaults
 
     def __init__(self) -> None:
@@ -88,6 +91,7 @@ def stage_declared_context(
         raise ValueError("Guest room default refers to an unknown Room")
     by_fact: dict[str, DeclaredContextCalendarSource] = {}
     classifiers: dict[str, KeywordClassifier] = {}
+    requirements: list[CalendarViewRequirement] = []
     for source in sources:
         if type(source) is not DeclaredContextCalendarSource:
             raise TypeError("Declared context needs concrete calendar sources")
@@ -100,9 +104,23 @@ def stage_declared_context(
         classifiers[source.fact_type] = stage_keyword_classifier(
             {source.category: list(source.keywords)}, [source.category]
         )
+        horizon = Window(3600 if source.category == "guest_stay" else 14 * 86400)
+        for entity_id in source.calendar_entity_ids:
+            requirements.append(
+                CalendarViewRequirement(
+                    f"layer2.declared_context.{source.category}.{entity_id}",
+                    entity_id,
+                    horizon,
+                )
+            )
     result = object.__new__(StagedDeclaredContext)
     object.__setattr__(result, "sources", sources)
     object.__setattr__(result, "by_fact_type", MappingProxyType(by_fact))
     object.__setattr__(result, "classifiers", MappingProxyType(classifiers))
+    object.__setattr__(
+        result,
+        "calendar_requirements",
+        tuple(sorted(requirements, key=lambda item: item.requirement_id)),
+    )
     object.__setattr__(result, "defaults", defaults)
     return result

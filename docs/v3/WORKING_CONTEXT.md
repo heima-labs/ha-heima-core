@@ -6718,3 +6718,17 @@ requirements and runtime union policies, then full C1 composition. Formula
 validator claim-context decision awaits the user's external spec analysis.
 Planning `0ca57a3` was read only. No active generation is claimed. No push
 or merge.
+
+## Checkpoint — C1 declared calendar view requirements, 2026-10-23
+
+Added the `CalendarViewRequirement` contract and one staged requirement per
+declared-context category/calendar pair. Guest stay receives an exact one-hour
+horizon, planned absence 14 days; identical calendars remain independent
+across categories. Focused 9 and full V3 3,538 passed with seed 3145 and the
+session-local Hypothesis no-deadline profile; two selected mutants killed;
+Ruff lint/format, mypy 164 sources and diff check passed. Evidence:
+`testing/C1_DECLARED_CALENDAR_REQUIREMENTS.md`. Next: frozen calendar view
+and declared-context runtime policies, then full C1 composition. Formula
+validator claim-context decision awaits the user's external spec analysis.
+Planning `0ca57a3` was read only. No active generation is claimed. No push
+or merge.
