@@ -6660,3 +6660,17 @@ lint/format, mypy 160 sources and diff check passed. Evidence:
 compose a complete C1 generation. Numeric Formula unit-claim validation
 awaits the user's external spec analysis. Planning `0ca57a3` was read only.
 No active generation is claimed. No push or merge.
+
+## Checkpoint — C1 physical-evidence configuration compiler, 2026-10-23
+
+Added an exact-field compiler for the core `physical_evidence.weighted_evidence`
+configuration. It freezes detached typed bindings and rejects invalid indices,
+roles, false requirements, weights, thresholds and overflowing totals.
+Focused 14 and full V3 3,516 passed with seed 3145 and the session-local
+Hypothesis no-deadline profile; three selected mutants killed; Ruff
+lint/format, mypy 161 sources and diff check passed. Evidence:
+`testing/C1_PHYSICAL_EVIDENCE_CONFIG.md`. Next: resolve Sensor evidence
+profiles in `validate_binding`, then implement correlated-group computation
+and core registration. Numeric Formula unit-claim validation awaits the user's
+external spec analysis. Planning `0ca57a3` was read only. No active generation
+is claimed. No push or merge.

@@ -371,6 +371,10 @@ Il callback elapsed dispone ora di un ponte che apre e chiude il lease
 `Layer01CycleRunner`, sigilla i fatti finali dichiarati e abortisce sugli
 errori; prova in `testing/C1_FUSION_DEADLINE_CYCLE.md`. Restano il wiring
 dell'adapter HA e il composer C1.
+La configurazione JSON della Formula core `physical_evidence.weighted_evidence`
+è compilata in un tipo immutabile con indici, pesi e soglie validati; prova
+in `testing/C1_PHYSICAL_EVIDENCE_CONFIG.md`. Restano il binding dei profili
+Sensor, la valutazione e la registrazione core.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e
