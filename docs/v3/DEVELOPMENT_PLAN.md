@@ -306,6 +306,9 @@ Primo sottoblocco Actuator candidato: endpoint/Opening/canale e identità
 Recovery congelate in `testing/C1_ACTUATOR_CANDIDATE.md`. Fusion, registro
 core dei binding, nomi effettivi cross-registry e composizione completa
 restano aperti.
+Il candidato Fusion non-formula valida claim, riferimenti, copertura e DAG
+in `testing/C1_FUSION_DEPENDENCY_CANDIDATE.md`; Formula, stabilità e
+valutazione reale restano aperti.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

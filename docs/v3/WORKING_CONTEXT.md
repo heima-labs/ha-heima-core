@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 candidate — 2026-10-23: non-formula Fusion output claims and
+> current-cycle DAG order are staged; see final checkpoint and
+> `testing/C1_FUSION_DEPENDENCY_CANDIDATE.md`. Formula, stability and full
+> generation composition remain.
+
 > Latest C1 candidate — 2026-10-23: Actuator spatial/channel staging now
 > resolves frozen Recovery identities; see final checkpoint and
 > `testing/C1_ACTUATOR_CANDIDATE.md`. Fusion and full generation composition
@@ -6249,3 +6254,16 @@ killed; Ruff lint/format, mypy 147 sources and diff check passed. Evidence:
 `testing/C1_ACTUATOR_CANDIDATE.md`. This is not a full installed core binding
 registry or an active C1 generation. Next: Fusion staging and cross-registry
 composition, then the C2/C3/D1 gates. No push or merge.
+
+## Checkpoint — C1 Fusion dependency candidate, 2026-10-23
+
+Added `runtime/fusion_staging.py` to resolve Sensor and non-formula Fusion
+state claims, strategy structure, source/destination coverage and one
+deterministic current-cycle DAG order. Unknown inputs, output collisions,
+cycles, invalid quorum bounds and temporal/formula inputs without a core
+binding fail closed. Focused 6 and full V3 3,391 passed with seed 3145 and
+the session-local Hypothesis no-deadline profile; four selected mutants
+killed; Ruff lint/format, mypy 148 sources and diff check passed. Evidence:
+`testing/C1_FUSION_DEPENDENCY_CANDIDATE.md`. Next: formula registry,
+stability summaries, real Fusion evaluation and full C1 generation
+composition. No push or merge.
