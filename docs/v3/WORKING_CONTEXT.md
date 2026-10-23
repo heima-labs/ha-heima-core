@@ -6646,3 +6646,17 @@ Ruff lint/format, mypy 159 sources and diff check passed. Evidence:
 Formula unit-claim validation awaits the user's external spec analysis.
 Planning `0ca57a3` was read only. No active generation is claimed. No push
 or merge.
+
+## Checkpoint — C1 Fusion deadline cycle lease, 2026-10-23
+
+Added `run_fusion_deadline_cycle` to deliver a Fusion elapsed callback under
+one `Layer01CycleRunner` lease. It captures the deadline-only intake barrier,
+recomputes the checked root and descendants, then seals final declared state
+facts from the runner's own coordinator; errors abort without sealing. Focused
+Fusion/runner 16 and full V3 3,502 passed with seed 3145 and the session-local
+Hypothesis no-deadline profile; three selected mutants killed; Ruff
+lint/format, mypy 160 sources and diff check passed. Evidence:
+`testing/C1_FUSION_DEADLINE_CYCLE.md`. Next: wire the HA deadline port and
+compose a complete C1 generation. Numeric Formula unit-claim validation
+awaits the user's external spec analysis. Planning `0ca57a3` was read only.
+No active generation is claimed. No push or merge.

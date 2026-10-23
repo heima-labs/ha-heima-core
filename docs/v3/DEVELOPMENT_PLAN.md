@@ -367,6 +367,10 @@ intake, pubblica e inoltra ogni antenato prima dei discendenti, e verifica
 generazione/token dei callback per il ricalcolo mirato da input freschi;
 prova in `testing/C1_FUSION_CYCLE_OWNER.md`. Resta da collegare il callback
 al lease esterno e comporre la generazione C1 completa.
+Il callback elapsed dispone ora di un ponte che apre e chiude il lease
+`Layer01CycleRunner`, sigilla i fatti finali dichiarati e abortisce sugli
+errori; prova in `testing/C1_FUSION_DEADLINE_CYCLE.md`. Restano il wiring
+dell'adapter HA e il composer C1.
 
 - **Dipende da:** B1 e candidati spaziali esistenti.
 - **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e

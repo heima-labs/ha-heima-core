@@ -14,8 +14,10 @@ from custom_components.heima.v3.contracts.generations import (
 )
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
-from custom_components.heima.v3.runtime.clock import ExecutionClockReading
+from custom_components.heima.v3.runtime.clock import CycleClock, ExecutionClockReading
+from custom_components.heima.v3.runtime.cycle_runner import Layer01CycleRunner
 from custom_components.heima.v3.runtime.fusion_cycle import FusionCycleOwner
+from custom_components.heima.v3.runtime.fusion_deadline_cycle import run_fusion_deadline_cycle
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
@@ -41,6 +43,7 @@ from custom_components.heima.v3.runtime.state_producers import (
     prepare_state_producer_generation,
 )
 from custom_components.heima.v3.runtime.timing import AtJobScheduler
+from custom_components.heima.v3.runtime.timing_clock import ClockSample, TimingClock
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
 
@@ -235,6 +238,63 @@ def test_dwell_callback_withdraws_stale_candidate_after_input_becomes_unavailabl
         _run(owner, next_cycle, when=NEXT, now=5.0, callback=deadline, fusion_id=root).transitions
         == ()
     )
+
+
+def test_delivered_deadline_uses_runner_lease_and_seals_final_fusion_outputs():
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(dwell=Window(5))
+    _run(owner, cycle)
+    states.complete_cycle(cycle)
+    source = _ClockSource((ClockSample(NEXT, 5_000_000_000),))
+    clock = TimingClock(
+        CycleClock(), source, AtJobScheduler(_Timer()), lambda _: None, lambda _: None
+    )
+    keys = (state_identity_key("fusion.a", WHERE), state_identity_key("fusion.b", WHERE))
+    previous = PreviousCycleOwner(keys)
+    runner = Layer01CycleRunner(clock, states, previous, lambda _: None)
+    timer.handles[0][1].fire()
+    root, deadline = deadlines[0]
+    result = run_fusion_deadline_cycle(
+        runner, owner, root, deadline, now_seconds=5.0, correlation_id="deadline"
+    )
+    assert [item.fact.fact_type for item in result.transitions] == ["fusion.a", "fusion.b"]
+    assert all(previous.snapshot().read(key) is states.current(key).fact for key in keys)
+    assert result.transitions == tuple(forwarded[-2:])
+    with pytest.raises(RuntimeError, match="No evaluation cycle"):
+        states.require_input_barrier(cycle)
+
+
+def test_failed_deadline_cycle_aborts_without_sealing_previous_view():
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(dwell=Window(5))
+    _run(owner, cycle)
+    states.complete_cycle(cycle)
+    source = _ClockSource(
+        (
+            ClockSample(NEXT, 5_000_000_000),
+            ClockSample("2026-10-23T12:00:06.000000+00:00", 6_000_000_000),
+        )
+    )
+    clock = TimingClock(
+        CycleClock(), source, AtJobScheduler(_Timer()), lambda _: None, lambda _: None
+    )
+    previous = PreviousCycleOwner(())
+    runner = Layer01CycleRunner(clock, states, previous, lambda _: None)
+    timer.handles[0][1].fire()
+    root, deadline = deadlines[0]
+    with pytest.raises(ValueError, match="finite monotonic"):
+        run_fusion_deadline_cycle(
+            runner, owner, root, deadline, now_seconds=-1.0, correlation_id="bad"
+        )
+    assert previous.snapshot().records == {}
+    retry = runner.begin("retry")
+    runner.abort(retry)
+
+
+class _ClockSource:
+    def __init__(self, samples):
+        self._samples = iter(samples)
+
+    def sample(self):
+        return next(self._samples)
 
 
 def test_targeted_callback_excludes_independent_rule_and_old_generation():

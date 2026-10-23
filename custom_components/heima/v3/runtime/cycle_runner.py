@@ -80,6 +80,16 @@ class Layer01CycleRunner:
         self._require_active(lease)
         return self._states.capture_input_barrier(lease.state)
 
+    def final_state_facts(
+        self, lease: CycleLease
+    ) -> tuple[tuple[FactIdentityKey, HouseFact | None], ...]:
+        """Read the exact declared prior-memory keys from the current state index."""
+        self._require_active(lease)
+        return tuple(
+            (key, current.fact if (current := self._states.current(key)) is not None else None)
+            for key in lease.previous.declared
+        )
+
     def complete(
         self,
         lease: CycleLease,
