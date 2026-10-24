@@ -21,6 +21,18 @@ class Layer2ProducerImpact:
     emit_initial_unavailable_presence: bool
 
 
+@dataclass(frozen=True, slots=True)
+class Layer2CutoverPlan:
+    previous_cycle_declarations: tuple[FactIdentityKey, ...]
+    invalidated_previous_keys: frozenset[FactIdentityKey]
+    reset_fusion_ids: frozenset[str]
+    retain_fusion_ids: frozenset[str]
+    cancel_old_fusion_ids: frozenset[str]
+    force_rewrite_keys: frozenset[FactIdentityKey]
+    terminal_unavailable_keys: frozenset[FactIdentityKey]
+    emit_initial_unavailable_presence: bool
+
+
 def _producers(
     candidate: RegistryCandidate | None,
 ) -> dict[ProducerId, tuple[FactIdentityKey, str]]:
@@ -99,4 +111,42 @@ def compare_layer2_candidates(
         terminal,
         changed_actuators,
         candidate.person_producers.initial_unavailable_claim is not None,
+    )
+
+
+def plan_layer2_cutover(
+    active: RegistryCandidate | None, candidate: RegistryCandidate
+) -> Layer2CutoverPlan:
+    """Prepare cycle-boundary actions; the committed lifecycle owner applies them."""
+    impact = compare_layer2_candidates(active, candidate)
+    declarations = tuple(
+        dict.fromkeys(
+            state_identity_key(ref.fact_type, ref.where)
+            for fusion_id in candidate.fusions.evaluation_order
+            for ref in candidate.fusions.by_id[fusion_id].inputs
+            if ref.previous_cycle
+        )
+    )
+    old_declarations = (
+        frozenset(
+            state_identity_key(ref.fact_type, ref.where)
+            for rule in active.fusions.rules
+            for ref in rule.inputs
+            if ref.previous_cycle
+        )
+        if active is not None
+        else frozenset()
+    )
+    all_declarations = old_declarations | frozenset(declarations)
+    new_fusion_ids = frozenset(candidate.fusions.by_id)
+    old_fusion_ids = frozenset(active.fusions.by_id) if active is not None else frozenset()
+    return Layer2CutoverPlan(
+        declarations,
+        impact.impacted_state_keys & all_declarations,
+        impact.impacted_fusions & new_fusion_ids,
+        new_fusion_ids - impact.impacted_fusions,
+        (impact.impacted_fusions & old_fusion_ids) | (old_fusion_ids - new_fusion_ids),
+        impact.force_rewrite_keys,
+        impact.terminal_unavailable_keys,
+        impact.emit_initial_unavailable_presence,
     )

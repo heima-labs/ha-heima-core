@@ -320,6 +320,10 @@ Il delta locale Layer 2 tra candidati, con chiusura transitiva del DAG e
 indirizzi di riscrittura/terminazione, è verificato in
 `testing/C1_LAYER2_IMPACT_DELTA.md`. Restano la classificazione cross-layer,
 la conferma amministrativa, il manifest e il cutover atomico.
+Le dichiarazioni `previous_cycle` e la selezione dei reset/retention Fusion
+sono preparate da un piano puro verificato in
+`testing/C1_LAYER2_CUTOVER_PLAN.md`; l'applicazione ai proprietari runtime,
+incluso il riarmo dei timer conservati, resta da implementare.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il

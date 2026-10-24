@@ -14,9 +14,15 @@ from custom_components.heima.v3.runtime.actuator_staging import (
     CoreChannelBinding,
 )
 from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
+from custom_components.heima.v3.runtime.formula_registry import (
+    CoreFormulaRegistry,
+    RegisteredFormula,
+    ResolvedFormulaBinding,
+)
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
+    FormulaStrategy,
     FusionRule,
     PrecedenceStrategy,
 )
@@ -32,7 +38,10 @@ from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryHASnapshot,
     stage_registry_candidate,
 )
-from custom_components.heima.v3.runtime.registry_impact import compare_layer2_candidates
+from custom_components.heima.v3.runtime.registry_impact import (
+    compare_layer2_candidates,
+    plan_layer2_cutover,
+)
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
@@ -59,12 +68,13 @@ def _snapshot(**changes):
     return replace(baseline, **changes)
 
 
-def _stage(definitions=None, snapshot=None, bindings=()):
+def _stage(definitions=None, snapshot=None, bindings=(), formulas=None):
     return stage_registry_candidate(
         "g1",
         _definitions() if definitions is None else definitions,
         _snapshot() if snapshot is None else snapshot,
         core_channel_bindings=bindings,
+        formulas=formulas,
     )
 
 
@@ -314,3 +324,56 @@ def test_property_layer2_impact_reaches_every_current_cycle_descendant(length):
     impact = compare_layer2_candidates(active, candidate)
     assert impact.impacted_fusions == frozenset(rule.fusion_id for rule in rules)
     assert len(impact.force_rewrite_keys) == length + 1
+    plan = plan_layer2_cutover(active, candidate)
+    assert plan.previous_cycle_declarations == ()
+    assert plan.reset_fusion_ids == impact.impacted_fusions
+    assert plan.retain_fusion_ids == frozenset()
+    assert len(plan.force_rewrite_keys) == length + 1
+
+
+def test_layer2_cutover_declares_self_memory_and_invalidates_only_impacted_key():
+    where = Location("room", room_id="living")
+    rule = FusionRule(
+        "memory",
+        (FactRef("lab.status", where), FactRef("lab.memory", where, True)),
+        FormulaStrategy("test.memory"),
+        "lab.memory",
+        where,
+    )
+    formulas = CoreFormulaRegistry()
+    formulas.register(
+        RegisteredFormula(
+            "test.memory",
+            "1",
+            1,
+            "inherit_input",
+            lambda configuration: configuration,
+            lambda _rule, _strategy, compiled: ResolvedFormulaBinding(
+                compiled, frozenset({1}), "first_input"
+            ),
+            lambda _facts, _compiled: None,
+        )
+    )
+    formulas.freeze()
+    sensor = _sensor()
+    definitions = _definitions(sensors=(sensor,), fusions=(rule,))
+    active = _stage(definitions, formulas=formulas)
+    unchanged = _stage(definitions, formulas=formulas)
+    retained = plan_layer2_cutover(active, unchanged)
+    memory_key = state_identity_key("lab.memory", where)
+    assert retained.previous_cycle_declarations == (memory_key,)
+    assert retained.invalidated_previous_keys == frozenset()
+    assert retained.retain_fusion_ids == frozenset({"memory"})
+    assert retained.cancel_old_fusion_ids == frozenset()
+    changed = _stage(
+        _definitions(sensors=(replace(sensor, reliability=0.5),), fusions=(rule,)),
+        formulas=formulas,
+    )
+    reset = plan_layer2_cutover(active, changed)
+    assert reset.invalidated_previous_keys == frozenset({memory_key})
+    assert reset.reset_fusion_ids == frozenset({"memory"})
+    assert reset.cancel_old_fusion_ids == frozenset({"memory"})
+    removed = plan_layer2_cutover(active, _stage(_definitions(sensors=(sensor,))))
+    assert removed.previous_cycle_declarations == ()
+    assert removed.invalidated_previous_keys == frozenset({memory_key})
+    assert removed.cancel_old_fusion_ids == frozenset({"memory"})

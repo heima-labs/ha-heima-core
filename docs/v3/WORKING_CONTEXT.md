@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: a pure Layer-2 cutover plan now
+> declares previous-cycle self-memory and selects Fusion reset/retention and
+> old timer cancellation; see final checkpoint and
+> `testing/C1_LAYER2_CUTOVER_PLAN.md`.
+
 > Latest C1 prerequisite — 2026-10-24: a pure Layer-2 candidate delta now
 > propagates producer changes through current-cycle Fusion dependencies and
 > identifies rewrite/terminal addresses; see final checkpoint and
@@ -6989,3 +6994,17 @@ Next: stage full definition fingerprints and composed cross-layer dependency
 records, then durable manifest and cycle-boundary activation. Numeric Formula
 claim/unit validation still awaits Claude. Planning `0ca57a3` remained clean
 and read only. No live HA test, push or merge is claimed.
+
+## Checkpoint — C1 pure Layer-2 cutover plan, 2026-10-24
+
+Added a cutover plan from the local impact delta: exact previous-cycle
+self-memory declarations and invalidations, Fusion reset/retain/cancel ids,
+force-write and terminal addresses, and initial unavailable presence. No
+owner is mutated. Focused 14 and full V3 3,635 passed, seed 3145, with two
+benign rewrite warnings. Four selected mutants killed; Ruff lint/format,
+mypy 174 sources and diff check passed. Evidence:
+`testing/C1_LAYER2_CUTOVER_PLAN.md`. Next: apply the plan after a durable
+composed commit at a cycle boundary, including retained Fusion deadline
+rearming, while progressing definition/impact records. The numeric Formula
+claim/unit validator decision still awaits Claude. Planning `0ca57a3`
+remained clean and read only. No live HA test, push or merge is claimed.
