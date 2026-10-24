@@ -1,6 +1,7 @@
 """The Fusion DAG publishes each committed ancestor before its descendants."""
 
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 
 import pytest
 from hypothesis import given, settings
@@ -16,8 +17,13 @@ from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.clock import CycleClock, ExecutionClockReading
 from custom_components.heima.v3.runtime.cycle_runner import Layer01CycleRunner
+from custom_components.heima.v3.runtime.fusion_cutover import FusionCutoverState
 from custom_components.heima.v3.runtime.fusion_cycle import FusionCycleOwner
 from custom_components.heima.v3.runtime.fusion_deadline_cycle import run_fusion_deadline_cycle
+from custom_components.heima.v3.runtime.fusion_stability import (
+    FusionDeadline,
+    FusionStabilityState,
+)
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
@@ -82,6 +88,7 @@ def _setup(
     independent=False,
     missing_input=False,
     missing_output=False,
+    generation_id="g",
 ):
     rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
     zones = stage_zones((), (), rooms=rooms)
@@ -107,7 +114,7 @@ def _setup(
     fusion_ids = ("a", "b", "c") if independent else ("a", "b")
     claims = {claim.fact_type: claim for claim in candidate.producers.state_claims}
     manifest = ComposedGenerationManifest(
-        "g",
+        generation_id,
         None,
         tuple(
             LayerGenerationRef(layer, layer, layer + "-fp")
@@ -198,6 +205,94 @@ def test_full_dag_forwards_ancestor_before_descendant_in_one_cycle():
     assert states.current(state_identity_key("fusion.b", WHERE)).fact.value is True
     assert timer.handles == []
     assert result.unrepresentable == result.producer_contract_violations == ()
+
+
+def test_cutover_installs_retained_dwell_for_new_generation_callback():
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(
+        dwell=Window(5), generation_id="new"
+    )
+    pending = FusionDeadline("dwell", 5.0, 1, "new")
+    cutover = FusionCutoverState(
+        MappingProxyType({"a": FusionStabilityState("new", 1, True, pending)}), ()
+    )
+    owner.install_cutover_state(cutover, "new")
+    result = _run(owner, cycle, now=5.0, callback=pending, fusion_id="a")
+    assert [transition.fact.fact_type for transition in result.transitions] == [
+        "fusion.a",
+        "fusion.b",
+    ]
+    assert all(transition.fact.how.available for transition in result.transitions)
+    assert timer.handles == []
+    assert (
+        owner.run(
+            cycle,
+            PreviousCycleOwner(()).snapshot(),
+            now_seconds=5.0,
+            clock=ExecutionClockReading(WHEN, WHEN),
+            callback=FusionDeadline("dwell", 5.0, 1, "old"),
+            fusion_id="a",
+        ).transitions
+        == ()
+    )
+
+
+def test_cutover_install_rejects_wrong_generation_rule_and_late_replacement():
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(generation_id="new")
+    empty = FusionCutoverState(MappingProxyType({}), ())
+    for cutover in (
+        FusionCutoverState(MappingProxyType({"missing": FusionStabilityState("new")}), ()),
+        FusionCutoverState(MappingProxyType({"a": FusionStabilityState("old")}), ()),
+        FusionCutoverState(
+            MappingProxyType(
+                {"a": FusionStabilityState("new", 1, True, FusionDeadline("dwell", 5, 1, "old"))}
+            ),
+            (),
+        ),
+    ):
+        with pytest.raises(ValueError):
+            owner.install_cutover_state(cutover, "new")
+    owner.install_cutover_state(empty, "new")
+    with pytest.raises(RuntimeError, match="only be installed once"):
+        owner.install_cutover_state(empty, "new")
+    _run(owner, cycle)
+    with pytest.raises(RuntimeError, match="only be installed once"):
+        owner.install_cutover_state(empty, "new")
+
+
+def test_cutover_generation_mismatch_rejects_cycle_before_evaluation():
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(generation_id="new")
+    owner.install_cutover_state(FusionCutoverState(MappingProxyType({}), ()), "other")
+    with pytest.raises(ValueError, match="differs from installed"):
+        _run(owner, cycle)
+    assert forwarded == []
+
+
+def test_cutover_cannot_install_after_first_cycle_without_prior_install():
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup()
+    _run(owner, cycle)
+    with pytest.raises(RuntimeError, match="before evaluation"):
+        owner.install_cutover_state(FusionCutoverState(MappingProxyType({}), ()), "g")
+
+
+@given(token=st.integers(min_value=1, max_value=20), due=st.integers(min_value=0, max_value=10))
+@settings(max_examples=15)
+def test_property_rebased_dwell_token_and_due_survive_owner_install(token, due):
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(
+        dwell=Window(5), generation_id="new"
+    )
+    pending = FusionDeadline("dwell", float(due), token, "new")
+    owner.install_cutover_state(
+        FusionCutoverState(
+            MappingProxyType({"a": FusionStabilityState("new", token, True, pending)}), ()
+        ),
+        "new",
+    )
+    result = _run(owner, cycle, now=float(due), callback=pending, fusion_id="a")
+    assert [transition.fact.fact_type for transition in result.transitions] == [
+        "fusion.a",
+        "fusion.b",
+    ]
+    assert not timer.handles
 
 
 def test_dwell_callback_recomputes_root_and_its_descendant():

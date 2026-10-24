@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: a new Fusion cycle owner now installs
+> retained cutover state once before evaluation, with generation checks;
+> see final checkpoint and `testing/C1_FUSION_CUTOVER_INSTALL.md`.
+
 > Latest C1 prerequisite — 2026-10-24: the persisted Layer-2 definition is
 > now checked against its SHA-256 fingerprint on history read; see final
 > checkpoint and `testing/C1_LAYER2_READ_DIGEST.md`.
@@ -7115,3 +7119,18 @@ Evidence: `testing/C1_LAYER2_READ_DIGEST.md`. Next: decode stored Layer-2
 definitions into validated candidate inputs for restart staging. Numeric
 Formula claim/unit validation still awaits Claude. Planning `0ca57a3`
 remained clean and read only. No live HA test, push or merge is claimed.
+
+## Checkpoint — C1 Fusion cutover state installation, 2026-10-24
+
+A newly constructed Fusion cycle owner now installs retained runtime state
+from the prepared cutover result once before evaluation. It rejects unknown
+rules, mismatched state/deadline generations, late/repeated installation and
+a cycle from another generation. A rebased pending callback continues the DAG;
+an old callback is inert. Focused 14 and full V3 3,663 passed, seed 3145,
+with two benign rewrite warnings. Three selected mutants killed; Ruff
+lint/format, mypy 176 sources and diff check passed. Evidence:
+`testing/C1_FUSION_CUTOVER_INSTALL.md`. Next: connect this owner installation
+to the durable composed-generation cycle boundary and decode stored Layer-2
+definitions for restart. Numeric Formula claim/unit validation still awaits
+Claude. Planning `0ca57a3` remained clean and read only. No live HA test,
+push or merge is claimed.

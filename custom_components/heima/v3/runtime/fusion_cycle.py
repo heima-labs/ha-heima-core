@@ -7,6 +7,7 @@ from ..contracts.deadlines import Unrepresentable
 from ..contracts.location import Location
 from .clock import ExecutionClockReading
 from .formula_registry import CoreFormulaRegistry
+from .fusion_cutover import FusionCutoverState
 from .fusion_deadline_jobs import settle_fusion_deadline_decision
 from .fusion_stability import FusionDeadline, FusionStabilityState, callback_matches
 from .fusion_staging import FusionCandidate
@@ -86,6 +87,29 @@ class FusionCycleOwner:
         self._forward = forward
         self._on_deadline = on_deadline
         self._runtime: dict[str, FusionStabilityState] = {}
+        self._started = False
+        self._installed_generation_id: str | None = None
+
+    def install_cutover_state(self, cutover: FusionCutoverState, generation_id: str) -> None:
+        """Install prepared retained state before this owner runs any cycle."""
+        if type(cutover) is not FusionCutoverState:
+            raise TypeError("Fusion cutover requires prepared retained state")
+        if not isinstance(cutover.runtime, Mapping):
+            raise TypeError("Fusion cutover runtime requires a keyed state map")
+        if type(generation_id) is not str or not generation_id:
+            raise ValueError("Fusion cutover needs a composed generation id")
+        if self._started or self._installed_generation_id is not None:
+            raise RuntimeError("Fusion cutover state can only be installed once before evaluation")
+        if not cutover.runtime.keys() <= self._candidate.by_id.keys():
+            raise ValueError("Fusion cutover state contains an unstaged rule")
+        for state in cutover.runtime.values():
+            if type(state) is not FusionStabilityState or state.generation_id != generation_id:
+                raise ValueError("Fusion cutover state differs from the new generation")
+            for deadline in (state.pending, state.grace):
+                if deadline is not None and deadline.generation_id != generation_id:
+                    raise ValueError("Fusion cutover deadline differs from the new generation")
+        self._runtime = dict(cutover.runtime)
+        self._installed_generation_id = generation_id
 
     def run(
         self,
@@ -104,6 +128,12 @@ class FusionCycleOwner:
         if (callback is None) != (fusion_id is None):
             raise ValueError("Targeted Fusion evaluation needs rule id and deadline together")
         generation_id = cycle.generation.manifest.composed_generation_id
+        if (
+            self._installed_generation_id is not None
+            and generation_id != self._installed_generation_id
+        ):
+            raise ValueError("Fusion cycle differs from installed cutover generation")
+        self._started = True
         if callback is None:
             order = self._candidate.evaluation_order
         else:

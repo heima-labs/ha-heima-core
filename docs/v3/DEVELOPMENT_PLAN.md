@@ -335,6 +335,10 @@ L'applicazione seriale del piano ai timer/stati Fusion, con risultati
 immutabili da installare nel nuovo owner, è verificata in
 `testing/C1_FUSION_CUTOVER_APPLY.md`; mancano il manifest durevole e il
 passaggio degli owner tra cicli.
+Il nuovo proprietario Fusion installa una sola volta lo stato retained
+preparato, prima del primo ciclo e per la generazione composta corretta;
+prova in `testing/C1_FUSION_CUTOVER_INSTALL.md`. Resta il passaggio atomico
+del proprietario al confine del ciclo.
 Il fingerprint completo della definizione Layer 2, distinto dai fingerprint
 semantici, è verificato in `testing/C1_REGISTRY_DEFINITION_FINGERPRINT.md`.
 Il record durevole Layer 2 usa esattamente quei byte e il loro SHA-256;
