@@ -347,6 +347,10 @@ staging e roundtrip SQL sono verificati in
 la composizione validata con Layer 3–6 e il cutover del manifest composto.
 Il reader dello storico verifica ora anche lo SHA-256 dei byte Layer 2 al
 riavvio; prova in `testing/C1_LAYER2_READ_DIGEST.md`.
+Il record d'impatto canonico della composizione lega base, fingerprint dei
+cinque layer e cause ordinate; prova in
+`testing/C1_COMPOSED_IMPACT_RECORD.md`. Mancano la classificazione dei
+consumer cross-layer e la conferma/attivazione del manifest.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il

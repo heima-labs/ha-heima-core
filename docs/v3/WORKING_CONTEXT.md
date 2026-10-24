@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: a pure composed impact record now
+> binds base generation, five candidate fingerprints and ordered consumer
+> causes; see final checkpoint and `testing/C1_COMPOSED_IMPACT_RECORD.md`.
+
 > Latest C1 prerequisite — 2026-10-24: a new Fusion cycle owner now installs
 > retained cutover state once before evaluation, with generation checks;
 > see final checkpoint and `testing/C1_FUSION_CUTOVER_INSTALL.md`.
@@ -7134,3 +7138,18 @@ to the durable composed-generation cycle boundary and decode stored Layer-2
 definitions for restart. Numeric Formula claim/unit validation still awaits
 Claude. Planning `0ca57a3` remained clean and read only. No live HA test,
 push or merge is claimed.
+
+## Checkpoint — C1 canonical composed impact record, 2026-10-24
+
+A pure impact record now orders breaking/semantic-only consumer causes and
+hashes the base composed id, five candidate layer fingerprints and entries.
+Entry order does not change the fingerprint; changing a base, candidate or
+cause does. Empty impact needs no confirmation. This does not yet classify
+cross-layer consumers or authorize the commit. Focused 4 and full V3 3,667
+passed, seed 3145, with two benign rewrite warnings. Three selected mutants
+killed; Ruff lint/format, mypy 177 sources and diff check passed. Evidence:
+`testing/C1_COMPOSED_IMPACT_RECORD.md`. Next: connect owning-layer impact
+classifiers, verify the reviewed fingerprint at commit, and install the
+validated composed owners between cycles. Numeric Formula claim/unit
+validation still awaits Claude. Planning `0ca57a3` remained clean and read
+only. No live HA test, push or merge is claimed.
