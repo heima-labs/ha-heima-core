@@ -306,7 +306,9 @@ La composizione di un candidato unico per registri spaziali, Person,
 contesto dichiarato, Sensor, Fusion, Actuator e set Recovery è verificata in
 `testing/C1_REGISTRY_CANDIDATE.md`. Restano fingerprint semantici e manifest,
 indice cross-layer, commit atomico e attivazione nel lifecycle. Il controllo
-delle unità dei claim Formula attende la decisione sulle specifiche.
+delle unità dei claim Formula segue CA4-153 (`668c43d`): contratto valore
+tipizzato e validator a quattro argomenti. Il tipo e i validator numerici puri
+sono verificati; derivazione DAG e integrazione nel registro restano C1.
 I fingerprint semantici di Person e Actuator sono ora esposti nei rispettivi
 inventari immutabili (`testing/C1_PERSON_ACTUATOR_FINGERPRINTS.md`); il
 confronto degli impatti tra generazioni resta da costruire.

@@ -7344,3 +7344,19 @@ developer; keep existing behavior until clarified. Next: derive unambiguous
 Sensor/core contracts, refactor Fusion staging to topological contract
 resolution, and pass ordered contracts to Formula validators. No live HA
 test, push, merge or planning edit.
+
+## Checkpoint — CA4-153 numeric Formula validator boundary, 2026-10-24
+
+Added a frozen `ResolvedFormulaPlan` and pure four-argument validators for
+`numeric.difference.v1` and `numeric.hysteresis_condition.v1`. They check
+ordered numeric input units, hysteresis boolean self-memory, destinations,
+strict thresholds and closed configuration fields. Focused 18 and full V3
+3,770 passed, seed 3145, with two benign rewrite warnings. Three selected
+mutants killed; Ruff lint/focused format, mypy 187 sources and diff check
+passed. Evidence: `testing/C1_NUMERIC_FORMULA_CONTRACTS.md`. This is the
+validator boundary only: RegisteredFormula and Fusion DAG staging still use
+their old three-argument interface. Next: derive claim contracts in DAG
+order and pass them to the validators; then register/evaluate both numeric
+formulas. The MappingInterpretation non-string/non-boolean ambiguity remains
+with the developer. Planning `668c43d` stayed read only. No live HA test,
+push or merge.

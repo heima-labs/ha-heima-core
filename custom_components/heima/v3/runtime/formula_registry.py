@@ -8,6 +8,7 @@ from typing import Literal, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.confidence import categorical_confidence, continuous_confidence
+from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.house_facts import HouseFact
 from ..contracts.payloads import freeze_house_fact_value
 
@@ -54,6 +55,27 @@ class ResolvedFormulaBinding:
     destination_rule: Literal["join", "first_input"] = "join"
 
     def __post_init__(self) -> None:
+        if type(self.permitted_previous_positions) is not frozenset:
+            raise TypeError("Formula self-memory positions must be immutable")
+        if any(type(index) is not int or index < 0 for index in self.permitted_previous_positions):
+            raise ValueError("Formula self-memory positions must be nonnegative integers")
+        if self.destination_rule not in ("join", "first_input"):
+            raise ValueError("Unknown core Formula destination rule")
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedFormulaPlan:
+    """CA4-153 final compiled configuration and declared output claim contract."""
+
+    configuration: object
+    output_contract: FactValueContract
+    permitted_previous_positions: frozenset[int] = frozenset()
+    destination_rule: Literal["join", "first_input"] = "join"
+
+    def __post_init__(self) -> None:
+        if type(self.output_contract) is not FactValueContract:
+            raise TypeError("Formula plan needs a concrete output value contract")
+        self.output_contract.__post_init__()
         if type(self.permitted_previous_positions) is not frozenset:
             raise TypeError("Formula self-memory positions must be immutable")
         if any(type(index) is not int or index < 0 for index in self.permitted_previous_positions):

@@ -1,0 +1,207 @@
+"""CA4-153 numeric Formula binding uses staged input value contracts."""
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.formula_registry import ResolvedFormulaPlan
+from custom_components.heima.v3.runtime.fusion_staging import FactRef, FormulaStrategy, FusionRule
+from custom_components.heima.v3.runtime.numeric_formula_binding import (
+    compile_numeric_difference,
+    compile_numeric_hysteresis,
+    validate_numeric_difference,
+    validate_numeric_hysteresis,
+)
+
+ROOM = Location("room", room_id="living")
+OUTDOOR = Location("casa")
+CELSIUS = FactValueContract("numeric", canonical_unit="°C")
+PERCENT = FactValueContract("numeric", canonical_unit="%")
+BOOLEAN = FactValueContract("boolean")
+
+
+def _difference(inputs=None, where=ROOM):
+    refs = inputs or (FactRef("temperature.indoor", ROOM), FactRef("temperature.outdoor", OUTDOOR))
+    return FusionRule(
+        "temperature_delta",
+        refs,
+        FormulaStrategy("numeric.difference.v1"),
+        "temperature.delta",
+        where,
+    )
+
+
+def _hysteresis(inputs=None, where=ROOM):
+    refs = inputs or (FactRef("temperature.delta", ROOM), FactRef("heating.hot", ROOM, True))
+    return FusionRule(
+        "hot",
+        refs,
+        FormulaStrategy("numeric.hysteresis_condition.v1"),
+        "heating.hot",
+        where,
+    )
+
+
+def test_difference_uses_same_numeric_unit_and_minuend_location():
+    compiled = compile_numeric_difference({"source_unit": "°C"})
+    plan = validate_numeric_difference(
+        _difference(), FormulaStrategy("numeric.difference.v1"), compiled, (CELSIUS, CELSIUS)
+    )
+    assert plan == ResolvedFormulaPlan(compiled, CELSIUS, destination_rule="first_input")
+    with pytest.raises(ValueError, match="canonical units"):
+        validate_numeric_difference(
+            _difference(), FormulaStrategy("numeric.difference.v1"), compiled, (CELSIUS, PERCENT)
+        )
+    with pytest.raises(ValueError, match="minuend Location"):
+        validate_numeric_difference(
+            _difference(where=OUTDOOR),
+            FormulaStrategy("numeric.difference.v1"),
+            compiled,
+            (CELSIUS, CELSIUS),
+        )
+    with pytest.raises(ValueError, match="current-cycle"):
+        validate_numeric_difference(
+            _difference(
+                (FactRef("temperature.indoor", ROOM), FactRef("temperature.outdoor", OUTDOOR, True))
+            ),
+            FormulaStrategy("numeric.difference.v1"),
+            compiled,
+            (CELSIUS, CELSIUS),
+        )
+
+
+@pytest.mark.parametrize("direction, entry, exit", [("above", 400, 300), ("below", 300, 400)])
+def test_hysteresis_declares_boolean_output_and_self_memory(direction, entry, exit):
+    compiled = compile_numeric_hysteresis(
+        {
+            "source_unit": "°C",
+            "direction": direction,
+            "entry_threshold": entry,
+            "exit_threshold": exit,
+        }
+    )
+    plan = validate_numeric_hysteresis(
+        _hysteresis(),
+        FormulaStrategy("numeric.hysteresis_condition.v1"),
+        compiled,
+        (CELSIUS, BOOLEAN),
+    )
+    assert plan.output_contract == BOOLEAN
+    assert plan.permitted_previous_positions == frozenset({1})
+    assert plan.destination_rule == "first_input"
+
+
+@pytest.mark.parametrize(
+    "contracts, error",
+    [
+        ((PERCENT, BOOLEAN), "source unit"),
+        ((BOOLEAN, BOOLEAN), "wrong kind"),
+        ((CELSIUS, CELSIUS), "wrong kind"),
+    ],
+)
+def test_hysteresis_rejects_wrong_input_contracts(contracts, error):
+    compiled = compile_numeric_hysteresis(
+        {
+            "source_unit": "°C",
+            "direction": "above",
+            "entry_threshold": 400,
+            "exit_threshold": 300,
+        }
+    )
+    with pytest.raises(ValueError, match=error):
+        validate_numeric_hysteresis(
+            _hysteresis(),
+            FormulaStrategy("numeric.hysteresis_condition.v1"),
+            compiled,
+            contracts,
+        )
+
+
+@pytest.mark.parametrize(
+    "inputs, where",
+    [
+        ((FactRef("temperature.delta", ROOM), FactRef("heating.other", ROOM, True)), ROOM),
+        ((FactRef("temperature.delta", ROOM), FactRef("heating.hot", ROOM)), ROOM),
+        ((FactRef("temperature.delta", ROOM), FactRef("heating.hot", ROOM, True)), OUTDOOR),
+    ],
+)
+def test_hysteresis_rejects_wrong_self_memory_or_location(inputs, where):
+    compiled = compile_numeric_hysteresis(
+        {
+            "source_unit": "°C",
+            "direction": "above",
+            "entry_threshold": 400,
+            "exit_threshold": 300,
+        }
+    )
+    with pytest.raises(ValueError, match="self-memory|previous boolean"):
+        validate_numeric_hysteresis(
+            _hysteresis(inputs, where),
+            FormulaStrategy("numeric.hysteresis_condition.v1"),
+            compiled,
+            (CELSIUS, BOOLEAN),
+        )
+
+
+@pytest.mark.parametrize(
+    "entry, exit",
+    [(400, 400), (300, 400), (400, 401)],
+)
+def test_above_hysteresis_rejects_equal_or_reversed_thresholds(entry, exit):
+    compiled = compile_numeric_hysteresis(
+        {
+            "source_unit": "°C",
+            "direction": "above",
+            "entry_threshold": entry,
+            "exit_threshold": exit,
+        }
+    )
+    with pytest.raises(ValueError, match="strict direction"):
+        validate_numeric_hysteresis(
+            _hysteresis(),
+            FormulaStrategy("numeric.hysteresis_condition.v1"),
+            compiled,
+            (CELSIUS, BOOLEAN),
+        )
+
+
+@pytest.mark.parametrize("bad", [None, True, float("inf"), "400"])
+def test_hysteresis_compiler_rejects_nonfinite_non_numeric_threshold(bad):
+    with pytest.raises(ValueError, match="threshold"):
+        compile_numeric_hysteresis(
+            {
+                "source_unit": "°C",
+                "direction": "above",
+                "entry_threshold": bad,
+                "exit_threshold": 300,
+            }
+        )
+
+
+def test_closed_numeric_configuration_rejects_extra_fields():
+    with pytest.raises(ValueError, match="exactly source_unit"):
+        compile_numeric_difference({"source_unit": "°C", "extra": 1})
+    with pytest.raises(ValueError, match="wrong configuration fields"):
+        compile_numeric_hysteresis({"source_unit": "°C"})
+
+
+@given(st.integers(min_value=-1000, max_value=1000), st.integers(min_value=1, max_value=1000))
+@settings(max_examples=20)
+def test_property_strict_above_threshold_order_accepts(entry, gap):
+    compiled = compile_numeric_hysteresis(
+        {
+            "source_unit": "°C",
+            "direction": "above",
+            "entry_threshold": entry,
+            "exit_threshold": entry - gap,
+        }
+    )
+    plan = validate_numeric_hysteresis(
+        _hysteresis(),
+        FormulaStrategy("numeric.hysteresis_condition.v1"),
+        compiled,
+        (CELSIUS, BOOLEAN),
+    )
+    assert plan.output_contract == BOOLEAN
