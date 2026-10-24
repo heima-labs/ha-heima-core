@@ -353,8 +353,12 @@ cinque layer e cause ordinate; prova in
 consumer cross-layer e la conferma/attivazione del manifest.
 La guardia pura della conferma controlla base attiva, fingerprint esaminato e
 integrità del preview; prova in
-`testing/C1_IMPACT_CONFIRMATION_GUARD.md`. Va ancora collegata al comando
-autenticato e alla transazione durevole.
+`testing/C1_IMPACT_CONFIRMATION_GUARD.md`. La guardia resta da collegare al
+comando autenticato.
+La verifica del preview e della conferma è ora eseguita nella transazione
+SQLite del manifest, con retry identico senza scritture; prova in
+`testing/C1_CONFIRMED_COMPOSED_SQL.md`. Restano autenticazione del comando,
+validazione cross-layer e swap degli owner al confine del ciclo.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il

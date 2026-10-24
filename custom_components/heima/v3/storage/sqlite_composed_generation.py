@@ -8,6 +8,10 @@ from sqlite3 import Connection
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.generations import ComposedGenerationManifest, LayerGenerationRef
 from ..contracts.instants import parse_instant
+from ..runtime.composed_impact import (
+    ComposedImpactRecord,
+    validate_composed_impact_confirmation,
+)
 from ..runtime.registry_candidate import RegistryCandidate
 
 
@@ -80,6 +84,53 @@ def stage_layer2_registry_record(candidate: RegistryCandidate) -> StagedLayerRec
 class ComposedGenerationWriteResult:
     manifest: ComposedGenerationManifest
     inserted: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmedComposedGenerationWrite:
+    """Run reviewed-impact freshness checks in the manifest SQL transaction."""
+
+    write: "ComposedGenerationWrite"
+    impact: ComposedImpactRecord
+    reviewed_fingerprint: str | None
+
+    def __post_init__(self) -> None:
+        if type(self.write) is not ComposedGenerationWrite:
+            raise TypeError("Confirmed composition needs a staged write")
+        if type(self.impact) is not ComposedImpactRecord:
+            raise TypeError("Confirmed composition needs a staged impact preview")
+        self.write.__post_init__()
+        manifest = self.write.manifest
+        if (
+            manifest.previous_composed_generation_id != self.impact.base_composed_generation_id
+            or manifest.layers != self.impact.candidate_layers
+            or manifest.impact_fingerprint != self.impact.fingerprint
+        ):
+            raise ValueError("Manifest differs from its reviewed impact preview")
+        validate_composed_impact_confirmation(
+            self.impact.base_composed_generation_id,
+            self.impact,
+            self.impact.fingerprint,
+        )
+        if self.reviewed_fingerprint is not None and type(self.reviewed_fingerprint) is not str:
+            raise TypeError("Reviewed fingerprint must be a string")
+
+    def __call__(self, connection: Connection) -> ComposedGenerationWriteResult:
+        self.__post_init__()
+        _transaction(connection)
+        existing = connection.execute(
+            "SELECT 1 FROM composed_generations_v1 WHERE composed_generation_id = ?",
+            (self.write.manifest.composed_generation_id,),
+        ).fetchone()
+        if existing is not None:
+            return self.write(connection)
+        latest = connection.execute(
+            "SELECT composed_generation_id FROM composed_generations_v1 ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        validate_composed_impact_confirmation(
+            None if latest is None else latest[0], self.impact, self.reviewed_fingerprint
+        )
+        return self.write(connection)
 
 
 @dataclass(frozen=True, slots=True)

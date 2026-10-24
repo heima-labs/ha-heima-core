@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: the composed SQL write now verifies
+> preview freshness and reviewed impact inside its transaction, preserving
+> exact no-op replay; see final checkpoint and
+> `testing/C1_CONFIRMED_COMPOSED_SQL.md`.
+
 > Latest C1 prerequisite — 2026-10-24: impact confirmation now has a pure
 > freshness/fingerprint guard, still awaiting authenticated commit wiring;
 > see final checkpoint and `testing/C1_IMPACT_CONFIRMATION_GUARD.md`.
@@ -7171,3 +7176,18 @@ authenticated durable command, owning-layer classifiers and cycle-boundary
 activation. Numeric Formula claim/unit validation still awaits Claude.
 Planning `0ca57a3` remained clean and read only. No live HA test, push or
 merge is claimed.
+
+## Checkpoint — C1 confirmed composed SQL write, 2026-10-24
+
+A confirmed SQL command now binds manifest base/layers/fingerprint to its
+impact preview and checks the current committed base plus reviewed digest
+inside the same SQLite transaction as the composed manifest. Identical
+retries remain no-ops; rejected commands leave both tables untouched.
+Focused 6 and full V3 3,675 passed, seed 3145, with two benign rewrite
+warnings. Three selected mutants killed; Ruff lint/format, mypy 177 sources
+and diff check passed. Evidence: `testing/C1_CONFIRMED_COMPOSED_SQL.md`.
+Next: supply real validated Layer 3–6 records and cross-layer impact entries,
+wire authenticated command settlement, and swap owners between cycles.
+Numeric Formula claim/unit validation still awaits Claude. Planning
+`0ca57a3` remained clean and read only. No live HA test, push or merge is
+claimed.
