@@ -302,6 +302,12 @@ fresh intake completo o storico completo.
 
 ### C1. Completare Layer 2 RegistryGeneration
 
+La composizione di un candidato unico per registri spaziali, Person,
+contesto dichiarato, Sensor, Fusion, Actuator e set Recovery è verificata in
+`testing/C1_REGISTRY_CANDIDATE.md`. Restano fingerprint semantici e manifest,
+indice cross-layer, commit atomico e attivazione nel lifecycle. Il controllo
+delle unità dei claim Formula attende la decisione sulle specifiche.
+
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il
 claim senza regola nel caso zero tracciati; prova in

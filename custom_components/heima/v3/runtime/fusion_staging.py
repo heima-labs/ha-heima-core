@@ -346,6 +346,7 @@ def stage_fusion_candidates(
     zones: StagedZoneInventory,
     formulas: CoreFormulaRegistry | None = None,
     person_plan: "PersonProducerPlan | None" = None,
+    core_context_claims: tuple[StaticStateClaim, ...] = (),
 ) -> FusionCandidate:
     """Resolve non-formula rules and precompute one deterministic DAG order."""
     from .person_producers import PersonProducerPlan
@@ -354,6 +355,8 @@ def stage_fusion_candidates(
         raise TypeError("Fusion staging requires immutable rules and staged Sensors")
     if person_plan is not None and type(person_plan) is not PersonProducerPlan:
         raise TypeError("Household presence needs a derived Person producer plan")
+    if type(core_context_claims) is not tuple:
+        raise TypeError("Core context claims need an immutable tuple")
     if person_plan is not None:
         if not all(
             any(sensor is staged for staged in sensors.sensors) for sensor in person_plan.sensors
@@ -370,6 +373,18 @@ def stage_fusion_candidates(
     for sensor in sensors.sensors:
         output_by_key[(sensor.fact_type, sensor.where)] = None
     claims: list[StaticStateClaim] = list(sensors.producers.state_claims)
+    for claim in core_context_claims:
+        if type(claim) is not StaticStateClaim or (
+            claim.fact_type not in ("household.guest_stay", "household.planned_absence")
+            or claim.where != Location("casa")
+            or claim.owner_id != "layer2.registry"
+        ):
+            raise ValueError("Fusion core context claim has the wrong identity")
+        key = (claim.fact_type, claim.where)
+        if key in output_by_key:
+            raise ValueError("Duplicate core context state producer")
+        output_by_key[key] = None
+        claims.append(claim)
     if person_plan is not None and person_plan.initial_unavailable_claim is not None:
         # The activation owner emits one unavailable fact for this reserved claim.
         claim = person_plan.initial_unavailable_claim

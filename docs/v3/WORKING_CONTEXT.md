@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: one candidate staging pass now joins
+> the Layer-2 registries, core context claims and frozen Recovery handoff;
+> see final checkpoint and `testing/C1_REGISTRY_CANDIDATE.md`. Active
+> generation and Formula claim/unit validation remain open.
+
 > Latest C1 prerequisite — 2026-10-24: declaration SQL commands now use a
 > matched writer-host settlement before returning a result; see final
 > checkpoint and `testing/C1_DECLARATION_WRITER.md`. HA websocket ingress and
@@ -6890,3 +6895,18 @@ Next: authenticated HA websocket ingress and cycle projection, plus the
 remaining C1 composed generation activation. Numeric Formula claim-context
 decision awaits Claude. Planning `0ca57a3` remained read only. No active
 generation is claimed. No push/merge.
+
+## Checkpoint — C1 composed registry candidate, 2026-10-24
+
+Added `registry_candidate.py` for one pure Layer-2 staging pass across Room,
+Zone, Topology, Person, declared context, Sensor, Fusion, Actuator and the
+frozen Recovery handoff. Fusion staging can resolve the two core household
+context claims as inputs; admin Sensor/Fusion definitions cannot own them.
+Focused 27 and full V3 3,617 passed, seed 3145, with two benign rewrite
+warnings. Three selected mutants killed; Ruff lint, standalone-file format
+check, mypy 173 sources
+and diff check passed. Evidence: `testing/C1_REGISTRY_CANDIDATE.md`.
+Next: compose semantic fingerprints, cross-layer inventory and activation
+handoff without resolving the pending numeric Formula unit/claim gap.
+Planning `0ca57a3` remained clean and read only. No active generation,
+live HA test, push or merge is claimed.

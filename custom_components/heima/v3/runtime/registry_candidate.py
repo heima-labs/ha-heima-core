@@ -1,0 +1,160 @@
+"""One atomic Layer-2 candidate staging pass over frozen HA snapshots."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from ..contracts.location import Location
+from .actuator_staging import (
+    ActuatorDefinition,
+    CoreChannelBinding,
+    StagedActuatorInventory,
+    stage_actuators,
+)
+from .declared_context_staging import (
+    DeclaredContextCalendarSource,
+    GuestStayDefaults,
+    StagedDeclaredContext,
+    stage_declared_context,
+)
+from .formula_registry import CoreFormulaRegistry
+from .fusion_staging import FusionCandidate, FusionRule, stage_fusion_candidates
+from .person_producers import HAPersonSource, PersonProducerPlan, derive_person_producers
+from .person_staging import Person, StagedPersonInventory, stage_persons
+from .producer_staging import ComposedFactProducers, StaticStateClaim
+from .recovery_generation_handoff import (
+    RecoveryGenerationHandoff,
+    compose_recovery_generation_handoff,
+)
+from .room_staging import Room, StagedRoomInventory, stage_rooms
+from .sensor_staging import SensorCandidate, SensorDefinition, stage_sensor_candidates
+from .topology_staging import Opening, StagedTopology, stage_topology
+from .zone_staging import StagedZoneInventory, Zone, ZoneRoleBinding, stage_zones
+
+
+@dataclass(frozen=True, slots=True)
+class RegistryDefinitions:
+    rooms: tuple[Room, ...]
+    zones: tuple[Zone, ...]
+    zone_roles: tuple[ZoneRoleBinding, ...]
+    openings: tuple[Opening, ...]
+    persons: tuple[Person, ...]
+    sensors: tuple[SensorDefinition, ...]
+    fusions: tuple[FusionRule, ...]
+    actuators: tuple[ActuatorDefinition, ...]
+    declared_context_sources: tuple[DeclaredContextCalendarSource, ...]
+    guest_stay_defaults: GuestStayDefaults
+
+
+@dataclass(frozen=True, slots=True)
+class RegistryHASnapshot:
+    area_names: Mapping[str, str]
+    person_sources: tuple[HAPersonSource, ...]
+    user_ids: frozenset[str]
+    calendar_ids: frozenset[str]
+    actuator_entity_names: Mapping[str, str]
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class RegistryCandidate:
+    generation_id: str
+    rooms: StagedRoomInventory
+    zones: StagedZoneInventory
+    topology: StagedTopology
+    persons: StagedPersonInventory
+    person_producers: PersonProducerPlan
+    sensors: SensorCandidate
+    fusions: FusionCandidate
+    actuators: StagedActuatorInventory
+    declared_context: StagedDeclaredContext
+    recovery: RecoveryGenerationHandoff
+    producers: ComposedFactProducers
+
+    def __init__(self) -> None:
+        raise TypeError("Stage one complete registry candidate")
+
+
+def stage_registry_candidate(
+    generation_id: str,
+    definitions: RegistryDefinitions,
+    snapshot: RegistryHASnapshot,
+    *,
+    core_channel_bindings: tuple[CoreChannelBinding, ...],
+    formulas: CoreFormulaRegistry | None = None,
+) -> RegistryCandidate:
+    """Resolve one candidate without installing pointers, running HA I/O or persisting."""
+    if type(generation_id) is not str or not generation_id:
+        raise ValueError("Registry candidate needs a nonempty generation id")
+    if type(definitions) is not RegistryDefinitions or type(snapshot) is not RegistryHASnapshot:
+        raise TypeError("Registry staging needs typed definitions and HA snapshots")
+    if type(core_channel_bindings) is not tuple:
+        raise TypeError("Registry staging needs immutable core channel bindings")
+    context_types = ("household.guest_stay", "household.planned_absence")
+    if any(
+        type(sensor) is SensorDefinition and sensor.fact_type in context_types
+        for sensor in definitions.sensors
+    ) or any(
+        type(rule) is FusionRule and rule.produces in context_types for rule in definitions.fusions
+    ):
+        raise ValueError("Declared household context is core-derived")
+    rooms = stage_rooms(definitions.rooms, ha_area_names=snapshot.area_names)
+    zones = stage_zones(definitions.zones, definitions.zone_roles, rooms=rooms)
+    topology = stage_topology(definitions.openings, rooms=rooms)
+    persons = stage_persons(
+        definitions.persons,
+        ha_person_ids=frozenset(source.ha_person_id for source in snapshot.person_sources),
+        ha_user_ids=snapshot.user_ids,
+    )
+    person_producers = derive_person_producers(persons, snapshot.person_sources)
+    declared = stage_declared_context(
+        definitions.declared_context_sources,
+        definitions.guest_stay_defaults,
+        rooms=rooms,
+        ha_calendar_ids=snapshot.calendar_ids,
+    )
+    sensors = stage_sensor_candidates(
+        definitions.sensors,
+        rooms=rooms,
+        zones=zones,
+        topology=topology,
+        person_plan=person_producers,
+    )
+    fusions = stage_fusion_candidates(
+        definitions.fusions,
+        sensors=sensors,
+        rooms=rooms,
+        zones=zones,
+        formulas=formulas,
+        person_plan=person_producers,
+        core_context_claims=tuple(
+            StaticStateClaim(fact_type, Location("casa"), "layer2.registry")
+            for fact_type in context_types
+        ),
+    )
+    actuators = stage_actuators(
+        definitions.actuators,
+        rooms=rooms,
+        zones=zones,
+        topology=topology,
+        ha_entity_names=snapshot.actuator_entity_names,
+        core_bindings=core_channel_bindings,
+    )
+    recovery = compose_recovery_generation_handoff(
+        generation_id, sensors, actuators.recovery_channels
+    )
+    candidate = object.__new__(RegistryCandidate)
+    for field, value in (
+        ("generation_id", generation_id),
+        ("rooms", rooms),
+        ("zones", zones),
+        ("topology", topology),
+        ("persons", persons),
+        ("person_producers", person_producers),
+        ("sensors", sensors),
+        ("fusions", fusions),
+        ("actuators", actuators),
+        ("declared_context", declared),
+        ("recovery", recovery),
+        ("producers", fusions.producers),
+    ):
+        object.__setattr__(candidate, field, value)
+    return candidate

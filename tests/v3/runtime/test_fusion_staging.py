@@ -27,6 +27,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
 from custom_components.heima.v3.runtime.mapping_interpretation import (
     stage_mapping_interpretation,
 )
+from custom_components.heima.v3.runtime.producer_staging import StaticStateClaim
 from custom_components.heima.v3.runtime.read_binding_inventory import (
     StagedSensorRead,
     StateReadBinding,
@@ -57,7 +58,7 @@ def _sensor(name, fact_type, where):
     )
 
 
-def _stage(*rules, sensors=None, formulas=None):
+def _stage(*rules, sensors=None, formulas=None, core_context_claims=()):
     rooms = stage_rooms(
         (Room("living", None, "Living", 0), Room("bed", None, "Bedroom", 0)),
         ha_area_names={},
@@ -77,8 +78,29 @@ def _stage(*rules, sensors=None, formulas=None):
         sensor_defs, rooms=rooms, zones=zones, topology=stage_topology((), rooms=rooms)
     )
     return stage_fusion_candidates(
-        tuple(rules), sensors=candidate, rooms=rooms, zones=zones, formulas=formulas
+        tuple(rules), sensors=candidate, rooms=rooms, zones=zones, formulas=formulas,
+        core_context_claims=core_context_claims,
     )
+
+
+@pytest.mark.parametrize(
+    "claim",
+    (
+        "household.guest_stay",
+        StaticStateClaim("other.fact", HOUSE, "layer2.registry"),
+        StaticStateClaim("household.guest_stay", LIVING, "layer2.registry"),
+        StaticStateClaim("household.guest_stay", HOUSE, "admin"),
+    ),
+)
+def test_core_context_claim_requires_exact_identity(claim):
+    with pytest.raises(ValueError, match="wrong identity"):
+        _stage(core_context_claims=(claim,))
+
+
+def test_duplicate_core_context_claim_rejects_candidate():
+    claim = StaticStateClaim("household.guest_stay", HOUSE, "layer2.registry")
+    with pytest.raises(ValueError, match="Duplicate core context"):
+        _stage(core_context_claims=(claim, claim))
 
 
 def _formulas(*, validator=None, min_inputs=1):
