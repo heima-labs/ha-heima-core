@@ -7282,3 +7282,18 @@ Sensor and Fusion declarations, restage the whole RegistryCandidate and
 compare its resolved fingerprints with the archived record. Numeric Formula
 claim/unit validation still awaits Claude. Planning `0ca57a3` remained clean
 and read only. No live HA test, push or merge is claimed.
+
+## Checkpoint — C1 Mapping Sensor archive decode, 2026-10-24
+
+Archived MappingInterpretation Sensors now decode to typed definitions,
+including read binding, Location, source-age gate, default distinction and
+`recovery_observation`. Fresh Sensor staging reproduces semantic fingerprints
+and CA4-151 observation membership; unknown archive shapes reject. Focused
+13 and full V3 3,725 passed, seed 3145, with two benign rewrite warnings.
+Three selected mutants killed; Ruff lint/focused format, mypy 183 sources and
+diff check passed. Repository-wide formatter reports two pre-existing Fusion
+files; see `testing/C1_MAPPING_SENSOR_ARCHIVE_DECODE.md`. Next: decode other
+Sensor interpretations and Fusion declarations, then restage the complete
+RegistryCandidate and compare resolved fingerprints with archived records.
+Numeric Formula claim/unit validation still awaits Claude. Planning `0ca57a3`
+remained clean and read only. No live HA test, push or merge is claimed.
