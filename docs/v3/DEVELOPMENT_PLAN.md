@@ -337,7 +337,10 @@ immutabili da installare nel nuovo owner, è verificata in
 passaggio degli owner tra cicli.
 Il fingerprint completo della definizione Layer 2, distinto dai fingerprint
 semantici, è verificato in `testing/C1_REGISTRY_DEFINITION_FINGERPRINT.md`.
-Mancano la codifica reversibile della generazione e il manifest composto.
+Il record durevole Layer 2 usa esattamente quei byte e il loro SHA-256;
+staging e roundtrip SQL sono verificati in
+`testing/C1_LAYER2_DURABLE_RECORD.md`. Mancano la decodifica reversibile,
+la composizione validata con Layer 3–6 e il cutover del manifest composto.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il

@@ -1,6 +1,10 @@
 # V3 implementation working context
 
 > Latest C1 prerequisite — 2026-10-24: a validated Layer-2 candidate now
+> stages an exact durable layer record whose fingerprint binds its bytes;
+> see final checkpoint and `testing/C1_LAYER2_DURABLE_RECORD.md`.
+
+> Latest C1 prerequisite — 2026-10-24: a validated Layer-2 candidate now
 > retains canonical definition bytes and a full SHA-256 fingerprint distinct
 > from producer semantics; see final checkpoint and
 > `testing/C1_REGISTRY_DEFINITION_FINGERPRINT.md`.
@@ -7080,3 +7084,17 @@ record/manifest from the canonical projection and cross-layer impact record,
 then cut over owners between cycles. Numeric Formula claim/unit validation
 still awaits Claude. Planning `0ca57a3` remained clean and read only. No live
 HA test, push or merge is claimed.
+
+## Checkpoint — C1 Layer-2 durable record staging, 2026-10-24
+
+A validated registry candidate now stages one Layer-2 generation record using
+its exact canonical definition bytes and verified SHA-256 fingerprint. The SQL
+roundtrip stores and reads those bytes beside four test fixture layer records;
+it does not demonstrate validated cross-layer composition or owner activation.
+Focused 22 and full V3 3,657 passed, seed 3145, with two benign rewrite
+warnings. Three selected mutants killed; Ruff lint/format, mypy 176 sources
+and diff check passed. Evidence: `testing/C1_LAYER2_DURABLE_RECORD.md`.
+Next: implement reversible Layer-2 definition loading, then compose with real
+Layer 3–6 records and activate between cycles. Numeric Formula claim/unit
+validation still awaits Claude. Planning `0ca57a3` remained clean and read
+only. No live HA test, push or merge is claimed.

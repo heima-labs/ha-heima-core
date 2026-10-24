@@ -2,11 +2,13 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from hashlib import sha256
 from sqlite3 import Connection
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.generations import ComposedGenerationManifest, LayerGenerationRef
 from ..contracts.instants import parse_instant
+from ..runtime.registry_candidate import RegistryCandidate
 
 
 def _transaction(connection: Connection) -> None:
@@ -53,6 +55,21 @@ def stage_layer_record(ref: LayerGenerationRef, definition: object) -> StagedLay
         raise TypeError("Layer record needs a concrete generation reference")
     LayerGenerationRef.__post_init__(ref)
     encoded = canonical_json_bytes(definition)
+    record = object.__new__(StagedLayerRecord)
+    object.__setattr__(record, "ref", ref)
+    object.__setattr__(record, "definition_bytes", encoded)
+    return record
+
+
+def stage_layer2_registry_record(candidate: RegistryCandidate) -> StagedLayerRecord:
+    """Bind one validated C1 candidate to its exact durable layer definition."""
+    if type(candidate) is not RegistryCandidate:
+        raise TypeError("Layer-2 record needs a validated registry candidate")
+    encoded = candidate.definition_bytes
+    fingerprint = candidate.definition_fingerprint
+    if type(encoded) is not bytes or sha256(encoded).hexdigest() != fingerprint:
+        raise ValueError("Layer-2 definition fingerprint differs from its canonical bytes")
+    ref = LayerGenerationRef("layer2", candidate.generation_id, fingerprint)
     record = object.__new__(StagedLayerRecord)
     object.__setattr__(record, "ref", ref)
     object.__setattr__(record, "definition_bytes", encoded)
