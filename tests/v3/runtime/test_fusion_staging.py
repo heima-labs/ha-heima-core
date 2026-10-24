@@ -58,13 +58,19 @@ def _sensor(name, fact_type, where):
     )
 
 
-def _stage(*rules, sensors=None, formulas=None, core_context_claims=()):
+def _stage(
+    *rules,
+    sensors=None,
+    formulas=None,
+    core_context_claims=(),
+    zone_room_ids=frozenset({"living", "bed"}),
+):
     rooms = stage_rooms(
         (Room("living", None, "Living", 0), Room("bed", None, "Bedroom", 0)),
         ha_area_names={},
     )
     zones = stage_zones(
-        (Zone("ground", "Ground", frozenset({"living", "bed"})),), (), rooms=rooms
+        (Zone("ground", "Ground", zone_room_ids),), (), rooms=rooms
     )
     sensor_defs = (
         (
@@ -103,12 +109,55 @@ def test_duplicate_core_context_claim_rejects_candidate():
         _stage(core_context_claims=(claim, claim))
 
 
-def _formulas(*, validator=None, min_inputs=1):
+def test_fusion_semantic_fingerprint_uses_order_only_for_ordered_strategy():
+    left = FactRef("motion.seen", LIVING)
+    right = FactRef("door.open", BED)
+    quorum = _rule("q", (left, right), "house.quorum", strategy=WeightedQuorumStrategy({}))
+    reversed_quorum = _rule(
+        "q", (right, left), "house.quorum", strategy=WeightedQuorumStrategy({})
+    )
+    assert (
+        _stage(quorum).semantic_fingerprints["q"]
+        == _stage(reversed_quorum).semantic_fingerprints["q"]
+    )
+    ordered = _rule("q", (left, right), "house.quorum")
+    reversed_ordered = _rule("q", (right, left), "house.quorum")
+    assert (
+        _stage(ordered).semantic_fingerprints["q"]
+        != _stage(reversed_ordered).semantic_fingerprints["q"]
+    )
+
+
+def test_fusion_semantic_fingerprint_changes_with_stability_and_spatial_coverage():
+    ref = FactRef("motion.seen", ZONE)
+    original = _rule("zone", (ref,), "motion.copy", ZONE, DirectStrategy())
+    delayed = _rule("zone", (ref,), "motion.copy", ZONE, DirectStrategy(), Window(1))
+    sensors = (_sensor("motion", "motion.seen", ZONE),)
+    first = _stage(original, sensors=sensors)
+    assert (
+        first.semantic_fingerprints["zone"]
+        != _stage(delayed, sensors=sensors).semantic_fingerprints["zone"]
+    )
+    reduced = _stage(original, sensors=sensors, zone_room_ids=frozenset({"living"}))
+    assert first.semantic_fingerprints["zone"] != reduced.semantic_fingerprints["zone"]
+    with pytest.raises(TypeError):
+        first.semantic_fingerprints["zone"] = "altered"
+    room_to_zone = _rule(
+        "zone", (FactRef("motion.seen", LIVING),), "motion.zone", ZONE,
+        UnanimityStrategy(1),
+    )
+    assert (
+        _stage(room_to_zone).semantic_fingerprints["zone"]
+        != _stage(room_to_zone, zone_room_ids=frozenset({"living"})).semantic_fingerprints["zone"]
+    )
+
+
+def _formulas(*, validator=None, min_inputs=1, version="1"):
     registry = CoreFormulaRegistry()
     registry.register(
         RegisteredFormula(
             "test.formula",
-            "1",
+            version,
             min_inputs,
             "inherit_input",
             lambda configuration: configuration,
@@ -130,6 +179,43 @@ def _rule(name, inputs, produces, where=HOUSE, strategy=None, stability=None):
         where,
         stability,
     )
+
+
+def test_fusion_semantic_fingerprint_tracks_quorum_policy_and_formula_version():
+    ref = FactRef("motion.seen", LIVING)
+    quorum = _rule("q", (ref,), "house.quorum", strategy=WeightedQuorumStrategy({}))
+    changed = _rule(
+        "q", (ref,), "house.quorum", strategy=WeightedQuorumStrategy({ref: 2.0})
+    )
+    assert (
+        _stage(quorum).semantic_fingerprints["q"]
+        != _stage(changed).semantic_fingerprints["q"]
+    )
+    formula = _rule("f", (ref,), "house.formula", strategy=FormulaStrategy("test.formula"))
+    first = _stage(formula, formulas=_formulas(version="1"))
+    second = _stage(formula, formulas=_formulas(version="2"))
+    assert first.semantic_fingerprints["f"] != second.semantic_fingerprints["f"]
+
+
+@settings(max_examples=20)
+@given(st.integers(min_value=1, max_value=20), st.integers(min_value=1, max_value=20))
+def test_property_quorum_fingerprint_ignores_input_order_but_tracks_weights(
+    left_weight, right_weight
+):
+    left = FactRef("motion.seen", LIVING)
+    right = FactRef("door.open", BED)
+    strategy = WeightedQuorumStrategy({left: float(left_weight), right: float(right_weight)})
+    forward = _rule("q", (left, right), "house.quorum", strategy=strategy)
+    reverse = _rule("q", (right, left), "house.quorum", strategy=strategy)
+    original = _stage(forward).semantic_fingerprints["q"]
+    assert original == _stage(reverse).semantic_fingerprints["q"]
+    changed = _rule(
+        "q",
+        (left, right),
+        "house.quorum",
+        strategy=WeightedQuorumStrategy({left: float(left_weight + 1), right: float(right_weight)}),
+    )
+    assert original != _stage(changed).semantic_fingerprints["q"]
 
 
 def test_chained_fusion_dag_is_sorted_independent_of_input_order():

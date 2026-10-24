@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from hashlib import sha256
 from heapq import heappop, heappush
 from math import isfinite
 from types import MappingProxyType
@@ -184,6 +185,7 @@ class FusionCandidate:
     producers: ComposedFactProducers
     stability_paths: Mapping[str, StabilityPathSummary]
     formula_plans: Mapping[str, StagedFormulaPlan]
+    semantic_fingerprints: Mapping[str, str]
 
     def __init__(self) -> None:
         raise TypeError("Stage Fusion rules before composition")
@@ -222,6 +224,83 @@ def _covered_rooms(
         return where.room_ids
     assert where.zone_id is not None
     return zones.by_id[where.zone_id].room_ids
+
+
+def _fusion_semantic_fingerprint(
+    rule: FusionRule,
+    rooms: StagedRoomInventory,
+    zones: StagedZoneInventory,
+    formula_plan: StagedFormulaPlan | None,
+) -> str:
+    """Hash resolved execution inputs once, after candidate references validate."""
+    inputs = tuple(
+        (
+            ref.fact_type,
+            ref.where.key,
+            ref.previous_cycle,
+            tuple(sorted(_covered_rooms(ref.where, rooms, zones))),
+        )
+        for ref in rule.inputs
+    )
+    strategy = rule.strategy
+    if type(strategy) is DirectStrategy:
+        strategy_projection: object = ("direct",)
+    elif type(strategy) is UnanimityStrategy:
+        strategy_projection = ("unanimity", strategy.min_available)
+        inputs = tuple(sorted(inputs))
+    elif type(strategy) is WeightedQuorumStrategy:
+        strategy_projection = (
+            "weighted_quorum",
+            strategy.threshold,
+            strategy.min_available_weight,
+            tuple(
+                sorted(
+                    (ref.fact_type, ref.where.key, ref.previous_cycle, weight)
+                    for ref, weight in strategy.weights.items()
+                )
+            ),
+        )
+        inputs = tuple(sorted(inputs))
+    elif type(strategy) is PrecedenceStrategy:
+        strategy_projection = ("precedence",)
+    else:
+        if formula_plan is None:
+            raise ValueError("Formula fingerprint requires its staged binding")
+        strategy_projection = (
+            "formula",
+            formula_plan.formula_id,
+            formula_plan.implementation_version,
+            formula_plan.configuration_json.decode("utf-8"),
+            tuple(sorted(formula_plan.binding.permitted_previous_positions)),
+            formula_plan.binding.destination_rule,
+        )
+    stability = rule.stability
+    if type(stability) is Window:
+        stability_projection: object = ("symmetric", stability.seconds)
+    elif type(stability) is Stability:
+        stability_projection = (
+            "directional",
+            stability.to_true.seconds if stability.to_true is not None else None,
+            stability.to_false.seconds if stability.to_false is not None else None,
+            stability.unavailable_grace.seconds
+            if stability.unavailable_grace is not None
+            else None,
+        )
+    else:
+        stability_projection = None
+    return sha256(
+        canonical_json_bytes(
+            (
+                rule.fusion_id,
+                rule.produces,
+                rule.where.key,
+                tuple(sorted(_covered_rooms(rule.where, rooms, zones))),
+                inputs,
+                strategy_projection,
+                stability_projection,
+            )
+        )
+    ).hexdigest()
 
 
 def _validate_strategy(
@@ -503,4 +582,16 @@ def stage_fusion_candidates(
         _summarize_stability_paths(tuple(order), by_id, output_by_key),
     )
     object.__setattr__(result, "formula_plans", MappingProxyType(formula_plans))
+    object.__setattr__(
+        result,
+        "semantic_fingerprints",
+        MappingProxyType(
+            {
+                fusion_id: _fusion_semantic_fingerprint(
+                    rule, rooms, zones, formula_plans.get(fusion_id)
+                )
+                for fusion_id, rule in by_id.items()
+            }
+        ),
+    )
     return result

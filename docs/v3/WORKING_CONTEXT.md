@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: Fusion staging now exposes a
+> resolved semantic fingerprint for each rule, including scope, strategy,
+> stability and Formula version; see final checkpoint and
+> `testing/C1_FUSION_SEMANTIC_FINGERPRINT.md`.
+
 > Latest C1 prerequisite — 2026-10-24: staged Person and Actuator inventories
 > now expose immutable semantic fingerprint maps for future impact comparison;
 > see final checkpoint and `testing/C1_PERSON_ACTUATOR_FINGERPRINTS.md`.
@@ -6926,5 +6931,21 @@ warnings. Three selected mutants killed; Ruff lint/format, mypy 173 sources
 and diff check passed. Evidence: `testing/C1_PERSON_ACTUATOR_FINGERPRINTS.md`.
 Next: Sensor/Fusion semantic fingerprint snapshots and candidate impact
 classification; the numeric Formula claim/unit decision still awaits Claude.
+Planning `0ca57a3` remained clean and read only. No active generation,
+live HA test, push or merge is claimed.
+
+## Checkpoint — C1 Fusion semantic fingerprint map, 2026-10-24
+
+Fusion staging now freezes one resolved execution fingerprint per rule after
+DAG/reference validation. Input order matters only for ordered strategies;
+spatial coverage, weights, dwell and Formula version are included. This is
+candidate metadata, not yet an impact record or installed FactSource.
+Focused 31 and full V3 3,623 passed, seed 3145, with two benign rewrite
+warnings. Three selected mutants killed after strengthening the destination
+coverage test; Ruff lint, mypy 173 sources and diff check passed. Format check
+still reports baseline and touched-file layout differences in the modified
+legacy Fusion files. Evidence: `testing/C1_FUSION_SEMANTIC_FINGERPRINT.md`.
+Next: Sensor semantic fingerprint projection and candidate-vs-active impact
+comparison. Numeric Formula claim/unit decision still awaits Claude.
 Planning `0ca57a3` remained clean and read only. No active generation,
 live HA test, push or merge is claimed.

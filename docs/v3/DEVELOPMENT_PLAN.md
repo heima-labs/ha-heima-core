@@ -310,6 +310,9 @@ delle unità dei claim Formula attende la decisione sulle specifiche.
 I fingerprint semantici di Person e Actuator sono ora esposti nei rispettivi
 inventari immutabili (`testing/C1_PERSON_ACTUATOR_FINGERPRINTS.md`); il
 confronto degli impatti tra generazioni resta da costruire.
+Il fingerprint semantico Fusion risolto è verificato in
+`testing/C1_FUSION_SEMANTIC_FINGERPRINT.md`; mancano ancora Sensor, confronto
+degli impatti e commit della generazione.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il
