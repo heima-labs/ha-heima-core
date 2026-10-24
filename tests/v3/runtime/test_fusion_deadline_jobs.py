@@ -11,6 +11,7 @@ from custom_components.heima.v3.runtime.clock import ExecutionClockReading
 from custom_components.heima.v3.runtime.fusion_deadline_jobs import (
     apply_fusion_deadline_decision,
     plan_fusion_deadline_job,
+    rearm_rebased_fusion_deadline,
     settle_fusion_deadline_decision,
 )
 from custom_components.heima.v3.runtime.fusion_stability import (
@@ -208,6 +209,133 @@ def test_property_positive_delay_is_not_armed_early(delay):
         scheduler,
         "fusion",
         _decision(deadline),
+        now_seconds=10.0,
+        clock=CLOCK,
+        callback=lambda _deadline: None,
+    )
+    assert timer.handles[0][0] >= delay - 0.000001
+
+
+def test_cutover_rearm_replaces_old_job_and_delivers_rebased_token():
+    timer = _Timer()
+    scheduler = AtJobScheduler(timer)
+    old = FusionDeadline("dwell", 20.0, 3, "g1")
+    apply_fusion_deadline_decision(
+        scheduler,
+        "fusion",
+        _decision(old),
+        now_seconds=10.0,
+        clock=CLOCK,
+        callback=lambda _deadline: None,
+    )
+    new = FusionDeadline("dwell", 20.0, 3, "g2")
+    state = FusionStabilityState("g2", 3, True, pending=new)
+    delivered = []
+    settled = rearm_rebased_fusion_deadline(
+        scheduler,
+        "fusion",
+        state,
+        now_seconds=12.0,
+        clock=CLOCK,
+        callback=delivered.append,
+    )
+    assert settled.state is state and settled.unrepresentable is None
+    assert timer.handles[0][1].cancelled
+    assert timer.handles[1][0] == 8.0
+    timer.handles[0][1].fire()
+    assert delivered == []
+    timer.handles[1][1].fire()
+    assert delivered == [new]
+
+
+@pytest.mark.parametrize("now_seconds", [20.0, 21.0])
+def test_cutover_overdue_deadline_schedules_immediate_recheck(now_seconds):
+    timer = _Timer()
+    scheduler = AtJobScheduler(timer)
+    arm = FusionDeadline("grace", 20.0, 4, "g2")
+    state = FusionStabilityState("g2", 4, grace=arm)
+    delivered = []
+    rearm_rebased_fusion_deadline(
+        scheduler,
+        "fusion",
+        state,
+        now_seconds=now_seconds,
+        clock=CLOCK,
+        callback=delivered.append,
+    )
+    assert timer.handles[0][0] == 0.0
+    timer.handles[0][1].fire()
+    assert delivered == [arm]
+
+
+def test_cutover_unrepresentable_future_clears_pending_and_old_job():
+    near_end = ExecutionClockReading(
+        "9999-12-31T23:59:59.000000+00:00", "9999-12-31T23:59:59.000000+00:00"
+    )
+    timer = _Timer()
+    scheduler = AtJobScheduler(timer)
+    old = FusionDeadline("dwell", 0.5, 1, "g1")
+    apply_fusion_deadline_decision(
+        scheduler,
+        "fusion",
+        _decision(old),
+        now_seconds=0.0,
+        clock=near_end,
+        callback=lambda _deadline: None,
+    )
+    new = FusionDeadline("dwell", 3.0, 1, "g2")
+    settled = rearm_rebased_fusion_deadline(
+        scheduler,
+        "fusion",
+        FusionStabilityState("g2", 1, True, new),
+        now_seconds=0.0,
+        clock=near_end,
+        callback=lambda _deadline: None,
+    )
+    assert isinstance(settled.unrepresentable, Unrepresentable)
+    assert settled.state == FusionStabilityState("g2", 1)
+    assert scheduler.pending_jobs == ()
+    assert timer.handles[0][1].cancelled
+
+
+def test_cutover_empty_state_cancels_old_job():
+    timer = _Timer()
+    scheduler = AtJobScheduler(timer)
+    old = FusionDeadline("dwell", 20.0, 1, "g1")
+    apply_fusion_deadline_decision(
+        scheduler,
+        "fusion",
+        _decision(old),
+        now_seconds=10.0,
+        clock=CLOCK,
+        callback=lambda _deadline: None,
+    )
+    state = FusionStabilityState("g2", 1)
+    assert (
+        rearm_rebased_fusion_deadline(
+            scheduler,
+            "fusion",
+            state,
+            now_seconds=10.0,
+            clock=CLOCK,
+            callback=lambda _deadline: None,
+        ).state
+        is state
+    )
+    assert scheduler.pending_jobs == ()
+    assert timer.handles[0][1].cancelled
+
+
+@settings(max_examples=20)
+@given(st.floats(min_value=0.001, max_value=3600, allow_nan=False))
+def test_property_cutover_future_rearm_preserves_remaining_delay(delay):
+    timer = _Timer()
+    scheduler = AtJobScheduler(timer)
+    arm = FusionDeadline("dwell", 10.0 + delay, 1, "g2")
+    rearm_rebased_fusion_deadline(
+        scheduler,
+        "fusion",
+        FusionStabilityState("g2", 1, True, arm),
         now_seconds=10.0,
         clock=CLOCK,
         callback=lambda _deadline: None,

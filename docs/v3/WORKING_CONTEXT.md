@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: retained Fusion elapsed deadlines
+> can be rearmed under the new generation without extending due time;
+> see final checkpoint and `testing/C1_FUSION_CUTOVER_REARM.md`.
+
 > Latest C1 prerequisite — 2026-10-24: unchanged Fusion dwell/grace state
 > can be rebased to a new generation without extending its deadline or
 > accepting an old callback; see final checkpoint and
@@ -7026,3 +7030,16 @@ mypy 174 sources and diff check passed. Evidence:
 and apply the cutover plan after the durable composed commit. Numeric Formula
 claim/unit validation still awaits Claude. Planning `0ca57a3` remained clean
 and read only. No live HA test, push or merge is claimed.
+
+## Checkpoint — C1 retained Fusion deadline rearm, 2026-10-24
+
+Added a cutover adapter that replaces an old elapsed job with the rebased
+Fusion deadline without extending its monotonic due time; overdue work is
+scheduled for immediate recheck. Unrepresentable future deadlines cancel the
+old job and clear pending state, retaining the token. Focused 26 and full V3
+3,645 passed, seed 3145, with two benign rewrite warnings. Three selected
+mutants killed; Ruff lint/format, mypy 174 sources and diff check passed.
+Evidence: `testing/C1_FUSION_CUTOVER_REARM.md`. Next: wire this adapter and
+the Layer-2 cutover plan into a durable composed-generation lifecycle owner.
+Numeric Formula claim/unit validation still awaits Claude. Planning
+`0ca57a3` remained clean and read only. No live HA test, push or merge.

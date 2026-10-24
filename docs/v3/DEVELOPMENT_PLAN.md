@@ -327,6 +327,10 @@ incluso il riarmo dei timer conservati, resta da implementare.
 Il ribinding puro dello stato Fusion non impattato alla nuova generazione
 è verificato in `testing/C1_FUSION_STABILITY_REBASE.md`; il timer deve ancora
 essere riarmato dal proprietario del ciclo al cutover.
+Il riarmo elapsed con scadenza invariata, rivalutazione immediata se già
+scaduta e settlement della scadenza non rappresentabile è verificato in
+`testing/C1_FUSION_CUTOVER_REARM.md`. Resta il collegamento al cutover
+atomico della generazione composta.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il

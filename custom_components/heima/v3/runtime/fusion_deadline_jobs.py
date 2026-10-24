@@ -92,3 +92,48 @@ def settle_fusion_deadline_decision(
             FusionStabilityState(state.generation_id, state.next_token), failure
         )
     return FusionDeadlineSettlement(decision.state)
+
+
+def rearm_rebased_fusion_deadline(
+    scheduler: AtJobScheduler,
+    fusion_id: str,
+    state: FusionStabilityState,
+    *,
+    now_seconds: float,
+    clock: ExecutionClockReading,
+    callback: FusionDeadlineCallback,
+) -> FusionDeadlineSettlement:
+    """Replace an old-generation job without extending a retained deadline."""
+    if type(scheduler) is not AtJobScheduler or type(state) is not FusionStabilityState:
+        raise TypeError("Fusion cutover needs a scheduler and rebased state")
+    if type(clock) is not ExecutionClockReading or not callable(callback):
+        raise TypeError("Fusion cutover needs a paired clock and callback")
+    if type(now_seconds) not in (int, float) or not isfinite(now_seconds):
+        raise ValueError("Fusion cutover needs a finite monotonic instant")
+    if type(fusion_id) is not str or not fusion_id:
+        raise ValueError("Fusion cutover needs a rule id")
+    if state.pending is not None and state.grace is not None:
+        raise ValueError("Fusion cutover cannot rearm two deadlines")
+    arm = state.pending if state.pending is not None else state.grace
+    if arm is None:
+        scheduler.cancel(_OWNER, fusion_id)
+        return FusionDeadlineSettlement(state)
+    if arm.generation_id != state.generation_id or not isfinite(arm.due_seconds):
+        raise ValueError("Fusion cutover deadline differs from its rebased state")
+    if arm.due_seconds <= now_seconds:
+        job: AtJob | Unrepresentable = AtJob(
+            fusion_id, _OWNER, clock.cycle_instant, arm.kind, "elapsed"
+        )
+    else:
+        job = plan_fusion_deadline_job(fusion_id, arm, now_seconds=now_seconds, clock=clock)
+    if isinstance(job, Unrepresentable):
+        scheduler.cancel(_OWNER, fusion_id)
+        return FusionDeadlineSettlement(
+            FusionStabilityState(state.generation_id, state.next_token), job
+        )
+    try:
+        scheduler.register(job, clock, lambda _job: callback(arm))
+    except Exception:
+        scheduler.cancel(_OWNER, fusion_id)
+        raise
+    return FusionDeadlineSettlement(state)
