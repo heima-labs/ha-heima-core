@@ -1,0 +1,102 @@
+"""Pure Layer-2 producer delta prepared before a composed generation commit."""
+
+from dataclasses import dataclass
+from typing import Literal
+
+from ..contracts.fact_state import FactIdentityKey, state_identity_key
+from .registry_candidate import RegistryCandidate
+
+type ProducerKind = Literal["sensor", "fusion"]
+type ProducerId = tuple[ProducerKind, str]
+
+
+@dataclass(frozen=True, slots=True)
+class Layer2ProducerImpact:
+    directly_impacted: frozenset[ProducerId]
+    impacted_fusions: frozenset[str]
+    impacted_state_keys: frozenset[FactIdentityKey]
+    force_rewrite_keys: frozenset[FactIdentityKey]
+    terminal_unavailable_keys: frozenset[FactIdentityKey]
+    changed_actuators: frozenset[str]
+    emit_initial_unavailable_presence: bool
+
+
+def _producers(
+    candidate: RegistryCandidate | None,
+) -> dict[ProducerId, tuple[FactIdentityKey, str]]:
+    if candidate is None:
+        return {}
+    result: dict[ProducerId, tuple[FactIdentityKey, str]] = {}
+    for sensor in candidate.sensors.sensors:
+        result[("sensor", sensor.sensor_id)] = (
+            state_identity_key(sensor.fact_type, sensor.where),
+            candidate.sensors.semantic_fingerprints[sensor.sensor_id],
+        )
+    for rule in candidate.fusions.rules:
+        result[("fusion", rule.fusion_id)] = (
+            state_identity_key(rule.produces, rule.where),
+            candidate.fusions.semantic_fingerprints[rule.fusion_id],
+        )
+    return result
+
+
+def compare_layer2_candidates(
+    active: RegistryCandidate | None, candidate: RegistryCandidate
+) -> Layer2ProducerImpact:
+    """Find direct/derived Layer-2 changes without committing or activating."""
+    if active is not None and type(active) is not RegistryCandidate:
+        raise TypeError("Layer-2 impact needs an active registry candidate or None")
+    if type(candidate) is not RegistryCandidate:
+        raise TypeError("Layer-2 impact needs a staged registry candidate")
+    old = _producers(active)
+    new = _producers(candidate)
+    direct = frozenset(
+        producer_id
+        for producer_id in old.keys() | new.keys()
+        if old.get(producer_id) != new.get(producer_id)
+    )
+    affected_keys = {
+        record[0]
+        for producer_id in direct
+        for record in (old.get(producer_id), new.get(producer_id))
+        if record is not None
+    }
+    impacted_fusions = {producer_id[1] for producer_id in direct if producer_id[0] == "fusion"}
+    for fusion_id in candidate.fusions.evaluation_order:
+        rule = candidate.fusions.by_id[fusion_id]
+        if fusion_id in impacted_fusions or any(
+            not ref.previous_cycle and state_identity_key(ref.fact_type, ref.where) in affected_keys
+            for ref in rule.inputs
+        ):
+            impacted_fusions.add(fusion_id)
+            affected_keys.add(state_identity_key(rule.produces, rule.where))
+    impacted_ids: set[ProducerId] = set(direct)
+    for fusion_id in impacted_fusions:
+        impacted_ids.add(("fusion", fusion_id))
+    retained = old.keys() & new.keys()
+    force_rewrite = frozenset(
+        new[producer_id][0]
+        for producer_id in impacted_ids & retained
+        if old[producer_id][0] == new[producer_id][0]
+    )
+    new_claims = frozenset(
+        state_identity_key(claim.fact_type, claim.where)
+        for claim in candidate.producers.state_claims
+    )
+    terminal = frozenset(record[0] for record in old.values() if record[0] not in new_claims)
+    old_actuators = active.actuators.semantic_fingerprints if active is not None else {}
+    new_actuators = candidate.actuators.semantic_fingerprints
+    changed_actuators = frozenset(
+        actuator_id
+        for actuator_id in old_actuators.keys() | new_actuators.keys()
+        if old_actuators.get(actuator_id) != new_actuators.get(actuator_id)
+    )
+    return Layer2ProducerImpact(
+        direct,
+        frozenset(impacted_fusions),
+        frozenset(affected_keys),
+        force_rewrite,
+        terminal,
+        changed_actuators,
+        candidate.person_producers.initial_unavailable_claim is not None,
+    )

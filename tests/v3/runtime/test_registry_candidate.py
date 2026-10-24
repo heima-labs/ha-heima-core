@@ -6,6 +6,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.actuator_staging import (
     ActuatorChannel,
@@ -13,7 +14,12 @@ from custom_components.heima.v3.runtime.actuator_staging import (
     CoreChannelBinding,
 )
 from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
-from custom_components.heima.v3.runtime.fusion_staging import DirectStrategy, FactRef, FusionRule
+from custom_components.heima.v3.runtime.fusion_staging import (
+    DirectStrategy,
+    FactRef,
+    FusionRule,
+    PrecedenceStrategy,
+)
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.person_staging import Person
@@ -26,6 +32,7 @@ from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryHASnapshot,
     stage_registry_candidate,
 )
+from custom_components.heima.v3.runtime.registry_impact import compare_layer2_candidates
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
@@ -177,3 +184,133 @@ def test_tracked_resident_count_controls_core_household_rule(count):
     assert len(candidate.sensors.sensors) == count
     assert len(candidate.fusions.rules) == int(count > 0)
     assert (candidate.person_producers.initial_unavailable_claim is not None) is (count == 0)
+
+
+def _chain(length):
+    where = Location("room", room_id="living")
+    previous = "lab.status"
+    rules = []
+    for index in range(length):
+        output = f"lab.derived_{index}"
+        rules.append(
+            FusionRule(f"f{index}", (FactRef(previous, where),), DirectStrategy(), output, where)
+        )
+        previous = output
+    return tuple(rules)
+
+
+def test_layer2_impact_propagates_changed_sensor_through_fusion_dag():
+    sensor = _sensor()
+    rules = _chain(2)
+    active = _stage(_definitions(sensors=(sensor,), fusions=rules))
+    candidate = _stage(_definitions(sensors=(replace(sensor, reliability=0.5),), fusions=rules))
+    impact = compare_layer2_candidates(active, candidate)
+    where = Location("room", room_id="living")
+    assert impact.directly_impacted == frozenset({("sensor", "status")})
+    assert impact.impacted_fusions == frozenset({"f0", "f1"})
+    assert impact.force_rewrite_keys == frozenset(
+        state_identity_key(fact_type, where)
+        for fact_type in ("lab.status", "lab.derived_0", "lab.derived_1")
+    )
+    assert impact.terminal_unavailable_keys == frozenset()
+
+
+def test_layer2_impact_ignores_display_change_and_marks_removed_claims_terminal():
+    sensor = _sensor()
+    active = _stage(_definitions(sensors=(sensor,), fusions=_chain(1)))
+    renamed = _stage(
+        _definitions(sensors=(replace(sensor, display_name="Status"),), fusions=_chain(1))
+    )
+    unchanged = compare_layer2_candidates(active, renamed)
+    assert unchanged.directly_impacted == frozenset()
+    assert unchanged.impacted_fusions == frozenset()
+    assert unchanged.force_rewrite_keys == frozenset()
+    removed = compare_layer2_candidates(active, _stage())
+    where = Location("room", room_id="living")
+    assert removed.terminal_unavailable_keys == frozenset(
+        {state_identity_key("lab.status", where), state_identity_key("lab.derived_0", where)}
+    )
+    assert removed.impacted_fusions == frozenset({"f0"})
+
+
+def test_layer2_impact_marks_direct_fusion_change_without_sensor_change():
+    sensor = _sensor()
+    original = _chain(1)[0]
+    active = _stage(_definitions(sensors=(sensor,), fusions=(original,)))
+    changed = replace(original, strategy=PrecedenceStrategy())
+    candidate = _stage(_definitions(sensors=(sensor,), fusions=(changed,)))
+    impact = compare_layer2_candidates(active, candidate)
+    assert impact.directly_impacted == frozenset({("fusion", "f0")})
+    assert impact.impacted_fusions == frozenset({"f0"})
+    assert impact.force_rewrite_keys == frozenset(
+        {state_identity_key("lab.derived_0", Location("room", room_id="living"))}
+    )
+
+
+def test_layer2_impact_bootstrap_and_zero_tracked_presence_handoff():
+    empty = _stage()
+    bootstrap = compare_layer2_candidates(None, empty)
+    assert bootstrap.emit_initial_unavailable_presence
+    assert bootstrap.directly_impacted == frozenset()
+    tracked = _stage(
+        _definitions(persons=(Person("p1", "resident", None),)),
+        _snapshot(person_sources=(HAPersonSource("p1", "person.alex", 1),)),
+    )
+    later = compare_layer2_candidates(empty, tracked)
+    assert not later.emit_initial_unavailable_presence
+    assert ("fusion", "presence.household") in later.directly_impacted
+    assert (
+        state_identity_key("presence.household", Location("casa"))
+        not in later.terminal_unavailable_keys
+    )
+    reverse = compare_layer2_candidates(tracked, empty)
+    assert reverse.emit_initial_unavailable_presence
+    assert (
+        state_identity_key("presence.household", Location("casa"))
+        not in reverse.terminal_unavailable_keys
+    )
+
+
+def test_layer2_impact_replaced_claim_has_no_terminal_and_actuator_delta_is_separate():
+    sensor = _sensor()
+    channel = ActuatorChannel("on_off", "binary", "binary_state_v1", "ha_binary_v1")
+    actuator = ActuatorDefinition(
+        "lamp",
+        "light.lamp",
+        Location("room", room_id="living"),
+        channels=(channel,),
+        power_recovery_policy="reconcile",
+    )
+    core = CoreChannelBinding(
+        "binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True
+    )
+    snapshot = _snapshot(actuator_entity_names={"light.lamp": "Lamp"})
+    active = _stage(_definitions(sensors=(sensor,), actuators=(actuator,)), snapshot, (core,))
+    replacement_input = stage_sensor_input(
+        StagedSensorRead("replacement", StateReadBinding("binary_sensor.replacement")),
+        stage_mapping_interpretation({"on": True}, default=False),
+    )
+    replacement = replace(sensor, sensor_input=replacement_input)
+    candidate = _stage(
+        _definitions(
+            sensors=(replacement,),
+            actuators=(replace(actuator, power_recovery_policy="never"),),
+        ),
+        snapshot,
+        (core,),
+    )
+    impact = compare_layer2_candidates(active, candidate)
+    assert impact.directly_impacted == frozenset({("sensor", "status"), ("sensor", "replacement")})
+    assert impact.terminal_unavailable_keys == frozenset()
+    assert impact.changed_actuators == frozenset({"lamp"})
+
+
+@given(st.integers(min_value=0, max_value=5))
+def test_property_layer2_impact_reaches_every_current_cycle_descendant(length):
+    sensor = _sensor()
+    rules = _chain(length)
+    active = _stage(_definitions(sensors=(sensor,), fusions=rules))
+    candidate = _stage(_definitions(sensors=(replace(sensor, reliability=0.7),), fusions=rules))
+    impact = compare_layer2_candidates(active, candidate)
+    assert impact.impacted_fusions == frozenset(rule.fusion_id for rule in rules)
+    assert len(impact.force_rewrite_keys) == length + 1

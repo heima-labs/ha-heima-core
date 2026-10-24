@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: a pure Layer-2 candidate delta now
+> propagates producer changes through current-cycle Fusion dependencies and
+> identifies rewrite/terminal addresses; see final checkpoint and
+> `testing/C1_LAYER2_IMPACT_DELTA.md`.
+
 > Latest C1 prerequisite — 2026-10-24: Sensor staging now exposes resolved
 > execution semantic fingerprints, including unit-conversion versions and
 > spatial coverage; see final checkpoint and
@@ -6969,3 +6974,18 @@ active semantic maps, compute the Layer-2 impact closure and prepare the
 composed manifest. Numeric Formula claim/unit decision still awaits Claude.
 Planning `0ca57a3` remained clean and read only. No active generation,
 live HA test, push or merge is claimed.
+
+## Checkpoint — C1 local Layer-2 impact delta, 2026-10-24
+
+Added a pure comparison of staged registry candidates. Direct Sensor/Fusion
+changes propagate through current-cycle Fusion edges, and the result names
+retained addresses needing forced rewrite, old unclaimed addresses needing a
+terminal unavailable fact, changed Actuators and the no-tracked presence
+handoff. This is not the cross-layer impact/confirmation record or an active
+cutover. Focused 13 and full V3 3,634 passed, seed 3145, with two benign
+rewrite warnings. Four selected mutants killed; Ruff lint/format, mypy 174
+sources and diff check passed. Evidence: `testing/C1_LAYER2_IMPACT_DELTA.md`.
+Next: stage full definition fingerprints and composed cross-layer dependency
+records, then durable manifest and cycle-boundary activation. Numeric Formula
+claim/unit validation still awaits Claude. Planning `0ca57a3` remained clean
+and read only. No live HA test, push or merge is claimed.

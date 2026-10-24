@@ -314,7 +314,12 @@ Il fingerprint semantico Fusion risolto è verificato in
 `testing/C1_FUSION_SEMANTIC_FINGERPRINT.md`.
 Il fingerprint semantico Sensor risolto è verificato in
 `testing/C1_SENSOR_SEMANTIC_FINGERPRINT.md`. Il confronto degli impatti,
-fingerprint completi della definizione e manifest composto restano aperti.
+fingerprint completi della definizione e manifest composto restano aperti
+oltre il delta locale Layer 2.
+Il delta locale Layer 2 tra candidati, con chiusura transitiva del DAG e
+indirizzi di riscrittura/terminazione, è verificato in
+`testing/C1_LAYER2_IMPACT_DELTA.md`. Restano la classificazione cross-layer,
+la conferma amministrativa, il manifest e il cutover atomico.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il
