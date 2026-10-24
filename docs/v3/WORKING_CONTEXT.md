@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: a validated Layer-2 candidate now
+> retains canonical definition bytes and a full SHA-256 fingerprint distinct
+> from producer semantics; see final checkpoint and
+> `testing/C1_REGISTRY_DEFINITION_FINGERPRINT.md`.
+
 > Latest C1 prerequisite — 2026-10-24: a serial Fusion cutover adapter now
 > cancels changed jobs and rebases/rearms retained runtime state per plan;
 > see final checkpoint and `testing/C1_FUSION_CUTOVER_APPLY.md`.
@@ -7060,3 +7065,18 @@ mypy 175 sources and diff check passed. Evidence:
 cycle-boundary owner swap and activation of Layer-2 candidate. Numeric
 Formula claim/unit validation still awaits Claude. Planning `0ca57a3`
 remained clean and read only. No live HA test, push or merge is claimed.
+
+## Checkpoint — C1 Layer-2 full definition fingerprint, 2026-10-24
+
+Registry candidate staging now retains canonical JSON bytes and a SHA-256
+of all declared fields plus resolved Person/Sensor/Fusion/Actuator execution
+fingerprints. Display-only edits change the full fingerprint without a
+semantic reset; HA presentation snapshots do not. This is candidate metadata,
+not yet a reloadable layer-generation record. Focused 19 and full V3 3,654
+passed, seed 3145, with two benign rewrite warnings. Three selected mutants
+killed; Ruff lint/format, mypy 176 sources and diff check passed. Evidence:
+`testing/C1_REGISTRY_DEFINITION_FINGERPRINT.md`. Next: stage a durable Layer-2
+record/manifest from the canonical projection and cross-layer impact record,
+then cut over owners between cycles. Numeric Formula claim/unit validation
+still awaits Claude. Planning `0ca57a3` remained clean and read only. No live
+HA test, push or merge is claimed.

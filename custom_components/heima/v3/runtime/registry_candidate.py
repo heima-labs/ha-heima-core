@@ -25,6 +25,7 @@ from .recovery_generation_handoff import (
     RecoveryGenerationHandoff,
     compose_recovery_generation_handoff,
 )
+from .registry_definition_fingerprint import canonical_registry_definition
 from .room_staging import Room, StagedRoomInventory, stage_rooms
 from .sensor_staging import SensorCandidate, SensorDefinition, stage_sensor_candidates
 from .topology_staging import Opening, StagedTopology, stage_topology
@@ -68,6 +69,8 @@ class RegistryCandidate:
     declared_context: StagedDeclaredContext
     recovery: RecoveryGenerationHandoff
     producers: ComposedFactProducers
+    definition_bytes: bytes
+    definition_fingerprint: str
 
     def __init__(self) -> None:
         raise TypeError("Stage one complete registry candidate")
@@ -157,4 +160,7 @@ def stage_registry_candidate(
         ("producers", fusions.producers),
     ):
         object.__setattr__(candidate, field, value)
+    encoded, fingerprint = canonical_registry_definition(definitions, candidate)
+    object.__setattr__(candidate, "definition_bytes", encoded)
+    object.__setattr__(candidate, "definition_fingerprint", fingerprint)
     return candidate

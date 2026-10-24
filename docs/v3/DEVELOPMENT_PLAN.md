@@ -335,6 +335,9 @@ L'applicazione seriale del piano ai timer/stati Fusion, con risultati
 immutabili da installare nel nuovo owner, è verificata in
 `testing/C1_FUSION_CUTOVER_APPLY.md`; mancano il manifest durevole e il
 passaggio degli owner tra cicli.
+Il fingerprint completo della definizione Layer 2, distinto dai fingerprint
+semantici, è verificato in `testing/C1_REGISTRY_DEFINITION_FINGERPRINT.md`.
+Mancano la codifica reversibile della generazione e il manifest composto.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il

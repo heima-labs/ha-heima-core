@@ -1,6 +1,7 @@
 """Layer-2 candidate staging shares one spatial and HA snapshot across owners."""
 
 from dataclasses import replace
+from hashlib import sha256
 
 import pytest
 from hypothesis import given
@@ -25,6 +26,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FormulaStrategy,
     FusionRule,
     PrecedenceStrategy,
+    WeightedQuorumStrategy,
 )
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
@@ -37,6 +39,9 @@ from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
     RegistryHASnapshot,
     stage_registry_candidate,
+)
+from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
+    canonical_registry_definition,
 )
 from custom_components.heima.v3.runtime.registry_impact import (
     compare_layer2_candidates,
@@ -102,6 +107,7 @@ def test_empty_candidate_reserves_three_household_claims_without_activation():
     assert candidate.recovery.observation_set.generation_id == "g1"
     assert candidate.recovery.observation_set.members == ()
     assert candidate.person_producers.initial_unavailable_claim is not None
+    assert sha256(candidate.definition_bytes).hexdigest() == candidate.definition_fingerprint
 
 
 def test_person_sensor_actuator_and_recovery_share_one_staged_generation():
@@ -377,3 +383,74 @@ def test_layer2_cutover_declares_self_memory_and_invalidates_only_impacted_key()
     assert removed.previous_cycle_declarations == ()
     assert removed.invalidated_previous_keys == frozenset({memory_key})
     assert removed.cancel_old_fusion_ids == frozenset({"memory"})
+
+
+def test_definition_fingerprint_records_display_edit_without_semantic_reset():
+    sensor = _sensor()
+    baseline = _stage(_definitions(sensors=(sensor,)))
+    changed = _stage(_definitions(sensors=(replace(sensor, display_name="Status"),)))
+    assert baseline.definition_fingerprint != changed.definition_fingerprint
+    assert baseline.sensors.semantic_fingerprints == changed.sensors.semantic_fingerprints
+    assert baseline.fusions.semantic_fingerprints == changed.fusions.semantic_fingerprints
+    first_area = _stage(_definitions(), _snapshot(area_names={"unused": "North"}))
+    second_area = _stage(_definitions(), _snapshot(area_names={"unused": "South"}))
+    assert first_area.definition_fingerprint == second_area.definition_fingerprint
+
+
+def test_definition_fingerprint_requires_both_validated_inputs():
+    definitions = _definitions()
+    candidate = _stage(definitions)
+    with pytest.raises(TypeError, match="validated definitions"):
+        canonical_registry_definition(object(), candidate)
+    with pytest.raises(TypeError, match="validated definitions"):
+        canonical_registry_definition(definitions, object())
+
+
+def test_definition_fingerprint_includes_resolved_core_person_membership():
+    definitions = _definitions(persons=(Person("p1", "resident", None),))
+    untracked = _stage(
+        definitions, _snapshot(person_sources=(HAPersonSource("p1", "person.alex", 0),))
+    )
+    tracked = _stage(
+        definitions, _snapshot(person_sources=(HAPersonSource("p1", "person.alex", 1),))
+    )
+    assert untracked.definition_fingerprint != tracked.definition_fingerprint
+    assert untracked.fusions.semantic_fingerprints != tracked.fusions.semantic_fingerprints
+
+
+def test_definition_fingerprint_canonicalizes_quorum_weight_mapping_order():
+    first_sensor = _sensor()
+    second_read = stage_sensor_input(
+        StagedSensorRead("other", StateReadBinding("binary_sensor.other")),
+        stage_mapping_interpretation({"on": True}, default=False),
+    )
+    second_sensor = replace(first_sensor, sensor_input=second_read, fact_type="lab.other")
+    where = Location("room", room_id="living")
+    left = FactRef("lab.status", where)
+    right = FactRef("lab.other", where)
+
+    def rule(weights):
+        return FusionRule(
+            "vote",
+            (left, right),
+            WeightedQuorumStrategy(weights),
+            "lab.vote",
+            Location("casa"),
+        )
+
+    definitions = _definitions(sensors=(first_sensor, second_sensor))
+    forward = _stage(replace(definitions, fusions=(rule({left: 1.0, right: 2.0}),)))
+    backward = _stage(replace(definitions, fusions=(rule({right: 2.0, left: 1.0}),)))
+    assert forward.definition_fingerprint == backward.definition_fingerprint
+
+
+@given(st.integers(min_value=0, max_value=5))
+def test_property_ha_person_snapshot_order_does_not_change_definition_fingerprint(count):
+    persons = tuple(Person(f"p{index}", "resident", None) for index in range(count))
+    sources = tuple(
+        HAPersonSource(f"p{index}", f"person.member_{index}", 1) for index in range(count)
+    )
+    definitions = _definitions(persons=persons)
+    forward = _stage(definitions, _snapshot(person_sources=sources))
+    backward = _stage(definitions, _snapshot(person_sources=tuple(reversed(sources))))
+    assert forward.definition_fingerprint == backward.definition_fingerprint
