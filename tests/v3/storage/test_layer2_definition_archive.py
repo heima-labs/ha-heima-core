@@ -1,0 +1,158 @@
+"""Stored Layer-2 definitions are admitted only with their known archive shape."""
+
+import json
+from dataclasses import replace
+from hashlib import sha256
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
+from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
+from custom_components.heima.v3.runtime.read_binding_inventory import (
+    StagedSensorRead,
+    StateReadBinding,
+)
+from custom_components.heima.v3.runtime.registry_candidate import (
+    RegistryDefinitions,
+    RegistryHASnapshot,
+    stage_registry_candidate,
+)
+from custom_components.heima.v3.runtime.room_staging import Room
+from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
+from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
+from custom_components.heima.v3.storage.layer2_definition_archive import (
+    read_layer2_definition_archive,
+)
+from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
+from custom_components.heima.v3.storage.sqlite_composed_generation import (
+    stage_layer2_registry_record,
+)
+
+
+def _stored(name="Living"):
+    candidate = stage_registry_candidate(
+        "layer2-g1",
+        RegistryDefinitions(
+            (Room("living", None, name, 0),),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            (),
+            GuestStayDefaults(("living",)),
+        ),
+        RegistryHASnapshot({}, (), frozenset(), frozenset(), {}),
+        core_channel_bindings=(),
+    )
+    record = stage_layer2_registry_record(candidate)
+    return StoredLayerDefinition(record.ref, record.definition_bytes)
+
+
+def _changed(stored, edit):
+    value = json.loads(stored.definition_bytes)
+    edit(value)
+    encoded = canonical_json_bytes(value)
+    return StoredLayerDefinition(
+        replace(stored.ref, definition_fingerprint=sha256(encoded).hexdigest()), encoded
+    )
+
+
+def test_valid_archive_returns_canonical_immutable_sections():
+    stored = _stored()
+    archive = read_layer2_definition_archive(stored)
+    assert archive.ref == stored.ref
+    definitions = json.loads(archive.definitions_bytes)
+    assert definitions["$fields"]["rooms"][0]["$fields"]["display_name"] == "Living"
+    assert json.loads(archive.resolved_execution_bytes) == {
+        "actuators": {},
+        "fusions": {},
+        "persons": {},
+        "sensors": {},
+    }
+    assert archive.definitions_bytes != archive.resolved_execution_bytes
+
+
+def test_nonempty_sensor_definition_retains_resolved_fingerprint_map():
+    sensor = SensorDefinition(
+        stage_sensor_input(
+            StagedSensorRead("status", StateReadBinding("binary_sensor.status")),
+            stage_mapping_interpretation({"on": True}, default=False),
+        ),
+        Location("room", room_id="living"),
+        "lab.status",
+    )
+    base = _stored()
+    candidate = stage_registry_candidate(
+        "layer2-g1",
+        RegistryDefinitions(
+            (Room("living", None, "Living", 0),),
+            (),
+            (),
+            (),
+            (),
+            (sensor,),
+            (),
+            (),
+            (),
+            GuestStayDefaults(("living",)),
+        ),
+        RegistryHASnapshot({}, (), frozenset(), frozenset(), {}),
+        core_channel_bindings=(),
+    )
+    record = stage_layer2_registry_record(candidate)
+    archive = read_layer2_definition_archive(
+        StoredLayerDefinition(record.ref, record.definition_bytes)
+    )
+    execution = json.loads(archive.resolved_execution_bytes)
+    assert execution["sensors"] == dict(candidate.sensors.semantic_fingerprints)
+    assert execution["sensors"]["status"]
+    assert archive.ref != base.ref
+
+
+@pytest.mark.parametrize(
+    ("edit", "error"),
+    [
+        (lambda value: value.update(extra=True), "top-level"),
+        (lambda value: value["definitions"].update({"$type": "unknown"}), "definition type"),
+        (lambda value: value["definitions"]["$fields"].pop("sensors"), "definition field"),
+        (lambda value: value["definitions"]["$fields"].update({"rooms": {}}), "inventory"),
+        (lambda value: value["resolved_execution"].pop("fusions"), "execution field"),
+        (
+            lambda value: value["resolved_execution"]["sensors"].update({"s": "invalid"}),
+            "fingerprint map",
+        ),
+    ],
+)
+def test_unknown_archive_shapes_reject_even_with_matching_digest(edit, error):
+    with pytest.raises(ValueError, match=error):
+        read_layer2_definition_archive(_changed(_stored(), edit))
+
+
+def test_wrong_layer_digest_and_noncanonical_bytes_reject():
+    stored = _stored()
+    with pytest.raises(ValueError, match="Layer-2 reference"):
+        read_layer2_definition_archive(replace(stored, ref=replace(stored.ref, layer="layer3")))
+    with pytest.raises(ValueError, match="fingerprint differs"):
+        read_layer2_definition_archive(
+            replace(stored, ref=replace(stored.ref, definition_fingerprint="0" * 64))
+        )
+    with pytest.raises(ValueError, match="canonical JSON"):
+        read_layer2_definition_archive(replace(stored, definition_bytes=b'{ "a": 1 }'))
+
+
+@given(st.text(alphabet="abc", min_size=1, max_size=10))
+@settings(max_examples=15)
+def test_property_valid_room_names_round_trip_through_archive_envelope(name):
+    stored = _stored(name)
+    archive = read_layer2_definition_archive(stored)
+    assert (
+        json.loads(archive.definitions_bytes)["$fields"]["rooms"][0]["$fields"]["display_name"]
+        == name
+    )

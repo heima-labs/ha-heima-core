@@ -347,6 +347,10 @@ staging e roundtrip SQL sono verificati in
 la composizione validata con Layer 3–6 e il cutover del manifest composto.
 Il reader dello storico verifica ora anche lo SHA-256 dei byte Layer 2 al
 riavvio; prova in `testing/C1_LAYER2_READ_DIGEST.md`.
+Il reader dell'envelope Layer 2 verifica tipo, campi e fingerprint risolti e
+restituisce due sezioni canoniche immutabili; prova in
+`testing/C1_LAYER2_ARCHIVE_ENVELOPE.md`. Restano la ricostruzione tipizzata
+e lo staging contro registrazioni core e snapshot HA freschi.
 Il record d'impatto canonico della composizione lega base, fingerprint dei
 cinque layer e cause ordinate; prova in
 `testing/C1_COMPOSED_IMPACT_RECORD.md`. Mancano la classificazione dei

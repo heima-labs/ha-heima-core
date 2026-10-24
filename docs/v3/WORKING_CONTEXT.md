@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: the persisted Layer-2 archive now
+> has a strict canonical envelope reader; typed bootstrap restaging remains;
+> see final checkpoint and `testing/C1_LAYER2_ARCHIVE_ENVELOPE.md`.
+
 > Latest C1 prerequisite — 2026-10-24: the composed SQL write now verifies
 > preview freshness and reviewed impact inside its transaction, preserving
 > exact no-op replay; see final checkpoint and
@@ -7189,5 +7193,21 @@ and diff check passed. Evidence: `testing/C1_CONFIRMED_COMPOSED_SQL.md`.
 Next: supply real validated Layer 3–6 records and cross-layer impact entries,
 wire authenticated command settlement, and swap owners between cycles.
 Numeric Formula claim/unit validation still awaits Claude. Planning
+`0ca57a3` remained clean and read only. No live HA test, push or merge is
+claimed.
+
+## Checkpoint — C1 Layer-2 archive envelope, 2026-10-24
+
+A strict Layer-2 archive reader now checks record layer, canonical bytes,
+SHA-256, exact declaration wrapper/fields and resolved execution maps. It
+returns detached canonical sections for subsequent typed restaging; it does
+not yet rebuild a candidate. Tests cover an empty definition and one real
+staged Sensor, plus malformed shapes with recomputed valid digests. Focused
+10 and full V3 3,685 passed, seed 3145, with two benign rewrite warnings.
+Three selected mutants killed; Ruff lint/format, mypy 178 sources and diff
+check passed. Evidence: `testing/C1_LAYER2_ARCHIVE_ENVELOPE.md`. Next:
+reconstruct typed declarations against the installed core conversion and
+formula registries, then restage with fresh HA snapshots. The numeric
+Formula claim/unit validator contract still awaits Claude. Planning
 `0ca57a3` remained clean and read only. No live HA test, push or merge is
 claimed.
