@@ -7312,3 +7312,18 @@ Sensor interpretations, then compose a complete restart candidate and compare
 its resolved fingerprints against the stored archive. FormulaStrategy claim/
 unit validation awaits Claude. Planning `0ca57a3` remained clean/read only.
 No live HA test, push or merge is claimed.
+
+## Checkpoint — C1 supported Layer-2 archive restage, 2026-10-24
+
+The typed spatial, context, Mapping Sensor, non-Formula Fusion and Actuator
+decoders now feed one fresh RegistryCandidate staging pass. Its canonical
+bytes and fingerprint must match the archived definition and resolved
+execution; changed HA entity/core channel bindings reject. Focused 6 and
+full V3 3,741 passed, seed 3145, with two benign rewrite warnings. Three
+selected mutants killed; Ruff lint/focused format, mypy 185 sources and diff
+check passed. Repository-wide formatter still reports the same two previously
+committed Fusion files. Evidence:
+`testing/C1_SUPPORTED_LAYER2_ARCHIVE_RESTAGE.md`. Next: expand Sensor and
+Formula decoders, then connect the validated Layer-2 restart candidate to
+composed-generation activation. Formula claim/unit validation awaits Claude.
+Planning `0ca57a3` remained clean/read only. No live HA test, push or merge.

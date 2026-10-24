@@ -1,0 +1,132 @@
+"""Supported Layer-2 archives must restage exactly before any activation."""
+
+import json
+from dataclasses import replace
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.actuator_staging import (
+    ActuatorChannel,
+    ActuatorDefinition,
+    CoreChannelBinding,
+)
+from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
+from custom_components.heima.v3.runtime.fusion_staging import DirectStrategy, FactRef, FusionRule
+from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
+from custom_components.heima.v3.runtime.read_binding_inventory import (
+    StagedSensorRead,
+    StateReadBinding,
+)
+from custom_components.heima.v3.runtime.registry_candidate import (
+    RegistryDefinitions,
+    RegistryHASnapshot,
+    stage_registry_candidate,
+)
+from custom_components.heima.v3.runtime.room_staging import Room
+from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
+from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
+from custom_components.heima.v3.storage.layer2_definition_archive import (
+    read_layer2_definition_archive,
+)
+from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
+from custom_components.heima.v3.storage.restage_supported_layer2_archive import (
+    restage_supported_layer2_archive,
+)
+from custom_components.heima.v3.storage.sqlite_composed_generation import (
+    stage_layer2_registry_record,
+)
+
+CORE = CoreChannelBinding("binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True)
+SNAPSHOT = RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"})
+HOUSE = Location("casa")
+
+
+def _archive(policy="reconcile"):
+    sensor = SensorDefinition(
+        stage_sensor_input(
+            StagedSensorRead("power", StateReadBinding("binary_sensor.power")),
+            stage_mapping_interpretation({"on": True}, default=False),
+        ),
+        HOUSE,
+        "lab.power",
+        recovery_observation="power_evidence",
+    )
+    fusion = FusionRule(
+        "power_copy", (FactRef("lab.power", HOUSE),), DirectStrategy(), "lab.power_copy", HOUSE
+    )
+    actuator = ActuatorDefinition(
+        "lamp",
+        "light.lamp",
+        Location("room", room_id="living"),
+        channels=(ActuatorChannel("on_off", "binary", "binary_state_v1", "ha_binary_v1"),),
+        power_recovery_policy=policy,
+    )
+    original = stage_registry_candidate(
+        "layer2-g1",
+        RegistryDefinitions(
+            (Room("living", None, "Living", 0),),
+            (),
+            (),
+            (),
+            (),
+            (sensor,),
+            (fusion,),
+            (actuator,),
+            (),
+            GuestStayDefaults(("living",)),
+        ),
+        SNAPSHOT,
+        core_channel_bindings=(CORE,),
+    )
+    record = stage_layer2_registry_record(original)
+    archive = read_layer2_definition_archive(
+        StoredLayerDefinition(record.ref, record.definition_bytes)
+    )
+    return archive, original
+
+
+@pytest.mark.parametrize("policy", ["never", "reconcile", "require_confirmation"])
+def test_supported_archive_restages_exact_candidate_and_recovery_set(policy):
+    archive, original = _archive(policy)
+    resumed = restage_supported_layer2_archive(archive, SNAPSHOT, core_channel_bindings=(CORE,))
+    assert resumed.definition_bytes == original.definition_bytes
+    assert resumed.definition_fingerprint == archive.ref.definition_fingerprint
+    assert resumed.fusions.evaluation_order == ("power_copy",)
+    expected = ["power"] if policy == "never" else ["lamp/on_off", "power"]
+    assert (
+        sorted(member.member_key for member in resumed.recovery.observation_set.members) == expected
+    )
+
+
+def test_changed_live_ha_or_core_binding_blocks_restart():
+    archive, _ = _archive()
+    absent = replace(SNAPSHOT, actuator_entity_names={})
+    with pytest.raises(ValueError, match="absent from staging snapshot"):
+        restage_supported_layer2_archive(archive, absent, core_channel_bindings=(CORE,))
+    with pytest.raises(ValueError, match="core channel|binding"):
+        restage_supported_layer2_archive(archive, SNAPSHOT, core_channel_bindings=())
+
+
+def test_stored_resolved_execution_drift_blocks_restart():
+    archive, _ = _archive()
+    resolved = json.loads(archive.resolved_execution_bytes)
+    resolved["sensors"]["power"] = "0" * 64
+    altered = replace(archive, resolved_execution_bytes=canonical_json_bytes(resolved))
+    with pytest.raises(ValueError, match="differs from stored archive"):
+        restage_supported_layer2_archive(altered, SNAPSHOT, core_channel_bindings=(CORE,))
+
+
+@given(st.sampled_from(["never", "reconcile", "require_confirmation"]))
+@settings(max_examples=3)
+def test_property_recovery_policy_and_archive_fingerprint_survive_restage(policy):
+    archive, original = _archive(policy)
+    resumed = restage_supported_layer2_archive(archive, SNAPSHOT, core_channel_bindings=(CORE,))
+    assert (
+        resumed.actuators.by_id["lamp"].power_recovery_policy
+        == original.actuators.by_id["lamp"].power_recovery_policy
+    )
+    assert resumed.definition_fingerprint == original.definition_fingerprint

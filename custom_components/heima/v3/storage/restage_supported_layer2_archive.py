@@ -1,0 +1,67 @@
+"""Restart restaging for the currently supported Layer-2 archive subset."""
+
+from ..contracts.canonical_json import canonical_json_bytes
+from ..runtime.actuator_staging import CoreChannelBinding
+from ..runtime.registry_candidate import (
+    RegistryCandidate,
+    RegistryDefinitions,
+    RegistryHASnapshot,
+    stage_registry_candidate,
+)
+from .decode_layer2_actuator import decode_layer2_actuator_definitions
+from .decode_layer2_context import decode_layer2_context_definitions
+from .decode_layer2_fusion import decode_layer2_nonformula_fusions
+from .decode_layer2_mapping_sensor import decode_layer2_mapping_sensors
+from .decode_layer2_spatial import decode_layer2_spatial_definitions
+from .layer2_definition_archive import Layer2DefinitionArchive
+from .read_composed_generation import _decode
+
+
+def restage_supported_layer2_archive(
+    archive: Layer2DefinitionArchive,
+    snapshot: RegistryHASnapshot,
+    *,
+    core_channel_bindings: tuple[CoreChannelBinding, ...],
+) -> RegistryCandidate:
+    """Restage mapping Sensors/non-Formula Fusions and verify stored semantics.
+
+    Unsupported archive variants reject in their typed decoders. This does not
+    install an active generation or make a complete composed-generation claim.
+    """
+    if type(archive) is not Layer2DefinitionArchive:
+        raise TypeError("Layer-2 restart needs a validated archive")
+    spatial = decode_layer2_spatial_definitions(archive)
+    context = decode_layer2_context_definitions(archive)
+    sensors = decode_layer2_mapping_sensors(archive)
+    fusions = decode_layer2_nonformula_fusions(archive)
+    actuators = decode_layer2_actuator_definitions(archive)
+    definitions = RegistryDefinitions(
+        spatial.rooms,
+        spatial.zones,
+        spatial.zone_roles,
+        spatial.openings,
+        context.persons,
+        sensors.sensors,
+        fusions.rules,
+        actuators.actuators,
+        context.calendar_sources,
+        context.guest_stay_defaults,
+    )
+    candidate = stage_registry_candidate(
+        archive.ref.generation_id,
+        definitions,
+        snapshot,
+        core_channel_bindings=core_channel_bindings,
+    )
+    archived_bytes = canonical_json_bytes(
+        {
+            "definitions": _decode(archive.definitions_bytes),
+            "resolved_execution": _decode(archive.resolved_execution_bytes),
+        }
+    )
+    if (
+        candidate.definition_bytes != archived_bytes
+        or candidate.definition_fingerprint != archive.ref.definition_fingerprint
+    ):
+        raise ValueError("Restaged Layer-2 execution differs from stored archive")
+    return candidate
