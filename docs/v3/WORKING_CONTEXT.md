@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: archived Layer-2 Person and declared
+> context records now decode to typed declarations for fresh HA restaging;
+> see final checkpoint and `testing/C1_CONTEXT_ARCHIVE_DECODE.md`.
+
 > Latest C1 prerequisite — 2026-10-24: archived spatial Layer-2 declarations
 > now decode to typed Room/Zone/role/Opening records for fresh restaging;
 > see final checkpoint and `testing/C1_SPATIAL_ARCHIVE_DECODE.md`.
@@ -7245,5 +7249,18 @@ mypy 180 sources and diff check passed. Evidence:
 `testing/C1_SPATIAL_ARCHIVE_DECODE.md`. Next: decode the remaining Layer-2
 declarations, restage a complete candidate with current core registries and
 HA snapshots, then connect it to composed activation. Numeric Formula
+claim/unit validation still awaits Claude. Planning `0ca57a3` remained clean
+and read only. No live HA test, push or merge is claimed.
+
+## Checkpoint — C1 Person/context archive decode, 2026-10-24
+
+The Layer-2 archive now reconstructs typed Person, declared-context calendar
+sources and guest defaults. Tests restage against fresh HA inventories and
+reject removed Person and calendar IDs. Focused 7 and full V3 3,703 passed,
+seed 3145, with two benign rewrite warnings. Three selected mutants killed;
+Ruff lint/format, mypy 181 sources and diff check passed. Evidence:
+`testing/C1_CONTEXT_ARCHIVE_DECODE.md`. Next: decode Sensor, Fusion and
+Actuator declarations, then restage the whole registry candidate and bind
+its resolved execution fingerprints to the archived record. Numeric Formula
 claim/unit validation still awaits Claude. Planning `0ca57a3` remained clean
 and read only. No live HA test, push or merge is claimed.

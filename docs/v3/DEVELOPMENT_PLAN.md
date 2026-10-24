@@ -354,6 +354,9 @@ e lo staging contro registrazioni core e snapshot HA freschi.
 Le dichiarazioni Room/Zone/ruoli/Opening sono ora ricostruite tipizzate e
 ristadiate contro uno snapshot HA fresco; prova in
 `testing/C1_SPATIAL_ARCHIVE_DECODE.md`. Restano gli altri registri Layer 2.
+Person, sorgenti calendario del contesto dichiarato e default guest sono ora
+ricostruiti tipizzati e ristadiati contro inventari HA freschi; prova in
+`testing/C1_CONTEXT_ARCHIVE_DECODE.md`. Restano Sensor/Fusion/Actuator.
 Il record d'impatto canonico della composizione lega base, fingerprint dei
 cinque layer e cause ordinate; prova in
 `testing/C1_COMPOSED_IMPACT_RECORD.md`. Mancano la classificazione dei
