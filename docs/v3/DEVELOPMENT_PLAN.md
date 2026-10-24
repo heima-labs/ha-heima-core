@@ -356,7 +356,11 @@ ristadiate contro uno snapshot HA fresco; prova in
 `testing/C1_SPATIAL_ARCHIVE_DECODE.md`. Restano gli altri registri Layer 2.
 Person, sorgenti calendario del contesto dichiarato e default guest sono ora
 ricostruiti tipizzati e ristadiati contro inventari HA freschi; prova in
-`testing/C1_CONTEXT_ARCHIVE_DECODE.md`. Restano Sensor/Fusion/Actuator.
+`testing/C1_CONTEXT_ARCHIVE_DECODE.md`.
+Le definizioni Actuator archiviate sono ora ricostruite tipizzate e
+ristadiate contro binding core e snapshot HA correnti; il set Recovery segue
+le tre policy previste. Prova in `testing/C1_ACTUATOR_ARCHIVE_DECODE.md`.
+Restano Sensor e Fusion per la ricostruzione Layer 2 completa.
 Il record d'impatto canonico della composizione lega base, fingerprint dei
 cinque layer e cause ordinate; prova in
 `testing/C1_COMPOSED_IMPACT_RECORD.md`. Mancano la classificazione dei
