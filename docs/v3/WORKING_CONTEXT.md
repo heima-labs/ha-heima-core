@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: backend admission prepares panel
+> household declarations and revision-checked ends from authenticated roles;
+> see final checkpoint and `testing/C1_DECLARATION_COMMANDS.md`.
+> Persistence, operation-id idempotency and HA websocket ingress remain.
+
 > Latest C1 prerequisite — 2026-10-23: the zero-tracked household claim now
 > has a generation-fenced unavailable-fact builder and internal diagnostic;
 > see final checkpoint and `testing/C1_INITIAL_UNAVAILABLE_PRESENCE.md`.
@@ -6830,5 +6835,19 @@ Two selected mutants killed; Ruff lint/format, mypy 169 sources and diff check
 passed. Evidence: `testing/C1_INITIAL_UNAVAILABLE_PRESENCE.md`. Next: wire
 this activation handoff and HA Person registry snapshots into full C1
 composition, then continue independent declaration command/persistence work.
+Numeric Formula claim-context decision awaits Claude. Planning `0ca57a3`
+remained read only. No active generation is claimed. No push/merge.
+
+## Checkpoint — C1 panel declaration command preparation, 2026-10-24
+
+Added backend role checks for resident and HA administrator, save-time
+creation with staged guest-room defaults, planned-absence end validation,
+and revision-checked ending of an active declaration. The functions prepare
+immutable data only; persistence, command `operation_id` idempotency, end
+audit and HA websocket ingress remain. Focused 9 and full V3 3,595 passed,
+seed 3145, with two benign rewrite warnings. Three selected mutants killed;
+Ruff lint/format, mypy 170 sources and diff check passed. Evidence:
+`testing/C1_DECLARATION_COMMANDS.md`. Next: implement SQLite declaration
+storage and atomic revision checks, then connect the command boundary.
 Numeric Formula claim-context decision awaits Claude. Planning `0ca57a3`
 remained read only. No active generation is claimed. No push/merge.
