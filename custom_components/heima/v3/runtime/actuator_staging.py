@@ -135,6 +135,7 @@ class StagedActuatorInventory:
     actuators: tuple[ActuatorDefinition, ...]
     by_id: Mapping[str, ActuatorDefinition]
     weather_exposed: Mapping[str, bool]
+    semantic_fingerprints: Mapping[str, str]
     recovery_channels: tuple[ResolvedRecoveryChannel, ...]
 
     def __init__(self) -> None:
@@ -186,6 +187,7 @@ def stage_actuators(
     entities: set[str] = set()
     names: set[tuple[Location, str]] = set()
     exposed: dict[str, bool] = {}
+    fingerprints: dict[str, str] = {}
     recovery: list[ResolvedRecoveryChannel] = []
     for actuator in actuators:
         if type(actuator) is not ActuatorDefinition:
@@ -273,6 +275,7 @@ def stage_actuators(
                 }
             )
         ).hexdigest()
+        fingerprints[actuator.actuator_id] = semantic
         for channel in actuator.channels:
             recovery.append(
                 ResolvedRecoveryChannel(
@@ -288,6 +291,7 @@ def stage_actuators(
     object.__setattr__(result, "actuators", actuators)
     object.__setattr__(result, "by_id", MappingProxyType(by_id))
     object.__setattr__(result, "weather_exposed", MappingProxyType(exposed))
+    object.__setattr__(result, "semantic_fingerprints", MappingProxyType(fingerprints))
     object.__setattr__(
         result,
         "recovery_channels",

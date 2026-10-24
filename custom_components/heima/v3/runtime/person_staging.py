@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from hashlib import sha256
 from types import MappingProxyType
 from typing import Literal
 
@@ -33,6 +34,7 @@ class StagedPersonInventory:
     persons: tuple[Person, ...]
     by_person_id: Mapping[str, Person]
     by_user_id: Mapping[str, Person]
+    semantic_fingerprints: Mapping[str, str]
 
     def __init__(self) -> None:
         raise TypeError("Stage Persons against HA registry snapshots")
@@ -55,6 +57,7 @@ def stage_persons(
         _id(user_id, "HA user snapshot id")
     by_person: dict[str, Person] = {}
     by_user: dict[str, Person] = {}
+    fingerprints: dict[str, str] = {}
     for person in persons:
         if type(person) is not Person:
             raise TypeError("Person staging needs concrete classifications")
@@ -70,8 +73,12 @@ def stage_persons(
                 raise ValueError("Duplicate HA user link")
             by_user[person.ha_user_id] = person
         by_person[person.ha_person_id] = person
+        fingerprints[person.ha_person_id] = sha256(
+            canonical_json_bytes((person.ha_person_id, person.household_role, person.ha_user_id))
+        ).hexdigest()
     result = object.__new__(StagedPersonInventory)
     object.__setattr__(result, "persons", persons)
     object.__setattr__(result, "by_person_id", MappingProxyType(by_person))
     object.__setattr__(result, "by_user_id", MappingProxyType(by_user))
+    object.__setattr__(result, "semantic_fingerprints", MappingProxyType(fingerprints))
     return result

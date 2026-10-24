@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: staged Person and Actuator inventories
+> now expose immutable semantic fingerprint maps for future impact comparison;
+> see final checkpoint and `testing/C1_PERSON_ACTUATOR_FINGERPRINTS.md`.
+
 > Latest C1 prerequisite — 2026-10-24: one candidate staging pass now joins
 > the Layer-2 registries, core context claims and frozen Recovery handoff;
 > see final checkpoint and `testing/C1_REGISTRY_CANDIDATE.md`. Active
@@ -6908,5 +6912,19 @@ check, mypy 173 sources
 and diff check passed. Evidence: `testing/C1_REGISTRY_CANDIDATE.md`.
 Next: compose semantic fingerprints, cross-layer inventory and activation
 handoff without resolving the pending numeric Formula unit/claim gap.
+Planning `0ca57a3` remained clean and read only. No active generation,
+live HA test, push or merge is claimed.
+
+## Checkpoint — C1 Person/Actuator semantic fingerprint maps, 2026-10-24
+
+Staged Person inventory now exposes a frozen hash of each specified semantic
+tuple, and staged Actuator inventory exposes the existing execution hash for
+every Actuator, including zero-channel instances. Display-only Actuator
+renames preserve the hash; role, user link and endpoint changes do not.
+Focused 32 and full V3 3,619 passed, seed 3145, with two benign rewrite
+warnings. Three selected mutants killed; Ruff lint/format, mypy 173 sources
+and diff check passed. Evidence: `testing/C1_PERSON_ACTUATOR_FINGERPRINTS.md`.
+Next: Sensor/Fusion semantic fingerprint snapshots and candidate impact
+classification; the numeric Formula claim/unit decision still awaits Claude.
 Planning `0ca57a3` remained clean and read only. No active generation,
 live HA test, push or merge is claimed.

@@ -19,6 +19,22 @@ def test_classifications_are_frozen_and_unclassified_ha_people_are_ignored():
     assert "p2" not in staged.by_person_id
     with pytest.raises(TypeError):
         staged.by_person_id["p2"] = Person("p2", "guest", None)
+    assert len(staged.semantic_fingerprints["p1"]) == 64
+    with pytest.raises(TypeError):
+        staged.semantic_fingerprints["p1"] = "altered"
+
+
+def test_person_semantic_fingerprint_changes_only_with_committed_identity_fields():
+    original = _stage(Person("p1", "resident", "u1")).semantic_fingerprints["p1"]
+    assert (
+        _stage(
+            Person("p1", "resident", "u1"), ha_person_ids=frozenset({"p1", "p2", "p3"})
+        ).semantic_fingerprints["p1"]
+        == original
+    )
+    assert _stage(Person("p1", "guest", "u1")).semantic_fingerprints["p1"] != original
+    assert _stage(Person("p1", "resident", "u2")).semantic_fingerprints["p1"] != original
+    assert _stage(Person("p1", "resident", None)).semantic_fingerprints["p1"] != original
 
 
 @pytest.mark.parametrize(
@@ -53,3 +69,4 @@ def test_property_classification_only_contains_declared_ha_person_ids(ids):
     staged = stage_persons(persons, ha_person_ids=frozenset(ids), ha_user_ids=frozenset())
     assert frozenset(staged.by_person_id) == frozenset(ids)
     assert staged.by_user_id == {}
+    assert frozenset(staged.semantic_fingerprints) == frozenset(ids)

@@ -82,6 +82,9 @@ def test_valid_actuator_resolves_recovery_and_weather_identity():
         "reconcile",
     )
     assert len(channel.execution_semantic_fingerprint) == 64
+    assert candidate.semantic_fingerprints["lamp"] == channel.execution_semantic_fingerprint
+    with pytest.raises(TypeError):
+        candidate.semantic_fingerprints["lamp"] = "altered"
 
 
 @pytest.mark.parametrize(
@@ -137,6 +140,14 @@ def test_observation_only_actuator_can_have_no_channels():
     candidate = _stage(_actuator(channels=(), power_recovery_policy="never"))
     assert candidate.recovery_channels == ()
     assert candidate.weather_exposed["lamp"] is False
+    assert len(candidate.semantic_fingerprints["lamp"]) == 64
+
+
+def test_display_only_actuator_change_preserves_execution_fingerprint():
+    original = _stage(_actuator()).semantic_fingerprints["lamp"]
+    renamed = _stage(_actuator(display_name="Reading lamp"), names={"light.lamp": "Changed"})
+    assert renamed.semantic_fingerprints["lamp"] == original
+    assert _stage(_actuator(entity_id="switch.plug")).semantic_fingerprints["lamp"] != original
 
 
 def test_recovery_fingerprint_changes_with_weather_and_hold_semantics():
