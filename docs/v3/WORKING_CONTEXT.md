@@ -7297,3 +7297,18 @@ Sensor interpretations and Fusion declarations, then restage the complete
 RegistryCandidate and compare resolved fingerprints with archived records.
 Numeric Formula claim/unit validation still awaits Claude. Planning `0ca57a3`
 remained clean and read only. No live HA test, push or merge is claimed.
+
+## Checkpoint — C1 non-Formula Fusion archive decode, 2026-10-24
+
+Archived Direct, Precedence, Unanimity and Weighted Quorum Fusion rules now
+decode to typed declarations, including FactRefs, weights and Stability.
+Fresh DAG staging reproduces semantic fingerprints/order and rejects missing
+producers. Focused 10 and full V3 3,735 passed, seed 3145, with two benign
+rewrite warnings. Three selected mutants killed; Ruff lint/focused format,
+mypy 184 sources and diff check passed. Repository-wide format still reports
+the same two pre-existing Fusion files. Evidence:
+`testing/C1_NONFORMULA_FUSION_ARCHIVE_DECODE.md`. Next: decode remaining
+Sensor interpretations, then compose a complete restart candidate and compare
+its resolved fingerprints against the stored archive. FormulaStrategy claim/
+unit validation awaits Claude. Planning `0ca57a3` remained clean/read only.
+No live HA test, push or merge is claimed.
