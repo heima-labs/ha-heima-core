@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: archived spatial Layer-2 declarations
+> now decode to typed Room/Zone/role/Opening records for fresh restaging;
+> see final checkpoint and `testing/C1_SPATIAL_ARCHIVE_DECODE.md`.
+
 > Latest C1 prerequisite — 2026-10-24: the reviewed composed SQL command
 > now uses matched settlement through the shared writer host; see final
 > checkpoint and `testing/C1_COMPOSED_WRITER_HANDOFF.md`.
@@ -7229,3 +7233,17 @@ Next: connect authenticated Layer-8 command ingress, validated cross-layer
 records and cycle-boundary owner activation. Numeric Formula claim/unit
 validation still awaits Claude. Planning `0ca57a3` remained clean and read
 only. No live HA test, push or merge is claimed.
+
+## Checkpoint — C1 spatial archive decode, 2026-10-24
+
+The Layer-2 archive now reconstructs typed Room, Zone, ZoneRoleBinding and
+Opening declarations with exact tagged types, fields and canonical Zone
+membership. Restaging uses a fresh HA area snapshot and rejects an area
+removed since commit. Focused 8 and full V3 3,696 passed, seed 3145, with
+two benign rewrite warnings. Three selected mutants killed; Ruff lint/format,
+mypy 180 sources and diff check passed. Evidence:
+`testing/C1_SPATIAL_ARCHIVE_DECODE.md`. Next: decode the remaining Layer-2
+declarations, restage a complete candidate with current core registries and
+HA snapshots, then connect it to composed activation. Numeric Formula
+claim/unit validation still awaits Claude. Planning `0ca57a3` remained clean
+and read only. No live HA test, push or merge is claimed.
