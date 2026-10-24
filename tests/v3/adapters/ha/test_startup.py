@@ -2,6 +2,7 @@
 
 import asyncio
 import sqlite3
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
@@ -12,6 +13,7 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.adapters.ha import startup
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.generations import (
     ComposedGenerationManifest,
     LayerGenerationRef,
@@ -217,7 +219,13 @@ async def test_restart_reads_persisted_candidate_without_activating_it(tmp_path)
     first = await start_ha_runtime(path)
     await first.aclose()
     refs = tuple(
-        LayerGenerationRef(f"layer{number}", f"generation-{number}", f"fingerprint-{number}")
+        LayerGenerationRef(
+            f"layer{number}",
+            f"generation-{number}",
+            sha256(canonical_json_bytes({"id": f"generation-{number}"})).hexdigest()
+            if number == 2
+            else f"fingerprint-{number}",
+        )
         for number in range(2, 7)
     )
     manifest = ComposedGenerationManifest(

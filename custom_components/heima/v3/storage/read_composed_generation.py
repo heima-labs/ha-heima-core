@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from hashlib import sha256
 from sqlite3 import Connection
 from typing import cast
 
@@ -134,5 +135,7 @@ def read_latest_composed_generation(connection: Connection) -> UnvalidatedCompos
         if stored[0] != ref.definition_fingerprint:
             raise ValueError("Composed generation layer fingerprint differs from record")
         _decode(stored[1])
+        if ref.layer == "layer2" and sha256(stored[1]).hexdigest() != ref.definition_fingerprint:
+            raise ValueError("Layer-2 definition digest differs from record")
         layers.append(StoredLayerDefinition(ref, stored[1]))
     return UnvalidatedComposition(manifest, tuple(layers))

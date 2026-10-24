@@ -1,6 +1,7 @@
 """A persisted manifest is only a candidate for complete layer staging."""
 
 import sqlite3
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -8,6 +9,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.generations import (
     ComposedGenerationManifest,
     LayerGenerationRef,
@@ -26,7 +28,13 @@ from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransac
 
 def _manifest(version=1, *, parent=None):
     refs = tuple(
-        LayerGenerationRef(f"layer{layer}", f"{layer}-{version}", f"fingerprint-{layer}-{version}")
+        LayerGenerationRef(
+            f"layer{layer}",
+            f"{layer}-{version}",
+            sha256(canonical_json_bytes({"id": f"{layer}-{version}"})).hexdigest()
+            if layer == 2
+            else f"fingerprint-{layer}-{version}",
+        )
         for layer in range(2, 7)
     )
     return ComposedGenerationManifest(
@@ -117,6 +125,18 @@ def test_missing_referenced_layer_is_rejected(tmp_path):
     with sqlite3.connect(path) as connection:
         connection.execute("DELETE FROM layer_generations_v1 WHERE layer = 'layer4'")
     with pytest.raises(ValueError, match="absent layer"):
+        _read(path)
+
+
+def test_canonical_layer2_bytes_with_wrong_digest_are_rejected(tmp_path):
+    path = tmp_path / "v3.sqlite3"
+    _write(path)
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "UPDATE layer_generations_v1 SET definition_bytes = ? WHERE layer = 'layer2'",
+            (canonical_json_bytes({"id": "altered"}),),
+        )
+    with pytest.raises(ValueError, match="Layer-2 definition digest"):
         _read(path)
 
 

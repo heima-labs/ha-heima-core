@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: the persisted Layer-2 definition is
+> now checked against its SHA-256 fingerprint on history read; see final
+> checkpoint and `testing/C1_LAYER2_READ_DIGEST.md`.
+
 > Latest C1 prerequisite — 2026-10-24: a validated Layer-2 candidate now
 > stages an exact durable layer record whose fingerprint binds its bytes;
 > see final checkpoint and `testing/C1_LAYER2_DURABLE_RECORD.md`.
@@ -7098,3 +7102,16 @@ Next: implement reversible Layer-2 definition loading, then compose with real
 Layer 3–6 records and activate between cycles. Numeric Formula claim/unit
 validation still awaits Claude. Planning `0ca57a3` remained clean and read
 only. No live HA test, push or merge is claimed.
+
+## Checkpoint — C1 Layer-2 read digest, 2026-10-24
+
+The history reader now recalculates SHA-256 for Layer-2 definition bytes
+after canonical JSON and record/manifest checks. A regression test proved
+that the old reader accepted changed canonical bytes; the new reader rejects
+them. Startup fixtures now use a genuine Layer-2 digest. Focused 48 and full
+V3 3,658 passed, seed 3145, with two benign rewrite warnings. Three targeted
+mutants killed; Ruff lint/format, mypy 176 sources and diff check passed.
+Evidence: `testing/C1_LAYER2_READ_DIGEST.md`. Next: decode stored Layer-2
+definitions into validated candidate inputs for restart staging. Numeric
+Formula claim/unit validation still awaits Claude. Planning `0ca57a3`
+remained clean and read only. No live HA test, push or merge is claimed.
