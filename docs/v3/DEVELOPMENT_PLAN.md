@@ -331,6 +331,10 @@ Il riarmo elapsed con scadenza invariata, rivalutazione immediata se già
 scaduta e settlement della scadenza non rappresentabile è verificato in
 `testing/C1_FUSION_CUTOVER_REARM.md`. Resta il collegamento al cutover
 atomico della generazione composta.
+L'applicazione seriale del piano ai timer/stati Fusion, con risultati
+immutabili da installare nel nuovo owner, è verificata in
+`testing/C1_FUSION_CUTOVER_APPLY.md`; mancano il manifest durevole e il
+passaggio degli owner tra cicli.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il
