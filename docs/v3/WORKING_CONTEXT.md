@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: impact confirmation now has a pure
+> freshness/fingerprint guard, still awaiting authenticated commit wiring;
+> see final checkpoint and `testing/C1_IMPACT_CONFIRMATION_GUARD.md`.
+
 > Latest C1 prerequisite — 2026-10-24: a pure composed impact record now
 > binds base generation, five candidate fingerprints and ordered consumer
 > causes; see final checkpoint and `testing/C1_COMPOSED_IMPACT_RECORD.md`.
@@ -7153,3 +7157,17 @@ classifiers, verify the reviewed fingerprint at commit, and install the
 validated composed owners between cycles. Numeric Formula claim/unit
 validation still awaits Claude. Planning `0ca57a3` remained clean and read
 only. No live HA test, push or merge is claimed.
+
+## Checkpoint — C1 impact confirmation guard, 2026-10-24
+
+A pure guard now verifies that the staged preview is canonical, its base is
+still the active composed generation and any impact entries carry the exact
+reviewed fingerprint. Empty impact needs no confirmation; a supplied stale
+digest still rejects. Focused 6 and full V3 3,669 passed, seed 3145, with two
+benign rewrite warnings. Four selected mutants killed; Ruff lint/format,
+mypy 177 sources and diff check passed. Evidence:
+`testing/C1_IMPACT_CONFIRMATION_GUARD.md`. Next: connect this guard to the
+authenticated durable command, owning-layer classifiers and cycle-boundary
+activation. Numeric Formula claim/unit validation still awaits Claude.
+Planning `0ca57a3` remained clean and read only. No live HA test, push or
+merge is claimed.

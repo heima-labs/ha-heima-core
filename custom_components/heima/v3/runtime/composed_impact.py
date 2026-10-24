@@ -87,3 +87,30 @@ def stage_composed_impact(
         ordered,
         sha256(encoded).hexdigest(),
     )
+
+
+def validate_composed_impact_confirmation(
+    active_composed_generation_id: str | None,
+    impact: ComposedImpactRecord,
+    reviewed_fingerprint: str | None,
+) -> None:
+    """Check preview freshness and the fingerprint reviewed for a risky commit."""
+    if type(impact) is not ComposedImpactRecord:
+        raise TypeError("Impact confirmation requires a staged impact record")
+    if active_composed_generation_id is not None and (
+        type(active_composed_generation_id) is not str or not active_composed_generation_id
+    ):
+        raise ValueError("Active composed generation id must be nonempty")
+    if reviewed_fingerprint is not None and type(reviewed_fingerprint) is not str:
+        raise TypeError("Reviewed impact fingerprint must be a string")
+    expected = stage_composed_impact(
+        impact.base_composed_generation_id, impact.candidate_layers, impact.entries
+    )
+    if expected != impact:
+        raise ValueError("Impact record differs from its canonical preview")
+    if active_composed_generation_id != impact.base_composed_generation_id:
+        raise ValueError("Impact preview base is no longer active")
+    if impact.requires_confirmation and reviewed_fingerprint is None:
+        raise ValueError("Impact preview requires administrator confirmation")
+    if reviewed_fingerprint is not None and reviewed_fingerprint != impact.fingerprint:
+        raise ValueError("Reviewed impact fingerprint differs from current preview")

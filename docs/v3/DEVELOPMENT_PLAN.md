@@ -351,6 +351,10 @@ Il record d'impatto canonico della composizione lega base, fingerprint dei
 cinque layer e cause ordinate; prova in
 `testing/C1_COMPOSED_IMPACT_RECORD.md`. Mancano la classificazione dei
 consumer cross-layer e la conferma/attivazione del manifest.
+La guardia pura della conferma controlla base attiva, fingerprint esaminato e
+integrità del preview; prova in
+`testing/C1_IMPACT_CONFIRMATION_GUARD.md`. Va ancora collegata al comando
+autenticato e alla transazione durevole.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il

@@ -10,6 +10,7 @@ from custom_components.heima.v3.contracts.generations import LayerGenerationRef
 from custom_components.heima.v3.runtime.composed_impact import (
     ComposedImpactEntry,
     stage_composed_impact,
+    validate_composed_impact_confirmation,
 )
 
 
@@ -52,6 +53,33 @@ def test_empty_impact_needs_no_confirmation_but_still_binds_candidate():
     assert not preview.requires_confirmation
     assert len(preview.fingerprint) == 64
     assert preview.fingerprint != stage_composed_impact("base", _refs(), ()).fingerprint
+
+
+def test_confirmation_requires_current_base_and_exact_reviewed_fingerprint():
+    entry = ComposedImpactEntry("layer5", "reaction.a", "breaking", "source gone")
+    impact = stage_composed_impact("base", _refs(), (entry,))
+    validate_composed_impact_confirmation("base", impact, impact.fingerprint)
+    for active, reviewed, expected in (
+        ("newer", impact.fingerprint, "no longer active"),
+        ("base", None, "requires administrator confirmation"),
+        ("base", "stale", "differs from current preview"),
+    ):
+        with pytest.raises(ValueError, match=expected):
+            validate_composed_impact_confirmation(active, impact, reviewed)
+    with pytest.raises(ValueError, match="canonical preview"):
+        validate_composed_impact_confirmation(
+            "base", replace(impact, fingerprint="fabricated"), "fabricated"
+        )
+
+
+def test_empty_impact_accepts_no_confirmation_but_rejects_stale_base_or_supplied_digest():
+    impact = stage_composed_impact(None, _refs(), ())
+    validate_composed_impact_confirmation(None, impact, None)
+    validate_composed_impact_confirmation(None, impact, impact.fingerprint)
+    with pytest.raises(ValueError, match="no longer active"):
+        validate_composed_impact_confirmation("committed", impact, None)
+    with pytest.raises(ValueError, match="differs from current preview"):
+        validate_composed_impact_confirmation(None, impact, "stale")
 
 
 def test_malformed_and_duplicate_impact_inputs_reject():
