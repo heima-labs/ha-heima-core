@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: Sensor staging now exposes resolved
+> execution semantic fingerprints, including unit-conversion versions and
+> spatial coverage; see final checkpoint and
+> `testing/C1_SENSOR_SEMANTIC_FINGERPRINT.md`.
+
 > Latest C1 prerequisite — 2026-10-24: Fusion staging now exposes a
 > resolved semantic fingerprint for each rule, including scope, strategy,
 > stability and Formula version; see final checkpoint and
@@ -6947,5 +6952,20 @@ still reports baseline and touched-file layout differences in the modified
 legacy Fusion files. Evidence: `testing/C1_FUSION_SEMANTIC_FINGERPRINT.md`.
 Next: Sensor semantic fingerprint projection and candidate-vs-active impact
 comparison. Numeric Formula claim/unit decision still awaits Claude.
+Planning `0ca57a3` remained clean and read only. No active generation,
+live HA test, push or merge is claimed.
+
+## Checkpoint — C1 Sensor semantic fingerprint map, 2026-10-24
+
+Sensor staging now freezes a resolved execution fingerprint per Sensor,
+including HA read path, interpretation, unit-conversion version, availability
+and source-shape gates, physical evidence policy and spatial coverage.
+Presentation fields and Recovery observation role are excluded; the latter
+has its own frozen generation handoff. Focused 44 and full V3 3,628 passed,
+seed 3145, with two benign rewrite warnings. Three selected mutants killed;
+Ruff lint/format, mypy 173 sources and diff check passed. Evidence:
+`testing/C1_SENSOR_SEMANTIC_FINGERPRINT.md`. Next: compare candidate and
+active semantic maps, compute the Layer-2 impact closure and prepare the
+composed manifest. Numeric Formula claim/unit decision still awaits Claude.
 Planning `0ca57a3` remained clean and read only. No active generation,
 live HA test, push or merge is claimed.

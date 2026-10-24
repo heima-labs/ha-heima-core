@@ -311,8 +311,10 @@ I fingerprint semantici di Person e Actuator sono ora esposti nei rispettivi
 inventari immutabili (`testing/C1_PERSON_ACTUATOR_FINGERPRINTS.md`); il
 confronto degli impatti tra generazioni resta da costruire.
 Il fingerprint semantico Fusion risolto è verificato in
-`testing/C1_FUSION_SEMANTIC_FINGERPRINT.md`; mancano ancora Sensor, confronto
-degli impatti e commit della generazione.
+`testing/C1_FUSION_SEMANTIC_FINGERPRINT.md`.
+Il fingerprint semantico Sensor risolto è verificato in
+`testing/C1_SENSOR_SEMANTIC_FINGERPRINT.md`. Il confronto degli impatti,
+fingerprint completi della definizione e manifest composto restano aperti.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il

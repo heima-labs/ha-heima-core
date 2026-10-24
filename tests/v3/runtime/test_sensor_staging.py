@@ -1,5 +1,6 @@
 """Candidate Layer-2 Sensor definitions resolve identities and spatial references."""
 
+from dataclasses import replace
 from math import inf, nan
 
 import pytest
@@ -15,6 +16,8 @@ from custom_components.heima.v3.runtime.calendar_interpretation import (
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
 from custom_components.heima.v3.runtime.numeric_interpretation import (
     NumericInterpretation,
+    RegisteredUnitConversion,
+    UnitConversionRef,
     build_core_unit_conversion_registry,
     stage_quantitative_unit_contract,
 )
@@ -68,13 +71,129 @@ def _numeric(sensor_id="temperature"):
     )
 
 
-def _stage(*sensors, openings=()):
+def _stage(*sensors, openings=(), zone_rooms=None):
     rooms = _rooms()
+    zones = (Zone("ground", "Ground", frozenset(zone_rooms)),) if zone_rooms is not None else ()
     return stage_sensor_candidates(
         tuple(sensors),
         rooms=rooms,
-        zones=stage_zones((), (), rooms=rooms),
+        zones=stage_zones(zones, (), rooms=rooms),
         topology=stage_topology(openings, rooms=rooms),
+    )
+
+
+def test_sensor_semantic_fingerprint_excludes_presentation_and_tracks_read_policy():
+    source = SensorDefinition(_mapped(), Location("room", room_id="living"), "light.enabled")
+    first = _stage(source)
+    original = first.semantic_fingerprints[source.sensor_id]
+    assert len(original) == 64
+    with pytest.raises(TypeError):
+        first.semantic_fingerprints[source.sensor_id] = "altered"
+    presentation = replace(
+        source,
+        display_name="Living light",
+        device_id="ha-device",
+        recovery_observation="observed",
+    )
+    assert _stage(presentation).semantic_fingerprints[source.sensor_id] == original
+    assert (
+        _stage(replace(source, reliability=0.5)).semantic_fingerprints[source.sensor_id] != original
+    )
+    assert (
+        _stage(replace(source, max_source_age=Window(60))).semantic_fingerprints[source.sensor_id]
+        != original
+    )
+    changed_read = replace(source, sensor_input=_mapped(entity_id="sensor.replaced"))
+    assert _stage(changed_read).semantic_fingerprints[source.sensor_id] != original
+    changed_mapping = replace(
+        source,
+        sensor_input=stage_sensor_input(
+            source.sensor_input.read,
+            stage_mapping_interpretation({"on": True}, default=True),
+        ),
+    )
+    assert _stage(changed_mapping).semantic_fingerprints[source.sensor_id] != original
+
+
+def test_sensor_semantic_fingerprint_tracks_resolved_zone_coverage():
+    sensor = SensorDefinition(_mapped(), Location("zone", zone_id="ground"), "light.enabled")
+    full = _stage(sensor, zone_rooms={"living", "bed"})
+    reduced = _stage(sensor, zone_rooms={"living"})
+    assert (
+        full.semantic_fingerprints[sensor.sensor_id]
+        != reduced.semantic_fingerprints[sensor.sensor_id]
+    )
+
+
+def test_numeric_sensor_fingerprint_tracks_conversion_version_and_bounds():
+    def source(version):
+        conversion = RegisteredUnitConversion(
+            UnitConversionRef("fahrenheit_to_celsius", version),
+            "°F",
+            "°C",
+            lambda value: (value - 32) * 5 / 9,
+        )
+        registry = build_core_unit_conversion_registry(frozenset({"°F", "°C"}), (conversion,))
+        contract = stage_quantitative_unit_contract(
+            source_unit="°F",
+            canonical_unit="°C",
+            source_unit_authority="ha_state_metadata",
+            conversion_ref=conversion.ref,
+            registry=registry,
+        )
+        sensor_input = stage_sensor_input(
+            StagedSensorRead("temperature", StateReadBinding("sensor.temperature")),
+            NumericInterpretation(),
+            unit_contract=contract,
+            expected_unit="°F",
+            staged_source_unit="°F",
+        )
+        return SensorDefinition(
+            sensor_input, Location("casa"), "lab.temperature", numeric_bounds=(-20, 50)
+        )
+
+    first = source("1")
+    initial = _stage(first).semantic_fingerprints["temperature"]
+    assert initial != _stage(source("2")).semantic_fingerprints["temperature"]
+    assert (
+        initial
+        != _stage(replace(first, numeric_bounds=(-10, 50))).semantic_fingerprints["temperature"]
+    )
+
+
+def test_calendar_sensor_fingerprint_uses_normalized_keyword_meaning():
+    def source(keyword):
+        classifier = stage_keyword_classifier({"vacation": [keyword]}, ["vacation"])
+        sensor_input = stage_sensor_input(
+            StagedSensorRead("calendar", CalendarWindowReadBinding("calendar.home")),
+            stage_calendar_interpretation(classifier),
+        )
+        return SensorDefinition(sensor_input, Location("casa"), "house.vacation")
+
+    initial = _stage(source("Holiday")).semantic_fingerprints["calendar"]
+    assert initial == _stage(source(" holiday ")).semantic_fingerprints["calendar"]
+    assert initial != _stage(source("trip")).semantic_fingerprints["calendar"]
+
+
+@settings(max_examples=20)
+@given(
+    st.lists(st.text(alphabet="abc", min_size=1, max_size=3), min_size=1, max_size=4, unique=True)
+)
+def test_property_mapping_order_does_not_change_sensor_semantics(keys):
+    mapping = {key: index for index, key in enumerate(keys)}
+    reverse = dict(reversed(tuple(mapping.items())))
+    read = StagedSensorRead("source", StateReadBinding("sensor.source"))
+    first = SensorDefinition(
+        stage_sensor_input(read, stage_mapping_interpretation(mapping)),
+        Location("casa"),
+        "lab.value",
+    )
+    second = replace(
+        first, sensor_input=stage_sensor_input(read, stage_mapping_interpretation(reverse))
+    )
+    assert (
+        _stage(first).semantic_fingerprints["source"]
+        == _stage(second).semantic_fingerprints["source"]
     )
 
 

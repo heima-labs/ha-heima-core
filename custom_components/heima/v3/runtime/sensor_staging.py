@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from hashlib import sha256
 from math import isfinite
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
@@ -11,15 +12,21 @@ from ..contracts.fact_types import FactTypeClaim, validate_fact_type
 from ..contracts.location import Location
 from ..contracts.payloads import PreparedPayload
 from ..contracts.timing import Window
+from .calendar_interpretation import CalendarInterpretation
 from .mapping_interpretation import NO_DEFAULT, MappingInterpretation
-from .numeric_interpretation import NumericInterpretation
+from .numeric_interpretation import BucketInterpretation, NumericInterpretation
 from .person_state_interpretation import PersonStateInterpretation
 from .producer_staging import (
     ComposedFactProducers,
     StaticStateClaim,
     compose_fact_producers,
 )
-from .read_binding_inventory import AttributeReadBinding, ReadBinding, StateReadBinding
+from .read_binding_inventory import (
+    AttributeReadBinding,
+    CalendarWindowReadBinding,
+    ReadBinding,
+    StateReadBinding,
+)
 from .room_staging import StagedRoomInventory, presentation_name_key
 from .sensor_input_staging import StagedSensorInput
 from .topology_staging import StagedTopology
@@ -139,9 +146,97 @@ class SensorCandidate:
     sensors: tuple[SensorDefinition, ...]
     by_id: Mapping[str, SensorDefinition]
     producers: ComposedFactProducers
+    semantic_fingerprints: Mapping[str, str]
 
     def __init__(self) -> None:
         raise TypeError("Stage Sensor definitions before composition")
+
+
+def _sensor_semantic_fingerprint(
+    sensor: SensorDefinition, rooms: StagedRoomInventory, zones: StagedZoneInventory
+) -> str:
+    """Hash the resolved read and fact semantics once during staging."""
+    binding = sensor.sensor_input.read.binding
+    if type(binding) is AttributeReadBinding:
+        read: object = ("attribute", binding.entity_id, binding.attribute)
+    elif type(binding) is CalendarWindowReadBinding:
+        read = ("calendar_windows", binding.entity_id)
+    else:
+        read = ("state", binding.entity_id)
+    interpretation = sensor.sensor_input.interpretation
+    if type(interpretation) is MappingInterpretation:
+        mapping = tuple(
+            sorted((raw, prepared.value) for raw, prepared in interpretation.mapping.items())
+        )
+        default = interpretation.default
+        default_projection = (
+            ("value", default.value) if type(default) is PreparedPayload else ("absent",)
+        )
+        interpreted: object = (
+            "mapping",
+            mapping,
+            default_projection,
+        )
+    elif type(interpretation) is CalendarInterpretation:
+        classifier = interpretation.classifier
+        interpreted = (
+            "calendar",
+            tuple(sorted(classifier._normalized_keywords.items())),
+            classifier.priority_order,
+        )
+    elif type(interpretation) is BucketInterpretation:
+        interpreted = (
+            "bucket",
+            tuple((bucket.label, bucket.upper_bound) for bucket in interpretation.buckets),
+        )
+    elif type(interpretation) is NumericInterpretation:
+        interpreted = ("numeric",)
+    else:
+        interpreted = ("person_state",)
+    contract = sensor.sensor_input.unit_contract
+    units: object = None
+    if contract is not None:
+        ref = contract.conversion_ref
+        units = (
+            contract.source_unit,
+            contract.canonical_unit,
+            contract.source_unit_authority,
+            (ref.conversion_id, ref.version) if ref is not None else None,
+        )
+    where = sensor.where
+    if where.scope == "casa":
+        covered = rooms.room_ids
+    elif where.scope == "room":
+        assert where.room_id is not None
+        covered = frozenset({where.room_id})
+    elif where.scope == "rooms":
+        assert where.room_ids is not None
+        covered = where.room_ids
+    else:
+        assert where.zone_id is not None
+        covered = zones.by_id[where.zone_id].room_ids
+    return sha256(
+        canonical_json_bytes(
+            (
+                sensor.sensor_id,
+                sensor.fact_type,
+                where.key,
+                tuple(sorted(covered)),
+                read,
+                interpreted,
+                units,
+                sensor.sensor_input.expected_unit,
+                sensor.related_opening_id,
+                sensor.max_source_age.seconds if sensor.max_source_age is not None else None,
+                sensor.numeric_bounds,
+                sensor.expected_device_class,
+                sensor.expected_state_class,
+                sensor.reliability,
+                sensor.physical_evidence_admission,
+                sensor.correlation_group,
+            )
+        )
+    ).hexdigest()
 
 
 def _physical_evidence(sensor: SensorDefinition, *, core_person: bool) -> None:
@@ -250,4 +345,14 @@ def stage_sensor_candidates(
     object.__setattr__(result, "sensors", sensors)
     object.__setattr__(result, "by_id", MappingProxyType(by_id))
     object.__setattr__(result, "producers", producers)
+    object.__setattr__(
+        result,
+        "semantic_fingerprints",
+        MappingProxyType(
+            {
+                sensor.sensor_id: _sensor_semantic_fingerprint(sensor, rooms, zones)
+                for sensor in sensors
+            }
+        ),
+    )
     return result
