@@ -1,6 +1,6 @@
 """Pure ephemeral dwell and availability-grace decisions for one Fusion rule."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isfinite
 
 from ..contracts.canonical_json import canonical_json_bytes
@@ -33,6 +33,32 @@ class FusionStabilityDecision:
     commit: HouseFact | None = None
     cancel_token: int | None = None
     arm: FusionDeadline | None = None
+
+
+def rebase_unaffected_fusion_stability(
+    state: FusionStabilityState, new_generation_id: str
+) -> FusionStabilityState:
+    """Carry one unchanged rule's pending elapsed deadline across a cutover."""
+    if type(state) is not FusionStabilityState:
+        raise TypeError("Fusion cutover needs a concrete stability state")
+    if type(new_generation_id) is not str or not new_generation_id:
+        raise ValueError("Fusion cutover needs a nonempty generation id")
+    if new_generation_id == state.generation_id:
+        raise ValueError("Fusion cutover needs a different generation")
+    if state.pending is not None and state.grace is not None:
+        raise ValueError("Fusion cannot retain dwell and grace deadlines together")
+    for deadline in (state.pending, state.grace):
+        if deadline is not None and deadline.generation_id != state.generation_id:
+            raise ValueError("Fusion deadline belongs to another generation")
+    return FusionStabilityState(
+        new_generation_id,
+        state.next_token,
+        state.pending_value,
+        replace(state.pending, generation_id=new_generation_id)
+        if state.pending is not None
+        else None,
+        replace(state.grace, generation_id=new_generation_id) if state.grace is not None else None,
+    )
 
 
 def callback_matches(state: FusionStabilityState, token: int, generation_id: str) -> bool:

@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: unchanged Fusion dwell/grace state
+> can be rebased to a new generation without extending its deadline or
+> accepting an old callback; see final checkpoint and
+> `testing/C1_FUSION_STABILITY_REBASE.md`.
+
 > Latest C1 prerequisite — 2026-10-24: a pure Layer-2 cutover plan now
 > declares previous-cycle self-memory and selects Fusion reset/retention and
 > old timer cancellation; see final checkpoint and
@@ -7008,3 +7013,16 @@ composed commit at a cycle boundary, including retained Fusion deadline
 rearming, while progressing definition/impact records. The numeric Formula
 claim/unit validator decision still awaits Claude. Planning `0ca57a3`
 remained clean and read only. No live HA test, push or merge is claimed.
+
+## Checkpoint — C1 unaffected Fusion stability rebase, 2026-10-24
+
+Added a pure rebase for pending Fusion dwell/grace across a generation
+cutover. Due time, token and pending value survive; the deadline receives
+the new generation id, so an old callback fails its fence. Mixed/stale
+states reject. Focused 12 and full V3 3,639 passed, seed 3145, with two
+benign rewrite warnings. Three selected mutants killed; Ruff lint/format,
+mypy 174 sources and diff check passed. Evidence:
+`testing/C1_FUSION_STABILITY_REBASE.md`. Next: rearm retained elapsed jobs
+and apply the cutover plan after the durable composed commit. Numeric Formula
+claim/unit validation still awaits Claude. Planning `0ca57a3` remained clean
+and read only. No live HA test, push or merge is claimed.

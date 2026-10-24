@@ -1,5 +1,7 @@
 """Ephemeral Fusion dwell/grace decisions preserve fresh-evidence semantics."""
 
+from dataclasses import replace
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -9,9 +11,11 @@ from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.fusion_stability import (
+    FusionDeadline,
     FusionStabilityState,
     advance_fusion_stability,
     callback_matches,
+    rebase_unaffected_fusion_stability,
 )
 from custom_components.heima.v3.runtime.fusion_staging import (
     FactRef,
@@ -147,6 +151,56 @@ def test_generation_token_and_time_validation():
     assert not callback_matches(pending.state, pending.arm.token, "g2")
     with pytest.raises(ValueError, match="monotonic"):
         _advance(rule, _fact(True), None, pending.state, float("nan"))
+
+
+@pytest.mark.parametrize("kind", ["dwell", "grace"])
+def test_unaffected_fusion_cutover_preserves_deadline_and_fences_old_callback(kind):
+    old = FusionDeadline(kind, 123.0, 7, "g1")
+    state = (
+        FusionStabilityState("g1", 7, False, pending=old)
+        if kind == "dwell"
+        else FusionStabilityState("g1", 7, grace=old)
+    )
+    rebased = rebase_unaffected_fusion_stability(state, "g2")
+    new_deadline = rebased.pending if kind == "dwell" else rebased.grace
+    assert rebased.generation_id == "g2"
+    assert rebased.next_token == 7
+    assert rebased.pending_value == state.pending_value
+    assert new_deadline == replace(old, generation_id="g2")
+    assert not callback_matches(rebased, old.token, "g1")
+    assert callback_matches(rebased, old.token, "g2")
+    assert callback_matches(state, old.token, "g1")
+
+
+def test_fusion_cutover_rejects_mixed_or_stale_generation_state():
+    pending = FusionDeadline("dwell", 123.0, 7, "g1")
+    grace = FusionDeadline("grace", 124.0, 8, "g1")
+    with pytest.raises(ValueError, match="different generation"):
+        rebase_unaffected_fusion_stability(FusionStabilityState("g1"), "g1")
+    with pytest.raises(ValueError, match="together"):
+        rebase_unaffected_fusion_stability(
+            FusionStabilityState("g1", 8, pending=pending, grace=grace), "g2"
+        )
+    with pytest.raises(ValueError, match="another generation"):
+        rebase_unaffected_fusion_stability(
+            FusionStabilityState("g1", 7, pending=replace(pending, generation_id="old")),
+            "g2",
+        )
+    assert rebase_unaffected_fusion_stability(
+        FusionStabilityState("g1", 3), "g2"
+    ) == FusionStabilityState("g2", 3)
+
+
+@settings(max_examples=20)
+@given(st.integers(min_value=1, max_value=1000), st.floats(min_value=1, max_value=500))
+def test_property_fusion_cutover_preserves_due_time_and_token(token, due):
+    pending = FusionDeadline("dwell", due, token, "old")
+    result = rebase_unaffected_fusion_stability(
+        FusionStabilityState("old", token, True, pending), "new"
+    )
+    assert result.pending is not None
+    assert (result.pending.due_seconds, result.pending.token) == (due, token)
+    assert result.pending_value is True
 
 
 @settings(max_examples=20)

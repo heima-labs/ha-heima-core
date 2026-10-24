@@ -324,6 +324,9 @@ Le dichiarazioni `previous_cycle` e la selezione dei reset/retention Fusion
 sono preparate da un piano puro verificato in
 `testing/C1_LAYER2_CUTOVER_PLAN.md`; l'applicazione ai proprietari runtime,
 incluso il riarmo dei timer conservati, resta da implementare.
+Il ribinding puro dello stato Fusion non impattato alla nuova generazione
+è verificato in `testing/C1_FUSION_STABILITY_REBASE.md`; il timer deve ancora
+essere riarmato dal proprietario del ciclo al cutover.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il
