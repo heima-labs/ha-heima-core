@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: the reviewed composed SQL command
+> now uses matched settlement through the shared writer host; see final
+> checkpoint and `testing/C1_COMPOSED_WRITER_HANDOFF.md`.
+
 > Latest C1 prerequisite — 2026-10-24: the persisted Layer-2 archive now
 > has a strict canonical envelope reader; typed bootstrap restaging remains;
 > see final checkpoint and `testing/C1_LAYER2_ARCHIVE_ENVELOPE.md`.
@@ -7211,3 +7215,17 @@ formula registries, then restage with fresh HA snapshots. The numeric
 Formula claim/unit validator contract still awaits Claude. Planning
 `0ca57a3` remained clean and read only. No live HA test, push or merge is
 claimed.
+
+## Checkpoint — C1 composed writer handoff, 2026-10-24
+
+A reviewed composed SQL command now uses the shared writer host with
+matched attempt settlement before exposing its result. First commit reports
+mutation; exact retries are no-ops. A failed command stays retained until
+explicit retry or abandonment, and another command cannot displace it.
+Focused 3 and full V3 3,688 passed, seed 3145, with two benign rewrite
+warnings. Three selected mutants killed; Ruff lint/format, mypy 179 sources
+and diff check passed. Evidence: `testing/C1_COMPOSED_WRITER_HANDOFF.md`.
+Next: connect authenticated Layer-8 command ingress, validated cross-layer
+records and cycle-boundary owner activation. Numeric Formula claim/unit
+validation still awaits Claude. Planning `0ca57a3` remained clean and read
+only. No live HA test, push or merge is claimed.

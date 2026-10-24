@@ -363,6 +363,9 @@ La verifica del preview e della conferma è ora eseguita nella transazione
 SQLite del manifest, con retry identico senza scritture; prova in
 `testing/C1_CONFIRMED_COMPOSED_SQL.md`. Restano autenticazione del comando,
 validazione cross-layer e swap degli owner al confine del ciclo.
+Il comando composto passa ora nel writer host condiviso e rende il risultato
+solo dopo settlement abbinato; prova in
+`testing/C1_COMPOSED_WRITER_HANDOFF.md`.
 
 I produttori core derivati da `Person` ora generano un Sensor di evidenza per
 persona, la Fusion `presence.household` per i soli residenti tracciati e il
