@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: SQLite declaration audit now provides
+> atomic revision checks, exact operation-id retries and restart reads; see
+> final checkpoint and `testing/C1_DECLARATION_SQLITE.md`. Writer-host and
+> authenticated websocket command wiring remain.
+
 > Latest C1 prerequisite — 2026-10-24: backend admission prepares panel
 > household declarations and revision-checked ends from authenticated roles;
 > see final checkpoint and `testing/C1_DECLARATION_COMMANDS.md`.
@@ -6851,3 +6856,18 @@ Ruff lint/format, mypy 170 sources and diff check passed. Evidence:
 storage and atomic revision checks, then connect the command boundary.
 Numeric Formula claim-context decision awaits Claude. Planning `0ca57a3`
 remained read only. No active generation is claimed. No push/merge.
+
+## Checkpoint — C1 SQLite household declaration audit, 2026-10-24
+
+Added append-only SQLite declaration revisions with atomic create/end
+compare-and-swap, exact `operation_id` retry results, restart rehydration and
+active-at-time filtering. Ended and expired declarations stay in audit but
+are absent from current reads. The writer host still needs to dispatch these
+operations from authenticated Layer-8 commands; no active generation is
+claimed. Focused storage tests 7 and full V3 3,602 passed, seed 3145, with
+two benign rewrite warnings. Three selected mutants killed; Ruff lint/format,
+mypy 171 sources and diff check passed. Evidence:
+`testing/C1_DECLARATION_SQLITE.md`. Next: wire the durable command/result
+boundary, then finish C1 generation composition and activation handoff.
+Numeric Formula claim-context decision awaits Claude. Planning `0ca57a3`
+remained read only. No push/merge.
