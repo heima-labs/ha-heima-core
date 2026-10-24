@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 prerequisite — 2026-10-24: declaration SQL commands now use a
+> matched writer-host settlement before returning a result; see final
+> checkpoint and `testing/C1_DECLARATION_WRITER.md`. HA websocket ingress and
+> runtime publication remain.
+
 > Latest C1 prerequisite — 2026-10-24: SQLite declaration audit now provides
 > atomic revision checks, exact operation-id retries and restart reads; see
 > final checkpoint and `testing/C1_DECLARATION_SQLITE.md`. Writer-host and
@@ -6871,3 +6876,17 @@ mypy 171 sources and diff check passed. Evidence:
 boundary, then finish C1 generation composition and activation handoff.
 Numeric Formula claim-context decision awaits Claude. Planning `0ca57a3`
 remained read only. No push/merge.
+
+## Checkpoint — C1 declaration writer handoff, 2026-10-24
+
+Added matched writer-host dispatch/settlement for declaration SQL commands.
+A mutating commit yields a result only after durable completion; exact replay
+is a no-op with the first result. Failed work stays retained until explicit
+retry or abandonment; a later command may recover the worker explicitly.
+Focused writer tests 3 and full V3 3,605 passed, seed 3145, with two benign
+rewrite warnings. Three selected mutants killed; Ruff lint/format, mypy 172
+sources and diff check passed. Evidence: `testing/C1_DECLARATION_WRITER.md`.
+Next: authenticated HA websocket ingress and cycle projection, plus the
+remaining C1 composed generation activation. Numeric Formula claim-context
+decision awaits Claude. Planning `0ca57a3` remained read only. No active
+generation is claimed. No push/merge.

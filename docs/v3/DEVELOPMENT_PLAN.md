@@ -316,8 +316,10 @@ La preparazione dei comandi di dichiarazione `household/declare` e
 il loro ingresso autenticato e l'uso del writer host restano da collegare.
 Lo storage SQLite append only delle dichiarazioni, con revisione atomica,
 retry esatto per `operation_id` e lettura dopo restart, è verificato in
-`testing/C1_DECLARATION_SQLITE.md`; resta collegarlo al writer host e al
-comando websocket autenticato.
+`testing/C1_DECLARATION_SQLITE.md`.
+Il handoff transazionale al writer host è verificato in
+`testing/C1_DECLARATION_WRITER.md`; resta il comando websocket autenticato
+e la pubblicazione verso il valutatore del ciclo.
 
 Primo sottoblocco Actuator candidato: endpoint/Opening/canale e identità
 Recovery congelate in `testing/C1_ACTUATOR_CANDIDATE.md`. Fusion, registro
