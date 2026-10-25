@@ -8,6 +8,7 @@ from custom_components.heima.v3.contracts.fact_types import FactTypeClaim
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.learning_fact_slot import (
     FactSlot,
+    ResolvedFactSlot,
     resolve_state_fact_slot,
 )
 from custom_components.heima.v3.runtime.producer_staging import (
@@ -39,6 +40,12 @@ def resolve(slot, *, room_ids=frozenset({"kitchen"}), zone_ids=frozenset({"downs
 def test_exact_state_slot_resolves_with_owner():
     resolved = resolve(FactSlot("temperature.indoor", Location("room", room_id="kitchen")))
     assert resolved.owner_id == "sensor.temp"
+
+
+def test_resolved_state_slot_cannot_be_fabricated_without_claim_validation():
+    slot = FactSlot("temperature.indoor", Location("room", room_id="kitchen"))
+    with pytest.raises(TypeError, match="Resolve a state FactSlot"):
+        ResolvedFactSlot(slot, "unverified.owner")
 
 
 @pytest.mark.parametrize(

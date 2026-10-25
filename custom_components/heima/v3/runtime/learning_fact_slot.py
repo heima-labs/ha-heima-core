@@ -24,10 +24,13 @@ class FactSlot:
         Location.__post_init__(self.where)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, init=False)
 class ResolvedFactSlot:
     source: FactSlot
     owner_id: str
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        raise TypeError("Resolve a state FactSlot against composed claims")
 
 
 def resolve_state_fact_slot(
@@ -74,4 +77,7 @@ def resolve_state_fact_slot(
         for claim in producers.state_claims
     ):
         raise ValueError("FactSlot has no exact state producer")
-    return ResolvedFactSlot(slot, owner_id)
+    resolved = object.__new__(ResolvedFactSlot)
+    object.__setattr__(resolved, "source", slot)
+    object.__setattr__(resolved, "owner_id", owner_id)
+    return resolved

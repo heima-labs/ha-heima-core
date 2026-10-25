@@ -13,3 +13,11 @@ locations with their owner, then define/stage `SampleBinding` with the
 registered learning-type validator, value-domain checks and Layer-0
 retention/current-buffer requirements before exporting validated consumer
 references to Layer 0 §4.7.
+
+Addendum: the resolved state-slot result now rejects direct construction,
+preserving its claim-validation boundary. A regression first demonstrated
+that the prior constructor accepted an arbitrary owner. The corrected test
+passed (10 focused FactSlot tests), and a temporary guard-removal mutation was
+killed and restored. The combined V3 run passed 3,922 tests with Hypothesis
+seed 3145, excluding the concurrently developed CA4-158 test module; Ruff,
+focused format, mypy 200 sources and diff check passed.
