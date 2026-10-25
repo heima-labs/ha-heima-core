@@ -7417,3 +7417,17 @@ Ruff lint/focused format, mypy 189 sources and diff check passed. Evidence:
 candidate owner after the core structured-claim and Formula self-memory
 contract clarifications. Planning `1aba40d` stayed clean/read only. No live
 HA test, push or merge.
+
+## Checkpoint — C1 quantitative Sensor archive decode, 2026-10-25
+
+Added a typed restart decoder for Numeric and Bucket Sensors. It reconstructs
+unit contracts from the current core registry, verifies exact HA state-unit
+metadata from a fresh snapshot, preserves declared attribute units, and
+rejects changed conversion versions or invalid archived shapes. Focused 13
+and full V3 3,821 passed, seed 3145; three selected mutants killed. Ruff
+lint/focused format, mypy 190 sources and diff check passed. Evidence:
+`testing/C1_QUANTITATIVE_SENSOR_ARCHIVE_DECODE.md`. This decoder is not yet
+wired into the combined archive restager; mixed Sensor inventory and fresh
+source-unit snapshot plumbing remain. The structured core-claim and Formula
+self-memory clarifications are still pending. Planning `1aba40d` stayed
+clean/read only. No live HA test, push or merge.
