@@ -7485,3 +7485,14 @@ Ruff lint/focused format, mypy 193 sources and diff check passed. Evidence:
 still invoke the adapter. Formula staging still awaits the structured core
 claim and self-memory spec clarifications; planning `1aba40d` stayed clean/read
 only. No live HA test, push or merge.
+
+## Open specification clarification — empty Calendar classifier, 2026-10-25
+
+Layer 2 §4 and the existing runtime test permit `KeywordClassifier({}, [])` as
+an explicit always-unavailable Calendar interpretation. CA4-153 Layer 1 §3
+requires every categorical `FactValueContract` to have a nonempty vocabulary;
+`derive_sensor_value_contract` therefore rejects that otherwise valid Calendar
+Sensor during candidate staging. Asked the developer whether planning should
+reject the empty Calendar configuration or define an explicit contract for an
+always-unavailable output. Do not change either rule until resolved. The prior
+structured core-claim and Formula self-memory clarifications also remain open.
