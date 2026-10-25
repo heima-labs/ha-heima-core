@@ -13,6 +13,7 @@ from ..runtime.mapping_interpretation import (
 )
 from ..runtime.read_binding_inventory import (
     AttributeReadBinding,
+    CalendarWindowReadBinding,
     ReadBinding,
     StagedSensorRead,
     StateReadBinding,
@@ -98,6 +99,11 @@ def _read(value: object) -> StagedSensorRead:
         binding = AttributeReadBinding(
             cast(str, fields["entity_id"]), cast(str, fields["attribute"])
         )
+    elif kind == f"{CalendarWindowReadBinding.__module__}.{CalendarWindowReadBinding.__qualname__}":
+        fields = _record(raw_binding, CalendarWindowReadBinding, {"entity_id", "source"})
+        if fields["source"] != "calendar_windows":
+            raise ValueError("Sensor archive calendar binding has an unknown source")
+        binding = CalendarWindowReadBinding(cast(str, fields["entity_id"]))
     else:
         raise ValueError("Sensor archive has an unsupported read binding")
     return StagedSensorRead(cast(str, row["sensor_id"]), binding)

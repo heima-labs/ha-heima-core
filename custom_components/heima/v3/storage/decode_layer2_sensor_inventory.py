@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from ..runtime.calendar_interpretation import CalendarInterpretation
 from ..runtime.mapping_interpretation import MappingInterpretation
 from ..runtime.numeric_interpretation import (
     BucketInterpretation,
@@ -12,6 +13,7 @@ from ..runtime.numeric_interpretation import (
 from ..runtime.registry_candidate import RegistryDefinitions
 from ..runtime.sensor_input_staging import StagedSensorInput
 from ..runtime.sensor_staging import SensorDefinition
+from .decode_layer2_calendar_sensor import decode_layer2_calendar_sensor
 from .decode_layer2_mapping_sensor import _record
 from .decode_layer2_mapping_sensor import _sensor as _mapping_sensor
 from .decode_layer2_quantitative_sensor import _sensor as _quantitative_sensor
@@ -30,7 +32,7 @@ def decode_layer2_sensor_inventory(
     unit_registry: CoreUnitConversionRegistry | None = None,
     staged_source_units: Mapping[str, str] | None = None,
 ) -> DecodedSensorInventory:
-    """Decode Mapping/Numeric/Bucket Sensors; reject unsupported variants."""
+    """Decode Mapping/Numeric/Bucket/Calendar Sensors; reject other variants."""
     if type(archive) is not Layer2DefinitionArchive:
         raise TypeError("Sensor restart needs a Layer-2 archive")
     root = _decode(archive.definitions_bytes)
@@ -86,6 +88,8 @@ def decode_layer2_sensor_inventory(
         kind = interpretation.get("$type")
         if kind == f"{MappingInterpretation.__module__}.{MappingInterpretation.__qualname__}":
             sensors.append(_mapping_sensor(item))
+        elif kind == f"{CalendarInterpretation.__module__}.{CalendarInterpretation.__qualname__}":
+            sensors.append(decode_layer2_calendar_sensor(item))
         elif kind in (
             f"{NumericInterpretation.__module__}.{NumericInterpretation.__qualname__}",
             f"{BucketInterpretation.__module__}.{BucketInterpretation.__qualname__}",

@@ -14,6 +14,10 @@ from custom_components.heima.v3.runtime.actuator_staging import (
     ActuatorDefinition,
     CoreChannelBinding,
 )
+from custom_components.heima.v3.runtime.calendar_interpretation import (
+    stage_calendar_interpretation,
+    stage_keyword_classifier,
+)
 from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
 from custom_components.heima.v3.runtime.fusion_staging import DirectStrategy, FactRef, FusionRule
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
@@ -23,6 +27,7 @@ from custom_components.heima.v3.runtime.numeric_interpretation import (
     stage_quantitative_unit_contract,
 )
 from custom_components.heima.v3.runtime.read_binding_inventory import (
+    CalendarWindowReadBinding,
     StagedSensorRead,
     StateReadBinding,
 )
@@ -204,6 +209,72 @@ def test_mixed_sensor_inventory_restages_in_original_order(order):
             unit_registry=registry,
             staged_source_units={"sensor.temperature": "°F"},
         )
+
+
+def test_calendar_sensor_restages_with_keyword_priority_and_vocabulary():
+    classifier = stage_keyword_classifier(
+        {"holiday": ["vacation"], "work": ["meeting"]}, ["holiday", "work"]
+    )
+    calendar = SensorDefinition(
+        stage_sensor_input(
+            StagedSensorRead("agenda", CalendarWindowReadBinding("calendar.home")),
+            stage_calendar_interpretation(classifier),
+        ),
+        HOUSE,
+        "lab.agenda",
+        recovery_observation="observed",
+    )
+    definitions = RegistryDefinitions(
+        (Room("living", None, "Living", 0),),
+        (),
+        (),
+        (),
+        (),
+        (calendar,),
+        (),
+        (),
+        (),
+        GuestStayDefaults(("living",)),
+    )
+    snapshot = replace(SNAPSHOT, calendar_ids=frozenset({"calendar.home"}))
+    candidate = stage_registry_candidate(
+        "layer2-calendar", definitions, snapshot, core_channel_bindings=(CORE,)
+    )
+    record = stage_layer2_registry_record(candidate)
+    archive = read_layer2_definition_archive(
+        StoredLayerDefinition(record.ref, record.definition_bytes)
+    )
+    resumed = restage_supported_layer2_archive(archive, snapshot, core_channel_bindings=(CORE,))
+    assert resumed.definition_fingerprint == candidate.definition_fingerprint
+    assert resumed.sensors.value_contracts == candidate.sensors.value_contracts
+    assert (
+        resumed.sensors.sensors[0].sensor_input.interpretation.classifier.classify(
+            ("meeting", "vacation")
+        )
+        == "holiday"
+    )
+
+    raw = json.loads(archive.definitions_bytes)
+    classifier_fields = raw["$fields"]["sensors"][0]["$fields"]["sensor_input"]["$fields"][
+        "interpretation"
+    ]["$fields"]["classifier"]["$fields"]
+    classifier_fields["priority_order"] = ["holiday"]
+    altered = replace(archive, definitions_bytes=canonical_json_bytes(raw))
+    with pytest.raises(ValueError, match="exactly once"):
+        restage_supported_layer2_archive(altered, snapshot, core_channel_bindings=(CORE,))
+
+    raw = json.loads(archive.definitions_bytes)
+    calendar_input = raw["$fields"]["sensors"][0]["$fields"]["sensor_input"]["$fields"]
+    calendar_input["unit_contract"] = {"unknown": True}
+    altered = replace(archive, definitions_bytes=canonical_json_bytes(raw))
+    with pytest.raises(ValueError, match="cannot carry a unit contract"):
+        restage_supported_layer2_archive(altered, snapshot, core_channel_bindings=(CORE,))
+
+    raw = json.loads(archive.definitions_bytes)
+    raw["$fields"]["sensors"][0]["$fields"]["sensor_input"]["$fields"]["expected_unit"] = "°C"
+    altered = replace(archive, definitions_bytes=canonical_json_bytes(raw))
+    with pytest.raises(ValueError, match="cannot carry a unit contract"):
+        restage_supported_layer2_archive(altered, snapshot, core_channel_bindings=(CORE,))
 
 
 @given(st.sampled_from(["never", "reconcile", "require_confirmation"]))

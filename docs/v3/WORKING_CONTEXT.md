@@ -7445,3 +7445,17 @@ archive decoding, unsupported Sensor variants and the HA adapter that supplies
 the fresh unit snapshot remain; the structured core-claim and Formula
 self-memory clarifications are still pending. Planning `1aba40d` stayed
 clean/read only. No live HA test, push or merge.
+
+## Checkpoint — C1 Calendar Sensor archive decode, 2026-10-25
+
+The supported restart path now decodes Calendar Sensors through the existing
+keyword-classifier and input staging rules, preserves priority and value
+contracts, and rejects archived units or incomplete vocabulary. The shared
+read decoder accepts CalendarWindowReadBinding while still validating source
+tags. Focused 34 and full V3 3,823 passed, seed 3145; three selected mutants
+killed. Ruff lint/focused format, mypy 192 sources and diff check passed.
+Evidence: `testing/C1_CALENDAR_SENSOR_ARCHIVE_DECODE.md`. PersonState is a
+core-only interpretation; Formula archive decoding and the HA adapter for
+fresh quantitative source-unit snapshots remain. The structured core-claim
+and Formula self-memory clarifications are still pending. Planning `1aba40d`
+stayed clean/read only. No live HA test, push or merge.
