@@ -6,12 +6,13 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.formula_registry import (
     CoreFormulaRegistry,
     RegisteredFormula,
-    ResolvedFormulaBinding,
+    ResolvedFormulaPlan,
 )
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
@@ -152,7 +153,7 @@ def test_fusion_semantic_fingerprint_changes_with_stability_and_spatial_coverage
     )
 
 
-def _formulas(*, validator=None, min_inputs=1, version="1"):
+def _formulas(*, validator=None, declarer=None, min_inputs=1, version="1"):
     registry = CoreFormulaRegistry()
     registry.register(
         RegisteredFormula(
@@ -161,8 +162,11 @@ def _formulas(*, validator=None, min_inputs=1, version="1"):
             min_inputs,
             "inherit_input",
             lambda configuration: configuration,
+            declarer or (lambda _compiled, _partial: FactValueContract("boolean")),
             validator
-            or (lambda _rule, _strategy, compiled: ResolvedFormulaBinding(compiled)),
+            or (lambda _rule, _strategy, compiled, _contracts: ResolvedFormulaPlan(
+                compiled, FactValueContract("boolean")
+            )),
             lambda _facts, _compiled: None,
         )
     )
@@ -179,6 +183,57 @@ def _rule(name, inputs, produces, where=HOUSE, strategy=None, stability=None):
         where,
         stability,
     )
+
+
+def test_formula_declares_output_before_validating_self_memory_in_dag_order():
+    seen = []
+    boolean = FactValueContract("boolean")
+
+    def declare(_compiled, partial):
+        seen.append(("declare", partial))
+        assert partial == (boolean, None)
+        return boolean
+
+    def validate(_rule, _strategy, compiled, contracts):
+        seen.append(("validate", contracts))
+        assert contracts == (boolean, boolean)
+        return ResolvedFormulaPlan(compiled, boolean, frozenset({1}))
+
+    registry = CoreFormulaRegistry()
+    registry.register(RegisteredFormula(
+        formula_id="core.memory", implementation_version="1", min_inputs=1,
+        confidence_mode="inherit_input", compile_configuration=lambda payload: payload,
+        declare_output_contract=declare, validate_binding=validate,
+        compute=lambda _facts, _compiled: None,
+    ))
+    registry.freeze()
+    rule = _rule(
+        "memory", (FactRef("motion.seen", LIVING), FactRef("house.memory", HOUSE, True)),
+        "house.memory", HOUSE, FormulaStrategy("core.memory"),
+    )
+    candidate = _stage(rule, formulas=registry)
+    assert seen == [("declare", (boolean, None)), ("validate", (boolean, boolean))]
+    assert candidate.value_contracts[("house.memory", HOUSE)] == boolean
+
+
+def test_formula_validator_cannot_change_declared_output_contract():
+    rule = _rule(
+        "f", (FactRef("motion.seen", LIVING),), "house.formula", HOUSE,
+        FormulaStrategy("test.formula"),
+    )
+    with pytest.raises(ValueError, match="declared output contract"):
+        _stage(rule, formulas=_formulas(validator=lambda _r, _s, compiled, _contracts:
+            ResolvedFormulaPlan(compiled, FactValueContract("numeric", canonical_unit="1"))))
+
+
+def test_formula_cannot_declare_structured_output():
+    rule = _rule(
+        "f", (FactRef("motion.seen", LIVING),), "house.formula", HOUSE,
+        FormulaStrategy("test.formula"),
+    )
+    with pytest.raises(ValueError, match="structured output"):
+        _stage(rule, formulas=_formulas(declarer=lambda _compiled, _partial:
+            FactValueContract("structured", schema_id="household.guest_stay.v1")))
 
 
 def test_fusion_semantic_fingerprint_tracks_quorum_policy_and_formula_version():
@@ -394,11 +449,12 @@ def test_temporal_or_unregistered_formula_rule_is_rejected():
 def test_formula_compiles_frozen_configuration_and_records_versioned_plan():
     seen = []
 
-    def validate(rule, strategy, compiled):
+    def validate(rule, strategy, compiled, contracts):
         seen.append((rule.fusion_id, strategy.formula_id, compiled))
+        assert contracts == (FactValueContract("boolean"),)
         with pytest.raises(TypeError):
             compiled["nested"][0]["value"] = 4
-        return ResolvedFormulaBinding(compiled)
+        return ResolvedFormulaPlan(compiled, FactValueContract("boolean"))
 
     source = {"nested": [{"value": 3}]}
     rule = _rule(
@@ -415,13 +471,13 @@ def test_formula_compiles_frozen_configuration_and_records_versioned_plan():
     assert plan.formula_id == "test.formula"
     assert plan.implementation_version == "1"
     assert plan.configuration_json == b'{"nested":[{"value":3}]}'
-    assert plan.binding.compiled_configuration["nested"][0]["value"] == 3
+    assert plan.binding.configuration["nested"][0]["value"] == 3
 
 
 def test_formula_previous_cycle_requires_exact_authorized_self_memory():
     permitted = _formulas(
-        validator=lambda _rule, _strategy, compiled: ResolvedFormulaBinding(
-            compiled, frozenset({1})
+        validator=lambda _rule, _strategy, compiled, _contracts: ResolvedFormulaPlan(
+            compiled, FactValueContract("boolean"), frozenset({1})
         )
     )
     rule = _rule(
@@ -472,8 +528,8 @@ def test_formula_destination_rule_is_core_declared():
     with pytest.raises(ValueError, match="does not cover"):
         _stage(rule, formulas=_formulas())
     first_input = _formulas(
-        validator=lambda _rule, _strategy, compiled: ResolvedFormulaBinding(
-            compiled, destination_rule="first_input"
+        validator=lambda _rule, _strategy, compiled, _contracts: ResolvedFormulaPlan(
+            compiled, FactValueContract("boolean"), destination_rule="first_input"
         )
     )
     assert _stage(rule, formulas=first_input).evaluation_order == ("difference",)
@@ -516,7 +572,7 @@ def test_formula_registration_and_compilation_fail_closed():
             ),
             formulas=_formulas(),
         )
-    with pytest.raises(TypeError, match="resolved binding"):
+    with pytest.raises(TypeError, match="resolved plan"):
         _stage(rule, formulas=_formulas(validator=lambda *_args: None))
 
 

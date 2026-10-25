@@ -5,6 +5,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.fact_sources import FactSource
+from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.formula_registry import (
@@ -13,7 +14,7 @@ from custom_components.heima.v3.runtime.formula_registry import (
     CoreFormulaRegistry,
     InheritedFormulaResult,
     RegisteredFormula,
-    ResolvedFormulaBinding,
+    ResolvedFormulaPlan,
     evaluate_formula_result,
     freeze_formula_configuration,
 )
@@ -26,7 +27,10 @@ def _formula(formula_id="core.test", **changes):
         "min_inputs": 1,
         "confidence_mode": "inherit_input",
         "compile_configuration": lambda value: value,
-        "validate_binding": lambda _rule, _strategy, compiled: ResolvedFormulaBinding(compiled),
+        "declare_output_contract": lambda _compiled, _partial: FactValueContract("boolean"),
+        "validate_binding": lambda _rule, _strategy, compiled, _contracts: ResolvedFormulaPlan(
+            compiled, FactValueContract("boolean")
+        ),
         "compute": lambda _facts, _compiled: None,
     }
     fields.update(changes)
@@ -45,8 +49,16 @@ def _fact(value=2, *, available=True, confidence=0.75):
     ).fact
 
 
-def _evaluate(formula, *facts):
-    return evaluate_formula_result(formula, facts, ResolvedFormulaBinding(None))
+def _evaluate(formula, *facts, contract=None):
+    return evaluate_formula_result(
+        formula, facts, ResolvedFormulaPlan(None, contract or FactValueContract("boolean"))
+    )
+
+
+def test_runtime_rejects_value_outside_declared_output_contract():
+    formula = _formula(compute=lambda _facts, _config: InheritedFormulaResult(1, 0))
+    result = _evaluate(formula, _fact())
+    assert not result.available and result.contract_violation
 
 
 def test_core_registry_freezes_once_and_rejects_late_or_duplicate_registration():
@@ -133,12 +145,22 @@ def test_formula_result_modes_and_unavailable_floor():
         floor=0.2,
         compute=lambda _facts, _plan: ContinuousFormulaResult(12.0, 3.0),
     )
-    assert _evaluate(continuous, available).confidence == 0.7
+    assert (
+        _evaluate(
+            continuous, available, contract=FactValueContract("numeric", canonical_unit="1")
+        ).confidence
+        == 0.7
+    )
     categorical = _formula(
         confidence_mode="categorical",
         compute=lambda _facts, _plan: CategoricalFormulaResult("open", 2, 4),
     )
-    assert _evaluate(categorical, available).confidence == 0.5
+    assert (
+        _evaluate(
+            categorical, available, contract=FactValueContract("categorical", ("open",))
+        ).confidence
+        == 0.5
+    )
 
 
 @pytest.mark.parametrize(
@@ -179,7 +201,12 @@ def test_formula_receives_ordered_complete_inputs_above_available_floor():
         return InheritedFormulaResult("derived", 0)
 
     formula = _formula(min_inputs=1, compute=compute)
-    evaluation = _evaluate(formula, _fact(5), _fact(available=False))
+    evaluation = _evaluate(
+        formula,
+        _fact(5),
+        _fact(available=False),
+        contract=FactValueContract("categorical", ("derived",)),
+    )
     assert evaluation.available
     assert seen == [((5, True), (None, False))]
 

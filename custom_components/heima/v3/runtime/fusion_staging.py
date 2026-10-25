@@ -10,12 +10,13 @@ from typing import TYPE_CHECKING, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_types import FactTypeClaim, validate_fact_type
+from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.location import Location
 from ..contracts.timing import Window
 from .formula_registry import (
     CoreFormulaRegistry,
     RegisteredFormula,
-    ResolvedFormulaBinding,
+    ResolvedFormulaPlan,
     freeze_formula_configuration,
 )
 from .producer_staging import (
@@ -173,7 +174,7 @@ class StagedFormulaPlan:
     formula_id: str
     implementation_version: str
     configuration_json: bytes
-    binding: ResolvedFormulaBinding
+    binding: ResolvedFormulaPlan
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -186,6 +187,7 @@ class FusionCandidate:
     stability_paths: Mapping[str, StabilityPathSummary]
     formula_plans: Mapping[str, StagedFormulaPlan]
     semantic_fingerprints: Mapping[str, str]
+    value_contracts: Mapping[tuple[str, Location], FactValueContract]
 
     def __init__(self) -> None:
         raise TypeError("Stage Fusion rules before composition")
@@ -271,6 +273,7 @@ def _fusion_semantic_fingerprint(
             formula_plan.formula_id,
             formula_plan.implementation_version,
             formula_plan.configuration_json.decode("utf-8"),
+            formula_plan.binding.output_contract,
             tuple(sorted(formula_plan.binding.permitted_previous_positions)),
             formula_plan.binding.destination_rule,
         )
@@ -427,7 +430,7 @@ def stage_fusion_candidates(
     person_plan: "PersonProducerPlan | None" = None,
     core_context_claims: tuple[StaticStateClaim, ...] = (),
 ) -> FusionCandidate:
-    """Resolve non-formula rules and precompute one deterministic DAG order."""
+    """Resolve all rule contracts in one deterministic Fusion DAG order."""
     from .person_producers import PersonProducerPlan
 
     if type(rules) is not tuple or type(sensors) is not SensorCandidate:
@@ -494,49 +497,20 @@ def stage_fusion_candidates(
     for rule in rules:
         if any((ref.fact_type, ref.where) in structured_core_keys for ref in rule.inputs):
             raise ValueError("Fusion cannot bind a structured input")
-        plan = None
         if type(rule.strategy) is FormulaStrategy:
             if type(formulas) is not CoreFormulaRegistry:
                 raise ValueError(
                     "Formula Fusion requires a registered core formula binding"
                 )
-            registered: RegisteredFormula = formulas.resolve(rule.strategy.formula_id)
-            if registered.min_inputs > len(rule.inputs):
-                raise ValueError(
-                    "Formula available-input floor exceeds configured inputs"
-                )
-            configuration = freeze_formula_configuration(rule.strategy.configuration)
-            compiled = registered.compile_configuration(configuration)
-            binding = registered.validate_binding(rule, rule.strategy, compiled)
-            if type(binding) is not ResolvedFormulaBinding:
-                raise TypeError("Core formula validator must return a resolved binding")
-            binding.__post_init__()
-            actual_previous = frozenset(
-                index for index, ref in enumerate(rule.inputs) if ref.previous_cycle
-            )
-            if binding.permitted_previous_positions != actual_previous:
-                raise ValueError(
-                    "Core formula did not authorize exact previous-cycle positions"
-                )
-            plan = StagedFormulaPlan(
-                registered.formula_id,
-                registered.implementation_version,
-                canonical_json_bytes(configuration),
-                binding,
-            )
-            formula_plans[rule.fusion_id] = plan
-        _validate_strategy(rule, rooms, zones, plan)
-        for index, ref in enumerate(rule.inputs):
+        else:
+            _validate_strategy(rule, rooms, zones, None)
+        for ref in rule.inputs:
             if ref.previous_cycle:
-                if type(rule.strategy) is not FormulaStrategy or plan is None:
+                if type(rule.strategy) is not FormulaStrategy:
                     raise ValueError(
                         "Previous-cycle Fusion needs a registered formula self-memory"
                     )
-                if (
-                    index not in plan.binding.permitted_previous_positions
-                    or ref.fact_type != rule.produces
-                    or ref.where != rule.where
-                ):
+                if ref.fact_type != rule.produces or ref.where != rule.where:
                     raise ValueError(
                         "Previous-cycle Fusion must be authorized exact self-memory"
                     )
@@ -562,6 +536,68 @@ def stage_fusion_candidates(
                 heappush(ready, dependent)
     if len(order) != len(by_id):
         raise ValueError("Fusion current-cycle dependency graph has a cycle")
+    from .declared_context_staging import declared_context_value_contracts
+    from .fusion_value_contract import resolve_nonformula_value_contract
+
+    contracts = dict(sensors.value_contracts)
+    core_contracts = declared_context_value_contracts()
+    for key in structured_core_keys:
+        contracts[key] = core_contracts[key]
+    if person_plan is not None and person_plan.initial_unavailable_claim is not None:
+        contracts[("presence.household", Location("casa"))] = FactValueContract("boolean")
+    for fusion_id in order:
+        rule = by_id[fusion_id]
+        partial: list[FactValueContract | None] = []
+        for ref in rule.inputs:
+            if ref.previous_cycle:
+                partial.append(None)
+            else:
+                key = (ref.fact_type, ref.where)
+                if key not in contracts:
+                    raise ValueError("Fusion input value contract is unavailable in DAG order")
+                partial.append(contracts[key])
+        strategy = rule.strategy
+        if type(strategy) is FormulaStrategy:
+            assert formulas is not None
+            registered: RegisteredFormula = formulas.resolve(strategy.formula_id)
+            if registered.min_inputs > len(rule.inputs):
+                raise ValueError("Formula available-input floor exceeds configured inputs")
+            configuration = freeze_formula_configuration(strategy.configuration)
+            compiled = registered.compile_configuration(configuration)
+            declared = registered.declare_output_contract(compiled, tuple(partial))
+            if type(declared) is not FactValueContract:
+                raise TypeError("Formula declarer must return a value contract")
+            declared.__post_init__()
+            if declared.kind == "structured":
+                raise ValueError("Formula cannot declare a structured output")
+            input_contracts = tuple(declared if item is None else item for item in partial)
+            if any(item.kind == "structured" for item in input_contracts):
+                raise ValueError("Formula cannot bind a structured input")
+            binding = registered.validate_binding(rule, strategy, compiled, input_contracts)
+            if type(binding) is not ResolvedFormulaPlan:
+                raise TypeError("Core Formula validator must return a resolved plan")
+            binding.__post_init__()
+            if binding.output_contract != declared:
+                raise ValueError("Formula validator changed its declared output contract")
+            actual_previous = frozenset(
+                index for index, ref in enumerate(rule.inputs) if ref.previous_cycle
+            )
+            if binding.permitted_previous_positions != actual_previous:
+                raise ValueError("Core formula did not authorize exact previous-cycle positions")
+            plan = StagedFormulaPlan(
+                registered.formula_id,
+                registered.implementation_version,
+                canonical_json_bytes(configuration),
+                binding,
+            )
+            _validate_strategy(rule, rooms, zones, plan)
+            formula_plans[fusion_id] = plan
+            output_contract = declared
+        else:
+            output_contract = resolve_nonformula_value_contract(
+                strategy, tuple(item for item in partial if item is not None)
+            )
+        contracts[(rule.produces, rule.where)] = output_contract
     type_claims = tuple(
         FactTypeClaim(fact_type, "layer2.registry", "state")
         for fact_type in sorted({claim.fact_type for claim in claims})
@@ -586,6 +622,7 @@ def stage_fusion_candidates(
         _summarize_stability_paths(tuple(order), by_id, output_by_key),
     )
     object.__setattr__(result, "formula_plans", MappingProxyType(formula_plans))
+    object.__setattr__(result, "value_contracts", MappingProxyType(contracts))
     object.__setattr__(
         result,
         "semantic_fingerprints",

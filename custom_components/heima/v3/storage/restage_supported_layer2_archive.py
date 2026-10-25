@@ -2,6 +2,7 @@
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..runtime.actuator_staging import CoreChannelBinding
+from ..runtime.formula_registry import CoreFormulaRegistry
 from ..runtime.numeric_interpretation import CoreUnitConversionRegistry
 from ..runtime.registry_candidate import (
     RegistryCandidate,
@@ -11,7 +12,7 @@ from ..runtime.registry_candidate import (
 )
 from .decode_layer2_actuator import decode_layer2_actuator_definitions
 from .decode_layer2_context import decode_layer2_context_definitions
-from .decode_layer2_fusion import decode_layer2_nonformula_fusions
+from .decode_layer2_fusion import decode_layer2_fusions
 from .decode_layer2_sensor_inventory import decode_layer2_sensor_inventory
 from .decode_layer2_spatial import decode_layer2_spatial_definitions
 from .layer2_definition_archive import Layer2DefinitionArchive
@@ -24,8 +25,9 @@ def restage_supported_layer2_archive(
     *,
     core_channel_bindings: tuple[CoreChannelBinding, ...],
     unit_registry: CoreUnitConversionRegistry | None = None,
+    formulas: CoreFormulaRegistry | None = None,
 ) -> RegistryCandidate:
-    """Restage supported Sensors/non-Formula Fusions and verify stored semantics.
+    """Restage supported Layer-2 definitions and verify stored semantics.
 
     Unsupported archive variants reject in their typed decoders. This does not
     install an active generation or make a complete composed-generation claim.
@@ -37,7 +39,7 @@ def restage_supported_layer2_archive(
     sensors = decode_layer2_sensor_inventory(
         archive, unit_registry=unit_registry, staged_source_units=snapshot.sensor_state_units
     )
-    fusions = decode_layer2_nonformula_fusions(archive)
+    fusions = decode_layer2_fusions(archive)
     actuators = decode_layer2_actuator_definitions(archive)
     definitions = RegistryDefinitions(
         spatial.rooms,
@@ -56,6 +58,7 @@ def restage_supported_layer2_archive(
         definitions,
         snapshot,
         core_channel_bindings=core_channel_bindings,
+        formulas=formulas,
     )
     archived_bytes = canonical_json_bytes(
         {

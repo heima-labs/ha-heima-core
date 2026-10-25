@@ -1,16 +1,21 @@
 """Core-owned, frozen Formula registry and bounded configuration boundary."""
 
+from __future__ import annotations
+
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from types import MappingProxyType
-from typing import Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.confidence import categorical_confidence, continuous_confidence
 from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.house_facts import HouseFact
 from ..contracts.payloads import freeze_house_fact_value
+
+if TYPE_CHECKING:
+    from .fusion_staging import FormulaStrategy, FusionRule
 
 type FormulaConfidenceMode = Literal["continuous", "categorical", "inherit_input"]
 
@@ -37,6 +42,16 @@ class InheritedFormulaResult:
 type FormulaResult = ContinuousFormulaResult | CategoricalFormulaResult | InheritedFormulaResult
 
 
+def _value_matches_contract(value: object, contract: FactValueContract) -> bool:
+    if contract.kind == "boolean":
+        return type(value) is bool
+    if contract.kind == "categorical":
+        return type(value) is str and value in (contract.vocabulary or ())
+    if contract.kind == "numeric":
+        return type(value) in (int, float) and isfinite(float(cast(int | float, value)))
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class FormulaEvaluation:
     value: object = None
@@ -46,21 +61,6 @@ class FormulaEvaluation:
     @property
     def available(self) -> bool:
         return self.confidence is not None
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedFormulaBinding:
-    compiled_configuration: object
-    permitted_previous_positions: frozenset[int] = frozenset()
-    destination_rule: Literal["join", "first_input"] = "join"
-
-    def __post_init__(self) -> None:
-        if type(self.permitted_previous_positions) is not frozenset:
-            raise TypeError("Formula self-memory positions must be immutable")
-        if any(type(index) is not int or index < 0 for index in self.permitted_previous_positions):
-            raise ValueError("Formula self-memory positions must be nonnegative integers")
-        if self.destination_rule not in ("join", "first_input"):
-            raise ValueError("Unknown core Formula destination rule")
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +91,12 @@ class RegisteredFormula:
     min_inputs: int
     confidence_mode: FormulaConfidenceMode
     compile_configuration: Callable[[Mapping[str, object] | None], object]
-    validate_binding: Callable[[object, object, object], ResolvedFormulaBinding]
+    declare_output_contract: Callable[
+        [object, tuple[FactValueContract | None, ...]], FactValueContract
+    ]
+    validate_binding: Callable[
+        [FusionRule, FormulaStrategy, object, tuple[FactValueContract, ...]], ResolvedFormulaPlan
+    ]
     compute: Callable[[Sequence[HouseFact], object], FormulaResult | None]
     scale: float | None = None
     floor: float | None = None
@@ -110,7 +115,12 @@ class RegisteredFormula:
             raise ValueError("Unknown formula confidence mode")
         if not all(
             callable(port)
-            for port in (self.compile_configuration, self.validate_binding, self.compute)
+            for port in (
+                self.compile_configuration,
+                self.declare_output_contract,
+                self.validate_binding,
+                self.compute,
+            )
         ):
             raise TypeError("Formula needs core compiler, validator and compute ports")
         if self.confidence_mode == "continuous":
@@ -202,17 +212,17 @@ class CoreFormulaRegistry:
 def evaluate_formula_result(
     formula: RegisteredFormula,
     facts: Sequence[HouseFact],
-    binding: ResolvedFormulaBinding,
+    binding: ResolvedFormulaPlan,
 ) -> FormulaEvaluation:
     """Execute one staged formula and validate its declared result mode."""
-    if type(formula) is not RegisteredFormula or type(binding) is not ResolvedFormulaBinding:
+    if type(formula) is not RegisteredFormula or type(binding) is not ResolvedFormulaPlan:
         raise TypeError("Formula evaluation requires a staged core binding")
     if any(type(fact) is not HouseFact for fact in facts):
         raise TypeError("Formula inputs require concrete HouseFacts")
     if sum(fact.how.available for fact in facts) < formula.min_inputs:
         return FormulaEvaluation()
     try:
-        result = formula.compute(facts, binding.compiled_configuration)
+        result = formula.compute(facts, binding.configuration)
         if result is None:
             return FormulaEvaluation()
         value: object
@@ -252,6 +262,8 @@ def evaluate_formula_result(
         else:
             return FormulaEvaluation(contract_violation=True)
         frozen = freeze_house_fact_value(value)
+        if not _value_matches_contract(frozen.value, binding.output_contract):
+            return FormulaEvaluation(contract_violation=True)
         return FormulaEvaluation(frozen.value, confidence)
     except Exception:
         return FormulaEvaluation(contract_violation=True)

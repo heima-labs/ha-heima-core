@@ -6,6 +6,7 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.fact_sources import FactSource, FactSourceFingerprint
 from custom_components.heima.v3.contracts.fact_types import FactTypeClaim
+from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
 from custom_components.heima.v3.contracts.generations import (
     ComposedGenerationManifest,
     LayerGenerationRef,
@@ -15,7 +16,7 @@ from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.formula_registry import (
     InheritedFormulaResult,
     RegisteredFormula,
-    ResolvedFormulaBinding,
+    ResolvedFormulaPlan,
 )
 from custom_components.heima.v3.runtime.fusion_fact import build_fusion_fact
 from custom_components.heima.v3.runtime.fusion_staging import (
@@ -124,16 +125,18 @@ def test_missing_and_invalid_boolean_inputs_preserve_distinct_diagnostics():
 
 def test_formula_uses_staged_version_and_result_boundary():
     rule = _rule(FormulaStrategy("core.test"))
+    contract = FactValueContract("categorical", ("derived",))
     formula = RegisteredFormula(
         "core.test",
         "1",
         1,
         "inherit_input",
         lambda _config: None,
-        lambda _rule, _strategy, _config: ResolvedFormulaBinding(None),
+        lambda _compiled, _partial: contract,
+        lambda _rule, _strategy, _config, _contracts: ResolvedFormulaPlan(None, contract),
         lambda _facts, _config: InheritedFormulaResult("derived", 0),
     )
-    plan = StagedFormulaPlan("core.test", "1", b"null", ResolvedFormulaBinding(None))
+    plan = StagedFormulaPlan("core.test", "1", b"null", ResolvedFormulaPlan(None, contract))
     result = _build(rule, (_input(),), formula=formula, plan=plan)
     assert (result.built.fact.value, result.built.fact.how.confidence) == ("derived", 0.6)
     with pytest.raises(ValueError, match="staged version"):
@@ -141,14 +144,14 @@ def test_formula_uses_staged_version_and_result_boundary():
             rule,
             (_input(),),
             formula=formula,
-            plan=StagedFormulaPlan("core.test", "2", b"null", ResolvedFormulaBinding(None)),
+            plan=StagedFormulaPlan("core.test", "2", b"null", ResolvedFormulaPlan(None, contract)),
         )
     with pytest.raises(ValueError, match="staged version"):
         _build(
             rule,
             (_input(),),
             formula=formula,
-            plan=StagedFormulaPlan("core.test", "1", b"{}", ResolvedFormulaBinding(None)),
+            plan=StagedFormulaPlan("core.test", "1", b"{}", ResolvedFormulaPlan(None, contract)),
         )
 
 
@@ -163,7 +166,9 @@ def test_generation_and_input_shape_fail_before_fact_emission():
         _build(
             _rule(DirectStrategy()),
             (_input(),),
-            plan=StagedFormulaPlan("x", "1", b"null", ResolvedFormulaBinding(None)),
+            plan=StagedFormulaPlan(
+                "x", "1", b"null", ResolvedFormulaPlan(None, FactValueContract("boolean"))
+            ),
         )
 
 

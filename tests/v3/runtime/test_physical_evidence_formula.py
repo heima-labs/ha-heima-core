@@ -7,11 +7,12 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.fact_sources import FactSource
+from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.formula_registry import (
     RegisteredFormula,
-    ResolvedFormulaBinding,
+    ResolvedFormulaPlan,
     evaluate_formula_result,
 )
 from custom_components.heima.v3.runtime.physical_evidence_formula import (
@@ -157,16 +158,18 @@ def test_immediate_true_total_includes_opposing_retained_vote():
 
 
 def test_available_non_boolean_is_formula_contract_violation():
+    contract = FactValueContract("boolean")
     formula = RegisteredFormula(
         "physical_evidence.weighted_evidence",
         "1",
         1,
         "categorical",
         compile_physical_evidence_configuration,
-        lambda _rule, _strategy, plan: ResolvedFormulaBinding(plan),
+        lambda _compiled, _partial: contract,
+        lambda _rule, _strategy, plan, _contracts: ResolvedFormulaPlan(plan, contract),
         compute_physical_evidence,
     )
     result = evaluate_formula_result(
-        formula, (_fact("yes"),), ResolvedFormulaBinding(_plan("g", true_threshold=1.0))
+        formula, (_fact("yes"),), ResolvedFormulaPlan(_plan("g", true_threshold=1.0), contract)
     )
     assert not result.available and result.contract_violation

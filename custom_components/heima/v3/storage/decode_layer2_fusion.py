@@ -1,4 +1,4 @@
-"""Typed restart decode for non-Formula Layer-2 Fusion declarations."""
+"""Typed restart decode for Layer-2 Fusion declarations."""
 
 from dataclasses import dataclass
 from typing import cast
@@ -8,6 +8,7 @@ from ..contracts.timing import Window
 from ..runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
+    FormulaStrategy,
     FusionRule,
     FusionStrategy,
     PrecedenceStrategy,
@@ -21,7 +22,7 @@ from .read_composed_generation import _decode
 
 
 @dataclass(frozen=True, slots=True)
-class DecodedNonFormulaFusions:
+class DecodedFusions:
     rules: tuple[FusionRule, ...]
 
 
@@ -73,6 +74,27 @@ def _ref(value: object) -> FactRef:
     )
 
 
+def _formula_configuration(value: object, depth: int = 1) -> object:
+    """Invert the canonical tagged map projection of a frozen Formula config."""
+    if value is None or type(value) in (str, int, float, bool):
+        return value
+    if depth > 8:
+        raise ValueError("Formula archive configuration exceeds nesting depth eight")
+    if type(value) is list:
+        return [_formula_configuration(item, depth + 1) for item in value]
+    if type(value) is not dict or value.keys() != {"$map"} or type(value["$map"]) is not list:
+        raise ValueError("Formula archive configuration needs tagged maps")
+    result: dict[str, object] = {}
+    for pair in value["$map"]:
+        if type(pair) is not list or len(pair) != 2 or type(pair[0]) is not str:
+            raise ValueError("Formula archive configuration needs text-key pairs")
+        key = pair[0]
+        if key in result:
+            raise ValueError("Formula archive configuration has duplicate keys")
+        result[key] = _formula_configuration(pair[1], depth + 1)
+    return result
+
+
 def _strategy(value: object) -> FusionStrategy:
     if type(value) is not dict:
         raise ValueError("Fusion archive needs a strategy")
@@ -80,6 +102,12 @@ def _strategy(value: object) -> FusionStrategy:
     if kind == f"{DirectStrategy.__module__}.{DirectStrategy.__qualname__}":
         _record(value, DirectStrategy, set())
         return DirectStrategy()
+    if kind == f"{FormulaStrategy.__module__}.{FormulaStrategy.__qualname__}":
+        row = _record(value, FormulaStrategy, {"formula_id", "configuration"})
+        return FormulaStrategy(
+            cast(str, row["formula_id"]),
+            cast(dict[str, object] | None, _formula_configuration(row["configuration"])),
+        )
     if kind == f"{PrecedenceStrategy.__module__}.{PrecedenceStrategy.__qualname__}":
         _record(value, PrecedenceStrategy, set())
         return PrecedenceStrategy()
@@ -135,10 +163,10 @@ def _rule(value: object) -> FusionRule:
     )
 
 
-def decode_layer2_nonformula_fusions(
+def decode_layer2_fusions(
     archive: Layer2DefinitionArchive,
-) -> DecodedNonFormulaFusions:
-    """Rebuild core non-Formula rules; fresh candidate staging checks the DAG."""
+) -> DecodedFusions:
+    """Rebuild Fusion rules; fresh candidate staging checks bindings and DAG."""
     if type(archive) is not Layer2DefinitionArchive:
         raise TypeError("Fusion restart decode needs a Layer-2 archive")
     root = _decode(archive.definitions_bytes)
@@ -149,4 +177,12 @@ def decode_layer2_nonformula_fusions(
     inventories = root["$fields"]
     if type(inventories) is not dict or type(inventories.get("fusions")) is not list:
         raise ValueError("Fusion archive has an invalid inventory")
-    return DecodedNonFormulaFusions(tuple(_rule(item) for item in inventories["fusions"]))
+    return DecodedFusions(tuple(_rule(item) for item in inventories["fusions"]))
+
+
+def decode_layer2_nonformula_fusions(archive: Layer2DefinitionArchive) -> DecodedFusions:
+    """Compatibility entry point for archives containing only non-Formula rules."""
+    decoded = decode_layer2_fusions(archive)
+    if any(type(rule.strategy) is FormulaStrategy for rule in decoded.rules):
+        raise ValueError("Non-Formula archive decoder cannot accept a Formula strategy")
+    return decoded

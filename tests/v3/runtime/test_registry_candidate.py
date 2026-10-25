@@ -8,6 +8,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
+from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.actuator_staging import (
     ActuatorChannel,
@@ -18,7 +19,7 @@ from custom_components.heima.v3.runtime.declared_context_staging import GuestSta
 from custom_components.heima.v3.runtime.formula_registry import (
     CoreFormulaRegistry,
     RegisteredFormula,
-    ResolvedFormulaBinding,
+    ResolvedFormulaPlan,
 )
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
@@ -349,8 +350,9 @@ def test_layer2_cutover_declares_self_memory_and_invalidates_only_impacted_key()
             1,
             "inherit_input",
             lambda configuration: configuration,
-            lambda _rule, _strategy, compiled: ResolvedFormulaBinding(
-                compiled, frozenset({1}), "first_input"
+            lambda _compiled, _partial: FactValueContract("boolean"),
+            lambda _rule, _strategy, compiled, _contracts: ResolvedFormulaPlan(
+                compiled, FactValueContract("boolean"), frozenset({1}), "first_input"
             ),
             lambda _facts, _compiled: None,
         )

@@ -7,7 +7,12 @@ from typing import Literal, cast
 
 from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.house_facts import HouseFact
-from .formula_registry import InheritedFormulaResult, ResolvedFormulaPlan
+from .formula_registry import (
+    CoreFormulaRegistry,
+    InheritedFormulaResult,
+    RegisteredFormula,
+    ResolvedFormulaPlan,
+)
 from .fusion_staging import FormulaStrategy, FusionRule
 
 
@@ -222,3 +227,33 @@ def compute_numeric_hysteresis(
     assert current_confidence is not None and memory_confidence is not None
     selected = 0 if current_confidence <= memory_confidence else 1
     return InheritedFormulaResult(memory.value, selected)
+
+
+def register_core_numeric_formulas(registry: CoreFormulaRegistry) -> None:
+    """Install the two closed numeric formulas during core bootstrap."""
+    if type(registry) is not CoreFormulaRegistry:
+        raise TypeError("Numeric formulas need a core Formula registry")
+    registry.register(
+        RegisteredFormula(
+            "numeric.difference.v1",
+            "1",
+            2,
+            "inherit_input",
+            compile_numeric_difference,
+            declare_numeric_difference_output,
+            validate_numeric_difference,
+            compute_numeric_difference,
+        )
+    )
+    registry.register(
+        RegisteredFormula(
+            "numeric.hysteresis_condition.v1",
+            "1",
+            1,
+            "inherit_input",
+            compile_numeric_hysteresis,
+            declare_numeric_hysteresis_output,
+            validate_numeric_hysteresis,
+            compute_numeric_hysteresis,
+        )
+    )
