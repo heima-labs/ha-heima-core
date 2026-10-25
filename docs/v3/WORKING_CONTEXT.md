@@ -7472,3 +7472,16 @@ lint/focused format, mypy 192 sources and diff check passed. Evidence:
 still collect current unit metadata. Formula claim/unit integration awaits the
 structured core-claim and self-memory clarifications; planning `1aba40d`
 stayed clean/read only. No live HA test, push or merge.
+
+## Checkpoint — C1 HA Sensor unit snapshot adapter, 2026-10-25
+
+Added a narrow HA adapter that reads current `unit_of_measurement` once per
+distinct quantitative state Sensor entity and returns an immutable primitive
+map for `RegistryHASnapshot`. Attribute-authority and nonquantitative Sensors
+cause no lookup; missing/non-string units remain absent for candidate rejection.
+Focused 8 and full V3 3,833 passed, seed 3145; three selected mutants killed.
+Ruff lint/focused format, mypy 193 sources and diff check passed. Evidence:
+`testing/C1_HA_SENSOR_UNIT_SNAPSHOT.md`. A composition/bootstrap caller must
+still invoke the adapter. Formula staging still awaits the structured core
+claim and self-memory spec clarifications; planning `1aba40d` stayed clean/read
+only. No live HA test, push or merge.
