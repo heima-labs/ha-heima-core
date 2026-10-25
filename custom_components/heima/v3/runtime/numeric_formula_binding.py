@@ -1,12 +1,13 @@
 """CA4-153 core numeric Formula compilers and claim/unit validators."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from math import isfinite
 from typing import Literal, cast
 
 from ..contracts.fact_value_contract import FactValueContract
-from .formula_registry import ResolvedFormulaPlan
+from ..contracts.house_facts import HouseFact
+from .formula_registry import InheritedFormulaResult, ResolvedFormulaPlan
 from .fusion_staging import FormulaStrategy, FusionRule
 
 
@@ -130,3 +131,67 @@ def validate_numeric_hysteresis(
     ):
         raise ValueError("Numeric hysteresis entry and exit thresholds need strict direction")
     return ResolvedFormulaPlan(compiled, output, frozenset({1}), "first_input")
+
+
+def _numeric_fact_value(fact: HouseFact) -> float | None:
+    if not fact.how.available or type(fact.value) not in (int, float):
+        return None
+    try:
+        value = float(cast(int | float, fact.value))
+    except OverflowError:
+        return None
+    return value if isfinite(value) else None
+
+
+def compute_numeric_difference(
+    facts: Sequence[HouseFact], configuration: object
+) -> InheritedFormulaResult | None:
+    """Compute minuend minus subtrahend with lower confidence, ties to minuend."""
+    if type(configuration) is not DifferenceConfiguration or len(facts) != 2:
+        raise TypeError("Numeric difference needs its compiled two-input plan")
+    if any(type(fact) is not HouseFact for fact in facts):
+        raise TypeError("Numeric difference needs concrete facts")
+    first = _numeric_fact_value(facts[0])
+    second = _numeric_fact_value(facts[1])
+    if first is None or second is None:
+        return None
+    difference = first - second
+    if not isfinite(difference):
+        return None
+    first_confidence = facts[0].how.confidence
+    second_confidence = facts[1].how.confidence
+    assert first_confidence is not None and second_confidence is not None
+    selected = 0 if first_confidence <= second_confidence else 1
+    return InheritedFormulaResult(difference, selected)
+
+
+def compute_numeric_hysteresis(
+    facts: Sequence[HouseFact], configuration: object
+) -> InheritedFormulaResult | None:
+    """Use valid memory only inside the band and never mask a missing source."""
+    if type(configuration) is not HysteresisConfiguration or len(facts) != 2:
+        raise TypeError("Numeric hysteresis needs its compiled two-input plan")
+    if any(type(fact) is not HouseFact for fact in facts):
+        raise TypeError("Numeric hysteresis needs concrete facts")
+    current = _numeric_fact_value(facts[0])
+    if current is None:
+        return None
+    config = configuration
+    if config.direction == "above":
+        if current >= config.entry_threshold:
+            return InheritedFormulaResult(True, 0)
+        if current <= config.exit_threshold:
+            return InheritedFormulaResult(False, 0)
+    else:
+        if current <= config.entry_threshold:
+            return InheritedFormulaResult(True, 0)
+        if current >= config.exit_threshold:
+            return InheritedFormulaResult(False, 0)
+    memory = facts[1]
+    if not memory.how.available or type(memory.value) is not bool:
+        return None
+    current_confidence = facts[0].how.confidence
+    memory_confidence = memory.how.confidence
+    assert current_confidence is not None and memory_confidence is not None
+    selected = 0 if current_confidence <= memory_confidence else 1
+    return InheritedFormulaResult(memory.value, selected)

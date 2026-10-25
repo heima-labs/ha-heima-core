@@ -7376,3 +7376,18 @@ sources and diff check passed. Evidence:
 topological order, pass ordered contracts to RegisteredFormula validators,
 then bind the numeric Formula registrations. No live HA test, push, merge or
 planning edit.
+
+## Checkpoint — C1 numeric Formula pure execution, 2026-10-25
+
+Pure compute functions for `numeric.difference.v1` and
+`numeric.hysteresis_condition.v1` now implement finite numeric input,
+unavailable handling, exact entry/exit boundaries, boolean self-memory only
+inside the band and lower-confidence selection. Focused binding/execution 33
+and full V3 3,791 passed, seed 3145, with two benign rewrite warnings. Three
+selected mutants killed; Ruff lint/focused format, mypy 188 sources and diff
+check passed. Evidence: `testing/C1_NUMERIC_FORMULA_EXECUTION.md`. The
+developer was asked to resolve (1) FactValueContract for structured
+`household.guest_stay`/`household.planned_absence` values and (2) the
+self-memory output-contract dependency in Formula validation. Continue
+independent C1 work while those answers are pending. Planning `1aba40d`
+remained clean/read only. No live HA test, push or merge.
