@@ -97,6 +97,23 @@ def test_empty_inventory_and_single_binding_boundaries():
     )
 
 
+def test_explicit_source_impact_keeps_contract_change_priority():
+    unchanged = aggregate_fact_consumer_impacts(
+        (BINDINGS[0],), ACTIVE, ACTIVE, impacted_source_keys=frozenset((SOURCE_A,))
+    )
+    assert len(unchanged) == 1
+    assert unchanged[0].classification == "semantic_only"
+    assert "upstream execution semantic changed" in unchanged[0].cause
+    changed = aggregate_fact_consumer_impacts(
+        (BINDINGS[0],),
+        ACTIVE,
+        {SOURCE_A: ProducerValueSignature(NUMERIC, "v1")},
+        impacted_source_keys=frozenset((SOURCE_A,)),
+    )
+    assert changed[0].classification == "breaking"
+    assert "value contract changed" in changed[0].cause
+
+
 @settings(max_examples=35, derandomize=True)
 @given(
     st.lists(

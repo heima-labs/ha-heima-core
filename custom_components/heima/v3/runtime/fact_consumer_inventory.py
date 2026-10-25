@@ -18,10 +18,14 @@ def aggregate_fact_consumer_impacts(
     bindings: tuple[FactConsumerBinding, ...],
     active_producers: Mapping[FactSourceClaim, ProducerValueSignature],
     candidate_producers: Mapping[FactSourceClaim, ProducerValueSignature],
+    *,
+    impacted_source_keys: frozenset[FactSourceClaim] = frozenset(),
 ) -> tuple[ComposedImpactEntry, ...]:
     """Classify exact declared sources and combine their causes per consumer."""
     if type(bindings) is not tuple:
         raise TypeError("Consumer inventory needs an immutable binding tuple")
+    if type(impacted_source_keys) is not frozenset:
+        raise TypeError("Impacted sources need an immutable exact-source set")
 
     seen: set[tuple[str, str, FactSourceClaim]] = set()
     impacts: dict[tuple[str, str], list[ComposedImpactEntry]] = {}
@@ -38,7 +42,10 @@ def aggregate_fact_consumer_impacts(
         if active is None:
             raise ValueError("Fact consumer active producer missing")
         impact = classify_fact_consumer_binding(
-            binding, active, candidate_producers.get(binding.source)
+            binding,
+            active,
+            candidate_producers.get(binding.source),
+            upstream_semantic_changed=binding.source in impacted_source_keys,
         )
         if impact is not None:
             impacts.setdefault(identity, []).append(impact)

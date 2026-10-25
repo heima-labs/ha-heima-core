@@ -49,6 +49,8 @@ def classify_fact_consumer_binding(
     binding: FactConsumerBinding,
     active: ProducerValueSignature,
     candidate: ProducerValueSignature | None,
+    *,
+    upstream_semantic_changed: bool = False,
 ) -> ComposedImpactEntry | None:
     """Classify an existing exact binding; the caller resolves source identities."""
     if type(binding) is not FactConsumerBinding or type(active) is not ProducerValueSignature:
@@ -59,6 +61,8 @@ def classify_fact_consumer_binding(
         if type(candidate) is not ProducerValueSignature:
             raise TypeError("Candidate producer needs a value signature or None")
         ProducerValueSignature.__post_init__(candidate)
+    if type(upstream_semantic_changed) is not bool:
+        raise TypeError("Upstream semantic impact must be a boolean")
     if binding.required_contract != active.value_contract:
         raise ValueError("Fact consumer active contract does not match its producer")
 
@@ -70,6 +74,8 @@ def classify_fact_consumer_binding(
         classification, reason = "breaking", "value contract changed"
     elif candidate.execution_fingerprint != active.execution_fingerprint:
         classification, reason = "semantic_only", "execution semantic changed"
+    elif upstream_semantic_changed:
+        classification, reason = "semantic_only", "upstream execution semantic changed"
     if classification is None or reason is None:
         return None
     fact_type, where = binding.source

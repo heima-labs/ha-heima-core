@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 block — 2026-10-25: the Layer-2 dependency delta now marks exact
+> Fusion output sources with transitive semantic impact for external consumer
+> classification; see final checkpoint and
+> `testing/C1_LAYER2_TRANSITIVE_FACT_IMPACT.md`.
+
 > Latest C1 block — 2026-10-25: exact Sensor/Fusion producer signatures and
 > canonical per-consumer impact aggregation are staged as separate pure
 > prerequisites; see final checkpoint and the two C1 evidence records.
@@ -7583,3 +7588,20 @@ transitive Fusion impact; next add the Layer-2 effective semantic delta to
 consumer classification before composing any preview. Calendar code-upgrade
 invalidation still needs composed bootstrap staging and diagnostic ownership.
 No live HA test, planning edit, push or merge.
+
+## Checkpoint — C1 transitive Fusion consumer impact, 2026-10-25
+
+Planning `aa8ed5b` remained clean/read only. Added
+`runtime/layer2_impacted_sources.py` to expose affected Fusion output claims
+from the existing Layer-2 dependency delta. The exact consumer classifier and
+aggregator now accept explicit upstream semantic impact; they preserve actual
+producer fingerprints and let a missing source or changed value contract win
+as `breaking`. Preimplementation regression failed; focused 33 and full V3
+3,898 passed with Hypothesis seed 3145. Three selected mutants killed; Ruff
+lint/focused format, mypy 198 sources and diff check passed. Evidence:
+`testing/C1_LAYER2_TRANSITIVE_FACT_IMPACT.md`. The core household signature
+gap is recorded in `testing/C1_CORE_HOUSEHOLD_SIGNATURE_RESEARCH.md`; a
+developer decision on explicit versions/projections was requested. Next C1
+work: integrate the validated consumer inventories as their owning Layer-3–7
+stagers become available; Calendar bootstrap invalidation needs the composed
+restaging owner. No live HA test, planning edit, push or merge.
