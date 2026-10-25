@@ -89,10 +89,8 @@ def _archive(*, default=NO_DEFAULT, source="state", key="on"):
 
 
 @pytest.mark.parametrize("source", ["state", "attribute"])
-@pytest.mark.parametrize("default", [NO_DEFAULT, False, None])
+@pytest.mark.parametrize("default", [NO_DEFAULT, False])
 def test_mapping_sensor_restages_with_same_semantics_and_recovery_role(source, default):
-    if source == "state" and default is None:
-        return  # Power evidence requires boolean fallback.
     archive, original = _archive(default=default, source=source)
     decoded = decode_layer2_mapping_sensors(archive)
     rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
@@ -135,6 +133,18 @@ def _tamper(archive, edit):
                 {"unit_contract": {"unknown": True}}
             ),
             "unit contract",
+        ),
+        (
+            lambda item: item["$fields"]["sensor_input"]["$fields"]["interpretation"][
+                "$fields"
+            ].update({"default": {"$type": "PreparedPayload", "value": None}}),
+            "CA4-154 output",
+        ),
+        (
+            lambda item: item["$fields"]["sensor_input"]["$fields"]["interpretation"][
+                "$fields"
+            ].update({"mapping": {"$map": [["on", {"$type": "PreparedPayload", "value": 1}]]}}),
+            "CA4-154 output",
         ),
         (
             lambda item: item["$fields"]["sensor_input"]["$fields"]["interpretation"][

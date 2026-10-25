@@ -180,7 +180,7 @@ def test_calendar_sensor_fingerprint_uses_normalized_keyword_meaning():
     st.lists(st.text(alphabet="abc", min_size=1, max_size=3), min_size=1, max_size=4, unique=True)
 )
 def test_property_mapping_order_does_not_change_sensor_semantics(keys):
-    mapping = {key: index for index, key in enumerate(keys)}
+    mapping = {key: f"category_{index}" for index, key in enumerate(keys)}
     reverse = dict(reversed(tuple(mapping.items())))
     read = StagedSensorRead("source", StateReadBinding("sensor.source"))
     first = SensorDefinition(
@@ -262,14 +262,10 @@ def test_recovery_observation_sensor_roles_reject_invalid_shapes():
         SensorDefinition(
             nonboolean_input, Location("casa"), "lab.value", recovery_observation="power_evidence"
         )
-    empty_input = stage_sensor_input(
-        StagedSensorRead("empty_power", StateReadBinding("sensor.power")),
-        stage_mapping_interpretation({}, default=None),
-    )
-    with pytest.raises(ValueError, match="boolean state at casa"):
-        SensorDefinition(
-            empty_input, Location("casa"), "lab.value", recovery_observation="power_evidence"
-        )
+    with pytest.raises(ValueError, match="nonempty"):
+        stage_mapping_interpretation({})
+    with pytest.raises(ValueError, match="boolean or string"):
+        stage_mapping_interpretation({}, default=None)
 
 
 def test_two_sensors_on_same_readable_path_are_rejected():

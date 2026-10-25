@@ -51,14 +51,14 @@ def _calendar():
     )
 
 
-def test_state_mapping_and_attribute_mapping_preserve_prepared_null_value():
-    interpretation = stage_mapping_interpretation({"on": True}, default=None)
+def test_state_mapping_and_attribute_mapping_preserve_categorical_fallback():
+    interpretation = stage_mapping_interpretation({"on": "active"}, default="idle")
     for binding in (StateReadBinding("sensor.one"), AttributeReadBinding("sensor.one", "mode")):
         staged = stage_sensor_input(_read(binding), interpretation)
         result = staged.decode("unmapped")
         assert result.available is True
         assert result.value is not None
-        assert result.value.value is None
+        assert result.value.value == "idle"
 
 
 def test_numeric_state_stages_only_with_matching_ha_unit_and_gates_live_drift():
@@ -130,7 +130,11 @@ def test_quantitative_source_authority_requires_its_exact_binding_shape(
 @pytest.mark.parametrize(
     ("binding", "interpretation", "message"),
     [
-        (CalendarWindowReadBinding("calendar.home"), stage_mapping_interpretation({}), "Calendar"),
+        (
+            CalendarWindowReadBinding("calendar.home"),
+            stage_mapping_interpretation({"on": True}),
+            "Calendar",
+        ),
         (StateReadBinding("sensor.one"), _calendar(), "State or attribute"),
         (AttributeReadBinding("sensor.one", "value"), _calendar(), "State or attribute"),
     ],

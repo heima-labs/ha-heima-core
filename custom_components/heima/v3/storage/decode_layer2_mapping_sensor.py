@@ -44,34 +44,17 @@ def _record(value: object, kind: type[object], names: set[str]) -> dict[str, obj
     return cast(dict[str, object], row)
 
 
-def _payload(value: object) -> object:
-    if value is None or type(value) in (str, int, float, bool):
-        return value
-    if type(value) is list:
-        return [_payload(item) for item in value]
-    if type(value) is dict and value.keys() == {"$map"}:
-        pairs = value["$map"]
-        if type(pairs) is not list:
-            raise ValueError("Sensor archive payload needs map pairs")
-        result: dict[str, object] = {}
-        for pair in pairs:
-            if type(pair) is not list or len(pair) != 2 or type(pair[0]) is not str:
-                raise ValueError("Sensor archive payload needs string map pairs")
-            if pair[0] in result:
-                raise ValueError("Sensor archive payload has duplicate map keys")
-            result[pair[0]] = _payload(pair[1])
-        return result
-    raise ValueError("Sensor archive payload has an unsupported projection")
-
-
-def _prepared(value: object) -> object:
+def _prepared(value: object) -> bool | str:
     if (
         type(value) is not dict
         or value.keys() != {"$type", "value"}
         or value["$type"] != "PreparedPayload"
     ):
         raise ValueError("Sensor archive mapping needs prepared values")
-    return _payload(value["value"])
+    output = value["value"]
+    if type(output) not in (bool, str):
+        raise ValueError("Sensor archive mapping has an invalid CA4-154 output")
+    return cast(bool | str, output)
 
 
 def _interpretation(value: object) -> MappingInterpretation:
@@ -79,7 +62,7 @@ def _interpretation(value: object) -> MappingInterpretation:
     raw_map = row["mapping"]
     if type(raw_map) is not dict or raw_map.keys() != {"$map"} or type(raw_map["$map"]) is not list:
         raise ValueError("Sensor archive mapping needs canonical pairs")
-    mapping: dict[str, object] = {}
+    mapping: dict[str, bool | str] = {}
     for pair in raw_map["$map"]:
         if type(pair) is not list or len(pair) != 2 or type(pair[0]) is not str:
             raise ValueError("Sensor archive mapping needs string pairs")
@@ -91,7 +74,7 @@ def _interpretation(value: object) -> MappingInterpretation:
         "$type": f"{NoDefault.__module__}.{NoDefault.__qualname__}",
         "$fields": {},
     }:
-        default: object = NO_DEFAULT
+        default: bool | str | NoDefault = NO_DEFAULT
     else:
         default = _prepared(raw_default)
     return stage_mapping_interpretation(mapping, default=default)

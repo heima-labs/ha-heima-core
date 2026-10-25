@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_types import FactTypeClaim, validate_fact_type
+from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.location import Location
 from ..contracts.payloads import PreparedPayload
 from ..contracts.timing import Window
@@ -29,6 +30,7 @@ from .read_binding_inventory import (
 )
 from .room_staging import StagedRoomInventory, presentation_name_key
 from .sensor_input_staging import StagedSensorInput
+from .sensor_value_contract import derive_sensor_value_contract
 from .topology_staging import StagedTopology
 from .zone_staging import StagedZoneInventory
 
@@ -147,6 +149,7 @@ class SensorCandidate:
     by_id: Mapping[str, SensorDefinition]
     producers: ComposedFactProducers
     semantic_fingerprints: Mapping[str, str]
+    value_contracts: Mapping[tuple[str, Location], FactValueContract]
 
     def __init__(self) -> None:
         raise TypeError("Stage Sensor definitions before composition")
@@ -351,6 +354,16 @@ def stage_sensor_candidates(
         MappingProxyType(
             {
                 sensor.sensor_id: _sensor_semantic_fingerprint(sensor, rooms, zones)
+                for sensor in sensors
+            }
+        ),
+    )
+    object.__setattr__(
+        result,
+        "value_contracts",
+        MappingProxyType(
+            {
+                (sensor.fact_type, sensor.where): derive_sensor_value_contract(sensor.sensor_input)
                 for sensor in sensors
             }
         ),
