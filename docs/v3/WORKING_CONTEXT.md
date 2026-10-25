@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1/Layer-3 prerequisite — 2026-10-25: a typed FactSlot now resolves
+> exact state sources against composed claims; event sources still need an
+> owner-staged exact location inventory. See final checkpoint and
+> `testing/C1_LEARNING_FACT_SLOT.md`.
+
 > Latest C1 block — 2026-10-25: the Layer-2 dependency delta now marks exact
 > Fusion output sources with transitive semantic impact for external consumer
 > classification; see final checkpoint and
@@ -7605,3 +7610,18 @@ developer decision on explicit versions/projections was requested. Next C1
 work: integrate the validated consumer inventories as their owning Layer-3–7
 stagers become available; Calendar bootstrap invalidation needs the composed
 restaging owner. No live HA test, planning edit, push or merge.
+
+## Checkpoint — C1 Layer-3 state FactSlot prerequisite, 2026-10-25
+
+Planning `aa8ed5b` stayed clean/read only. Added `runtime/learning_fact_slot.py`
+with a typed `FactSlot` and pure state-source resolution requiring both a
+state-kind type claim and an exact `(fact_type, Location, owner)` static claim.
+An event type claim alone cannot prove an exact event source Location and is
+rejected here. This is not full SampleBinding admission or a validated Layer-3
+consumer export. A preimplementation regression failed; focused 9 and full V3
+3,907 passed with Hypothesis seed 3145. Three selected mutants killed; Ruff
+lint/focused format, mypy 198 sources and diff check passed. Evidence:
+`testing/C1_LEARNING_FACT_SLOT.md`. Next: establish owner-validated exact event
+source inventory and the registered learning-type/retention staging boundary
+before Layer-3 consumer export. Core household semantic-version decision remains
+pending. No live HA test, planning edit, push or merge.
