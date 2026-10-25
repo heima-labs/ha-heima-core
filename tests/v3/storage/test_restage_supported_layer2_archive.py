@@ -17,6 +17,11 @@ from custom_components.heima.v3.runtime.actuator_staging import (
 from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
 from custom_components.heima.v3.runtime.fusion_staging import DirectStrategy, FactRef, FusionRule
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
+from custom_components.heima.v3.runtime.numeric_interpretation import (
+    NumericInterpretation,
+    build_core_unit_conversion_registry,
+    stage_quantitative_unit_contract,
+)
 from custom_components.heima.v3.runtime.read_binding_inventory import (
     StagedSensorRead,
     StateReadBinding,
@@ -118,6 +123,87 @@ def test_stored_resolved_execution_drift_blocks_restart():
     altered = replace(archive, resolved_execution_bytes=canonical_json_bytes(resolved))
     with pytest.raises(ValueError, match="differs from stored archive"):
         restage_supported_layer2_archive(altered, SNAPSHOT, core_channel_bindings=(CORE,))
+
+
+@given(st.permutations((0, 1)))
+@settings(max_examples=2)
+def test_mixed_sensor_inventory_restages_in_original_order(order):
+    archive, original = _archive()
+    existing = original.sensors.sensors[0]
+    registry = build_core_unit_conversion_registry(frozenset({"°C"}), ())
+    unit = stage_quantitative_unit_contract(
+        source_unit="°C",
+        canonical_unit="°C",
+        source_unit_authority="ha_state_metadata",
+        conversion_ref=None,
+        registry=registry,
+    )
+    numeric = SensorDefinition(
+        stage_sensor_input(
+            StagedSensorRead("temperature", StateReadBinding("sensor.temperature")),
+            NumericInterpretation(),
+            unit_contract=unit,
+            expected_unit="°C",
+            staged_source_unit="°C",
+        ),
+        HOUSE,
+        "lab.temperature",
+        numeric_bounds=(-20, 60),
+        recovery_observation="observed",
+    )
+    ordered_sensors = (numeric, existing) if order == (0, 1) else (existing, numeric)
+    definitions = RegistryDefinitions(
+        (Room("living", None, "Living", 0),),
+        (),
+        (),
+        (),
+        (),
+        ordered_sensors,
+        (),
+        (),
+        (),
+        GuestStayDefaults(("living",)),
+    )
+    candidate = stage_registry_candidate(
+        "layer2-g2", definitions, SNAPSHOT, core_channel_bindings=(CORE,)
+    )
+    record = stage_layer2_registry_record(candidate)
+    mixed = read_layer2_definition_archive(
+        StoredLayerDefinition(record.ref, record.definition_bytes)
+    )
+    resumed = restage_supported_layer2_archive(
+        mixed,
+        SNAPSHOT,
+        core_channel_bindings=(CORE,),
+        unit_registry=registry,
+        staged_source_units={"sensor.temperature": "°C"},
+    )
+    assert tuple(sensor.sensor_id for sensor in resumed.sensors.sensors) == tuple(
+        sensor.sensor_id for sensor in ordered_sensors
+    )
+    assert resumed.definition_fingerprint == candidate.definition_fingerprint
+    assert resumed.sensors.value_contracts == candidate.sensors.value_contracts
+    with pytest.raises(ValueError, match="core units and HA unit snapshot"):
+        restage_supported_layer2_archive(mixed, SNAPSHOT, core_channel_bindings=(CORE,))
+    with pytest.raises(ValueError, match="core units and HA unit snapshot"):
+        restage_supported_layer2_archive(
+            mixed, SNAPSHOT, core_channel_bindings=(CORE,), unit_registry=registry
+        )
+    with pytest.raises(ValueError, match="core units and HA unit snapshot"):
+        restage_supported_layer2_archive(
+            mixed,
+            SNAPSHOT,
+            core_channel_bindings=(CORE,),
+            staged_source_units={"sensor.temperature": "°C"},
+        )
+    with pytest.raises(ValueError, match="staged source contract"):
+        restage_supported_layer2_archive(
+            mixed,
+            SNAPSHOT,
+            core_channel_bindings=(CORE,),
+            unit_registry=registry,
+            staged_source_units={"sensor.temperature": "°F"},
+        )
 
 
 @given(st.sampled_from(["never", "reconcile", "require_confirmation"]))

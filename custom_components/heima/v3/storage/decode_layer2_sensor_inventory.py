@@ -1,0 +1,100 @@
+"""Preserve mixed Sensor order while decoding supported archive variants."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from ..runtime.mapping_interpretation import MappingInterpretation
+from ..runtime.numeric_interpretation import (
+    BucketInterpretation,
+    CoreUnitConversionRegistry,
+    NumericInterpretation,
+)
+from ..runtime.registry_candidate import RegistryDefinitions
+from ..runtime.sensor_input_staging import StagedSensorInput
+from ..runtime.sensor_staging import SensorDefinition
+from .decode_layer2_mapping_sensor import _record
+from .decode_layer2_mapping_sensor import _sensor as _mapping_sensor
+from .decode_layer2_quantitative_sensor import _sensor as _quantitative_sensor
+from .layer2_definition_archive import Layer2DefinitionArchive
+from .read_composed_generation import _decode
+
+
+@dataclass(frozen=True, slots=True)
+class DecodedSensorInventory:
+    sensors: tuple[SensorDefinition, ...]
+
+
+def decode_layer2_sensor_inventory(
+    archive: Layer2DefinitionArchive,
+    *,
+    unit_registry: CoreUnitConversionRegistry | None = None,
+    staged_source_units: Mapping[str, str] | None = None,
+) -> DecodedSensorInventory:
+    """Decode Mapping/Numeric/Bucket Sensors; reject unsupported variants."""
+    if type(archive) is not Layer2DefinitionArchive:
+        raise TypeError("Sensor restart needs a Layer-2 archive")
+    root = _decode(archive.definitions_bytes)
+    row = _record(
+        root,
+        RegistryDefinitions,
+        {
+            "rooms",
+            "zones",
+            "zone_roles",
+            "openings",
+            "persons",
+            "sensors",
+            "fusions",
+            "actuators",
+            "declared_context_sources",
+            "guest_stay_defaults",
+        },
+    )
+    raw_sensors = row["sensors"]
+    if type(raw_sensors) is not list:
+        raise ValueError("Sensor archive has an invalid inventory")
+    sensors: list[SensorDefinition] = []
+    for item in raw_sensors:
+        fields = _record(
+            item,
+            SensorDefinition,
+            {
+                "sensor_input",
+                "where",
+                "fact_type",
+                "device_id",
+                "related_opening_id",
+                "max_source_age",
+                "numeric_bounds",
+                "expected_device_class",
+                "expected_state_class",
+                "reliability",
+                "physical_evidence_admission",
+                "recovery_observation",
+                "correlation_group",
+                "display_name",
+            },
+        )
+        input_fields = _record(
+            fields["sensor_input"],
+            StagedSensorInput,
+            {"read", "interpretation", "unit_contract", "expected_unit"},
+        )
+        interpretation = input_fields["interpretation"]
+        if type(interpretation) is not dict:
+            raise ValueError("Sensor archive needs a tagged interpretation")
+        kind = interpretation.get("$type")
+        if kind == f"{MappingInterpretation.__module__}.{MappingInterpretation.__qualname__}":
+            sensors.append(_mapping_sensor(item))
+        elif kind in (
+            f"{NumericInterpretation.__module__}.{NumericInterpretation.__qualname__}",
+            f"{BucketInterpretation.__module__}.{BucketInterpretation.__qualname__}",
+        ):
+            if type(unit_registry) is not CoreUnitConversionRegistry or staged_source_units is None:
+                raise ValueError(
+                    "Quantitative Sensor restart needs core units and HA unit snapshot"
+                )
+            sensors.append(_quantitative_sensor(item, unit_registry, staged_source_units))
+        else:
+            raise ValueError("Sensor archive has an unsupported interpretation")
+    return DecodedSensorInventory(tuple(sensors))

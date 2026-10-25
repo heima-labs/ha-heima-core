@@ -1,7 +1,10 @@
 """Restart restaging for the currently supported Layer-2 archive subset."""
 
+from collections.abc import Mapping
+
 from ..contracts.canonical_json import canonical_json_bytes
 from ..runtime.actuator_staging import CoreChannelBinding
+from ..runtime.numeric_interpretation import CoreUnitConversionRegistry
 from ..runtime.registry_candidate import (
     RegistryCandidate,
     RegistryDefinitions,
@@ -11,7 +14,7 @@ from ..runtime.registry_candidate import (
 from .decode_layer2_actuator import decode_layer2_actuator_definitions
 from .decode_layer2_context import decode_layer2_context_definitions
 from .decode_layer2_fusion import decode_layer2_nonformula_fusions
-from .decode_layer2_mapping_sensor import decode_layer2_mapping_sensors
+from .decode_layer2_sensor_inventory import decode_layer2_sensor_inventory
 from .decode_layer2_spatial import decode_layer2_spatial_definitions
 from .layer2_definition_archive import Layer2DefinitionArchive
 from .read_composed_generation import _decode
@@ -22,8 +25,10 @@ def restage_supported_layer2_archive(
     snapshot: RegistryHASnapshot,
     *,
     core_channel_bindings: tuple[CoreChannelBinding, ...],
+    unit_registry: CoreUnitConversionRegistry | None = None,
+    staged_source_units: Mapping[str, str] | None = None,
 ) -> RegistryCandidate:
-    """Restage mapping Sensors/non-Formula Fusions and verify stored semantics.
+    """Restage supported Sensors/non-Formula Fusions and verify stored semantics.
 
     Unsupported archive variants reject in their typed decoders. This does not
     install an active generation or make a complete composed-generation claim.
@@ -32,7 +37,9 @@ def restage_supported_layer2_archive(
         raise TypeError("Layer-2 restart needs a validated archive")
     spatial = decode_layer2_spatial_definitions(archive)
     context = decode_layer2_context_definitions(archive)
-    sensors = decode_layer2_mapping_sensors(archive)
+    sensors = decode_layer2_sensor_inventory(
+        archive, unit_registry=unit_registry, staged_source_units=staged_source_units
+    )
     fusions = decode_layer2_nonformula_fusions(archive)
     actuators = decode_layer2_actuator_definitions(archive)
     definitions = RegistryDefinitions(

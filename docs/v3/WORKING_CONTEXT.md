@@ -7431,3 +7431,17 @@ wired into the combined archive restager; mixed Sensor inventory and fresh
 source-unit snapshot plumbing remain. The structured core-claim and Formula
 self-memory clarifications are still pending. Planning `1aba40d` stayed
 clean/read only. No live HA test, push or merge.
+
+## Checkpoint — C1 mixed Sensor archive restage, 2026-10-25
+
+The supported Layer-2 restart path now dispatches Mapping, Numeric and Bucket
+Sensors in archive order, then compares a fresh candidate's canonical bytes
+and fingerprints with storage. Quantitative members require an explicit current
+core unit registry and fresh HA unit snapshot. Focused restage 7 and full V3
+3,822 passed, seed 3145; three selected mutants killed after strengthening a
+snapshot-presence test. Ruff lint/focused format, mypy 191 sources and diff
+check passed. Evidence: `testing/C1_MIXED_SENSOR_ARCHIVE_RESTAGE.md`. Formula
+archive decoding, unsupported Sensor variants and the HA adapter that supplies
+the fresh unit snapshot remain; the structured core-claim and Formula
+self-memory clarifications are still pending. Planning `1aba40d` stayed
+clean/read only. No live HA test, push or merge.
