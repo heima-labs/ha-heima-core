@@ -7391,3 +7391,15 @@ developer was asked to resolve (1) FactValueContract for structured
 self-memory output-contract dependency in Formula validation. Continue
 independent C1 work while those answers are pending. Planning `1aba40d`
 remained clean/read only. No live HA test, push or merge.
+
+## Checkpoint — C1 non-Formula value contract resolver, 2026-10-25
+
+A pure resolver now enforces Direct inheritance, Precedence contract equality
+and boolean input contracts for Unanimity/Weighted Quorum. Formula remains a
+separate validator path. Focused 13 and full V3 3,804 passed, seed 3145,
+with two benign rewrite warnings. Three selected mutants killed; Ruff
+lint/focused format, mypy 189 sources and diff check passed. Evidence:
+`testing/C1_NONFORMULA_VALUE_CONTRACT.md`. This helper is not yet wired into
+the Fusion DAG. The two specification clarifications on structured core
+claim contracts and Formula self-memory resolution are still pending.
+Planning `1aba40d` remained clean/read only. No live HA test, push or merge.
