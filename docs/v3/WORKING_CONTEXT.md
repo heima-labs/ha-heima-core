@@ -7403,3 +7403,17 @@ lint/focused format, mypy 189 sources and diff check passed. Evidence:
 the Fusion DAG. The two specification clarifications on structured core
 claim contracts and Formula self-memory resolution are still pending.
 Planning `1aba40d` remained clean/read only. No live HA test, push or merge.
+
+## Checkpoint — C1 non-Formula DAG value contracts, 2026-10-25
+
+The pure contract pass now propagates Sensor and explicitly supplied core
+contracts through a validated non-Formula evaluation order, rejecting missing
+inputs, bad order, output collisions, previous-cycle inputs and mixed
+Precedence contracts. Focused 17 and full V3 3,808 passed, seed 3145, with
+two benign rewrite warnings. Three selected mutants killed; one Formula-only
+guard mutant was equivalent because the strategy resolver also rejects it.
+Ruff lint/focused format, mypy 189 sources and diff check passed. Evidence:
+`testing/C1_NONFORMULA_DAG_CONTRACTS.md`. It still needs wiring into the
+candidate owner after the core structured-claim and Formula self-memory
+contract clarifications. Planning `1aba40d` stayed clean/read only. No live
+HA test, push or merge.
