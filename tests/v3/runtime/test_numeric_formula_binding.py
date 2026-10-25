@@ -11,6 +11,8 @@ from custom_components.heima.v3.runtime.fusion_staging import FactRef, FormulaSt
 from custom_components.heima.v3.runtime.numeric_formula_binding import (
     compile_numeric_difference,
     compile_numeric_hysteresis,
+    declare_numeric_difference_output,
+    declare_numeric_hysteresis_output,
     validate_numeric_difference,
     validate_numeric_hysteresis,
 )
@@ -20,6 +22,17 @@ OUTDOOR = Location("casa")
 CELSIUS = FactValueContract("numeric", canonical_unit="°C")
 PERCENT = FactValueContract("numeric", canonical_unit="%")
 BOOLEAN = FactValueContract("boolean")
+
+
+def test_numeric_formulas_declare_output_before_self_binding_validation():
+    difference = compile_numeric_difference({"source_unit": "°C"})
+    hysteresis = compile_numeric_hysteresis(
+        {"source_unit": "°C", "direction": "above", "entry_threshold": 30, "exit_threshold": 25}
+    )
+    assert declare_numeric_difference_output(difference, (CELSIUS, CELSIUS)) == CELSIUS
+    assert declare_numeric_hysteresis_output(hysteresis, (CELSIUS, None)) == BOOLEAN
+    with pytest.raises(ValueError, match="self-memory"):
+        declare_numeric_hysteresis_output(hysteresis, (CELSIUS, BOOLEAN))
 
 
 def _difference(inputs=None, where=ROOM):

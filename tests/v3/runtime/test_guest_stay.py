@@ -27,6 +27,20 @@ NOW = datetime(2026, 10, 23, 12, tzinfo=UTC)
 WHEN = format_instant(NOW)
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        (1, ("living",)),
+        (True, ["living"]),
+        (True, ("living", "living")),
+        (True, ("living", "bedroom")),
+    ],
+)
+def test_guest_stay_closed_schema_rejects_wrong_field_types_or_order(value):
+    with pytest.raises((TypeError, ValueError)):
+        GuestStayValue(*value)
+
+
 def _staged(*, defaults=("living",), source=True):
     rooms = stage_rooms(
         (Room("living", None, "Living", 0), Room("bedroom", None, "Bedroom", 1)),

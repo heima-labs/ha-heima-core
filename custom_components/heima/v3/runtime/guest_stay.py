@@ -55,6 +55,16 @@ class GuestStayValue:
     active: bool
     guest_room_ids: tuple[str, ...]
 
+    def __post_init__(self) -> None:
+        if type(self.active) is not bool:
+            raise TypeError("Guest stay active must be boolean")
+        ids = self.guest_room_ids
+        if type(ids) is not tuple or any(type(item) is not str or not item for item in ids):
+            raise TypeError("Guest stay rooms must be a tuple of room ids")
+        if ids != tuple(sorted(set(ids))):
+            raise ValueError("Guest stay rooms require canonical unique order")
+        canonical_json_bytes(ids)
+
 
 @dataclass(frozen=True, slots=True)
 class GuestStayEvaluation:

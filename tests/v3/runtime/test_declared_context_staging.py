@@ -5,10 +5,13 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.calendar_views import CalendarViewRequirement
+from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
+from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.declared_context_staging import (
     DeclaredContextCalendarSource,
     GuestStayDefaults,
+    declared_context_value_contracts,
     stage_declared_context,
 )
 from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
@@ -16,6 +19,19 @@ from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
 
 def _rooms():
     return stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+
+
+def test_household_core_claims_have_distinct_closed_structured_schemas():
+    contracts = declared_context_value_contracts()
+    house = Location("casa")
+    assert contracts[("household.guest_stay", house)] == FactValueContract(
+        "structured", schema_id="household.guest_stay.v1"
+    )
+    assert contracts[("household.planned_absence", house)] == FactValueContract(
+        "structured", schema_id="household.planned_absence.v1"
+    )
+    with pytest.raises(TypeError):
+        contracts[("household.guest_stay", house)] = FactValueContract("boolean")
 
 
 def _source(fact="household.guest_stay", calendars=("calendar.home",), keywords=("ospiti",)):

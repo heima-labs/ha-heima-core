@@ -25,6 +25,7 @@ PRESENT = FactValueContract("categorical", ("absent", "present"))
 ACTIVE = FactValueContract("categorical", ("active", "idle"))
 CELSIUS = FactValueContract("numeric", canonical_unit="°C")
 PERCENT = FactValueContract("numeric", canonical_unit="%")
+STRUCTURED = FactValueContract("structured", schema_id="household.guest_stay.v1")
 HOUSE = Location("casa")
 
 
@@ -68,6 +69,15 @@ def test_formula_and_empty_inputs_do_not_use_nonformula_resolver():
         resolve_nonformula_value_contract(FormulaStrategy("core.test"), (BOOLEAN,))
     with pytest.raises(ValueError, match="ordered input"):
         resolve_nonformula_value_contract(PrecedenceStrategy(), ())
+
+
+@pytest.mark.parametrize(
+    "strategy",
+    [DirectStrategy(), PrecedenceStrategy(), WeightedQuorumStrategy({}), UnanimityStrategy(1)],
+)
+def test_no_nonformula_strategy_accepts_structured_input(strategy):
+    with pytest.raises(ValueError, match="structured input"):
+        resolve_nonformula_value_contract(strategy, (STRUCTURED,))
 
 
 @given(

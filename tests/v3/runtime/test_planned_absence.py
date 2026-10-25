@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -24,6 +25,20 @@ from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
 
 NOW = datetime(2026, 10, 23, 12, tzinfo=UTC)
 WHEN = format_instant(NOW)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        (1, None, None, False),
+        (False, "tomorrow", None, False),
+        (False, None, "tomorrow", False),
+        (False, None, None, 0),
+    ],
+)
+def test_planned_absence_closed_schema_rejects_wrong_field_types(value):
+    with pytest.raises((TypeError, ValueError)):
+        PlannedAbsenceValue(*value)
 
 
 def _staged(*, source=True):

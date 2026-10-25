@@ -167,7 +167,7 @@ def test_candidate_rejects_missing_ha_person_source():
         _stage(_definitions(persons=(Person("p1", "resident", None),)))
 
 
-def test_fusion_can_read_core_declared_context_in_same_candidate():
+def test_fusion_cannot_relabel_structured_core_declared_context():
     rule = FusionRule(
         "context_copy",
         (FactRef("household.guest_stay", Location("casa")),),
@@ -175,13 +175,8 @@ def test_fusion_can_read_core_declared_context_in_same_candidate():
         "lab.guest_context",
         Location("casa"),
     )
-    candidate = _stage(_definitions(fusions=(rule,)))
-    assert candidate.fusions.evaluation_order == ("context_copy",)
-    assert candidate.producers is candidate.fusions.producers
-    assert (
-        sum(claim.fact_type == "household.guest_stay" for claim in candidate.producers.state_claims)
-        == 1
-    )
+    with pytest.raises(ValueError, match="structured input"):
+        _stage(_definitions(fusions=(rule,)))
 
 
 @given(st.integers(min_value=0, max_value=6))

@@ -262,6 +262,16 @@ def test_calendar_sensor_restages_with_keyword_priority_and_vocabulary():
         restage_supported_layer2_archive(altered, snapshot, core_channel_bindings=(CORE,))
 
     raw = json.loads(archive.definitions_bytes)
+    classifier_fields = raw["$fields"]["sensors"][0]["$fields"]["sensor_input"]["$fields"][
+        "interpretation"
+    ]["$fields"]["classifier"]["$fields"]
+    classifier_fields["keywords"] = {"$map": []}
+    classifier_fields["priority_order"] = []
+    altered = replace(archive, definitions_bytes=canonical_json_bytes(raw))
+    with pytest.raises(ValueError, match="nonempty category"):
+        restage_supported_layer2_archive(altered, snapshot, core_channel_bindings=(CORE,))
+
+    raw = json.loads(archive.definitions_bytes)
     calendar_input = raw["$fields"]["sensors"][0]["$fields"]["sensor_input"]["$fields"]
     calendar_input["unit_contract"] = {"unknown": True}
     altered = replace(archive, definitions_bytes=canonical_json_bytes(raw))

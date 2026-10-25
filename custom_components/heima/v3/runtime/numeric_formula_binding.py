@@ -79,6 +79,33 @@ def _ordered_contracts(input_contracts: tuple[FactValueContract, ...], count: in
         contract.__post_init__()
 
 
+def declare_numeric_difference_output(
+    compiled: object, partial_contracts: tuple[FactValueContract | None, ...]
+) -> FactValueContract:
+    if type(compiled) is not DifferenceConfiguration:
+        raise TypeError("Numeric difference needs its compiled configuration")
+    if type(partial_contracts) is not tuple or len(partial_contracts) != 2:
+        raise ValueError("Numeric difference needs two partial input contracts")
+    if any(type(contract) is not FactValueContract for contract in partial_contracts):
+        raise ValueError("Numeric difference has no self-memory input")
+    return FactValueContract("numeric", canonical_unit=compiled.source_unit)
+
+
+def declare_numeric_hysteresis_output(
+    compiled: object, partial_contracts: tuple[FactValueContract | None, ...]
+) -> FactValueContract:
+    if type(compiled) is not HysteresisConfiguration:
+        raise TypeError("Numeric hysteresis needs its compiled configuration")
+    if (
+        type(partial_contracts) is not tuple
+        or len(partial_contracts) != 2
+        or type(partial_contracts[0]) is not FactValueContract
+        or partial_contracts[1] is not None
+    ):
+        raise ValueError("Numeric hysteresis needs numeric input and empty self-memory position")
+    return FactValueContract("boolean")
+
+
 def validate_numeric_difference(
     rule: FusionRule,
     strategy: FormulaStrategy,

@@ -8,11 +8,28 @@ from typing import Literal
 
 from ..contracts.calendar_views import CalendarViewRequirement
 from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.fact_value_contract import FactValueContract
+from ..contracts.location import Location
 from ..contracts.timing import Window
 from .calendar_interpretation import KeywordClassifier, stage_keyword_classifier
 from .room_staging import StagedRoomInventory
 
 type DeclaredContextFactType = Literal["household.guest_stay", "household.planned_absence"]
+
+
+def declared_context_value_contracts() -> Mapping[tuple[str, Location], FactValueContract]:
+    """Core registration for the two closed household-context schemas."""
+    house = Location("casa")
+    return MappingProxyType(
+        {
+            ("household.guest_stay", house): FactValueContract(
+                "structured", schema_id="household.guest_stay.v1"
+            ),
+            ("household.planned_absence", house): FactValueContract(
+                "structured", schema_id="household.planned_absence.v1"
+            ),
+        }
+    )
 
 
 @dataclass(frozen=True, slots=True)

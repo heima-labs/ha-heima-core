@@ -9,11 +9,13 @@ from hypothesis import strategies as st
 from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
 
 
-def test_three_valid_contract_kinds_are_distinct_and_immutable():
+def test_four_valid_contract_kinds_are_distinct_and_immutable():
     boolean = FactValueContract("boolean")
     categorical = FactValueContract("categorical", ("absent", "present"))
     numeric = FactValueContract("numeric", canonical_unit="°C")
-    assert len({boolean, categorical, numeric}) == 3
+    structured = FactValueContract("structured", schema_id="household.guest_stay.v1")
+    assert len({boolean, categorical, numeric, structured}) == 4
+    assert structured != FactValueContract("structured", schema_id="household.planned_absence.v1")
     assert FactValueContract("numeric", canonical_unit="1") != numeric
     with pytest.raises(FrozenInstanceError):
         numeric.canonical_unit = "%"
@@ -31,6 +33,12 @@ def test_three_valid_contract_kinds_are_distinct_and_immutable():
         {"kind": "numeric"},
         {"kind": "numeric", "canonical_unit": ""},
         {"kind": "numeric", "vocabulary": ("a",), "canonical_unit": "1"},
+        {"kind": "structured"},
+        {"kind": "structured", "schema_id": ""},
+        {"kind": "structured", "schema_id": "household.guest_stay.v1", "canonical_unit": "1"},
+        {"kind": "boolean", "schema_id": "household.guest_stay.v1"},
+        {"kind": "categorical", "vocabulary": ("a",), "schema_id": "x"},
+        {"kind": "numeric", "canonical_unit": "1", "schema_id": "x"},
     ],
 )
 def test_invalid_contract_shape_rejects(kwargs):

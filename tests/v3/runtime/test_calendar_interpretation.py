@@ -51,12 +51,9 @@ def test_calendar_uses_only_supplied_active_windows_and_priority_across_events()
     assert active[0].summary == "work meeting"
 
 
-def test_empty_vocabulary_is_a_valid_explicit_no_signal_configuration():
-    classifier = stage_keyword_classifier({}, [])
-    assert classifier.classify(("any event",)) is None
-    assert stage_calendar_interpretation(classifier).decode((_window("any event"),)) == (
-        CalendarReadResult(False, None, None)
-    )
+def test_empty_vocabulary_is_rejected_before_candidate_staging():
+    with pytest.raises(ValueError, match="nonempty category"):
+        stage_keyword_classifier({}, [])
 
 
 @pytest.mark.parametrize(

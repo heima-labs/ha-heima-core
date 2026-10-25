@@ -26,6 +26,8 @@ def resolve_nonformula_value_contract(
         or any(type(contract) is not FactValueContract for contract in input_contracts)
     ):
         raise ValueError("Fusion needs concrete ordered input value contracts")
+    if any(contract.kind == "structured" for contract in input_contracts):
+        raise ValueError("No Fusion strategy accepts a structured input")
     if type(strategy) is DirectStrategy:
         if len(input_contracts) != 1:
             raise ValueError("Direct Fusion needs one input value contract")

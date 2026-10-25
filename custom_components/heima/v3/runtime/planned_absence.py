@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from ..contracts.deadlines import Unrepresentable, derive_instant
-from ..contracts.instants import EvidenceInstant
+from ..contracts.instants import EvidenceInstant, parse_instant
 from ..contracts.timing import Window
 from .declared_context_staging import StagedDeclaredContext
 from .frozen_calendar_view import FrozenCalendarView
@@ -18,6 +18,13 @@ class PlannedAbsenceValue:
     start: EvidenceInstant | None
     end: EvidenceInstant | None
     end_beyond_horizon: bool
+
+    def __post_init__(self) -> None:
+        if type(self.active) is not bool or type(self.end_beyond_horizon) is not bool:
+            raise TypeError("Planned absence flags must be boolean")
+        for instant in (self.start, self.end):
+            if instant is not None:
+                parse_instant(instant)
 
 
 @dataclass(frozen=True, slots=True)

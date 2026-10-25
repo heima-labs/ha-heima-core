@@ -452,6 +452,7 @@ def stage_fusion_candidates(
     for sensor in sensors.sensors:
         output_by_key[(sensor.fact_type, sensor.where)] = None
     claims: list[StaticStateClaim] = list(sensors.producers.state_claims)
+    structured_core_keys: set[tuple[str, Location]] = set()
     for claim in core_context_claims:
         if type(claim) is not StaticStateClaim or (
             claim.fact_type not in ("household.guest_stay", "household.planned_absence")
@@ -463,6 +464,7 @@ def stage_fusion_candidates(
         if key in output_by_key:
             raise ValueError("Duplicate core context state producer")
         output_by_key[key] = None
+        structured_core_keys.add(key)
         claims.append(claim)
     if person_plan is not None and person_plan.initial_unavailable_claim is not None:
         # The activation owner emits one unavailable fact for this reserved claim.
@@ -490,6 +492,8 @@ def stage_fusion_candidates(
     indegree = {fusion_id: 0 for fusion_id in by_id}
     formula_plans: dict[str, StagedFormulaPlan] = {}
     for rule in rules:
+        if any((ref.fact_type, ref.where) in structured_core_keys for ref in rule.inputs):
+            raise ValueError("Fusion cannot bind a structured input")
         plan = None
         if type(rule.strategy) is FormulaStrategy:
             if type(formulas) is not CoreFormulaRegistry:

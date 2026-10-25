@@ -49,6 +49,8 @@ def stage_keyword_classifier(
     """Reject malformed or ambiguous vocabulary before a generation activates."""
     if type(keywords) is not dict or type(priority_order) is not list:
         raise TypeError("Calendar classifier configuration needs dictionary and list")
+    if not keywords:
+        raise ValueError("Calendar classifier needs a nonempty category set")
     if any(type(category) is not str for category in priority_order):
         raise TypeError("Calendar priority categories must be primitive strings")
     if len(priority_order) != len(keywords) or len(set(priority_order)) != len(priority_order):
