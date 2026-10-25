@@ -7459,3 +7459,16 @@ core-only interpretation; Formula archive decoding and the HA adapter for
 fresh quantitative source-unit snapshots remain. The structured core-claim
 and Formula self-memory clarifications are still pending. Planning `1aba40d`
 stayed clean/read only. No live HA test, push or merge.
+
+## Checkpoint — C1 candidate Sensor unit snapshot, 2026-10-25
+
+`RegistryHASnapshot` now carries HA Sensor state units, and complete candidate
+staging rechecks every quantitative state Sensor's declared source unit against
+that snapshot. The supported restart path uses the same map for quantitative
+decoding; attribute-unit authority does not use HA state metadata. Focused 42
+and full V3 3,825 passed, seed 3145; three selected mutants killed. Ruff
+lint/focused format, mypy 192 sources and diff check passed. Evidence:
+`testing/C1_CANDIDATE_SENSOR_UNIT_SNAPSHOT.md`. The HA bootstrap adapter must
+still collect current unit metadata. Formula claim/unit integration awaits the
+structured core-claim and self-memory clarifications; planning `1aba40d`
+stayed clean/read only. No live HA test, push or merge.

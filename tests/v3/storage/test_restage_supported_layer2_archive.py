@@ -169,8 +169,9 @@ def test_mixed_sensor_inventory_restages_in_original_order(order):
         (),
         GuestStayDefaults(("living",)),
     )
+    unit_snapshot = replace(SNAPSHOT, sensor_state_units={"sensor.temperature": "°C"})
     candidate = stage_registry_candidate(
-        "layer2-g2", definitions, SNAPSHOT, core_channel_bindings=(CORE,)
+        "layer2-g2", definitions, unit_snapshot, core_channel_bindings=(CORE,)
     )
     record = stage_layer2_registry_record(candidate)
     mixed = read_layer2_definition_archive(
@@ -178,10 +179,9 @@ def test_mixed_sensor_inventory_restages_in_original_order(order):
     )
     resumed = restage_supported_layer2_archive(
         mixed,
-        SNAPSHOT,
+        unit_snapshot,
         core_channel_bindings=(CORE,),
         unit_registry=registry,
-        staged_source_units={"sensor.temperature": "°C"},
     )
     assert tuple(sensor.sensor_id for sensor in resumed.sensors.sensors) == tuple(
         sensor.sensor_id for sensor in ordered_sensors
@@ -190,24 +190,22 @@ def test_mixed_sensor_inventory_restages_in_original_order(order):
     assert resumed.sensors.value_contracts == candidate.sensors.value_contracts
     with pytest.raises(ValueError, match="core units and HA unit snapshot"):
         restage_supported_layer2_archive(mixed, SNAPSHOT, core_channel_bindings=(CORE,))
-    with pytest.raises(ValueError, match="core units and HA unit snapshot"):
+    with pytest.raises(ValueError, match="staged source contract"):
         restage_supported_layer2_archive(
             mixed, SNAPSHOT, core_channel_bindings=(CORE,), unit_registry=registry
         )
     with pytest.raises(ValueError, match="core units and HA unit snapshot"):
         restage_supported_layer2_archive(
             mixed,
-            SNAPSHOT,
+            unit_snapshot,
             core_channel_bindings=(CORE,),
-            staged_source_units={"sensor.temperature": "°C"},
         )
     with pytest.raises(ValueError, match="staged source contract"):
         restage_supported_layer2_archive(
             mixed,
-            SNAPSHOT,
+            replace(unit_snapshot, sensor_state_units={"sensor.temperature": "°F"}),
             core_channel_bindings=(CORE,),
             unit_registry=registry,
-            staged_source_units={"sensor.temperature": "°F"},
         )
 
 

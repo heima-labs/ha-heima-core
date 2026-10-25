@@ -1,7 +1,5 @@
 """Restart restaging for the currently supported Layer-2 archive subset."""
 
-from collections.abc import Mapping
-
 from ..contracts.canonical_json import canonical_json_bytes
 from ..runtime.actuator_staging import CoreChannelBinding
 from ..runtime.numeric_interpretation import CoreUnitConversionRegistry
@@ -26,7 +24,6 @@ def restage_supported_layer2_archive(
     *,
     core_channel_bindings: tuple[CoreChannelBinding, ...],
     unit_registry: CoreUnitConversionRegistry | None = None,
-    staged_source_units: Mapping[str, str] | None = None,
 ) -> RegistryCandidate:
     """Restage supported Sensors/non-Formula Fusions and verify stored semantics.
 
@@ -38,7 +35,7 @@ def restage_supported_layer2_archive(
     spatial = decode_layer2_spatial_definitions(archive)
     context = decode_layer2_context_definitions(archive)
     sensors = decode_layer2_sensor_inventory(
-        archive, unit_registry=unit_registry, staged_source_units=staged_source_units
+        archive, unit_registry=unit_registry, staged_source_units=snapshot.sensor_state_units
     )
     fusions = decode_layer2_nonformula_fusions(archive)
     actuators = decode_layer2_actuator_definitions(archive)

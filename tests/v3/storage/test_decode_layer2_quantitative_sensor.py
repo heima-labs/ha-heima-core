@@ -109,7 +109,14 @@ def _archive(*, source="state", bucket=False, upper=pi / 2):
             (),
             GuestStayDefaults(("living",)),
         ),
-        RegistryHASnapshot({}, (), frozenset(), frozenset(), {}),
+        RegistryHASnapshot(
+            {},
+            (),
+            frozenset(),
+            frozenset(),
+            {},
+            {"sensor.angle": "deg"} if source == "state" else {},
+        ),
         core_channel_bindings=(),
     )
     record = stage_layer2_registry_record(candidate)
@@ -162,6 +169,30 @@ def test_attribute_unit_does_not_use_enclosing_state_metadata():
         archive, _registry(), staged_source_units={"sensor.angle": "rad"}
     )
     assert decoded.sensors[0].sensor_input.unit_contract.source_unit == "deg"
+
+
+@pytest.mark.parametrize("units", [{}, {"sensor.angle": "rad"}])
+def test_candidate_rechecks_prepared_state_sensor_against_fresh_snapshot(units):
+    _, original = _archive()
+    definitions = RegistryDefinitions(
+        (Room("living", None, "Living", 0),),
+        (),
+        (),
+        (),
+        (),
+        original.sensors.sensors,
+        (),
+        (),
+        (),
+        GuestStayDefaults(("living",)),
+    )
+    with pytest.raises(ValueError, match="candidate snapshot"):
+        stage_registry_candidate(
+            "layer2-g2",
+            definitions,
+            RegistryHASnapshot({}, (), frozenset(), frozenset(), {}, units),
+            core_channel_bindings=(),
+        )
 
 
 def _tamper(archive, edit):

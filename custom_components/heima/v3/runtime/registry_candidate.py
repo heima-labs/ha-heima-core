@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 
 from ..contracts.location import Location
 from .actuator_staging import (
@@ -21,6 +22,7 @@ from .fusion_staging import FusionCandidate, FusionRule, stage_fusion_candidates
 from .person_producers import HAPersonSource, PersonProducerPlan, derive_person_producers
 from .person_staging import Person, StagedPersonInventory, stage_persons
 from .producer_staging import ComposedFactProducers, StaticStateClaim
+from .read_binding_inventory import StateReadBinding
 from .recovery_generation_handoff import (
     RecoveryGenerationHandoff,
     compose_recovery_generation_handoff,
@@ -53,6 +55,7 @@ class RegistryHASnapshot:
     user_ids: frozenset[str]
     calendar_ids: frozenset[str]
     actuator_entity_names: Mapping[str, str]
+    sensor_state_units: Mapping[str, str] = dataclass_field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -121,6 +124,15 @@ def stage_registry_candidate(
         topology=topology,
         person_plan=person_producers,
     )
+    for sensor in sensors.sensors:
+        unit = sensor.sensor_input.unit_contract
+        if unit is None or unit.source_unit_authority != "ha_state_metadata":
+            continue
+        binding = sensor.sensor_input.read.binding
+        if type(binding) is not StateReadBinding:
+            raise ValueError("HA state unit contract needs a state Sensor binding")
+        if snapshot.sensor_state_units.get(binding.entity_id) != unit.source_unit:
+            raise ValueError("Sensor HA source unit differs from candidate snapshot")
     fusions = stage_fusion_candidates(
         definitions.fusions,
         sensors=sensors,
