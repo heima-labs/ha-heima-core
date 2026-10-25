@@ -11,6 +11,10 @@ from .actuator_staging import (
     StagedActuatorInventory,
     stage_actuators,
 )
+from .core_household_producer_signatures import (
+    CoreHouseholdProducerRecord,
+    core_household_producer_records,
+)
 from .declared_context_staging import (
     DeclaredContextCalendarSource,
     GuestStayDefaults,
@@ -70,6 +74,7 @@ class RegistryCandidate:
     fusions: FusionCandidate
     actuators: StagedActuatorInventory
     declared_context: StagedDeclaredContext
+    core_household_records: tuple[CoreHouseholdProducerRecord, ...]
     recovery: RecoveryGenerationHandoff
     producers: ComposedFactProducers
     definition_bytes: bytes
@@ -156,6 +161,7 @@ def stage_registry_candidate(
     recovery = compose_recovery_generation_handoff(
         generation_id, sensors, actuators.recovery_channels
     )
+    core_household_records = core_household_producer_records(declared, person_producers)
     candidate = object.__new__(RegistryCandidate)
     for field, value in (
         ("generation_id", generation_id),
@@ -168,6 +174,7 @@ def stage_registry_candidate(
         ("fusions", fusions),
         ("actuators", actuators),
         ("declared_context", declared),
+        ("core_household_records", core_household_records),
         ("recovery", recovery),
         ("producers", fusions.producers),
     ):

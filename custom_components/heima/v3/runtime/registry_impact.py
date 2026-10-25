@@ -6,7 +6,7 @@ from typing import Literal
 from ..contracts.fact_state import FactIdentityKey, state_identity_key
 from .registry_candidate import RegistryCandidate
 
-type ProducerKind = Literal["sensor", "fusion"]
+type ProducerKind = Literal["sensor", "fusion", "core"]
 type ProducerId = tuple[ProducerKind, str]
 
 
@@ -48,6 +48,11 @@ def _producers(
         result[("fusion", rule.fusion_id)] = (
             state_identity_key(rule.produces, rule.where),
             candidate.fusions.semantic_fingerprints[rule.fusion_id],
+        )
+    for record in candidate.core_household_records:
+        result[("core", record.core_producer_id)] = (
+            state_identity_key(*record.claim),
+            record.signature.execution_fingerprint,
         )
     return result
 

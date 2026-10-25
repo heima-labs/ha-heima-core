@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.payloads import PreparedPayload
+from .core_household_producer_signatures import CoreHouseholdProducerRecord
 
 if TYPE_CHECKING:
     from .registry_candidate import RegistryCandidate, RegistryDefinitions
@@ -57,6 +58,26 @@ def canonical_registry_definition(
 
     if type(definitions) is not RegistryDefinitions or type(candidate) is not RegistryCandidate:
         raise TypeError("Registry fingerprint needs validated definitions and candidate")
+    core_producers: dict[str, str] = {}
+    for record in candidate.core_household_records:
+        if type(record) is not CoreHouseholdProducerRecord:
+            raise TypeError("Registry core producer needs a staged record")
+        producer_id = record.core_producer_id
+        digest = record.signature.execution_fingerprint
+        if type(producer_id) is not str:
+            raise TypeError("Registry core producer id must be text")
+        if not producer_id:
+            raise ValueError("Registry core producer id must be nonempty text")
+        canonical_json_bytes(producer_id)
+        if producer_id in core_producers:
+            raise ValueError("Registry core producer id is duplicated")
+        if type(digest) is not str:
+            raise TypeError("Registry core producer fingerprint must be text")
+        if len(digest) != 64:
+            raise ValueError("Registry core producer fingerprint must be SHA-256 hex")
+        if any(character not in "0123456789abcdef" for character in digest):
+            raise ValueError("Registry core producer fingerprint must be SHA-256 hex")
+        core_producers[producer_id] = digest
     projection = {
         "definitions": _project(definitions, set()),
         "resolved_execution": {
@@ -64,6 +85,7 @@ def canonical_registry_definition(
             "sensors": candidate.sensors.semantic_fingerprints,
             "fusions": candidate.fusions.semantic_fingerprints,
             "actuators": candidate.actuators.semantic_fingerprints,
+            "core_producers": core_producers,
         },
     }
     encoded = canonical_json_bytes(projection)

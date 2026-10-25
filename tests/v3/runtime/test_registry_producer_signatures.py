@@ -64,13 +64,20 @@ def _stage(*, reliability=1.0, display_name=None, with_fusion=True):
     return stage_registry_candidate("g1", definitions, snapshot, core_channel_bindings=())
 
 
-def test_signatures_include_exact_sensor_and_fusion_claims_only():
+def test_signatures_include_exact_sensor_fusion_and_core_claims():
     candidate = _stage()
     signatures = registry_producer_signatures(candidate)
-    assert set(signatures) == {("lab.status", WHERE), ("lab.derived", WHERE)}
+    assert set(signatures) == {
+        ("lab.status", WHERE),
+        ("lab.derived", WHERE),
+        ("household.guest_stay", Location("casa")),
+        ("household.planned_absence", Location("casa")),
+        ("presence.household", Location("casa")),
+    }
     assert all(
         signature.value_contract == FactValueContract("boolean")
-        for signature in signatures.values()
+        for key, signature in signatures.items()
+        if key[0] in ("lab.status", "lab.derived", "presence.household")
     )
     assert (
         signatures[("lab.status", WHERE)].execution_fingerprint
@@ -100,4 +107,4 @@ def test_property_optional_fusion_adds_only_its_own_claim(with_fusion):
     signatures = registry_producer_signatures(_stage(with_fusion=with_fusion))
     assert ("lab.status", WHERE) in signatures
     assert (("lab.derived", WHERE) in signatures) is with_fusion
-    assert ("household.planned_absence", Location("casa")) not in signatures
+    assert ("household.planned_absence", Location("casa")) in signatures

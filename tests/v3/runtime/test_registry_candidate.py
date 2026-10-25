@@ -263,7 +263,13 @@ def test_layer2_impact_bootstrap_and_zero_tracked_presence_handoff():
     empty = _stage()
     bootstrap = compare_layer2_candidates(None, empty)
     assert bootstrap.emit_initial_unavailable_presence
-    assert bootstrap.directly_impacted == frozenset()
+    assert bootstrap.directly_impacted == frozenset(
+        {
+            ("core", "layer2.household.guest_stay"),
+            ("core", "layer2.household.planned_absence"),
+            ("core", "layer2.presence_household.untracked"),
+        }
+    )
     tracked = _stage(
         _definitions(persons=(Person("p1", "resident", None),)),
         _snapshot(person_sources=(HAPersonSource("p1", "person.alex", 1),)),

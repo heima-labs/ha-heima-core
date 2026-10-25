@@ -70,11 +70,13 @@ def test_valid_archive_returns_canonical_immutable_sections():
     assert archive.ref == stored.ref
     definitions = json.loads(archive.definitions_bytes)
     assert definitions["$fields"]["rooms"][0]["$fields"]["display_name"] == "Living"
-    assert json.loads(archive.resolved_execution_bytes) == {
-        "actuators": {},
-        "fusions": {},
-        "persons": {},
-        "sensors": {},
+    execution = json.loads(archive.resolved_execution_bytes)
+    assert set(execution) == {"actuators", "fusions", "persons", "sensors", "core_producers"}
+    assert all(execution[name] == {} for name in ("actuators", "fusions", "persons", "sensors"))
+    assert set(execution["core_producers"]) == {
+        "layer2.household.guest_stay",
+        "layer2.household.planned_absence",
+        "layer2.presence_household.untracked",
     }
     assert archive.definitions_bytes != archive.resolved_execution_bytes
 

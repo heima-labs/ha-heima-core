@@ -1,4 +1,4 @@
-"""Exact Sensor and Fusion signatures from one staged Layer-2 candidate."""
+"""Exact staged Layer-2 producer signatures for fact consumer bindings."""
 
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -13,9 +13,9 @@ def registry_producer_signatures(
 ) -> Mapping[tuple[str, Location], ProducerValueSignature]:
     """Expose staged claim contracts and own execution fingerprints.
 
-    Core static context claims are outside this inventory; their execution
-    signatures need their own producing owner. Transitive Fusion impact is
-    determined by the Layer-2 dependency delta, not by these own fingerprints.
+    The three staged core household claims carry their own versioned execution
+    signatures. Transitive Fusion impact is determined by the Layer-2
+    dependency delta, not by these own fingerprints.
     """
     if type(candidate) is not RegistryCandidate:
         raise TypeError("Producer signatures need a staged registry candidate")
@@ -36,4 +36,8 @@ def registry_producer_signatures(
             candidate.fusions.value_contracts[key],
             candidate.fusions.semantic_fingerprints[rule.fusion_id],
         )
+    for record in candidate.core_household_records:
+        if record.claim in signatures:
+            raise ValueError("Staged producer claim is duplicated")
+        signatures[record.claim] = record.signature
     return MappingProxyType(signatures)

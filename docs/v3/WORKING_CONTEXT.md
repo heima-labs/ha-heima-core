@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 block — 2026-10-25: CA4-158 core household producers now carry
+> versioned semantic signatures through candidate staging, exact consumer
+> impact and the strict Layer-2 archive. See final checkpoint and
+> `testing/C1_CA4158_CORE_IMPACT_INTEGRATION.md`.
+
 > Latest Layer-3 prerequisite — 2026-10-25: named AsOfStateFeature declarations
 > now stage against exact state slots, with validated result constructors;
 > see final checkpoint and `testing/C1_LAYER3_ASOF_FEATURE_STAGING.md`.
@@ -5996,7 +6001,7 @@ rules to existing slices and the remaining A4/C1 work.
 | CA4-155 (`aa8ed5b`): `FactValueContract` gains `structured(schema_id)`; `household.guest_stay.v1` and `household.planned_absence.v1` have exact closed schemas. No Fusion or Formula accepts structured inputs; consumer equality is exact schema ID and a schema-version change is breaking. | The fourth contract kind, two core schema registrations, closed value dataclasses and complete-candidate Fusion/Formula input rejection are implemented. `FusionCandidate.value_contracts` publishes both core contracts. Composed impact and Layer-3/5/7/8 consumer bindings remain separate slices. | **C1** compares exact schema IDs in impact and consumer binding, marking a version change breaking. **A4** has no new recovery rule. Acceptance: Layer 2 §9 CA4-155. |
 | CA4-156 (`aa8ed5b`): Formula staging compiles, declares output from partial contracts with `None` at self-memory, then validates with self slots filled; the validator cannot change the declared output. Self edges stay outside the DAG. | The registry, topological pass, active plan and typed archive restage use the three-step order. Numeric difference/hysteresis resolve units and self-memory; staging rejects validator output changes and structured Formula values. | **C1** uses the resolved plans in composed impact/activation; archive restage recomputes order and contracts and checks stored semantics. Acceptance: Layer 2 §9 CA4-156. |
 | CA4-157 (`aa8ed5b`): an empty `KeywordClassifier` is invalid at staging; Calendar contracts have a nonempty canonical category vocabulary. Old empty archives fail restage via Layer 0 §4.7 impact/diagnostics. | Classifier staging now rejects empty categories; Calendar archive restage invokes that staging path. Regression tests first showed the previous acceptance and late generic failure. | **C1** keeps this check at classifier construction and verifies upgrade restage rejects the archived Sensor. The activation owner still needs to classify affected consumers/diagnostics. Acceptance: Layer 2 §9 CA4-157. |
-| CA4-158 (`ed46e7a`): core producers outside ordinary Sensor/Fusion use a stable id, semantic implementation version and SHA-256/RFC-8785 fingerprint over `[core_producer_id, implementation_version, schema_id, inputs]`. Untracked household presence uses an empty tracked-id list; guest stay uses normalized keyword/calendar/default-room inputs; planned absence uses normalized keyword/calendar inputs. Panel declarations and calendar windows are excluded. | The three value contracts exist, but the corresponding core semantic fingerprints are not yet staged or persisted in the Layer-2 archive. Ordinary Sensor/Fusion signatures and exact consumer comparison exist. | **C1** stages and archives the exact three core fingerprints, compares them in the Layer-2 producer delta, and classifies calendar/keyword/default-room changes as `semantic_only` and schema changes as `breaking`. The first tracked resident replaces the fixed producer with generated Fusion; bootstrap restage must recompute the versioned fingerprints. Acceptance: Layer 2 §9 CA4-158. |
+| CA4-158 (`ed46e7a`): core producers outside ordinary Sensor/Fusion use a stable id, semantic implementation version and SHA-256/RFC-8785 fingerprint over `[core_producer_id, implementation_version, schema_id, inputs]`. Untracked household presence uses an empty tracked-id list; guest stay uses normalized keyword/calendar/default-room inputs; planned absence uses normalized keyword/calendar inputs. Panel declarations and calendar windows are excluded. | The three exact signatures are staged, indexed by claim, compared in the Layer-2 producer delta and persisted in `resolved_execution.core_producers`. Guest keyword/default-room changes classify as `semantic_only`; a first tracked resident replaces the fixed producer with generated Fusion. Strict archive restage rejects a changed signature or the old four-map envelope. | **C1** still needs the composed bootstrap code-upgrade invalidation/classification owner and remaining consumer stagers. Verify calendar-source changes and schema-version `breaking` at the composed consumer boundary. Acceptance: Layer 2 §9 CA4-158. |
 
 The prior `testing/A4_CA4151_COMPLIANCE_REVIEW.md` remains historical
 evidence from planning `718d16b`; its open precedence finding is resolved
@@ -7649,3 +7654,24 @@ format, mypy 200 sources and diff check passed. Evidence:
 Next: CA4-158 core signature registry/archive/impact integration and the
 remaining Layer-3 anchor/outcome/family/retention staging. No live HA test,
 planning edit, push or merge.
+
+## Checkpoint — CA4-158 core producer signatures and impact, 2026-10-25
+
+Planning `ed46e7a` stayed clean/read only. Core household staging now emits
+versioned RFC-8785/SHA-256 signatures for guest stay and planned absence, plus
+untracked household presence when no resident is tracked. Candidate staging
+indexes exact claims and compares these producers in the Layer-2 delta. The
+canonical definition archives `resolved_execution.core_producers`; strict
+restage rejects missing or altered core fingerprints. Guest keyword and room
+default changes classify as semantic-only for exact consumers, and the first
+tracked resident replaces the static presence producer with generated Fusion.
+The old four-map archive envelope is deliberately rejected; composed bootstrap
+code-upgrade invalidation remains open. Regressions failed before each slice;
+focused tests and 3,944 full V3 tests passed with Hypothesis seed 3145. Selected
+mutations for pure signatures, archive projection and candidate/impact/signature
+integration were killed. See `testing/C1_CA4158_CORE_PRODUCER_SIGNATURES.md`,
+`testing/C1_CA4158_CORE_EXECUTION_ARCHIVE.md`, and
+`testing/C1_CA4158_CORE_IMPACT_INTEGRATION.md`. No live HA test, planning edit,
+push or merge. Next: composed Layer-0 bootstrap classification and remaining
+Layer-3 anchor/outcome/family/retention staging; exact event-source inventory
+still needs an owning contract.

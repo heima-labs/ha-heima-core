@@ -23,7 +23,7 @@ _DEFINITION_FIELDS = frozenset(
         "guest_stay_defaults",
     }
 )
-_EXECUTION_FIELDS = frozenset({"persons", "sensors", "fusions", "actuators"})
+_EXECUTION_FIELDS = frozenset({"persons", "sensors", "fusions", "actuators", "core_producers"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,8 +65,11 @@ def read_layer2_definition_archive(stored: StoredLayerDefinition) -> Layer2Defin
         raise ValueError("Layer-2 archive guest defaults need a tagged record")
     execution = root["resolved_execution"]
     if type(execution) is not dict or execution.keys() != _EXECUTION_FIELDS:
-        raise ValueError("Layer-2 archive has an unknown execution field set")
-    for fingerprints in cast(dict[str, object], execution).values():
+        raise ValueError(
+            "Layer-2 archive has an unknown execution field set; core_producers required"
+        )
+    execution_map = cast(dict[str, object], execution)
+    for fingerprints in execution_map.values():
         if type(fingerprints) is not dict or any(
             type(identifier) is not str
             or type(digest) is not str
@@ -75,6 +78,9 @@ def read_layer2_definition_archive(stored: StoredLayerDefinition) -> Layer2Defin
             for identifier, digest in fingerprints.items()
         ):
             raise ValueError("Layer-2 archive has an invalid execution fingerprint map")
+    core_producers = cast(dict[str, object], execution_map["core_producers"])
+    if any(not identifier for identifier in core_producers):
+        raise ValueError("Layer-2 archive has an invalid execution fingerprint map")
     return Layer2DefinitionArchive(
         stored.ref,
         canonical_json_bytes(definitions),
