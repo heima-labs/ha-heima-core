@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1 block — 2026-10-25: exact declared fact-consumer bindings now have
+> a pure Layer-0 impact classifier for missing producers, changed value
+> contracts and execution semantics; see final checkpoint and
+> `testing/C1_FACT_CONSUMER_IMPACT.md`.
+
 > Latest C1 prerequisite — 2026-10-24: archived Layer-2 Actuators now decode
 > to typed declarations and restage to the CA4-151 Recovery membership;
 > see final checkpoint and `testing/C1_ACTUATOR_ARCHIVE_DECODE.md`.
@@ -7539,4 +7544,19 @@ pre-existing Fusion format-drift files), mypy 193 sources and diff check
 passed. Evidence: `testing/C1_CA4156_FORMULA_DAG_ARCHIVE.md`. Next C1 work:
 compose Layer-0 value-contract impact and exact consumer binding, including
 structured schema-version changes and Calendar upgrade diagnostics. No live
+HA test, planning edit, push or merge.
+
+## Checkpoint — C1 exact fact-consumer impact, 2026-10-25
+
+Planning `aa8ed5b` remained clean/read only. Added an exact declared binding
+classifier in `runtime/fact_consumer_impact.py` and focused tests. It emits
+`breaking` for missing producers or changed FactValueContracts (including
+structured schema versions), `semantic_only` for execution fingerprint changes,
+and no entry for an exact match; inconsistent active bindings reject. A failing
+preimplementation regression was observed. Focused 14 and full V3 3,876 passed
+with Hypothesis seed 3145; three selected mutants killed. Ruff lint/focused
+format, mypy 194 sources and diff check passed. Evidence:
+`testing/C1_FACT_CONSUMER_IMPACT.md`. Next: extract exact Layer-3–7 consumer
+bindings, aggregate their causes and compose the complete impact preview;
+Calendar archive upgrade diagnostics remain separate bootstrap work. No live
 HA test, planning edit, push or merge.
