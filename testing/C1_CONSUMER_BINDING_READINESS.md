@@ -1,0 +1,32 @@
+# C1 consumer binding readiness — 2026-10-25
+
+Research only. The authoritative planning worktree was clean at `aa8ed5ba` and was read without modification. The implementation worktree was at `bb2c04da` when this inventory began.
+
+## Owning contract and inventory
+
+Layer 0 §4.7 (`layer0_runtime_spec.md`) requires a staging-only dependency index over exact producer claims and every staged consumer reference. It classifies consumers *outside directly edited objects* as `breaking` when their binding no longer validates, `semantic_only` when it remains valid but upstream execution meaning changes, or unaffected. One ordered impact record binds the active composed-generation id and five candidate layer fingerprints. Layer 7 has no generation ref of its own.
+
+| Consumer owner | Authoritative declaration / validation | Exact source of a future binding inventory |
+| --- | --- | --- |
+| Layer 3 | `layer3_learning_spec.md` §§4.1.2, 4.2 | Each resolved learning definition's versioned `SampleBinding`: the `FactSlot` in a transition/event anchor, every feature, and every outcome except `NoOutcome`. Preserve distinct uses of the same source when their validation or invalidation differs. The learning-type validator and staging resolve claim kind, contract, scope, topology and retention before export. §4.1.2 defines the `breaking` and `semantic_only` invalidation consequences and distinguishes analysis, serving, scheduling and presentation fingerprints. |
+| Layer 4 | `layer4_domain_spec.md` §§4.1–4.2, 8 | Each staged `SemanticResolverDefinition.input_bindings` entry after resolution against its registered `SemanticInputSchema` and candidate lower/upstream claims. The schema fixes the required `FactValueContract`, scope and role; the definition alone does not. §8 defines terminal output and reset behavior. |
+| Layer 5 | `layer5_action_reactions_spec.md` §§3.2, 4.2 and Layer 0 §4.7 | Validated descriptor-specific trigger, guard, envelope-axis, history, calendar and Actuator-channel bindings in `ReactionEvaluationPlan`/`ReactionConfigurationGeneration`; the typed `ReactionTimingModelBinding` contains an exact `condition_ref` and learning-definition fingerprint. `ReactionGuardProfileGeneration.bindings` contains registered capability-specific canonical bindings. Extract only after descriptor/capability validators resolve those canonical objects. |
+| Layer 6 | `layer6_notification_spec.md` §§9.2, 10 | `AvailabilityPublicationGeneration.index` names suppression keys and Layer-5 automation scopes, so its references belong in the dependency index as publication keys, not as fabricated direct fact references. Recipient, house-endpoint and family-option edits have no dependents and generate an empty impact record by themselves. |
+| Layer 7 | `layer7_extensions_spec.md` §§3–5 | A producer-role instance has exact `(fact_type, Location)` bindings for blueprint `ExtensionInputSlot`s. Each slot fixes emission kind and `FactValueContract`; instance staging validates the exact bound key. Producer-role instances live in the Layer-2 generation; analyzer-role instances live in Layer 3 and bind exact learner instances. There is no Layer-7 configuration generation. |
+
+Layer 2 §2.3 and §2.5 (`layer2_registries_spec.md`) additionally own Fusion `FactRef` validation and the direct/transitive Layer-2 producer impact set. Layer 1 §3 owns `FactValueContract`, including exact structured schema ids. These are inputs to cross-layer classification, not new local policies.
+
+## Current implementation points
+
+- `runtime/registry_candidate.py` stages only the Layer-2 `RegistryCandidate`; `SensorCandidate` and `FusionCandidate` expose value-contract and semantic-fingerprint maps, and `ComposedFactProducers` exposes claims. This is a potential source for producer signatures after all producer kinds and core claims are represented. Layer-2 core context contracts are available through `declared_context_value_contracts()`.
+- `runtime/fact_consumer_impact.py` accepts one already validated exact `FactConsumerBinding` plus active/candidate `ProducerValueSignature`s. It checks active contract consistency and classifies missing producer, changed value contract and changed execution fingerprint. It does not discover bindings, resolve emission kind/scope, or aggregate all causes.
+- `runtime/composed_impact.py` sorts entries and hashes the canonical record. It accepts five layer refs and entries, but does not collect layer declarations. `runtime/registry_impact.py` computes the Layer-2 producer delta/cutover; it is not a cross-layer binding inventory.
+- There are currently no staged Layer-3/4/5/6 declaration classes or Layer-7 instances in `custom_components/heima/v3/runtime/` from which a complete exact inventory can be extracted. The planning specs' `SemanticInputBinding` is referenced but not given a concrete dataclass shape; its registered schema and stager must define the resolved export.
+
+## Feasible integration order
+
+1. Define one immutable **validated consumer-reference export** from each owning stager, with canonical layer/consumer id, exact source identity, resolved required contract where it is a fact, and dependency kind where it is a learner, channel, topology property or publication key. Do not parse unvalidated canonical JSON in Layer 0.
+2. Expose a complete active/candidate producer signature inventory from each staged producer owner, including core context, semantic state/event, and extension claims, with emission kind/scope checked by the owner. Feed only exact fact references to `classify_fact_consumer_binding`; add kind-specific comparison for nonfact references under Layer 0 §4.7.
+3. Aggregate all entries outside directly edited objects, retaining independent causes and deterministic canonical ids, then pass the entries and five staged generation refs to `stage_composed_impact`. Confirm against the active base before durable commit and apply each owner's invalidation rules.
+
+The first end-to-end cross-layer slice should be Layer-3 `SampleBinding` extraction once its resolved learner stager exists: its `FactSlot` structure is concrete, and the stager can supply the contract and owner identity without inventing a competing declaration format. A narrow generic Layer-0 aggregator can be developed independently against explicitly supplied validated inventories, but calling its output a complete preview before the Layer-3–7 exports exist would miss dependencies that §4.7 requires.

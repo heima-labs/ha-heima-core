@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest C1 block — 2026-10-25: exact Sensor/Fusion producer signatures and
+> canonical per-consumer impact aggregation are staged as separate pure
+> prerequisites; see final checkpoint and the two C1 evidence records.
+
 > Latest C1 block — 2026-10-25: exact declared fact-consumer bindings now have
 > a pure Layer-0 impact classifier for missing producers, changed value
 > contracts and execution semantics; see final checkpoint and
@@ -7560,3 +7564,22 @@ format, mypy 194 sources and diff check passed. Evidence:
 bindings, aggregate their causes and compose the complete impact preview;
 Calendar archive upgrade diagnostics remain separate bootstrap work. No live
 HA test, planning edit, push or merge.
+
+## Checkpoint — C1 producer signatures and consumer aggregation, 2026-10-25
+
+Planning `aa8ed5b` remained clean/read only. Added
+`runtime/registry_producer_signatures.py` for immutable exact Sensor/Fusion
+claim contracts and own execution fingerprints, plus
+`runtime/fact_consumer_inventory.py` for deterministic per-consumer aggregation
+of already validated bindings. The latter gives `breaking` priority and retains
+sorted distinct causes. Preimplementation regressions failed; focused 3 and 8,
+combined full V3 3,887 passed with Hypothesis seed 3145. Six selected mutants
+were killed; Ruff lint/focused format, mypy 196 sources and diff check passed.
+Evidence: `testing/C1_REGISTRY_PRODUCER_SIGNATURES.md` and
+`testing/C1_FACT_CONSUMER_INVENTORY.md`. The research inventory in
+`testing/C1_CONSUMER_BINDING_READINESS.md` confirms Layer-3–7 validated binding
+exports do not exist yet. Sensor/Fusion own fingerprints alone do not carry
+transitive Fusion impact; next add the Layer-2 effective semantic delta to
+consumer classification before composing any preview. Calendar code-upgrade
+invalidation still needs composed bootstrap staging and diagnostic ownership.
+No live HA test, planning edit, push or merge.
