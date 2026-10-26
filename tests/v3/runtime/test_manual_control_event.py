@@ -1,5 +1,6 @@
 """Verified manual-control materialization and producer-owned edge deduplication."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -14,6 +15,11 @@ from custom_components.heima.v3.contracts.generations import (
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.actuator_observation_edge import (
+    ActuatorObservationEdgeNormalizer,
+    CanonicalChannelObservation,
+    VerifiedObservationOrigin,
+)
 from custom_components.heima.v3.runtime.actuator_staging import (
     ActuatorChannel,
     ActuatorDefinition,
@@ -27,6 +33,9 @@ from custom_components.heima.v3.runtime.event_claim_admission import (
 )
 from custom_components.heima.v3.runtime.event_cycle_ingress import EventCycleIngress
 from custom_components.heima.v3.runtime.history_view_requirement_staging import EventBufferStream
+from custom_components.heima.v3.runtime.manual_control_edge_bridge import (
+    emit_manual_control_from_observation,
+)
 from custom_components.heima.v3.runtime.manual_control_event import (
     ManualControlEventProducer,
     VerifiedManualControlEdge,
@@ -191,6 +200,122 @@ def test_duplicate_retry_after_cycle_end_is_rejected_by_generation_fence():
     with pytest.raises(RuntimeError, match="No evaluation cycle"):
         producer.emit_verified(_edge())
     assert len(delivered) == 1
+
+
+def _normalized_edge(origin="manual", proof="direct_authenticated_command"):
+    normalizer = ActuatorObservationEdgeNormalizer()
+    verified = VerifiedObservationOrigin(origin, proof)
+    assert (
+        normalizer.observe(
+            CanonicalChannelObservation("lamp", "on_off", (("power", "false"),), NOW),
+            verified,
+        )
+        is None
+    )
+    edge = normalizer.observe(
+        CanonicalChannelObservation("lamp", "on_off", (("power", "true"),), NOW),
+        verified,
+    )
+    assert edge is not None
+    return edge
+
+
+def test_normalized_manual_edge_keeps_join_id_in_redacted_event():
+    producer, delivered, _, _, _ = _producer()
+    edge = _normalized_edge()
+    assert emit_manual_control_from_observation(
+        edge, user_actor=UserActor("resident", False), correlation_id="origin", producer=producer
+    )
+    assert not emit_manual_control_from_observation(
+        edge, user_actor=UserActor("resident", False), correlation_id="origin", producer=producer
+    )
+    assert len(delivered) == 1
+    assert delivered[0].fact.value["control_edge_id"] == edge.edge_id
+    assert delivered[0].fact.when == edge.when
+    assert control_actor_for_source(delivered[0].fact.how.source) == "resident"
+
+
+def test_normalized_physical_edge_emits_without_user_actor():
+    producer, delivered, _, _, _ = _producer()
+    edge = _normalized_edge("manual", "approved_physical_control")
+    assert emit_manual_control_from_observation(
+        edge, user_actor=None, correlation_id="origin", producer=producer
+    )
+    assert control_actor_for_source(delivered[0].fact.how.source) == "physical"
+
+
+def test_external_or_unknown_change_does_not_emit_manual_event():
+    producer, delivered, _, _, _ = _producer()
+    for origin, proof in (("unknown", "none"), ("external_automation", "automation_execution")):
+        assert not emit_manual_control_from_observation(
+            _normalized_edge(origin, proof),
+            user_actor=None,
+            correlation_id="origin",
+            producer=producer,
+        )
+    assert delivered == []
+
+
+@pytest.mark.parametrize(
+    ("proof", "actor"),
+    [
+        ("direct_authenticated_command", None),
+        ("approved_physical_control", UserActor("resident", False)),
+    ],
+)
+def test_manual_origin_requires_actor_matching_verified_proof(proof, actor):
+    producer, delivered, _, _, _ = _producer()
+    with pytest.raises(ValueError):
+        emit_manual_control_from_observation(
+            _normalized_edge("manual", proof),
+            user_actor=actor,
+            correlation_id="origin",
+            producer=producer,
+        )
+    assert delivered == []
+
+
+def test_manual_event_requires_changed_facets_even_for_handcrafted_edge():
+    producer, delivered, _, _, _ = _producer()
+    with pytest.raises(ValueError, match="physical facet change"):
+        emit_manual_control_from_observation(
+            replace(_normalized_edge(), changed_facets=()),
+            user_actor=UserActor("resident", False),
+            correlation_id="origin",
+            producer=producer,
+        )
+    assert delivered == []
+
+
+@settings(max_examples=24)
+@given(
+    st.sampled_from(
+        (
+            ("manual", "direct_authenticated_command", True),
+            ("manual", "approved_physical_control", False),
+            ("unknown", "none", False),
+            ("external_automation", "automation_execution", False),
+            ("external_integration", "integration_link", False),
+            ("heima", "none", False),
+        )
+    )
+)
+def test_property_only_manual_origin_links_to_event_with_same_edge_id(case):
+    origin, proof, authenticated = case
+    actor = UserActor("guest", True) if authenticated else None
+    producer, delivered, _, _, _ = _producer()
+    edge = _normalized_edge(origin, proof)
+    emitted = emit_manual_control_from_observation(
+        edge,
+        user_actor=actor,
+        correlation_id="origin",
+        producer=producer,
+    )
+    assert emitted == (origin == "manual")
+    assert len(delivered) == int(emitted)
+    if emitted:
+        assert delivered[0].fact.value["control_edge_id"] == edge.edge_id
+        assert delivered[0].fact.when == edge.when
 
 
 @settings(max_examples=20)
