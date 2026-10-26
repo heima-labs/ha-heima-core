@@ -15,6 +15,11 @@
 > from caller-verified edges and deduplicates only its edge-id family; see
 > final checkpoint and `testing/C1_MANUAL_CONTROL_EVENT.md`.
 
+> Latest normalized Actuator observation prerequisite — 2026-10-26:
+> process-local canonical channel snapshots mint per-channel edge epochs,
+> revisions and ids only for physical changes; see final checkpoint and
+> `testing/C1_ACTUATOR_OBSERVATION_EDGE.md`.
+
 > Latest Layer-0 prerequisite — 2026-10-26: staged short-term history
 > requirements now capture exact buffer slices at the cycle barrier using
 > explicit coverage verdicts; see final checkpoint and
@@ -8174,3 +8179,20 @@ changed-file format, mypy 228 sources and diff check passed. Evidence:
 `testing/C1_CYCLE_HISTORY_VIEW.md`. No live HA test, planning edit, push or
 merge. Next: implement the continuity snapshot owner with pending-boundary
 trust and connect fresh HA intake before distributing this view.
+
+## Checkpoint — normalized Actuator observation edge, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. A process-local normalizer now
+accepts caller-validated canonical channel facets and a closed origin/proof
+class. A first available report is a baseline; identical reports emit no
+edge; changed facets mint one opaque edge id with an exact sorted changed
+set and strictly increasing per-channel revision. Marking unavailable starts
+a new epoch whose first report is again a baseline. The trusted HA/core
+adapter must still verify channel binding, facets and origin before calling
+this module; a constructed proof-class record alone grants no authority.
+Twenty-five focused and 4,323 full V3 tests passed with seed 3145. Four
+selected isolated mutants were killed; Ruff lint/changed-file format, mypy
+228 sources and diff check passed. Evidence:
+`testing/C1_ACTUATOR_OBSERVATION_EDGE.md`. No live HA test, planning edit,
+push or merge. Next: implement the trusted HA direct-command/physical
+boundary and link verified manual edges to the redacted event producer.
