@@ -1,11 +1,19 @@
 """One loss-free cycle write; no intake or coverage authority."""
 
 from ..contracts.instants import EvidenceInstant
+from ..runtime.event_buffer import EventOccurrenceBuffer
+from ..runtime.event_claim_admission import EventClaimAdmission
+from ..runtime.event_cycle_ingress import EventCycleIngress
 from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
 from ..runtime.pending_cycle_marker import PreparedPendingCycleMarker, prepare_pending_cycle_marker
 from ..runtime.pending_facts import PreparedPendingFact, prepare_pending_fact
 from ..runtime.persistence_health import DurableWriteOutcome
-from ..runtime.state_acceptance import AcceptedStateTransition, CompletedCycleBoundary
+from ..runtime.state_acceptance import (
+    AcceptedStateTransition,
+    CompletedCycleBoundary,
+    StateAcceptanceCoordinator,
+    StateCycleContext,
+)
 from .accounting_inventory import (
     AccountedSQLResult,
     AccountingInventory,
@@ -44,6 +52,7 @@ class LossFreeCycleOwner:
         self._inventory = inventory
         self._host = host
         self._run_id = run_id
+        self._cycle_id = cycle_id
         self._appends = CycleAppendAccounting(inventory, cycle_id)
         self._starting_sequence = inventory.through_sequence
         self._items: list[PreparedPendingFact] = []
@@ -53,6 +62,34 @@ class LossFreeCycleOwner:
         self._active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
         self._blocked = False
         self._committed = False
+
+    def bind_event_ingress(
+        self,
+        *,
+        cycle: StateCycleContext,
+        coordinator: StateAcceptanceCoordinator,
+        claims: EventClaimAdmission,
+        buffer: EventOccurrenceBuffer,
+        producer_id: str,
+    ) -> EventCycleIngress:
+        """Bind an exact event port to this cycle's loss-free queue owner.
+
+        The trusted producer still proves source and edge identity. A failed
+        append blocks the ingress and this owner; the coordinator must record
+        the continuity gap before claiming complete observation.
+        """
+        if type(cycle) is not StateCycleContext or cycle.cycle_id != self._cycle_id:
+            raise ValueError("Event ingress and loss-free owner must share one cycle")
+        if self._blocked or self._operation is not None or self._committed:
+            raise RuntimeError("Cycle admission is blocked or closed")
+        return EventCycleIngress(
+            cycle=cycle,
+            coordinator=coordinator,
+            claims=claims,
+            buffer=buffer,
+            producer_id=producer_id,
+            deliver=self.admit_prepared_event,
+        )
 
     def _require_only_owned_obligations(self) -> None:
         """A fact-only transaction must not leave a same-cycle item behind."""
