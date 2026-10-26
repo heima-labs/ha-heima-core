@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest Layer-0 prerequisite — 2026-10-26: staged in-process history
+> windows now receive a typed continuity/retention verdict from explicit
+> process and exact-stream evidence; see final checkpoint and
+> `testing/C1_HISTORY_WINDOW_COVERAGE.md`.
+
 > Latest CA4-159 prerequisite — 2026-10-26: a generation-fenced event
 > cycle ingress now checks exact claims before shared order allocation,
 > buffer append and ordered delivery; see final checkpoint and
@@ -8093,3 +8098,22 @@ planning edit, push or merge. Next: build the Layer-4 semantic generation
 staging that validates and installs the corresponding output claims and
 transition adapters, then compose these exact events in the same Layer-0
 generation.
+
+## Checkpoint — Layer-0 in-process history window coverage, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. Added a pure certification port
+for staged short-term history requirements. It combines the owner's explicit
+in-process observation start, process and exact-stream gap snapshots, and
+metadata trust with effective buffer horizons and the state start seed.
+Accepted unavailable state transitions form required-stream gaps. The event
+window uses an open left edge, so an empty event slice is complete only after
+continuity is certified. This port does not acquire durable acknowledgements,
+prove that caller-supplied gap inventories are exhaustive, or call the active
+cycle barrier owner yet. Fifteen focused and 4,273 full V3 tests passed with
+seed 3145 (the full suite included concurrent Layer-4 and manual-control
+changes). Four selected mutants were killed; Ruff lint/format, mypy 226
+sources and diff check passed. Evidence:
+`testing/C1_HISTORY_WINDOW_COVERAGE.md`. No live HA test, planning edit,
+push or merge. Next: wire the continuity snapshot and certification into the
+active barrier capture owner; ensure pending/unacknowledged boundaries fail
+closed before distributing a frozen view.
