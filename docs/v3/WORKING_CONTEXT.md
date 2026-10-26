@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest Layer-0 prerequisite — 2026-10-26: exact event occurrences now
+> retain in a bounded in-memory buffer with an open-start window; see final
+> checkpoint and `testing/C1_EVENT_OCCURRENCE_BUFFER.md`.
+
 > Latest Layer-0 prerequisite — 2026-10-26: consumer-scoped frozen history
 > projection validates barrier captures and returns only declared slices;
 > see final checkpoint and `testing/C1_FROZEN_HISTORY_VIEW_PROJECTION.md`.
@@ -7965,3 +7969,20 @@ sources and diff check passed. Evidence:
 `testing/C1_FROZEN_HISTORY_VIEW_PROJECTION.md`. No live HA test, planning
 edit, push or merge. Next: implement the buffer/coverage capture owner and
 connect it at the cycle input barrier to the staged requirement union.
+
+## Checkpoint — Layer-0 event occurrence buffer, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. `EventOccurrenceBuffer` now
+retains already authorized, ordered event facts by exact stream, preserving
+repeated same-instant occurrences. Each stream receives the larger of the
+15-minute default and its declared horizon. Explicit off-path maintenance
+evicts at the open left boundary `(T-window,T]`; raw snapshots stay immutable
+and never imply observation completeness. Append rejects unregistered streams,
+non-event candidates, order/cycle-time regressions and events predating the
+maintenance clock without mutating retained state. The regression failed at
+collection before implementation; 21 focused and 4,222 full V3 tests passed
+with seed 3145. Three selected mutants were killed; Ruff lint, changed-file
+format, mypy 220 sources and diff check passed. Evidence:
+`testing/C1_EVENT_OCCURRENCE_BUFFER.md`. No live HA test, planning edit,
+push or merge. Next: compose shared buffer requirements, then connect event
+claim admission, the buffer and durable queue under an active generation.
