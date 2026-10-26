@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest Layer-3 prerequisites — 2026-10-26: causal aggregate and sequence
+> feature declarations now stage against exact state/event claims with
+> aggregate value-kind checks and explicit sequence bounds; see final
+> checkpoint and their two testing evidence records.
+
 > Latest Layer-3 prerequisite — 2026-10-26: TimeToEventOutcome now stages
 > against a CA4-159 exact event source with a positive horizon and detached
 > filters; see final checkpoint and
@@ -7825,3 +7830,27 @@ planning edit, push or merge. Next: common SampleBinding admission with
 anchor/outcome cross-rules, registered learning type constraints and
 history/retention requirements; CA4-159 runtime event authorization and
 remaining producing layers remain open.
+
+## Checkpoint — Layer-3 causal aggregate and sequence feature staging, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. `CausalAggregateFeature` now
+resolves exact event/state sources and permits `event_count` only on events,
+`true_duration` only on boolean states, and `mean`/`minimum`/`maximum` only
+on numeric states with staged value contracts. `CausalSequenceFeature`
+resolves exact event or state sources, revalidates its positive window, and
+requires `max_items` within a positive caller-supplied resource budget; the
+spec supplies no global numeric ceiling. Both feature kinds validate names,
+requiredness, registered missing representations and duplicate names within
+their declaration tuple. These are declaration prerequisites only; complete
+`SampleBinding` admission must enforce uniqueness across feature kinds,
+family rules, retention/current-buffer availability and historical coverage.
+The regression tests failed at collection before implementation. Focused
+aggregate/sequence tests passed 36; full V3 4,141 passed with Hypothesis seed
+3145. Two selected aggregate and three selected sequence mutants were killed;
+Ruff lint, changed-file format, mypy 214 sources and diff check passed.
+Evidence: `testing/C1_LAYER3_CAUSAL_AGGREGATE_FEATURE_STAGING.md` and
+`testing/C1_LAYER3_CAUSAL_SEQUENCE_FEATURE_STAGING.md`. No live HA test,
+planning edit, push or merge. Next: a common binding stager that joins the
+feature kinds and checks anchor/outcome cross-rules, followed by the
+Layer-0 history/retention admission owner. CA4-159 runtime event append
+authorization and remaining producer declarations are still open.
