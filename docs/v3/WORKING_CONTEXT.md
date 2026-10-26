@@ -8266,3 +8266,23 @@ sources and diff check passed. Evidence: `testing/C1_MANUAL_EDGE_BRIDGE.md`.
 No live HA test, planning edit, push or merge. Next: implement the trusted
 direct-command/physical adapter and pair channel-state projection with this
 event in one active cycle, including delivery-failure gap accounting.
+
+## Checkpoint — Layer-4 fixed casa definition staging, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. The three fixed, signal-free
+casa semantic kinds now stage exact scope, registered kind/version, closed
+parameters, exact ordered input slots and `FactValueContract`s against a
+caller-supplied candidate Layer-2 contract inventory and enabled semantic
+outputs. `occupied_without_residents` depends on this candidate's two
+same-cycle casa claims; the existing DAG orders it after both. Disabled
+definitions contribute no claim, and the two approved casa transition
+adapters attach only to the corresponding staged outputs. The trusted
+caller must supply a truthful Layer-2 inventory; this helper does not yet
+stage activity profiles, signals, fingerprints or an active generation.
+Sixteen focused and 4,374 shared full V3 tests passed with seed 3145; four
+selected isolated mutants were killed. Ruff lint/format, mypy 232 sources
+and diff check passed. Evidence:
+`testing/C1_LAYER4_CASA_DEFINITION_STAGING.md`. No live HA test, planning
+edit, push or merge. Next: derive the candidate Layer-2 contract inventory
+from the composed registry, then stage the remaining core resolver kinds,
+signal routing and complete atomic semantic generation.
