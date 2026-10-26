@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest C1/Layer-3 block — 2026-10-26: CA4-159 exact event declarations,
+> Actuator room derivation, event FactSlot staging and breaking dependency
+> comparison are implemented; see final checkpoint and the two CA4-159
+> evidence records. Live event append enforcement remains open.
+
 > Latest Layer-3 prerequisite — 2026-10-26: state transition anchors now
 > resolve exact state claims and freeze optional EvidenceValue filters; see
 > final checkpoint and `testing/C1_LAYER3_STATE_TRANSITION_ANCHOR_STAGING.md`.
@@ -6024,6 +6029,7 @@ rules to existing slices and the remaining A4/C1 work.
 | CA4-156 (`aa8ed5b`): Formula staging compiles, declares output from partial contracts with `None` at self-memory, then validates with self slots filled; the validator cannot change the declared output. Self edges stay outside the DAG. | The registry, topological pass, active plan and typed archive restage use the three-step order. Numeric difference/hysteresis resolve units and self-memory; staging rejects validator output changes and structured Formula values. | **C1** uses the resolved plans in composed impact/activation; archive restage recomputes order and contracts and checks stored semantics. Acceptance: Layer 2 §9 CA4-156. |
 | CA4-157 (`aa8ed5b`): an empty `KeywordClassifier` is invalid at staging; Calendar contracts have a nonempty canonical category vocabulary. Old empty archives fail restage via Layer 0 §4.7 impact/diagnostics. | Classifier staging now rejects empty categories; Calendar archive restage invokes that staging path. Regression tests first showed the previous acceptance and late generic failure. | **C1** keeps this check at classifier construction and verifies upgrade restage rejects the archived Sensor. The activation owner still needs to classify affected consumers/diagnostics. Acceptance: Layer 2 §9 CA4-157. |
 | CA4-158 (`ed46e7a`): core producers outside ordinary Sensor/Fusion use a stable id, semantic implementation version and SHA-256/RFC-8785 fingerprint over `[core_producer_id, implementation_version, schema_id, inputs]`. Untracked household presence uses an empty tracked-id list; guest stay uses normalized keyword/calendar/default-room inputs; planned absence uses normalized keyword/calendar inputs. Panel declarations and calendar windows are excluded. | The three exact signatures are staged, indexed by claim, compared in the Layer-2 producer delta and persisted in `resolved_execution.core_producers`. Guest keyword/default-room changes classify as `semantic_only`; a first tracked resident replaces the fixed producer with generated Fusion. Strict archive restage rejects a changed signature or the old four-map envelope. | **C1** still needs the composed bootstrap code-upgrade invalidation/classification owner and remaining consumer stagers. Verify calendar-source changes and schema-version `breaking` at the composed consumer boundary. Acceptance: Layer 2 §9 CA4-158. |
+| CA4-159 (`b74eb49`): Layer 0 composes finite exact `EventProducerDeclaration(fact_type, where, owner_id)` records from staged producers into an `(fact_type, Location)` inventory. Layer-3 event consumers require that exact key; removal is `breaking`, and an undeclared runtime append is a producer contract violation with an O(1) lookup and Layer-0 diagnostic. | Exact event declaration composition and immutable O(1) index exist. The Layer-2 candidate derives `manual_hold.lifecycle` and `actuator.manual_control` from staged Actuator channel rooms. Layer-3 event FactSlots, occurrence anchors and window outcomes reject undeclared exact keys. Pure event consumer impact marks a removed or changed-owner producer `breaking`. | **C1** still needs owner-derived Layer-4/5/6/7 declarations, full cross-layer consumer inventory/activation, and a producer-authorized runtime event append port with §10 diagnostic. Verify archive restage and undeclared runtime append per Layer 0 §13 CA4-159; no current event append owner can enforce the new inventory yet. |
 
 The prior `testing/A4_CA4151_COMPLIANCE_REVIEW.md` remains historical
 evidence from planning `718d16b`; its open precedence finding is resolved
@@ -7775,3 +7781,25 @@ changed-file format, mypy 206 sources and diff check passed. Evidence:
 `testing/C1_LAYER3_STATE_TRANSITION_ANCHOR_STAGING.md`. No live HA test,
 planning edit, push or merge. Next: the common binding/retention owner and
 source-contract filter validation; event-source ownership awaits planning.
+
+## Checkpoint — CA4-159 exact event inventory and Layer-3 staging, 2026-10-26
+
+Planning advanced to clean/read-only `b74eb49b`; the CA4-159 reconciliation
+row above records the approved Layer-0 owner and current implementation.
+`EventProducerDeclaration` now composes against exact registered Locations,
+event-kind type claims and owner ids into an immutable O(1) index. The Layer-2
+candidate derives manual-control and manual-hold event keys from staged
+Actuator channel rooms, deduplicated by room. Layer-3 exact event FactSlot,
+EventOccurrenceAnchor and EventWindowOutcome staging reject a type-level event
+claim without its exact declaration. Pure event consumer impact marks exact
+producer removal or owner replacement `breaking`. Regression tests failed
+before the new modules and before candidate recomposition. Focused event tests
+passed; full V3 4,093 passed with Hypothesis seed 3145. Six selected
+composition/integration/impact mutants and four selected Layer-3 mutants were
+killed. Ruff lint, changed-file format, mypy 210 sources and diff check passed.
+Evidence: `testing/C1_CA4159_EVENT_INVENTORY_INTEGRATION.md` and
+`testing/C1_CA4159_LAYER3_EVENT_STAGING.md`. No live HA test, planning edit,
+push or merge. Next: complete event declarations from Layer 4/5/6/7 owners,
+compose their consumer bindings, and enforce the exact claim at an actual
+runtime event append port with a Layer-0 §10 producer diagnostic. Existing
+`LossFreeCycleOwner` receives already authorized events and is not that port.

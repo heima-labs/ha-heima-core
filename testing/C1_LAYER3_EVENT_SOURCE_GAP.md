@@ -1,5 +1,10 @@
 # C1 Layer-3 exact event source gap — 2026-10-25
 
+> Resolved by planning CA4-159 at `b74eb49b` on 2026-10-26: Layer 0 owns
+> `EventProducerDeclaration` and an exact event inventory. The initial
+> composition, Actuator derivation and Layer-3 staging are recorded in the
+> two `C1_CA4159_*` evidence files. The text below is historical research.
+
 Research only; no runtime event-source acceptance was added. The authoritative planning worktree was clean at `aa8ed5ba`. The implementation worktree was at `2134681e` when this follow-up began.
 
 Layer 3 §4.2 (`layer3_learning_spec.md`) defines `EventOccurrenceAnchor`, `EventWindowOutcome` and `TimeToEventOutcome` with a `FactSlot(fact_type, where)`. It requires event-kind claims, rejects unknown fact/location at staging, registers retention for exact streams, and distinguishes an observed empty event window from incomplete history. Layer 0 §4.1/§4.3/§4.4 (`layer0_runtime_spec.md`) likewise identifies an event history stream by exact `(fact_type, Location)` and stages `HistoryViewRequirement` only for a registered stream. Layer 1 §3 (`layer1_substrate_spec.md`) requires the typed producer to supply event `where`; `casa` is reserved for intrinsically house-wide events. Layer 7 §6 (`layer7_extensions_spec.md`) gives each extension instance exact state claims but describes its event claims only as type claims.

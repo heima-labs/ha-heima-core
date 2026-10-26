@@ -44,7 +44,7 @@ def test_exact_state_slot_resolves_with_owner():
 
 def test_resolved_state_slot_cannot_be_fabricated_without_claim_validation():
     slot = FactSlot("temperature.indoor", Location("room", room_id="kitchen"))
-    with pytest.raises(TypeError, match="Resolve a state FactSlot"):
+    with pytest.raises(TypeError, match="Resolve a FactSlot"):
         ResolvedFactSlot(slot, "unverified.owner")
 
 

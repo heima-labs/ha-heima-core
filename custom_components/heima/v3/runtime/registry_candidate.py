@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 
 from ..contracts.location import Location
+from .actuator_event_declarations import actuator_event_declarations
 from .actuator_staging import (
     ActuatorDefinition,
     CoreChannelBinding,
@@ -25,7 +26,12 @@ from .formula_registry import CoreFormulaRegistry
 from .fusion_staging import FusionCandidate, FusionRule, stage_fusion_candidates
 from .person_producers import HAPersonSource, PersonProducerPlan, derive_person_producers
 from .person_staging import Person, StagedPersonInventory, stage_persons
-from .producer_staging import ComposedFactProducers, StaticStateClaim
+from .producer_staging import (
+    CORE_FACT_TYPE_CLAIMS,
+    ComposedFactProducers,
+    StaticStateClaim,
+    compose_fact_producers,
+)
 from .read_binding_inventory import StateReadBinding
 from .recovery_generation_handoff import (
     RecoveryGenerationHandoff,
@@ -158,6 +164,15 @@ def stage_registry_candidate(
         ha_entity_names=snapshot.actuator_entity_names,
         core_bindings=core_channel_bindings,
     )
+    producers = compose_fact_producers(
+        type_claims=tuple(
+            claim for claim in fusions.producers.type_claims if claim not in CORE_FACT_TYPE_CLAIMS
+        ),
+        state_claims=fusions.producers.state_claims,
+        event_declarations=actuator_event_declarations(actuators),
+        room_ids=rooms.room_ids,
+        zone_ids=zones.zone_ids,
+    )
     recovery = compose_recovery_generation_handoff(
         generation_id, sensors, actuators.recovery_channels
     )
@@ -176,7 +191,7 @@ def stage_registry_candidate(
         ("declared_context", declared),
         ("core_household_records", core_household_records),
         ("recovery", recovery),
-        ("producers", fusions.producers),
+        ("producers", producers),
     ):
         object.__setattr__(candidate, field, value)
     encoded, fingerprint = canonical_registry_definition(definitions, candidate)

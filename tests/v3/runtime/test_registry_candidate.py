@@ -108,6 +108,7 @@ def test_empty_candidate_reserves_three_household_claims_without_activation():
     assert candidate.recovery.observation_set.generation_id == "g1"
     assert candidate.recovery.observation_set.members == ()
     assert candidate.person_producers.initial_unavailable_claim is not None
+    assert candidate.producers.event_claims == ()
     assert sha256(candidate.definition_bytes).hexdigest() == candidate.definition_fingerprint
 
 
@@ -140,6 +141,13 @@ def test_person_sensor_actuator_and_recovery_share_one_staged_generation():
         (member.kind, member.member_key) for member in candidate.recovery.observation_set.members
     } == {("sensor", "status"), ("actuator_channel", "lamp/on_off")}
     assert len(candidate.recovery.active_channels) == 1
+    assert {
+        (declaration.fact_type, declaration.where)
+        for declaration in candidate.producers.event_claims
+    } == {
+        ("actuator.manual_control", Location("room", room_id="living")),
+        ("manual_hold.lifecycle", Location("room", room_id="living")),
+    }
 
 
 def test_candidate_rejects_admin_household_claim_without_partial_result():

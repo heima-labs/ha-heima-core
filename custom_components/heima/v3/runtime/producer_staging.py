@@ -1,7 +1,9 @@
 """Pure candidate composition; bindings are metadata, never source authority."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from re import fullmatch
+from types import MappingProxyType
 from typing import Final
 
 from ..contracts.canonical_json import canonical_json_bytes
@@ -59,6 +61,24 @@ class StaticStateClaim:
         object.__setattr__(self, "where", where)
 
 
+@dataclass(frozen=True, slots=True)
+class EventProducerDeclaration:
+    fact_type: str
+    where: Location
+    owner_id: str
+
+    def __post_init__(self) -> None:
+        validate_fact_type(self.fact_type)
+        _owner(self.owner_id)
+        if not isinstance(self.where, Location):
+            raise TypeError("Event producer declaration requires a Location")
+        where = Location(
+            self.where.scope, self.where.room_id, self.where.zone_id, self.where.room_ids
+        )
+        location_key_json(where)
+        object.__setattr__(self, "where", where)
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class FactTypeBinding:
     fact_type: str
@@ -73,6 +93,8 @@ class FactTypeBinding:
 class ComposedFactProducers:
     type_claims: tuple[FactTypeClaim, ...]
     state_claims: tuple[StaticStateClaim, ...]
+    event_claims: tuple[EventProducerDeclaration, ...]
+    event_by_key: Mapping[tuple[str, Location], EventProducerDeclaration]
 
     def __init__(self) -> None:
         raise TypeError("Use compose_fact_producers")
@@ -148,6 +170,7 @@ def compose_fact_producers(
     *,
     type_claims: tuple[FactTypeClaim, ...],
     state_claims: tuple[StaticStateClaim, ...],
+    event_declarations: tuple[EventProducerDeclaration, ...] = (),
     room_ids: frozenset[str],
     zone_ids: frozenset[str],
 ) -> ComposedFactProducers:
@@ -162,6 +185,8 @@ def compose_fact_producers(
         _validate_extension_namespace(claim)
     if type(state_claims) is not tuple:
         raise TypeError("Static state claim snapshot requires a tuple")
+    if type(event_declarations) is not tuple:
+        raise TypeError("Event producer declaration snapshot requires a tuple")
     _inventory(room_ids)
     _inventory(zone_ids)
     claims = CORE_FACT_TYPE_CLAIMS + tuple(
@@ -184,7 +209,24 @@ def compose_fact_producers(
         if binding.emission_kind != "state":
             raise ValueError("Static state producer cannot claim an event type")
         accepted.append(owned)
+    accepted_events: list[EventProducerDeclaration] = []
+    events_by_key: dict[tuple[str, Location], EventProducerDeclaration] = {}
+    for event in event_declarations:
+        if type(event) is not EventProducerDeclaration:
+            raise TypeError("Event producer composition requires concrete declarations")
+        owned_event = EventProducerDeclaration(event.fact_type, event.where, event.owner_id)
+        key = (owned_event.fact_type, owned_event.where)
+        if key in events_by_key:
+            raise ValueError("Duplicate exact event producer identity")
+        _resolve_location(owned_event.where, room_ids, zone_ids)
+        binding = _resolve_type(claims, owned_event.fact_type, owned_event.owner_id)
+        if binding.emission_kind != "event":
+            raise ValueError("Event producer cannot declare a state type")
+        accepted_events.append(owned_event)
+        events_by_key[key] = owned_event
     result = object.__new__(ComposedFactProducers)
     object.__setattr__(result, "type_claims", claims)
     object.__setattr__(result, "state_claims", tuple(accepted))
+    object.__setattr__(result, "event_claims", tuple(accepted_events))
+    object.__setattr__(result, "event_by_key", MappingProxyType(events_by_key))
     return result

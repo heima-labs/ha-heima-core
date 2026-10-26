@@ -257,7 +257,12 @@ def test_staging_records_are_immutable_exact_and_slotted():
             setattr(record, field, None)
     assert [f.name for f in fields(STATE)] == ["fact_type", "where", "owner_id"]
     assert [f.name for f in fields(binding)] == ["fact_type", "owner_id", "emission_kind"]
-    assert [f.name for f in fields(result)] == ["type_claims", "state_claims"]
+    assert [f.name for f in fields(result)] == [
+        "type_claims",
+        "state_claims",
+        "event_claims",
+        "event_by_key",
+    ]
 
 
 @pytest.mark.parametrize("record", [ComposedFactProducers, FactTypeBinding])
