@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest Layer-3 prerequisite — 2026-10-26: state transition anchors now
+> resolve exact state claims and freeze optional EvidenceValue filters; see
+> final checkpoint and `testing/C1_LAYER3_STATE_TRANSITION_ANCHOR_STAGING.md`.
+
 > Latest Layer-3 prerequisite — 2026-10-26: behavior/physical learner
 > classification now follows CA4-123's exact person-related input list and
 > excludes anchor-only slots; see final checkpoint and
@@ -7757,3 +7761,17 @@ format, mypy 205 sources and diff check passed. Evidence:
 planning edit, push or merge. Next: wire this rule to a validated learner
 instance and implement the history-context censoring owner. Exact event-source
 ownership is pending a planning decision.
+
+## Checkpoint — Layer-3 state transition anchor prerequisite, 2026-10-26
+
+Planning `ed46e7a8` stayed clean/read only. A state transition anchor now
+resolves an exact state claim and copies optional from/to EvidenceValue filter
+tuples into immutable payloads. This stages a source and declared data only;
+filter matching, source-contract compatibility, history coverage and complete
+SampleBinding admission remain separate. The regression failed at collection
+before implementation; eleven focused and 4,033 full V3 tests passed with
+Hypothesis seed 3145. Three selected mutants were killed; Ruff lint,
+changed-file format, mypy 206 sources and diff check passed. Evidence:
+`testing/C1_LAYER3_STATE_TRANSITION_ANCHOR_STAGING.md`. No live HA test,
+planning edit, push or merge. Next: the common binding/retention owner and
+source-contract filter validation; event-source ownership awaits planning.
