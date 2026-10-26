@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest Layer-0 prerequisite — 2026-10-26: `HistoryViewRequirement`
+> declarations now stage against exact producer streams and caller-supplied
+> effective retained horizons; see final checkpoint and
+> `testing/C1_HISTORY_VIEW_REQUIREMENT_STAGING.md`.
+
 > Latest Layer-3 prerequisite — 2026-10-26: staged SampleBinding declarations
 > now have cross-feature name and anchor/outcome shape checks; see final
 > checkpoint and `testing/C1_LAYER3_SAMPLE_BINDING_SHAPE.md`.
@@ -7877,3 +7882,23 @@ implementation; fifteen focused and 4,172 full V3 tests passed with seed
 push or merge. Next: bind the shape to registered learning types and
 Layer-0 history/retention requirements, then construct samples from complete
 observation windows.
+
+## Checkpoint — Layer-0 HistoryViewRequirement staging, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. `StateBufferStream` and
+`EventBufferStream` now identify exact staged state/event producers. A
+`HistoryViewRequirement` stages only with a unique canonical id, matching
+slice kind, positive window and an explicit effective retained horizon for
+that stream. No absolute horizon ceiling is invented; the caller supplies
+the composed in-memory retention snapshot. The staged result is sealed and
+records the producer owner. This does not build the runtime frozen view,
+certify observation coverage or wire the Layer-3 live emitter. The regression
+failed at collection before implementation; seventeen focused tests passed.
+Six selected mutants were killed. One concurrent full-suite run had a
+Hypothesis timing-only failure in an unchanged storage test (1 failed,
+4,172 passed); the isolated rerun passed all 4,173 V3 tests with seed 3145.
+Ruff lint, changed-file format, mypy 216 sources and diff check passed.
+Evidence: `testing/C1_HISTORY_VIEW_REQUIREMENT_STAGING.md`. No live HA test,
+planning edit, push or merge. Next: derive requirements for staged live
+features and implement the cycle-barrier `FrozenHistoryView` with complete
+retention and observation coverage semantics.
