@@ -8341,3 +8341,23 @@ Ruff lint/format, mypy 234 sources and diff check passed. Evidence:
 edit, push or merge. Next: stage the remaining room and activity resolver
 definitions, then bind their validated signal slots through this route
 index in one atomic semantic candidate.
+
+## Checkpoint — input barrier after complete HA intake, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. The prior active-intake port
+accepted a `CycleInputBarrier` before reading HA bindings, which could
+mislabel a pre-read barrier as complete intake. `collect_active_intake` now
+takes a cycle id and captures the barrier only after every staged binding
+has a current-cycle availability result, source health is valid before and
+after reads, and active inventory identity remains stable. It rechecks
+inventory identity after capture and rejects a foreign-cycle barrier.
+Returned `CompleteIntakeEvidence` can establish `InProcessContinuity` for
+that generation. Thirty-seven focused and 4,397 full V3 tests passed with
+seed 3145. Three selected mutants were killed; Ruff lint/changed-file
+format, mypy 234 sources and diff check passed. Evidence:
+`testing/C1_POST_READ_INTAKE_BARRIER.md`. The trusted owner still must use
+`Layer01CycleRunner.capture_after_intake(lease)` as the capture callback,
+prove actual HA freshness and wire exhaustive gap reporters before handing
+the continuity snapshot to `frozen_history_view`. No live HA test, planning
+edit, push or merge. Next: build that cycle-bound adapter and verify frozen
+history fails closed across a reported gap or failed forwarding.

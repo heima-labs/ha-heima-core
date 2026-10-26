@@ -131,7 +131,8 @@ def test_reader_can_supply_complete_mixed_intake_to_existing_coordinator():
     states = FakeStates({"climate.room": FakeState("heat", {})})
     reader = HABindingReader(states, lambda _, raw: True)
     result = collect_active_intake(
-        barrier=CycleInputBarrier(8, "2026-10-18T10:00:00.000000+00:00", 0),
+        cycle_id=8,
+        capture_barrier=lambda: CycleInputBarrier(8, "2026-10-18T10:00:00.000000+00:00", 0),
         current_inventory=lambda: inventory,
         read_sensor=reader.read_sensor,
         source_health=lambda: True,

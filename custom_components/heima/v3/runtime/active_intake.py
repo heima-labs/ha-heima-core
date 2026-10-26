@@ -9,7 +9,8 @@ from .read_binding_inventory import StagedReadBindingInventory, StagedSensorRead
 
 def collect_active_intake(
     *,
-    barrier: CycleInputBarrier,
+    cycle_id: int,
+    capture_barrier: Callable[[], CycleInputBarrier],
     current_inventory: Callable[[], StagedReadBindingInventory],
     read_sensor: Callable[[StagedSensorRead], bool],
     source_health: Callable[[], bool],
@@ -17,12 +18,14 @@ def collect_active_intake(
     """Collect exact membership while the composed owner holds one cycle view.
 
     The supplied ports must be owned by the active generation and fresh HA
-    adapter. This function detects a visible pointer swap but cannot prove a
-    caller's claim of activation, HA freshness, or an atomic cycle lease.
+    adapter. It captures the input barrier only after every read and the
+    source-health recheck. This detects a visible pointer swap but cannot
+    prove a caller's claim of activation, HA freshness, or an atomic lease.
     """
-    if type(barrier) is not CycleInputBarrier:
-        raise TypeError("Active intake requires a concrete cycle barrier")
-    CycleInputBarrier.__post_init__(barrier)
+    if type(cycle_id) is not int:
+        raise TypeError("Active intake cycle id must be a primitive integer")
+    if not callable(capture_barrier):
+        raise TypeError("Active intake requires a barrier capture port")
     if not callable(current_inventory):
         raise TypeError("Active intake requires an inventory port")
     if not callable(read_sensor):
@@ -39,15 +42,13 @@ def collect_active_intake(
     if not healthy_before:
         raise ValueError("HA source health is invalid before intake")
     collector = HAIntakeCollector(
-        cycle_id=barrier.cycle_id,
+        cycle_id=cycle_id,
         generation_id=inventory.generation_id,
         staged_binding_ids=inventory.binding_ids,
     )
     for sensor in inventory.sensors:
         available = read_sensor(sensor)
-        collector.record(
-            cycle_id=barrier.cycle_id, binding_id=sensor.sensor_id, available=available
-        )
+        collector.record(cycle_id=cycle_id, binding_id=sensor.sensor_id, available=available)
     healthy_after = source_health()
     if type(healthy_after) is not bool:
         raise TypeError("HA source health must be boolean")
@@ -55,4 +56,10 @@ def collect_active_intake(
         raise ValueError("HA source health is invalid after intake")
     if current_inventory() is not inventory:
         raise RuntimeError("Active read inventory changed during intake")
+    barrier = capture_barrier()
+    if type(barrier) is not CycleInputBarrier:
+        raise TypeError("Active intake capture needs a concrete cycle barrier")
+    CycleInputBarrier.__post_init__(barrier)
+    if current_inventory() is not inventory:
+        raise RuntimeError("Active read inventory changed during barrier capture")
     return collector.seal(barrier, source_health_valid=True)

@@ -6,6 +6,7 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.cycle_barrier import CycleInputBarrier
 from custom_components.heima.v3.runtime.active_intake import collect_active_intake
+from custom_components.heima.v3.runtime.in_process_continuity import InProcessContinuity
 from custom_components.heima.v3.runtime.read_binding_inventory import (
     AttributeReadBinding,
     StagedReadBindingInventory,
@@ -25,6 +26,35 @@ def inventory(*ids):
 
 def barrier():
     return CycleInputBarrier(8, WHEN, 0)
+
+
+def test_barrier_capture_follows_complete_ha_read_and_anchors_continuity():
+    active = inventory("one", "two")
+    order = []
+
+    def health():
+        order.append("health")
+        return True
+
+    def read(sensor):
+        order.append(sensor.sensor_id)
+        return sensor.sensor_id == "one"
+
+    def capture():
+        order.append("barrier")
+        return barrier()
+
+    evidence = collect_active_intake(
+        cycle_id=8,
+        capture_barrier=capture,
+        current_inventory=lambda: active,
+        read_sensor=read,
+        source_health=health,
+    )
+    assert order == ["health", "one", "two", "health", "barrier"]
+    continuity = InProcessContinuity((), generation_id="generation-1")
+    continuity.establish_intake(evidence)
+    assert continuity.snapshot(evidence.barrier, ()).process_metadata_trustworthy is True
 
 
 def test_reads_every_sensor_once_even_when_they_share_one_ha_entity():
@@ -47,7 +77,8 @@ def test_reads_every_sensor_once_even_when_they_share_one_ha_entity():
         return True
 
     result = collect_active_intake(
-        barrier=barrier(),
+        cycle_id=8,
+        capture_barrier=barrier,
         current_inventory=lambda: active,
         read_sensor=read,
         source_health=health,
@@ -57,7 +88,8 @@ def test_reads_every_sensor_once_even_when_they_share_one_ha_entity():
     assert result.binding_count == 2
     assert result.generation_id == "generation-1"
     all_available = collect_active_intake(
-        barrier=barrier(),
+        cycle_id=8,
+        capture_barrier=barrier,
         current_inventory=lambda: active,
         read_sensor=lambda _: True,
         source_health=lambda: True,
@@ -74,13 +106,14 @@ def test_empty_inventory_still_checks_health_and_active_pointer():
         return active
 
     result = collect_active_intake(
-        barrier=barrier(),
+        cycle_id=8,
+        capture_barrier=barrier,
         current_inventory=current,
         read_sensor=lambda _: pytest.fail("unexpected read"),
         source_health=lambda: True,
     )
     assert result.binding_count == 0
-    assert calls == ["current", "current"]
+    assert calls == ["current", "current", "current"]
 
 
 def test_replacement_with_same_generation_id_rejects_completed_intake():
@@ -96,7 +129,8 @@ def test_replacement_with_same_generation_id_rejects_completed_intake():
 
     with pytest.raises(RuntimeError, match="changed during intake"):
         collect_active_intake(
-            barrier=barrier(),
+            cycle_id=8,
+            capture_barrier=barrier,
             current_inventory=lambda: active[0],
             read_sensor=read,
             source_health=lambda: True,
@@ -104,32 +138,68 @@ def test_replacement_with_same_generation_id_rejects_completed_intake():
     assert seen == ["one"]
 
 
+def test_inventory_replacement_during_barrier_capture_rejects_evidence():
+    first = inventory("one")
+    replacement = inventory("one")
+    active = [first]
+
+    def capture():
+        active[0] = replacement
+        return barrier()
+
+    with pytest.raises(RuntimeError, match="during barrier capture"):
+        collect_active_intake(
+            cycle_id=8,
+            capture_barrier=capture,
+            current_inventory=lambda: active[0],
+            read_sensor=lambda _: False,
+            source_health=lambda: True,
+        )
+
+
+def test_capture_for_another_cycle_rejects_completed_read():
+    active = inventory("one")
+    with pytest.raises(ValueError, match="another cycle"):
+        collect_active_intake(
+            cycle_id=8,
+            capture_barrier=lambda: CycleInputBarrier(9, WHEN, 0),
+            current_inventory=lambda: active,
+            read_sensor=lambda _: True,
+            source_health=lambda: True,
+        )
+
+
 @pytest.mark.parametrize("health_values,error", [([False], "before"), ([True, False], "after")])
 def test_unhealthy_source_prevents_evidence(health_values, error):
     values = iter(health_values)
     seen = []
+    captures = []
     with pytest.raises(ValueError, match=error):
         collect_active_intake(
-            barrier=barrier(),
+            cycle_id=8,
+            capture_barrier=lambda: captures.append(True) or barrier(),
             current_inventory=lambda: inventory("one"),
             read_sensor=lambda sensor: seen.append(sensor.sensor_id) or False,
             source_health=lambda: next(values),
         )
     assert seen == ([] if error == "before" else ["one"])
+    assert captures == []
 
 
 def test_nonboolean_result_or_health_rejects_without_evidence():
     active = inventory("one")
     with pytest.raises(TypeError, match="availability"):
         collect_active_intake(
-            barrier=barrier(),
+            cycle_id=8,
+            capture_barrier=barrier,
             current_inventory=lambda: active,
             read_sensor=lambda _: 1,
             source_health=lambda: True,
         )
     with pytest.raises(TypeError, match="health"):
         collect_active_intake(
-            barrier=barrier(),
+            cycle_id=8,
+            capture_barrier=barrier,
             current_inventory=lambda: active,
             read_sensor=lambda _: False,
             source_health=lambda: 1,
@@ -142,6 +212,7 @@ def test_nonboolean_result_or_health_rejects_without_evidence():
         ("current_inventory", "inventory port"),
         ("read_sensor", "read port"),
         ("source_health", "health port"),
+        ("capture_barrier", "barrier capture port"),
     ],
 )
 def test_missing_callable_port_rejects_before_read(port, error):
@@ -150,10 +221,11 @@ def test_missing_callable_port_rejects_before_read(port, error):
         "current_inventory": lambda: active,
         "read_sensor": lambda _: True,
         "source_health": lambda: True,
+        "capture_barrier": barrier,
     }
     ports[port] = None
     with pytest.raises(TypeError, match=error):
-        collect_active_intake(barrier=barrier(), **ports)
+        collect_active_intake(cycle_id=8, **ports)
 
 
 @settings(max_examples=25, deadline=None)
@@ -169,7 +241,8 @@ def test_property_each_active_sensor_is_read_exactly_once(values):
         return values[sensor.sensor_id]
 
     result = collect_active_intake(
-        barrier=barrier(),
+        cycle_id=8,
+        capture_barrier=barrier,
         current_inventory=lambda: active,
         read_sensor=read,
         source_health=lambda: True,
