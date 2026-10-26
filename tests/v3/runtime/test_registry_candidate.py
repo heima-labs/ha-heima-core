@@ -192,6 +192,13 @@ def test_person_sensor_actuator_and_recovery_share_one_staged_generation():
         ("manual_hold.lifecycle", Location("room", room_id="living")),
         ("system.health", Location("casa")),
     }
+    assert (
+        "actuator.channel_state.317be802d521e428c45cc93834d1ef801e855c7ca4edaf1e2404a262276d71de",
+        Location("room", room_id="living"),
+        "layer0.channel_observation",
+    ) in {
+        (claim.fact_type, claim.where, claim.owner_id) for claim in candidate.producers.state_claims
+    }
 
 
 def test_candidate_rejects_admin_household_claim_without_partial_result():

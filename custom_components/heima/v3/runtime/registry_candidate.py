@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 
 from ..contracts.location import Location
+from .actuator_channel_state_claims import actuator_channel_state_claims
 from .actuator_event_declarations import actuator_event_declarations
 from .actuator_staging import (
     ActuatorDefinition,
@@ -169,7 +170,7 @@ def stage_registry_candidate(
         type_claims=tuple(
             claim for claim in fusions.producers.type_claims if claim not in CORE_FACT_TYPE_CLAIMS
         ),
-        state_claims=fusions.producers.state_claims,
+        state_claims=fusions.producers.state_claims + actuator_channel_state_claims(actuators),
         event_declarations=actuator_event_declarations(actuators)
         + (EventProducerDeclaration("system.health", Location("casa"), "layer6.system_health"),),
         room_ids=rooms.room_ids,

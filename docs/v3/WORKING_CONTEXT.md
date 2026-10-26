@@ -8361,3 +8361,22 @@ prove actual HA freshness and wire exhaustive gap reporters before handing
 the continuity snapshot to `frozen_history_view`. No live HA test, planning
 edit, push or merge. Next: build that cycle-bound adapter and verify frozen
 history fails closed across a reported gap or failed forwarding.
+
+## Checkpoint — exact Actuator channel-state claims, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. The composed registry candidate
+now declares one exact `actuator.channel_state.<digest>` state stream per
+staged Actuator channel at the Actuator Location under
+`layer0.channel_observation`. The full lowercase SHA-256 digest uses
+RFC-8785 canonical JSON of `[actuator_id, controlled_channel]`; a duplicate
+digest rejects staging. Empty channel inventories add no claim. This makes
+the durable channel history source visible to exact dependency staging but
+does not yet publish its values or authenticate HA observations. The
+registry regression failed before the composition change and passed after.
+Six helper/regression, 28 registry/impact focused, and 4,397 shared full V3
+tests passed with seed 3145. Three selected mutants were killed; Ruff
+lint/changed-file format, mypy 234 sources and diff check passed. Evidence:
+`testing/C1_ACTUATOR_CHANNEL_STATE_CLAIMS.md`. No live HA test, planning
+edit, push or merge. Next: project the bounded canonical channel-state value
+from trusted normalized observations in the active cycle, paired with a
+verified manual-control event when applicable.
