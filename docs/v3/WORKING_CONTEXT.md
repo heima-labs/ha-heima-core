@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest Layer-3 prerequisite — 2026-10-26: TimeToEventOutcome now stages
+> against a CA4-159 exact event source with a positive horizon and detached
+> filters; see final checkpoint and
+> `testing/C1_LAYER3_TIME_TO_EVENT_OUTCOME_STAGING.md`.
+
 > Latest C1/Layer-3 block — 2026-10-26: CA4-159 exact event declarations,
 > Actuator room derivation, event FactSlot staging and breaking dependency
 > comparison are implemented; see final checkpoint and the two CA4-159
@@ -7803,3 +7808,20 @@ push or merge. Next: complete event declarations from Layer 4/5/6/7 owners,
 compose their consumer bindings, and enforce the exact claim at an actual
 runtime event append port with a Layer-0 §10 producer diagnostic. Existing
 `LossFreeCycleOwner` receives already authorized events and is not that port.
+
+## Checkpoint — Layer-3 time-to-event outcome staging, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. A `TimeToEventOutcome` now
+requires a CA4-159 exact event producer, revalidated positive `Window` and
+optional detached EvidenceValue filters. The result constructor is sealed.
+This is declaration staging only; first-event selection and right-censoring
+at the first incomplete observation remain with the historical sample
+builder. The regression failed at collection before implementation; twelve
+focused and 4,105 full V3 tests passed with Hypothesis seed 3145. Three
+selected mutants were killed; Ruff lint, changed-file format, mypy 211
+sources and diff check passed. Evidence:
+`testing/C1_LAYER3_TIME_TO_EVENT_OUTCOME_STAGING.md`. No live HA test,
+planning edit, push or merge. Next: common SampleBinding admission with
+anchor/outcome cross-rules, registered learning type constraints and
+history/retention requirements; CA4-159 runtime event authorization and
+remaining producing layers remain open.
