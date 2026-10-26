@@ -29,6 +29,7 @@ from .person_staging import Person, StagedPersonInventory, stage_persons
 from .producer_staging import (
     CORE_FACT_TYPE_CLAIMS,
     ComposedFactProducers,
+    EventProducerDeclaration,
     StaticStateClaim,
     compose_fact_producers,
 )
@@ -169,7 +170,8 @@ def stage_registry_candidate(
             claim for claim in fusions.producers.type_claims if claim not in CORE_FACT_TYPE_CLAIMS
         ),
         state_claims=fusions.producers.state_claims,
-        event_declarations=actuator_event_declarations(actuators),
+        event_declarations=actuator_event_declarations(actuators)
+        + (EventProducerDeclaration("system.health", Location("casa"), "layer6.system_health"),),
         room_ids=rooms.room_ids,
         zone_ids=zones.zone_ids,
     )

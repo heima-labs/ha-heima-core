@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest CA4-159 declaration — 2026-10-26: the composed candidate now
+> includes `system.health` at casa under the Layer-6 core owner; see final
+> checkpoint and `testing/C1_CA4159_SYSTEM_HEALTH_EVENT_DECLARATION.md`.
+
 > Latest Layer-0 prerequisite — 2026-10-26: exact stream buffer requirements
 > now compose into immutable per-stream effective horizons shared by state,
 > event and live-history staging; see final checkpoint and
@@ -6069,7 +6073,7 @@ rules to existing slices and the remaining A4/C1 work.
 | CA4-156 (`aa8ed5b`): Formula staging compiles, declares output from partial contracts with `None` at self-memory, then validates with self slots filled; the validator cannot change the declared output. Self edges stay outside the DAG. | The registry, topological pass, active plan and typed archive restage use the three-step order. Numeric difference/hysteresis resolve units and self-memory; staging rejects validator output changes and structured Formula values. | **C1** uses the resolved plans in composed impact/activation; archive restage recomputes order and contracts and checks stored semantics. Acceptance: Layer 2 §9 CA4-156. |
 | CA4-157 (`aa8ed5b`): an empty `KeywordClassifier` is invalid at staging; Calendar contracts have a nonempty canonical category vocabulary. Old empty archives fail restage via Layer 0 §4.7 impact/diagnostics. | Classifier staging now rejects empty categories; Calendar archive restage invokes that staging path. Regression tests first showed the previous acceptance and late generic failure. | **C1** keeps this check at classifier construction and verifies upgrade restage rejects the archived Sensor. The activation owner still needs to classify affected consumers/diagnostics. Acceptance: Layer 2 §9 CA4-157. |
 | CA4-158 (`ed46e7a`): core producers outside ordinary Sensor/Fusion use a stable id, semantic implementation version and SHA-256/RFC-8785 fingerprint over `[core_producer_id, implementation_version, schema_id, inputs]`. Untracked household presence uses an empty tracked-id list; guest stay uses normalized keyword/calendar/default-room inputs; planned absence uses normalized keyword/calendar inputs. Panel declarations and calendar windows are excluded. | The three exact signatures are staged, indexed by claim, compared in the Layer-2 producer delta and persisted in `resolved_execution.core_producers`. Guest keyword/default-room changes classify as `semantic_only`; a first tracked resident replaces the fixed producer with generated Fusion. Strict archive restage rejects a changed signature or the old four-map envelope. | **C1** still needs the composed bootstrap code-upgrade invalidation/classification owner and remaining consumer stagers. Verify calendar-source changes and schema-version `breaking` at the composed consumer boundary. Acceptance: Layer 2 §9 CA4-158. |
-| CA4-159 (`b74eb49`): Layer 0 composes finite exact `EventProducerDeclaration(fact_type, where, owner_id)` records from staged producers into an `(fact_type, Location)` inventory. Layer-3 event consumers require that exact key; removal is `breaking`, and an undeclared runtime append is a producer contract violation with an O(1) lookup and Layer-0 diagnostic. | Exact event declaration composition and immutable O(1) index exist. The Layer-2 candidate derives `manual_hold.lifecycle` and `actuator.manual_control` from staged Actuator channel rooms. Layer-3 event FactSlots, occurrence anchors and window outcomes reject undeclared exact keys. Pure event consumer impact marks a removed or changed-owner producer `breaking`. | **C1** still needs owner-derived Layer-4/5/6/7 declarations, full cross-layer consumer inventory/activation, and a producer-authorized runtime event append port with §10 diagnostic. Verify archive restage and undeclared runtime append per Layer 0 §13 CA4-159; no current event append owner can enforce the new inventory yet. |
+| CA4-159 (`b74eb49`): Layer 0 composes finite exact `EventProducerDeclaration(fact_type, where, owner_id)` records from staged producers into an `(fact_type, Location)` inventory. Layer-3 event consumers require that exact key; removal is `breaking`, and an undeclared runtime append is a producer contract violation with an O(1) lookup and Layer-0 diagnostic. | Exact event declaration composition and immutable O(1) index exist. The composed candidate derives manual-control and hold events from staged Actuator channel rooms and always declares `system.health` at casa. Layer-3 event slots, anchors and outcomes reject undeclared exact keys; event removal/owner change is breaking. An O(1) event-claim guard and in-memory §10 diagnostic ledger exist, as do exact event buffering, horizon staging and frozen-history projection prerequisites. | **C1** still needs owner-derived Layer-4/5/6/7 declarations beyond `system.health`, full cross-layer consumer inventory/activation, and a generation/source-authorized runtime event append port that invokes the guard before buffer/queue delivery. Verify archive restage and undeclared runtime append per Layer 0 §13 CA4-159; no current event append owner enforces the inventory end to end. |
 
 The prior `testing/A4_CA4151_COMPLIANCE_REVIEW.md` remains historical
 evidence from planning `718d16b`; its open precedence finding is resolved
@@ -8006,3 +8010,17 @@ changed-file format, mypy 221 sources and diff check passed. Evidence:
 push or merge. Next: wire the composed plan and event claim guard into a
 generation-scoped append owner; establish observation/retention completeness
 before freezing the active barrier's history view.
+
+## Checkpoint — CA4-159 system.health exact event declaration, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. The final composed registry
+candidate now always includes the exact `system.health` event declaration at
+`casa` with owner `layer6.system_health`, independent of Room or Actuator
+configuration. A Layer-3 event slot resolves that location and rejects a
+registered room for the same fact type. The two changed regression assertions
+failed before implementation; 21 focused and 4,230 full V3 tests passed
+with seed 3145. Two selected mutants were killed; Ruff lint, changed-file
+format, mypy 221 sources and diff check passed. Evidence:
+`testing/C1_CA4159_SYSTEM_HEALTH_EVENT_DECLARATION.md`. No live HA test,
+planning edit, push or merge. Next: remaining Layer-4/5/6/7 owner-derived
+event declarations and the active generation event append port.

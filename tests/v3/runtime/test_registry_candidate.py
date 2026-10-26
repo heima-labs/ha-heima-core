@@ -4,7 +4,7 @@ from dataclasses import replace
 from hashlib import sha256
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
@@ -28,6 +28,10 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FusionRule,
     PrecedenceStrategy,
     WeightedQuorumStrategy,
+)
+from custom_components.heima.v3.runtime.learning_fact_slot import (
+    FactSlot,
+    resolve_event_fact_slot,
 )
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
@@ -108,8 +112,47 @@ def test_empty_candidate_reserves_three_household_claims_without_activation():
     assert candidate.recovery.observation_set.generation_id == "g1"
     assert candidate.recovery.observation_set.members == ()
     assert candidate.person_producers.initial_unavailable_claim is not None
-    assert candidate.producers.event_claims == ()
+    assert {
+        (claim.fact_type, claim.where, claim.owner_id) for claim in candidate.producers.event_claims
+    } == {("system.health", Location("casa"), "layer6.system_health")}
     assert sha256(candidate.definition_bytes).hexdigest() == candidate.definition_fingerprint
+
+
+def test_system_health_event_has_one_exact_casa_source():
+    candidate = _stage()
+    assert (
+        resolve_event_fact_slot(
+            FactSlot("system.health", Location("casa")),
+            candidate.producers,
+            room_ids=candidate.rooms.room_ids,
+            zone_ids=frozenset(),
+        ).owner_id
+        == "layer6.system_health"
+    )
+    with pytest.raises(ValueError, match="exact event"):
+        resolve_event_fact_slot(
+            FactSlot("system.health", Location("room", room_id="living")),
+            candidate.producers,
+            room_ids=candidate.rooms.room_ids,
+            zone_ids=frozenset(),
+        )
+
+
+@settings(max_examples=20, derandomize=True)
+@given(st.text(alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=12))
+def test_system_health_declaration_is_independent_of_room_identity(room_id):
+    definitions = _definitions(
+        rooms=(Room(room_id, None, "Room", 0),),
+        guest_stay_defaults=GuestStayDefaults((room_id,)),
+    )
+    candidate = _stage(definitions)
+    assert (
+        "system.health",
+        Location("casa"),
+        "layer6.system_health",
+    ) in {
+        (claim.fact_type, claim.where, claim.owner_id) for claim in candidate.producers.event_claims
+    }
 
 
 def test_person_sensor_actuator_and_recovery_share_one_staged_generation():
@@ -147,6 +190,7 @@ def test_person_sensor_actuator_and_recovery_share_one_staged_generation():
     } == {
         ("actuator.manual_control", Location("room", room_id="living")),
         ("manual_hold.lifecycle", Location("room", room_id="living")),
+        ("system.health", Location("casa")),
     }
 
 
