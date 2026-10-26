@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest Layer-3 prerequisite — 2026-10-26: a future state fraction outcome
+> now stages against an exact typed state claim and closed qualifying-value
+> subset; see final checkpoint and
+> `testing/C1_LAYER3_FUTURE_FRACTION_OUTCOME_STAGING.md`.
+
 > Latest Layer-3 prerequisite — 2026-10-26: IntervalAnchor staging now
 > enforces the five-minute slow-path floor; see final checkpoint and
 > `testing/C1_LAYER3_INTERVAL_ANCHOR_STAGING.md`.
@@ -7717,3 +7722,18 @@ changed-file format, mypy 203 sources and diff check passed. Evidence:
 `testing/C1_LAYER3_INTERVAL_ANCHOR_STAGING.md`. No live HA test, planning
 edit, push or merge. Next: state transition anchor and remaining binding
 semantics; exact event-source ownership needs a planning decision.
+
+## Checkpoint — Layer-3 future state fraction outcome, 2026-10-26
+
+Planning `ed46e7a8` stayed clean/read only. A future state fraction outcome
+now requires an exact state claim, staged boolean/categorical value contract,
+positive revalidated horizon and nonempty unique qualifying values from the
+closed vocabulary. It emits canonical boolean/category order and seals its
+staged result. Historical fraction reconstruction and coverage remain later
+SampleBinding work. The regression failed at collection before implementation;
+twelve focused and 4,002 full V3 tests passed with Hypothesis seed 3145. Three
+selected mutants were killed; Ruff lint, changed-file format, mypy 204 sources
+and diff check passed. Evidence:
+`testing/C1_LAYER3_FUTURE_FRACTION_OUTCOME_STAGING.md`. No live HA test,
+planning edit, push or merge. Next: state transition anchor and the common
+SampleBinding/retention owner; exact event-source ownership remains pending.
