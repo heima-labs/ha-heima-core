@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest Layer-3/Layer-0 prerequisite — 2026-10-26: live causal features
+> now derive exact bounded `HistoryViewRequirement`s from one staged binding;
+> see final checkpoint and `testing/C1_LAYER3_LIVE_HISTORY_REQUIREMENTS.md`.
+
 > Latest Layer-0 prerequisite — 2026-10-26: `HistoryViewRequirement`
 > declarations now stage against exact producer streams and caller-supplied
 > effective retained horizons; see final checkpoint and
@@ -7902,3 +7906,20 @@ Evidence: `testing/C1_HISTORY_VIEW_REQUIREMENT_STAGING.md`. No live HA test,
 planning edit, push or merge. Next: derive requirements for staged live
 features and implement the cycle-barrier `FrozenHistoryView` with complete
 retention and observation coverage semantics.
+
+## Checkpoint — Layer-3 live history requirement derivation, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. A structurally staged
+`runtime_resolvable` binding now derives one Layer-0 history requirement for
+each causal aggregate or sequence feature, using the exact state/event stream,
+its declared window, and a deterministic id bound to binding id, version and
+feature name. As-of features need no window requirement; `analysis_only`
+bindings declare no live reads. Layer-0 staging checks effective retention,
+and producer owner drift since feature staging is rejected. This is metadata
+only; the runtime frozen view, coverage checks and shared feature resolver
+remain later work. Seven focused and 4,180 full V3 tests passed with seed
+3145. Two selected mutants were killed; Ruff lint, changed-file format,
+mypy 217 sources and diff check passed. Evidence:
+`testing/C1_LAYER3_LIVE_HISTORY_REQUIREMENTS.md`. No live HA test, planning
+edit, push or merge. Next: wire live requirements into generation admission
+and build the cycle-barrier `FrozenHistoryView`.
