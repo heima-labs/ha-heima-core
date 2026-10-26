@@ -8215,3 +8215,19 @@ lint/changed-file format, mypy 228 sources and diff check passed. Evidence:
 push or merge. Next: wire trusted producer adapters and explicit
 delivery-failure gap accounting before claiming end-to-end CA4-159 runtime
 enforcement.
+
+## Checkpoint — Layer-4 exact semantic DAG staging, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. A pure staging prerequisite now
+orders previously validated semantic state outputs by their exact same-cycle
+upstream claim keys. It rejects duplicate resolver IDs, duplicate output
+claims, duplicate or absent exact dependencies and cycles; independent nodes
+tie-break by `resolver_id`. The result freezes the ordered nodes and exact
+producer index. It does not yet validate core kind, value/parameter schemas,
+lower Layer-2 bindings, signal routing, previous-cycle declarations or
+activate a semantic generation. Thirteen focused tests and the shared 4,350
+test V3 suite passed with seed 3145; four selected isolated mutants were
+killed. Ruff lint/format, mypy 231 sources and diff check passed. Evidence:
+`testing/C1_LAYER4_SEMANTIC_DAG_STAGING.md`. No live HA test, planning edit,
+push or merge. Next: stage frozen core resolver definitions and typed input
+bindings, then compose the complete semantic candidate atomically.
