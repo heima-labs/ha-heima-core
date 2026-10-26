@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest CA4-159 prerequisite — 2026-10-26: exact event claim admission
+> guard and bounded in-memory producer diagnostics are implemented; see
+> final checkpoint and `testing/C1_CA4159_EVENT_CLAIM_ADMISSION.md`.
+
 > Latest Layer-3/Layer-0 prerequisite — 2026-10-26: live causal features
 > now derive exact bounded `HistoryViewRequirement`s from one staged binding;
 > see final checkpoint and `testing/C1_LAYER3_LIVE_HISTORY_REQUIREMENTS.md`.
@@ -7923,3 +7927,18 @@ mypy 217 sources and diff check passed. Evidence:
 `testing/C1_LAYER3_LIVE_HISTORY_REQUIREMENTS.md`. No live HA test, planning
 edit, push or merge. Next: wire live requirements into generation admission
 and build the cycle-barrier `FrozenHistoryView`.
+
+## Checkpoint — CA4-159 event claim admission guard, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. An O(1) exact event-claim guard
+now rejects undeclared `(fact_type, where)` pairs and wrong owner ids before
+an append owner is invoked. A rejected claim increments an in-memory
+`(producer_id, code)` diagnostic with a bounded hashed offending reference
+and last canonical instant. This is a prerequisite, not global runtime
+enforcement: generation/source authority, event-family deduplication and
+buffer/queue delivery still need an integrated producer port. Seven focused
+tests and 4,201 full V3 tests passed with seed 3145. Three selected mutants
+were killed; Ruff lint, changed-file format, mypy 219 sources and diff check
+passed. Evidence: `testing/C1_CA4159_EVENT_CLAIM_ADMISSION.md`. No live HA
+test, planning edit, push or merge. Next: bind the guard into the active
+generation's event append port and finish declarations from Layer 4/5/6/7.
