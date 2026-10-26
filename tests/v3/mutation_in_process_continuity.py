@@ -10,6 +10,12 @@ from pathlib import Path
 from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
+    ("bare_barrier_intake", "if type(intake) is not CompleteIntakeEvidence:", "if False:"),
+    (
+        "foreign_generation",
+        "if intake.generation_id != self._generation_id:",
+        "if False:",
+    ),
     ("missing_intake", "and since is not None", "and True"),
     ("pending_process", "process_trust = False", "process_trust = True"),
     (

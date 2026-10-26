@@ -8286,3 +8286,20 @@ and diff check passed. Evidence:
 edit, push or merge. Next: derive the candidate Layer-2 contract inventory
 from the composed registry, then stage the remaining core resolver kinds,
 signal routing and complete atomic semantic generation.
+
+## Checkpoint — continuity anchor from complete fresh intake, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. `InProcessContinuity` now binds
+one staged generation at construction and establishes observation only from
+`CompleteIntakeEvidence` for that generation. It rejects a bare input
+barrier and stale-generation evidence without changing continuity; explicit
+`available=False` results still count as complete intake. The collector's
+health and exact binding checks remain the source of that bounded evidence.
+Forty-five focused and 4,374 full V3 tests passed with seed 3145. Six
+selected mutants were killed; Ruff lint/changed-file format, mypy 232
+sources and diff check passed. Evidence:
+`testing/C1_CONTINUITY_FRESH_INTAKE.md`. The HA adapter must still prove
+physical freshness and active-generation identity, and wire every gap and
+matched durable settlement before the owner can certify complete history.
+No live HA test, planning edit, push or merge. Next: connect the trusted HA
+intake adapter to this owner and the cycle runner's continuity reader.

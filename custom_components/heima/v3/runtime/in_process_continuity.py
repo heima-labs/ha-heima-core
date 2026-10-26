@@ -7,6 +7,7 @@ This owner never infers fresh intake or durable acknowledgement from a barrier.
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.cycle_barrier import CycleInputBarrier
 from ..contracts.history_intervals import HistoryInterval
 from ..contracts.instants import EvidenceInstant, parse_instant
@@ -14,6 +15,7 @@ from ..contracts.observation import ObservationGapReason
 from ..contracts.observation_gaps import ObservationGap
 from .history_view_requirement_staging import BufferStream, EventBufferStream, StateBufferStream
 from .history_window_coverage import HistoryContinuityEvidence
+from .intake_evidence import CompleteIntakeEvidence
 
 
 @dataclass(slots=True)
@@ -29,28 +31,41 @@ class InProcessContinuity:
     """Keep exact process/stream gap boundaries until the caller retires them.
 
     The caller serializes intake, boundary updates and snapshot with buffer append.
-    ``establish_intake`` is called only after a validated fresh HA snapshot.
+    ``establish_intake`` accepts only a complete HA intake evidence value for
+    the generation bound at construction. The adapter remains responsible for
+    the physical freshness and active-generation authority of that evidence.
     Boundary ids are unique for this process lifetime; uncertain acknowledgements
     remain pending. Pruning is deliberately absent until a staged horizon owner
     can prove that a boundary is outside every supported window.
     """
 
-    def __init__(self, streams: Iterable[BufferStream]) -> None:
+    def __init__(self, streams: Iterable[BufferStream], *, generation_id: str) -> None:
+        if type(generation_id) is not str:
+            raise TypeError("Continuity generation id must be text")
+        if not generation_id:
+            raise ValueError("Continuity generation id must be nonempty")
+        canonical_json_bytes(generation_id)
         selected = tuple(streams)
         if any(type(stream) not in (StateBufferStream, EventBufferStream) for stream in selected):
             raise TypeError("Continuity streams must be exact buffer streams")
         if len(set(selected)) != len(selected):
             raise ValueError("Continuity streams must be unique")
         self._streams = frozenset(selected)
+        self._generation_id = generation_id
         self._observing_since: EvidenceInstant | None = None
         self._boundaries: dict[str, _GapBoundary] = {}
         self._process_trustworthy = True
         self._stream_trustworthy = {stream: True for stream in selected}
 
-    def establish_intake(self, barrier: CycleInputBarrier) -> None:
-        """Accept the caller's first verified complete current-generation intake."""
+    def establish_intake(self, intake: CompleteIntakeEvidence) -> None:
+        """Anchor observation to one complete current-generation intake."""
+        if type(intake) is not CompleteIntakeEvidence:
+            raise TypeError("Fresh intake requires complete intake evidence")
+        if intake.generation_id != self._generation_id:
+            raise ValueError("Fresh intake belongs to another generation")
+        barrier = intake.barrier
         if type(barrier) is not CycleInputBarrier:
-            raise TypeError("Fresh intake requires a cycle barrier")
+            raise TypeError("Fresh intake evidence needs a cycle barrier")
         CycleInputBarrier.__post_init__(barrier)
         if self._observing_since is not None:
             raise RuntimeError("Fresh intake is already established")
