@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest Layer-3 prerequisite — 2026-10-26: IntervalAnchor staging now
+> enforces the five-minute slow-path floor; see final checkpoint and
+> `testing/C1_LAYER3_INTERVAL_ANCHOR_STAGING.md`.
+
 > Latest Layer-3 prerequisites — 2026-10-26: bounded canonical JSON objects
 > and exact state PointOutcome staging are implemented; see final checkpoint
 > and the two new Layer-3 evidence records.
@@ -7700,3 +7704,16 @@ system-actor owner; see `testing/C1_CA4158_BOOTSTRAP_GAP.md`. No live HA test,
 planning edit, push or merge. Next: Layer-3 anchor, aggregate/sequence and
 SampleBinding staging; the exact event-source inventory still needs its
 owning contract.
+
+## Checkpoint — Layer-3 interval anchor prerequisite, 2026-10-26
+
+Planning `ed46e7a8` stayed clean/read only. `IntervalAnchor` now stages only
+a concrete, revalidated positive `Window` of at least 300 seconds. Its
+result cannot be constructed directly and does not schedule an engine-cycle
+timer or admit a full SampleBinding. The regression failed at collection
+before implementation; ten focused and 3,990 full V3 tests passed with
+Hypothesis seed 3145. Three selected mutants were killed; Ruff lint,
+changed-file format, mypy 203 sources and diff check passed. Evidence:
+`testing/C1_LAYER3_INTERVAL_ANCHOR_STAGING.md`. No live HA test, planning
+edit, push or merge. Next: state transition anchor and remaining binding
+semantics; exact event-source ownership needs a planning decision.
