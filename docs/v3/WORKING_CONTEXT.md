@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest Layer-3 prerequisite — 2026-10-26: staged SampleBinding declarations
+> now have cross-feature name and anchor/outcome shape checks; see final
+> checkpoint and `testing/C1_LAYER3_SAMPLE_BINDING_SHAPE.md`.
+
 > Latest Layer-3 prerequisites — 2026-10-26: causal aggregate and sequence
 > feature declarations now stage against exact state/event claims with
 > aggregate value-kind checks and explicit sequence bounds; see final
@@ -7854,3 +7858,22 @@ planning edit, push or merge. Next: a common binding stager that joins the
 feature kinds and checks anchor/outcome cross-rules, followed by the
 Layer-0 history/retention admission owner. CA4-159 runtime event append
 authorization and remaining producer declarations are still open.
+
+## Checkpoint — Layer-3 SampleBinding structural assembly, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. A sealed SampleBinding shape
+now joins already staged anchors, feature declarations and outcomes, rejects
+duplicate names across the three feature kinds, and requires a positive
+`PointOutcome.horizon` when the anchor is a state transition or event
+occurrence. Binding id/version and usage have primitive bounded shape checks.
+`NoOutcome` remains structurally representable but awaits the registered
+learning-family validator; this is not full binding admission. Retention,
+current-buffer feasibility, filter/value-family rules and historical sample
+construction remain separate. The regression failed at collection before
+implementation; fifteen focused and 4,172 full V3 tests passed with seed
+3145. Two selected mutants were killed; Ruff lint, changed-file format, mypy
+216 sources and diff check passed. Evidence:
+`testing/C1_LAYER3_SAMPLE_BINDING_SHAPE.md`. No live HA test, planning edit,
+push or merge. Next: bind the shape to registered learning types and
+Layer-0 history/retention requirements, then construct samples from complete
+observation windows.
