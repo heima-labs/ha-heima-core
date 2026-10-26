@@ -28,6 +28,7 @@ class EventCycleIngress:
         buffer: EventOccurrenceBuffer,
         producer_id: str,
         deliver: Callable[[PreparedPendingFact], None],
+        on_forwarding_failure: Callable[[EventBufferStream], None] | None = None,
     ) -> None:
         if (
             type(cycle) is not StateCycleContext
@@ -42,12 +43,15 @@ class EventCycleIngress:
             raise ValueError("Event ingress needs a nonempty producer owner id")
         if not callable(deliver):
             raise TypeError("Event ingress needs an ordered delivery owner")
+        if on_forwarding_failure is not None and not callable(on_forwarding_failure):
+            raise TypeError("Event ingress failure reporter must be callable")
         self._cycle = cycle
         self._coordinator = coordinator
         self._claims = claims
         self._buffer = buffer
         self._producer_id = producer_id
         self._deliver = deliver
+        self._on_forwarding_failure = on_forwarding_failure
         self._blocked = False
 
     def require_active(self) -> None:
@@ -71,12 +75,15 @@ class EventCycleIngress:
         ):
             return False
         try:
-            self._buffer.effective_horizon(EventBufferStream(fact.fact_type, fact.where))
+            stream = EventBufferStream(fact.fact_type, fact.where)
+            self._buffer.effective_horizon(stream)
             order = self._coordinator.allocate_order(self._cycle)
             prepared = prepare_pending_fact(fact, order, "event")
             self._buffer.append(prepared)
             self._deliver(prepared)
         except Exception:
             self._blocked = True
+            if self._on_forwarding_failure is not None:
+                self._on_forwarding_failure(EventBufferStream(fact.fact_type, fact.where))
             raise
         return True

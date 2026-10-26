@@ -7,6 +7,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.cycle_barrier import CycleInputBarrier
 from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.generations import (
     ComposedGenerationManifest,
@@ -23,6 +24,7 @@ from custom_components.heima.v3.runtime.event_claim_admission import (
 )
 from custom_components.heima.v3.runtime.fact_retry_queue import FactRetryQueue
 from custom_components.heima.v3.runtime.history_view_requirement_staging import EventBufferStream
+from custom_components.heima.v3.runtime.in_process_continuity import InProcessContinuity
 from custom_components.heima.v3.runtime.producer_staging import (
     EventProducerDeclaration,
     compose_fact_producers,
@@ -85,14 +87,16 @@ def _setup(path):
     owner = LossFreeCycleOwner(queue, inventory, host, run_id="run", cycle_id=cycle.cycle_id)
     diagnostics = ProducerDiagnosticLedger()
     buffer = EventOccurrenceBuffer({STREAM: Window(900)})
+    continuity = InProcessContinuity((STREAM,), generation_id="g1")
     port = owner.bind_event_ingress(
         cycle=cycle,
         coordinator=coordinator,
         claims=EventClaimAdmission(composition, diagnostics),
         buffer=buffer,
+        continuity=continuity,
         producer_id=OWNER,
     )
-    return owner, port, queue, inventory, host, coordinator, cycle, buffer, diagnostics
+    return owner, port, queue, inventory, host, coordinator, cycle, buffer, diagnostics, continuity
 
 
 def _fact(*, where=CASA):
@@ -109,7 +113,7 @@ def _fact(*, where=CASA):
 @pytest.mark.asyncio
 async def test_claimed_repeated_events_reach_one_ordered_sqlite_cycle(tmp_path):
     path = tmp_path / "events.sqlite3"
-    owner, port, queue, inventory, host, coordinator, cycle, buffer, _ = _setup(path)
+    owner, port, queue, inventory, host, coordinator, cycle, buffer, _, continuity = _setup(path)
     try:
         assert port.admit(_fact())
         assert port.admit(_fact())
@@ -117,6 +121,9 @@ async def test_claimed_repeated_events_reach_one_ordered_sqlite_cycle(tmp_path):
             AppendOrder(1, 1),
             AppendOrder(1, 2),
         )
+        assert continuity.snapshot(
+            CycleInputBarrier(cycle.cycle_id, NOW, 2), (STREAM,)
+        ).stream_metadata_trustworthy[STREAM]
         coordinator.capture_input_barrier(cycle)
         owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
         attempt = owner.dispatch()
@@ -135,8 +142,8 @@ async def test_claimed_repeated_events_reach_one_ordered_sqlite_cycle(tmp_path):
 
 @pytest.mark.asyncio
 async def test_undeclared_location_diagnosed_before_loss_free_order(tmp_path):
-    owner, port, queue, inventory, host, coordinator, cycle, buffer, diagnostics = _setup(
-        tmp_path / "undeclared.sqlite3"
+    owner, port, queue, inventory, host, coordinator, cycle, buffer, diagnostics, continuity = (
+        _setup(tmp_path / "undeclared.sqlite3")
     )
     try:
         assert not port.admit(_fact(where=ROOM))
@@ -144,6 +151,9 @@ async def test_undeclared_location_diagnosed_before_loss_free_order(tmp_path):
         assert buffer.records(STREAM) == ()
         assert queue.pending_orders == ()
         assert inventory.through_sequence == 0
+        assert continuity.snapshot(
+            CycleInputBarrier(cycle.cycle_id, NOW, 0), (STREAM,)
+        ).stream_metadata_trustworthy[STREAM]
         assert port.admit(_fact())
         assert queue.pending_orders == (AppendOrder(1, 1),)
     finally:
@@ -153,7 +163,7 @@ async def test_undeclared_location_diagnosed_before_loss_free_order(tmp_path):
 
 @pytest.mark.asyncio
 async def test_binding_wrong_cycle_refused_before_event_port_exists(tmp_path):
-    owner, _, _, inventory, host, coordinator, cycle, buffer, diagnostics = _setup(
+    owner, _, _, inventory, host, coordinator, cycle, buffer, diagnostics, continuity = _setup(
         tmp_path / "wrong.sqlite3"
     )
     try:
@@ -173,6 +183,7 @@ async def test_binding_wrong_cycle_refused_before_event_port_exists(tmp_path):
                 coordinator=coordinator,
                 claims=EventClaimAdmission(cycle.generation.composition, diagnostics),
                 buffer=buffer,
+                continuity=continuity,
                 producer_id=OWNER,
             )
         assert inventory.through_sequence == 0
@@ -183,7 +194,7 @@ async def test_binding_wrong_cycle_refused_before_event_port_exists(tmp_path):
 
 @pytest.mark.asyncio
 async def test_binding_blocked_owner_refused_before_event_port_exists(tmp_path):
-    owner, _, _, inventory, host, coordinator, cycle, buffer, diagnostics = _setup(
+    owner, _, _, inventory, host, coordinator, cycle, buffer, diagnostics, continuity = _setup(
         tmp_path / "blocked.sqlite3"
     )
     try:
@@ -195,9 +206,59 @@ async def test_binding_blocked_owner_refused_before_event_port_exists(tmp_path):
                 coordinator=coordinator,
                 claims=EventClaimAdmission(cycle.generation.composition, diagnostics),
                 buffer=buffer,
+                continuity=continuity,
                 producer_id=OWNER,
             )
         assert inventory.through_sequence == 0
+    finally:
+        coordinator.end_cycle(cycle)
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_delivery_failure_invalidates_exact_stream_continuity(tmp_path):
+    owner, port, queue, _, host, coordinator, cycle, buffer, _, continuity = _setup(
+        tmp_path / "delivery-failure.sqlite3"
+    )
+    try:
+        barrier = CycleInputBarrier(cycle.cycle_id, NOW, 0)
+        assert continuity.snapshot(barrier, (STREAM,)).stream_metadata_trustworthy[STREAM]
+        with pytest.raises(TypeError):
+            owner.admit_prepared_event("invalid")
+        with pytest.raises(RuntimeError, match="blocked or closed"):
+            port.admit(_fact())
+        assert not continuity.snapshot(barrier, (STREAM,)).stream_metadata_trustworthy[STREAM]
+        assert len(buffer.records(STREAM)) == 1
+        assert queue.pending_orders == ()
+        with pytest.raises(RuntimeError, match="blocked"):
+            port.admit(_fact())
+    finally:
+        coordinator.end_cycle(cycle)
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_failed_event_absent_from_continuity_inventory_invalidates_process(tmp_path):
+    owner, _, _, _, host, coordinator, cycle, buffer, diagnostics, _ = _setup(
+        tmp_path / "missing-continuity-stream.sqlite3"
+    )
+    continuity = InProcessContinuity((), generation_id="g1")
+    port = owner.bind_event_ingress(
+        cycle=cycle,
+        coordinator=coordinator,
+        claims=EventClaimAdmission(cycle.generation.composition, diagnostics),
+        buffer=buffer,
+        continuity=continuity,
+        producer_id=OWNER,
+    )
+    try:
+        with pytest.raises(TypeError):
+            owner.admit_prepared_event("invalid")
+        with pytest.raises(RuntimeError, match="blocked or closed"):
+            port.admit(_fact())
+        assert not continuity.snapshot(
+            CycleInputBarrier(cycle.cycle_id, NOW, 0), ()
+        ).process_metadata_trustworthy
     finally:
         coordinator.end_cycle(cycle)
         await host.aclose()
@@ -211,7 +272,7 @@ async def test_property_every_distinct_occurrence_keeps_one_queue_order(count):
     from tempfile import TemporaryDirectory
 
     with TemporaryDirectory(prefix="heima-v3-event-binding-") as directory:
-        owner, port, queue, _, host, coordinator, cycle, buffer, _ = _setup(
+        owner, port, queue, _, host, coordinator, cycle, buffer, _, _ = _setup(
             Path(directory) / "events.sqlite3"
         )
         try:

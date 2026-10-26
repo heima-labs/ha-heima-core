@@ -5,6 +5,8 @@ from ..runtime.event_buffer import EventOccurrenceBuffer
 from ..runtime.event_claim_admission import EventClaimAdmission
 from ..runtime.event_cycle_ingress import EventCycleIngress
 from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
+from ..runtime.history_view_requirement_staging import EventBufferStream
+from ..runtime.in_process_continuity import InProcessContinuity
 from ..runtime.pending_cycle_marker import PreparedPendingCycleMarker, prepare_pending_cycle_marker
 from ..runtime.pending_facts import PreparedPendingFact, prepare_pending_fact
 from ..runtime.persistence_health import DurableWriteOutcome
@@ -70,6 +72,7 @@ class LossFreeCycleOwner:
         coordinator: StateAcceptanceCoordinator,
         claims: EventClaimAdmission,
         buffer: EventOccurrenceBuffer,
+        continuity: InProcessContinuity,
         producer_id: str,
     ) -> EventCycleIngress:
         """Bind an exact event port to this cycle's loss-free queue owner.
@@ -82,6 +85,17 @@ class LossFreeCycleOwner:
             raise ValueError("Event ingress and loss-free owner must share one cycle")
         if self._blocked or self._operation is not None or self._committed:
             raise RuntimeError("Cycle admission is blocked or closed")
+        if type(continuity) is not InProcessContinuity:
+            raise TypeError("Event delivery needs an in-process continuity owner")
+
+        def mark_failed_stream(stream: EventBufferStream) -> None:
+            try:
+                continuity.invalidate_metadata(stream=stream)
+            except ValueError:
+                # A claimed event absent from the continuity inventory must
+                # invalidate process-wide completeness instead.
+                continuity.invalidate_metadata()
+
         return EventCycleIngress(
             cycle=cycle,
             coordinator=coordinator,
@@ -89,6 +103,7 @@ class LossFreeCycleOwner:
             buffer=buffer,
             producer_id=producer_id,
             deliver=self.admit_prepared_event,
+            on_forwarding_failure=mark_failed_stream,
         )
 
     def _require_only_owned_obligations(self) -> None:
