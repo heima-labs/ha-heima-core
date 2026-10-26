@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest Layer-3 prerequisite — 2026-10-26: behavior/physical learner
+> classification now follows CA4-123's exact person-related input list and
+> excludes anchor-only slots; see final checkpoint and
+> `testing/C1_LAYER3_HOUSEHOLD_CONTEXT_CLASSIFICATION.md`.
+
 > Latest Layer-3 prerequisite — 2026-10-26: a future state fraction outcome
 > now stages against an exact typed state claim and closed qualifying-value
 > subset; see final checkpoint and
@@ -7737,3 +7742,18 @@ and diff check passed. Evidence:
 `testing/C1_LAYER3_FUTURE_FRACTION_OUTCOME_STAGING.md`. No live HA test,
 planning edit, push or merge. Next: state transition anchor and the common
 SampleBinding/retention owner; exact event-source ownership remains pending.
+
+## Checkpoint — Layer-3 household-context classification, 2026-10-26
+
+Planning `ed46e7a8` stayed clean/read only. A pure CA4-123 classifier now
+derives behavior versus physical learning from the exact core-owned
+person-related fact-type list used by features, outcomes and episode members.
+An anchor-only slot never changes the class. This does not yet censor samples
+or abstain live egress. The regression failed at collection before
+implementation; twenty focused and 4,022 full V3 tests passed with Hypothesis
+seed 3145. Three selected mutants were killed; Ruff lint, changed-file
+format, mypy 205 sources and diff check passed. Evidence:
+`testing/C1_LAYER3_HOUSEHOLD_CONTEXT_CLASSIFICATION.md`. No live HA test,
+planning edit, push or merge. Next: wire this rule to a validated learner
+instance and implement the history-context censoring owner. Exact event-source
+ownership is pending a planning decision.
