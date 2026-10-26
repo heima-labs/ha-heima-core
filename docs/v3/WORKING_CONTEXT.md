@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest Layer-0 prerequisite — 2026-10-26: exact stream buffer requirements
+> now compose into immutable per-stream effective horizons shared by state,
+> event and live-history staging; see final checkpoint and
+> `testing/C1_BUFFER_REQUIREMENT_STAGING.md`.
+
 > Latest Layer-0 prerequisite — 2026-10-26: exact event occurrences now
 > retain in a bounded in-memory buffer with an open-start window; see final
 > checkpoint and `testing/C1_EVENT_OCCURRENCE_BUFFER.md`.
@@ -7986,3 +7991,18 @@ format, mypy 220 sources and diff check passed. Evidence:
 `testing/C1_EVENT_OCCURRENCE_BUFFER.md`. No live HA test, planning edit,
 push or merge. Next: compose shared buffer requirements, then connect event
 claim admission, the buffer and durable queue under an active generation.
+
+## Checkpoint — Layer-0 buffer requirement composition, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. Every exact state/event producer
+stream now receives the 15-minute default in an immutable staged horizon
+plan. Positive `BufferRequirement`s extend only their registered stream to
+the largest declared horizon; there is no global numeric ceiling. The plan
+feeds both short-term buffers and `HistoryViewRequirement` staging, so all
+three use one effective retention snapshot. Six focused and 4,228 full V3
+tests passed with seed 3145. Three selected mutants were killed; Ruff lint,
+changed-file format, mypy 221 sources and diff check passed. Evidence:
+`testing/C1_BUFFER_REQUIREMENT_STAGING.md`. No live HA test, planning edit,
+push or merge. Next: wire the composed plan and event claim guard into a
+generation-scoped append owner; establish observation/retention completeness
+before freezing the active barrier's history view.
