@@ -8231,3 +8231,20 @@ killed. Ruff lint/format, mypy 231 sources and diff check passed. Evidence:
 `testing/C1_LAYER4_SEMANTIC_DAG_STAGING.md`. No live HA test, planning edit,
 push or merge. Next: stage frozen core resolver definitions and typed input
 bindings, then compose the complete semantic candidate atomically.
+
+## Checkpoint — in-process continuity snapshot, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. `InProcessContinuity` now owns
+typed process and exact stream gap boundaries for the `FrozenHistoryView`
+continuity port. Before caller-validated fresh intake, it cannot attest
+process continuity; open or closed-but-unacknowledged boundaries fail closed
+in their respective scope. Matched acknowledgements retain the gap extent,
+and metadata invalidation remains sticky. A gap closed after an earlier
+barrier is clipped with that barrier included. Nine focused and 4,352 full V3
+tests passed with seed 3145. Four selected mutants were killed; Ruff lint,
+changed-file format, mypy source and diff check passed. Evidence:
+`testing/C1_IN_PROCESS_CONTINUITY.md`. The trusted HA/producer adapters must
+still report all boundaries, validated fresh intake and matched settlement;
+pruning needs a staged horizon proof. No live HA test, planning edit, push or
+merge. Next: wire those trusted reporters before using this owner to certify
+complete runtime history.
