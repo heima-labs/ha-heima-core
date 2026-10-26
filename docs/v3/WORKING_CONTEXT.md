@@ -8157,3 +8157,20 @@ killed; Ruff lint/changed-file format, mypy 228 sources and diff check
 passed. Evidence: `testing/C1_CA4159_SEMANTIC_CASA_CLAIM_COMPOSITION.md`.
 No live HA test, planning edit, push or merge. Next: implement Layer-4
 definition and DAG staging, then install this candidate with that generation.
+
+## Checkpoint — active-cycle frozen history view, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. `Layer01CycleRunner` now calls
+the in-process window certifier and exact buffer capture at its already
+captured input barrier, through an explicit continuity snapshot port. One
+successful consumer-scoped view is pinned for the lease; retries return the
+same object and cannot see later appends. A failed read publishes nothing;
+changed declarations, reentrant lease closure and stale lease fail closed.
+The caller still owns an exhaustive truthful process/stream gap snapshot,
+serializes this call with append/maintenance, and must exclude pending
+durable boundaries from completeness. Eight focused and 4,323 full V3 tests
+passed with seed 3145. Three selected mutants were killed; Ruff lint,
+changed-file format, mypy 228 sources and diff check passed. Evidence:
+`testing/C1_CYCLE_HISTORY_VIEW.md`. No live HA test, planning edit, push or
+merge. Next: implement the continuity snapshot owner with pending-boundary
+trust and connect fresh HA intake before distributing this view.

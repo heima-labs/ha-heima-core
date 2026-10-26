@@ -1,6 +1,6 @@
 """Synchronous Layer-0/1 cycle lease; no HA read or durability authority."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from ..contracts.calendar_views import CalendarViewRequirement
@@ -9,13 +9,19 @@ from ..contracts.fact_state import FactIdentityKey
 from ..contracts.house_facts import HouseFact
 from .calendar_timeline import CalendarTimeline
 from .clock import CycleTick
+from .event_buffer import EventOccurrenceBuffer
 from .frozen_calendar_view import FrozenCalendarView, freeze_calendar_view
+from .frozen_history_capture import capture_frozen_history_view
+from .frozen_history_view import FrozenHistoryView
+from .history_view_requirement_staging import StagedHistoryViewRequirement
+from .history_window_coverage import HistoryContinuityEvidence, certify_history_windows
 from .previous_cycle import PreviousCycleOwner, PreviousCycleSnapshot
 from .state_acceptance import (
     CompletedCycleBoundary,
     StateAcceptanceCoordinator,
     StateCycleContext,
 )
+from .state_buffer import StateTransitionBuffer
 from .timing_clock import TimingClock
 
 
@@ -60,6 +66,10 @@ class Layer01CycleRunner:
         self._previous = previous
         self._finish_clock_gaps = finish_clock_gaps
         self._active: CycleLease | None = None
+        self._history_view: FrozenHistoryView | None = None
+        self._history_declarations: (
+            tuple[tuple[str, tuple[StagedHistoryViewRequirement, ...]], ...] | None
+        ) = None
 
     def begin(self, correlation_id: str) -> CycleLease:
         if self._active is not None:
@@ -72,6 +82,8 @@ class Layer01CycleRunner:
         object.__setattr__(lease, "state", state)
         object.__setattr__(lease, "previous", self._previous.snapshot())
         self._active = lease
+        self._history_view = None
+        self._history_declarations = None
         return lease
 
     def _require_active(self, lease: CycleLease) -> None:
@@ -104,6 +116,59 @@ class Layer01CycleRunner:
         barrier = self._states.require_input_barrier(lease.state)
         return freeze_calendar_view(barrier, requirements, timeline)
 
+    def frozen_history_view(
+        self,
+        lease: CycleLease,
+        declarations: Mapping[str, tuple[StagedHistoryViewRequirement, ...]],
+        read_continuity: Callable[[], HistoryContinuityEvidence],
+        state_buffer: StateTransitionBuffer,
+        event_buffer: EventOccurrenceBuffer,
+    ) -> FrozenHistoryView:
+        """Certify and pin one consumer-scoped hot-history view at this barrier.
+
+        The owner supplies an exhaustive, trustworthy in-process continuity
+        snapshot and serializes this call with buffer append/maintenance. This
+        runner does not infer durable settlement from a captured barrier.
+        """
+        self._require_active(lease)
+        barrier = self._states.require_input_barrier(lease.state)
+        if not isinstance(declarations, Mapping) or not callable(read_continuity):
+            raise TypeError("Frozen history needs declarations and a continuity reader")
+        staged = dict(declarations)
+        if any(type(consumer_id) is not str for consumer_id in staged):
+            raise TypeError("Frozen history consumer ids must be text")
+        if any(type(items) is not tuple for items in staged.values()):
+            raise TypeError("Frozen history declarations must be immutable tuples")
+        signature = tuple(sorted(staged.items()))
+        cached = self._history_view
+        if cached is not None:
+            if signature != self._history_declarations:
+                raise ValueError("Frozen history declarations changed after capture")
+            return cached
+        continuity = read_continuity()
+        self._require_active(lease)
+        if self._states.require_input_barrier(lease.state) is not barrier:
+            raise RuntimeError("History barrier changed during continuity read")
+        if dict(declarations) != staged:
+            raise RuntimeError("History declarations changed during continuity read")
+        evidence = certify_history_windows(
+            barrier,
+            staged,
+            continuity,
+            state_buffer=state_buffer,
+            event_buffer=event_buffer,
+        )
+        view = capture_frozen_history_view(
+            barrier,
+            staged,
+            evidence,
+            state_buffer=state_buffer,
+            event_buffer=event_buffer,
+        )
+        self._history_declarations = signature
+        self._history_view = view
+        return view
+
     def complete(
         self,
         lease: CycleLease,
@@ -117,6 +182,8 @@ class Layer01CycleRunner:
         completed = self._states.complete_cycle(lease.state)
         self._previous.seal(lease.state.cycle_id, lease.tick.when, final_facts)
         self._active = None
+        self._history_view = None
+        self._history_declarations = None
         return completed
 
     def abort(self, lease: CycleLease) -> None:
@@ -124,3 +191,5 @@ class Layer01CycleRunner:
         self._require_active(lease)
         self._states.end_cycle(lease.state)
         self._active = None
+        self._history_view = None
+        self._history_declarations = None
