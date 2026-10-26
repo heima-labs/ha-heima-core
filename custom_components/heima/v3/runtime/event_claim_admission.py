@@ -67,8 +67,14 @@ class EventClaimAdmission:
             raise TypeError("Event admission needs composed producers")
         if type(diagnostics) is not ProducerDiagnosticLedger:
             raise TypeError("Event admission needs a producer diagnostic ledger")
+        self._composition = producers
         self._claims = producers.event_by_key
         self._diagnostics = diagnostics
+
+    @property
+    def composition(self) -> ComposedFactProducers:
+        """The staged snapshot whose exact keys this gate checks."""
+        return self._composition
 
     def check(
         self, *, fact_type: str, where: Location, producer_id: str, when: EvidenceInstant

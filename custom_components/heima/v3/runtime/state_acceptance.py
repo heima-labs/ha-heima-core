@@ -174,6 +174,11 @@ class StateAcceptanceCoordinator:
             self._require_current(cycle)
             return self._allocate_order(cycle)
 
+    def require_current_cycle(self, cycle: StateCycleContext) -> None:
+        """Check active cycle/generation before a candidate consumes an order."""
+        with self._mutation():
+            self._require_current(cycle)
+
     def capture_input_barrier(self, cycle: StateCycleContext) -> CycleInputBarrier:
         """Freeze after intake, before later DAG facts; repeated capture is stable."""
         with self._mutation():

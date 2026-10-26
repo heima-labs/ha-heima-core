@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest CA4-159 prerequisite — 2026-10-26: a generation-fenced event
+> cycle ingress now checks exact claims before shared order allocation,
+> buffer append and ordered delivery; see final checkpoint and
+> `testing/C1_CA4159_EVENT_CYCLE_INGRESS.md`.
+
 > Latest Layer-0 prerequisite — 2026-10-26: staged short-term history
 > requirements now capture exact buffer slices at the cycle barrier using
 > explicit coverage verdicts; see final checkpoint and
@@ -6078,7 +6083,7 @@ rules to existing slices and the remaining A4/C1 work.
 | CA4-156 (`aa8ed5b`): Formula staging compiles, declares output from partial contracts with `None` at self-memory, then validates with self slots filled; the validator cannot change the declared output. Self edges stay outside the DAG. | The registry, topological pass, active plan and typed archive restage use the three-step order. Numeric difference/hysteresis resolve units and self-memory; staging rejects validator output changes and structured Formula values. | **C1** uses the resolved plans in composed impact/activation; archive restage recomputes order and contracts and checks stored semantics. Acceptance: Layer 2 §9 CA4-156. |
 | CA4-157 (`aa8ed5b`): an empty `KeywordClassifier` is invalid at staging; Calendar contracts have a nonempty canonical category vocabulary. Old empty archives fail restage via Layer 0 §4.7 impact/diagnostics. | Classifier staging now rejects empty categories; Calendar archive restage invokes that staging path. Regression tests first showed the previous acceptance and late generic failure. | **C1** keeps this check at classifier construction and verifies upgrade restage rejects the archived Sensor. The activation owner still needs to classify affected consumers/diagnostics. Acceptance: Layer 2 §9 CA4-157. |
 | CA4-158 (`ed46e7a`): core producers outside ordinary Sensor/Fusion use a stable id, semantic implementation version and SHA-256/RFC-8785 fingerprint over `[core_producer_id, implementation_version, schema_id, inputs]`. Untracked household presence uses an empty tracked-id list; guest stay uses normalized keyword/calendar/default-room inputs; planned absence uses normalized keyword/calendar inputs. Panel declarations and calendar windows are excluded. | The three exact signatures are staged, indexed by claim, compared in the Layer-2 producer delta and persisted in `resolved_execution.core_producers`. Guest keyword/default-room changes classify as `semantic_only`; a first tracked resident replaces the fixed producer with generated Fusion. Strict archive restage rejects a changed signature or the old four-map envelope. | **C1** still needs the composed bootstrap code-upgrade invalidation/classification owner and remaining consumer stagers. Verify calendar-source changes and schema-version `breaking` at the composed consumer boundary. Acceptance: Layer 2 §9 CA4-158. |
-| CA4-159 (`b74eb49`): Layer 0 composes finite exact `EventProducerDeclaration(fact_type, where, owner_id)` records from staged producers into an `(fact_type, Location)` inventory. Layer-3 event consumers require that exact key; removal is `breaking`, and an undeclared runtime append is a producer contract violation with an O(1) lookup and Layer-0 diagnostic. | Exact event declaration composition and immutable O(1) index exist. The composed candidate derives manual-control and hold events from staged Actuator channel rooms and always declares `system.health` at casa. Layer-3 event slots, anchors and outcomes reject undeclared exact keys; event removal/owner change is breaking. An O(1) event-claim guard and in-memory §10 diagnostic ledger exist, as do exact event buffering, horizon staging and frozen-history projection prerequisites. | **C1** still needs owner-derived Layer-4/5/6/7 declarations beyond `system.health`, full cross-layer consumer inventory/activation, and a generation/source-authorized runtime event append port that invokes the guard before buffer/queue delivery. Verify archive restage and undeclared runtime append per Layer 0 §13 CA4-159; no current event append owner enforces the inventory end to end. |
+| CA4-159 (`b74eb49`): Layer 0 composes finite exact `EventProducerDeclaration(fact_type, where, owner_id)` records from staged producers into an `(fact_type, Location)` inventory. Layer-3 event consumers require that exact key; removal is `breaking`, and an undeclared runtime append is a producer contract violation with an O(1) lookup and Layer-0 diagnostic. | Exact event composition and immutable O(1) index exist. The candidate derives Actuator events and `system.health` at casa. Layer-3 event slots, anchors and outcomes reject undeclared keys; removal/owner change is breaking. An event-claim guard with §10 ledger, exact event buffer, horizon staging and frozen-history prerequisites exist. A generation-fenced cycle ingress checks claims before shared order allocation, buffer append and ordered delivery. | **C1** still needs owner-derived Layer-4/5/6/7 declarations beyond `system.health`, full cross-layer consumer inventory/activation, trusted producer adapters for source/actor authority and event-family deduplication, and concrete delivery/continuity wiring. Verify archive restage and undeclared append at the real producer/queue boundary per Layer 0 §13 CA4-159. |
 
 The prior `testing/A4_CA4151_COMPLIANCE_REVIEW.md` remains historical
 evidence from planning `718d16b`; its open precedence finding is resolved
@@ -8048,3 +8053,23 @@ diff check passed. Evidence: `testing/C1_FROZEN_HISTORY_BUFFER_CAPTURE.md`.
 No live HA test, planning edit, push or merge. Next: build the coverage
 certifier from process/stream gaps and effective buffer retention, then wire
 this adapter into the active cycle barrier.
+
+## Checkpoint — CA4-159 generation-fenced event cycle ingress, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. A cycle-bound event ingress now
+requires the coordinator's active captured generation and the same composed
+claim inventory, checks the exact event key before allocating shared order,
+then prepares one event and forwards it synchronously to the exact buffer
+and a typed ordered delivery callback. An undeclared key increments the §10
+producer diagnostic without consuming an order. Missing buffer stream or
+delivery failure blocks the port; the caller still owns continuity-gap
+handling. Source/actor authority and event-family deduplication remain with
+trusted producer adapters, and concrete loss-free queue wiring is pending.
+The new public coordinator cycle check permits the pre-claim generation
+fence. Fifty-six focused ingress/claim/coordinator and 4,243 full V3 tests
+passed with seed 3145. Three selected mutants were killed; Ruff lint,
+changed-file format, mypy 223 sources and diff check passed. Evidence:
+`testing/C1_CA4159_EVENT_CYCLE_INGRESS.md`. No live HA test, planning edit,
+push or merge. Next: bind Layer-0 manual-control and other event producers
+to the port, connect their delivery owner and gap handling, and finish the
+remaining CA4-159 producer declarations.
