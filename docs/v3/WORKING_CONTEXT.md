@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest Layer-0 prerequisite — 2026-10-26: consumer-scoped frozen history
+> projection validates barrier captures and returns only declared slices;
+> see final checkpoint and `testing/C1_FROZEN_HISTORY_VIEW_PROJECTION.md`.
+
 > Latest CA4-159 prerequisite — 2026-10-26: exact event claim admission
 > guard and bounded in-memory producer diagnostics are implemented; see
 > final checkpoint and `testing/C1_CA4159_EVENT_CLAIM_ADMISSION.md`.
@@ -7942,3 +7946,22 @@ were killed; Ruff lint, changed-file format, mypy 219 sources and diff check
 passed. Evidence: `testing/C1_CA4159_EVENT_CLAIM_ADMISSION.md`. No live HA
 test, planning edit, push or merge. Next: bind the guard into the active
 generation's event append port and finish declarations from Layer 4/5/6/7.
+
+## Checkpoint — Layer-0 frozen history projection, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. A pure `FrozenHistoryView`
+projection now takes staged requirements and caller-certified captured
+records at one `CycleInputBarrier`, validates exact streams and append-order
+fences, then exposes immutable slices through consumer-scoped readers. An
+incomplete capture yields `None`; a complete empty event window yields `()`;
+a complete state window requires its at-or-before-start value. Event captures
+exclude the open left boundary `(T-window,T]`, while state captures allow at
+most one strict predecessor plus same-instant start transitions. This module
+cannot itself certify observation coverage, source-age gaps or eviction:
+runtime buffer capture, an EventBuffer and coordinator distribution remain
+to wire. Fourteen focused and 4,201 full V3 tests passed with seed 3145.
+Five selected mutants were killed; Ruff lint, changed-file format, mypy 219
+sources and diff check passed. Evidence:
+`testing/C1_FROZEN_HISTORY_VIEW_PROJECTION.md`. No live HA test, planning
+edit, push or merge. Next: implement the buffer/coverage capture owner and
+connect it at the cycle input barrier to the staged requirement union.
