@@ -50,13 +50,17 @@ class EventCycleIngress:
         self._deliver = deliver
         self._blocked = False
 
-    def admit(self, fact: HouseFact) -> bool:
-        """Return False for a diagnosed undeclared claim; no order is consumed."""
+    def require_active(self) -> None:
+        """Fence even a producer-owned duplicate retry to the active cycle."""
         if self._blocked:
             raise RuntimeError("Event ingress is blocked after forwarding failure")
+        self._coordinator.require_current_cycle(self._cycle)
+
+    def admit(self, fact: HouseFact) -> bool:
+        """Return False for a diagnosed undeclared claim; no order is consumed."""
+        self.require_active()
         if type(fact) is not HouseFact:
             raise TypeError("Event ingress needs an immutable HouseFact")
-        self._coordinator.require_current_cycle(self._cycle)
         if fact.when != self._cycle.when:
             raise ValueError("Event fact must use its cycle instant")
         if not self._claims.check(

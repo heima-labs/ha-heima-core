@@ -10,6 +10,11 @@
 > buffer append and ordered delivery; see final checkpoint and
 > `testing/C1_CA4159_EVENT_CYCLE_INGRESS.md`.
 
+> Latest manual-control event prerequisite — 2026-10-26: a cycle-bound
+> producer materializes the exact redacted `actuator.manual_control` fact
+> from caller-verified edges and deduplicates only its edge-id family; see
+> final checkpoint and `testing/C1_MANUAL_CONTROL_EVENT.md`.
+
 > Latest Layer-0 prerequisite — 2026-10-26: staged short-term history
 > requirements now capture exact buffer slices at the cycle barrier using
 > explicit coverage verdicts; see final checkpoint and
@@ -6088,7 +6093,7 @@ rules to existing slices and the remaining A4/C1 work.
 | CA4-156 (`aa8ed5b`): Formula staging compiles, declares output from partial contracts with `None` at self-memory, then validates with self slots filled; the validator cannot change the declared output. Self edges stay outside the DAG. | The registry, topological pass, active plan and typed archive restage use the three-step order. Numeric difference/hysteresis resolve units and self-memory; staging rejects validator output changes and structured Formula values. | **C1** uses the resolved plans in composed impact/activation; archive restage recomputes order and contracts and checks stored semantics. Acceptance: Layer 2 §9 CA4-156. |
 | CA4-157 (`aa8ed5b`): an empty `KeywordClassifier` is invalid at staging; Calendar contracts have a nonempty canonical category vocabulary. Old empty archives fail restage via Layer 0 §4.7 impact/diagnostics. | Classifier staging now rejects empty categories; Calendar archive restage invokes that staging path. Regression tests first showed the previous acceptance and late generic failure. | **C1** keeps this check at classifier construction and verifies upgrade restage rejects the archived Sensor. The activation owner still needs to classify affected consumers/diagnostics. Acceptance: Layer 2 §9 CA4-157. |
 | CA4-158 (`ed46e7a`): core producers outside ordinary Sensor/Fusion use a stable id, semantic implementation version and SHA-256/RFC-8785 fingerprint over `[core_producer_id, implementation_version, schema_id, inputs]`. Untracked household presence uses an empty tracked-id list; guest stay uses normalized keyword/calendar/default-room inputs; planned absence uses normalized keyword/calendar inputs. Panel declarations and calendar windows are excluded. | The three exact signatures are staged, indexed by claim, compared in the Layer-2 producer delta and persisted in `resolved_execution.core_producers`. Guest keyword/default-room changes classify as `semantic_only`; a first tracked resident replaces the fixed producer with generated Fusion. Strict archive restage rejects a changed signature or the old four-map envelope. | **C1** still needs the composed bootstrap code-upgrade invalidation/classification owner and remaining consumer stagers. Verify calendar-source changes and schema-version `breaking` at the composed consumer boundary. Acceptance: Layer 2 §9 CA4-158. |
-| CA4-159 (`b74eb49`): Layer 0 composes finite exact `EventProducerDeclaration(fact_type, where, owner_id)` records from staged producers into an `(fact_type, Location)` inventory. Layer-3 event consumers require that exact key; removal is `breaking`, and an undeclared runtime append is a producer contract violation with an O(1) lookup and Layer-0 diagnostic. | Exact event composition and immutable O(1) index exist. The candidate derives Actuator events and `system.health` at casa. A Layer-4 prerequisite derives the four reviewed casa transition episode declarations from typed staged adapters, but no semantic generation installs them yet. Layer-3 event slots, anchors and outcomes reject undeclared keys; removal/owner change is breaking. An event-claim guard with §10 ledger, exact event buffer, horizon staging and frozen-history prerequisites exist. A generation-fenced cycle ingress checks claims before shared order allocation, buffer append and ordered delivery. | **C1** still needs semantic generation staging/activation and owner-derived Layer-4/5/6/7 declarations beyond `system.health`, full cross-layer consumer inventory/activation, trusted producer adapters for source/actor authority and event-family deduplication, and concrete delivery/continuity wiring. Verify archive restage and undeclared append at the real producer/queue boundary per Layer 0 §13 CA4-159. |
+| CA4-159 (`b74eb49`): Layer 0 composes finite exact `EventProducerDeclaration(fact_type, where, owner_id)` records from staged producers into an `(fact_type, Location)` inventory. Layer-3 event consumers require that exact key; removal is `breaking`, and an undeclared runtime append is a producer contract violation with an O(1) lookup and Layer-0 diagnostic. | Exact event composition and immutable O(1) index exist. The candidate derives Actuator events and `system.health` at casa. A Layer-4 prerequisite derives the four reviewed casa transition episode declarations from typed staged adapters, but no semantic generation installs them yet. Layer-3 event slots, anchors and outcomes reject undeclared keys; removal/owner change is breaking. An event-claim guard with §10 ledger, exact event buffer, horizon staging and frozen-history prerequisites exist. A generation-fenced cycle ingress checks claims before shared order allocation, buffer append and ordered delivery. The manual-control producer constructs the three-field redacted event from a caller-verified edge, deduplicates its control-edge-id family and rejects stale-cycle retries. | **C1** still needs semantic generation staging/activation and owner-derived Layer-4/5/6/7 declarations beyond `system.health`, full cross-layer consumer inventory/activation, the trusted HA/physical edge-verification boundary, and concrete delivery/continuity wiring. Verify archive restage and undeclared append at the real producer/queue boundary per Layer 0 §13 CA4-159. |
 
 The prior `testing/A4_CA4151_COMPLIANCE_REVIEW.md` remains historical
 evidence from planning `718d16b`; its open precedence finding is resolved
@@ -8117,3 +8122,23 @@ sources and diff check passed. Evidence:
 push or merge. Next: wire the continuity snapshot and certification into the
 active barrier capture owner; ensure pending/unacknowledged boundaries fail
 closed before distributing a frozen view.
+
+## Checkpoint — Layer-0 manual-control event producer, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. A cycle-bound producer now
+materializes the exact three-field `actuator.manual_control` event from a
+caller-verified edge and staged Actuator channel. It assigns redacted
+`user_response` provenance for authenticated users or approved physical
+control, never accepts an externally supplied FactSource, and deduplicates
+only this event family by `control_edge_id`. An identical retry consumes no
+order; a conflicting use of the id is a producer-contract error. A retry
+after the active cycle ends is rejected by the event ingress fence. The
+producer does not itself authenticate HA command origin, verify a physical
+adapter, mint edge identities, or record a continuity gap on delivery failure;
+those remain with the future trusted ingress/coordinator. Eleven focused
+manual-control and 4,275 full V3 tests passed with seed 3145. Four selected
+mutants were killed; Ruff lint, changed-file format, mypy 226 sources and
+diff check passed. Evidence: `testing/C1_MANUAL_CONTROL_EVENT.md`. No live
+HA test, planning edit, push or merge. Next: implement the normalized
+observation edge and trusted HA/physical origin check, then bind it to this
+producer and the loss-free cycle owner with gap handling.
