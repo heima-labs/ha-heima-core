@@ -1,5 +1,9 @@
 # V3 implementation working context
 
+> Latest Layer-3 prerequisites — 2026-10-26: bounded canonical JSON objects
+> and exact state PointOutcome staging are implemented; see final checkpoint
+> and the two new Layer-3 evidence records.
+
 > Latest C1 block — 2026-10-25: CA4-158 core household producers now carry
 > versioned semantic signatures through candidate staging, exact consumer
 > impact and the strict Layer-2 archive. See final checkpoint and
@@ -7675,3 +7679,24 @@ integration were killed. See `testing/C1_CA4158_CORE_PRODUCER_SIGNATURES.md`,
 push or merge. Next: composed Layer-0 bootstrap classification and remaining
 Layer-3 anchor/outcome/family/retention staging; exact event-source inventory
 still needs an owning contract.
+
+## Checkpoint — Layer-3 JSON and PointOutcome prerequisites, 2026-10-26
+
+Planning `ed46e7a8` stayed clean/read only. `learning_canonical_json_object.py`
+now freezes bounded RFC-8785 object parameters: exact safe integers, finite
+floats without negative zero, valid Unicode, depth at most eight and encoded
+size at most 16 KiB. The parser must reject duplicate names before this
+object validator. `learning_point_outcome_staging.py` now stages a `PointOutcome`
+against an exact typed state claim, with `None` or positive `Window` horizon;
+the cross-anchor horizon rule remains for SampleBinding admission. The JSON
+regression failed before implementation; 21 JSON and 15 PointOutcome focused
+tests passed. Three selected mutants per module were killed. Full V3: 3,980
+passed with Hypothesis seed 3145; Ruff lint, changed-file format, mypy 202
+sources and diff check passed. Evidence:
+`testing/C1_LAYER3_CANONICAL_JSON_OBJECT.md` and
+`testing/C1_LAYER3_POINT_OUTCOME_STAGING.md`. A read-only bootstrap audit
+found CA4-158 code-upgrade handling needs a composed restage/consumer/
+system-actor owner; see `testing/C1_CA4158_BOOTSTRAP_GAP.md`. No live HA test,
+planning edit, push or merge. Next: Layer-3 anchor, aggregate/sequence and
+SampleBinding staging; the exact event-source inventory still needs its
+owning contract.
