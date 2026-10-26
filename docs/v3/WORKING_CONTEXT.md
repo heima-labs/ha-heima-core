@@ -1,5 +1,10 @@
 # V3 implementation working context
 
+> Latest Layer-0 prerequisite — 2026-10-26: staged short-term history
+> requirements now capture exact buffer slices at the cycle barrier using
+> explicit coverage verdicts; see final checkpoint and
+> `testing/C1_FROZEN_HISTORY_BUFFER_CAPTURE.md`.
+
 > Latest CA4-159 declaration — 2026-10-26: the composed candidate now
 > includes `system.health` at casa under the Layer-6 core owner; see final
 > checkpoint and `testing/C1_CA4159_SYSTEM_HEALTH_EVENT_DECLARATION.md`.
@@ -8024,3 +8029,22 @@ format, mypy 221 sources and diff check passed. Evidence:
 `testing/C1_CA4159_SYSTEM_HEALTH_EVENT_DECLARATION.md`. No live HA test,
 planning edit, push or merge. Next: remaining Layer-4/5/6/7 owner-derived
 event declarations and the active generation event append port.
+
+## Checkpoint — Layer-0 frozen history buffer capture, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. An adapter now copies each
+staged state/event requirement from the two exact short-term buffers at one
+`CycleInputBarrier`, selecting the latest strict state predecessor plus
+in-window transitions or the event occurrences in the open-start interval.
+It rejects post-barrier records and ordinal overruns, requires an explicit
+retention/observation verdict for every requirement, and freezes immutable
+consumer-scoped views. Missing state seed or incomplete coverage yields
+`None`; a complete empty event stream remains `()`. This does not itself
+certify the supplied coverage: the continuity owner still must provide it
+and the coordinator must call/distribute the capture at the barrier. Six
+focused and 4,236 full V3 tests passed with seed 3145. Three selected
+mutants were killed; Ruff lint, changed-file format, mypy 222 sources and
+diff check passed. Evidence: `testing/C1_FROZEN_HISTORY_BUFFER_CAPTURE.md`.
+No live HA test, planning edit, push or merge. Next: build the coverage
+certifier from process/stream gaps and effective buffer retention, then wire
+this adapter into the active cycle barrier.
