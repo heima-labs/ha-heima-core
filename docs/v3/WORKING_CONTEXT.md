@@ -8321,3 +8321,23 @@ changed-file format, mypy 232 sources and diff check passed. Evidence:
 planning edit, push or merge. Next: wire truthful HA/producer gap reporters
 and matched durable settlement; then use this owner for active-cycle history
 coverage and verify a failed forwarding interval end to end.
+
+## Checkpoint — Layer-4 exact indirect-signal route staging, 2026-10-26
+
+Planning `b74eb49b` stayed clean/read only. A pure staging prerequisite now
+accepts trusted frozen Layer-3 indirect-assistance contract projections and
+staged Layer-4 signal consumers. It permits only the four approved initial
+contract/type/kind/claim-parameter/assertion/confidence/scope combinations
+and compiles an immutable O(1) index by exact kind, canonical claim
+parameters and Location. Duplicate contracts or targets, unauthorized scope
+and explicitly declared consumers without an approved matching contract
+reject the candidate. An installed contract with no staged consumer creates
+no route. This does not validate live signal payloads, TTL, artifact/freshness
+gates, expiry jobs, priorities or activate a semantic generation; the caller
+must supply truthful frozen inventories. Fourteen focused and 4,397 shared
+full V3 tests passed with seed 3145; four isolated mutants were killed.
+Ruff lint/format, mypy 234 sources and diff check passed. Evidence:
+`testing/C1_LAYER4_SIGNAL_ROUTE_STAGING.md`. No live HA test, planning
+edit, push or merge. Next: stage the remaining room and activity resolver
+definitions, then bind their validated signal slots through this route
+index in one atomic semantic candidate.
