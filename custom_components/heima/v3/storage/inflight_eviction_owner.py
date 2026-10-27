@@ -315,8 +315,7 @@ class InFlightEvictionOwner:
                     raise ValueError("Next cycle must follow the first cycle")
                 self._next_appends = CycleAppendAccounting(self._inventory, order.cycle_id)
             obligation = self._next_appends.register_append(order, accounting_kind)
-            if self._next_cycle_when is None:
-                self._next_cycle_when = prepared.fact.when
+            self._next_cycle_when = prepared.fact.when
             self._next_facts[order] = _AcceptedFact(
                 order, prepared.fact.when, binding, obligation, prepared
             )
@@ -365,8 +364,11 @@ class InFlightEvictionOwner:
             raise RuntimeError("Next cycle is blocked, empty or already sealed")
         try:
             self._next_appends.seal(completed)
-            if self._next_cycle_when != completed.input_barrier.when:
-                raise ValueError("Next-cycle fact instant differs from cycle instant")
+            if (
+                self._next_cycle_when is not None
+                and self._next_cycle_when > completed.input_barrier.when
+            ):
+                raise ValueError("Next-cycle fact instant follows cycle instant")
             marker = CycleCommitMarker(completed.input_barrier.cycle_id, completed_at)
             self._next_markers.append((marker, self._inventory.register("continuity")))
             boundary = prepare_pending_cycle_marker(completed, marker)

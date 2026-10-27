@@ -94,8 +94,8 @@ class CycleFactBatchWrite:
             if item.candidate.order.ordinal <= previous_ordinal:
                 raise ValueError("Cycle facts must preserve strict append order")
             if previous_when is not None:
-                if item.fact.when != previous_when:
-                    raise ValueError("One cycle must have one fact instant")
+                if item.fact.when < previous_when:
+                    raise ValueError("Cycle fact instant regresses within the cycle")
             previous_ordinal = item.candidate.order.ordinal
             previous_when = item.fact.when
 
@@ -218,6 +218,6 @@ def compose_loss_free_cycle(
     for ordinal, item in enumerate(items, 1):
         if item.candidate.order.ordinal != ordinal:
             raise ValueError("Loss-free cycle append sequence has an omission")
-        if item.fact.when != intake.when:
-            raise ValueError("Cycle fact instant differs from its coordinator boundary")
+        if item.fact.when > intake.when:
+            raise ValueError("Cycle fact instant follows its coordinator boundary")
     return operation

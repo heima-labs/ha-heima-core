@@ -319,8 +319,8 @@ class BoundedPendingFacts:
             if position <= (before.cycle_id, before.ordinal):
                 raise ValueError("Pending append positions must increase strictly")
             if order.cycle_id == before.cycle_id:
-                if item.fact.when != previous_when:
-                    raise ValueError("One cycle must have one instant")
+                if item.fact.when < previous_when:
+                    raise ValueError("Pending instant regresses within the cycle")
             elif item.fact.when <= previous_when:
                 raise ValueError("A later cycle must have a later instant")
 

@@ -1901,17 +1901,60 @@ async def test_next_cycle_rejects_wrong_fact_instant(tmp_path, wrong_position):
                 confidence=1,
             ).fact
             prepared = prepare_pending_fact(fact, coordinator.allocate_order(cycle), "state")
-            if wrong_position == 1 and index == 1:
-                with pytest.raises(ValueError, match="One cycle must have one instant"):
-                    owner.admit_next(prepared)
-                break
             owner.admit_next(prepared)
-        if wrong_position == 0:
-            with pytest.raises(ValueError, match="fact instant differs"):
-                owner.seal_next(
-                    _complete(coordinator, cycle),
-                    completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-                )
+        with pytest.raises(ValueError, match="fact instant follows"):
+            owner.seal_next(
+                _complete(coordinator, cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_next_cycle_accepts_only_interior_fact_before_barrier(tmp_path):
+    path = tmp_path / "interior-cycle-instant.sqlite3"
+    _schema(path)
+    generation = object.__new__(PreparedStateProducerGeneration)
+    coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+    queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+    inventory = AccountingInventory()
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
+    try:
+        first = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+        )
+        owner.admit_old(_item(coordinator, first, "old"))
+        owner.seal_old(
+            _complete(coordinator, first),
+            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+        )
+        attempt = owner.dispatch_old()
+        owner.settle_old(attempt, await host.wait(attempt))
+
+        cycle = coordinator.begin_cycle(
+            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        )
+        interior = EvidenceInstant("2026-10-19T10:00:01.500000+00:00")
+        fact = build_house_fact(
+            fact_type="signal",
+            value="interior",
+            where=WHERE,
+            when=interior,
+            source=FactSource("sensor", "sensor.a", correlation_id="origin"),
+            confidence=1,
+        ).fact
+        prepared = prepare_pending_fact(fact, coordinator.allocate_order(cycle, interior), "state")
+        owner.admit_next(prepared)
+        owner.seal_next(
+            _complete(coordinator, cycle),
+            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+        )
+        assert queue.pending_orders[-2:] == (
+            prepared.candidate.order,
+            AppendOrder(cycle.cycle_id, 2),
+        )
     finally:
         await host.aclose()
 

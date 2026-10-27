@@ -362,7 +362,10 @@ ricostruiti tipizzati e ristadiati contro inventari HA freschi; prova in
 Le definizioni Actuator archiviate sono ora ricostruite tipizzate e
 ristadiate contro binding core e snapshot HA correnti; il set Recovery segue
 le tre policy previste. Prova in `testing/C1_ACTUATOR_ARCHIVE_DECODE.md`.
-Restano Sensor e Fusion per la ricostruzione Layer 2 completa.
+La ricostruzione tipizzata di Sensor e Fusion è ora implementata in
+`decode_layer2_sensor_inventory.py`, `decode_layer2_fusion.py` e
+`restage_supported_layer2_archive.py`, con test dedicati in `tests/v3/storage`.
+Restano la composizione e l'attivazione della generazione completa cross-layer.
 Il record d'impatto canonico della composizione lega base, fingerprint dei
 cinque layer e cause ordinate; prova in
 `testing/C1_COMPOSED_IMPACT_RECORD.md`. Mancano la classificazione dei

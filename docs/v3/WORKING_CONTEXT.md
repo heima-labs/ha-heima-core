@@ -8537,3 +8537,36 @@ were killed. Ruff, mypy on 243 sources and `git diff --check` passed. Evidence:
 `testing/C1_ACTUATOR_CHANNEL_STATE_ADMISSION.md`. No live HA test, planning
 edit, push or merge. Next: activate a semantic generation with the composed
 claim graph and finish authenticated manual-event pairing at the cycle owner.
+
+## Checkpoint — consumer impact, semantic ports and Actuator cycle pairing, 2026-10-27
+
+Planning `e1fc0acc` stayed clean/read only. A Layer-2 consumer-impact wrapper
+now composes active/candidate producer signatures with transitive Fusion
+impact, so the caller cannot omit changed upstream source keys. CA4-160 exact
+per-source removal and a value-contract change classify as breaking. A
+semantic staging pass combines Layer-2/Layer-4 state and event inventories,
+checks the manifest's Layer-2 generation id/fingerprint and supplied Layer-4
+fingerprint, and prepares fenced Layer-4 fixed-source ports. It does not
+compute per-resolver fingerprints or prepare Layer-2 ports for an active swap;
+those must come from trusted definition and generation owners.
+
+An Actuator cycle owner now forwards channel-state transitions and verified
+manual-control events to one ordered loss-free batch, preserving the normalized
+edge instant and join id. The queue, pending-fact and SQLite batch path admit
+nondecreasing fact instants within a cycle. A shared-suite regression exposed
+an `InFlightEvictionOwner` bug: it checked only the first fact against the
+barrier. It now tracks the last fact, permits an interior-only cycle and
+rejects any later fact beyond the barrier. Other overflow, frozen-history
+and coverage same-instant assumptions remain for a separate §3.5 sweep.
+
+The focused tests passed (39 consumer impact, 38 semantic subset, 225
+Actuator/queue/storage subset); 3, 6 and 5 selected mutants respectively
+were killed. The shared V3 suite passed 4,513 tests with seed 3145. Ruff,
+mypy on 246 sources and `git diff --check` passed. Evidence:
+`testing/C1_REGISTRY_FACT_CONSUMER_IMPACT.md`,
+`testing/C1_SEMANTIC_STATE_GENERATION_STAGING.md` and
+`testing/C1_ACTUATOR_OBSERVATION_CYCLE_OWNER.md`. The development plan's
+stale Sensor/Fusion archive-decode note was corrected. No live HA test,
+planning edit, push or merge. Next: finish semantic fingerprint ownership
+and composed generation activation, and sweep remaining multi-instant
+continuity/overflow paths before claiming complete hot history.

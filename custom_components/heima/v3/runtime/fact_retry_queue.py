@@ -211,8 +211,8 @@ class FactRetryQueue:
         if self._position(order) <= self._position(previous):
             raise ValueError("Queue append positions must increase strictly")
         if order.cycle_id == previous.cycle_id:
-            if when != previous_when:
-                raise ValueError("One cycle must have one instant")
+            if when < previous_when:
+                raise ValueError("Queue instant regresses within the cycle")
         elif when <= previous_when:
             raise ValueError("A later cycle must have a later instant")
 

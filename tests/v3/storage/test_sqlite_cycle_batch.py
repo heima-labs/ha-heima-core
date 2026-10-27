@@ -324,7 +324,7 @@ def test_marker_result_and_operation_are_frozen_slotted_and_projection_is_bounde
         ("other_cycle", ValueError),
         ("reversed", ValueError),
         ("duplicate", ValueError),
-        ("other_when", ValueError),
+        ("regressing_when", ValueError),
     ],
 )
 def test_invalid_operation_rejects_before_sql(change, error):
@@ -339,7 +339,7 @@ def test_invalid_operation_rejects_before_sql(change, error):
         "other_cycle": {"items": (item(cycle=2),)},
         "reversed": {"items": (item(2), item(1))},
         "duplicate": {"items": (item(), item())},
-        "other_when": {"items": (item(), item(2, when=1))},
+        "regressing_when": {"items": (item(1, when=1), item(2, when=0))},
     }
     with pytest.raises(error):
         replace(op, **changes[change])

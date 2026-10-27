@@ -186,7 +186,7 @@ def test_foreign_and_completed_lease_cannot_remove_another_queues_prefix():
     [
         prepared(),
         prepared(1, cycle=0),
-        prepared(2, micros=1),
+        prepared(2, micros=-1),
         prepared(1, cycle=2),
         prepared(1, cycle=2, micros=-1),
     ],
@@ -200,6 +200,14 @@ def test_bad_order_or_cycle_time_rejected_without_mutating_queue(invalid):
     assert q.pending_orders == (a.candidate.order,)
     assert q.try_append(valid)
     assert q.queued_bytes == a.byte_size + valid.byte_size
+
+
+def test_same_cycle_later_edge_instant_preserves_pending_order():
+    first, later = prepared(), prepared(2, micros=1)
+    q = queue_for(first, later)
+    assert q.try_append(first)
+    assert q.try_append(later)
+    assert q.pending_orders == (first.candidate.order, later.candidate.order)
 
 
 def test_ack_retains_only_high_water_metadata_and_rejects_old_order_after_empty():
