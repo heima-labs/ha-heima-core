@@ -82,6 +82,26 @@ def test_fact_factory_matches_real_prepared_bytes_and_staged_binding(kind):
     assert not hasattr(result, "fact")
 
 
+def test_ordered_distinct_instants_within_one_cycle_remain_valid_overflow_entries():
+    first = entry(1)
+    later = replace(
+        entry(1),
+        candidate=RetryEvictionCandidate(AppendOrder(1, 2), "event", None),
+        when=at(1.5),
+        loss_start=at(1.5),
+    )
+    result = plan_overflow_admission((first,), later, capacity_bytes=RESERVE + 2000)
+    assert result.retained == (AppendOrder(1, 1), AppendOrder(1, 2))
+    assert result.discarded == ()
+
+
+def test_regressed_instant_within_one_cycle_rejects_overflow_snapshot():
+    first = replace(entry(1), when=at(1.5), loss_start=at(1.5))
+    earlier = replace(entry(1), candidate=RetryEvictionCandidate(AppendOrder(1, 2), "event", None))
+    with pytest.raises(ValueError, match="instant"):
+        plan_overflow_admission((first,), earlier, capacity_bytes=RESERVE + 2000)
+
+
 @pytest.mark.parametrize("offset,discard", [(-1, True), (0, False), (1, False)])
 def test_capacity_boundary_includes_existing_loss_and_reserve_once(offset, discard):
     existing = loss("old", 0)
@@ -288,8 +308,8 @@ def test_boundary_cannot_claim_a_fact_stream_reference():
             replace(
                 entry(1),
                 candidate=RetryEvictionCandidate(AppendOrder(1, 2), "event"),
-                when=at(2),
-                loss_start=at(2),
+                when=at(0),
+                loss_start=at(0),
             ),
             ValueError,
         ),

@@ -75,6 +75,7 @@ def test_extent_extension_does_not_advance_invalidation(tmp_path):
     "updated,expected",
     [
         (lambda value: advance_global_invalidation(value, at(5), AppendOrder(5, 4)), (5, 4, at(5))),
+        (lambda value: advance_global_invalidation(value, at(6), AppendOrder(5, 4)), (5, 4, at(6))),
         (lambda value: advance_global_invalidation(value, at(9), AppendOrder(6, 1)), (6, 1, at(9))),
     ],
 )
@@ -106,7 +107,7 @@ def test_new_invalidation_may_equal_last_known_lost_instant(tmp_path):
         (lambda value: replace(value, invalidated_at=at(6)), "one instant"),
         (
             lambda value: replace(
-                value, invalidation_order=AppendOrder(5, 4), invalidated_at=at(6)
+                value, invalidation_order=AppendOrder(5, 4), invalidated_at=at(4)
             ),
             "One cycle",
         ),

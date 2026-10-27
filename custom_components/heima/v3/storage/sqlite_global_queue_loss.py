@@ -112,8 +112,8 @@ class GlobalEpochWrite:
         if new_position == old_position and expected[3] != stored[3]:
             raise ValueError("One global invalidation position has one instant")
         if new_position > old_position:
-            if new_position[0] == old_position[0] and expected[3] != stored[3]:
-                raise ValueError("One cycle has one global invalidation instant")
+            if new_position[0] == old_position[0] and expected[3] < stored[3]:
+                raise ValueError("One cycle's global invalidation instant cannot regress")
             if new_position[0] > old_position[0] and expected[3] <= stored[3]:
                 raise ValueError("Later global invalidation cycle requires a later instant")
             if expected[3] < expected[2]:

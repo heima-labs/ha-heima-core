@@ -304,8 +304,8 @@ def _validate_entries(entries: tuple[OverflowEntry, ...]) -> None:
             if (order.cycle_id, order.ordinal) <= (before.cycle_id, before.ordinal):
                 raise ValueError("Overflow entries must be in strict append order")
             if order.cycle_id == before.cycle_id:
-                if entry.when != previous.when:
-                    raise ValueError("One cycle must have one instant")
+                if entry.when < previous.when:
+                    raise ValueError("One cycle's entry instants cannot regress")
             elif entry.when <= previous.when:
                 raise ValueError("A later cycle needs a later instant")
         previous = entry

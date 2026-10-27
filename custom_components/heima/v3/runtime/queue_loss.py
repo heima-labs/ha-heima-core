@@ -227,8 +227,8 @@ def advance_global_invalidation(
             raise ValueError("One invalidation boundary must have one instant")
         return marker
     if order.cycle_id == before.cycle_id:
-        if when != marker.invalidated_at:
-            raise ValueError("One cycle must have one instant")
+        if when < marker.invalidated_at:
+            raise ValueError("One cycle's invalidation instants cannot regress")
     elif when <= marker.invalidated_at:
         raise ValueError("A later invalidation cycle needs a later instant")
     if when < marker.last_lost_at:
