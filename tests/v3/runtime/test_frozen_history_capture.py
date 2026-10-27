@@ -134,6 +134,26 @@ def test_state_at_closed_start_seeds_complete_window():
     assert _capture(declarations, state, event).reader_for("consumer").read("s") == (at_start,)
 
 
+def test_current_cycle_interior_instants_are_visible_at_later_barrier():
+    declarations, state, event = _setup()
+    predecessor = _state(state, 90, 3)
+    interior_state = _state(state, 99, 4, ordinal=1)
+    interior_event = _event(event, 99, 4, ordinal=2)
+    view = _capture(declarations, state, event)
+    reader = view.reader_for("consumer")
+    assert reader.read("s") == (predecessor, interior_state)
+    assert reader.read("e") == (interior_event,)
+
+
+@settings(max_examples=9, derandomize=True)
+@given(st.integers(min_value=91, max_value=99))
+def test_property_current_cycle_interior_instant_survives_capture(second):
+    declarations, state, event = _setup()
+    _state(state, 90, 3)
+    interior = _event(event, second, 4, ordinal=1)
+    assert _capture(declarations, state, event).reader_for("consumer").read("e") == (interior,)
+
+
 def test_coverage_or_retention_break_yields_none_without_zero_event():
     declarations, state, event = _setup()
     _state(state, 85, 1)

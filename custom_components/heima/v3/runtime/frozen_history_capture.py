@@ -108,9 +108,7 @@ def capture_frozen_history_view(
             order = record.order
             if record.fact.when > barrier.when or order.cycle_id > barrier.cycle_id:
                 raise ValueError("History buffer has a post-barrier record")
-            if order.cycle_id == barrier.cycle_id and (
-                record.fact.when != barrier.when or order.ordinal > barrier.max_append_ordinal
-            ):
+            if order.cycle_id == barrier.cycle_id and order.ordinal > barrier.max_append_ordinal:
                 raise ValueError("History buffer crossed the barrier ordinal")
             at_or_after, strictly_after = _age_in_window(
                 record.fact.when, barrier.when, requirement.horizon.seconds

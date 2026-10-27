@@ -113,6 +113,14 @@ def test_scoped_immutable_barrier_snapshot_and_empty_event_interval():
         view.reader_for("layer3")._slices["state"] = ()
 
 
+def test_direct_capture_accepts_interior_current_cycle_instant():
+    state = state_capture((record(0), record(9, cycle=2)), True)
+    event = event_capture((record(9, event=True, cycle=2),), True)
+    view = freeze(state, event)
+    assert view.reader_for("layer3").read("state") == tuple(r.fact for r in state.records)
+    assert view.reader_for("layer5").read("event") == tuple(r.fact for r in event.records)
+
+
 def test_incomplete_coverage_is_none_even_if_records_exist():
     assert (
         freeze(state_capture((record(0),), False), event_capture((), False))

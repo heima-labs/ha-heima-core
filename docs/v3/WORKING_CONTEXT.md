@@ -20,10 +20,13 @@ answer a specific historical question, never as bootstrap.
 ## Verified state — 2026-10-27
 
 - Implementation: branch `feat/v3-implementation`, last code commit `83c3773b`
-  ("Compose semantic ports and multi-instant actuator cycle batch"), followed by one
-  documentation-only commit that restructured these handoff files.
-  Last recorded full gate at that commit: 4,513 V3 tests passed (seed 3145), Ruff,
-  mypy on 246 sources and `git diff --check` passed. No live HA test in recent blocks.
+  ("Compose semantic ports and multi-instant actuator cycle batch"), followed by handoff
+  restructuring and the frozen-history multi-instant slice. On the worktree with both
+  pending blocks, the full V3 suite passed (4,528 tests, seed 3145). Frozen-history
+  focused tests (23), three mutants, targeted Ruff/format/mypy and diff check passed.
+  Repo-wide mypy has three semantic-module errors; Ruff lint has two semantic-test
+  import errors; format check has semantic drift plus one pre-existing mutation script.
+  No live HA test in recent blocks.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `eeeac8e5` (CA4-161). Implementation is reconciled through CA4-160 (`e1fc0acc`);
   **CA4-161 (semantic resolver fingerprints and kind versions) is not yet reconciled.**
@@ -37,33 +40,23 @@ answer a specific historical question, never as bootstrap.
     and Layer-4 static semantic staging are built; composed generation activation is not.
   - C2, C3, D1, D2: not started.
 
-## Current slice — interrupted (Codex quota), uncommitted
+## Current slice — uncommitted semantic composition
 
-Two uncommitted blocks are in the worktree. Verify each before committing; do not
-assume they are complete.
-
-1. **Frozen-history multi-instant barrier** (Layer 0 §3.5/§4.1). Capture and frozen-view
-   validation now accept same-cycle interior instants up to the barrier.
-   Files: `runtime/frozen_history_capture.py`, `runtime/frozen_history_view.py`, their
-   tests, `tests/v3/mutation_frozen_history_multi_instant.py`.
-   Evidence: `testing/C1_FROZEN_HISTORY_MULTI_INSTANT.md` — focused 23 passed, 3 mutants
-   killed; **full suite result pending**; repo-wide mypy reported 3 errors in the
-   concurrently edited semantic modules below.
-2. **Composed semantic state generation + semantic input consumer impact** (Layer 4 /
+**Composed semantic state generation + semantic input consumer impact** (Layer 4 /
    Layer 0 §4.7). Files: new `runtime/composed_semantic_state_generation.py`,
    `runtime/semantic_input_consumer_impact.py`, edits to
    `runtime/semantic_static_candidate.py`, `runtime/semantic_state_generation_staging.py`,
    their tests and `tests/v3/mutation_composed_semantic_state_generation.py`.
    **No evidence record yet; status unknown.** Check it against CA4-161 before finishing,
-   since CA4-161 defines the resolver fingerprints this composition needs.
+   since CA4-161 defines the resolver fingerprints this composition needs. The full
+   suite passed on this dirty worktree; type and format gates above still fail.
 
 ## Next action
 
-1. Run the full V3 gate on the worktree; fix the mypy errors; finish/verify block 1 and
-   commit it alone.
-2. Reconcile CA4-161 (planning `eeeac8e5`): add its row to `CA4_RECONCILIATION.md`,
-   then finish block 2 against it (per-resolver fingerprints, kind versions) and commit.
-3. Then, per the last recorded plan: composed semantic generation activation; finish
+1. Reconcile CA4-161 (planning `eeeac8e5`): add its row to `CA4_RECONCILIATION.md`,
+   then finish block 2 against it (per-resolver fingerprints, kind versions), resolve
+   semantic type/format errors and commit.
+2. Then, per the last recorded plan: composed semantic generation activation; finish
    authenticated manual-event pairing at the cycle owner; sweep the remaining
    same-instant assumptions (overflow, frozen history, coverage) for Layer 0 §3.5.
 
@@ -92,6 +85,8 @@ identity) were resolved by planning CA4-153–160.
 
 ## Recently completed (newest first)
 
+- Frozen-history multi-instant barrier (`testing/C1_FROZEN_HISTORY_MULTI_INSTANT.md`):
+  23 focused passed, 3 mutants killed, full shared suite 4,528 passed.
 - `83c3773b` consumer impact wrapper, semantic Layer-4 ports, Actuator cycle pairing;
   fixed `InFlightEvictionOwner` last-fact barrier check.
 - `b9b16dfb` CA4-160 cooking heat-source namespace; semantic static candidate.
@@ -104,4 +99,3 @@ identity) were resolved by planning CA4-153–160.
   (`testing/C1_ACTUATOR_CHANNEL_STATE_PROJECTION.md`).
 - Cycle-bound intake and history bridge (`testing/C1_CYCLE_INTAKE_BRIDGE.md`).
 - Room occupancy definition staging (`testing/C1_LAYER4_ROOM_OCCUPANCY_STAGING.md`).
-- Exact Actuator channel-state claims (`testing/C1_ACTUATOR_CHANNEL_STATE_CLAIMS.md`).

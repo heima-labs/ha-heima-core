@@ -162,7 +162,7 @@ def freeze_history_view(
             if fact.when > barrier.when or order.cycle_id > barrier.cycle_id:
                 raise ValueError("History capture includes a fact after the barrier")
             if order.cycle_id == barrier.cycle_id:
-                if fact.when != barrier.when or order.ordinal > barrier.max_append_ordinal:
+                if order.ordinal > barrier.max_append_ordinal:
                     raise ValueError("History capture crosses the intake ordinal")
             age = barrier_datetime - parse_instant(fact.when)
             age_microseconds = (age.days * 86_400 + age.seconds) * 1_000_000 + age.microseconds
