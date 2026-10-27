@@ -1,0 +1,104 @@
+# V3 implementation decisions
+
+Approved, still-valid **implementation** decisions for the V3 worktree, followed by the
+choices that were evaluated and rejected or superseded. Normative product behavior is
+owned by the planning layer specs, never by this file; an entry here only records how
+the implementation satisfies them, or a process rule the developer approved. Source
+references point into `archive/WORKING_CONTEXT_2026-10-13_to_2026-10-27.md`
+(abbreviated `WC-archive`).
+
+Add an approved entry only after explicit developer approval. When a decision is
+superseded or a proposal is rejected, move it to "Rejected and superseded choices" in
+the same commit, with the reason and the condition (if any) for reopening it. Before
+proposing an alternative, check that section: re-proposing a rejected choice requires
+new evidence that meets its reopening condition. A proposal awaiting approval belongs
+in `WORKING_CONTEXT.md` under "Open decisions", not here.
+
+## Process
+
+| ID | Decision | Date | Source |
+|---|---|---|---|
+| P-01 | Clean start: V3 is built from scratch in this worktree. The V2 runtime, tests, CI and scripts are removed; V2 stays in its own workspace/history as reference. Small pure V2 functions may be assessed individually; no V2 runtime dependency and no V2 migration. | 2026-10-13 | WC-archive "Current task and approved decisions" |
+| P-02 | Package boundary: `custom_components/heima/v3/` with `contracts/`, `runtime/`, `storage/`, `adapters/ha/`. Domain contracts import nothing from Home Assistant; HA objects stay in `adapters/ha/`. Package initializers are inert (no test namespace shim). | 2026-10-13 | same |
+| P-03 | Environment: workspace-local native arm64 CPython 3.14.5 (uv), `.venv-v3`, hash-pinned tooling and runtime requirements, dedicated `pytest-v3.ini`/`ruff-v3.toml`/`mypy-v3.ini`. Reproduction in `TEST_ENVIRONMENT.md`. | 2026-10-13 | same; `TEST_ENVIRONMENT.md` |
+| P-04 | Testing: every behavioral change uses the five techniques (decision tables, BVA, MC/DC, property-based, mutation) as defined in `CODE_RULES.md`/`DEVELOPMENT_POLICY.md`; regression-first for bugs. Numerical coverage/mutation thresholds are not decided. | 2026-10-13 | same |
+| P-05 | Commit rule: after each completed, verified code block, commit its code, tests, evidence and handoff without asking again. Never commit unfinished or failing work as complete. Push, merge and deploy each need separate authorization. The Git/deployment sections of `DEVELOPMENT_POLICY.md` remain unapproved proposals. | 2026-10-16 | `AGENTS.md` |
+| P-06 | The planning worktree is read-only for the implementation agent. A spec gap or contradiction is written up as a note in `clarifications/` (or the working context) for the developer/Claude; the code never chooses the missing rule silently. | 2026-10-14 | WC-archive clock/weekly checkpoints |
+| P-07 | Dependency order: finish Layer 0/1 foundations (phase A), then the minimal real HA Layer-2 ingress (B1), then composed Layer 2–6 staging and activation (C1–C3), then end-to-end closure (D1–D2). `DEVELOPMENT_PLAN.md` is the plan; `testing/V3_FULL_REVIEW_20261019.md`'s order is superseded. | 2026-10-19 | WC-archive "Checkpoint — corrected dependency plan" |
+| P-08 | A2 is completed to the Layer 0 specification, including admission during uncertain writes and bounded accounting metadata. | 2026-10-20 | WC-archive "A2 exact predecessor proof" |
+| P-09 | Hardware portability: AtJob/timer correctness must hold from Raspberry Pi to desktop. No hardware-specific rounding, grace period, lateness discard or queue limit is added without a decision. Local measurements are never claimed as Pi certification or a latency bound. | 2026-10-14 | WC-archive "Hardware portability steering" |
+| P-10 | Live verification uses only the isolated HA V3 lab instance; never the production HA or V2. A lab probe of an adapter is not evidence of an active cycle, complete intake or gap closure. | 2026-10-19 | `DEVELOPMENT_PLAN.md` (confirmed with P-07) |
+| P-11 | Every commit carries a DCO sign-off (`git commit -s`). This approves only the sign-off; the other Git/deployment rules in `DEVELOPMENT_POLICY.md` remain proposals. | 2026-10-27 | developer decision |
+
+## Fact model and codec
+
+| ID | Decision | Date | Source |
+|---|---|---|---|
+| F-01 | Fact construction: immutable dataclasses and one public entry point (`build_house_fact`) taking explicit `fact_type`, `value`, `where`, `when`, `source`, `confidence`, `available` and `evidence`; it assembles `Provenance` and `HouseFact` and returns `FactBuildResult(fact, diagnostics)`. Invalid essential content rejects; invalid optional evidence becomes empty with a bounded diagnostic descriptor (never the raw payload). The builder does no logging, I/O, HA event or implicit clock read; runtime admission delivers the diagnostics. The result is local metadata, never a `HouseFact` field or persisted envelope. | 2026-10-14 | WC-archive "Fact construction API — approved by the user" |
+| F-02 | Canonical serialization: RFC 8785 (JCS) via `rfc8785==0.1.4`, isolated behind `canonical_json_bytes`. Raw HA objects or arbitrary mappings never reach the library; an explicit JSON projection does. CBOR stays an option to evaluate only if measured performance problems justify it; no codec framework now. | 2026-10-14 | WC-archive "Codec direction…", "Concrete codec / freeze" |
+| F-03 | Frozen payloads: private copied dicts behind `MappingProxyType`, lists deep-frozen to tuples, qualifying frozen dataclasses retained with frozen fields. Fact equality/hash use canonical content. Stable digests are SHA-256 of canonical bytes; Python `hash` is process-local only. | 2026-10-14 | same |
+| F-04 | Numeric domain — spec-owned (Layer 1 §3, CA4-96); summary only, the spec wins: non-boolean int in ±(2**53−1); finite binary64 floats incl. subnormals; bool only in boolean fields; no Decimal/Fraction/complex or implicit conversions. Value violations hard-fail, evidence violations soft-fail. | 2026-10-14 | `NUMERIC_DOMAIN_HANDOFF.md` |
+
+## Storage and persistence
+
+| ID | Decision | Date | Source |
+|---|---|---|---|
+| S-01 | SQLite: one local V3 database separate from V2; one serialized writer outside the HA event loop (`SQLiteWriterHost`: dedicated worker, one active request, matched settlement before a result is returned). Atomic units: end-of-cycle facts plus `CycleCommitMarker`; notification `ready` plus its audit fact; composed configuration generation. Qualified `reaction.follow_up` preparation waits for its durable result. | 2026-10-13, 2026-10-16 | WC-archive "Current task and approved decisions"; `testing/WRITER_HOST.md` |
+| S-02 | WAL with `synchronous=FULL` and the SQLite backup API are the starting design, subject to crash/performance verification. Verify the deployment's linked SQLite version against the documented WAL-reset fixes before relying on WAL. | 2026-10-13 | same |
+| S-03 | Bounded retry queue uses incremental overflow indexes (latest-state refs, ordered event set, superseded min-heap); the extra metadata memory is accepted. | 2026-10-16 | WC-archive "approved incremental overflow indexes"; `QUEUE_OVERFLOW_DECISION.md` |
+| S-04 | Mass eviction on a large budget shrink (~307 ms locally for 79k records) is a known, non-blocking limitation. Do not optimize further now; measure duration/frequency in HA and slower-hardware integration tests and revisit only on observed delays. | 2026-10-16 | WC-archive "Decision — defer further mass-eviction optimization" |
+| S-05 | Progressive recovery after global overflow — spec-owned (Layer 0 §4.6, CA4-70; approved by the developer before incorporation); summary only, the spec wins: fresh valid producer assertions re-seed durable baselines over bounded cycle batches; admission is not acknowledgement; the global gap may close at an acknowledged fresh intake before all keys recover; unseeded keys stay unknown; global closure never revives an invalidated record. A fresh HA intake is a current read of HA state, not a forced device measurement. No generic old-state fallback. | 2026-10-13 | WC-archive "Current task and approved decisions" |
+
+## Timing
+
+| ID | Decision | Date | Source |
+|---|---|---|---|
+| T-01 | Implements Layer 0 §§3.1/3.5 (CA4-99): `AtJobScheduler` takes a paired `ExecutionClockReading(wall, cycle_instant)`: `wall` for `wall_clock` jobs, `cycle_instant` for `elapsed`. The concrete asyncio adapter guards early wake-ups with a monotonic due check; no polling or task per timer. | 2026-10-14 | WC-archive "CA4-99 execution references applied"; "Concrete monotonic adapter" |
+| T-02 | Implements Layer 0 §3.1 (CA4-101): `CronEntry` is interval-only. Civil weekly occurrences use the pure `next_weekly_occurrence(pattern, now, zone)`; weekly identity is resolved at the Layer-5 activation. No generic weekly lifecycle. | 2026-10-15 | WC-archive "CA4-101 applied" |
+
+## Established conventions
+
+Working practices adopted during implementation without a separate developer approval.
+They may change with a stated reason; record the change here.
+
+| ID | Convention | Since | Source |
+|---|---|---|---|
+| C-01 | Hypothesis seed 3145 for focused and full V3 runs; Hypothesis storage outside the repository. | 2026-10-14 | WC-archive slice checkpoints |
+| C-02 | Targeted mutation scripts verify a green unmutated baseline and require an actual pytest failure, not any non-zero exit. | 2026-10-19 | `testing/MUTATION_EVIDENCE_GATE.md` |
+| C-03 | One evidence record per slice: `testing/` at the repository root (recent C1 work) or `docs/v3/testing/` (earlier blocks), with the five-method mapping, commands and results. | 2026-10-14 | evidence directories |
+
+## Rejected and superseded choices
+
+Do not re-propose these without new evidence that meets the reopening condition.
+
+| ID | Choice | Outcome and reason | Reopen only if | Date | Source |
+|---|---|---|---|---|---|
+| R-01 | Protobuf as the canonical/persistence codec | Rejected. Deterministic encoding is not canonical across schema/runtime changes, so fingerprints would still need a separate canonical rule; `Struct`/`Value` store numbers as double; generated messages are mutable. No benefit shown for the local Python/SQLite architecture. | A concrete external typed protocol needs it (as a wire format only, not canonical semantics). | 2026-10-14 | WC-archive "RFC 8785 versus other codecs" |
+| R-02 | Switching to CBOR now | Not adopted; kept as an option (F-02). | Measured performance problems attributable to JCS. | 2026-10-14 | WC-archive "Codec direction…" |
+| R-03 | Arbitrary-size integers, silent rounding, or converting large integers to strings | Rejected in favour of the safe-int domain (F-04). Precise decimals or large integers need a separately declared schema. | A spec change declares such a schema. | 2026-10-14 | `NUMERIC_DOMAIN_HANDOFF.md` |
+| R-04 | Python `hash`/auto-generated dataclass equality as identity; sorting generic list contents during canonicalization | Rejected: equality/hash use canonical content; durable ids use SHA-256 of canonical bytes; list order is preserved (only declared sets such as `Location` room ids have their own order). | — | 2026-10-14 | WC-archive "Frozen payload / canonical serialization" |
+| R-05 | Logging, I/O, HA events or diagnostic delivery inside value objects/builders | Rejected in favour of returned diagnostic descriptors delivered by the runtime (F-01). | — | 2026-10-14 | WC-archive "Fact construction API" |
+| R-06 | `EvidenceInstant`-only module as the first implementation slice | Superseded by the shared payload/codec first slice. | — | 2026-10-14 | WC-archive "Earlier EvidenceInstant-first proposal" |
+| R-07 | Intel/Rosetta virtualenv; global Homebrew Python update | Rejected (developer correction): native arm64 workspace-local runtime (P-03). | — | 2026-10-13 | WC-archive "Current task and approved decisions" |
+| R-08 | Further mass-eviction optimization (chunked processing, concurrency, new structures); treating it as a gate before live HA wiring | Rejected/superseded by S-04. | Observed operational delays in HA or slower-hardware tests. | 2026-10-16 | WC-archive "Decision — defer further mass-eviction optimization" |
+| R-09 | Hardware-specific timer rounding, grace periods, lateness discard or queue limits | Not chosen (P-09). | A developer decision based on measured hardware behavior. | 2026-10-14 | WC-archive "Hardware portability steering" |
+| R-10 | Single-instant scheduler API (one reference instant for both job bases) | Rejected: wrong waits during a clock freeze; replaced by the paired reading (T-01, CA4-99). | — | 2026-10-14 | WC-archive "CA4-99 execution references applied" |
+| R-11 | Generic weekly `CronEntry` lifecycle and `plan_weekly_job` | Removed: weekly cron is out of Initial V3 (T-02, CA4-101). | A spec reintroduces weekly cron. | 2026-10-15 | WC-archive "CA4-101 applied" |
+| R-12 | Generic old-state fallback after overflow/restart | Not selected: re-seeding needs fresh producer assertions (S-05); desired-target checkpoints keep their own contract. | — | 2026-10-13 | WC-archive "Current task and approved decisions" |
+| R-13 | Development order of `testing/V3_FULL_REVIEW_20261019.md` | Superseded by P-07 / `DEVELOPMENT_PLAN.md`. | — | 2026-10-19 | WC-archive "Checkpoint — corrected dependency plan" |
+| R-14 | Placeholder/fictitious Layer 2–6 definitions or records to unblock composition, gap closure or inventory completeness | Rejected: only really staged and validated definitions count (`DEVELOPMENT_PLAN.md`, "Stato reale"). | — | 2026-10-19 | `DEVELOPMENT_PLAN.md` |
+
+### Superseded spec models still visible in the archive
+
+The archive and old evidence records describe these models; they are no longer valid.
+Follow the current planning spec.
+
+| Superseded model | Replaced by |
+|---|---|
+| `reaction.decision` as an event claim with `snapshot_id` (CA4-79) | Per-Reaction state `reaction.decision.<digest>` (CA4-89/95) |
+| CA4-86 response actor taxonomy | Verified `UserActor` and `user_response` kind (CA4-118) |
+| Recovery checkpoint "critical entity allowlist" | Pushed `RecoveryObservationSet` (CA4-151/152) |
+| `MappingInterpretation` `default=None` as a produced value | Rejected at staging; `NO_DEFAULT` means unavailable (CA4-154) |
+| Empty `KeywordClassifier` as always-unavailable Calendar | Rejected at staging (CA4-157) |
+| Opening `entity_id`, connection `access_type` | Removed; state via Sensor/Actuator opening refs (CA4-84/92/104) |
+| One cooking heat-source anchor per room | Per-source `appliance.cooking_heat_source_active.<id>` (CA4-160) |

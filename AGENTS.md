@@ -4,14 +4,20 @@ This worktree is for implementing Heima V3 on branch `feat/v3-implementation`. I
 
 ## Read at the start of every task or resumed session
 
-1. Read `docs/v3/WORKING_CONTEXT.md` for the last verified state, decisions, current task, and next step.
-2. Read `docs/v3/CODE_RULES.md` and `docs/v3/DEVELOPMENT_POLICY.md`. The code and five-method testing rules are approved. The developer also requires a commit after every completed, verified code block (2026-10-16); commit its tests/evidence/handoff together without asking again. Other Git and deployment rules remain proposals pending review.
-3. Read `docs/v3/RESUME_PROMPT.md` when resuming from another chat or a compacted context.
-4. For the specific behavior being implemented, read the *current working copy* in `../ha-heima-component-v3-planning`: first `AGENTS.md`, `docs/specs/v3/contract_registry.json`, and `docs/specs/v3/spec_workflow.md`, then the owning authoritative layer contract (currently Layer 0–6 and Layer 8) and its dependency closure. Check that worktree's Git status and HEAD each session. Its committed specs are currently newer than this branch's checkout; its layer specs are authoritative, its recap and architecture overview are orientation, and its backlog records decisions and issue status.
+Read these files in full; together they are the session bootstrap. Do not read the archive as bootstrap.
+
+1. `docs/v3/WORKING_CONTEXT.md`: verified state, current slice, next action, open decisions.
+2. `docs/v3/IMPLEMENTATION_DECISIONS.md`: approved implementation decisions still in force.
+3. `docs/v3/CODE_RULES.md` and `docs/v3/DEVELOPMENT_POLICY.md`. The code and five-method testing rules are approved. The developer also requires a commit after every completed, verified code block (2026-10-16); commit its tests/evidence/handoff together without asking again. Other Git and deployment rules remain proposals pending review.
+4. In `../ha-heima-component-v3-planning` (read only; check its Git status and HEAD each session): `AGENTS.md`, `docs/specs/v3/spec_workflow.md` and, once per session for the big picture, `docs/v3_architecture_recap.md`. The recap is orientation only: where it disagrees with a layer spec, the spec wins.
+5. For the behavior being implemented: look up its contract ids in `docs/specs/v3/contract_registry.json` and read each owning section (`owner` + `heading`) **in full**. Then read in full the sections of the direct `depends_on` contracts whose behavior the task consumes. Go deeper into the dependency closure only when a direct dependency's behavior is in question. If a needed rule is in no mapped section, read the owning layer section and say so in the working context. Layer 0–8 specs are authoritative; the backlog records decisions and issue status.
+6. If planning HEAD is newer than the last reconciled CA4 in `docs/v3/CA4_RECONCILIATION.md`, reconcile the new CA4 issues first.
+
+`docs/v3/DEVELOPMENT_PLAN.md` holds phases and acceptance criteria; read the section for the current phase. `docs/v3/archive/` holds the full history up to 2026-10-27; read it only to answer a specific historical question.
 
 The V3-planning section of this checkout's `CLAUDE.md` predates the authoritative Layer 0–6 specs and describes historical drafts. Use the current planning worktree for V3 decisions; retain `CLAUDE.md` and `CONTRIBUTING.md` only for applicable repository conventions.
 
-Before acting, compare this worktree's Git status with the context file. If they disagree, inspect the files and report the mismatch rather than assuming the context is current. Keep implementation design choices distinguishable from approved specification decisions. Do not invent definitive behavior for an open CA4 issue. When a task ends or is interrupted, update `docs/v3/WORKING_CONTEXT.md` with completed work, changed files, tests and results, unresolved decisions, and the exact next action. Keep it concise and factual; do not claim a test ran when it did not.
+Before acting, compare this worktree's Git status with the context file. If they disagree, inspect the files and report the mismatch rather than assuming the context is current. Keep implementation design choices distinguishable from approved specification decisions. Do not invent definitive behavior for an open CA4 issue. When a task ends or is interrupted, update `docs/v3/WORKING_CONTEXT.md` following its "How to update" rules: overwrite the current state in place (never append dated checkpoint sections), keep it under ~200 lines, and put per-slice detail in the slice's evidence record. Record changed files, tests and results, unresolved decisions, and the exact next action. Move a newly approved implementation decision to `docs/v3/IMPLEMENTATION_DECISIONS.md` and update `docs/v3/CA4_RECONCILIATION.md` when a CA4 row changes. Keep it concise and factual; do not claim a test ran when it did not.
 
 Follow approved rules and the current user instruction. Do not treat a proposed Git/deployment rule as approved merely because it appears in `DEVELOPMENT_POLICY.md`. Do not deploy, publish, or merge as a side effect of a coding task without the required authorization.
 
@@ -34,4 +40,4 @@ Follow approved rules and the current user instruction. Do not treat a proposed 
 
 ## Approved automatic commit rule (2026-10-16)
 
-After completing and verifying each code block, create its focused commit, including relevant tests, evidence and updated handoff, before reporting completion. Do not leave a completed block uncommitted or ask for commit authorization again. Preserve unrelated changes. Do not commit unfinished or failing work as complete. Push, merge and deployment are separate actions requiring their own authorization.
+After completing and verifying each code block, create its focused commit, including relevant tests, evidence and updated handoff, before reporting completion. Do not leave a completed block uncommitted or ask for commit authorization again. Preserve unrelated changes. Do not commit unfinished or failing work as complete. Push, merge and deployment are separate actions requiring their own authorization. Every commit carries a DCO sign-off (`git commit -s`, approved 2026-10-27).
