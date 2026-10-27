@@ -13,6 +13,7 @@ from ..contracts.fact_types import FactTypeClaim, validate_fact_type
 from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.location import Location
 from ..contracts.timing import Window
+from .cooking_heat_source_staging import validate_cooking_heat_source_contract
 from .formula_registry import (
     CoreFormulaRegistry,
     RegisteredFormula,
@@ -84,9 +85,7 @@ class FormulaStrategy:
         if type(self.formula_id) is not str or not self.formula_id:
             raise ValueError("Formula needs a nonempty core id")
         canonical_json_bytes(self.formula_id)
-        object.__setattr__(
-            self, "configuration", freeze_formula_configuration(self.configuration)
-        )
+        object.__setattr__(self, "configuration", freeze_formula_configuration(self.configuration))
 
 
 type FusionStrategy = (
@@ -154,9 +153,7 @@ class FusionRule:
                     UnanimityStrategy,
                     WeightedQuorumStrategy,
                 ):
-                    raise ValueError(
-                        "Directional Stability requires a boolean strategy"
-                    )
+                    raise ValueError("Directional Stability requires a boolean strategy")
             else:
                 raise TypeError("Fusion stability requires a Window or Stability")
 
@@ -317,9 +314,9 @@ def _validate_strategy(
         if len(rule.inputs) != 1 or rule.where != rule.inputs[0].where:
             raise ValueError("Direct Fusion requires one same-location input")
     elif type(strategy) is UnanimityStrategy:
-        if type(
-            strategy.min_available
-        ) is not int or not 1 <= strategy.min_available <= len(rule.inputs):
+        if type(strategy.min_available) is not int or not 1 <= strategy.min_available <= len(
+            rule.inputs
+        ):
             raise ValueError("Unanimity min_available is outside input count")
     elif type(strategy) is WeightedQuorumStrategy:
         WeightedQuorumStrategy.__post_init__(strategy)
@@ -337,9 +334,7 @@ def _validate_strategy(
             not _nonnegative_number(strategy.min_available_weight)
             or strategy.min_available_weight > total
         ):
-            raise ValueError(
-                "Quorum available-weight floor is outside configured weight"
-            )
+            raise ValueError("Quorum available-weight floor is outside configured weight")
     if type(strategy) is FormulaStrategy and formula_plan is None:
         raise ValueError("Formula Fusion requires a registered core formula binding")
     if (
@@ -394,9 +389,7 @@ def _summarize_stability_paths(
             total = largest + _own_delay(rule, to_true=to_true)
             if not isfinite(total):
                 raise ValueError("Fusion cumulative stability delay is unrepresentable")
-            directions.append(
-                (Window(total) if total > 0 else None, (*parent, fusion_id))
-            )
+            directions.append((Window(total) if total > 0 else None, (*parent, fusion_id)))
         paths[fusion_id] = StabilityPathSummary(
             directions[0][0], directions[0][1], directions[1][0], directions[1][1]
         )
@@ -499,21 +492,15 @@ def stage_fusion_candidates(
             raise ValueError("Fusion cannot bind a structured input")
         if type(rule.strategy) is FormulaStrategy:
             if type(formulas) is not CoreFormulaRegistry:
-                raise ValueError(
-                    "Formula Fusion requires a registered core formula binding"
-                )
+                raise ValueError("Formula Fusion requires a registered core formula binding")
         else:
             _validate_strategy(rule, rooms, zones, None)
         for ref in rule.inputs:
             if ref.previous_cycle:
                 if type(rule.strategy) is not FormulaStrategy:
-                    raise ValueError(
-                        "Previous-cycle Fusion needs a registered formula self-memory"
-                    )
+                    raise ValueError("Previous-cycle Fusion needs a registered formula self-memory")
                 if ref.fact_type != rule.produces or ref.where != rule.where:
-                    raise ValueError(
-                        "Previous-cycle Fusion must be authorized exact self-memory"
-                    )
+                    raise ValueError("Previous-cycle Fusion must be authorized exact self-memory")
                 continue
             key = (ref.fact_type, ref.where)
             if key not in output_by_key:
@@ -597,6 +584,9 @@ def stage_fusion_candidates(
             output_contract = resolve_nonformula_value_contract(
                 strategy, tuple(item for item in partial if item is not None)
             )
+        validate_cooking_heat_source_contract(
+            rule.produces, rule.fusion_id, rule.where, output_contract
+        )
         contracts[(rule.produces, rule.where)] = output_contract
     type_claims = tuple(
         FactTypeClaim(fact_type, "layer2.registry", "state")
@@ -611,9 +601,7 @@ def stage_fusion_candidates(
     result = object.__new__(FusionCandidate)
     object.__setattr__(result, "rules", rules)
     object.__setattr__(result, "evaluation_order", tuple(order))
-    object.__setattr__(
-        result, "recompute_order_by_id", _recompute_orders(tuple(order), edges)
-    )
+    object.__setattr__(result, "recompute_order_by_id", _recompute_orders(tuple(order), edges))
     object.__setattr__(result, "by_id", MappingProxyType(by_id))
     object.__setattr__(result, "producers", producers)
     object.__setattr__(

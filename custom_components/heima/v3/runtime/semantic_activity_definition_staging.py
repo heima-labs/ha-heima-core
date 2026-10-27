@@ -16,6 +16,7 @@ _ACTIVE = FactValueContract("categorical", ("active",))
 _PROFILES = frozenset(("cooking", "sleeping", "relax", "working"))
 _SIGNAL_PROFILES = frozenset(("sleeping", "relax", "working"))
 _OWNER = "layer4.semantic_resolver"
+_COOKING_PREFIX = "appliance.cooking_heat_source_active."
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -47,8 +48,8 @@ def stage_activity_definitions(
     """Validate initial profile schemas against exact candidate claim contracts.
 
     The indirect routes, evaluator and complete semantic DAG are separate
-    stages. The current exact-key Layer-2 inventory represents one heat-source
-    anchor per room; further same-room source identity awaits the owning spec.
+    stages. Each cooking heat-source anchor binds one exact CA4-160 suffixed
+    Layer-2 fact; the lower producer inventory validates its stable id.
     """
     if type(definitions) is not tuple:
         raise TypeError("Activity definitions need an immutable tuple")
@@ -100,17 +101,27 @@ def stage_activity_definitions(
         seen_claims.add(key)
         bindings = definition.input_bindings
         if profile == "cooking":
-            if len(bindings) != 1:
-                raise ValueError("Cooking requires one representable heat source binding")
-            _require_binding(
-                bindings[0],
-                "heat_source",
-                "layer2",
-                "appliance.cooking_heat_source_active",
-                where,
-                layer2_value_contracts,
-                _BOOL,
-            )
+            if not bindings:
+                raise ValueError("Cooking requires a heat source binding")
+            seen_anchors: set[str] = set()
+            seen_slots: set[str] = set()
+            for binding in bindings:
+                fact_type = binding.fact_type
+                if not fact_type.startswith(_COOKING_PREFIX) or len(fact_type.split(".")) != 3:
+                    raise ValueError("Cooking anchor needs a suffixed heat source family fact")
+                if binding.origin != "layer2":
+                    raise ValueError("Cooking anchor must bind a Layer-2 fact")
+                if binding.where != where:
+                    raise ValueError("Activity input must use the same room")
+                if fact_type in seen_anchors or binding.slot_id in seen_slots:
+                    raise ValueError("Duplicate cooking anchor binding")
+                seen_anchors.add(fact_type)
+                seen_slots.add(binding.slot_id)
+                actual = layer2_value_contracts.get((fact_type, where))
+                if actual is None:
+                    raise ValueError("Activity input has no staged state claim")
+                if actual != _BOOL:
+                    raise ValueError("Activity input value contract disagrees with core schema")
             upstream: tuple[SemanticClaimKey, ...] = ()
         else:
             if not bindings:

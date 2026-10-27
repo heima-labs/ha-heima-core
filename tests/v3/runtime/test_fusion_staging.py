@@ -70,9 +70,7 @@ def _stage(
         (Room("living", None, "Living", 0), Room("bed", None, "Bedroom", 0)),
         ha_area_names={},
     )
-    zones = stage_zones(
-        (Zone("ground", "Ground", zone_room_ids),), (), rooms=rooms
-    )
+    zones = stage_zones((Zone("ground", "Ground", zone_room_ids),), (), rooms=rooms)
     sensor_defs = (
         (
             _sensor("motion", "motion.seen", LIVING),
@@ -85,7 +83,11 @@ def _stage(
         sensor_defs, rooms=rooms, zones=zones, topology=stage_topology((), rooms=rooms)
     )
     return stage_fusion_candidates(
-        tuple(rules), sensors=candidate, rooms=rooms, zones=zones, formulas=formulas,
+        tuple(rules),
+        sensors=candidate,
+        rooms=rooms,
+        zones=zones,
+        formulas=formulas,
         core_context_claims=core_context_claims,
     )
 
@@ -114,9 +116,7 @@ def test_fusion_semantic_fingerprint_uses_order_only_for_ordered_strategy():
     left = FactRef("motion.seen", LIVING)
     right = FactRef("door.open", BED)
     quorum = _rule("q", (left, right), "house.quorum", strategy=WeightedQuorumStrategy({}))
-    reversed_quorum = _rule(
-        "q", (right, left), "house.quorum", strategy=WeightedQuorumStrategy({})
-    )
+    reversed_quorum = _rule("q", (right, left), "house.quorum", strategy=WeightedQuorumStrategy({}))
     assert (
         _stage(quorum).semantic_fingerprints["q"]
         == _stage(reversed_quorum).semantic_fingerprints["q"]
@@ -144,7 +144,10 @@ def test_fusion_semantic_fingerprint_changes_with_stability_and_spatial_coverage
     with pytest.raises(TypeError):
         first.semantic_fingerprints["zone"] = "altered"
     room_to_zone = _rule(
-        "zone", (FactRef("motion.seen", LIVING),), "motion.zone", ZONE,
+        "zone",
+        (FactRef("motion.seen", LIVING),),
+        "motion.zone",
+        ZONE,
         UnanimityStrategy(1),
     )
     assert (
@@ -164,9 +167,11 @@ def _formulas(*, validator=None, declarer=None, min_inputs=1, version="1"):
             lambda configuration: configuration,
             declarer or (lambda _compiled, _partial: FactValueContract("boolean")),
             validator
-            or (lambda _rule, _strategy, compiled, _contracts: ResolvedFormulaPlan(
-                compiled, FactValueContract("boolean")
-            )),
+            or (
+                lambda _rule, _strategy, compiled, _contracts: ResolvedFormulaPlan(
+                    compiled, FactValueContract("boolean")
+                )
+            ),
             lambda _facts, _compiled: None,
         )
     )
@@ -185,6 +190,71 @@ def _rule(name, inputs, produces, where=HOUSE, strategy=None, stability=None):
     )
 
 
+def test_cooking_heat_fusion_uses_aggregate_id_and_boolean_room_contract():
+    input_ref = FactRef("motion.seen", LIVING)
+    rule = _rule(
+        "burners",
+        (input_ref,),
+        "appliance.cooking_heat_source_active.burners",
+        LIVING,
+        DirectStrategy(),
+    )
+    candidate = _stage(rule)
+    assert candidate.value_contracts[(rule.produces, LIVING)] == FactValueContract("boolean")
+
+
+@pytest.mark.parametrize(
+    "fact_type,where",
+    [
+        ("appliance.cooking_heat_source_active", LIVING),
+        ("appliance.cooking_heat_source_active.other", LIVING),
+        ("appliance.cooking_heat_source_active.burners", HOUSE),
+    ],
+)
+def test_cooking_heat_fusion_invalid_identity_or_scope_rejects(fact_type, where):
+    input_where = HOUSE if where == HOUSE else LIVING
+    rule = _rule(
+        "burners", (FactRef("motion.seen", input_where),), fact_type, where, DirectStrategy()
+    )
+    sensors = (_sensor("motion", "motion.seen", input_where),)
+    with pytest.raises(ValueError, match="Cooking heat source"):
+        _stage(rule, sensors=sensors)
+
+
+def test_cooking_heat_fusion_requires_boolean_output_contract():
+    categorical = SensorDefinition(
+        stage_sensor_input(
+            StagedSensorRead("mode", StateReadBinding("sensor.mode")),
+            stage_mapping_interpretation({"on": "active"}),
+        ),
+        LIVING,
+        "oven.mode",
+    )
+    rule = _rule(
+        "burners",
+        (FactRef("oven.mode", LIVING),),
+        "appliance.cooking_heat_source_active.burners",
+        LIVING,
+        DirectStrategy(),
+    )
+    with pytest.raises(ValueError, match="Cooking heat source.*boolean"):
+        _stage(rule, sensors=(categorical,))
+
+
+def test_cooking_heat_sensor_and_fusion_cannot_claim_same_room_stream():
+    cooktop = _sensor("cooktop", "appliance.cooking_heat_source_active.cooktop", LIVING)
+    motion = _sensor("motion", "motion.seen", LIVING)
+    rule = _rule(
+        "cooktop",
+        (FactRef("motion.seen", LIVING),),
+        cooktop.fact_type,
+        LIVING,
+        DirectStrategy(),
+    )
+    with pytest.raises(ValueError, match="Duplicate Sensor/Fusion state producer"):
+        _stage(rule, sensors=(cooktop, motion))
+
+
 def test_formula_declares_output_before_validating_self_memory_in_dag_order():
     seen = []
     boolean = FactValueContract("boolean")
@@ -200,16 +270,25 @@ def test_formula_declares_output_before_validating_self_memory_in_dag_order():
         return ResolvedFormulaPlan(compiled, boolean, frozenset({1}))
 
     registry = CoreFormulaRegistry()
-    registry.register(RegisteredFormula(
-        formula_id="core.memory", implementation_version="1", min_inputs=1,
-        confidence_mode="inherit_input", compile_configuration=lambda payload: payload,
-        declare_output_contract=declare, validate_binding=validate,
-        compute=lambda _facts, _compiled: None,
-    ))
+    registry.register(
+        RegisteredFormula(
+            formula_id="core.memory",
+            implementation_version="1",
+            min_inputs=1,
+            confidence_mode="inherit_input",
+            compile_configuration=lambda payload: payload,
+            declare_output_contract=declare,
+            validate_binding=validate,
+            compute=lambda _facts, _compiled: None,
+        )
+    )
     registry.freeze()
     rule = _rule(
-        "memory", (FactRef("motion.seen", LIVING), FactRef("house.memory", HOUSE, True)),
-        "house.memory", HOUSE, FormulaStrategy("core.memory"),
+        "memory",
+        (FactRef("motion.seen", LIVING), FactRef("house.memory", HOUSE, True)),
+        "house.memory",
+        HOUSE,
+        FormulaStrategy("core.memory"),
     )
     candidate = _stage(rule, formulas=registry)
     assert seen == [("declare", (boolean, None)), ("validate", (boolean, boolean))]
@@ -218,34 +297,47 @@ def test_formula_declares_output_before_validating_self_memory_in_dag_order():
 
 def test_formula_validator_cannot_change_declared_output_contract():
     rule = _rule(
-        "f", (FactRef("motion.seen", LIVING),), "house.formula", HOUSE,
+        "f",
+        (FactRef("motion.seen", LIVING),),
+        "house.formula",
+        HOUSE,
         FormulaStrategy("test.formula"),
     )
     with pytest.raises(ValueError, match="declared output contract"):
-        _stage(rule, formulas=_formulas(validator=lambda _r, _s, compiled, _contracts:
-            ResolvedFormulaPlan(compiled, FactValueContract("numeric", canonical_unit="1"))))
+        _stage(
+            rule,
+            formulas=_formulas(
+                validator=lambda _r, _s, compiled, _contracts: ResolvedFormulaPlan(
+                    compiled, FactValueContract("numeric", canonical_unit="1")
+                )
+            ),
+        )
 
 
 def test_formula_cannot_declare_structured_output():
     rule = _rule(
-        "f", (FactRef("motion.seen", LIVING),), "house.formula", HOUSE,
+        "f",
+        (FactRef("motion.seen", LIVING),),
+        "house.formula",
+        HOUSE,
         FormulaStrategy("test.formula"),
     )
     with pytest.raises(ValueError, match="structured output"):
-        _stage(rule, formulas=_formulas(declarer=lambda _compiled, _partial:
-            FactValueContract("structured", schema_id="household.guest_stay.v1")))
+        _stage(
+            rule,
+            formulas=_formulas(
+                declarer=lambda _compiled, _partial: FactValueContract(
+                    "structured", schema_id="household.guest_stay.v1"
+                )
+            ),
+        )
 
 
 def test_fusion_semantic_fingerprint_tracks_quorum_policy_and_formula_version():
     ref = FactRef("motion.seen", LIVING)
     quorum = _rule("q", (ref,), "house.quorum", strategy=WeightedQuorumStrategy({}))
-    changed = _rule(
-        "q", (ref,), "house.quorum", strategy=WeightedQuorumStrategy({ref: 2.0})
-    )
-    assert (
-        _stage(quorum).semantic_fingerprints["q"]
-        != _stage(changed).semantic_fingerprints["q"]
-    )
+    changed = _rule("q", (ref,), "house.quorum", strategy=WeightedQuorumStrategy({ref: 2.0}))
+    assert _stage(quorum).semantic_fingerprints["q"] != _stage(changed).semantic_fingerprints["q"]
     formula = _rule("f", (ref,), "house.formula", strategy=FormulaStrategy("test.formula"))
     first = _stage(formula, formulas=_formulas(version="1"))
     second = _stage(formula, formulas=_formulas(version="2"))
@@ -274,15 +366,9 @@ def test_property_quorum_fingerprint_ignores_input_order_but_tracks_weights(
 
 
 def test_chained_fusion_dag_is_sorted_independent_of_input_order():
-    first = _rule(
-        "a", (FactRef("motion.seen", LIVING),), "motion.copy", LIVING, DirectStrategy()
-    )
-    second = _rule(
-        "b", (FactRef("motion.copy", LIVING), FactRef("door.open", BED)), "house.active"
-    )
-    third = _rule(
-        "c", (FactRef("house.active", HOUSE),), "house.flag", HOUSE, DirectStrategy()
-    )
+    first = _rule("a", (FactRef("motion.seen", LIVING),), "motion.copy", LIVING, DirectStrategy())
+    second = _rule("b", (FactRef("motion.copy", LIVING), FactRef("door.open", BED)), "house.active")
+    third = _rule("c", (FactRef("house.active", HOUSE),), "house.flag", HOUSE, DirectStrategy())
     for order in permutations((first, second, third)):
         candidate = _stage(*order)
         assert candidate.evaluation_order == ("a", "b", "c")
@@ -610,9 +696,7 @@ def test_symmetric_window_adds_to_both_paths_and_ties_are_deterministic():
         DirectStrategy(),
         Window(5),
     )
-    b = _rule(
-        "b", (FactRef("door.open", BED),), "door.b", BED, DirectStrategy(), Window(5)
-    )
+    b = _rule("b", (FactRef("door.open", BED),), "door.b", BED, DirectStrategy(), Window(5))
     combined = _rule(
         "combined",
         (FactRef("motion.a", LIVING), FactRef("door.b", BED)),
@@ -642,14 +726,10 @@ def test_directional_stability_is_only_for_boolean_strategy():
 
 
 @settings(max_examples=20)
-@given(
-    st.lists(st.integers(min_value=0, max_value=8), min_size=1, max_size=6, unique=True)
-)
+@given(st.lists(st.integers(min_value=0, max_value=8), min_size=1, max_size=6, unique=True))
 def test_property_independent_fusions_have_stable_sorted_order(ids):
     rules = tuple(
         _rule(f"f{number}", (FactRef("motion.seen", LIVING),), f"copy.value_{number}")
         for number in ids
     )
-    assert _stage(*rules).evaluation_order == tuple(
-        sorted(rule.fusion_id for rule in rules)
-    )
+    assert _stage(*rules).evaluation_order == tuple(sorted(rule.fusion_id for rule in rules))

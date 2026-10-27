@@ -14,6 +14,7 @@ from ..contracts.location import Location
 from ..contracts.payloads import PreparedPayload
 from ..contracts.timing import Window
 from .calendar_interpretation import CalendarInterpretation
+from .cooking_heat_source_staging import validate_cooking_heat_source_contract
 from .mapping_interpretation import NO_DEFAULT, MappingInterpretation
 from .numeric_interpretation import BucketInterpretation, NumericInterpretation
 from .person_state_interpretation import PersonStateInterpretation
@@ -295,6 +296,7 @@ def stage_sensor_candidates(
     seen_paths: set[ReadBinding] = set()
     name_keys: set[tuple[Location, str]] = set()
     claims: list[StaticStateClaim] = []
+    value_contracts: dict[tuple[str, Location], FactValueContract] = {}
     power_evidence_seen = False
     for sensor in sensors:
         if type(sensor) is not SensorDefinition:
@@ -319,6 +321,10 @@ def stage_sensor_candidates(
         ):
             raise ValueError("Person state interpretation is core-derived")
         _physical_evidence(sensor, core_person=core_person)
+        value_contract = derive_sensor_value_contract(sensor.sensor_input)
+        validate_cooking_heat_source_contract(
+            sensor.fact_type, sensor.sensor_id, sensor.where, value_contract
+        )
         if sensor.related_opening_id is not None:
             matched_opening = topology.by_opening_id.get(sensor.related_opening_id)
             if matched_opening is None:
@@ -334,6 +340,7 @@ def stage_sensor_candidates(
             name_keys.add(key)
         by_id[sensor.sensor_id] = sensor
         claims.append(StaticStateClaim(sensor.fact_type, sensor.where, _SENSOR_OWNER))
+        value_contracts[(sensor.fact_type, sensor.where)] = value_contract
     type_claims = tuple(
         FactTypeClaim(fact_type, _SENSOR_OWNER, "state")
         for fact_type in sorted({sensor.fact_type for sensor in sensors})
@@ -361,11 +368,6 @@ def stage_sensor_candidates(
     object.__setattr__(
         result,
         "value_contracts",
-        MappingProxyType(
-            {
-                (sensor.fact_type, sensor.where): derive_sensor_value_contract(sensor.sensor_input)
-                for sensor in sensors
-            }
-        ),
+        MappingProxyType(value_contracts),
     )
     return result

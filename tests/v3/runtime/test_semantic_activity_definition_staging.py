@@ -26,7 +26,7 @@ def definition(profile, *, where=ROOM, resolver_id=None, bindings=None, version=
         if profile == "cooking":
             bindings = (
                 SemanticInputBinding(
-                    "heat_source", "layer2", "appliance.cooking_heat_source_active", where
+                    "heat_source", "layer2", "appliance.cooking_heat_source_active.cooktop", where
                 ),
             )
         else:
@@ -45,7 +45,7 @@ def definition(profile, *, where=ROOM, resolver_id=None, bindings=None, version=
 
 def stage(*items, lower=None, semantic=None, rooms=frozenset(("office", "kitchen"))):
     if lower is None:
-        lower = {("appliance.cooking_heat_source_active", ROOM): BOOL}
+        lower = {("appliance.cooking_heat_source_active.cooktop", ROOM): BOOL}
     if semantic is None:
         semantic = {("occupancy", ROOM): OCC, ("occupancy", OTHER): OCC}
     return stage_activity_definitions(
@@ -124,7 +124,10 @@ def test_unresolved_or_wrong_typed_inputs_reject_and_disabled_has_no_claim():
     with pytest.raises(ValueError, match="no staged"):
         stage(definition("cooking"), lower={})
     with pytest.raises(ValueError, match="contract"):
-        stage(definition("cooking"), lower={("appliance.cooking_heat_source_active", ROOM): OCC})
+        stage(
+            definition("cooking"),
+            lower={("appliance.cooking_heat_source_active.cooktop", ROOM): OCC},
+        )
     with pytest.raises(ValueError, match="no staged"):
         stage(definition("relax"), semantic={})
     assert stage(definition("relax", enabled=False), semantic={}).state_claims == ()
@@ -163,6 +166,114 @@ def test_duplicate_id_output_unknown_parameters_and_extra_binding_reject():
         )
     with pytest.raises(ValueError, match="binding"):
         stage(definition("relax", bindings=valid.input_bindings + valid.input_bindings))
+
+
+def test_ca4160_two_exact_cooking_sources_coexist_and_unsuffixed_rejects():
+    cooktop = SemanticInputBinding(
+        "cooktop", "layer2", "appliance.cooking_heat_source_active.cooktop", ROOM
+    )
+    oven = SemanticInputBinding("oven", "layer2", "appliance.cooking_heat_source_active.oven", ROOM)
+    lower = {
+        (cooktop.fact_type, ROOM): BOOL,
+        (oven.fact_type, ROOM): BOOL,
+    }
+    staged = stage(definition("cooking", bindings=(cooktop, oven)), lower=lower)
+    assert staged.state_claims[0].fact_type == "activity.cooking"
+    assert staged.nodes[0].same_cycle_upstream_claims == ()
+    with pytest.raises(ValueError, match="suffixed|family"):
+        stage(
+            definition(
+                "cooking",
+                bindings=(
+                    SemanticInputBinding(
+                        "base", "layer2", "appliance.cooking_heat_source_active", ROOM
+                    ),
+                ),
+            ),
+            lower={("appliance.cooking_heat_source_active", ROOM): BOOL},
+        )
+
+
+@pytest.mark.parametrize(
+    "bindings,lower,error",
+    [
+        (
+            (SemanticInputBinding("x", "layer2", "appliance.other.x", ROOM),),
+            {("appliance.other.x", ROOM): BOOL},
+            "family",
+        ),
+        (
+            (
+                SemanticInputBinding(
+                    "x", "layer2", "appliance.cooking_heat_source_active.x.extra", ROOM
+                ),
+            ),
+            {("appliance.cooking_heat_source_active.x.extra", ROOM): BOOL},
+            "family",
+        ),
+        (
+            (
+                SemanticInputBinding(
+                    "x", "semantic", "appliance.cooking_heat_source_active.x", ROOM
+                ),
+            ),
+            {("appliance.cooking_heat_source_active.x", ROOM): BOOL},
+            "Layer-2",
+        ),
+        (
+            (SemanticInputBinding("x", "layer2", "appliance.cooking_heat_source_active.x", OTHER),),
+            {("appliance.cooking_heat_source_active.x", OTHER): BOOL},
+            "same room",
+        ),
+        (
+            (SemanticInputBinding("x", "layer2", "appliance.cooking_heat_source_active.x", ROOM),)
+            * 2,
+            {("appliance.cooking_heat_source_active.x", ROOM): BOOL},
+            "Duplicate",
+        ),
+        (
+            (
+                SemanticInputBinding(
+                    "same", "layer2", "appliance.cooking_heat_source_active.x", ROOM
+                ),
+                SemanticInputBinding(
+                    "same", "layer2", "appliance.cooking_heat_source_active.y", ROOM
+                ),
+            ),
+            {
+                ("appliance.cooking_heat_source_active.x", ROOM): BOOL,
+                ("appliance.cooking_heat_source_active.y", ROOM): BOOL,
+            },
+            "Duplicate",
+        ),
+        (
+            (SemanticInputBinding("x", "layer2", "appliance.cooking_heat_source_active.x", ROOM),),
+            {("appliance.cooking_heat_source_active.x", ROOM): OCC},
+            "contract",
+        ),
+    ],
+)
+def test_ca4160_wrong_family_room_duplicate_or_contract_rejects(bindings, lower, error):
+    with pytest.raises(ValueError, match=error):
+        stage(definition("cooking", bindings=bindings), lower=lower)
+
+
+@settings(max_examples=20, deadline=None)
+@given(
+    st.lists(st.text(alphabet="abc", min_size=1, max_size=4), min_size=1, max_size=8, unique=True)
+)
+def test_property_ca4160_distinct_suffixed_anchors_stage_in_any_order(ids):
+    bindings = tuple(
+        SemanticInputBinding(
+            f"slot_{item}", "layer2", f"appliance.cooking_heat_source_active.{item}", ROOM
+        )
+        for item in ids
+    )
+    lower = {(binding.fact_type, ROOM): BOOL for binding in bindings}
+    forward = stage(definition("cooking", bindings=bindings), lower=lower)
+    reverse = stage(definition("cooking", bindings=tuple(reversed(bindings))), lower=lower)
+    assert forward.state_claims == reverse.state_claims
+    assert forward.value_contracts == reverse.value_contracts
 
 
 @settings(max_examples=16, deadline=None)

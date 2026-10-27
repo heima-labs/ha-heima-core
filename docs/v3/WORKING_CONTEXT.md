@@ -6100,6 +6100,8 @@ rules to existing slices and the remaining A4/C1 work.
 | CA4-158 (`ed46e7a`): core producers outside ordinary Sensor/Fusion use a stable id, semantic implementation version and SHA-256/RFC-8785 fingerprint over `[core_producer_id, implementation_version, schema_id, inputs]`. Untracked household presence uses an empty tracked-id list; guest stay uses normalized keyword/calendar/default-room inputs; planned absence uses normalized keyword/calendar inputs. Panel declarations and calendar windows are excluded. | The three exact signatures are staged, indexed by claim, compared in the Layer-2 producer delta and persisted in `resolved_execution.core_producers`. Guest keyword/default-room changes classify as `semantic_only`; a first tracked resident replaces the fixed producer with generated Fusion. Strict archive restage rejects a changed signature or the old four-map envelope. | **C1** still needs the composed bootstrap code-upgrade invalidation/classification owner and remaining consumer stagers. Verify calendar-source changes and schema-version `breaking` at the composed consumer boundary. Acceptance: Layer 2 §9 CA4-158. |
 | CA4-159 (`b74eb49`): Layer 0 composes finite exact `EventProducerDeclaration(fact_type, where, owner_id)` records from staged producers into an `(fact_type, Location)` inventory. Layer-3 event consumers require that exact key; removal is `breaking`, and an undeclared runtime append is a producer contract violation with an O(1) lookup and Layer-0 diagnostic. | Exact event composition and immutable O(1) index exist. The candidate derives Actuator events and `system.health` at casa. Layer-4 prerequisites derive the four reviewed casa transition episode declarations and compose validated casa adapter state/event claims into one candidate inventory, but no semantic generation installs them yet. Layer-3 event slots, anchors and outcomes reject undeclared keys; removal/owner change is breaking. An event-claim guard with §10 ledger, exact event buffer, horizon staging and frozen-history prerequisites exist. A generation-fenced cycle ingress checks claims before shared order allocation, buffer append and ordered delivery. The manual-control producer constructs the three-field redacted event from a caller-verified edge, deduplicates its control-edge-id family and rejects stale-cycle retries. A process-local normalized edge and its manual-event bridge preserve the observation join id/time, and a concrete loss-free queue/SQLite delivery binding exists. | **C1** still needs semantic generation staging/activation and owner-derived Layer-4/5/6/7 declarations beyond `system.health`, full cross-layer consumer inventory/activation, the trusted HA/physical edge-verification boundary, and trusted fresh-intake/gap reporters with matched durable settlement. A concrete event-forwarding failure now invalidates exact stream (or process) continuity, but the source reporters remain unwired. Verify archive restage and undeclared append at the real producer/queue boundary per Layer 0 §13 CA4-159. |
 
+| CA4-160 (`e1fc0ac`): Layer 2 reserves `appliance.cooking_heat_source_active.<id>` as a room-scoped boolean claim. The suffix is the stable Sensor `sensor_id` or Fusion `fusion_id`; a different semantic source takes a new id, and the unsuffixed base is not producible. Layer-4 `cooking` binds one or more distinct exact suffixed anchors in the same room. | Layer-4 activity staging now accepts multiple distinct typed anchors and rejects malformed families, duplicate anchors, wrong rooms and wrong contracts. The semantic static candidate composes those claims with Layer-2 contracts and the shared DAG. Sensor/Fusion staging now enforces the stable producer-id suffix, Room scope and boolean contract; exact claim composition rejects collisions. | **C1** still needs semantic generation activation/evaluation, while this static staging and producer validation are verified. HA entity renames must leave the stable fact type unchanged. Acceptance: Layer 2 §9 and Layer 4 §10 CA4-160. |
+
 The prior `testing/A4_CA4151_COMPLIANCE_REVIEW.md` remains historical
 evidence from planning `718d16b`; its open precedence finding is resolved
 by CA4-152. Next code block: implement and verify the A4 episode/state
@@ -8509,3 +8511,29 @@ Evidence: `testing/C1_LAYER4_ACTIVITY_DEFINITION_STAGING.md`. No live HA
 test, planning edit, push or merge. Next: compose these nodes with the room
 occupancy producer and installed signal routes; extend cooking staging
 after the planning decision on exact multi-source identity.
+
+## Checkpoint — CA4-160 and semantic static candidate, 2026-10-27
+
+Planning `e1fc0acc` remained read only. The CA4-160 reconciliation row above
+records the stable per-source cooking namespace. Sensor and Fusion staging
+require the `appliance.cooking_heat_source_active.<id>` suffix to equal the
+producer's stable `sensor_id` or `fusion_id`, with Room scope and boolean
+contract. The Layer-4 cooking definition accepts one or more distinct exact
+same-room anchors. The new pure semantic static candidate composes casa,
+room-occupancy and activity claims against exact Layer-2 contracts into one
+typed DAG, attaches casa transition adapters and resolves installed optional
+signal routes. It has no evaluator or generation activation authority.
+
+An Actuator admission bridge binds the pure channel-state projection to
+generation-fenced fixed-source claims during an active cycle and preserves
+the projection's assigned instant. Its caller still must pair an authenticated
+manual event and forward the ordered durable batch. Regression-first focused
+tests passed; 4,493 shared V3 tests passed with seed 3145. Four semantic,
+three Layer-2 cooking, seven activity and three Actuator selected mutants
+were killed. Ruff, mypy on 243 sources and `git diff --check` passed. Evidence:
+`testing/C1_SEMANTIC_STATIC_CANDIDATE.md`,
+`testing/C1_CA4_160_COOKING_HEAT_SOURCE_STAGING.md`,
+`testing/C1_LAYER4_ACTIVITY_DEFINITION_STAGING.md` and
+`testing/C1_ACTUATOR_CHANNEL_STATE_ADMISSION.md`. No live HA test, planning
+edit, push or merge. Next: activate a semantic generation with the composed
+claim graph and finish authenticated manual-event pairing at the cycle owner.

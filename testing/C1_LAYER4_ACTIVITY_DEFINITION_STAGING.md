@@ -16,14 +16,11 @@ can stage without one but have no positive runtime route. Their same-cycle occup
 dependencies remain DAG nodes for later composition with the room-occupancy
 producer. No evaluator runs and no generation activates.
 
-The current Layer-2 state inventory is keyed by `(fact_type, Location)` and
-can identify only one `appliance.cooking_heat_source_active` claim in a room.
-Layer 4 §9.4 permits one or more specifically identified heat-source anchors.
-The owner has requested a planning decision for how multiple same-room
-sources are represented. This block admits the one-anchor case and does not
-invent suffixes or aggregate source identity. Optional cooking context
-bindings also await a concrete closed core schema; this prerequisite stages
-the minimum direct route only. Signal payload, TTL, contradiction, priority
+At initial staging, the old unsuffixed `appliance.cooking_heat_source_active`
+shape represented only one exact claim per room. CA4-160 subsequently defined
+the per-source suffixed namespace; the addendum below supersedes that initial
+limitation. Optional cooking context bindings still await a concrete closed
+core schema; this prerequisite stages the direct route only. Signal payload, TTL, contradiction, priority
 and domestic-work evidence-family checks belong to later runtime/Layer-3
 composition, not this definition-shape staging.
 
@@ -70,3 +67,34 @@ tests/v3/runtime/test_semantic_signal_route_staging.py --hypothesis-seed=3145`
 passed 37 tests. Ruff lint/format passed, mypy passed 240 sources, and four
 selected mutants were killed. The shared full V3 suite passed 4,459 tests with
 seed 3145. `git diff --check` passed. No live HA test, planning edit, push or merge.
+
+## CA4-160 addendum — per-source cooking anchors, 2026-10-27
+
+Planning `e1fc0acc` (read only), Layer 2 §3 and Layer 4 §§9.4/10, reserves
+`appliance.cooking_heat_source_active.<id>` for exact same-room boolean
+sources. The cooking definition now accepts one or more such distinct
+bindings, permitting cooktop and oven claims in the same kitchen. It rejects
+the unsuffixed base, another family or extra segment, a non-Layer-2 origin,
+foreign room, missing or non-boolean contract, duplicate fact type and
+duplicate slot id. Each suffix must correspond to its stable Sensor/Fusion id
+at the Layer-2 producer staging boundary; this activity helper receives only
+the exact claim/contract map and cannot independently prove producer identity.
+
+Decision-table rows: one valid anchor and two valid distinct anchors stage
+one `activity.cooking` claim; zero anchors, unsuffixed or wrong-family fact,
+other room, wrong origin, missing/wrong contract and either duplicate reject.
+Boundary checks cover 0/1/2 anchors and a generated range of 1–8 distinct
+suffixes; the exact three-segment family is tested against two and four
+segments. For MC/DC, the family guard varies the prefix with segment count
+fixed and then the segment count with prefix fixed; the duplicate guard
+varies repeated fact type and repeated slot id independently. The
+Hypothesis relation reverses any generated valid anchor list and asserts
+identical staged claim/contract output (seed 3145). The regression suite
+failed seven tests against the prior one-anchor unsuffixed implementation for
+the expected schema mismatch before the change, then passed 21 focused tests.
+
+The isolated mutation script killed seven selected mutants total, including
+three new CA4-160 mutants that skip family, duplicate and boolean-contract
+checks. Ruff lint/changed-file format, mypy 242 sources and diff check passed.
+Shared full V3 suite: 4,493 passed with seed 3145. No live HA test, planning edit,
+push or merge.

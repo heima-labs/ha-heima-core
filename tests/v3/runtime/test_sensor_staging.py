@@ -82,6 +82,67 @@ def _stage(*sensors, openings=(), zone_rooms=None):
     )
 
 
+def test_cooking_heat_sources_use_distinct_boolean_room_claims():
+    cooktop = SensorDefinition(
+        _mapped("cooktop", "binary_sensor.cooktop"),
+        Location("room", room_id="living"),
+        "appliance.cooking_heat_source_active.cooktop",
+    )
+    oven = SensorDefinition(
+        _mapped("oven", "binary_sensor.oven"),
+        Location("room", room_id="living"),
+        "appliance.cooking_heat_source_active.oven",
+    )
+    staged = _stage(cooktop, oven)
+    assert {claim.fact_type for claim in staged.producers.state_claims} == {
+        cooktop.fact_type,
+        oven.fact_type,
+    }
+    assert all(contract.kind == "boolean" for contract in staged.value_contracts.values())
+    renamed = replace(cooktop, sensor_input=_mapped("cooktop", "binary_sensor.renamed"))
+    assert _stage(renamed).sensors[0].fact_type == cooktop.fact_type
+
+
+@pytest.mark.parametrize(
+    "fact_type,where",
+    [
+        ("appliance.cooking_heat_source_active", Location("room", room_id="living")),
+        ("appliance.cooking_heat_source_active.oven", Location("room", room_id="living")),
+        ("appliance.cooking_heat_source_active.cooktop", Location("casa")),
+    ],
+)
+def test_cooking_heat_source_invalid_identity_or_scope_rejects(fact_type, where):
+    sensor = SensorDefinition(_mapped("cooktop"), where, fact_type)
+    with pytest.raises(ValueError, match="Cooking heat source"):
+        _stage(sensor)
+
+
+def test_cooking_heat_source_requires_boolean_value_contract():
+    categorical = stage_sensor_input(
+        StagedSensorRead("cooktop", StateReadBinding("sensor.cooktop")),
+        stage_mapping_interpretation({"on": "active"}),
+    )
+    sensor = SensorDefinition(
+        categorical,
+        Location("room", room_id="living"),
+        "appliance.cooking_heat_source_active.cooktop",
+    )
+    with pytest.raises(ValueError, match="Cooking heat source.*boolean"):
+        _stage(sensor)
+
+
+@settings(max_examples=20)
+@given(st.sampled_from(("cooktop", "oven", "burner_a", "burner_b")))
+def test_property_cooking_heat_suffix_uses_stable_sensor_id(sensor_id):
+    sensor = SensorDefinition(
+        _mapped(sensor_id, f"binary_sensor.{sensor_id}"),
+        Location("room", room_id="living"),
+        f"appliance.cooking_heat_source_active.{sensor_id}",
+    )
+    renamed = replace(sensor, sensor_input=_mapped(sensor_id, f"binary_sensor.renamed_{sensor_id}"))
+    assert _stage(sensor).producers.state_claims == _stage(renamed).producers.state_claims
+
+
 def test_sensor_semantic_fingerprint_excludes_presentation_and_tracks_read_policy():
     source = SensorDefinition(_mapped(), Location("room", room_id="living"), "light.enabled")
     first = _stage(source)

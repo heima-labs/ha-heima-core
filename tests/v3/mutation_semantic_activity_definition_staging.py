@@ -20,6 +20,13 @@ MUTATIONS = (
     ("scope", 'if where.scope != "room":', "if False:"),
     ("input_contract", "if actual != expected:", "if False:"),
     ("signal_consumer", "if profile in _SIGNAL_PROFILES:", "if False:"),
+    ("ca4160_family", "not fact_type.startswith(_COOKING_PREFIX)", "False"),
+    (
+        "ca4160_duplicate",
+        "if fact_type in seen_anchors or binding.slot_id in seen_slots:",
+        "if False:",
+    ),
+    ("ca4160_boolean", "if actual != _BOOL:", "if False:"),
 )
 
 
