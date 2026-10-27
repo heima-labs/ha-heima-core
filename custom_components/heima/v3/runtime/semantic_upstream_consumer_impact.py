@@ -12,6 +12,7 @@ def compare_semantic_upstream_input_impacts(
     candidate: StagedSemanticStaticCandidate,
     *,
     directly_edited_ids: frozenset[str] = frozenset(),
+    impacted_producer_ids: frozenset[str] = frozenset(),
 ) -> tuple[ComposedImpactEntry, ...]:
     """Propagate producer meaning through exact, staged semantic input edges.
 
@@ -29,6 +30,10 @@ def compare_semantic_upstream_input_impacts(
         type(resolver_id) is not str for resolver_id in directly_edited_ids
     ):
         raise TypeError("Direct edits need immutable resolver ids")
+    if type(impacted_producer_ids) is not frozenset or any(
+        type(resolver_id) is not str for resolver_id in impacted_producer_ids
+    ):
+        raise TypeError("Impacted producers need immutable resolver ids")
 
     def signatures(
         staged: StagedSemanticStaticCandidate,
@@ -50,6 +55,14 @@ def compare_semantic_upstream_input_impacts(
         if candidate_signatures.get(key) != signature
     }
     active_nodes = active.dag.ordered_nodes
+    active_ids = {node.resolver_id for node in active_nodes}
+    if not impacted_producer_ids <= active_ids:
+        raise ValueError("Impacted producer is absent from the active semantic DAG")
+    changed_sources.update(
+        (node.output.fact_type, node.output.where)
+        for node in active_nodes
+        if node.resolver_id in impacted_producer_ids
+    )
     definitions = {
         item.definition.resolver_id: item.definition for item in active.resolved_definitions
     }
