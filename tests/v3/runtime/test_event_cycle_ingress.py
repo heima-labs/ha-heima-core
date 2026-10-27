@@ -37,6 +37,7 @@ from custom_components.heima.v3.runtime.state_producers import (
 
 NOW = format_instant(datetime(2026, 10, 26, tzinfo=UTC))
 LATER = format_instant(datetime(2026, 10, 26, tzinfo=UTC) + timedelta(microseconds=1))
+EARLIER = format_instant(datetime(2026, 10, 26, tzinfo=UTC) - timedelta(microseconds=1))
 ROOM = Location("room", room_id="kitchen")
 OTHER = Location("room", room_id="bedroom")
 STREAM = EventBufferStream("actuator.manual_control", ROOM)
@@ -111,6 +112,17 @@ def test_valid_repeated_events_share_order_and_reach_buffer_and_delivery():
     assert diagnostics.snapshot() == {}
 
 
+def test_event_edge_instant_before_barrier_is_preserved_in_order():
+    port, _, _, _, buffer, delivered, _ = _setup()
+    assert port.admit(_fact(when=EARLIER))
+    assert port.admit(_fact(when=EARLIER))
+    assert port.admit(_fact(when=NOW))
+    assert [item.fact.when for item in delivered] == [EARLIER, EARLIER, NOW]
+    assert buffer.records(STREAM) == tuple(delivered)
+    with pytest.raises(ValueError, match="instant"):
+        port.admit(_fact(when=EARLIER))
+
+
 def test_undeclared_event_rejected_before_order_or_delivery():
     port, _, _, _, buffer, delivered, diagnostics = _setup()
     assert not port.admit(_fact(where=OTHER))
@@ -122,7 +134,7 @@ def test_undeclared_event_rejected_before_order_or_delivery():
 
 def test_stale_generation_and_wrong_cycle_instant_reject():
     port, _, _, active, buffer, delivered, diagnostics = _setup()
-    with pytest.raises(ValueError, match="cycle instant"):
+    with pytest.raises(ValueError, match="cycle interval"):
         port.admit(_fact(when=LATER))
     active["value"] = None
     with pytest.raises(InactiveProducerGeneration):

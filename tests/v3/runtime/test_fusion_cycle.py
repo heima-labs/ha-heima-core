@@ -341,7 +341,7 @@ def test_delivered_deadline_uses_runner_lease_and_seals_final_fusion_outputs():
     states.complete_cycle(cycle)
     source = _ClockSource((ClockSample(NEXT, 5_000_000_000),))
     clock = TimingClock(
-        CycleClock(), source, AtJobScheduler(_Timer()), lambda _: None, lambda _: None
+        CycleClock(WHEN), source, AtJobScheduler(_Timer()), lambda _: None, lambda _: None
     )
     keys = (state_identity_key("fusion.a", WHERE), state_identity_key("fusion.b", WHERE))
     previous = PreviousCycleOwner(keys)
@@ -369,7 +369,7 @@ def test_failed_deadline_cycle_aborts_without_sealing_previous_view():
         )
     )
     clock = TimingClock(
-        CycleClock(), source, AtJobScheduler(_Timer()), lambda _: None, lambda _: None
+        CycleClock(WHEN), source, AtJobScheduler(_Timer()), lambda _: None, lambda _: None
     )
     previous = PreviousCycleOwner(())
     runner = Layer01CycleRunner(clock, states, previous, lambda _: None)

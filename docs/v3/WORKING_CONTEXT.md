@@ -8465,3 +8465,24 @@ lint/format, mypy 239 sources and diff check passed. Evidence:
 `testing/C1_LAYER2_SEMANTIC_CONTRACT_INVENTORY.md`. No live HA test,
 planning edit, push or merge. Next: pass this inventory into the casa and
 room definition stagers when composing an atomic semantic candidate.
+
+## Checkpoint — ordered multi-instant cycle admission, 2026-10-27
+
+Planning `b74eb49b` stayed clean/read only. `Layer01CycleRunner` now binds
+the coordinator to `CycleTick.previous_when`, including the durable floor
+on the first post-restart cycle; a mismatched clock/coordinator floor
+rejects begin. State and event admission preserve exact nondecreasing
+fact instants within `(previous_cycle_instant, cycle_instant]`, and both
+short-term buffers retain distinct instants in shared append order.
+`normalize_ingress_instant` floors stale source times to previous + 1 µs
+and preserves assigned ingress order even when an edge produces no fact.
+Future source times and direct out-of-interval or regressive facts reject.
+The existing fusion deadline fixtures now seed their fresh clocks from
+the prior cycle. One regression failed before the implementation because
+`accept` had no `when` parameter. 128 focused and 4,459 shared full V3
+tests passed with seed 3145; seven isolated mutants were killed. Ruff
+lint/format, mypy 240 sources and diff check passed. Evidence:
+`testing/C1_MULTI_INSTANT_CYCLE.md`. No live HA test, planning edit, push
+or merge. Next: bind the pure Actuator channel projection and verified
+manual-control event to the same normalized edge instant and ordered
+durable cycle batch.

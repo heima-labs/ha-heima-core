@@ -37,7 +37,15 @@ class Timer:
         raise AssertionError("No policy job belongs to this cycle runner test")
 
 
-def setup(wall_offsets=(0, 1), monotonic_ns=(0, 1_000_000_000), *, declared=(), finish=None):
+def setup(
+    wall_offsets=(0, 1),
+    monotonic_ns=(0, 1_000_000_000),
+    *,
+    declared=(),
+    finish=None,
+    clock_floor=None,
+    state_floor=None,
+):
     prepared = generation()
     active = {"value": prepared}
 
@@ -45,7 +53,9 @@ def setup(wall_offsets=(0, 1), monotonic_ns=(0, 1_000_000_000), *, declared=(), 
         return active["value"]
 
     port = prepared.bind(CLAIM, read_active)
-    states = StateAcceptanceCoordinator(read_active, lambda _diagnostics: None)
+    states = StateAcceptanceCoordinator(
+        read_active, lambda _diagnostics: None, last_cycle_when=state_floor
+    )
     comparisons = []
     source = Source(
         tuple(
@@ -54,7 +64,7 @@ def setup(wall_offsets=(0, 1), monotonic_ns=(0, 1_000_000_000), *, declared=(), 
         )
     )
     clock = TimingClock(
-        CycleClock(), source, AtJobScheduler(Timer()), comparisons.append, lambda _: None
+        CycleClock(clock_floor), source, AtJobScheduler(Timer()), comparisons.append, lambda _: None
     )
     previous = PreviousCycleOwner(declared)
     return (
@@ -93,6 +103,21 @@ def test_successful_cycle_seals_only_final_state_after_intake_barrier():
     next_completed = runner.complete(second, ((state_key, transition.fact),))
     assert next_completed.max_append_ordinal == 0
     assert second.previous.read(state_key) is transition.fact
+
+
+def test_runner_binds_first_cycle_to_clock_durable_floor_and_rejects_mismatch():
+    floor = format_instant(ANCHOR - timedelta(seconds=1))
+    runner, states, _, port, _, _ = setup(clock_floor=floor)
+    lease = runner.begin("first")
+    assert lease.tick.previous_when == floor
+    assert lease.state.previous_when == floor
+    with pytest.raises(ValueError, match="cycle interval"):
+        states.accept(lease.state, port, value="old", confidence=1, when=floor)
+    runner.abort(lease)
+
+    mismatched, _, _, _, _, _ = setup(clock_floor=floor, state_floor=format_instant(ANCHOR))
+    with pytest.raises(ValueError, match="lower bound differs"):
+        mismatched.begin("mismatch")
 
 
 def test_missing_final_or_barrier_cannot_complete_and_abort_keeps_old_snapshot():

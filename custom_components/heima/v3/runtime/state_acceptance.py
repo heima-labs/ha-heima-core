@@ -3,6 +3,8 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import timedelta
+from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.cycle_barrier import CycleInputBarrier
@@ -13,7 +15,7 @@ from ..contracts.fact_state import (
     fact_identity_key,
 )
 from ..contracts.house_facts import FactBuildResult, HouseFact
-from ..contracts.instants import EvidenceInstant, parse_instant
+from ..contracts.instants import EvidenceInstant, format_instant, parse_instant
 from ..contracts.payloads import PayloadDiagnostic
 from .state_producers import (
     ActiveStateGeneration,
@@ -57,6 +59,7 @@ class AcceptedStateTransition:
 class StateCycleContext:
     cycle_id: int
     when: EvidenceInstant
+    previous_when: EvidenceInstant | None
     correlation_id: str
     generation: PreparedStateProducerGeneration
 
@@ -100,6 +103,7 @@ class StateAcceptanceCoordinator:
         report_diagnostics: Callable[[tuple[PayloadDiagnostic, ...]], None],
         *,
         last_cycle_id: int = 0,
+        last_cycle_when: EvidenceInstant | None = None,
     ) -> None:
         if not callable(read_active):
             raise TypeError("Coordinator requires an active-generation reader")
@@ -107,10 +111,14 @@ class StateAcceptanceCoordinator:
             raise TypeError("Coordinator requires a diagnostic sink")
         if type(last_cycle_id) is not int:
             raise TypeError("Cycle id seed must be a primitive integer")
+        if last_cycle_when is not None:
+            parse_instant(last_cycle_when)
         self._read_active = read_active
         self._report_diagnostics = report_diagnostics
         self._last_cycle_id = last_cycle_id
-        self._last_when: EvidenceInstant | None = None
+        self._last_when = last_cycle_when
+        self._last_accepted_when: EvidenceInstant | None = None
+        self._last_assigned_when: EvidenceInstant | None = None
         self._cycle: StateCycleContext | None = None
         self._ordinal = 0
         self._input_barrier: CycleInputBarrier | None = None
@@ -127,14 +135,26 @@ class StateAcceptanceCoordinator:
         finally:
             self._busy = False
 
-    def begin_cycle(self, when: EvidenceInstant, correlation_id: str) -> StateCycleContext:
+    def begin_cycle(
+        self,
+        when: EvidenceInstant,
+        correlation_id: str,
+        *,
+        previous_when: EvidenceInstant | None | object = _OMITTED,
+    ) -> StateCycleContext:
         with self._mutation():
             if self._cycle is not None:
                 raise RuntimeError("An evaluation cycle is already open")
             parse_instant(when)
-            if self._last_when is not None:
-                if when <= self._last_when:
-                    raise ValueError("Cycle instant must increase strictly")
+            prior = self._last_when
+            if previous_when is not _OMITTED:
+                if previous_when is not None:
+                    parse_instant(previous_when)
+                if prior is not None and previous_when != prior:
+                    raise ValueError("Cycle clock lower bound differs from coordinator")
+                prior = cast(EvidenceInstant | None, previous_when)
+            if prior is not None and when <= prior:
+                raise ValueError("Cycle instant must increase strictly")
             if type(correlation_id) is not str:
                 raise TypeError("Cycle origin must be a primitive string")
             canonical_json_bytes(correlation_id)
@@ -144,11 +164,14 @@ class StateAcceptanceCoordinator:
             cycle = object.__new__(StateCycleContext)
             object.__setattr__(cycle, "cycle_id", self._last_cycle_id + 1)
             object.__setattr__(cycle, "when", when)
+            object.__setattr__(cycle, "previous_when", prior)
             object.__setattr__(cycle, "correlation_id", correlation_id)
             object.__setattr__(cycle, "generation", generation)
             self._last_cycle_id = cycle.cycle_id
             self._last_when = when
             self._ordinal = 0
+            self._last_accepted_when = None
+            self._last_assigned_when = None
             self._cycle = cycle
             return cycle
 
@@ -163,16 +186,62 @@ class StateAcceptanceCoordinator:
         if self._read_active() is not cycle.generation:
             raise InactiveProducerGeneration("Cycle generation is no longer installed")
 
-    def _allocate_order(self, cycle: StateCycleContext) -> AppendOrder:
+    def _require_fact_instant(self, cycle: StateCycleContext, when: EvidenceInstant) -> None:
+        parse_instant(when)
+        if when > cycle.when or (cycle.previous_when is not None and when <= cycle.previous_when):
+            raise ValueError("Fact instant is outside the current cycle interval")
+        if self._last_accepted_when is not None and when < self._last_accepted_when:
+            raise ValueError("Fact instant regresses within the cycle")
+        if self._last_assigned_when is not None and when < self._last_assigned_when:
+            raise ValueError("Fact instant predates an assigned ingress instant")
+
+    def require_fact_instant(self, cycle: StateCycleContext, when: EvidenceInstant) -> None:
+        """Validate a candidate before an event owner consumes a shared order."""
+        with self._mutation():
+            self._require_current(cycle)
+            self._require_fact_instant(cycle, when)
+
+    def normalize_ingress_instant(
+        self, cycle: StateCycleContext, source_when: EvidenceInstant
+    ) -> EvidenceInstant:
+        """Floor a trusted ingress time before constructing its fact or edge.
+
+        This retains ingress order while the adapter discards an older raw
+        source instant. A future source instant is outside this cycle and
+        cannot be silently rewritten as the barrier.
+        """
+        with self._mutation():
+            self._require_current(cycle)
+            parse_instant(source_when)
+            if source_when > cycle.when:
+                raise ValueError("Ingress instant exceeds the cycle interval")
+            previous = cycle.previous_when
+            assigned = source_when
+            if previous is not None and source_when <= previous:
+                assigned = format_instant(parse_instant(previous) + timedelta(microseconds=1))
+            if self._last_accepted_when is not None and assigned < self._last_accepted_when:
+                assigned = self._last_accepted_when
+            if self._last_assigned_when is not None and assigned < self._last_assigned_when:
+                assigned = self._last_assigned_when
+            self._require_fact_instant(cycle, assigned)
+            self._last_assigned_when = assigned
+            return assigned
+
+    def _allocate_order(self, cycle: StateCycleContext, when: EvidenceInstant) -> AppendOrder:
+        self._require_fact_instant(cycle, when)
         order = AppendOrder(cycle.cycle_id, self._ordinal + 1)
         self._ordinal = order.ordinal
+        self._last_accepted_when = when
+        self._last_assigned_when = when
         return order
 
-    def allocate_order(self, cycle: StateCycleContext) -> AppendOrder:
+    def allocate_order(
+        self, cycle: StateCycleContext, when: EvidenceInstant | None = None
+    ) -> AppendOrder:
         """Shared coordinator allocator for future event owners; not event admission."""
         with self._mutation():
             self._require_current(cycle)
-            return self._allocate_order(cycle)
+            return self._allocate_order(cycle, cycle.when if when is None else when)
 
     def require_current_cycle(self, cycle: StateCycleContext) -> None:
         """Check active cycle/generation before a candidate consumes an order."""
@@ -229,6 +298,7 @@ class StateAcceptanceCoordinator:
         *,
         value: object,
         confidence: float | None,
+        when: EvidenceInstant | None = None,
         available: bool = True,
         evidence: object = _OMITTED,
     ) -> AcceptedStateTransition | None:
@@ -242,10 +312,12 @@ class StateAcceptanceCoordinator:
             self._require_current(cycle)
             if type(producer) is not FixedSourceStateProducer:
                 raise TypeError("State admission requires a bound fixed-source producer")
+            fact_when = cycle.when if when is None else when
+            self._require_fact_instant(cycle, fact_when)
             producer.require_generation(cycle.generation)
             built = producer.build(
                 value=value,
-                when=cycle.when,
+                when=fact_when,
                 correlation_id=cycle.correlation_id,
                 confidence=confidence,
                 available=available,
@@ -261,6 +333,7 @@ class StateAcceptanceCoordinator:
         value: object,
         confidence: float | None,
         route_fingerprint: str,
+        when: EvidenceInstant | None = None,
         available: bool = True,
         evidence: object = _OMITTED,
     ) -> AcceptedStateTransition | None:
@@ -269,10 +342,12 @@ class StateAcceptanceCoordinator:
             self._require_current(cycle)
             if type(producer) is not VariableRouteStateProducer:
                 raise TypeError("Variable state admission requires a bound analyzer producer")
+            fact_when = cycle.when if when is None else when
+            self._require_fact_instant(cycle, fact_when)
             producer.require_generation(cycle.generation)
             built = producer.build(
                 value=value,
-                when=cycle.when,
+                when=fact_when,
                 correlation_id=cycle.correlation_id,
                 confidence=confidence,
                 route_fingerprint=route_fingerprint,
@@ -292,6 +367,8 @@ class StateAcceptanceCoordinator:
         previous = self._current.get(key)
         if previous is not None and previous.fingerprint == fingerprint:
             return None
-        transition = AcceptedStateTransition(built.fact, self._allocate_order(cycle))
+        transition = AcceptedStateTransition(
+            built.fact, self._allocate_order(cycle, built.fact.when)
+        )
         self._current[key] = _CurrentState(transition, fingerprint)
         return transition

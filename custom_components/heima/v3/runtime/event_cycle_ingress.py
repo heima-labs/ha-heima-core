@@ -65,8 +65,7 @@ class EventCycleIngress:
         self.require_active()
         if type(fact) is not HouseFact:
             raise TypeError("Event ingress needs an immutable HouseFact")
-        if fact.when != self._cycle.when:
-            raise ValueError("Event fact must use its cycle instant")
+        self._coordinator.require_fact_instant(self._cycle, fact.when)
         if not self._claims.check(
             fact_type=fact.fact_type,
             where=fact.where,
@@ -77,7 +76,7 @@ class EventCycleIngress:
         try:
             stream = EventBufferStream(fact.fact_type, fact.where)
             self._buffer.effective_horizon(stream)
-            order = self._coordinator.allocate_order(self._cycle)
+            order = self._coordinator.allocate_order(self._cycle, fact.when)
             prepared = prepare_pending_fact(fact, order, "event")
             self._buffer.append(prepared)
             self._deliver(prepared)

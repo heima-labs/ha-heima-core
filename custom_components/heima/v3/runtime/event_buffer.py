@@ -72,8 +72,8 @@ class EventOccurrenceBuffer:
                 raise ValueError("Event append order must increase strictly")
             prior_when = previous.fact.when
             if order.cycle_id == prior_order.cycle_id:
-                if when != prior_when:
-                    raise ValueError("One cycle must have one instant")
+                if when < prior_when:
+                    raise ValueError("Event instant regresses within the cycle")
             elif when <= prior_when:
                 raise ValueError("A later cycle must have a later instant")
         stream.append(prepared)

@@ -112,7 +112,7 @@ def test_maintenance_is_explicit_and_append_after_it_obeys_clock():
     [
         event(),
         event(cycle=0, ordinal=2),
-        event(micros=1, ordinal=2),
+        event(micros=-1, ordinal=2),
         event(cycle=2),
         event(cycle=2, micros=-1),
     ],
@@ -142,6 +142,14 @@ def test_unregistered_or_non_event_rejected_without_append():
     with pytest.raises(ValueError):
         buffer.append(prepare_pending_fact(fact, AppendOrder(1, 1), "state"))
     assert buffer.records(KEY) == ()
+
+
+def test_same_cycle_events_keep_distinct_increasing_instants():
+    buffer = EventOccurrenceBuffer({KEY: Window(900)})
+    earlier, later = event(), event(micros=1, ordinal=2)
+    buffer.append(earlier)
+    buffer.append(later)
+    assert buffer.records(KEY) == (earlier, later)
 
 
 @pytest.mark.parametrize("horizons", [{"wrong": Window(900)}, {KEY: 900}])

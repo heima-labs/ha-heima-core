@@ -76,7 +76,9 @@ class Layer01CycleRunner:
             raise RuntimeError("A Layer-0/1 cycle is already open")
         tick = self._clock.next_cycle()
         self._finish_clock_gaps(tick)
-        state = self._states.begin_cycle(tick.when, correlation_id)
+        state = self._states.begin_cycle(
+            tick.when, correlation_id, previous_when=tick.previous_when
+        )
         lease = object.__new__(CycleLease)
         object.__setattr__(lease, "tick", tick)
         object.__setattr__(lease, "state", state)

@@ -134,7 +134,7 @@ def test_maintenance_is_explicit_and_not_hidden_in_append():
     [
         transition(cycle=1, ordinal=1),
         transition(cycle=0, ordinal=9),
-        transition(cycle=1, ordinal=2, micros=1),
+        transition(cycle=1, ordinal=2, micros=-1),
         transition(cycle=2),
         transition(cycle=2, micros=-1),
     ],
@@ -159,6 +159,15 @@ def test_gaps_in_order_and_cycles_and_equal_maintenance_instant_are_allowed():
     assert buffer.maintain(at(1)) == 0
     buffer.append(c)
     assert buffer.records(key()) == (a, b, c)
+
+
+def test_same_cycle_can_retain_distinct_increasing_edge_instants():
+    buffer = StateTransitionBuffer({key(): Window(900)})
+    earlier = transition(ordinal=1)
+    later = transition(ordinal=2, micros=1, value="off")
+    buffer.append(earlier)
+    buffer.append(later)
+    assert buffer.records(key()) == (earlier, later)
 
 
 def test_maintenance_and_late_append_reject_backward_clock_before_mutation():

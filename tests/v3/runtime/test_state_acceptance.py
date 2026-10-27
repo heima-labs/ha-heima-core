@@ -1,6 +1,7 @@
 """Live comparison/order semantics, not durable queue or completed-cycle proof."""
 
 from dataclasses import FrozenInstanceError, replace
+from datetime import timedelta
 from itertools import groupby
 
 import pytest
@@ -14,7 +15,11 @@ from custom_components.heima.v3.contracts.generations import (
     ComposedGenerationManifest,
     LayerGenerationRef,
 )
-from custom_components.heima.v3.contracts.instants import EvidenceInstant
+from custom_components.heima.v3.contracts.instants import (
+    EvidenceInstant,
+    format_instant,
+    parse_instant,
+)
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.payloads import PayloadErrorCode, PayloadValidationError
 from custom_components.heima.v3.runtime.producer_staging import (
@@ -126,6 +131,76 @@ def test_on_off_on_keeps_every_transition_at_one_instant_and_last_current():
     assert c.current(key) is transitions[2]
     assert c.allocate_order(cycle) == AppendOrder(1, 4)
     assert diags == []
+
+
+def test_fact_instants_preserve_order_inside_cycle_and_reject_bounds():
+    c, _, port, _ = setup()
+    later = EvidenceInstant("2026-10-16T12:00:00.000003+00:00")
+    prior = c.begin_cycle(WHEN, "prior")
+    c.end_cycle(prior)
+    cycle = c.begin_cycle(later, "edge-cycle")
+    first = c.accept(cycle, port, value="on", confidence=1, when=NEXT)
+    assert first is not None and first.fact.when == NEXT
+    second = c.accept(cycle, port, value="off", confidence=1, when=later)
+    assert second is not None and second.fact.when == later
+    with pytest.raises(ValueError, match="instant"):
+        c.accept(cycle, port, value="again", confidence=1, when=NEXT)
+    with pytest.raises(ValueError, match="instant"):
+        c.accept(cycle, port, value="again", confidence=1, when=WHEN)
+
+
+def test_bootstrap_floor_and_ingress_normalization_preserve_order():
+    prepared = generation()
+    coordinator = StateAcceptanceCoordinator(lambda: prepared, lambda _: None, last_cycle_when=WHEN)
+    port = prepared.bind(CLAIM, lambda: prepared)
+    barrier = EvidenceInstant("2026-10-16T12:00:00.000003+00:00")
+    cycle = coordinator.begin_cycle(barrier, "origin")
+    assert cycle.previous_when == WHEN
+    assert coordinator.normalize_ingress_instant(cycle, WHEN) == NEXT
+    first = coordinator.accept(cycle, port, value="on", confidence=1, when=NEXT)
+    assert first is not None and first.fact.when == NEXT
+    earlier = EvidenceInstant("2026-10-16T11:59:59.000000+00:00")
+    assert coordinator.normalize_ingress_instant(cycle, earlier) == NEXT
+    with pytest.raises(ValueError, match="cycle interval"):
+        coordinator.accept(cycle, port, value="off", confidence=1, when=WHEN)
+    with pytest.raises(ValueError, match="cycle interval"):
+        coordinator.normalize_ingress_instant(
+            cycle, EvidenceInstant("2026-10-16T12:00:00.000004+00:00")
+        )
+
+
+def test_normalized_ingress_order_survives_an_edge_without_a_state_fact():
+    prepared = generation()
+    coordinator = StateAcceptanceCoordinator(lambda: prepared, lambda _: None, last_cycle_when=WHEN)
+    cycle = coordinator.begin_cycle(EvidenceInstant("2026-10-16T12:00:00.000003+00:00"), "origin")
+    first = EvidenceInstant("2026-10-16T12:00:00.000002+00:00")
+    assert coordinator.normalize_ingress_instant(cycle, first) == first
+    assert coordinator.normalize_ingress_instant(cycle, NEXT) == first
+    with pytest.raises(ValueError, match="assigned ingress"):
+        coordinator.allocate_order(cycle, NEXT)
+    assert coordinator.allocate_order(cycle, first) == AppendOrder(1, 1)
+
+
+@settings(max_examples=20)
+@given(st.lists(st.integers(min_value=1, max_value=1000), unique=True, min_size=1, max_size=12))
+def test_property_ordered_edge_instants_remain_within_one_cycle(offsets):
+    prepared = generation()
+    coordinator = StateAcceptanceCoordinator(lambda: prepared, lambda _: None, last_cycle_when=WHEN)
+    port = prepared.bind(CLAIM, lambda: prepared)
+    barrier = format_instant(parse_instant(WHEN) + timedelta(microseconds=1001))
+    cycle = coordinator.begin_cycle(barrier, "origin")
+    instants = [
+        format_instant(parse_instant(WHEN) + timedelta(microseconds=n)) for n in sorted(offsets)
+    ]
+    accepted = [
+        coordinator.accept(cycle, port, value=str(index), confidence=1, when=when)
+        for index, when in enumerate(instants)
+    ]
+    assert all(item is not None for item in accepted)
+    assert [item.fact.when for item in accepted if item is not None] == instants
+    assert [item.order.ordinal for item in accepted if item is not None] == list(
+        range(1, len(instants) + 1)
+    )
 
 
 def test_variable_route_changes_admit_a_state_edge_without_value_change():

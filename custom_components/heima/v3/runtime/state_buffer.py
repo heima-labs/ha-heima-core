@@ -68,8 +68,8 @@ class StateTransitionBuffer:
             if (order.cycle_id, order.ordinal) <= (before.cycle_id, before.ordinal):
                 raise ValueError("State append order must increase strictly")
             if order.cycle_id == before.cycle_id:
-                if when != previous.fact.when:
-                    raise ValueError("One cycle must have one instant")
+                if when < previous.fact.when:
+                    raise ValueError("State instant regresses within the cycle")
             elif when <= previous.fact.when:
                 raise ValueError("A later cycle must have a later instant")
         stream.append(transition)
