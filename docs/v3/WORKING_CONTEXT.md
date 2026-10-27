@@ -8433,3 +8433,21 @@ Evidence: `testing/C1_ACTUATOR_CHANNEL_STATE_PROJECTION.md`. No live HA test,
 planning edit, push or merge. Next: implement the §3.5 ordered multi-instant
 cycle admission/buffer path, then bind this projection and the verified
 manual-control event to it.
+
+## Checkpoint — clock-gap intents in hot continuity, 2026-10-27
+
+Planning `b74eb49b` stayed clean/read only. A bounded bridge now projects
+each independent `ClockGapOwner` correction into `InProcessContinuity` before
+hot-history certification. Opening and closing intents become visible
+immediately; metadata stays untrusted until both exact SQL boundary receipts
+have settled. Repeated sync is idempotent, while a lost or inconsistent
+owner correction invalidates process metadata. A later event window was
+incomplete with pending closing metadata and complete after both receipts.
+Twenty focused and 4,439 shared full V3 tests passed with seed 3145; three
+selected mutants were killed. Ruff lint/format, mypy 239 sources and diff
+check passed. Evidence: `testing/C1_CLOCK_GAP_HOT_CONTINUITY.md`. The
+coordinator must serialize and invoke `sync` before freezing history; HA
+freshness, process-interruption closure, source-age and queue-overflow gap
+reporting remain separate. No live HA test, planning edit, push or merge.
+Next: wire this bridge into the active coordinator and add the remaining
+truthful gap reporters before certifying complete hot history.
