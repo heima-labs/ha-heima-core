@@ -8413,3 +8413,23 @@ check passed. Evidence: `testing/C1_CYCLE_INTAKE_BRIDGE.md`. No live HA
 test, planning edit, push or merge. Next: bind this bridge to the real
 HA/core owner and verify failed forwarding plus durable settlement end to
 end.
+
+## Checkpoint — pure bounded Actuator channel-state projection, 2026-10-27
+
+Planning `b74eb49b` stayed clean/read only. A pure `ChannelStateProjector`
+now projects exact staged channel claims and Layer-1-bounded values from
+canonical observations and normalized physical edges. Initial/re-seed
+candidates use the supplied barrier instant, empty changed facets and no
+control edge id; changed candidates preserve the normalized edge instant
+and expose a join id only for verified manual origin; unavailable candidates
+have no value. This block does not admit, order or persist a fact. The current
+`StateAcceptanceCoordinator` and `StateTransitionBuffer` still assume one
+instant per cycle, while Layer 0 §3.5 permits edge instants earlier than the
+barrier. That cross-module path must be corrected before activating the
+projection or pairing a manual event in the durable batch. Forty-five focused
+and 4,439 shared full V3 tests passed with seed 3145. Four selected isolated
+mutants were killed; Ruff lint/format, mypy module and diff check passed.
+Evidence: `testing/C1_ACTUATOR_CHANNEL_STATE_PROJECTION.md`. No live HA test,
+planning edit, push or merge. Next: implement the §3.5 ordered multi-instant
+cycle admission/buffer path, then bind this projection and the verified
+manual-control event to it.
