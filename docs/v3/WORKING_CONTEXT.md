@@ -23,9 +23,10 @@ answer a specific historical question, never as bootstrap.
   block `47dc6c96` and composed semantic state generation/CA4-161 block
   `0da2432e` are committed. Exact Layer-4 upstream semantic consumer impact is
   verified in `f58422c4`; Layer-2/4 impact composition is committed as
-  `827f54bd`. Multi-instant overflow-index and global-invalidation fixes are
-  verified in this slice. Latest full V3 suite: 4,565 passed (seed 3145);
-  Ruff lint/format, mypy on 250 sources and three targeted mutants passed.
+  `827f54bd`. Multi-instant overflow-index/global-invalidation fixes are
+  committed as `70cfc8e8`; both overflow cycle owners are corrected in this
+  slice. Latest full V3 suite: 4,567 passed (seed 3145); Ruff lint/format,
+  mypy on 250 sources and two targeted mutants passed.
   No live HA test in this block.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
@@ -44,8 +45,9 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Overflow admission and global invalidation accept ordered intra-cycle instants;
-`testing/C1_MULTI_INSTANT_OVERFLOW_INDEX.md` records the regression and proof.
+Both overflow cycle owners now accept retained facts earlier than the cycle
+barrier; `testing/C1_MULTI_INSTANT_OVERFLOW_OWNERS.md` records the regression
+and proof.
 Activation and bootstrap restaging remain unimplemented. No question is pending
 with the developer.
 
@@ -56,9 +58,8 @@ with the developer.
    exists. Bind the Layer-2/4 state producer union and semantic DAG to one
    durable manifest and cycle-boundary activation. Handle bootstrap restaging, code-upgrade
    invalidations and diagnostics (CA4-157/158/161).
-2. Sweep remaining same-instant assumptions in `OverflowCycleOwner`,
-   `InFlightEvictionOwner`, retained-history selection and coverage against
-   Layer 0 §3.5; connect authenticated HA/manual ingress to the existing
+2. Sweep remaining same-instant assumptions in retained-history selection and
+   coverage against Layer 0 §3.5; connect authenticated HA/manual ingress to the existing
    `ActuatorObservationCycleOwner` (its pair already enters one cycle batch).
 
 ## Known open work and limitations (not decisions)
@@ -88,6 +89,8 @@ identity) were resolved by planning CA4-153–160.
 
 ## Recently completed (newest first)
 
+- Multi-instant overflow cycle owners
+  (`testing/C1_MULTI_INSTANT_OVERFLOW_OWNERS.md`).
 - Multi-instant overflow index and global invalidation
   (`testing/C1_MULTI_INSTANT_OVERFLOW_INDEX.md`).
 - Layer-2/4 input impact composition and transitive semantic propagation
@@ -104,5 +107,3 @@ identity) were resolved by planning CA4-153–160.
 - `64197515` four initial Layer-4 activity definition shapes.
 - Exact Layer-2 contracts for semantic staging
   (`testing/C1_LAYER2_SEMANTIC_CONTRACT_INVENTORY.md`).
-- Pure Actuator channel-state projection
-  (`testing/C1_ACTUATOR_CHANNEL_STATE_PROJECTION.md`).

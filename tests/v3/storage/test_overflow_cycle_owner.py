@@ -54,16 +54,38 @@ def _cycle():
     return coordinator, cycle
 
 
-def _item(coordinator, cycle, value):
+def _item(coordinator, cycle, value, *, when=WHEN):
     fact = build_house_fact(
         fact_type="signal",
         value=value,
         where=WHERE,
-        when=WHEN,
+        when=when,
         source=FactSource("sensor", "sensor.a", correlation_id="origin"),
         confidence=1,
     ).fact
     return prepare_pending_fact(fact, coordinator.allocate_order(cycle), "state")
+
+
+@pytest.mark.asyncio
+async def test_seal_accepts_earlier_fact_in_same_cycle_and_rejects_later_fact(tmp_path):
+    early = EvidenceInstant("2026-10-19T09:59:59.999999+00:00")
+    late = DONE
+    for when, valid in ((early, True), (late, False)):
+        coordinator, cycle = _cycle()
+        owner, _, _, host = _owner(
+            tmp_path / f"instant-{valid}.sqlite3", GLOBAL_LOSS_RESERVE_BYTES + 20_000
+        )
+        try:
+            owner.admit_prepared(_item(coordinator, cycle, "value", when=when))
+            coordinator.capture_input_barrier(cycle)
+            completed = coordinator.complete_cycle(cycle)
+            if valid:
+                owner.seal(completed, completed_at=DONE)
+            else:
+                with pytest.raises(ValueError, match="instant"):
+                    owner.seal(completed, completed_at=DONE)
+        finally:
+            await host.aclose()
 
 
 def _owner(path, capacity, *, epoch_id=None, bindings=BINDINGS):

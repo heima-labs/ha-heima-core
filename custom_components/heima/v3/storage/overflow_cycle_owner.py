@@ -177,8 +177,8 @@ class OverflowCycleOwner:
             if self._appends is None:
                 raise RuntimeError("Use the loss-free owner for an empty cycle")
             self._appends.seal(completed)
-            if any(record.when != completed.input_barrier.when for record in self._facts.values()):
-                raise ValueError("Accepted fact instant differs from cycle instant")
+            if any(record.when > completed.input_barrier.when for record in self._facts.values()):
+                raise ValueError("Accepted fact instant exceeds cycle barrier")
             self._marker = CycleCommitMarker(completed.input_barrier.cycle_id, completed_at)
             self._marker_item = self._inventory.register("continuity")
             self._prepared_marker = prepare_pending_cycle_marker(completed, self._marker)

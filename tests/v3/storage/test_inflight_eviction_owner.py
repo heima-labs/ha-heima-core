@@ -65,16 +65,42 @@ def _pending_fact_orders(queue: FactRetryQueue) -> tuple[AppendOrder, ...]:
     return tuple(order for order in queue.pending_orders if order not in boundaries)
 
 
-def _item(coordinator, cycle, value):
+def _item(coordinator, cycle, value, *, when=None):
     fact = build_house_fact(
         fact_type="signal",
         value=value,
         where=WHERE,
-        when=cycle.when,
+        when=cycle.when if when is None else when,
         source=FactSource("sensor", "sensor.a", correlation_id="origin"),
         confidence=1,
     ).fact
     return prepare_pending_fact(fact, coordinator.allocate_order(cycle), "state")
+
+
+@pytest.mark.asyncio
+async def test_old_seal_accepts_earlier_same_cycle_fact_and_rejects_future_fact(tmp_path):
+    barrier = EvidenceInstant("2026-10-19T10:00:01.000000+00:00")
+    earlier = EvidenceInstant("2026-10-19T10:00:00.999999+00:00")
+    later = EvidenceInstant("2026-10-19T10:00:01.000001+00:00")
+    for when, valid in ((earlier, True), (later, False)):
+        queue = FactRetryQueue(BINDINGS, capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 20_000)
+        host = SQLiteWriterHost(
+            partial(SQLiteTransactionWriter, tmp_path / f"old-{valid}.sqlite3", busy_timeout_ms=0)
+        )
+        owner = InFlightEvictionOwner(queue, AccountingInventory(), host, BINDINGS, run_id="run")
+        generation = object.__new__(PreparedStateProducerGeneration)
+        coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
+        cycle = coordinator.begin_cycle(barrier, "origin")
+        try:
+            owner.admit_old(_item(coordinator, cycle, "value", when=when))
+            completed = _complete(coordinator, cycle)
+            if valid:
+                owner.seal_old(completed, completed_at=later)
+            else:
+                with pytest.raises(ValueError, match="instant"):
+                    owner.seal_old(completed, completed_at=later)
+        finally:
+            await host.aclose()
 
 
 def _audit_item(coordinator, cycle, value):

@@ -225,8 +225,8 @@ class InFlightEvictionOwner:
             if self._old_appends is None:
                 raise RuntimeError("First cycle needs an accepted fact")
             self._old_appends.seal(completed)
-            if any(record.when != completed.input_barrier.when for record in self._old_facts):
-                raise ValueError("First-cycle fact instant differs from cycle instant")
+            if any(record.when > completed.input_barrier.when for record in self._old_facts):
+                raise ValueError("First-cycle fact instant exceeds cycle barrier")
             marker = CycleCommitMarker(completed.input_barrier.cycle_id, completed_at)
             prepared = tuple(record.prepared for record in self._old_facts)
             if any(item is None for item in prepared):
