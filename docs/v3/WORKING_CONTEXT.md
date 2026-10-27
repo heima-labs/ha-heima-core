@@ -25,10 +25,10 @@ answer a specific historical question, never as bootstrap.
   verified in `f58422c4`; Layer-2/4 impact composition is committed as
   `827f54bd`. Multi-instant overflow-index/global-invalidation fixes are
   committed as `70cfc8e8`; both overflow cycle owners are corrected in
-  `a9f46272`. Durable history, retention and global baseline readers now
-  accept valid earlier intra-cycle facts in this slice. Latest full V3 suite:
-  4,572 passed (seed 3145); Ruff lint/format, mypy on 250 sources and seven
-  targeted mutants passed.
+  `a9f46272`. Durable multi-instant readers are committed as `45657c4e`.
+  A full Layer-4 semantic durable record with CA4-161 generation identity is
+  verified in this slice. Latest full V3 suite: 4,577 passed (seed 3145);
+  Ruff lint/format, mypy on 250 sources and three targeted mutants passed.
   No live HA test in this block.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
@@ -47,18 +47,19 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Durable readers now treat cycle completion as an upper bound for a fact's
-instant; `testing/C1_MULTI_INSTANT_DURABLE_READERS.md` records the regression
-and proof. Activation and bootstrap restaging remain unimplemented. No question
-is pending with the developer.
+Layer-4 resolved definitions now have a complete staged durable record;
+`testing/C1_LAYER4_DURABLE_RECORD.md` records the bytes and fingerprint proof.
+Activation and bootstrap restaging remain unimplemented. No question is pending
+with the developer.
 
 ## Next action
 
 1. Stage the remaining validated Layer-3–7 consumer bindings needed for composed
    impact, including Layer-4 signal/previous-cycle support when its real stager
-   exists. Bind the Layer-2/4 state producer union and semantic DAG to one
-   durable manifest and cycle-boundary activation. Handle bootstrap restaging,
-   code-upgrade invalidations and diagnostics (CA4-157/158/161).
+   exists. Decode and restage the full Layer-4 archive against current core
+   versions; then bind genuine Layer-2–6 records to one durable manifest and
+   cycle-boundary activation. Handle code-upgrade invalidations and diagnostics
+   (CA4-157/158/161). The plan labels these dependencies C2/C3.
 2. Connect authenticated HA/manual ingress to the existing
    `ActuatorObservationCycleOwner` (its pair already enters one cycle batch).
    Review remaining Layer 0 §3.5 timing paths against live HA intake.
@@ -90,6 +91,7 @@ identity) were resolved by planning CA4-153–160.
 
 ## Recently completed (newest first)
 
+- Full Layer-4 semantic durable record (`testing/C1_LAYER4_DURABLE_RECORD.md`).
 - Multi-instant durable history, retention and baseline readers
   (`testing/C1_MULTI_INSTANT_DURABLE_READERS.md`).
 - Multi-instant overflow cycle owners
@@ -107,4 +109,3 @@ identity) were resolved by planning CA4-153–160.
 - `83c3773b` consumer impact wrapper, semantic Layer-4 ports, Actuator cycle pairing;
   fixed `InFlightEvictionOwner` last-fact barrier check.
 - `b9b16dfb` CA4-160 cooking heat-source namespace; semantic static candidate.
-- `64197515` four initial Layer-4 activity definition shapes.

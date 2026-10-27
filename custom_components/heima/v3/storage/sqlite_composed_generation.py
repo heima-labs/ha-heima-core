@@ -13,6 +13,7 @@ from ..runtime.composed_impact import (
     validate_composed_impact_confirmation,
 )
 from ..runtime.registry_candidate import RegistryCandidate
+from ..runtime.semantic_static_candidate import StagedSemanticStaticCandidate
 
 
 def _transaction(connection: Connection) -> None:
@@ -74,6 +75,37 @@ def stage_layer2_registry_record(candidate: RegistryCandidate) -> StagedLayerRec
     if type(encoded) is not bytes or sha256(encoded).hexdigest() != fingerprint:
         raise ValueError("Layer-2 definition fingerprint differs from its canonical bytes")
     ref = LayerGenerationRef("layer2", candidate.generation_id, fingerprint)
+    record = object.__new__(StagedLayerRecord)
+    object.__setattr__(record, "ref", ref)
+    object.__setattr__(record, "definition_bytes", encoded)
+    return record
+
+
+def stage_layer4_semantic_record(
+    generation_id: str, candidate: StagedSemanticStaticCandidate
+) -> StagedLayerRecord:
+    """Archive full resolved definitions and verify their generation identity.
+
+    CA4-161 defines the generation digest over sorted resolver-id and
+    definition-fingerprint pairs, not over the full archive envelope. Preserve
+    the resolved definitions for future bootstrap restaging; full composed
+    validation and activation remain separate obligations.
+    """
+    if type(candidate) is not StagedSemanticStaticCandidate:
+        raise TypeError("Layer-4 record needs a staged semantic candidate")
+    if type(generation_id) is not str or not generation_id:
+        raise ValueError("Layer-4 record needs a generation id")
+    fingerprint_payload = [
+        [item.definition.resolver_id, item.definition_fingerprint]
+        for item in candidate.resolved_definitions
+    ]
+    if (
+        sha256(canonical_json_bytes(fingerprint_payload)).hexdigest()
+        != candidate.generation_fingerprint
+    ):
+        raise ValueError("Layer-4 generation fingerprint differs from resolved definitions")
+    encoded = canonical_json_bytes(candidate.resolved_definitions)
+    ref = LayerGenerationRef("layer4", generation_id, candidate.generation_fingerprint)
     record = object.__new__(StagedLayerRecord)
     object.__setattr__(record, "ref", ref)
     object.__setattr__(record, "definition_bytes", encoded)
