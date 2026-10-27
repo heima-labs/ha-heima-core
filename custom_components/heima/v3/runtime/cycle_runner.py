@@ -95,6 +95,11 @@ class Layer01CycleRunner:
         self._require_active(lease)
         return self._states.capture_input_barrier(lease.state)
 
+    def require_input_barrier(self, lease: CycleLease) -> CycleInputBarrier:
+        """Return this active lease's already captured intake boundary."""
+        self._require_active(lease)
+        return self._states.require_input_barrier(lease.state)
+
     def final_state_facts(
         self, lease: CycleLease
     ) -> tuple[tuple[FactIdentityKey, HouseFact | None], ...]:

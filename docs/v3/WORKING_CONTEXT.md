@@ -8380,3 +8380,36 @@ lint/changed-file format, mypy 234 sources and diff check passed. Evidence:
 edit, push or merge. Next: project the bounded canonical channel-state value
 from trusted normalized observations in the active cycle, paired with a
 verified manual-control event when applicable.
+
+## Checkpoint — room occupancy definition staging, 2026-10-27
+
+Planning `b74eb49b` stayed clean/read only. The fixed Layer-4
+`room_occupancy` definition now stages one exact categorical `occupancy`
+claim per registered room. It validates the registered kind/version,
+scope, closed parameters and the same-room boolean Layer-2
+`occupancy.physical` binding against a caller-supplied candidate contract
+inventory. Disabled definitions add no claim; duplicate resolver ids or
+outputs reject. Optional indirect-signal route, runtime resolution and
+atomic semantic generation still need integration. Eleven focused and
+4,416 full V3 tests passed with seed 3145; three selected mutants were
+killed. Ruff lint/format, mypy 236 sources and diff check passed. Evidence:
+`testing/C1_LAYER4_ROOM_OCCUPANCY_STAGING.md`. No live HA test, planning
+edit, push or merge. Next: stage the four activity profiles and compose
+all Layer-4 definitions with exact signal routes in one candidate.
+
+## Checkpoint — cycle-bound intake and history bridge, 2026-10-27
+
+Planning `b74eb49b` stayed clean/read only. A cycle bridge now reads the
+active staged inventory under one lease, captures the input barrier after
+the complete healthy read, establishes same-generation continuity from
+that evidence and freezes declared history at that exact barrier. It
+rejects foreign-cycle evidence and passes the exact staged stream set to
+the continuity snapshot. A reported process gap fails the frozen history
+read closed. The trusted caller must still prove HA freshness, report all
+gap boundaries, serialize buffer updates and settle durable metadata.
+Eight focused and 4,416 full V3 tests passed with seed 3145; three
+selected mutants were killed. Ruff lint/format, mypy 236 sources and diff
+check passed. Evidence: `testing/C1_CYCLE_INTAKE_BRIDGE.md`. No live HA
+test, planning edit, push or merge. Next: bind this bridge to the real
+HA/core owner and verify failed forwarding plus durable settlement end to
+end.
