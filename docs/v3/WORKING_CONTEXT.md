@@ -8486,3 +8486,26 @@ lint/format, mypy 240 sources and diff check passed. Evidence:
 or merge. Next: bind the pure Actuator channel projection and verified
 manual-control event to the same normalized edge instant and ordered
 durable cycle batch.
+
+## Checkpoint — four initial activity definition shapes, 2026-10-27
+
+Planning `b74eb49b` stayed clean/read only. A pure Layer-4 prerequisite
+now stages `cooking`, `sleeping`, `relax` and `working` as independent
+room-scoped `activity.<id>` state claims under the registered `activity`
+kind/version. It checks exact claim parameters, candidate input value
+contracts and same-room semantic occupancy, with optional boolean direct
+sleep-session anchor. The three indirect profiles expose potential exact
+signal targets; a composer must pass only installed optional contracts to
+route staging, so a direct sleeping anchor does not depend on a signal
+contract. DAG nodes retain their occupancy dependencies for later atomic
+composition. The current Layer-2 `(fact_type, Location)` inventory can
+represent only one cooking heat-source anchor per room; planning is deciding
+how §9.4's multiple same-room anchors should be identified. This block
+admits the one-anchor case and does not invent source suffixes. It does not
+evaluate activities or activate a generation. Thirty-seven focused and
+4,459 shared full V3 tests passed with seed 3145; four selected mutants
+were killed. Ruff lint/format, mypy 240 sources and diff check passed.
+Evidence: `testing/C1_LAYER4_ACTIVITY_DEFINITION_STAGING.md`. No live HA
+test, planning edit, push or merge. Next: compose these nodes with the room
+occupancy producer and installed signal routes; extend cooking staging
+after the planning decision on exact multi-source identity.
