@@ -1,5 +1,7 @@
 """Compose the currently staged Layer-4 static claims atomically."""
 
+from dataclasses import replace
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -30,9 +32,7 @@ VERSIONS = {
 
 
 def definition(kind, resolver_id, where, bindings, params=()):
-    return SemanticResolverDefinition(
-        resolver_id, kind, 1, where, params, bindings, (), True
-    )
+    return SemanticResolverDefinition(resolver_id, kind, where, params, bindings, (), True)
 
 
 def room():
@@ -70,6 +70,50 @@ def signal():
     )
 
 
+def test_signal_contract_version_changes_only_routed_resolver_execution():
+    lower = candidate()
+    first = stage_semantic_static_candidate(
+        lower, (room(), sleep()), core_versions=VERSIONS, indirect_contracts=(signal(),)
+    )
+    second = stage_semantic_static_candidate(
+        lower,
+        (room(), sleep()),
+        core_versions=VERSIONS,
+        indirect_contracts=(replace(signal(), contract_version=2),),
+    )
+
+    def fingerprints(staged):
+        return {
+            item.definition.resolver_id: item.execution_fingerprint
+            for item in staged.resolved_definitions
+        }
+
+    assert fingerprints(first)["room"] == fingerprints(second)["room"]
+    assert fingerprints(first)["sleep"] != fingerprints(second)["sleep"]
+    assert first.generation_fingerprint != second.generation_fingerprint
+
+
+def test_enabled_toggle_with_registered_signal_preserves_execution_fingerprint():
+    lower = candidate()
+    enabled = stage_semantic_static_candidate(
+        lower, (room(), sleep()), core_versions=VERSIONS, indirect_contracts=(signal(),)
+    )
+    disabled = stage_semantic_static_candidate(
+        lower,
+        (room(), replace(sleep(), enabled=False)),
+        core_versions=VERSIONS,
+        indirect_contracts=(signal(),),
+    )
+    enabled_sleep = next(
+        item for item in enabled.resolved_definitions if item.definition.resolver_id == "sleep"
+    )
+    disabled_sleep = next(
+        item for item in disabled.resolved_definitions if item.definition.resolver_id == "sleep"
+    )
+    assert enabled_sleep.execution_fingerprint == disabled_sleep.execution_fingerprint
+    assert enabled_sleep.definition_fingerprint != disabled_sleep.definition_fingerprint
+
+
 def test_room_precedes_sleep_and_optional_signal_routes_exactly():
     staged = stage_semantic_static_candidate(
         candidate(),
@@ -81,6 +125,10 @@ def test_room_precedes_sleep_and_optional_signal_routes_exactly():
         "room",
         "sleep",
     )
+    assert tuple(
+        (item.resolver_id, item.binding.fact_type, item.required_contract)
+        for item in staged.layer2_inputs
+    ) == (("room", "occupancy.physical", FactValueContract("boolean")),)
     assert staged.value_contracts == {
         ("occupancy", ROOM): FactValueContract("categorical", ("absent", "present")),
         ("activity.sleeping", ROOM): FactValueContract("categorical", ("active",)),
@@ -160,16 +208,13 @@ def test_unknown_kind_and_non_candidate_reject():
             indirect_contracts=(),
         )
     with pytest.raises(TypeError, match="registry candidate"):
-        stage_semantic_static_candidate(
-            object(), (), core_versions=VERSIONS, indirect_contracts=()
-        )
+        stage_semantic_static_candidate(object(), (), core_versions=VERSIONS, indirect_contracts=())
 
 
 def test_duplicate_disabled_id_and_unapproved_unrouted_contract_reject():
     disabled = SemanticResolverDefinition(
         "room",
         "activity",
-        1,
         ROOM,
         (("activity_id", "sleeping"),),
         sleep().input_bindings,

@@ -19,46 +19,42 @@ answer a specific historical question, never as bootstrap.
 
 ## Verified state — 2026-10-27
 
-- Implementation: branch `feat/v3-implementation`, last code commit `83c3773b`
-  ("Compose semantic ports and multi-instant actuator cycle batch"), followed by handoff
-  restructuring and the frozen-history multi-instant slice. On the worktree with both
-  pending blocks, the full V3 suite passed (4,528 tests, seed 3145). Frozen-history
-  focused tests (23), three mutants, targeted Ruff/format/mypy and diff check passed.
-  Repo-wide mypy has three semantic-module errors; Ruff lint has two semantic-test
-  import errors; format check has semantic drift plus one pre-existing mutation script.
-  No live HA test in recent blocks.
+- Implementation: branch `feat/v3-implementation`; frozen-history multi-instant block
+  committed as `47dc6c96`, followed by composed semantic state generation and
+  CA4-161 resolver-fingerprint staging in this slice. Latest full V3 suite:
+  4,547 passed (seed 3145); Ruff lint and format, mypy on 249 sources and
+  `git diff --check` passed. Relevant targeted mutation scripts passed. No live
+  HA test in these blocks.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
-  HEAD `eeeac8e5` (CA4-161). Implementation is reconciled through CA4-160 (`e1fc0acc`);
-  **CA4-161 (semantic resolver fingerprints and kind versions) is not yet reconciled.**
+  HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
+  reconciliation now includes CA4-161, with remaining C1 acceptance noted in
+  `CA4_RECONCILIATION.md`.
 - Plan position (`DEVELOPMENT_PLAN.md`):
   - A1: mechanism in place; final acceptance waits for C3/D1 (complete producer inventory).
   - A2: complete to Layer 0 spec (2026-10-20). A3: mechanism closed (2026-10-21).
   - A4: mechanisms complete in isolation (2026-10-23, `testing/A4_MECHANISM_CLOSURE.md`).
   - B1: real HA Sensor/calendar ingress verified in the isolated lab; not yet bound to an
     active generation.
-  - **C1 in progress**: Layer-2 registry generation, impact/fingerprints, archive restage
-    and Layer-4 static semantic staging are built; composed generation activation is not.
+  - **C1 in progress**: Layer-2 registry generation, impact/fingerprints, archive restage,
+    supported Layer-4 semantic fingerprints and a staged Layer-2/4 state producer union
+    are built; composed generation activation is not.
   - C2, C3, D1, D2: not started.
 
-## Current slice — uncommitted semantic composition
+## Current slice — ready for next C1 block
 
-**Composed semantic state generation + semantic input consumer impact** (Layer 4 /
-   Layer 0 §4.7). Files: new `runtime/composed_semantic_state_generation.py`,
-   `runtime/semantic_input_consumer_impact.py`, edits to
-   `runtime/semantic_static_candidate.py`, `runtime/semantic_state_generation_staging.py`,
-   their tests and `tests/v3/mutation_composed_semantic_state_generation.py`.
-   **No evidence record yet; status unknown.** Check it against CA4-161 before finishing,
-   since CA4-161 defines the resolver fingerprints this composition needs. The full
-   suite passed on this dirty worktree; type and format gates above still fail.
+The supported semantic staging and composed state producer union are complete for
+this slice; details, changed files, tests and limitations are in
+`testing/C1_COMPOSED_SEMANTIC_STATE_GENERATION.md`. Activation and bootstrap
+restaging remain unimplemented. No question is pending with the developer.
 
 ## Next action
 
-1. Reconcile CA4-161 (planning `eeeac8e5`): add its row to `CA4_RECONCILIATION.md`,
-   then finish block 2 against it (per-resolver fingerprints, kind versions), resolve
-   semantic type/format errors and commit.
-2. Then, per the last recorded plan: composed semantic generation activation; finish
-   authenticated manual-event pairing at the cycle owner; sweep the remaining
-   same-instant assumptions (overflow, frozen history, coverage) for Layer 0 §3.5.
+1. Stage the remaining validated Layer-3–7 consumer bindings needed for composed
+   impact, then bind the Layer-2/4 state producer union and semantic DAG to one
+   durable manifest and cycle-boundary activation. Handle bootstrap restaging,
+   code-upgrade invalidations and diagnostics (CA4-157/158/161).
+2. Finish authenticated manual-event pairing at the cycle owner; sweep remaining
+   same-instant assumptions (overflow and coverage) for Layer 0 §3.5.
 
 ## Known open work and limitations (not decisions)
 
@@ -66,13 +62,15 @@ answer a specific historical question, never as bootstrap.
   source age, queue overflow) are not wired; hot history cannot be certified complete.
 - Layer-3–7 validated consumer-binding exports do not exist yet
   (`testing/C1_CONSUMER_BINDING_READINESS.md`).
+- Full CA4-161 Layer-4 acceptance still needs explicit signal-slot definitions,
+  zone membership, a valid previous-cycle/parameter-bearing kind and bootstrap
+  upgrade impact. Current stagers reject unsupported shapes.
 - Calendar archive code-upgrade invalidation still needs composed bootstrap staging
   and diagnostic ownership (CA4-157/158).
 - `NoOutcome` in `SampleBinding` awaits the registered learning-family validator.
 - Opening effective-name collisions with composed locale fallback names need a
   renderer/locale source before the check is complete.
 - Mass eviction latency: accepted limitation (`IMPLEMENTATION_DECISIONS.md` S-04).
-- Two pre-existing Fusion files have format drift; focused format checks exclude them.
 - CT-4 release gate: automatic comfort-trajectory action needs frozen numerical
   calibration and reproducible evidence before release (phase D).
 
@@ -85,6 +83,8 @@ identity) were resolved by planning CA4-153–160.
 
 ## Recently completed (newest first)
 
+- Composed Layer-2/4 state staging, exact Layer-4 input impact and CA4-161
+  resolver fingerprints (`testing/C1_COMPOSED_SEMANTIC_STATE_GENERATION.md`).
 - Frozen-history multi-instant barrier (`testing/C1_FROZEN_HISTORY_MULTI_INSTANT.md`):
   23 focused passed, 3 mutants killed, full shared suite 4,528 passed.
 - `83c3773b` consumer impact wrapper, semantic Layer-4 ports, Actuator cycle pairing;
@@ -98,4 +98,3 @@ identity) were resolved by planning CA4-153–160.
 - Pure Actuator channel-state projection
   (`testing/C1_ACTUATOR_CHANNEL_STATE_PROJECTION.md`).
 - Cycle-bound intake and history bridge (`testing/C1_CYCLE_INTAKE_BRIDGE.md`).
-- Room occupancy definition staging (`testing/C1_LAYER4_ROOM_OCCUPANCY_STAGING.md`).

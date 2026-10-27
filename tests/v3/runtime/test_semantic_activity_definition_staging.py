@@ -21,7 +21,7 @@ OCC = FactValueContract("categorical", ("absent", "present"))
 ACTIVE = FactValueContract("categorical", ("active",))
 
 
-def definition(profile, *, where=ROOM, resolver_id=None, bindings=None, version=2, enabled=True):
+def definition(profile, *, where=ROOM, resolver_id=None, bindings=None, enabled=True):
     if bindings is None:
         if profile == "cooking":
             bindings = (
@@ -34,7 +34,6 @@ def definition(profile, *, where=ROOM, resolver_id=None, bindings=None, version=
     return SemanticResolverDefinition(
         resolver_id or profile,
         "activity",
-        version,
         where,
         (("activity_id", profile),),
         bindings,
@@ -55,6 +54,38 @@ def stage(*items, lower=None, semantic=None, rooms=frozenset(("office", "kitchen
         semantic_value_contracts=semantic,
         registered_room_ids=rooms,
     )
+
+
+@pytest.mark.parametrize("version", (None, 0, "2"))
+def test_core_registry_version_must_be_positive_integer(version):
+    with pytest.raises(ValueError, match="kind/version"):
+        stage_activity_definitions(
+            (definition("cooking"),),
+            core_versions={"activity": version},
+            layer2_value_contracts={("appliance.cooking_heat_source_active.cooktop", ROOM): BOOL},
+            semantic_value_contracts={},
+            registered_room_ids=frozenset(("office",)),
+        )
+
+
+def test_activity_kind_rejects_undeclared_previous_cycle_slot():
+    current = definition("cooking")
+    binding = current.input_bindings[0]
+    previous = SemanticInputBinding(
+        binding.slot_id, binding.origin, binding.fact_type, binding.where, True
+    )
+    with pytest.raises(ValueError, match="previous-cycle"):
+        stage(
+            SemanticResolverDefinition(
+                current.resolver_id,
+                current.resolver_kind_id,
+                current.scope,
+                current.claim_parameters,
+                (previous,),
+                (),
+                True,
+            )
+        )
 
 
 def test_four_profiles_stage_independent_exact_claims_and_signal_consumers():
@@ -101,7 +132,6 @@ def test_sleeping_optional_direct_anchor_is_exact_boolean_layer2_binding():
     "item,error",
     [
         (definition("unknown"), "profile"),
-        (definition("sleeping", version=3), "version"),
         (definition("relax", where=Location("casa")), "room scope"),
         (definition("working", where=Location("room", room_id="missing")), "registered"),
         (definition("relax", bindings=()), "occupancy"),
@@ -144,7 +174,6 @@ def test_duplicate_id_output_unknown_parameters_and_extra_binding_reject():
             SemanticResolverDefinition(
                 "x",
                 "activity",
-                2,
                 ROOM,
                 (("activity_id", "relax"), ("x", "y")),
                 valid.input_bindings,
@@ -155,13 +184,13 @@ def test_duplicate_id_output_unknown_parameters_and_extra_binding_reject():
     with pytest.raises(ValueError, match="claim parameters"):
         stage(
             SemanticResolverDefinition(
-                "x", "activity", 2, ROOM, (("wrong", "relax"),), valid.input_bindings, (), True
+                "x", "activity", ROOM, (("wrong", "relax"),), valid.input_bindings, (), True
             )
         )
     with pytest.raises(ValueError, match="parameters"):
         stage(
             SemanticResolverDefinition(
-                "x", "activity", 2, ROOM, valid.claim_parameters, valid.input_bindings, (1,), True
+                "x", "activity", ROOM, valid.claim_parameters, valid.input_bindings, (1,), True
             )
         )
     with pytest.raises(ValueError, match="binding"):

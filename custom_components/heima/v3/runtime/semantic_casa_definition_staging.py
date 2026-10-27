@@ -45,6 +45,7 @@ class SemanticInputBinding:
     origin: InputOrigin
     fact_type: str
     where: Location
+    previous_cycle: bool = False
 
     def __post_init__(self) -> None:
         if type(self.slot_id) is not str or not self.slot_id:
@@ -55,13 +56,14 @@ class SemanticInputBinding:
         validate_fact_type(self.fact_type)
         if type(self.where) is not Location:
             raise TypeError("Semantic binding needs an exact Location")
+        if type(self.previous_cycle) is not bool:
+            raise TypeError("Semantic previous-cycle selection must be boolean")
 
 
 @dataclass(frozen=True, slots=True)
 class SemanticResolverDefinition:
     resolver_id: str
     resolver_kind_id: str
-    implementation_version: int
     scope: Location
     claim_parameters: tuple[tuple[str, str], ...]
     input_bindings: tuple[SemanticInputBinding, ...]
@@ -75,8 +77,6 @@ class SemanticResolverDefinition:
         if type(self.resolver_kind_id) is not str or not self.resolver_kind_id:
             raise ValueError("Semantic resolver kind id must be nonempty text")
         canonical_json_bytes(self.resolver_kind_id)
-        if type(self.implementation_version) is not int or self.implementation_version < 1:
-            raise ValueError("Semantic implementation version must be positive integer")
         if type(self.scope) is not Location:
             raise TypeError("Semantic definition needs an explicit Location")
         if type(self.claim_parameters) is not tuple or type(self.parameters) is not tuple:
@@ -127,7 +127,8 @@ def stage_casa_semantic_definitions(
         output = _OUTPUTS.get(definition.resolver_kind_id)
         if output is None:
             raise ValueError("Unknown casa semantic resolver kind")
-        if core_versions.get(definition.resolver_kind_id) != definition.implementation_version:
+        version = core_versions.get(definition.resolver_kind_id)
+        if type(version) is not int or version < 1:
             raise ValueError("Semantic resolver kind/version is not registered")
         if definition.scope != _CASA:
             raise ValueError("Casa semantic resolver has illegal scope")
@@ -135,6 +136,8 @@ def stage_casa_semantic_definitions(
             raise ValueError("Casa semantic resolver has unknown claim parameters")
         if definition.parameters:
             raise ValueError("Casa semantic resolver has unknown parameters")
+        if any(binding.previous_cycle for binding in definition.input_bindings):
+            raise ValueError("Casa semantic resolver has no previous-cycle input slot")
         if not definition.enabled:
             continue
         key = (output[0], _CASA)

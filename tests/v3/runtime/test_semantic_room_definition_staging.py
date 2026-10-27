@@ -20,11 +20,10 @@ BOOL = FactValueContract("boolean")
 OCC = FactValueContract("categorical", ("absent", "present"))
 
 
-def _definition(where=LIVING, *, resolver_id="living", version=2, enabled=True, bindings=None):
+def _definition(where=LIVING, *, resolver_id="living", enabled=True, bindings=None):
     return SemanticResolverDefinition(
         resolver_id,
         "room_occupancy",
-        version,
         where,
         (),
         (SemanticInputBinding("physical", "layer2", "occupancy.physical", where),)
@@ -46,6 +45,34 @@ def _stage(*definitions, lower=None, rooms=frozenset(("living", "office"))):
     )
 
 
+@pytest.mark.parametrize("version", (None, 0, "2"))
+def test_core_registry_version_must_be_positive_integer(version):
+    with pytest.raises(ValueError, match="kind/version"):
+        stage_room_occupancy_definitions(
+            (_definition(),),
+            core_versions={"room_occupancy": version},
+            layer2_value_contracts={("occupancy.physical", LIVING): BOOL},
+            registered_room_ids=frozenset(("living",)),
+        )
+
+
+def test_room_kind_rejects_undeclared_previous_cycle_slot():
+    current = _definition()
+    previous = SemanticInputBinding("physical", "layer2", "occupancy.physical", LIVING, True)
+    with pytest.raises(ValueError, match="previous-cycle"):
+        _stage(
+            SemanticResolverDefinition(
+                current.resolver_id,
+                current.resolver_kind_id,
+                current.scope,
+                (),
+                (previous,),
+                (),
+                True,
+            )
+        )
+
+
 def test_two_rooms_stage_exact_claims_and_contracts():
     staged = _stage(_definition(OFFICE, resolver_id="office"), _definition())
     assert tuple(node.resolver_id for node in staged.dag.ordered_nodes) == ("living", "office")
@@ -59,7 +86,6 @@ def test_two_rooms_stage_exact_claims_and_contracts():
 @pytest.mark.parametrize(
     "definition,lower,rooms,error",
     [
-        (_definition(version=3), None, None, "version"),
         (_definition(Location("casa")), None, None, "room"),
         (_definition(), None, frozenset(("office",)), "registered"),
         (_definition(bindings=()), None, None, "binding"),
@@ -98,20 +124,18 @@ def test_parameters_and_unknown_kind_are_rejected():
     with pytest.raises(ValueError, match="claim parameters"):
         _stage(
             SemanticResolverDefinition(
-                "x", "room_occupancy", 2, LIVING, (("x", "y"),), valid.input_bindings, (), True
+                "x", "room_occupancy", LIVING, (("x", "y"),), valid.input_bindings, (), True
             )
         )
     with pytest.raises(ValueError, match="parameters"):
         _stage(
             SemanticResolverDefinition(
-                "x", "room_occupancy", 2, LIVING, (), valid.input_bindings, (1,), True
+                "x", "room_occupancy", LIVING, (), valid.input_bindings, (1,), True
             )
         )
     with pytest.raises(ValueError, match="kind"):
         _stage(
-            SemanticResolverDefinition(
-                "x", "unknown", 2, LIVING, (), valid.input_bindings, (), True
-            )
+            SemanticResolverDefinition("x", "unknown", LIVING, (), valid.input_bindings, (), True)
         )
 
 

@@ -32,9 +32,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="heima-v3-semantic-static-") as directory:
         work = Path(directory)
         for name in ("custom_components", "tests"):
-            shutil.copytree(
-                root / name, work / name, ignore=shutil.ignore_patterns("__pycache__")
-            )
+            shutil.copytree(root / name, work / name, ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copyfile(root / "pytest-v3.ini", work / "pytest-v3.ini")
         source = work / MODULE
         original = (root / MODULE).read_text()

@@ -66,6 +66,7 @@ class RegisteredIndirectRoute:
     legal_scopes: frozenset[ScopeKind]
     positive_assertion: str
     confidence_kind: str
+    contract_version: int = 1
 
     def __post_init__(self) -> None:
         for value in (
@@ -78,6 +79,8 @@ class RegisteredIndirectRoute:
             if type(value) is not str or not value:
                 raise ValueError("Signal route identifiers require nonempty primitive text")
             canonical_json_bytes(value)
+        if type(self.contract_version) is not int or self.contract_version < 1:
+            raise ValueError("Signal contract version must be a positive integer")
         _parameters(self.claim_parameters)
         if type(self.legal_scopes) is not frozenset:
             raise TypeError("Signal route scopes need an immutable set")
@@ -106,6 +109,7 @@ class StagedSignalConsumer:
 class ExactSignalRoute:
     contract_id: str
     resolver_id: str
+    contract_version: int
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -162,7 +166,11 @@ def stage_semantic_signal_routes(
         target_key = (consumer.resolver_kind_id, consumer.claim_parameters, consumer.scope)
         if target_key in routes:
             raise ValueError("Duplicate exact signal target")
-        routes[target_key] = ExactSignalRoute(candidate_contract.contract_id, consumer.resolver_id)
+        routes[target_key] = ExactSignalRoute(
+            candidate_contract.contract_id,
+            consumer.resolver_id,
+            candidate_contract.contract_version,
+        )
     result = object.__new__(StagedSemanticSignalRoutes)
     object.__setattr__(result, "by_target", MappingProxyType(routes))
     return result

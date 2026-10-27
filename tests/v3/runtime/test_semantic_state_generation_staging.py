@@ -65,15 +65,13 @@ def staged(definitions=None):
     return lower, semantic
 
 
-def prepare(lower, semantic, *, fingerprints=None, manifest_override=None):
+def prepare(lower, semantic, *, manifest_override=None):
     return stage_semantic_state_generation(
         lower,
         semantic,
-        manifest(lower.definition_fingerprint) if manifest_override is None else manifest_override,
-        semantic_generation_fingerprint=FP,
-        resolver_execution_fingerprints={"room": FP, "sleep": "b" * 64}
-        if fingerprints is None
-        else fingerprints,
+        manifest(lower.definition_fingerprint, semantic.generation_fingerprint)
+        if manifest_override is None
+        else manifest_override,
     )
 
 
@@ -90,7 +88,11 @@ def test_exact_composition_and_fenced_semantic_ports():
     fact = port.build(value="present", when=WHEN, correlation_id="cycle", confidence=1.0).fact
     assert fact.how.source.kind == "semantic_resolver"
     assert fact.how.source.source_id == "room"
-    assert fact.how.source.configuration_fingerprint == FP
+    assert fact.how.source.configuration_fingerprint == next(
+        item.execution_fingerprint
+        for item in semantic.resolved_definitions
+        if item.definition.resolver_id == "room"
+    )
     inactive = active.bind(semantic.state_claims[0], lambda: None)
     with pytest.raises(InactiveProducerGeneration):
         inactive.build(value="present", when=WHEN, correlation_id="cycle", confidence=1.0)
@@ -102,33 +104,19 @@ def test_manifest_and_fingerprint_inventory_must_match_candidate():
         prepare(
             lower,
             semantic,
-            manifest_override=manifest(lower.definition_fingerprint, layer2_id="old"),
+            manifest_override=manifest(
+                lower.definition_fingerprint, semantic.generation_fingerprint, layer2_id="old"
+            ),
         )
     with pytest.raises(ValueError, match="Layer-2 fingerprint"):
         prepare(lower, semantic, manifest_override=manifest("wrong"))
     with pytest.raises(ValueError, match="Layer-4 fingerprint"):
         prepare(lower, semantic, manifest_override=manifest(lower.definition_fingerprint, "other"))
-    with pytest.raises(ValueError, match="SHA-256"):
-        stage_semantic_state_generation(
-            lower,
-            semantic,
-            manifest(lower.definition_fingerprint, "g" * 64),
-            semantic_generation_fingerprint="g" * 64,
-            resolver_execution_fingerprints={"room": FP, "sleep": FP},
-        )
-    with pytest.raises(ValueError, match="resolver fingerprints"):
-        prepare(lower, semantic, fingerprints={"room": FP})
-    with pytest.raises(ValueError, match="resolver fingerprints"):
-        prepare(lower, semantic, fingerprints={"room": FP, "sleep": FP, "extra": FP})
-    with pytest.raises(ValueError, match="SHA-256"):
-        prepare(lower, semantic, fingerprints={"room": "not-a-digest", "sleep": FP})
-    with pytest.raises(ValueError, match="SHA-256"):
-        prepare(lower, semantic, fingerprints={"room": "a" * 63, "sleep": FP})
 
 
 def test_empty_semantic_generation_has_only_layer2_claims_and_no_ports():
     lower, semantic = staged(())
-    prepared = prepare(lower, semantic, fingerprints={})
+    prepared = prepare(lower, semantic)
     assert prepared.composition.state_claims == lower.producers.state_claims
     assert prepared.semantic_claims == ()
     with pytest.raises(ValueError, match="not prepared"):
@@ -144,7 +132,7 @@ def test_casa_transition_events_share_exact_semantic_owner():
         (SemanticInputBinding("household", "layer2", "presence.household", casa),),
     )
     lower, semantic = staged((presence,))
-    prepared = prepare(lower, semantic, fingerprints={"presence": FP})
+    prepared = prepare(lower, semantic)
     assert {
         event.fact_type
         for event in prepared.composition.event_claims
@@ -162,18 +150,15 @@ def test_invalid_snapshot_shapes_reject_before_preparation():
         stage_semantic_state_generation(
             object(),
             semantic,
-            manifest(lower.definition_fingerprint),
-            semantic_generation_fingerprint=FP,
-            resolver_execution_fingerprints={"room": FP, "sleep": FP},
+            manifest(lower.definition_fingerprint, semantic.generation_fingerprint),
         )
-    with pytest.raises(TypeError, match="mapping"):
-        stage_semantic_state_generation(
-            lower,
-            semantic,
-            manifest(lower.definition_fingerprint),
-            semantic_generation_fingerprint=FP,
-            resolver_execution_fingerprints=None,
-        )
+
+
+def test_missing_resolved_member_rejects_inconsistent_static_candidate():
+    lower, semantic = staged()
+    object.__setattr__(semantic, "resolved_definitions", ())
+    with pytest.raises(ValueError, match="Resolved resolver fingerprints"):
+        prepare(lower, semantic)
 
 
 def test_competing_layer2_type_claim_rejects_semantic_generation():
@@ -189,7 +174,7 @@ def test_competing_layer2_type_claim_rejects_semantic_generation():
         lower, (presence,), core_versions=VERSIONS, indirect_contracts=()
     )
     with pytest.raises(ValueError, match="Overlapping fact claims"):
-        prepare(lower, semantic, fingerprints={"presence": FP})
+        prepare(lower, semantic)
 
 
 @settings(max_examples=12, deadline=None)

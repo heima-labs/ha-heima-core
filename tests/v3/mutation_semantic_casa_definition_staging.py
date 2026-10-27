@@ -14,10 +14,15 @@ TEST = "tests/v3/runtime/test_semantic_casa_definition_staging.py"
 MUTATIONS = (
     (
         "kind_version",
-        "if core_versions.get(definition.resolver_kind_id) != definition.implementation_version:",
+        "if type(version) is not int or version < 1:",
         "if False:",
     ),
     ("exact_scope", "if definition.scope != _CASA:", "if False:"),
+    (
+        "previous_cycle_slot",
+        "if any(binding.previous_cycle for binding in definition.input_bindings):",
+        "if False:",
+    ),
     ("typed_input", "if actual_contract != value_contract:", "if False:"),
     ("upstream_dependency", "upstream.append(key)", "pass"),
 )

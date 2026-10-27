@@ -21,7 +21,7 @@ VERSIONS = {"casa_occupancy": 2, "presence": 3, "occupied_without_residents": 4}
 LOWER = {("occupancy.physical", CASA): BOOL, ("presence.household", CASA): BOOL}
 
 
-def _definition(kind, resolver_id=None, *, bindings=None, scope=CASA, version=None, enabled=True):
+def _definition(kind, resolver_id=None, *, bindings=None, scope=CASA, enabled=True):
     expected = {
         "casa_occupancy": (SemanticInputBinding("physical", "layer2", "occupancy.physical", CASA),),
         "presence": (SemanticInputBinding("household", "layer2", "presence.household", CASA),),
@@ -33,7 +33,6 @@ def _definition(kind, resolver_id=None, *, bindings=None, scope=CASA, version=No
     return SemanticResolverDefinition(
         resolver_id or kind,
         kind,
-        VERSIONS[kind] if version is None else version,
         scope,
         (),
         expected[kind] if bindings is None else bindings,
@@ -73,7 +72,6 @@ def test_three_casa_definitions_bind_exact_types_and_stage_dag():
 @pytest.mark.parametrize(
     "definition,lower,error",
     [
-        (_definition("presence", version=4), LOWER, "version"),
         (_definition("presence", scope=ROOM), LOWER, "scope"),
         (_definition("presence", bindings=()), LOWER, "binding"),
         (
@@ -106,12 +104,23 @@ def test_duplicate_definition_or_output_rejects_and_disabled_is_excluded():
 
 def test_claim_parameters_and_runtime_parameters_are_closed_for_casa():
     valid = _definition("presence")
+    with pytest.raises(ValueError, match="previous-cycle"):
+        _stage(
+            SemanticResolverDefinition(
+                valid.resolver_id,
+                valid.resolver_kind_id,
+                CASA,
+                (),
+                (SemanticInputBinding("household", "layer2", "presence.household", CASA, True),),
+                (),
+                True,
+            )
+        )
     with pytest.raises(ValueError, match="claim parameters"):
         _stage(
             SemanticResolverDefinition(
                 valid.resolver_id,
                 valid.resolver_kind_id,
-                valid.implementation_version,
                 CASA,
                 (("activity_id", "sleeping"),),
                 valid.input_bindings,
@@ -124,7 +133,6 @@ def test_claim_parameters_and_runtime_parameters_are_closed_for_casa():
             SemanticResolverDefinition(
                 valid.resolver_id,
                 valid.resolver_kind_id,
-                valid.implementation_version,
                 CASA,
                 (),
                 valid.input_bindings,
@@ -141,7 +149,6 @@ def test_resolver_id_mcdc_rejects_wrong_type_or_empty_text(resolver_id):
         SemanticResolverDefinition(
             resolver_id,
             valid.resolver_kind_id,
-            valid.implementation_version,
             CASA,
             (),
             valid.input_bindings,
@@ -150,19 +157,21 @@ def test_resolver_id_mcdc_rejects_wrong_type_or_empty_text(resolver_id):
         )
 
 
-@pytest.mark.parametrize("version", [0, "3"])
-def test_version_mcdc_rejects_nonpositive_or_noninteger(version):
-    with pytest.raises(ValueError, match="implementation version"):
-        _definition("presence", version=version)
+@pytest.mark.parametrize("version", [0, "3", None])
+def test_core_version_mcdc_rejects_nonpositive_noninteger_or_missing(version):
+    with pytest.raises(ValueError, match="kind/version"):
+        stage_casa_semantic_definitions(
+            (_definition("presence"),),
+            core_versions={"presence": version},
+            layer2_value_contracts=LOWER,
+        )
 
 
 def test_unknown_kind_and_binding_origin_reject():
     valid = _definition("presence")
     with pytest.raises(ValueError, match="Unknown casa"):
         _stage(
-            SemanticResolverDefinition(
-                "other", "unknown", 1, CASA, (), valid.input_bindings, (), True
-            )
+            SemanticResolverDefinition("other", "unknown", CASA, (), valid.input_bindings, (), True)
         )
     with pytest.raises(ValueError, match="binding"):
         _stage(

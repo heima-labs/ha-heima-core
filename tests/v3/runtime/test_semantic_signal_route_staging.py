@@ -1,5 +1,7 @@
 """Freeze the four approved indirect-signal routes to exact semantic scopes."""
 
+from dataclasses import replace
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -51,11 +53,18 @@ def test_same_signal_type_routes_two_distinct_contracts_to_exact_claims():
     )
     staged = stage_semantic_signal_routes((sleep, occupancy), consumers)
     assert staged.by_target[("room_occupancy", (), ROOM_A)].contract_id == occupancy.contract_id
+    assert staged.by_target[("room_occupancy", (), ROOM_A)].contract_version == 1
     assert (
         staged.by_target[("activity", (("activity_id", "sleeping"),), ROOM_B)].resolver_id
         == "sleep_bedroom"
     )
     assert ("room_occupancy", (), ROOM_B) not in staged.by_target
+
+
+@pytest.mark.parametrize("version", (None, 0, True, "2"))
+def test_signal_contract_version_must_be_positive_integer(version):
+    with pytest.raises(ValueError, match="contract version"):
+        replace(_contract(), contract_version=version)
 
 
 @pytest.mark.parametrize("profile", ["sleeping", "relax", "working"])

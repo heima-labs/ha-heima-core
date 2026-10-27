@@ -62,7 +62,8 @@ def stage_room_occupancy_definitions(
         seen_ids.add(definition.resolver_id)
         if definition.resolver_kind_id != _KIND:
             raise ValueError("Unknown room semantic resolver kind")
-        if core_versions.get(_KIND) != definition.implementation_version:
+        version = core_versions.get(_KIND)
+        if type(version) is not int or version < 1:
             raise ValueError("Room semantic resolver kind/version is not registered")
         where = definition.scope
         if where.scope != "room":
@@ -73,6 +74,8 @@ def stage_room_occupancy_definitions(
             raise ValueError("Room occupancy has unknown claim parameters")
         if definition.parameters:
             raise ValueError("Room occupancy has unknown parameters")
+        if any(binding.previous_cycle for binding in definition.input_bindings):
+            raise ValueError("Room occupancy has no previous-cycle input slot")
         if not definition.enabled:
             continue
         key = ("occupancy", where)

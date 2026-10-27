@@ -24,12 +24,12 @@ MUTATIONS = (
     ),
     (
         "layer4_fingerprint",
-        "if manifest.layers[2].definition_fingerprint != semantic_generation_fingerprint:",
+        "if manifest.layers[2].definition_fingerprint != semantic.generation_fingerprint:",
         "if False:",
     ),
     (
         "resolver_set",
-        "if resolver_execution_fingerprints.keys() != resolver_ids:",
+        "if not resolver_ids <= resolved.keys():",
         "if False:",
     ),
     (

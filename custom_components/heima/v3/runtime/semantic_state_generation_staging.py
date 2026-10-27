@@ -1,6 +1,5 @@
 """Prepare exact Layer-4 state ports inside a composed claim generation."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import cast
 
@@ -29,31 +28,20 @@ class StagedSemanticStateGeneration:
 
     composition: ComposedFactProducers
     semantic_claims: tuple[StaticStateClaim, ...]
+    semantic_registrations: tuple[FixedStateProducerRegistration, ...]
     producers: PreparedStateProducerGeneration
-
-
-def _digest(value: object) -> None:
-    if (
-        type(value) is not str
-        or len(value) != 64
-        or any(character not in "0123456789abcdef" for character in value)
-    ):
-        raise ValueError("Resolver execution fingerprint needs lowercase SHA-256 hex")
 
 
 def stage_semantic_state_generation(
     layer2: RegistryCandidate,
     semantic: StagedSemanticStaticCandidate,
     manifest: ComposedGenerationManifest,
-    *,
-    semantic_generation_fingerprint: str,
-    resolver_execution_fingerprints: Mapping[str, str],
 ) -> StagedSemanticStateGeneration:
     """Compose exact claims and prepare fenced ports without installing them.
 
-    The trusted semantic definition owner supplies its generation and per-resolver
-    fingerprints. This pass checks their identities and manifest binding; it does
-    not calculate fingerprints, perform a durable commit, or activate pointers.
+    The static candidate owns the resolved kind versions and canonical
+    fingerprints. This pass binds them to the manifest; it does not perform a
+    durable commit or activate pointers.
     The returned producer snapshot has only Layer-4 registrations. A later owner
     must assemble Layer-2 and Layer-4 registrations before a composed swap.
     """
@@ -66,18 +54,14 @@ def stage_semantic_state_generation(
         raise ValueError("Layer-2 generation id differs from candidate")
     if manifest.layers[0].definition_fingerprint != layer2.definition_fingerprint:
         raise ValueError("Layer-2 fingerprint differs from candidate")
-    if manifest.layers[2].definition_fingerprint != semantic_generation_fingerprint:
+    if manifest.layers[2].definition_fingerprint != semantic.generation_fingerprint:
         raise ValueError("Layer-4 fingerprint differs from candidate")
-    _digest(semantic_generation_fingerprint)
-    if not isinstance(resolver_execution_fingerprints, Mapping):
-        raise TypeError("Resolver fingerprints need a mapping")
 
     nodes = semantic.dag.ordered_nodes
     resolver_ids = {node.resolver_id for node in nodes}
-    if resolver_execution_fingerprints.keys() != resolver_ids:
-        raise ValueError("Exact resolver fingerprints differ from semantic claims")
-    for fingerprint in resolver_execution_fingerprints.values():
-        _digest(fingerprint)
+    resolved = {item.definition.resolver_id: item for item in semantic.resolved_definitions}
+    if not resolver_ids <= resolved.keys():
+        raise ValueError("Resolved resolver fingerprints differ from semantic claims")
     claims = tuple(node.output for node in nodes)
     if (
         claims != semantic.state_claims
@@ -117,11 +101,11 @@ def stage_semantic_state_generation(
                 node.resolver_id,
                 None,
                 "heima",
-                resolver_execution_fingerprints[node.resolver_id],
+                resolved[node.resolver_id].execution_fingerprint,
                 None,
             ),
         )
         for node in nodes
     )
     producers = prepare_state_producer_generation(manifest, composition, registrations)
-    return StagedSemanticStateGeneration(composition, claims, producers)
+    return StagedSemanticStateGeneration(composition, claims, registrations, producers)

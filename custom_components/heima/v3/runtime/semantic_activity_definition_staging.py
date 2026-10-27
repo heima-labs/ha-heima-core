@@ -76,7 +76,8 @@ def stage_activity_definitions(
         seen_ids.add(definition.resolver_id)
         if definition.resolver_kind_id != "activity":
             raise ValueError("Unknown activity resolver kind")
-        if core_versions.get("activity") != definition.implementation_version:
+        version = core_versions.get("activity")
+        if type(version) is not int or version < 1:
             raise ValueError("Activity resolver kind/version is not registered")
         where = definition.scope
         if where.scope != "room":
@@ -93,6 +94,8 @@ def stage_activity_definitions(
             raise ValueError("Unknown activity profile")
         if definition.parameters:
             raise ValueError("Activity has unknown parameters")
+        if any(binding.previous_cycle for binding in definition.input_bindings):
+            raise ValueError("Activity has no previous-cycle input slot")
         if not definition.enabled:
             continue
         key = (f"activity.{profile}", where)

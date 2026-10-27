@@ -14,10 +14,15 @@ TEST = "tests/v3/runtime/test_semantic_activity_definition_staging.py"
 MUTATIONS = (
     (
         "version",
-        'if core_versions.get("activity") != definition.implementation_version:',
+        "if type(version) is not int or version < 1:",
         "if False:",
     ),
     ("scope", 'if where.scope != "room":', "if False:"),
+    (
+        "previous_cycle_slot",
+        "if any(binding.previous_cycle for binding in definition.input_bindings):",
+        "if False:",
+    ),
     ("input_contract", "if actual != expected:", "if False:"),
     ("signal_consumer", "if profile in _SIGNAL_PROFILES:", "if False:"),
     ("ca4160_family", "not fact_type.startswith(_COOKING_PREFIX)", "False"),

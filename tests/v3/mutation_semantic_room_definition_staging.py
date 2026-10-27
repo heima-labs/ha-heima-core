@@ -14,6 +14,11 @@ TEST = "tests/v3/runtime/test_semantic_room_definition_staging.py"
 MUTATIONS = (
     ("registered_room", "if where.room_id not in registered_room_ids:", "if False:"),
     (
+        "previous_cycle_slot",
+        "if any(binding.previous_cycle for binding in definition.input_bindings):",
+        "if False:",
+    ),
+    (
         "exact_binding",
         '"physical",\n            "layer2",',
         '"other",\n            "layer2",',
