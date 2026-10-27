@@ -19,12 +19,12 @@ answer a specific historical question, never as bootstrap.
 
 ## Verified state — 2026-10-27
 
-- Implementation: branch `feat/v3-implementation`; frozen-history multi-instant block
-  committed as `47dc6c96`, followed by composed semantic state generation and
-  CA4-161 resolver-fingerprint staging in this slice. Latest full V3 suite:
-  4,547 passed (seed 3145); Ruff lint and format, mypy on 249 sources and
-  `git diff --check` passed. Relevant targeted mutation scripts passed. No live
-  HA test in these blocks.
+- Implementation: branch `feat/v3-implementation`; frozen-history multi-instant
+  block `47dc6c96` and composed semantic state generation/CA4-161 block
+  `0da2432e` are committed. Exact Layer-4 upstream semantic consumer impact is
+  verified in this slice. Latest full V3 suite: 4,556 passed (seed 3145);
+  Ruff lint/format, mypy on 250 sources and two targeted mutants passed.
+  No live HA test in this block.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
   reconciliation now includes CA4-161, with remaining C1 acceptance noted in
@@ -42,17 +42,19 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-The supported semantic staging and composed state producer union are complete for
-this slice; details, changed files, tests and limitations are in
-`testing/C1_COMPOSED_SEMANTIC_STATE_GENERATION.md`. Activation and bootstrap
-restaging remain unimplemented. No question is pending with the developer.
+Layer-4 exact upstream semantic input impact is complete for the supported
+staged graph; `testing/C1_SEMANTIC_UPSTREAM_IMPACT.md` records code, tests and
+limits. Activation and bootstrap restaging remain unimplemented. No question
+is pending with the developer.
 
 ## Next action
 
 1. Stage the remaining validated Layer-3–7 consumer bindings needed for composed
-   impact, then bind the Layer-2/4 state producer union and semantic DAG to one
-   durable manifest and cycle-boundary activation. Handle bootstrap restaging,
-   code-upgrade invalidations and diagnostics (CA4-157/158/161).
+   impact, including Layer-4 signal/previous-cycle support when its real stager
+   exists. Integrate the Layer-2 and Layer-4 impact sources, then bind the
+   Layer-2/4 state producer union and semantic DAG to one durable manifest and
+   cycle-boundary activation. Handle bootstrap restaging, code-upgrade
+   invalidations and diagnostics (CA4-157/158/161).
 2. Finish authenticated manual-event pairing at the cycle owner; sweep remaining
    same-instant assumptions (overflow and coverage) for Layer 0 §3.5.
 
@@ -83,6 +85,8 @@ identity) were resolved by planning CA4-153–160.
 
 ## Recently completed (newest first)
 
+- Exact upstream Layer-4 semantic consumer impact
+  (`testing/C1_SEMANTIC_UPSTREAM_IMPACT.md`).
 - Composed Layer-2/4 state staging, exact Layer-4 input impact and CA4-161
   resolver fingerprints (`testing/C1_COMPOSED_SEMANTIC_STATE_GENERATION.md`).
 - Frozen-history multi-instant barrier (`testing/C1_FROZEN_HISTORY_MULTI_INSTANT.md`):
@@ -97,4 +101,3 @@ identity) were resolved by planning CA4-153–160.
 - Clock-gap intents in hot continuity (`testing/C1_CLOCK_GAP_HOT_CONTINUITY.md`).
 - Pure Actuator channel-state projection
   (`testing/C1_ACTUATOR_CHANNEL_STATE_PROJECTION.md`).
-- Cycle-bound intake and history bridge (`testing/C1_CYCLE_INTAKE_BRIDGE.md`).
