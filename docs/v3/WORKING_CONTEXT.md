@@ -8451,3 +8451,17 @@ freshness, process-interruption closure, source-age and queue-overflow gap
 reporting remain separate. No live HA test, planning edit, push or merge.
 Next: wire this bridge into the active coordinator and add the remaining
 truthful gap reporters before certifying complete hot history.
+
+## Checkpoint — exact Layer-2 contracts for semantic staging, 2026-10-27
+
+Planning `b74eb49b` stayed clean/read only. A semantic staging adapter now
+freezes the staged registry candidate's exact Layer-2 value-contract map
+and verifies that its keys match every Layer-2 state claim. The result is
+immutable and detached; Layer-0 Actuator channel-state claims cannot be
+silently treated as Layer-2 inputs. An absent, extra or wrong-type contract
+rejects the handoff. Five focused and 4,439 shared full V3 tests passed
+with seed 3145; three selected isolated mutants were killed. Ruff
+lint/format, mypy 239 sources and diff check passed. Evidence:
+`testing/C1_LAYER2_SEMANTIC_CONTRACT_INVENTORY.md`. No live HA test,
+planning edit, push or merge. Next: pass this inventory into the casa and
+room definition stagers when composing an atomic semantic candidate.
