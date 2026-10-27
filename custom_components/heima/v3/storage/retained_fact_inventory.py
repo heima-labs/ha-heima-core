@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from sqlite3 import Connection
 
 from ..contracts.house_facts import HouseFact
-from ..contracts.instants import EvidenceInstant
+from ..contracts.instants import EvidenceInstant, validate_instant
 from ..contracts.location import location_key_json
 from ..runtime.state_acceptance import AppendOrder
 from .queued_fact_codec import FactValueDecoder, decode_queued_fact
@@ -65,7 +65,7 @@ def read_retained_facts(
         if (
             decoded.order != AppendOrder(cycle_id, ordinal)
             or (fact_type is not None and decoded.fact.fact_type != fact_type)
-            or decoded.fact.when != completed_at
+            or decoded.fact.when > validate_instant(completed_at)
         ):
             raise ValueError("Retention inventory found a conflicting fact or cycle marker")
         cursor = connection.execute(

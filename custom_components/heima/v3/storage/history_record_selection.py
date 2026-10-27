@@ -6,6 +6,7 @@ from sqlite3 import Connection
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.history_intervals import HistoryInterval
 from ..contracts.house_facts import HouseFact
+from ..contracts.instants import validate_instant
 from ..contracts.location import Location
 from ..runtime.queue_loss import LossStreamBinding, validate_loss_stream_bindings
 from ..runtime.state_acceptance import AppendOrder
@@ -157,7 +158,7 @@ class ReadHistoryRecords:
             decoded.order != AppendOrder(cycle_id, ordinal)
             or decoded.fact.fact_type != binding.fact_type
             or decoded.fact.where != binding.where
-            or decoded.fact.when != completed_at
+            or decoded.fact.when > validate_instant(completed_at)
         ):
             raise ValueError("Durable history row differs from its index or cycle marker")
         return SelectedFact(decoded.fact, decoded.order, run_id)

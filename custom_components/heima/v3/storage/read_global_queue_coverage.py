@@ -107,8 +107,8 @@ def _seed_instant(
     ) != location_key_json(binding.where):
         raise ValueError("Historical seed fact belongs to another state stream")
     when = validate_instant(fact.get("when"))
-    if when != validate_instant(fact_row[2]):
-        raise ValueError("Historical seed instant differs from its committed cycle")
+    if when > validate_instant(fact_row[2]):
+        raise ValueError("Historical seed instant exceeds its committed cycle")
     if when < epoch.invalidated_at:
         raise ValueError("Historical seed fact predates invalidation")
     return when

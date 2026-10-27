@@ -16,6 +16,7 @@ from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
 from custom_components.heima.v3.runtime.queue_loss import LossStreamBinding
 from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
+from custom_components.heima.v3.storage.retained_fact_inventory import read_retained_facts
 from custom_components.heima.v3.storage.sqlite_cycle_batch import (
     CycleFactBatchWrite,
     prepare_cycle_batch_schema,
@@ -86,6 +87,33 @@ def rows(writer):
     return writer.run(
         lambda db: tuple(db.execute("SELECT cycle_id, kind FROM cycle_facts_v1 ORDER BY cycle_id"))
     )
+
+
+def test_retention_inventory_accepts_fact_before_completion_and_rejects_future_fact(tmp_path):
+    writer = owner(tmp_path / "multi-instant-retention.db")
+    fact = build_house_fact(
+        fact_type="light.on",
+        value=True,
+        where=CASA,
+        when=at(1),
+        source=FactSource("sensor", "sensor.light", correlation_id="cycle-1"),
+        confidence=1,
+    ).fact
+    item = prepare_pending_fact(fact, AppendOrder(1, 1), "state")
+    writer.run(CycleFactBatchWrite("run", CycleCommitMarker(1, at(2)), (item,)))
+    assert [
+        row.fact.when
+        for row in writer.run(
+            lambda db: read_retained_facts(db, "light.on", lambda _type, value: value)
+        )
+    ] == [at(1)]
+    writer.run(
+        lambda db: db.execute(
+            "UPDATE cycle_commit_markers_v1 SET completed_at = ?", (at(0),)
+        ).close()
+    )
+    with pytest.raises(ValueError, match="cycle marker"):
+        writer.run(lambda db: read_retained_facts(db, "light.on", lambda _type, value: value))
 
 
 def test_time_prunes_superseded_state_and_old_event_but_protects_stable_state(tmp_path):

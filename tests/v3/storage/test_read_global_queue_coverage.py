@@ -93,9 +93,14 @@ def seed_fact(*, when=12, cycle=12, fact_type="signal"):
     return prepare_pending_fact(fact, AppendOrder(cycle, 1), "state")
 
 
-def add_seed(owner, marker, item, epoch_id="epoch"):
+def add_seed(owner, marker, item, epoch_id="epoch", *, completed_when=None):
     batch = CycleFactBatchWrite(
-        "run", CycleCommitMarker(item.candidate.order.cycle_id, item.fact.when), (item,)
+        "run",
+        CycleCommitMarker(
+            item.candidate.order.cycle_id,
+            item.fact.when if completed_when is None else at(completed_when),
+        ),
+        (item,),
     )
 
     def transaction(connection):
@@ -103,6 +108,15 @@ def add_seed(owner, marker, item, epoch_id="epoch"):
         BaselineSeedWrite(epoch_id, marker, "run", item)(connection)
 
     owner.run(transaction)
+
+
+def test_seed_fact_before_completion_marker_recovers_at_fact_instant(tmp_path):
+    owner = writer(tmp_path / "seed-multi-instant.db")
+    marker = epoch()
+    owner.run(GlobalEpochWrite("epoch", marker))
+    close(owner)
+    add_seed(owner, marker, seed_fact(), completed_when=13)
+    assert read(owner, 12, 20).status == "complete"
 
 
 def close(owner, epoch_id="epoch", *, when=10, cycle=10):
@@ -195,7 +209,7 @@ def test_seed_from_wrong_invalidation_generation_is_unknown(tmp_path):
     [
         "DELETE FROM cycle_facts_v1",
         "DELETE FROM cycle_commit_markers_v1",
-        "UPDATE cycle_commit_markers_v1 SET completed_at = '2026-10-17T00:00:13.000000+00:00'",
+        "UPDATE cycle_commit_markers_v1 SET completed_at = '2026-10-17T00:00:11.000000+00:00'",
         "UPDATE cycle_facts_v1 SET fact_bytes = X'00'",
         "UPDATE cycle_facts_v1 SET kind = 'event'",
     ],

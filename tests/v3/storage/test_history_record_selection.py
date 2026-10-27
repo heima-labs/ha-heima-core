@@ -49,20 +49,52 @@ def writer(path, *, index=True):
     return owner
 
 
-def item(*, cycle, ordinal, kind="state", value=True, where=None):
+def item(*, cycle, ordinal, kind="state", value=True, where=None, when=None):
     fact = build_house_fact(
         fact_type="signal" if kind == "state" else "signal.event",
         value=value,
         where=Location("casa") if where is None else where,
-        when=at(cycle),
+        when=at(cycle) if when is None else at(when),
         source=FactSource("sensor", "sensor.a", correlation_id=f"cycle-{cycle}"),
         confidence=1,
     ).fact
     return prepare_pending_fact(fact, AppendOrder(cycle, ordinal), kind)
 
 
-def batch(owner, cycle, *items):
-    owner.run(CycleFactBatchWrite("run", CycleCommitMarker(cycle, at(cycle)), tuple(items)))
+def batch(owner, cycle, *items, completed_at=None):
+    owner.run(
+        CycleFactBatchWrite(
+            "run",
+            CycleCommitMarker(cycle, at(cycle) if completed_at is None else at(completed_at)),
+            tuple(items),
+        )
+    )
+
+
+def test_history_selects_earlier_fact_with_later_completion_marker(tmp_path):
+    owner = writer(tmp_path / "multi-instant.db")
+    batch(owner, 10, item(cycle=10, ordinal=1, when=10.5), completed_at=11)
+    (selected,) = read(owner, 10, 11)
+    assert [row.fact.when for row in selected.records] == [at(10.5)]
+
+
+def test_history_rejects_fact_after_its_completion_marker(tmp_path):
+    owner = writer(tmp_path / "future-fact.db")
+    batch(owner, 10, item(cycle=10, ordinal=1, when=11), completed_at=10)
+    with pytest.raises(ValueError, match="cycle marker"):
+        read(owner, 10, 11)
+
+
+@seed(3145)
+@settings(max_examples=12, deadline=None)
+@given(st.integers(min_value=0, max_value=6))
+def test_property_later_completion_keeps_fact_at_its_own_instant(delay):
+    with TemporaryDirectory() as directory:
+        owner = writer(Path(directory) / "multi-instant-property.db")
+        batch(owner, 10, item(cycle=10, ordinal=1, kind="event"), completed_at=10 + delay)
+        (selected,) = read(owner, 10, 16, (EVENT,))
+        assert [row.fact.when for row in selected.records] == [at(10)]
+        owner.close()
 
 
 def read(owner, start, end, bindings=(STATE,), *, include_start=True, include_end=True):
@@ -136,7 +168,7 @@ def test_orphan_fact_and_mismatched_cycle_marker_fail_closed(tmp_path):
     batch(owner, 5, item(cycle=5, ordinal=1))
     owner.run(
         lambda connection: connection.execute(
-            "UPDATE cycle_commit_markers_v1 SET completed_at = ?", (at(6),)
+            "UPDATE cycle_commit_markers_v1 SET completed_at = ?", (at(4),)
         )
     )
     with pytest.raises(ValueError, match="cycle marker"):

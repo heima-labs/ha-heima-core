@@ -30,7 +30,7 @@ MUTATIONS = (
     ),
     (
         "ignore_marker_mismatch",
-        "or decoded.fact.when != completed_at",
+        "or decoded.fact.when > validate_instant(completed_at)",
         "or False",
         "test_orphan_fact_and_mismatched_cycle_marker_fail_closed",
     ),
