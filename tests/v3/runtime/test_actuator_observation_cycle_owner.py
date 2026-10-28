@@ -20,12 +20,17 @@ from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.actuator_channel_state_claims import (
     actuator_channel_state_claims,
 )
+from custom_components.heima.v3.runtime.actuator_observation_cycle_ingress import (
+    ActuatorObservationCycleIngress,
+)
 from custom_components.heima.v3.runtime.actuator_observation_cycle_owner import (
     ActuatorObservationCycleOwner,
 )
 from custom_components.heima.v3.runtime.actuator_observation_edge import (
+    ActuatorObservationEdgeNormalizer,
     CanonicalChannelObservation,
     NormalizedActuatorObservationEdge,
+    VerifiedObservationOrigin,
 )
 from custom_components.heima.v3.runtime.actuator_staging import (
     ActuatorChannel,
@@ -207,6 +212,124 @@ def _edge(origin="manual", proof="direct_authenticated_command", *, edge_id="edg
         origin,
         proof,
     )
+
+
+@pytest.mark.asyncio
+async def test_canonical_ingress_pairs_manual_change_after_barrier_baseline(tmp_path):
+    owner, _, queue, host, runner, lease, states, events, claim, _ = _setup(
+        tmp_path / "ingress.sqlite3"
+    )
+    normalizer = ActuatorObservationEdgeNormalizer()
+    ingress = ActuatorObservationCycleIngress(normalizer, owner, owner._coordinator, lease)
+    baseline = CanonicalChannelObservation("lamp", "on_off", (("power", "false"),), EDGE_WHEN)
+    changed = CanonicalChannelObservation("lamp", "on_off", (("power", "true"),), EDGE_WHEN)
+    try:
+        first = ingress.observe(baseline, VerifiedObservationOrigin("unknown", "none"))
+        assert first is not None and first.fact.when == BARRIER
+        assert ingress.observe(baseline, VerifiedObservationOrigin("unknown", "none")) is None
+        second = ingress.observe(
+            changed,
+            VerifiedObservationOrigin("manual", "direct_authenticated_command"),
+            user_actor=UserActor("resident", False),
+        )
+        assert second is not None and second.fact.when == BARRIER
+        assert second.fact.value["changed_facets"] == ("power",)
+        (event,) = events.records(EVENT_STREAM)
+        assert event.fact.when == second.fact.when
+        assert event.fact.value["control_edge_id"] == second.fact.value["control_edge_id"]
+        assert len(states.records(state_identity_key(claim.fact_type, ROOM))) == 2
+        assert len(queue.pending_orders) == 3
+        ingress.unavailable("lamp", "on_off")
+        assert not normalizer.has_baseline("lamp", "on_off")
+        recovered = ingress.observe(baseline, VerifiedObservationOrigin("unknown", "none"))
+        assert recovered is not None and recovered.fact.value["origin"] == "initial"
+        assert len(events.records(EVENT_STREAM)) == 1
+    finally:
+        runner.abort(lease)
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@settings(max_examples=12, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(st.lists(st.booleans(), min_size=1, max_size=8))
+async def test_canonical_ingress_emits_only_adjacent_physical_changes(tmp_path, reports):
+    owner, _, _, host, runner, lease, states, events, claim, _ = _setup(
+        tmp_path / "property.sqlite3"
+    )
+    ingress = ActuatorObservationCycleIngress(
+        ActuatorObservationEdgeNormalizer(), owner, owner._coordinator, lease
+    )
+    try:
+        for value in reports:
+            ingress.observe(
+                CanonicalChannelObservation(
+                    "lamp", "on_off", (("power", "true" if value else "false"),), EDGE_WHEN
+                ),
+                VerifiedObservationOrigin("unknown", "none"),
+            )
+        changed_count = sum(left != right for left, right in zip(reports, reports[1:]))
+        assert len(states.records(state_identity_key(claim.fact_type, ROOM))) == 1 + changed_count
+        assert events.records(EVENT_STREAM) == ()
+    finally:
+        runner.abort(lease)
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "error"),
+    [
+        ("future", ValueError),
+        ("unknown_channel", ValueError),
+        ("missing_actor", ValueError),
+        ("nonmanual_actor", ValueError),
+        ("invalid_actor", TypeError),
+    ],
+)
+async def test_canonical_ingress_rejects_invalid_report_and_blocks_cycle(tmp_path, case, error):
+    owner, _, _, host, runner, lease, _, _, _, _ = _setup(tmp_path / f"{case}.sqlite3")
+    ingress = ActuatorObservationCycleIngress(
+        ActuatorObservationEdgeNormalizer(), owner, owner._coordinator, lease
+    )
+    baseline = CanonicalChannelObservation("lamp", "on_off", (("power", "false"),), EDGE_WHEN)
+    changed = CanonicalChannelObservation("lamp", "on_off", (("power", "true"),), EDGE_WHEN)
+    try:
+        if case != "unknown_channel":
+            ingress.observe(baseline, VerifiedObservationOrigin("unknown", "none"))
+        with pytest.raises(error):
+            if case == "future":
+                ingress.observe(
+                    CanonicalChannelObservation("lamp", "on_off", (("power", "true"),), DONE),
+                    VerifiedObservationOrigin("unknown", "none"),
+                )
+            elif case == "unknown_channel":
+                ingress.observe(
+                    CanonicalChannelObservation(
+                        "stranger", "on_off", (("power", "true"),), EDGE_WHEN
+                    ),
+                    VerifiedObservationOrigin("unknown", "none"),
+                )
+            else:
+                ingress.observe(
+                    changed,
+                    VerifiedObservationOrigin(
+                        "manual" if case == "missing_actor" else "unknown",
+                        "direct_authenticated_command" if case == "missing_actor" else "none",
+                    ),
+                    user_actor=(
+                        UserActor("resident", False)
+                        if case == "nonmanual_actor"
+                        else object()
+                        if case == "invalid_actor"
+                        else None
+                    ),
+                )
+        assert ingress.blocked
+        with pytest.raises(RuntimeError, match="blocked"):
+            ingress.observe(baseline, VerifiedObservationOrigin("unknown", "none"))
+    finally:
+        runner.abort(lease)
+        await host.aclose()
 
 
 @pytest.mark.asyncio

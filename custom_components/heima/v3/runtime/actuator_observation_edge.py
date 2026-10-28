@@ -114,6 +114,10 @@ class ActuatorObservationEdgeNormalizer:
     def __init__(self) -> None:
         self._channels: dict[tuple[str, str], _ChannelObservationState] = {}
 
+    def has_baseline(self, actuator_id: str, controlled_channel: str) -> bool:
+        """Report whether this process epoch has an available channel snapshot."""
+        return (actuator_id, controlled_channel) in self._channels
+
     def mark_unavailable(self, actuator_id: str, controlled_channel: str) -> None:
         """Break the observation epoch; recovery's first reading is a baseline."""
         if type(actuator_id) is not str or not actuator_id:

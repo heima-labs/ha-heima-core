@@ -37,6 +37,11 @@ answer a specific historical question, never as bootstrap.
   order. Latest full V3 suite: 4,612 passed (seed 3145); Ruff lint/format,
   mypy on 254 sources and two targeted pair mutants passed.
   No live HA test in this block.
+  Canonical Actuator observation reports now pass through one cycle ingress
+  connecting the normalizer, coordinator instant assignment and paired
+  state/manual owner. Full V3 suite: 4,618 passed (seed 3145); focused suite
+  after one test-only addition: 12 passed; four selected mutants killed;
+  mypy on 255 V3 source files passed. HA provenance verification is still open.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
   reconciliation now includes CA4-161, with remaining C1 acceptance noted in
@@ -54,10 +59,10 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Genuine Layer-2/4 archive restaging in dependency order is verified in
-`testing/C1_LAYER2_LAYER4_ARCHIVE_PAIR.md`. It does not assemble or activate a
-full composition. The Layer-3 learning-type registry, retention/instance
-admission and authoritative consumer export remain open.
+Canonical Actuator cycle ingress is verified in
+`testing/C1_ACTUATOR_CANONICAL_CYCLE_INGRESS.md`. The next boundary is a real
+HA/core adapter that freezes finite facet extraction and proves origin before
+calling this ingress. Do not classify a generic HA state change as manual.
 
 ## Next action
 
@@ -101,8 +106,15 @@ Pending developer clarification: Layer 2 §5.3/CA4-153 fixes a four-argument
 Asked whether the spec should pass that immutable inventory explicitly or
 authorize a candidate-bound closure. Do not implement this binding until resolved.
 
+Pending developer clarification: Layer 2 §2.7 uses the Room in composed
+Opening fallback names but does not say whether that is the live effective
+Room name or its stable id. Asked whether to use effective Room names and
+re-evaluate locale collision checks on HA name changes, or use stable ids.
+
 ## Recently completed (newest first)
 
+- Canonical Actuator observation cycle ingress
+  (`testing/C1_ACTUATOR_CANONICAL_CYCLE_INGRESS.md`).
 - Genuine Layer-2/4 archive restaging pair (`testing/C1_LAYER2_LAYER4_ARCHIVE_PAIR.md`).
 - Registered Layer-3 family binding gate (`testing/C1_LEARNING_FAMILY_BINDING_GATE.md`).
 - Layer-3 resolved FactSlot persistence kind
@@ -118,5 +130,3 @@ authorize a candidate-bound closure. Do not implement this binding until resolve
   (`testing/C1_MULTI_INSTANT_DURABLE_READERS.md`).
 - Multi-instant overflow cycle owners
   (`testing/C1_MULTI_INSTANT_OVERFLOW_OWNERS.md`).
-- Multi-instant overflow index and global invalidation
-  (`testing/C1_MULTI_INSTANT_OVERFLOW_INDEX.md`).

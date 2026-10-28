@@ -1,0 +1,102 @@
+"""Serialize trusted canonical channel reports through one active cycle lease."""
+
+from dataclasses import replace
+
+from ..contracts.fact_sources import UserActor
+from .actuator_observation_cycle_owner import ActuatorObservationCycleOwner
+from .actuator_observation_edge import (
+    ActuatorObservationEdgeNormalizer,
+    CanonicalChannelObservation,
+    VerifiedObservationOrigin,
+)
+from .cycle_runner import CycleLease
+from .state_acceptance import AcceptedStateTransition, StateAcceptanceCoordinator
+
+
+class ActuatorObservationCycleIngress:
+    """Bind a process-local normalizer to an ordered state/manual cycle batch.
+
+    The caller has already proved source freshness, facet extraction and origin.
+    A failed call blocks this ingress; its enclosing cycle must be aborted.
+    Reuse the normalizer across cycles of one staged channel generation only.
+    """
+
+    def __init__(
+        self,
+        normalizer: ActuatorObservationEdgeNormalizer,
+        owner: ActuatorObservationCycleOwner,
+        coordinator: StateAcceptanceCoordinator,
+        lease: CycleLease,
+    ) -> None:
+        if type(normalizer) is not ActuatorObservationEdgeNormalizer:
+            raise TypeError("Actuator ingress needs its edge normalizer")
+        if type(owner) is not ActuatorObservationCycleOwner:
+            raise TypeError("Actuator ingress needs its cycle owner")
+        if type(coordinator) is not StateAcceptanceCoordinator or type(lease) is not CycleLease:
+            raise TypeError("Actuator ingress needs a current cycle lease")
+        coordinator.require_current_cycle(lease.state)
+        self._normalizer = normalizer
+        self._owner = owner
+        self._coordinator = coordinator
+        self._lease = lease
+        self._blocked = False
+
+    @property
+    def blocked(self) -> bool:
+        return self._blocked
+
+    def _active(self) -> None:
+        if self._blocked:
+            raise RuntimeError("Actuator observation ingress is blocked")
+        self._coordinator.require_current_cycle(self._lease.state)
+
+    def observe(
+        self,
+        observation: CanonicalChannelObservation,
+        origin: VerifiedObservationOrigin,
+        *,
+        user_actor: UserActor | None = None,
+    ) -> AcceptedStateTransition | None:
+        """Admit a first available state or one changed physical edge."""
+        self._active()
+        try:
+            if type(observation) is not CanonicalChannelObservation:
+                raise TypeError("Actuator ingress needs a canonical observation")
+            observation.__post_init__()
+            if type(origin) is not VerifiedObservationOrigin:
+                raise TypeError("Actuator ingress needs verified origin")
+            origin.__post_init__()
+            if user_actor is not None and type(user_actor) is not UserActor:
+                raise TypeError("Actuator ingress needs an authenticated UserActor")
+            if observation.when > self._lease.tick.when:
+                raise ValueError("Observation instant exceeds the cycle barrier")
+            if not self._normalizer.has_baseline(
+                observation.actuator_id, observation.controlled_channel
+            ):
+                result = self._owner.initial(observation)
+                if self._normalizer.observe(observation, origin) is not None:
+                    raise RuntimeError("First available observation was not a baseline")
+                return result
+            edge = self._normalizer.observe(observation, origin)
+            if edge is None:
+                return None
+            assigned = self._coordinator.normalize_ingress_instant(
+                self._lease.state, observation.when
+            )
+            return self._owner.changed(replace(edge, when=assigned), user_actor=user_actor)
+        except Exception:
+            self._blocked = True
+            raise
+
+    def unavailable(
+        self, actuator_id: str, controlled_channel: str
+    ) -> AcceptedStateTransition | None:
+        """Break the observation epoch only after forwarding availability loss."""
+        self._active()
+        try:
+            result = self._owner.unavailable(actuator_id, controlled_channel)
+            self._normalizer.mark_unavailable(actuator_id, controlled_channel)
+            return result
+        except Exception:
+            self._blocked = True
+            raise
