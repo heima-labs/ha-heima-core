@@ -1,0 +1,24 @@
+# Consumer classification — 2026-10-28
+
+`scripts/v3_code_economy.py` reports 41 V3 modules with no **direct production importer**. This is a static import inventory, not proof that the behavior is unnecessary. Paths below are relative to `custom_components/heima/v3/`; each listed module has been classified. Class (i) means a plausible named future consumer, not authorization to wire it now. Sources: [C2/C3/D1 plan](../docs/v3/DEVELOPMENT_PLAN.md) and planning Layer 0 §§4.4, 4.6–4.7, 5.1.1.1, 8–9.
+
+| Class / future consumer | Modules | Basis |
+| --- | --- | --- |
+| (i) C2 real Layer 3–6 staging and cross-layer impact | `runtime/buffer_requirement_staging`, `runtime/event_consumer_impact`, `runtime/learning_canonical_json_object`, `runtime/learning_family_binding_check`, `runtime/learning_live_history_requirements`, `runtime/learning_sample_source_uses`, `runtime/reaction_presentation`, `runtime/semantic_casa_claim_composition`, `runtime/semantic_input_consumer_impact` | Plan C2; Layer 0 §4.7. The Learning runtime-history helper also needs D1's historical view. |
+| (i) C3 composed staging, durable commit, restart | `adapters/ha/sensor_unit_snapshot`, `runtime/composed_semantic_state_generation`, `runtime/core_formula_bootstrap`, `runtime/declaration_commands`, `storage/composed_generation_writer`, `storage/household_declaration_writer`, `storage/restage_layer2_layer4_pair` | Plan C3; Layer 0 §4.7. The two declaration modules require the authenticated C3 command path before use. |
+| (i) D1 HA intake and active cycle | `adapters/ha/actuator_reader`, `adapters/ha/calendar_ha_lifecycle`, `adapters/ha/calendar_sensor_view`, `adapters/ha/clock_source`, `adapters/ha/monotonic_timer`, `adapters/ha/recovery_bootstrap`, `adapters/ha/recovery_cycle`, `adapters/ha/sensor_admission`, `adapters/ha/solar_pair_admission` | Plan D1; Layer 0 §§4.1, 5.1.1.1, 7.1–7.4. These need the active manifest/lease and complete intake. |
+| (i) D1 runtime accounting and producers | `runtime/clock_gap_continuity`, `runtime/cycle_intake_bridge`, `runtime/fusion_deadline_cycle`, `runtime/layer2_actuator_registrations`, `runtime/layer2_fusion_registrations`, `runtime/layer2_sensor_registrations`, `runtime/planned_absence`, `runtime/recovery_entity_labels`, `runtime/runtime_health` | Plan D1; Layer 0 §§4.4, 4.6, 5.1.1.1, 7.2, 9. The Layer-2 ports must be pinned to the active generation. |
+| (i) D1 durable gap/overflow settlement | `storage/global_closure_sequence`, `storage/inflight_eviction_owner`, `storage/overflow_cycle_owner` | Plan D1; Layer 0 §§4.4, 4.6. In-flight eviction and completed overflow cover distinct commit states, not duplicate queue owners. |
+| (iii) Scope speculative until a named consumer is staged | `adapters/ha/cycle_resource_timing`, `adapters/ha/resource_probe`, `runtime/learning_household_context_classification`, `runtime/resource_health_publication` | Layer 0 §9 specifies telemetry and Layer 3 §4.2 household censoring, but the C2/C3/D1 plan does not name the integrating telemetry/learner or Layer-8 projection consumer. Keep scope open for the developer. |
+
+Class (ii), test-only duplicate of another production path: **none established**. The apparent pairs have different duties: `runtime/runtime_health` is a tracker while `contracts/runtime_health` is its value contract; single Sensor and solar-pair admission differ in atomicity; `storage/inflight_eviction_owner` handles an in-flight write while `storage/overflow_cycle_owner` handles completed overflow. No deletion is proposed.
+
+## Fail-closed owner audit (nine modules)
+
+| Local scope | Modules | Rule and owner assessment |
+| --- | --- | --- |
+| HA Sensor/channel forwarding | `adapters/ha/sensor_admission`, `adapters/ha/solar_pair_admission`, `adapters/ha/actuator_reader` | Failed intake/forwarding must not later claim a complete source; Layer 0 §§4.4, 5.1.1.1, 8. Each adapter owns its local admission state. |
+| Event and actuator ingress | `runtime/event_cycle_ingress`, `runtime/actuator_observation_cycle_ingress`, `runtime/actuator_observation_cycle_owner` | A failed append, edge normalization or manual-event handoff cannot be retried as a fresh edge; Layer 0 §§4.4, 5.1.1.1. The flags guard different ingress/owner stages. |
+| Loss-free and overflow settlement | `storage/loss_free_cycle_owner`, `storage/overflow_cycle_owner`, `storage/inflight_eviction_owner` | Partial append, boundary or eviction mutation cannot be presented as a complete durable cycle; Layer 0 §§4.4, 4.6, 8. Each flag guards a distinct transaction state. |
+
+The common principle is conservative continuity after uncertain partial work. It is **not one Layer 0 rule with one implementation owner**: the nine flags protect different local state transitions. D1 composition should decide whether to aggregate their failure state at the cycle boundary; a shared flag cannot replace their local mutation guards. No code was changed for this classification.

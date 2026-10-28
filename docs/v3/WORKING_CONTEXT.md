@@ -41,13 +41,13 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — C-04 test-helper decoupling complete
+## Current slice — review queue complete; scope decision pending
 
-Moved shared test builders into ten public `tests/v3/support/` modules. No
-private helper import from another `test_*` module remains; test count and
-assertions are unchanged. Full V3: 4,472 passed (seed 3145); Ruff lint/format,
-mypy on 268 sources, and code-economy check passed. Next: queue item 6,
-report only, then stop before C1.
+Item 6 classified all 41 modules without a direct production importer and
+the nine local fail-closed owners in
+`testing/CODE_ECONOMY_CLASSIFICATION_20261028.md`. Report only; no production
+code changed. Last full V3: 4,472 passed (seed 3145), after item 5. Stop
+before C1 until the developer resolves the scope discussion.
 
 ## Next action
 
@@ -129,7 +129,7 @@ any new C1 mechanism slice. Each item is its own slice with evidence and commit.
    `test_semantic_static_candidate` ×7, `test_continuity_accounting` ×6,
    `test_sensor_staging` ×6). Move the shared builders to `tests/v3/support/` with public
    names. This is a pure test refactor: same test count, no assertion changes.
-6. **Consumer classification (P-13): report only.** For each module that the item-3 script
+6. **Completed: consumer classification (P-13), report only.** For each module that the item-3 script
    lists with no production importer (41 at 2026-10-28, e.g. `storage/inflight_eviction_owner.py`,
    `storage/overflow_cycle_owner.py`, `adapters/ha/resource_probe.py`), say whether it is
    (i) needed by a named C2/C3/D1 consumer (cite the plan/spec section), (ii) a test-only
@@ -183,40 +183,19 @@ Previously queued C1 work (on hold until item 7 is resolved):
 - **Actuator channel FactSource provenance:** awaiting developer decision in
   `clarifications/CA4_158_CORE_HOUSEHOLD_SOURCE_PROVENANCE.md`. CA4-165
   resolved the separate core household producer question.
-- **Scope and code economy:** the developer is reviewing how to stop writing code that does
-  not serve a current consumer (2026-10-28 review). Do not start new C1 mechanisms
-  until this is settled.
+- **Scope and code economy:** developer decision pending on
+  `testing/CODE_ECONOMY_CLASSIFICATION_20261028.md` (41 unimported modules;
+  nine local fail-closed owners). Do not start new C1 mechanisms until settled.
 
 ## Recently completed (newest first)
 
+- P-13 consumer classification (`testing/CODE_ECONOMY_CLASSIFICATION_20261028.md`).
+- C-04 shared test builders (`11d11ab3`).
+- P-12 HA adapters (`testing/CODE_REVIEW_P12_HA_ADAPTERS.md`).
+- P-12 contracts (`testing/CODE_REVIEW_P12_CONTRACTS.md`).
 - P-12 storage (`testing/CODE_REVIEW_P12_STORAGE.md`).
-
 - P-12 runtime pass D (`testing/CODE_REVIEW_P12_RUNTIME_PASS_D.md`).
-
 - P-12 runtime pass C (`testing/CODE_REVIEW_P12_RUNTIME_PASS_C.md`).
-
 - P-12 runtime pass B (`testing/CODE_REVIEW_P12_RUNTIME_PASS_B.md`).
-
 - P-12 runtime pass A (`testing/CODE_REVIEW_P12_RUNTIME_PASS_A.md`).
-
 - Code-economy script and baseline (`28ea31da`).
-
-- Mutmut migration (`056854fa`).
-
-- Actuator provenance review and clarification (`55463e5`).
-
-- Core Formula candidate entry and CA4-165 reconciliation (`30121c53`).
-
-- Actuator channel source registrations (`testing/C1_LAYER2_ACTUATOR_SOURCE_REGISTRATIONS.md`).
-- Live HA name rendering bound for Opening and Reaction (`testing/C1_LIVE_NAME_RENDER_BOUND.md`).
-- Reaction composed collision key and effective-subject rendering (`testing/C1_REACTION_COMPOSED_PRESENTATION.md`).
-- CA4-164 core descriptor-label resource validator (`testing/C1_CA4_164_CORE_LABEL_RESOURCES.md`).
-- CA4-164 Reaction label-source clarification and reconciliation (`testing/C1_CA4_164_RECONCILIATION.md`).
-- Solar Sensor/Fusion source registration interoperability
-  (`testing/C1_SOLAR_SOURCE_REGISTRATION_INTEROP.md`).
-- Layer-2 Fusion source registrations
-  (`testing/C1_LAYER2_FUSION_SOURCE_REGISTRATIONS.md`).
-- Layer-2 Sensor source registrations
-  (`testing/C1_LAYER2_SENSOR_SOURCE_REGISTRATIONS.md`).
-- Sun candidate-to-cycle binding (`testing/C1_SOLAR_CANDIDATE_CYCLE_BINDING.md`).
-- HA Sun pair cycle admission (`testing/C1_HA_SOLAR_PAIR_ADMISSION.md`).
