@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Protocol
 
 from ...contracts.instants import EvidenceInstant
+from ...contracts.location import Location
 from ...runtime.read_binding_inventory import (
     AttributeReadBinding,
     CalendarWindowReadBinding,
@@ -102,3 +103,58 @@ class HASensorReader:
             live_device_class=live_device_class,
             live_state_class=live_state_class,
         )
+
+    def assess_solar_pair(
+        self,
+        elevation: SensorDefinition,
+        azimuth: SensorDefinition,
+        observed_at: EvidenceInstant,
+    ) -> tuple[AssessedSensorReading, AssessedSensorReading]:
+        """Evaluate both core solar attributes from one captured HA State."""
+        expected = (
+            (elevation, "solar_elevation", "elevation"),
+            (azimuth, "solar_azimuth", "azimuth"),
+        )
+        for sensor, sensor_id, attribute in expected:
+            if type(sensor) is not SensorDefinition:
+                raise TypeError("Solar pair needs core Sensor definitions")
+            sensor.__post_init__()
+            binding = sensor.sensor_input.read.binding
+            if (
+                sensor.sensor_id != sensor_id
+                or sensor.fact_type != f"external.solar_{attribute}"
+                or sensor.where != Location("casa")
+                or type(binding) is not AttributeReadBinding
+                or binding.entity_id != "sun.sun"
+                or binding.attribute != attribute
+            ):
+                raise ValueError("Solar pair needs the two reserved Sun attribute paths")
+        state = self._states.get("sun.sun")
+        if state is None:
+            current: str | None = None
+            attributes: Mapping[str, object] = {}
+            last_reported = None
+        else:
+            current = state.state
+            if type(current) is not str:
+                raise TypeError("HA State.state must be a string")
+            source_attributes = state.attributes
+            if not isinstance(source_attributes, Mapping):
+                raise TypeError("HA State.attributes must be a mapping")
+            attributes = dict(source_attributes)
+            last_reported = state.last_reported
+        readings = tuple(
+            assess_sensor_reading(
+                sensor,
+                raw_available=current not in (None, "unknown", "unavailable")
+                and attribute in attributes,
+                raw=attributes.get(attribute),
+                observed_at=observed_at,
+                last_reported=last_reported,
+                live_unit=attributes.get("unit_of_measurement"),
+                live_device_class=attributes.get("device_class"),
+                live_state_class=attributes.get("state_class"),
+            )
+            for sensor, _, attribute in expected
+        )
+        return readings[0], readings[1]
