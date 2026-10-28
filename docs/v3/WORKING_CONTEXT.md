@@ -102,6 +102,10 @@ answer a specific historical question, never as bootstrap.
   execution fingerprints from the candidate, including generated Sun Sensors.
   Focused: 4 passed; full V3 suite: 4,753 passed (seed 3145); three selected
   mutants killed; Ruff lint/format and mypy on 264 sources passed.
+  Layer-2 Fusion registrations now derive variable-route analyzer sources
+  from exact staged claims, stable Fusion IDs and execution fingerprints.
+  Focused: 4 passed; full V3 suite: 4,757 passed (seed 3145); three selected
+  mutants killed; Ruff lint/format and mypy on 265 sources passed.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `0a13116b` (CA4-162 `38f75c07`, CA4-163 `0a13116b`). Implementation
   reconciliation now includes CA4-161/162/163, with remaining C1 acceptance noted in
@@ -119,8 +123,8 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Sensor registration staging is verified in
-`testing/C1_LAYER2_SENSOR_SOURCE_REGISTRATIONS.md`. The composed lifecycle still needs the complete Layer-2
+Fusion registration staging is verified in
+`testing/C1_LAYER2_FUSION_SOURCE_REGISTRATIONS.md`. The composed lifecycle still needs the remaining Layer-2
 registration set, a core Formula catalog and owner installation at activation.
 CA4-163's Reaction catalog and
 descriptor-label/subject rendering remain open
@@ -171,6 +175,8 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 
 ## Recently completed (newest first)
 
+- Layer-2 Fusion source registrations
+  (`testing/C1_LAYER2_FUSION_SOURCE_REGISTRATIONS.md`).
 - Layer-2 Sensor source registrations
   (`testing/C1_LAYER2_SENSOR_SOURCE_REGISTRATIONS.md`).
 - Sun candidate-to-cycle binding (`testing/C1_SOLAR_CANDIDATE_CYCLE_BINDING.md`).
@@ -185,5 +191,3 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 - Core Sun Sensor definitions (`testing/C1_CORE_SUN_SENSOR_DEFINITIONS.md`).
 - Solar Fusion fingerprint integration test
   (`testing/C1_SOLAR_INCIDENCE_FORMULA_BINDING.md`).
-- CA4-163 stable same-reference Opening collision
-  (`testing/C1_COMPOSED_OPENING_STABLE_COLLISION.md`).
