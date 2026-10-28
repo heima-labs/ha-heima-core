@@ -101,6 +101,32 @@ any new C1 mechanism slice. Each item is its own slice with evidence and commit.
    misuse rejection: the five-method evidence reduces to a classification table of kept and
    removed guards per package, with counts. Gate per slice: full V3 suite, Ruff, mypy.
    Lower the item-3 baseline after each package.
+   **Method (developer/Claude, after the 2026-10-28 dry run).** Do not remove all guards at once.
+   Claude classified the 591 `if <test>: raise TypeError` blocks in `runtime/` by AST:
+   225 have a subject that is a parameter or field whose annotation equals the checked class;
+   179 are compound or `callable`/`isinstance` tests; 107 check a loop element or a computed
+   value; 62 check a parameter declared as a generic, union or protocol (often `tuple[...]`
+   checked as `tuple`); 11 have a subject declared `object`/`Any`; 7 check a primitive on a
+   `Literal`/`str` field. Proceed in passes, each its own commit:
+   - **Pass A, mechanical:** the subject is a parameter or `self.<field>`, and the checked
+     class equals the annotation or its generic origin (`tuple[X, ...]` → `tuple`,
+     `frozenset[X]` → `frozenset`). Remove the whole `if` block. Expected result: no mypy change.
+     A mypy error means the check was narrowing: restore that block and move it to pass D.
+   - **Pass B:** loop elements whose container annotation already fixes the element type
+     (`for x in xs` with `xs: tuple[X, ...]`) are redundant like pass A.
+   - **Pass C, compound tests:** split them. Remove only the atoms that are redundant under A/B.
+     A remaining semantic atom (emptiness, range, membership, `callable` of a declared
+     `Callable`) stays. If it checks a value rather than a type, it raises `ValueError`.
+   - **Pass D, narrowing (`object`/`Any`/union subjects, mypy errors from A):** first try
+     to tighten the annotation at the source so that callers pass the typed value. Keep the check
+     only if the value really arrives untyped (decoded data, HA input, formula
+     configuration from a registry) and record it as a P-12 boundary.
+   Test failures caused by removed guards are **expected**. A test whose purpose is to assert that
+   `TypeError` is deleted, and a parametrized row is removed from its table. Stop only
+   for a failure that asserts something else (a semantic error, a state, a value): that
+   means the guard also carried a semantic rule, so keep or convert that part.
+   Expected outcome per pass: the count of tests removed, guards removed and guards kept with a
+   reason class, in the commit message (C-06).
 5. **Test-helper decoupling (review item 4, C-04).** 25 test modules import private
    helpers from other test modules (top: `test_registry_candidate` ×11,
    `test_semantic_static_candidate` ×7, `test_continuity_accounting` ×6,
