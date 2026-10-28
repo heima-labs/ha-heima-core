@@ -10,23 +10,46 @@ from pathlib import Path
 from mutation_result import require_behavioral_kill
 
 MUTATIONS = (
-    ("ignore_collision", "            if name_ref in composed_name_refs:", "            if False:"),
+    (
+        "ignore_collision",
+        "custom_components/heima/v3/runtime/topology_staging.py",
+        "                if name_ref in composed_name_refs:",
+        "                if False:",
+        "same_translated_prefix",
+    ),
     (
         "ignore_orientation",
-        "name_ref = (opening.room_id, opening.type, opening.orientation)",
-        "name_ref = (opening.room_id, opening.type, None)",
+        "custom_components/heima/v3/runtime/opening_presentation.py",
+        '"east": "East",',
+        '"east": "North",',
+        "orientation_changes",
     ),
     (
         "ignore_room",
-        "name_ref = (opening.room_id, opening.type, opening.orientation)",
-        "name_ref = ('all', opening.type, opening.orientation)",
+        "custom_components/heima/v3/runtime/topology_staging.py",
+        "name_ref = (locale, prefix, room_id)",
+        'name_ref = (locale, prefix, "all")',
+        "same_composed_opening_ref",
+    ),
+    (
+        "omit_italian_collision",
+        "custom_components/heima/v3/runtime/opening_presentation.py",
+        'SHIPPED_OPENING_LOCALES: tuple[OpeningLocale, ...] = ("en", "it")',
+        'SHIPPED_OPENING_LOCALES: tuple[OpeningLocale, ...] = ("en",)',
+        "explicit_name_collides",
+    ),
+    (
+        "render_room_id",
+        "custom_components/heima/v3/runtime/opening_presentation.py",
+        "room_name = live_area_names[room.ha_area_id].strip()",
+        "room_name = room.room_id",
+        "north_window_renders",
     ),
 )
 
 
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
-    relative = Path("custom_components/heima/v3/runtime/topology_staging.py")
     with tempfile.TemporaryDirectory(prefix="heima-v3-opening-names-") as directory:
         work = Path(directory)
         for name in ("custom_components", "tests"):
@@ -41,8 +64,7 @@ def main() -> None:
             "-c",
             "pytest-v3.ini",
             "tests/v3/runtime/test_topology_staging.py",
-            "-k",
-            "composed",
+            "tests/v3/runtime/test_opening_presentation.py",
             "-x",
             "-q",
         ]
@@ -54,14 +76,19 @@ def main() -> None:
             raise SystemExit(
                 "Opening mutation baseline failed:\n" + baseline.stdout + baseline.stderr
             )
-        source = work / relative
-        original = source.read_text()
-        for name, target, replacement in MUTATIONS:
+        for name, module, target, replacement, selected in MUTATIONS:
+            source = work / module
+            original = source.read_text()
             if original.count(target) != 1:
                 raise SystemExit("Opening mutation target changed: " + name)
             source.write_text(original.replace(target, replacement, 1))
             result = subprocess.run(
-                command, cwd=work, env=environment, capture_output=True, text=True, check=False
+                [*command, "-k", selected],
+                cwd=work,
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             require_behavioral_kill(result, name)
             print("killed: " + name)

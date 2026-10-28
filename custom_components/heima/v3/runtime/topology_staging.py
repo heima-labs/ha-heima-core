@@ -6,6 +6,11 @@ from types import MappingProxyType
 from typing import Literal
 
 from ..contracts.canonical_json import canonical_json_bytes
+from .opening_presentation import (
+    SHIPPED_OPENING_LOCALES,
+    opening_composed_collision_key,
+    render_opening_name,
+)
 from .room_staging import StagedRoomInventory, presentation_name_key
 
 type OpeningType = Literal["door", "window", "door_window", "passage"]
@@ -92,7 +97,7 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
     floors = {room.room_id: room.floor for room in rooms.rooms}
     by_id: dict[str, Opening] = {}
     explicit_names: set[tuple[str, str]] = set()
-    composed_name_refs: set[tuple[str, OpeningType, CompassOrientation | None]] = set()
+    composed_name_refs: set[tuple[str, str, str]] = set()
     connections: list[ResolvedConnection] = []
     exposure: dict[str, set[str]] = {room_id: set() for room_id in rooms.room_ids}
     for opening in openings:
@@ -112,11 +117,13 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
                 raise ValueError("Duplicate Opening display name within owner Room")
             explicit_names.add(name_key)
         else:
-            # CA4-163: referenced Room identity is stable even when its HA area name changes.
-            name_ref = (opening.room_id, opening.type, opening.orientation)
-            if name_ref in composed_name_refs:
-                raise ValueError("Duplicate composed Opening name within owner Room")
-            composed_name_refs.add(name_ref)
+            for locale in SHIPPED_OPENING_LOCALES:
+                # The Room component is its stable id, including when HA renames its area.
+                prefix, room_id = opening_composed_collision_key(opening, locale)
+                name_ref = (locale, prefix, room_id)
+                if name_ref in composed_name_refs:
+                    raise ValueError("Duplicate composed Opening name within owner Room")
+                composed_name_refs.add(name_ref)
         other = opening.other_side
         if other != "outside" and other not in enclosure:
             raise ValueError("Opening other-side Room is unregistered")
@@ -143,6 +150,16 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
         if opening.type in _WINDOW_BEARING and exterior and opening.orientation is not None:
             exposure[opening.room_id].add(opening.orientation)
         by_id[opening.opening_id] = opening
+    for opening in by_id.values():
+        if opening.display_name is not None:
+            continue
+        room = rooms.by_id[opening.room_id]
+        if room.display_name is None:
+            continue  # A live HA area name is outside staging collision checks.
+        for locale in SHIPPED_OPENING_LOCALES:
+            rendered = render_opening_name(opening, rooms, locale=locale, live_area_names={})
+            if (opening.room_id, presentation_name_key(rendered, explicit=False)) in explicit_names:
+                raise ValueError("Explicit Opening name collides with composed name")
     result = object.__new__(StagedTopology)
     object.__setattr__(result, "rooms", rooms)
     object.__setattr__(result, "openings", tuple(sorted(openings, key=lambda o: o.opening_id)))
