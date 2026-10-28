@@ -50,7 +50,11 @@ answer a specific historical question, never as bootstrap.
   frozen Topology view to validators, and hashes the canonical resolved plan
   into Fusion execution identity. Full V3 suite: 4,647 passed (seed 3145);
   four selected mutants killed; Ruff lint/format and mypy on 257 V3 sources
-  passed. Physical-evidence and solar core bindings are still open.
+  passed. Solar core binding remains open.
+  The physical-evidence core Formula is now registered and resolves staged
+  Sensor admission/group into its canonical plan, with room/casa shape and
+  corroborating-group threshold checks. Full V3 suite: 4,658 passed (seed
+  3145); four selected mutants killed; mypy on 257 V3 sources passed.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `0a13116b` (CA4-162 `38f75c07`, CA4-163 `0a13116b`). Implementation
   reconciliation now includes CA4-161/162/163, with remaining C1 acceptance noted in
@@ -66,13 +70,13 @@ answer a specific historical question, never as bootstrap.
     are built; composed generation activation is not.
   - C2, C3, D1, D2: not started.
 
-## Current slice — ready for CA4-162 physical-evidence binding
+## Current slice — ready for next C1 block
 
-The five-argument Formula validator staging and plan fingerprint are verified
-in `testing/C1_FORMULA_STAGED_ACCESS.md`. Next register
-`physical_evidence.weighted_evidence` against staged Sensor evidence profiles,
-then complete solar binding and CA4-163 composed names. CA4-156's declaration
-order is preserved.
+Physical-evidence Formula binding is verified in
+`testing/C1_PHYSICAL_EVIDENCE_FORMULA_BINDING.md`. Next CA4-162 solar binding
+must resolve an exact Opening and orientation from the frozen Topology view;
+CA4-163 composed names remain open. The composed core bootstrap still needs
+to install the registered physical-evidence Formula.
 
 ## Next action
 
@@ -116,6 +120,8 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 
 ## Recently completed (newest first)
 
+- CA4-162 registered physical-evidence Formula binding
+  (`testing/C1_PHYSICAL_EVIDENCE_FORMULA_BINDING.md`).
 - CA4-162 staged Formula access and resolved-plan fingerprint
   (`testing/C1_FORMULA_STAGED_ACCESS.md`).
 - CA4-162/163 planning decision reconciliation (`CA4_RECONCILIATION.md`).
@@ -130,5 +136,3 @@ None for the current CA4-162/163 contracts. Their approved rules are in
   (`testing/C1_LAYER3_SAMPLE_SOURCE_USES.md`).
 - Typed Layer-4 archive restage against current inputs/core versions
   (`testing/C1_LAYER4_ARCHIVE_RESTAGE.md`).
-- Layer-4 archive digest and read-side identity checks
-  (`testing/C1_LAYER4_ARCHIVE_INTEGRITY.md`).

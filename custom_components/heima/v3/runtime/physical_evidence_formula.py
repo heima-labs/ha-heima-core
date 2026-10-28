@@ -5,8 +5,17 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Literal, cast
 
+from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.house_facts import HouseFact
-from .formula_registry import CategoricalFormulaResult
+from .formula_registry import (
+    CategoricalFormulaResult,
+    CoreFormulaRegistry,
+    RegisteredFormula,
+    ResolvedFormulaPlan,
+    StagedFormulaInput,
+)
+from .formula_topology_view import FrozenTopologyView
+from .fusion_staging import FormulaStrategy, FusionRule, Stability
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +116,113 @@ def compile_physical_evidence_configuration(
     if true_threshold > true_total or false_threshold > false_total:
         raise ValueError("Physical evidence threshold exceeds configured weight")
     return PhysicalEvidenceWeightedConfig(tuple(bindings), true_threshold, false_threshold)
+
+
+def declare_physical_evidence_output(
+    compiled: object, partial_contracts: tuple[FactValueContract | None, ...]
+) -> FactValueContract:
+    """Declare the fixed boolean output before binding staged Sensor profiles."""
+    if type(compiled) is not PhysicalEvidenceWeightedConfig:
+        raise TypeError("Physical evidence needs its compiled configuration")
+    if (
+        type(partial_contracts) is not tuple
+        or len(partial_contracts) != len(compiled.bindings)
+        or any(type(contract) is not FactValueContract for contract in partial_contracts)
+    ):
+        raise ValueError("Physical evidence needs exact non-self input contracts")
+    if any(contract != FactValueContract("boolean") for contract in partial_contracts):
+        raise ValueError("Physical evidence inputs must be boolean")
+    return FactValueContract("boolean")
+
+
+def validate_physical_evidence_binding(
+    rule: FusionRule,
+    strategy: FormulaStrategy,
+    compiled: object,
+    inputs: tuple[StagedFormulaInput, ...],
+    topology: FrozenTopologyView,
+) -> ResolvedFormulaPlan:
+    """Resolve Sensor evidence profiles without querying the candidate registry."""
+    if (
+        type(rule) is not FusionRule
+        or type(strategy) is not FormulaStrategy
+        or strategy.formula_id != "physical_evidence.weighted_evidence"
+        or type(compiled) is not PhysicalEvidenceWeightedConfig
+        or type(topology) is not FrozenTopologyView
+    ):
+        raise TypeError("Physical evidence needs its registered staged Formula binding")
+    if (
+        type(inputs) is not tuple
+        or len(inputs) != len(rule.inputs)
+        or len(inputs) != len(compiled.bindings)
+        or any(type(item) is not StagedFormulaInput for item in inputs)
+    ):
+        raise ValueError("Physical evidence needs one staged input per binding")
+    if rule.produces != "occupancy.physical" or rule.where.scope not in ("room", "casa"):
+        raise ValueError("Physical evidence output must be occupancy.physical at room or casa")
+    by_index = {binding.input_index: binding for binding in compiled.bindings}
+    if set(by_index) != set(range(len(inputs))):
+        raise ValueError("Physical evidence binding indices must cover every input once")
+    resolved: list[ResolvedPhysicalEvidenceBinding] = []
+    corroborating_weight_by_group: dict[str, float] = {}
+    for index, (ref, item) in enumerate(zip(rule.inputs, inputs, strict=True)):
+        parts = ref.fact_type.split(".")
+        if (
+            ref.previous_cycle
+            or ref.where != rule.where
+            or len(parts) != 4
+            or parts[:2] != ["occupancy", "evidence"]
+            or not parts[2]
+            or parts[3] != item.producer_id
+            or item.producer_kind != "sensor"
+            or item.contract != FactValueContract("boolean")
+            or item.physical_evidence_admission not in ("immediate", "corroborating")
+            or item.correlation_group is None
+        ):
+            raise ValueError("Physical evidence needs same-scope profiled Sensor inputs")
+        assert item.physical_evidence_admission is not None
+        assert item.correlation_group is not None
+        binding = by_index[index]
+        resolved.append(
+            ResolvedPhysicalEvidenceBinding(
+                binding, item.physical_evidence_admission, item.correlation_group
+            )
+        )
+        if item.physical_evidence_admission == "corroborating":
+            previous = corroborating_weight_by_group.get(item.correlation_group, 0.0)
+            corroborating_weight_by_group[item.correlation_group] = max(
+                previous, binding.true_weight
+            )
+    stability = rule.stability
+    no_true_dwell = stability is None or (
+        type(stability) is Stability and stability.to_true is None
+    )
+    if no_true_dwell and any(
+        weight >= compiled.true_threshold for weight in corroborating_weight_by_group.values()
+    ):
+        raise ValueError("One corroborating group cannot meet an instant true threshold")
+    plan = ResolvedPhysicalEvidencePlan(
+        tuple(resolved), compiled.true_threshold, compiled.false_threshold
+    )
+    return ResolvedFormulaPlan(plan, FactValueContract("boolean"))
+
+
+def register_physical_evidence_formula(registry: CoreFormulaRegistry) -> None:
+    """Install the closed physical-evidence Formula during core bootstrap."""
+    if type(registry) is not CoreFormulaRegistry:
+        raise TypeError("Physical evidence needs a core Formula registry")
+    registry.register(
+        RegisteredFormula(
+            "physical_evidence.weighted_evidence",
+            "1",
+            1,
+            "categorical",
+            compile_physical_evidence_configuration,
+            declare_physical_evidence_output,
+            validate_physical_evidence_binding,
+            compute_physical_evidence,
+        )
+    )
 
 
 def compute_physical_evidence(

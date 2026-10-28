@@ -10,10 +10,20 @@ from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.formula_registry import (
+    CoreFormulaRegistry,
     RegisteredFormula,
     ResolvedFormulaPlan,
+    StagedFormulaInput,
     evaluate_formula_result,
+)
+from custom_components.heima.v3.runtime.formula_topology_view import freeze_formula_topology
+from custom_components.heima.v3.runtime.fusion_staging import (
+    FactRef,
+    FormulaStrategy,
+    FusionRule,
+    Stability,
 )
 from custom_components.heima.v3.runtime.physical_evidence_formula import (
     PhysicalEvidenceBinding,
@@ -22,7 +32,17 @@ from custom_components.heima.v3.runtime.physical_evidence_formula import (
     ResolvedPhysicalEvidencePlan,
     compile_physical_evidence_configuration,
     compute_physical_evidence,
+    declare_physical_evidence_output,
+    register_physical_evidence_formula,
+    validate_physical_evidence_binding,
 )
+from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.topology_staging import stage_topology
+
+_ROOM = Location("room", room_id="living")
+_CASA = Location("casa")
+_ROOMS = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+_TOPOLOGY = freeze_formula_topology(stage_topology((), rooms=_ROOMS))
 
 
 def _payload():
@@ -46,6 +66,180 @@ def _payload():
         "true_threshold": 2.5,
         "false_threshold": 1.0,
     }
+
+
+def _binding_case(*, where=_ROOM, stability=None, count=2, threshold=1.5):
+    payload = _payload()
+    payload["bindings"] = payload["bindings"][:count]
+    payload["true_threshold"] = threshold
+    compiled = compile_physical_evidence_configuration(payload)
+    rule = FusionRule(
+        "physical",
+        tuple(FactRef(f"occupancy.evidence.motion.s{index}", where) for index in range(count)),
+        FormulaStrategy("physical_evidence.weighted_evidence", payload),
+        "occupancy.physical",
+        where,
+        stability,
+    )
+    inputs = tuple(
+        StagedFormulaInput(
+            FactValueContract("boolean"),
+            "sensor",
+            f"s{index}",
+            "immediate" if index == 0 else "corroborating",
+            f"group{index}",
+        )
+        for index in range(count)
+    )
+    return rule, compiled, inputs
+
+
+def test_registered_physical_formula_resolves_exact_sensor_profiles():
+    registry = CoreFormulaRegistry()
+    register_physical_evidence_formula(registry)
+    formula = registry.freeze()["physical_evidence.weighted_evidence"]
+    assert formula.min_inputs == 1 and formula.confidence_mode == "categorical"
+    rule, compiled, inputs = _binding_case()
+    assert declare_physical_evidence_output(
+        compiled, (inputs[0].contract, inputs[1].contract)
+    ) == FactValueContract("boolean")
+    plan = formula.validate_binding(rule, rule.strategy, compiled, inputs, _TOPOLOGY)
+    assert isinstance(plan.configuration, ResolvedPhysicalEvidencePlan)
+    assert tuple(item.admission for item in plan.configuration.bindings) == (
+        "immediate",
+        "corroborating",
+    )
+    assert tuple(item.correlation_group for item in plan.configuration.bindings) == (
+        "group0",
+        "group1",
+    )
+    assert plan.output_contract == FactValueContract("boolean")
+    casa_rule, casa_compiled, casa_inputs = _binding_case(where=_CASA)
+    assert validate_physical_evidence_binding(
+        casa_rule, casa_rule.strategy, casa_compiled, casa_inputs, _TOPOLOGY
+    ).output_contract == FactValueContract("boolean")
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda rule, inputs: (rule, inputs[:1]), "one staged input"),
+        (
+            lambda rule, inputs: (
+                rule,
+                (StagedFormulaInput(inputs[0].contract, "fusion", "s0"), inputs[1]),
+            ),
+            "profiled Sensor",
+        ),
+        (
+            lambda rule, inputs: (
+                rule,
+                (StagedFormulaInput(inputs[0].contract, "sensor", "s0"), inputs[1]),
+            ),
+            "profiled Sensor",
+        ),
+        (
+            lambda rule, inputs: (
+                rule,
+                (
+                    StagedFormulaInput(
+                        FactValueContract("numeric", canonical_unit="1"),
+                        "sensor",
+                        "s0",
+                        "immediate",
+                        "group0",
+                    ),
+                    inputs[1],
+                ),
+            ),
+            "profiled Sensor",
+        ),
+        (
+            lambda rule, inputs: (
+                FusionRule(
+                    rule.fusion_id,
+                    (FactRef("occupancy.evidence.motion.wrong", _ROOM), *rule.inputs[1:]),
+                    rule.strategy,
+                    rule.produces,
+                    rule.where,
+                ),
+                inputs,
+            ),
+            "profiled Sensor",
+        ),
+        (
+            lambda rule, inputs: (
+                FusionRule(
+                    rule.fusion_id,
+                    (FactRef(rule.inputs[0].fact_type, _ROOM, True), *rule.inputs[1:]),
+                    rule.strategy,
+                    rule.produces,
+                    rule.where,
+                ),
+                inputs,
+            ),
+            "profiled Sensor",
+        ),
+        (
+            lambda rule, inputs: (
+                FusionRule(
+                    rule.fusion_id, rule.inputs, rule.strategy, "occupancy.other", rule.where
+                ),
+                inputs,
+            ),
+            "occupancy.physical",
+        ),
+    ],
+)
+def test_binding_rejects_nonhomogeneous_or_unprofiled_sources(change, message):
+    rule, compiled, inputs = _binding_case()
+    altered_rule, altered_inputs = change(rule, inputs)
+    with pytest.raises(ValueError, match=message):
+        validate_physical_evidence_binding(
+            altered_rule, altered_rule.strategy, compiled, altered_inputs, _TOPOLOGY
+        )
+
+
+def test_binding_indices_and_instant_corroborating_threshold():
+    rule, compiled, inputs = _binding_case(count=1, threshold=1.0)
+    corroborating = (
+        StagedFormulaInput(FactValueContract("boolean"), "sensor", "s0", "corroborating", "g"),
+    )
+    with pytest.raises(ValueError, match="One corroborating group"):
+        validate_physical_evidence_binding(rule, rule.strategy, compiled, corroborating, _TOPOLOGY)
+    delayed_rule, _, _ = _binding_case(
+        count=1, threshold=1.0, stability=Stability(to_true=Window(5))
+    )
+    assert (
+        validate_physical_evidence_binding(
+            delayed_rule, delayed_rule.strategy, compiled, corroborating, _TOPOLOGY
+        ).output_contract.kind
+        == "boolean"
+    )
+    missing_index = PhysicalEvidenceWeightedConfig(
+        (PhysicalEvidenceBinding(1, "primary", 2.0, 1.0, True),), 1.0, 1.0
+    )
+    with pytest.raises(ValueError, match="indices"):
+        validate_physical_evidence_binding(rule, rule.strategy, missing_index, inputs, _TOPOLOGY)
+
+
+@given(
+    st.sampled_from(("immediate", "corroborating")),
+    st.text(alphabet="abcxyz", min_size=1, max_size=8),
+)
+@settings(max_examples=12)
+def test_property_resolved_profile_matches_staged_input(admission, group):
+    rule, compiled, _ = _binding_case(count=1, threshold=1.0)
+    source = StagedFormulaInput(FactValueContract("boolean"), "sensor", "s0", admission, group)
+    if admission == "corroborating":
+        with pytest.raises(ValueError, match="corroborating group"):
+            validate_physical_evidence_binding(rule, rule.strategy, compiled, (source,), _TOPOLOGY)
+    else:
+        plan = validate_physical_evidence_binding(
+            rule, rule.strategy, compiled, (source,), _TOPOLOGY
+        )
+        assert plan.configuration.bindings[0].admission == admission
+        assert plan.configuration.bindings[0].correlation_group == group
 
 
 def test_compiles_detached_exact_configuration():
@@ -166,7 +360,7 @@ def test_available_non_boolean_is_formula_contract_violation():
         "categorical",
         compile_physical_evidence_configuration,
         lambda _compiled, _partial: contract,
-        lambda _rule, _strategy, plan, _contracts: ResolvedFormulaPlan(plan, contract),
+        lambda _rule, _strategy, plan, _inputs, _topology: ResolvedFormulaPlan(plan, contract),
         compute_physical_evidence,
     )
     result = evaluate_formula_result(

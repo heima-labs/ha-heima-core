@@ -30,6 +30,10 @@ from custom_components.heima.v3.runtime.fusion_staging import (
 from custom_components.heima.v3.runtime.mapping_interpretation import (
     stage_mapping_interpretation,
 )
+from custom_components.heima.v3.runtime.physical_evidence_formula import (
+    ResolvedPhysicalEvidencePlan,
+    register_physical_evidence_formula,
+)
 from custom_components.heima.v3.runtime.producer_staging import StaticStateClaim
 from custom_components.heima.v3.runtime.read_binding_inventory import (
     StagedSensorRead,
@@ -350,6 +354,58 @@ def test_formula_receives_exact_sensor_profile_and_fingerprints_resolved_plan():
         formulas=registry,
     )
     assert unrelated.semantic_fingerprints["physical"] == first.semantic_fingerprints["physical"]
+
+
+def test_registered_physical_evidence_formula_stages_enriched_plan_and_directional_stability():
+    registry = CoreFormulaRegistry()
+    register_physical_evidence_formula(registry)
+    registry.freeze()
+    config = {
+        "bindings": [
+            {
+                "input_index": index,
+                "role": role,
+                "true_weight": 1.0,
+                "false_weight": 1.0,
+                "required_for_false": index == 0,
+            }
+            for index, role in enumerate(("primary", "supporting"))
+        ],
+        "true_threshold": 1.5,
+        "false_threshold": 1.0,
+    }
+    rule = _rule(
+        "physical",
+        (
+            FactRef("occupancy.evidence.motion.motion", LIVING),
+            FactRef("occupancy.evidence.contact.contact", LIVING),
+        ),
+        "occupancy.physical",
+        LIVING,
+        FormulaStrategy("physical_evidence.weighted_evidence", config),
+        Stability(to_false=Window(120)),
+    )
+    motion = replace(
+        _sensor("motion", "occupancy.evidence.motion.motion", LIVING),
+        physical_evidence_admission="immediate",
+        correlation_group="motion",
+    )
+    contact = replace(
+        _sensor("contact", "occupancy.evidence.contact.contact", LIVING),
+        physical_evidence_admission="corroborating",
+        correlation_group="contact",
+    )
+    first = _stage(rule, sensors=(motion, contact), formulas=registry)
+    plan = first.formula_plans["physical"].binding
+    assert type(plan.configuration) is ResolvedPhysicalEvidencePlan
+    assert tuple(item.correlation_group for item in plan.configuration.bindings) == (
+        "motion",
+        "contact",
+    )
+    changed = _stage(
+        rule, sensors=(motion, replace(contact, correlation_group="linked")), formulas=registry
+    )
+    assert first.semantic_fingerprints["physical"] != changed.semantic_fingerprints["physical"]
 
 
 @pytest.mark.parametrize(

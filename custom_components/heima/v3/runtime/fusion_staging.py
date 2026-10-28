@@ -155,6 +155,7 @@ class FusionRule:
                 if type(self.strategy) not in (
                     UnanimityStrategy,
                     WeightedQuorumStrategy,
+                    FormulaStrategy,
                 ):
                     raise ValueError("Directional Stability requires a boolean strategy")
             else:
@@ -626,6 +627,8 @@ def stage_fusion_candidates(
             output_contract = resolve_nonformula_value_contract(
                 strategy, tuple(item for item in partial if item is not None)
             )
+        if type(rule.stability) is Stability and output_contract.kind != "boolean":
+            raise ValueError("Directional Stability requires a boolean output contract")
         validate_cooking_heat_source_contract(
             rule.produces, rule.fusion_id, rule.where, output_contract
         )
