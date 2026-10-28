@@ -76,8 +76,6 @@ def stage_zones(
     by_id: dict[str, Zone] = {}
     names: set[str] = set()
     for zone in zones:
-        if type(zone) is not Zone:
-            raise TypeError("Zone candidate requires concrete records")
         zone.__post_init__()
         if zone.zone_id in by_id:
             raise ValueError("Duplicate Zone id")
@@ -91,8 +89,6 @@ def stage_zones(
     roles_seen: set[ZoneRole] = set()
     thermal = frozenset(room.room_id for room in rooms.rooms if room.enclosure == "interior")
     for binding in roles:
-        if type(binding) is not ZoneRoleBinding:
-            raise TypeError("Zone role requires a concrete binding")
         binding.__post_init__()
         if binding.role in roles_seen:
             raise ValueError("Duplicate Zone role")

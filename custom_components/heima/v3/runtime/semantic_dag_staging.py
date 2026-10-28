@@ -51,8 +51,6 @@ def stage_semantic_dag(nodes: tuple[SemanticDAGNode, ...]) -> StagedSemanticDAG:
     by_id: dict[str, SemanticDAGNode] = {}
     producer_by_claim: dict[SemanticClaimKey, str] = {}
     for node in nodes:
-        if type(node) is not SemanticDAGNode:
-            raise TypeError("Semantic DAG candidate contains a non-node")
         if node.resolver_id in by_id:
             raise ValueError("Duplicate resolver id")
         key = (node.output.fact_type, node.output.where)

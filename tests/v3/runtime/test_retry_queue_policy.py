@@ -195,7 +195,6 @@ def test_candidate_kind_and_state_key_validation(kind, state_key, error):
 @pytest.mark.parametrize(
     "candidates,error",
     [
-        ((None,), TypeError),
         ((item(1), item(1, "event")), ValueError),
         ((item(2), item(1)), ValueError),
         ((item(2, cycle=2), item(3, cycle=1)), ValueError),

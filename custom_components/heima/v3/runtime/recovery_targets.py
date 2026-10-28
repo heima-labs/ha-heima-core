@@ -31,8 +31,6 @@ class RecoveryTargets:
     def __init__(self, restored: tuple[RecoveryTargetSnapshot, ...] = ()) -> None:
         self._targets: dict[RecoveryChannelKey, RecoveryTargetSnapshot] = {}
         for target in restored:
-            if type(target) is not RecoveryTargetSnapshot:
-                raise TypeError("Restored recovery targets must be typed")
             target.__post_init__()
             key = (target.actuator_id, target.controlled_channel)
             if key in self._targets:

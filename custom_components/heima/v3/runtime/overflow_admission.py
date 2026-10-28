@@ -291,8 +291,6 @@ def plan_indexed_overflow(
 def _validate_entries(entries: tuple[OverflowEntry, ...]) -> None:
     previous: OverflowEntry | None = None
     for entry in entries:
-        if type(entry) is not OverflowEntry:
-            raise TypeError("Overflow decision requires concrete entries")
         if previous is not None:
             before, order = previous.candidate.order, entry.candidate.order
             if (order.cycle_id, order.ordinal) <= (before.cycle_id, before.ordinal):
@@ -331,8 +329,6 @@ def plan_overflow_admission(
             raise ValueError("Global loss cannot be from a future cycle")
     streams: dict[str, StreamQueueLoss] = {}
     for marker in stream_losses:
-        if type(marker) is not StreamQueueLoss:
-            raise TypeError("Stream loss snapshot requires stream markers")
         if marker.stream_ref in streams:
             raise ValueError("Stream loss snapshot repeats a reference")
         if marker.last_lost_at > incoming.when:

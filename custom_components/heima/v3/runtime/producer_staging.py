@@ -125,8 +125,6 @@ def _resolve_type(
 
 def _inventory(ids: frozenset[str]) -> None:
     for identifier in ids:
-        if type(identifier) is not str:
-            raise TypeError("Producer inventory identifiers must be primitive strings")
         if not identifier:
             raise ValueError("Producer inventory identifiers must be nonempty")
     canonical_json_bytes(sorted(ids))
@@ -189,8 +187,6 @@ def compose_fact_producers(
     accepted: list[StaticStateClaim] = []
     seen: set[tuple[str, Location]] = set()
     for state in state_claims:
-        if type(state) is not StaticStateClaim:
-            raise TypeError("Static producer composition requires concrete state claims")
         owned = StaticStateClaim(state.fact_type, state.where, state.owner_id)
         key = (owned.fact_type, owned.where)
         if key in seen:
@@ -204,8 +200,6 @@ def compose_fact_producers(
     accepted_events: list[EventProducerDeclaration] = []
     events_by_key: dict[tuple[str, Location], EventProducerDeclaration] = {}
     for event in event_declarations:
-        if type(event) is not EventProducerDeclaration:
-            raise TypeError("Event producer composition requires concrete declarations")
         owned_event = EventProducerDeclaration(event.fact_type, event.where, event.owner_id)
         key = (owned_event.fact_type, owned_event.where)
         if key in events_by_key:

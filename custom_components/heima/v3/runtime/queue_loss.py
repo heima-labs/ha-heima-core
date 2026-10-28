@@ -73,8 +73,6 @@ def validate_loss_stream_bindings(bindings: tuple[LossStreamBinding, ...]) -> No
     by_ref: dict[str, tuple[FactEmissionKind, str, Location]] = {}
     by_stream: dict[tuple[FactEmissionKind, str, Location], str] = {}
     for binding in bindings:
-        if type(binding) is not LossStreamBinding:
-            raise TypeError("Loss inventory requires concrete bindings")
         stream = (binding.kind, binding.fact_type, binding.where)
         previous_stream = by_ref.get(binding.stream_ref)
         if previous_stream is not None and previous_stream != stream:
@@ -167,8 +165,6 @@ def open_global_loss(
     """Fold replaced stream markers into the one global historical extent."""
     _loss_range(first, last)
     for loss in replaced_losses:
-        if type(loss) is not StreamQueueLoss:
-            raise TypeError("Replaced loss requires a stream marker")
         first = min(first, loss.first_lost_at)
         last = max(last, loss.last_lost_at)
     parse_instant(invalidated_at)

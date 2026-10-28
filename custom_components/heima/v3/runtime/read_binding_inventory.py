@@ -88,8 +88,6 @@ class StagedReadBindingInventory:
         freeze_persisted_projection({"generation_id": self.generation_id})
         seen: set[str] = set()
         for sensor in self.sensors:
-            if type(sensor) is not StagedSensorRead:
-                raise TypeError("Read inventory requires concrete Sensor reads")
             sensor.__post_init__()
             if sensor.sensor_id in seen:
                 raise ValueError("Read inventory has a duplicate Sensor id")

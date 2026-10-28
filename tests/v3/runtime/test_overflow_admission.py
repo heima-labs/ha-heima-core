@@ -255,7 +255,6 @@ def test_global_epoch_protected_loss_advances_invalidation_and_preserves_earlies
         ((loss("s", 0),), None, None),
         ((), open_global_loss(at(0), at(0), at(0), AppendOrder(0, 1)), None),
         ((loss("s", 0),), open_global_loss(at(0), at(0), at(0), AppendOrder(0, 1)), ValueError),
-        ((None,), None, TypeError),
         ((), "bad", TypeError),
         ((loss("s", 0), loss("s", 0)), None, ValueError),
     ],
@@ -295,8 +294,6 @@ def test_boundary_cannot_claim_a_fact_stream_reference():
 @pytest.mark.parametrize(
     "pending,incoming,error",
     [
-        ((None,), entry(2), TypeError),
-        ((), None, TypeError),
         ((entry(2),), entry(1), ValueError),
         ((entry(1),), entry(1), ValueError),
         (

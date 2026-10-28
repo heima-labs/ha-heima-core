@@ -319,8 +319,6 @@ def stage_sensor_candidates(
     value_contracts: dict[tuple[str, Location], FactValueContract] = {}
     power_evidence_seen = False
     for sensor in sensors:
-        if type(sensor) is not SensorDefinition:
-            raise TypeError("Sensor staging needs concrete definitions")
         sensor.__post_init__()
         if sensor.fact_type == "presence.household":
             raise ValueError("Household presence is core-derived")

@@ -126,10 +126,8 @@ def test_retention_monotonicity_property(seconds):
             stage((requirement,), {EVENT: Window(seconds / 2)})
 
 
-def test_empty_union_is_valid_and_wrong_requirement_shape_is_rejected():
+def test_empty_union_is_valid():
     assert stage(()) == ()
-    with pytest.raises(TypeError, match="concrete requirements"):
-        stage(("not-a-requirement",))
 
 
 @pytest.mark.parametrize("kind", ["unknown", None])

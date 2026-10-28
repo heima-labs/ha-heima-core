@@ -101,8 +101,6 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
     connections: list[ResolvedConnection] = []
     exposure: dict[str, set[str]] = {room_id: set() for room_id in rooms.room_ids}
     for opening in openings:
-        if type(opening) is not Opening:
-            raise TypeError("Topology needs concrete Openings")
         opening.__post_init__()
         if opening.opening_id in by_id:
             raise ValueError("Duplicate Opening id")

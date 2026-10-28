@@ -41,12 +41,8 @@ def assemble_composed_semantic_state_generation(
         FixedStateProducerRegistration | VariableRouteStateProducerRegistration, ...
     ] = (*layer2_fixed, *layer2_variable)
     for registration in layer2_fixed:
-        if type(registration) is not FixedStateProducerRegistration:
-            raise TypeError("Layer-2 fixed registrations need concrete records")
         FixedStateProducerRegistration.__post_init__(registration)
     for variable_registration in layer2_variable:
-        if type(variable_registration) is not VariableRouteStateProducerRegistration:
-            raise TypeError("Layer-2 variable registrations need concrete records")
         VariableRouteStateProducerRegistration.__post_init__(variable_registration)
     if (
         len(registrations) != len(expected_lower)

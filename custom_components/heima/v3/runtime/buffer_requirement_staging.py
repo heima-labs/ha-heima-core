@@ -61,8 +61,6 @@ def stage_buffer_requirements(
             _DEFAULT_HORIZON_SECONDS
         )
     for requirement in requirements:
-        if type(requirement) is not BufferRequirement:
-            raise TypeError("Buffer staging needs concrete requirements")
         BufferRequirement.__post_init__(requirement)
         stream = requirement.stream
         if type(stream) is StateBufferStream:

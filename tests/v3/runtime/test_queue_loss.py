@@ -112,7 +112,6 @@ def test_compact_refs_do_not_copy_long_canonical_location_ids_into_loss_markers(
         ((binding(), binding(where=Location("room", room_id="a"))), ValueError),
         ((binding(), binding(fact_type="other")), ValueError),
         ((binding(), binding(kind="event")), ValueError),
-        ((None,), TypeError),
     ],
 )
 def test_staged_binding_bijection_table(registrations, error):
@@ -225,7 +224,7 @@ def test_global_open_preserves_earlier_replaced_losses_and_distinct_invalidation
 
 @pytest.mark.parametrize(
     "replaced,error",
-    [((None,), TypeError), ((StreamQueueLoss("s", at(6), at(6)),), ValueError)],
+    [((StreamQueueLoss("s", at(6), at(6)),), ValueError)],
 )
 def test_global_open_rejects_invalid_replacement_snapshot_or_future_loss(replaced, error):
     with pytest.raises(error):

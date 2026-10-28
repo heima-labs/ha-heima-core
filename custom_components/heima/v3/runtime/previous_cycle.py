@@ -12,8 +12,6 @@ from ..contracts.instants import EvidenceInstant, parse_instant
 def _declared_keys(keys: tuple[FactIdentityKey, ...]) -> frozenset[FactIdentityKey]:
     result: set[FactIdentityKey] = set()
     for key in keys:
-        if type(key) is not FactIdentityKey:
-            raise TypeError("Previous-cycle declarations require state identity keys")
         if key in result:
             raise ValueError("Previous-cycle state key is declared twice")
         result.add(key)

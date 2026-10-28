@@ -26,8 +26,6 @@ def aggregate_fact_consumer_impacts(
     seen: set[tuple[str, str, FactSourceClaim]] = set()
     impacts: dict[tuple[str, str], list[ComposedImpactEntry]] = {}
     for binding in bindings:
-        if type(binding) is not FactConsumerBinding:
-            raise TypeError("Consumer inventory needs concrete fact bindings")
         FactConsumerBinding.__post_init__(binding)
         identity = (binding.layer, binding.consumer_id)
         exact_binding = (*identity, binding.source)

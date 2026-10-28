@@ -41,8 +41,6 @@ def aggregate_event_consumer_impacts(
     seen: set[tuple[str, str, EventSourceClaim]] = set()
     impacts: dict[tuple[str, str], set[str]] = {}
     for binding in bindings:
-        if type(binding) is not EventConsumerBinding:
-            raise TypeError("Event consumer inventory needs concrete bindings")
         EventConsumerBinding.__post_init__(binding)
         identity = (binding.layer, binding.consumer_id)
         exact = (*identity, binding.source)

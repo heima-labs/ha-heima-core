@@ -275,8 +275,6 @@ def test_composition_and_binding_require_staging_factory(record):
     "changes",
     [
         {"type_claims": []},
-        {"state_claims": (None,)},
-        {"room_ids": frozenset((1,))},
         {"zone_ids": frozenset(("",))},
         {"room_ids": frozenset(("\ud800",))},
         {"zone_ids": frozenset(("\ud800",))},

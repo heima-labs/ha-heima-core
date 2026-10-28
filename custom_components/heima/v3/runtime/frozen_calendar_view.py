@@ -47,8 +47,6 @@ def freeze_calendar_view(
     active: dict[str, CalendarWindowRead] = {}
     upcoming: dict[str, CalendarWindowRead] = {}
     for requirement in requirements:
-        if type(requirement) is not CalendarViewRequirement:
-            raise TypeError("Calendar view needs concrete staged requirements")
         requirement.__post_init__()
         if requirement.requirement_id in seen:
             raise ValueError("Duplicate calendar view requirement id")

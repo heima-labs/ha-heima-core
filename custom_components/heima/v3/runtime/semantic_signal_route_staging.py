@@ -126,8 +126,6 @@ def stage_semantic_signal_routes(
     by_kind: dict[tuple[str, ClaimParameters], RegisteredIndirectRoute] = {}
     seen_contract_ids: set[str] = set()
     for contract in contracts:
-        if type(contract) is not RegisteredIndirectRoute:
-            raise TypeError("Signal registry contains a non-contract route")
         if contract.contract_id in seen_contract_ids:
             raise ValueError("Duplicate signal contract")
         seen_contract_ids.add(contract.contract_id)
@@ -152,8 +150,6 @@ def stage_semantic_signal_routes(
 
     routes: dict[SignalTargetKey, ExactSignalRoute] = {}
     for consumer in consumers:
-        if type(consumer) is not StagedSignalConsumer:
-            raise TypeError("Signal consumers contain a non-consumer")
         candidate_contract = by_kind.get((consumer.resolver_kind_id, consumer.claim_parameters))
         if candidate_contract is None:
             raise ValueError("Signal consumer has no approved registered contract route")

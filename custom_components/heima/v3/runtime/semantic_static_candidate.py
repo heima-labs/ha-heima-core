@@ -89,8 +89,6 @@ def stage_semantic_static_candidate(
     seen_ids: set[str] = set()
     definitions_by_id: dict[str, SemanticResolverDefinition] = {}
     for definition in definitions:
-        if type(definition) is not SemanticResolverDefinition:
-            raise TypeError("Semantic candidate contains a non-definition")
         if definition.resolver_id in seen_ids:
             raise ValueError("Duplicate resolver id")
         seen_ids.add(definition.resolver_id)

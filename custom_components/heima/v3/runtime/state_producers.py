@@ -248,8 +248,6 @@ def prepare_state_producer_generation(
     producers: dict[_StateKey, FixedStateProducerRegistration] = {}
     declared = frozenset(composition.state_claims)
     for registration in registrations:
-        if type(registration) is not FixedStateProducerRegistration:
-            raise TypeError("Fixed-source registrations require concrete records")
         FixedStateProducerRegistration.__post_init__(registration)
         claim = registration.claim
         owned_claim = StaticStateClaim(claim.fact_type, claim.where, claim.owner_id)
@@ -270,8 +268,6 @@ def prepare_state_producer_generation(
         producers[key] = FixedStateProducerRegistration(owned_claim, owned_source)
     variable: dict[_StateKey, VariableRouteStateProducerRegistration] = {}
     for variable_registration in variable_registrations:
-        if type(variable_registration) is not VariableRouteStateProducerRegistration:
-            raise TypeError("Variable-route registrations require concrete records")
         variable_registration.__post_init__()
         claim = variable_registration.claim
         owned_claim = StaticStateClaim(claim.fact_type, claim.where, claim.owner_id)

@@ -81,8 +81,6 @@ def build_core_unit_conversion_registry(
         _identifier(unit, "Core unit")
     entries: dict[UnitConversionRef, RegisteredUnitConversion] = {}
     for conversion in conversions:
-        if type(conversion) is not RegisteredUnitConversion:
-            raise TypeError("Core conversion must be a concrete registration")
         conversion.__post_init__()
         if conversion.source_unit not in units or conversion.canonical_unit not in units:
             raise ValueError("Conversion uses an unknown core unit")

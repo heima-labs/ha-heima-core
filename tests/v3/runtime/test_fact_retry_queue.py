@@ -513,7 +513,6 @@ def test_future_prefix_and_wrong_instants_reject_without_mutating_queue():
     "invalid,error",
     [
         ("stale", RuntimeError),
-        ("wrong_order_type", TypeError),
         ("duplicate", ValueError),
         ("reversed", ValueError),
         ("unknown", KeyError),

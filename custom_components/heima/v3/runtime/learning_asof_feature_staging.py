@@ -34,8 +34,6 @@ def stage_asof_state_features(
 ) -> tuple[StagedAsOfStateFeature, ...]:
     """Validate common feature metadata and exact state claims only."""
     for representation_id in missing_representation_ids:
-        if type(representation_id) is not str:
-            raise TypeError("Registered missing representation id must be text")
         if not representation_id:
             raise ValueError("Registered missing representation id must be nonempty text")
         canonical_json_bytes(representation_id)
@@ -43,8 +41,6 @@ def stage_asof_state_features(
     names: set[str] = set()
     staged: list[StagedAsOfStateFeature] = []
     for feature in features:
-        if type(feature) is not AsOfStateFeature:
-            raise TypeError("As-of feature needs a concrete declaration")
         if type(feature.name) is not str:
             raise TypeError("As-of feature name must be text")
         if not feature.name:

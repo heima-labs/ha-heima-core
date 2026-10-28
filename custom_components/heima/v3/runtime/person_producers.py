@@ -57,8 +57,6 @@ def derive_person_producers(
     by_id: dict[str, HAPersonSource] = {}
     entity_ids: set[str] = set()
     for source in sources:
-        if type(source) is not HAPersonSource:
-            raise TypeError("Person source snapshot needs concrete entries")
         source.__post_init__()
         if source.ha_person_id in by_id or source.entity_id in entity_ids:
             raise ValueError("HA person source snapshot has a duplicate id or read path")

@@ -80,8 +80,6 @@ def stage_rooms(
     areas: set[str] = set()
     names: set[str] = set()
     for room in rooms:
-        if type(room) is not Room:
-            raise TypeError("Room inventory requires concrete Room records")
         room.__post_init__()
         if room.room_id in ids:
             raise ValueError("Duplicate Room id")

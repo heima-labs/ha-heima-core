@@ -57,8 +57,6 @@ def stage_persons(
     by_user: dict[str, Person] = {}
     fingerprints: dict[str, str] = {}
     for person in persons:
-        if type(person) is not Person:
-            raise TypeError("Person staging needs concrete classifications")
         person.__post_init__()
         if person.ha_person_id not in ha_person_ids:
             raise ValueError("Person is absent from the HA person registry")

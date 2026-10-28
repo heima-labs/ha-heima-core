@@ -46,8 +46,6 @@ class CertifiedHistorySlice:
         if type(self.requirement_id) is not str or not self.requirement_id:
             raise ValueError("History capture needs a requirement id")
         for record in self.records:
-            if type(record) is not CapturedHistoryRecord:
-                raise TypeError("History capture needs ordered facts")
             CapturedHistoryRecord.__post_init__(record)
 
 
@@ -118,8 +116,6 @@ def freeze_history_view(
         consumers[consumer_id] = tuple(ids)
     captured: dict[str, tuple[HouseFact, ...] | None] = {}
     for capture in captures:
-        if type(capture) is not CertifiedHistorySlice:
-            raise TypeError("History view needs certified slices")
         CertifiedHistorySlice.__post_init__(capture)
         requirement_id = capture.requirement_id
         if requirement_id not in by_id:

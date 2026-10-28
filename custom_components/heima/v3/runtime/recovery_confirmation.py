@@ -259,8 +259,6 @@ class RecoveryConfirmationOwner:
         if self._requests or self._pending is not None:
             raise RuntimeError("Recovery confirmation owner already started")
         for entry in entries:
-            if type(entry) is not PendingRecoveryTransition:
-                raise TypeError("Recovery checkpoint request must be typed")
             request_id = entry.request.request_id
             if request_id in self._requests:
                 raise ValueError("Duplicate recovery request in checkpoint")

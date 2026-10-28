@@ -84,8 +84,6 @@ def evaluate_guest_stay(
     panel_active = False
     rooms: set[str] = set()
     for declaration in declarations:
-        if type(declaration) is not HouseholdDeclaration:
-            raise TypeError("Guest stay needs concrete panel declarations")
         declaration.__post_init__()
         if declaration.fact_type != "household.guest_stay":
             continue

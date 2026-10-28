@@ -183,8 +183,6 @@ class BoundedPendingFacts:
         chosen: OrderedDict[AppendOrder, PreparedPendingFact] = OrderedDict()
         previous: tuple[int, int] | None = None
         for order in retained:
-            if type(order) is not AppendOrder:
-                raise TypeError("Overflow retention requires AppendOrder")
             position = (order.cycle_id, order.ordinal)
             if previous is not None:
                 if position <= previous:
@@ -230,8 +228,6 @@ class BoundedPendingFacts:
         seen: set[AppendOrder] = set()
         removed = []
         for order in discarded:
-            if type(order) is not AppendOrder:
-                raise TypeError("Discard delta requires AppendOrder")
             if order in seen:
                 raise ValueError("Discard delta repeats an order")
             seen.add(order)

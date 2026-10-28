@@ -44,8 +44,6 @@ class HistoryContinuityEvidence:
     def __post_init__(self) -> None:
         parse_instant(self.observing_since)
         for gap in self.process_gaps:
-            if type(gap) is not ObservationGap:
-                raise TypeError("Process gap must be typed")
             ObservationGap.__post_init__(gap)
         if not isinstance(self.stream_gaps, Mapping) or not isinstance(
             self.stream_metadata_trustworthy, Mapping

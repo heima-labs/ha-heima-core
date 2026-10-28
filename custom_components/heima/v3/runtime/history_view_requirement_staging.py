@@ -95,8 +95,6 @@ def stage_history_view_requirements(
     seen: set[str] = set()
     staged: list[StagedHistoryViewRequirement] = []
     for item in requirements:
-        if type(item) is not HistoryViewRequirement:
-            raise TypeError("History staging needs concrete requirements")
         HistoryViewRequirement.__post_init__(item)
         if item.requirement_id in seen:
             raise ValueError("Duplicate history requirement id")

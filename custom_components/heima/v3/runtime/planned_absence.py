@@ -60,8 +60,6 @@ def evaluate_planned_absence(
         raise ValueError("Planned absence horizon cannot be represented")
     intervals: list[tuple[EvidenceInstant, EvidenceInstant]] = []
     for declaration in declarations:
-        if type(declaration) is not HouseholdDeclaration:
-            raise TypeError("Planned absence needs concrete panel declarations")
         declaration.__post_init__()
         if declaration.fact_type != "household.planned_absence":
             continue

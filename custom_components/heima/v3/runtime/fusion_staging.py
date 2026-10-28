@@ -126,8 +126,6 @@ class FusionRule:
         if type(self.inputs) is not tuple or not self.inputs:
             raise ValueError("Fusion needs nonempty immutable inputs")
         for ref in self.inputs:
-            if type(ref) is not FactRef:
-                raise TypeError("Fusion needs concrete FactRefs")
             ref.__post_init__()
         if len(set(self.inputs)) != len(self.inputs):
             raise ValueError("Fusion has a repeated logical FactRef")
@@ -478,8 +476,6 @@ def stage_fusion_candidates(
         output_by_key[empty_presence] = None
         claims.append(claim)
     for rule in rules:
-        if type(rule) is not FusionRule:
-            raise TypeError("Fusion staging requires concrete rules")
         rule.__post_init__()
         if rule.produces == "presence.household" and (
             person_plan is None or rule is not person_plan.household_rule

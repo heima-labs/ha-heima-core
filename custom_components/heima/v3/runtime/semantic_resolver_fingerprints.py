@@ -41,8 +41,6 @@ def resolve_semantic_fingerprints(
     resolved: list[ResolvedSemanticResolver] = []
     seen: set[str] = set()
     for definition in definitions:
-        if type(definition) is not SemanticResolverDefinition:
-            raise TypeError("Semantic fingerprints need validated definitions")
         SemanticResolverDefinition.__post_init__(definition)
         if definition.resolver_id in seen:
             raise ValueError("Duplicate semantic resolver id")

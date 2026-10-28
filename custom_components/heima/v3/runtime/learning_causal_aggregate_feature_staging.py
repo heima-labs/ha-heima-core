@@ -54,8 +54,6 @@ def stage_causal_aggregate_features(
     names: set[str] = set()
     staged: list[StagedCausalAggregateFeature] = []
     for feature in features:
-        if type(feature) is not CausalAggregateFeature:
-            raise TypeError("Causal aggregate needs a concrete declaration")
         validate_feature_metadata(
             feature.name,
             feature.required,

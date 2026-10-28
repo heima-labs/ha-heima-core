@@ -76,8 +76,6 @@ def compose_recovery_generation_handoff(
     actuator_identity: dict[str, tuple[PowerRecoveryPolicy, str]] = {}
     active: list[tuple[RecoveryChannelKey, RecoveryChannelIdentity]] = []
     for channel in channels:
-        if type(channel) is not ResolvedRecoveryChannel:
-            raise TypeError("Recovery generation needs resolved Actuator channels")
         channel.__post_init__()
         key = (channel.actuator_id, channel.controlled_channel)
         if key in seen_keys:

@@ -109,8 +109,6 @@ def stage_declared_context(
     classifiers: dict[str, KeywordClassifier] = {}
     requirements: list[CalendarViewRequirement] = []
     for source in sources:
-        if type(source) is not DeclaredContextCalendarSource:
-            raise TypeError("Declared context needs concrete calendar sources")
         source.__post_init__()
         if source.fact_type in by_fact:
             raise ValueError("Duplicate declared-context source for one fact")

@@ -36,8 +36,6 @@ def casa_transition_event_declarations(
     seen: set[str] = set()
     declarations: list[EventProducerDeclaration] = []
     for adapter in adapters:
-        if type(adapter) is not StagedCasaTransitionAdapter:
-            raise TypeError("Casa transition adapter snapshot has a non-adapter")
         output = adapter.state_output
         if output.fact_type in seen:
             raise ValueError("Duplicate casa transition adapter")

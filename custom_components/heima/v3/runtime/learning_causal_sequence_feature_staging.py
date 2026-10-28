@@ -49,8 +49,6 @@ def stage_causal_sequence_features(
     names: set[str] = set()
     staged: list[StagedCausalSequenceFeature] = []
     for feature in features:
-        if type(feature) is not CausalSequenceFeature:
-            raise TypeError("Causal sequence needs a concrete declaration")
         validate_feature_metadata(
             feature.name,
             feature.required,

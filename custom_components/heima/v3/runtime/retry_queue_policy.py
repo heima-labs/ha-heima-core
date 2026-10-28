@@ -100,8 +100,6 @@ def retry_eviction_priority(
     """
     previous: tuple[int, int] | None = None
     for candidate in candidates:
-        if type(candidate) is not RetryEvictionCandidate:
-            raise TypeError("Eviction selection requires concrete candidates")
         position = (candidate.order.cycle_id, candidate.order.ordinal)
         if previous is not None:
             if position <= previous:

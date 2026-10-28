@@ -53,8 +53,6 @@ def stage_room_occupancy_definitions(
     seen_outputs: set[SemanticClaimKey] = set()
     nodes: list[SemanticDAGNode] = []
     for definition in definitions:
-        if type(definition) is not SemanticResolverDefinition:
-            raise TypeError("Room semantic candidate contains a non-definition")
         if definition.resolver_id in seen_ids:
             raise ValueError("Duplicate resolver id")
         seen_ids.add(definition.resolver_id)

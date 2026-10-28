@@ -67,8 +67,6 @@ def stage_activity_definitions(
     nodes: list[SemanticDAGNode] = []
     consumers: list[StagedSignalConsumer] = []
     for definition in definitions:
-        if type(definition) is not SemanticResolverDefinition:
-            raise TypeError("Activity candidate contains a non-definition")
         if definition.resolver_id in seen_ids:
             raise ValueError("Duplicate resolver id")
         seen_ids.add(definition.resolver_id)

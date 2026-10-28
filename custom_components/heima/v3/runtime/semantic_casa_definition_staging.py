@@ -109,8 +109,6 @@ def stage_casa_semantic_definitions(
     outputs: dict[SemanticClaimKey, tuple[str, FactValueContract]] = {}
     enabled: list[SemanticResolverDefinition] = []
     for definition in definitions:
-        if type(definition) is not SemanticResolverDefinition:
-            raise TypeError("Semantic candidate contains a non-definition")
         if definition.resolver_id in seen_ids:
             raise ValueError("Duplicate resolver id")
         seen_ids.add(definition.resolver_id)

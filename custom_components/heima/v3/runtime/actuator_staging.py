@@ -81,8 +81,6 @@ class ActuatorDefinition:
         if self.display_name is not None:
             presentation_name_key(self.display_name, explicit=True)
         for channel in self.channels:
-            if type(channel) is not ActuatorChannel:
-                raise TypeError("Actuator requires concrete channel definitions")
             channel.__post_init__()
         if self.hold_duration is not None:
             if type(self.hold_duration) is not Window:
@@ -171,8 +169,6 @@ def stage_actuators(
         raise TypeError("Actuator staging requires an HA entity-name snapshot")
     bindings: dict[tuple[str, str, str], CoreChannelBinding] = {}
     for binding in core_bindings:
-        if type(binding) is not CoreChannelBinding:
-            raise TypeError("Core channel registry requires concrete bindings")
         binding.__post_init__()
         if binding.key in bindings:
             raise ValueError("Duplicate core channel binding")
@@ -184,8 +180,6 @@ def stage_actuators(
     fingerprints: dict[str, str] = {}
     recovery: list[ResolvedRecoveryChannel] = []
     for actuator in actuators:
-        if type(actuator) is not ActuatorDefinition:
-            raise TypeError("Actuator staging requires concrete definitions")
         actuator.__post_init__()
         if actuator.actuator_id in by_id or actuator.entity_id in entities:
             raise ValueError("Duplicate Actuator id or HA entity ownership")
