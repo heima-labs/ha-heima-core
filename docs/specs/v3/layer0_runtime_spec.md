@@ -2029,6 +2029,22 @@ marks the new observation epoch after Layer 0 §4.4's process gap without
 inventing an intervening control edge. It is one restart boundary record,
 not a per-cycle confirmation.
 
+**Provenance (CA4-166).** Every channel-state fact carries
+`FactSource(kind="system", source_id="layer0.channel_observation",
+source_type=None, actor_type="heima", configuration_fingerprint=<the
+Actuator's execution semantic fingerprint>, route_fingerprint=None)` and the
+producing cycle's `correlation_id`. `source_id` is the reserved claim owner,
+as for other core projections (Layer 5 `reaction.decision`; Layer 2
+untracked presence). The channel is identified by its `fact_type` and value.
+The source never varies with the edge: who acted lives only in `origin` and
+in the separately claimed manual-control event. A manual, Heima-linked,
+external or initial observation of one channel therefore carries the same
+source, and write-on-change sees only value and availability. A change to
+the Actuator's execution semantic fingerprint (Layer 2 §2.5) includes its
+HA `entity_id` and recovery policy. That change force-writes each retained
+channel fact once at the generation swap (§4.7). Display-only Actuator
+metadata does not.
+
 The Layer-2 staged facet bounds and the Layer-5 lossless canonical JSON-text
 codec apply to `observed_facets`. Every possible complete value must fit
 Layer 1's depth-two/8 KiB limit; staging rejects an unbounded channel
@@ -3698,6 +3714,11 @@ concrete checklist rather than re-deriving one:
   Heima-linked edge has no manual-control event. Two Actuators in one room retain
   distinct fact identities, and an oversized/ambiguous facet projection
   fails staging (§4/§5.1.1.1; Layer 2 §6.1).
+- Channel-state provenance (CA4-166): a manual edge followed by a Heima edge
+  on one channel yields two facts with identical `FactSource` apart from
+  `correlation_id`. A recovery-policy or `entity_id` change force-writes the
+  unchanged channel state once with the new `configuration_fingerprint`; a
+  display-name change writes nothing (§5.1.1.1).
 - An eligible managed-episode opening and closure each append one bounded
   `reaction.managed_episode.<digest>` state transition in the ordinary
   end-of-cycle batch; repeated identical observations and speed changes append
