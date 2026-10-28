@@ -1,0 +1,5 @@
+# CA4-163 implementation dependency: shipped locale source
+
+Planning Layer 2 §2.7 and Layer 5 §4.2 require Opening and Reaction composed names to compare their translated components in every shipped locale, including collisions with explicit names. The same components render with the subject's effective name. The implementation worktree currently has no shipped `en`/`it` translation catalog or presentation renderer for these object names. Layer 2 §9 gives the north-window example but not the complete type/orientation and descriptor label tables.
+
+The stable identity comparison for two unnamed Openings or Reactions can be implemented from `room_id` or subject `LocationKey`, but matching an explicit name against a translated composed name requires the actual shipped text. Adding independent English/Italian literals in the staging code would create a second source of translation truth, so this check remains open until the renderer/locale source is established. No planning file was changed.

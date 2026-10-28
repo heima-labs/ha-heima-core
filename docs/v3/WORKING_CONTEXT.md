@@ -59,6 +59,9 @@ answer a specific historical question, never as bootstrap.
   orientation and fingerprint; geometry and irradiance modes preserve separate
   output units and the horizon gate. Full V3 suite: 4,674 passed (seed 3145);
   four selected mutants killed; Ruff lint/format and mypy on 258 sources passed.
+  A single core Formula catalog factory now installs and freezes all four
+  implemented entries. Full V3 suite: 4,676 passed (seed 3145); three selected
+  mutants killed; Ruff lint/format and mypy on 259 sources passed.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `0a13116b` (CA4-162 `38f75c07`, CA4-163 `0a13116b`). Implementation
   reconciliation now includes CA4-161/162/163, with remaining C1 acceptance noted in
@@ -76,15 +79,17 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Solar-incidence Formula binding is verified in
-`testing/C1_SOLAR_INCIDENCE_FORMULA_BINDING.md`. CA4-163 composed names remain
-open. The composed core bootstrap still needs to install the registered
-physical-evidence and solar Formula entries and the two core Sun Sensors.
+The core Formula catalog is verified in `testing/C1_CORE_FORMULA_BOOTSTRAP.md`.
+CA4-163 composed names remain open pending a shipped `en`/`it` presentation
+source (`clarifications/CA4-163_TRANSLATION_SOURCE.md`). The composed lifecycle
+still needs to call the catalog factory and install the two core Sun Sensors.
 
 ## Next action
 
-1. Implement CA4-163 composed-name collision/rendering against stable references
-   and live names; then connect the core Formula and Sun Sensor bootstrap.
+1. Supply a single shipped `en`/`it` renderer/catalog and implement CA4-163
+   composed-name collision/rendering against stable references and live names.
+   Independently, connect the core Formula factory and Sun Sensors to composed
+   candidate staging.
 2. Stage the remaining validated Layer-3–7 consumer bindings needed for composed
    impact, including Layer-4 signal/previous-cycle support when its real stager
    exists. Complete Layer-3 family admission, then promote its resolved source
@@ -111,7 +116,8 @@ physical-evidence and solar Formula entries and the two core Sun Sensors.
 - `NoOutcome` has a registered family gate, but no full learning-type registry
   or admitted learner instance uses it yet.
 - Opening effective-name collisions with composed locale fallback names need a
-  renderer/locale source before the check is complete.
+  renderer/locale source before the check is complete; exact case is recorded
+  in `clarifications/CA4-163_TRANSLATION_SOURCE.md`.
 - Mass eviction latency: accepted limitation (`IMPLEMENTATION_DECISIONS.md` S-04).
 - CT-4 release gate: automatic comfort-trajectory action needs frozen numerical
   calibration and reproducible evidence before release (phase D).
@@ -123,6 +129,7 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 
 ## Recently completed (newest first)
 
+- Frozen core Formula catalog factory (`testing/C1_CORE_FORMULA_BOOTSTRAP.md`).
 - CA4-162 solar-incidence Formula binding
   (`testing/C1_SOLAR_INCIDENCE_FORMULA_BINDING.md`).
 - CA4-162 registered physical-evidence Formula binding
@@ -137,5 +144,3 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 - Registered Layer-3 family binding gate (`testing/C1_LEARNING_FAMILY_BINDING_GATE.md`).
 - Layer-3 resolved FactSlot persistence kind
   (`testing/C1_LAYER3_RESOLVED_SOURCE_KIND.md`).
-- Layer-3 SampleBinding exact source-use extraction
-  (`testing/C1_LAYER3_SAMPLE_SOURCE_USES.md`).
