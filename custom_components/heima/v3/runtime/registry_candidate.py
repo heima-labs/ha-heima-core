@@ -86,6 +86,7 @@ class RegistryCandidate:
     actuators: StagedActuatorInventory
     declared_context: StagedDeclaredContext
     core_household_records: tuple[CoreHouseholdProducerRecord, ...]
+    solar_observer_location_fingerprint: str | None
     recovery: RecoveryGenerationHandoff
     producers: ComposedFactProducers
     definition_bytes: bytes
@@ -214,6 +215,10 @@ def stage_registry_candidate(
         ("actuators", actuators),
         ("declared_context", declared),
         ("core_household_records", core_household_records),
+        (
+            "solar_observer_location_fingerprint",
+            snapshot.solar_observer_location_fingerprint if solar_required else None,
+        ),
         ("recovery", recovery),
         ("producers", producers),
     ):

@@ -1,6 +1,6 @@
 """One cycle admits both Sun facts, fencing changed HA observer location."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from math import pi
 
@@ -12,7 +12,10 @@ from custom_components.heima.v3.adapters.ha.sensor_reader import HASensorReader
 from custom_components.heima.v3.adapters.ha.solar_observer_location import (
     capture_ha_solar_observer_location,
 )
-from custom_components.heima.v3.adapters.ha.solar_pair_admission import HASolarPairAdmission
+from custom_components.heima.v3.adapters.ha.solar_pair_admission import (
+    HASolarPairAdmission,
+    bind_ha_solar_pair_admission,
+)
 from custom_components.heima.v3.contracts.fact_sources import FactSourceFingerprint
 from custom_components.heima.v3.contracts.fact_types import FactTypeClaim
 from custom_components.heima.v3.contracts.generations import (
@@ -21,6 +24,7 @@ from custom_components.heima.v3.contracts.generations import (
 )
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.core_formula_bootstrap import build_core_formula_registry
 from custom_components.heima.v3.runtime.core_solar_sensors import (
     core_solar_sensor_definitions,
     solar_angle_conversion,
@@ -32,12 +36,14 @@ from custom_components.heima.v3.runtime.producer_staging import (
     StaticStateClaim,
     compose_fact_producers,
 )
+from custom_components.heima.v3.runtime.registry_candidate import stage_registry_candidate
 from custom_components.heima.v3.runtime.state_acceptance import StateAcceptanceCoordinator
 from custom_components.heima.v3.runtime.state_producers import (
     FixedStateProducerRegistration,
     InactiveProducerGeneration,
     prepare_state_producer_generation,
 )
+from tests.v3.runtime.test_registry_solar_candidate import _definitions, _snapshot
 
 WHEN = EvidenceInstant("2026-10-28T12:00:00.000000+00:00")
 REPORTED = datetime(2026, 10, 28, 12, tzinfo=UTC)
@@ -221,3 +227,134 @@ def test_property_location_drift_suppresses_available_pair(latitude):
     else:
         assert states.reads == 0 and all(not item.fact.how.available for item in forwarded)
     coordinator.end_cycle(cycle)
+
+
+def _binding_setup(latitude=45.0):
+    home = Home(Config(latitude=latitude))
+    snapshot = _snapshot(capture_ha_solar_observer_location(home))
+    units = build_core_unit_conversion_registry(
+        frozenset({"deg", "rad"}), (solar_angle_conversion(),)
+    )
+    candidate = stage_registry_candidate(
+        "g1",
+        _definitions(),
+        snapshot,
+        core_channel_bindings=(),
+        formulas=build_core_formula_registry(),
+        core_unit_registry=units,
+    )
+    manifest = ComposedGenerationManifest(
+        "generation",
+        None,
+        tuple(
+            LayerGenerationRef(
+                layer,
+                candidate.generation_id if layer == "layer2" else layer + "-id",
+                candidate.definition_fingerprint if layer == "layer2" else layer + "-fp",
+            )
+            for layer in ("layer2", "layer3", "layer4", "layer5", "layer6")
+        ),
+        "impact",
+        (),
+        "system",
+        WHEN,
+    )
+    registrations = tuple(
+        FixedStateProducerRegistration(
+            StaticStateClaim(sensor.fact_type, sensor.where, "layer2.registry"),
+            FactSourceFingerprint(
+                "sensor",
+                sensor.sensor_id,
+                "sun",
+                "heima",
+                candidate.sensors.semantic_fingerprints[sensor.sensor_id],
+                None,
+            ),
+        )
+        for sensor in candidate.sensors.sensors
+    )
+    generation = prepare_state_producer_generation(manifest, candidate.producers, registrations)
+    active = {"generation": generation}
+    coordinator = StateAcceptanceCoordinator(lambda: active["generation"], lambda _: None)
+    states = States()
+    forwarded = []
+    return candidate, snapshot, generation, active, coordinator, states, home, forwarded
+
+
+def _bind(candidate, snapshot, generation, active, coordinator, states, home, forwarded):
+    return bind_ha_solar_pair_admission(
+        candidate,
+        snapshot,
+        generation,
+        lambda: active["generation"],
+        coordinator,
+        HASensorReader(states),
+        home,
+        report_diagnostics=lambda _: None,
+        forward_state=forwarded.append,
+    )
+
+
+def test_candidate_binding_uses_exact_pair_and_active_generation():
+    data = _binding_setup()
+    admission = _bind(*data)
+    cycle = data[4].begin_cycle(WHEN, "solar-cycle")
+    admission.accept(cycle)
+    assert data[5].reads == 1 and len(data[7]) == 2
+    data[4].end_cycle(cycle)
+
+
+def test_candidate_binding_rejects_snapshot_manifest_and_source_drift():
+    data = _binding_setup()
+    candidate, snapshot, generation, active, coordinator, states, home, forwarded = data
+    with pytest.raises(ValueError, match="observer location"):
+        _bind(
+            candidate, _snapshot("b" * 64), generation, active, coordinator, states, home, forwarded
+        )
+    wrong_manifest = replace(
+        generation.manifest,
+        layers=(
+            replace(generation.manifest.layers[0], definition_fingerprint="wrong"),
+            *generation.manifest.layers[1:],
+        ),
+    )
+    wrong_generation = prepare_state_producer_generation(
+        wrong_manifest,
+        candidate.producers,
+        tuple(
+            generation.bind(claim, lambda: generation).registration
+            for claim in (
+                StaticStateClaim(sensor.fact_type, sensor.where, "layer2.registry")
+                for sensor in candidate.sensors.sensors
+            )
+        ),
+    )
+    with pytest.raises(ValueError, match="candidate generation"):
+        _bind(candidate, snapshot, wrong_generation, active, coordinator, states, home, forwarded)
+    wrong = replace(
+        generation.bind(
+            StaticStateClaim("external.solar_elevation", Location("casa"), "layer2.registry"),
+            lambda: generation,
+        ).registration,
+        source=FactSourceFingerprint("sensor", "solar_elevation", "sun", "heima", "wrong", None),
+    )
+    other = generation.bind(
+        StaticStateClaim("external.solar_azimuth", Location("casa"), "layer2.registry"),
+        lambda: generation,
+    ).registration
+    drifted = prepare_state_producer_generation(
+        generation.manifest, candidate.producers, (wrong, other)
+    )
+    with pytest.raises(ValueError, match="staged execution"):
+        _bind(candidate, snapshot, drifted, active, coordinator, states, home, forwarded)
+
+
+@settings(max_examples=8, derandomize=True)
+@given(st.floats(min_value=-90, max_value=90, allow_nan=False, allow_infinity=False))
+def test_property_matching_candidate_observer_binds_across_locations(latitude):
+    data = _binding_setup(latitude)
+    admission = _bind(*data)
+    cycle = data[4].begin_cycle(WHEN, "solar-cycle")
+    admission.accept(cycle)
+    assert data[5].reads == 1 and all(item.fact.how.available for item in data[7])
+    data[4].end_cycle(cycle)

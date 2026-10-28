@@ -2,6 +2,8 @@
 
 from collections.abc import Callable
 
+from ...runtime.producer_staging import StaticStateClaim
+from ...runtime.registry_candidate import RegistryCandidate, RegistryHASnapshot
 from ...runtime.sensor_assessment import (
     AssessedSensorReading,
     SensorDiagnostic,
@@ -13,7 +15,11 @@ from ...runtime.state_acceptance import (
     StateAcceptanceCoordinator,
     StateCycleContext,
 )
-from ...runtime.state_producers import FixedSourceStateProducer
+from ...runtime.state_producers import (
+    ActiveStateGeneration,
+    FixedSourceStateProducer,
+    PreparedStateProducerGeneration,
+)
 from .sensor_reader import HASensorReader
 from .solar_observer_location import HAObserverHome, capture_ha_solar_observer_location
 
@@ -136,3 +142,57 @@ class HASolarPairAdmission:
         except Exception:
             self._blocked = True
             raise
+
+
+def bind_ha_solar_pair_admission(
+    candidate: RegistryCandidate,
+    snapshot: RegistryHASnapshot,
+    generation: PreparedStateProducerGeneration,
+    read_active: ActiveStateGeneration,
+    coordinator: StateAcceptanceCoordinator,
+    reader: HASensorReader,
+    observer_home: HAObserverHome,
+    *,
+    report_diagnostics: Callable[[tuple[SensorDiagnostic, ...]], None],
+    forward_state: Callable[[AcceptedStateTransition], None],
+) -> HASolarPairAdmission:
+    """Bind only the exact staged Sun claims and fingerprints to one generation."""
+    if type(candidate) is not RegistryCandidate or type(snapshot) is not RegistryHASnapshot:
+        raise TypeError("Solar binding needs a staged Layer-2 candidate and HA snapshot")
+    if type(generation) is not PreparedStateProducerGeneration or not callable(read_active):
+        raise TypeError("Solar binding needs a prepared generation and active reader")
+    layer2 = generation.manifest.layers[0]
+    if (
+        layer2.generation_id != candidate.generation_id
+        or layer2.definition_fingerprint != candidate.definition_fingerprint
+    ):
+        raise ValueError("Solar binding differs from the Layer-2 candidate generation")
+    sensor_ids = ("solar_elevation", "solar_azimuth")
+    if not all(sensor_id in candidate.sensors.by_id for sensor_id in sensor_ids):
+        raise ValueError("Solar binding needs both staged core Sun Sensors")
+    observer_fingerprint = snapshot.solar_observer_location_fingerprint
+    if type(observer_fingerprint) is not str:
+        raise ValueError("Solar binding needs the candidate observer-location fingerprint")
+    if candidate.solar_observer_location_fingerprint != observer_fingerprint:
+        raise ValueError("Solar binding observer location differs from the staged candidate")
+    sensors = tuple(candidate.sensors.by_id[sensor_id] for sensor_id in sensor_ids)
+    claims = tuple(
+        StaticStateClaim(sensor.fact_type, sensor.where, "layer2.registry") for sensor in sensors
+    )
+    ports = tuple(generation.bind(claim, read_active) for claim in claims)
+    for sensor_id, port in zip(sensor_ids, ports, strict=True):
+        if (
+            port.registration.source.configuration_fingerprint
+            != candidate.sensors.semantic_fingerprints[sensor_id]
+        ):
+            raise ValueError("Solar Sensor producer differs from its staged execution")
+    return HASolarPairAdmission(
+        (sensors[0], sensors[1]),
+        (ports[0], ports[1]),
+        coordinator,
+        reader,
+        observer_home,
+        observer_fingerprint,
+        report_diagnostics=report_diagnostics,
+        forward_state=forward_state,
+    )

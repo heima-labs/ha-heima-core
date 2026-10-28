@@ -34,6 +34,24 @@ MUTATIONS = (
         "pass",
         "reads_once",
     ),
+    (
+        "ignore_candidate_observer",
+        "if candidate.solar_observer_location_fingerprint != observer_fingerprint:",
+        "if False:",
+        "candidate_binding_rejects_snapshot",
+    ),
+    (
+        "ignore_layer2_fingerprint",
+        "or layer2.definition_fingerprint != candidate.definition_fingerprint",
+        "or False",
+        "candidate_binding_rejects_snapshot",
+    ),
+    (
+        "ignore_sensor_execution",
+        "!= candidate.sensors.semantic_fingerprints[sensor_id]",
+        "!= candidate.sensors.semantic_fingerprints[sensor_id] and False",
+        "candidate_binding_rejects_snapshot",
+    ),
 )
 
 
