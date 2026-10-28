@@ -19,8 +19,8 @@ answer a specific historical question, never as bootstrap.
 
 ## Verified state — 2026-10-28
 
-- Implementation: `feat/v3-implementation`, latest completed code commit `4e8a6234`; CA4-164 docs commit `eb4d2fe0`.
-  Last full V3 suite: 4,796 passed (seed 3145); Ruff lint/format and mypy
+- Implementation: `feat/v3-implementation`, review docs commit `9b056111`; the core registry slice is being closed.
+  Last full V3 suite: 4,801 passed; Ruff lint/format and mypy
   on 268 sources passed. No live HA test in the latest C1 slices.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
@@ -34,29 +34,28 @@ answer a specific historical question, never as bootstrap.
 - Opening composed names have stable Room collision references and effective
   names at render time. Reaction presentation awaits its real Layer-5 catalog.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch
-  `feat/v3-planning`, HEAD `3d961e32`. CA4-164 resolves the Reaction descriptor
-  label source; reconciliation is in `CA4_RECONCILIATION.md`.
+  `feat/v3-planning`, HEAD `e5695446`. CA4-165 fixes core household
+  FactSource provenance; reconciliation is in `CA4_RECONCILIATION.md`.
 - Plan position (`DEVELOPMENT_PLAN.md`): A1 acceptance waits for C3/D1;
   A2 complete; A3 mechanism closed; A4 isolated mechanisms complete; B1 real
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — Layer-2 Actuator source registrations
+## Current slice — close core registry candidate
 
-Each staged Actuator channel now has a fixed source registration with the
-same exact claim identity used by its cycle projector and the Actuator's
-resolved execution fingerprint. These are prepared sources, not active
-installation or HA provenance proof. Evidence:
-`testing/C1_LAYER2_ACTUATOR_SOURCE_REGISTRATIONS.md`; focused 25 passed,
-full V3 4,796 passed, seed 3145; three targeted mutants killed;
-Ruff lint/format and mypy on 268 sources passed. No live HA test.
+`stage_core_registry_candidate` supplies the frozen core Formula catalog to
+the Layer-2 stager. The new internal exact-type guard and its misuse test were
+removed under P-12. CA4-165 closes the household FactSource question in the
+clarification, but binding those sources to fact emission remains C1 work.
+Focused tests: 5 passed; full V3: 4,801 passed; Ruff lint/format and mypy
+passed. Mutation exempt (wiring); no live HA test.
 
 ## Next action
 
 Developer queue from the 2026-10-28 code review. Do these items in this order, before
 any new C1 mechanism slice. Each item is its own slice with evidence and commit.
 
-0. **Close the in-progress slice.** It is uncommitted: `stage_core_registry_candidate`
+0. **Completed: close the in-progress slice.** It is uncommitted: `stage_core_registry_candidate`
    in `runtime/core_formula_bootstrap.py`, `tests/v3/runtime/test_core_registry_staging_owner.py`,
    and the clarification `clarifications/CA4_158_CORE_HOUSEHOLD_SOURCE_PROVENANCE.md`.
    Full V3 passed with it at 4,801 on 2026-10-28 (Claude, read only); mypy was not run.
@@ -156,9 +155,8 @@ Previously queued C1 work (on hold until item 7 is resolved):
 
 ## Open decisions
 
-- **CA4-158 core household FactSource provenance:** open, awaiting the developer
-  (`clarifications/CA4_158_CORE_HOUSEHOLD_SOURCE_PROVENANCE.md`). It may be extended to
-  Actuator channels by Next action item 1.
+- **Actuator channel FactSource provenance:** verify in Next action item 1.
+  CA4-165 resolved the separate core household producer question.
 - **Scope and code economy:** the developer is reviewing how to stop writing code that does
   not serve a current consumer (2026-10-28 review). Do not start new C1 mechanisms
   until this is settled.
