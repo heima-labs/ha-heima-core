@@ -55,6 +55,10 @@ answer a specific historical question, never as bootstrap.
   Sensor admission/group into its canonical plan, with room/casa shape and
   corroborating-group threshold checks. Full V3 suite: 4,658 passed (seed
   3145); four selected mutants killed; mypy on 257 V3 sources passed.
+  The solar-incidence core Formula now resolves the exact frozen Opening,
+  orientation and fingerprint; geometry and irradiance modes preserve separate
+  output units and the horizon gate. Full V3 suite: 4,674 passed (seed 3145);
+  four selected mutants killed; Ruff lint/format and mypy on 258 sources passed.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `0a13116b` (CA4-162 `38f75c07`, CA4-163 `0a13116b`). Implementation
   reconciliation now includes CA4-161/162/163, with remaining C1 acceptance noted in
@@ -72,16 +76,15 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Physical-evidence Formula binding is verified in
-`testing/C1_PHYSICAL_EVIDENCE_FORMULA_BINDING.md`. Next CA4-162 solar binding
-must resolve an exact Opening and orientation from the frozen Topology view;
-CA4-163 composed names remain open. The composed core bootstrap still needs
-to install the registered physical-evidence Formula.
+Solar-incidence Formula binding is verified in
+`testing/C1_SOLAR_INCIDENCE_FORMULA_BINDING.md`. CA4-163 composed names remain
+open. The composed core bootstrap still needs to install the registered
+physical-evidence and solar Formula entries and the two core Sun Sensors.
 
 ## Next action
 
-1. Finish CA4-162 physical-evidence and solar bindings; implement CA4-163
-   composed-name collision/rendering against stable references and live names.
+1. Implement CA4-163 composed-name collision/rendering against stable references
+   and live names; then connect the core Formula and Sun Sensor bootstrap.
 2. Stage the remaining validated Layer-3–7 consumer bindings needed for composed
    impact, including Layer-4 signal/previous-cycle support when its real stager
    exists. Complete Layer-3 family admission, then promote its resolved source
@@ -120,6 +123,8 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 
 ## Recently completed (newest first)
 
+- CA4-162 solar-incidence Formula binding
+  (`testing/C1_SOLAR_INCIDENCE_FORMULA_BINDING.md`).
 - CA4-162 registered physical-evidence Formula binding
   (`testing/C1_PHYSICAL_EVIDENCE_FORMULA_BINDING.md`).
 - CA4-162 staged Formula access and resolved-plan fingerprint
@@ -134,5 +139,3 @@ None for the current CA4-162/163 contracts. Their approved rules are in
   (`testing/C1_LAYER3_RESOLVED_SOURCE_KIND.md`).
 - Layer-3 SampleBinding exact source-use extraction
   (`testing/C1_LAYER3_SAMPLE_SOURCE_USES.md`).
-- Typed Layer-4 archive restage against current inputs/core versions
-  (`testing/C1_LAYER4_ARCHIVE_RESTAGE.md`).
