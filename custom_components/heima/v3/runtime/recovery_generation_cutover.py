@@ -37,8 +37,6 @@ class RecoveryGenerationCutover:
         if self._cycle.observation_set != self._checkpoint.observation_set:
             raise RuntimeError("Recovery owners disagree on active membership")
         if stored is not None:
-            if type(stored) is not StoredCriticalCheckpointEntries:
-                raise TypeError("Recovery cutover baseline needs stored checkpoint entries")
             stored.for_observation_set(handoff.observation_set)
         active_channels = dict(handoff.active_channels)
         self._checkpoint.replace_observation_set(

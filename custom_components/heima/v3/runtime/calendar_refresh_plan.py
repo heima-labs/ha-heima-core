@@ -31,8 +31,6 @@ def plan_calendar_refresh(
 ) -> CalendarRefreshPlan:
     """Zero-horizon Sensors still fetch a bounded window to detect boundaries."""
     parse_instant(now)
-    if declared_horizon is not None and type(declared_horizon) is not Window:
-        raise TypeError("Calendar horizon must be a staged Window or zero")
     width = (
         Window(max(_PREFETCH_FLOOR.seconds, declared_horizon.seconds))
         if declared_horizon

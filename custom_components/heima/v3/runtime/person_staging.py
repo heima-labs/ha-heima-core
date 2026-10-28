@@ -9,8 +9,8 @@ from typing import Literal
 from ..contracts.canonical_json import canonical_json_bytes
 
 
-def _id(value: object, label: str) -> None:
-    if type(value) is not str or not value:
+def _id(value: str, label: str) -> None:
+    if not value:
         raise ValueError(f"{label} must be nonempty primitive text")
     canonical_json_bytes(value)
 
@@ -23,7 +23,7 @@ class Person:
 
     def __post_init__(self) -> None:
         _id(self.ha_person_id, "HA person id")
-        if self.household_role not in ("resident", "guest") or type(self.household_role) is not str:
+        if self.household_role not in ("resident", "guest"):
             raise ValueError("Person needs a resident or guest role")
         if self.ha_user_id is not None:
             _id(self.ha_user_id, "HA user id")

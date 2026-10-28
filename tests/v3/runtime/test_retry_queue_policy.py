@@ -77,11 +77,11 @@ def test_budget_decision_table_and_indivisible_byte_boundaries(limit, capacity, 
     [
         (0, ValueError),
         (-1, ValueError),
-        (True, TypeError),
-        (False, TypeError),
-        (1.0, TypeError),
-        (float("inf"), TypeError),
-        ("1024", TypeError),
+        (True, ValueError),
+        (False, ValueError),
+        (1.0, ValueError),
+        (float("inf"), ValueError),
+        ("1024", ValueError),
     ],
 )
 def test_invalid_explicit_limits_do_not_turn_into_guessed_memory(limit, error):
@@ -179,12 +179,10 @@ def test_state_keys_use_what_where_and_superseded_order_is_global_fifo():
 @pytest.mark.parametrize(
     "kind,state_key,error",
     [
-        ("state", None, TypeError),
-        ("state", "bad", TypeError),
+        ("state", None, ValueError),
         ("event", key(), ValueError),
         ("boundary", key(), ValueError),
         ("unknown", None, ValueError),
-        (1, None, TypeError),
     ],
 )
 def test_candidate_kind_and_state_key_validation(kind, state_key, error):

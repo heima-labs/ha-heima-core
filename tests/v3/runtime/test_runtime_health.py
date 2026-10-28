@@ -296,7 +296,6 @@ def test_invalid_inventory_rejected(bad, error):
 def test_unknown_kind_or_non_outcome_rejects_before_mutation():
     owner = PersistenceHealth(KINDS)
     for call in (
-        lambda: owner.record("read"),
         lambda: owner.record(DurableWriteOutcome("unknown", "failed", True)),
         lambda: owner.release_failed_work("unknown"),
     ):

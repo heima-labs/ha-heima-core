@@ -11,9 +11,7 @@ from .room_staging import StagedRoomInventory, presentation_name_key
 type ZoneRole = Literal["thermal_envelope", "security_perimeter"]
 
 
-def _identifier(value: object, label: str) -> None:
-    if type(value) is not str:
-        raise TypeError(f"{label} must be a primitive string")
+def _identifier(value: str, label: str) -> None:
     if not value:
         raise ValueError(f"{label} must be nonempty")
     canonical_json_bytes(value)

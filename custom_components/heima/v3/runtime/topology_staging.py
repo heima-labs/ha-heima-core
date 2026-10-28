@@ -24,9 +24,7 @@ _ORIENTATIONS = frozenset(
 )
 
 
-def _identifier(value: object, label: str) -> None:
-    if type(value) is not str:
-        raise TypeError(f"{label} must be a primitive string")
+def _identifier(value: str, label: str) -> None:
     if not value:
         raise ValueError(f"{label} must be nonempty")
     canonical_json_bytes(value)

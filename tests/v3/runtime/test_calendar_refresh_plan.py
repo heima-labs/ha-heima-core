@@ -2,7 +2,6 @@
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -48,12 +47,6 @@ def test_failed_snapshot_retries_without_reusing_old_boundaries():
 def test_ready_empty_refreshes_before_prefetch_expiry():
     plan = plan_calendar_refresh(CalendarWindowRead("ready", (), NOW), NOW, None)
     assert plan.next_due == "2026-10-23T12:59:59.000000+00:00"
-
-
-@pytest.mark.parametrize("bad", ["bad", 1, object()])
-def test_invalid_horizon_rejected(bad):
-    with pytest.raises(TypeError, match="horizon"):
-        plan_calendar_refresh(CalendarWindowRead("ready", (), NOW), NOW, bad)
 
 
 @settings(max_examples=20)

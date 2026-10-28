@@ -61,8 +61,6 @@ def compare_layer2_candidates(
     active: RegistryCandidate | None, candidate: RegistryCandidate
 ) -> Layer2ProducerImpact:
     """Find direct/derived Layer-2 changes without committing or activating."""
-    if active is not None and type(active) is not RegistryCandidate:
-        raise TypeError("Layer-2 impact needs an active registry candidate or None")
     old = _producers(active)
     new = _producers(candidate)
     direct = frozenset(

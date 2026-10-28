@@ -24,8 +24,6 @@ def unavailable_fusion_input(
     correlation_id: str,
 ) -> HouseFact:
     """Represent absent evidence, without admitting it into live state."""
-    if type(producer) not in (FixedSourceStateProducer, VariableRouteStateProducer):
-        raise TypeError("Fusion fallback requires a bound state producer")
     registration = producer.registration
     if (
         registration.claim.fact_type != ref.fact_type

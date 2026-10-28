@@ -19,9 +19,7 @@ type PowerRecoveryPolicy = Literal["reconcile", "never", "require_confirmation"]
 type HoldScope = Literal["channel", "changed_facets"]
 
 
-def _identifier(value: object, label: str) -> None:
-    if type(value) is not str:
-        raise TypeError(f"{label} must be a primitive string")
+def _identifier(value: str, label: str) -> None:
     if not value:
         raise ValueError(f"{label} must be nonempty")
     canonical_json_bytes(value)
@@ -80,8 +78,6 @@ class ActuatorDefinition:
         for channel in self.channels:
             channel.__post_init__()
         if self.hold_duration is not None:
-            if type(self.hold_duration) is not Window:
-                raise TypeError("Actuator hold duration requires a Window")
             Window.__post_init__(self.hold_duration)
         if self.power_recovery_policy not in ("reconcile", "never", "require_confirmation"):
             raise ValueError("Unknown Actuator power recovery policy")

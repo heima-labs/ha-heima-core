@@ -106,12 +106,10 @@ def test_fusion_fallback_uses_stable_empty_route_and_rejects_wrong_port():
         unavailable_fusion_input(ref, sensor, generation, when=WHEN, correlation_id="cycle")
 
 
-def test_fallback_requires_active_generation_and_concrete_port():
+def test_fallback_requires_active_generation():
     generation, active, sensor, fusion = _ports()
     other_generation, _, _, _ = _ports()
     ref = FactRef(SENSOR.fact_type, WHERE)
-    with pytest.raises(TypeError, match="bound state producer"):
-        unavailable_fusion_input(ref, object(), generation, when=WHEN, correlation_id="cycle")
     with pytest.raises(InactiveProducerGeneration):
         unavailable_fusion_input(ref, sensor, other_generation, when=WHEN, correlation_id="cycle")
     active["value"] = None

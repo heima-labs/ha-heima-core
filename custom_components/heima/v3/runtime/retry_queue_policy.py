@@ -32,7 +32,7 @@ def retry_queue_budget(enforceable_memory_limit_bytes: int | None) -> RetryQueue
     if enforceable_memory_limit_bytes is None:
         return RetryQueueBudget(_QUEUE_FLOOR_BYTES, "floor")
     if type(enforceable_memory_limit_bytes) is not int:
-        raise TypeError("Enforceable memory limit must be integer bytes or None")
+        raise ValueError("Enforceable memory limit must be integer bytes")
     if enforceable_memory_limit_bytes <= 0:
         raise ValueError("Enforceable memory limit must be positive")
     if enforceable_memory_limit_bytes <= _QUEUE_FLOOR_BYTES * _MEMORY_SHARE_DENOMINATOR:
@@ -68,8 +68,8 @@ class RetryEvictionCandidate:
         if self.kind not in ("state", "event", "boundary"):
             raise ValueError("Unknown queue item kind")
         if self.kind == "state":
-            if type(self.state_key) is not FactIdentityKey:
-                raise TypeError("A state candidate requires its state identity key")
+            if self.state_key is None:
+                raise ValueError("A state candidate requires its state identity key")
         elif self.state_key is not None:
             raise ValueError("Non-state items cannot carry a state identity key")
 

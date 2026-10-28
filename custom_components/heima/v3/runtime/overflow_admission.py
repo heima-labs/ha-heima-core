@@ -55,8 +55,8 @@ class OverflowEntry:
         else:
             if self.loss_end is not None:
                 raise ValueError("A fact loss cannot have a separate completion instant")
-            if type(self.stream_ref) is not str:
-                raise TypeError("A fact entry requires a primitive stream reference")
+            if self.stream_ref is None:
+                raise ValueError("A fact entry requires a stream reference")
             if self.loss_start != self.when:
                 raise ValueError("A fact loss uses its actual acceptance instant")
             # Also validates a complete marker's reference size at this boundary.
@@ -321,8 +321,6 @@ def plan_overflow_admission(
         raise ValueError("Overflow capacity cannot contain the fixed global reserve")
     _validate_entries((*pending, incoming))
     if global_loss is not None:
-        if type(global_loss) is not GlobalQueueLoss:
-            raise TypeError("Global loss snapshot requires GlobalQueueLoss")
         if stream_losses:
             raise ValueError("A global epoch replaces pending stream loss markers")
         if global_loss.last_lost_at > incoming.when:

@@ -51,8 +51,6 @@ def classify_fact_consumer_binding(
     FactConsumerBinding.__post_init__(binding)
     ProducerValueSignature.__post_init__(active)
     if candidate is not None:
-        if type(candidate) is not ProducerValueSignature:
-            raise TypeError("Candidate producer needs a value signature or None")
         ProducerValueSignature.__post_init__(candidate)
     if binding.required_contract != active.value_contract:
         raise ValueError("Fact consumer active contract does not match its producer")

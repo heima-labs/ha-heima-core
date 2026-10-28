@@ -58,8 +58,6 @@ class PersistenceHealth:
         """None is explicitly no outcome: never opens or clears a cause."""
         if outcome is None:
             return
-        if type(outcome) is not DurableWriteOutcome:
-            raise TypeError("Persistence health requires a durable write outcome")
         self._require_kind(outcome.kind)
         if outcome.outcome == "committed":
             self._retained_failed.discard(outcome.kind)

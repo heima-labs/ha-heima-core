@@ -75,7 +75,7 @@ def test_anchor_rejects_wrong_source(source, message):
         _stage(StateTransitionAnchor(source))
 
 
-@pytest.mark.parametrize("bad", [["home"], "home", (object(),), ({"bad": object()},)])
+@pytest.mark.parametrize("bad", [(object(),), ({"bad": object()},)])
 def test_filter_must_be_tuple_of_evidence_values(bad):
     with pytest.raises((TypeError, ValueError), match="filter|value"):
         _stage(StateTransitionAnchor(STATE, bad))

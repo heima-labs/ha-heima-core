@@ -41,8 +41,6 @@ def classify_learning_context(
                 raise TypeError("Learning context source must be a FactSlot")
             FactSlot.__post_init__(slot)
     if anchor_slot is not None:
-        if type(anchor_slot) is not FactSlot:
-            raise TypeError("Learning context anchor must be a FactSlot")
         FactSlot.__post_init__(anchor_slot)
     if any(
         _person_related(slot.fact_type)

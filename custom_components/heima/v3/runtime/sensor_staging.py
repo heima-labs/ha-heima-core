@@ -43,9 +43,7 @@ type RecoveryObservation = Literal["none", "observed", "power_evidence"]
 _SENSOR_OWNER = "layer2.registry"
 
 
-def _identifier(value: object, label: str) -> None:
-    if type(value) is not str:
-        raise TypeError(f"{label} must be a primitive string")
+def _identifier(value: str, label: str) -> None:
     if not value:
         raise ValueError(f"{label} must be nonempty")
     canonical_json_bytes(value)
@@ -119,8 +117,6 @@ class SensorDefinition:
         if not 0 <= self.reliability <= 1:
             raise ValueError("Sensor reliability must be within [0, 1]")
         if self.max_source_age is not None:
-            if type(self.max_source_age) is not Window:
-                raise TypeError("Source age gate requires a Window")
             Window.__post_init__(self.max_source_age)
             if type(self.sensor_input.read.binding) not in (StateReadBinding, AttributeReadBinding):
                 raise ValueError("Source age gate requires a state or attribute binding")
@@ -268,6 +264,8 @@ def _physical_evidence(sensor: SensorDefinition, *, core_person: bool) -> None:
             raise ValueError("Casa physical evidence cannot read an identity tracker")
     if sensor.physical_evidence_admission not in ("immediate", "corroborating"):
         raise ValueError("Physical evidence needs explicit admission")
+    if sensor.correlation_group is None:
+        raise ValueError("Physical evidence correlation group must be nonempty")
     _identifier(sensor.correlation_group, "Physical evidence correlation group")
 
 

@@ -96,8 +96,6 @@ def validate_composed_impact_confirmation(
         type(active_composed_generation_id) is not str or not active_composed_generation_id
     ):
         raise ValueError("Active composed generation id must be nonempty")
-    if reviewed_fingerprint is not None and type(reviewed_fingerprint) is not str:
-        raise TypeError("Reviewed impact fingerprint must be a string")
     expected = stage_composed_impact(
         impact.base_composed_generation_id, impact.candidate_layers, impact.entries
     )

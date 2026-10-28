@@ -119,8 +119,6 @@ def stage_sensor_input(
     if quantitative != (type(unit_contract) is StagedQuantitativeUnitContract):
         raise ValueError("Only quantitative interpretation requires a staged unit contract")
     if expected_unit is not None:
-        if type(expected_unit) is not str:
-            raise TypeError("Sensor unit expectation must be a primitive string")
         canonical_json_bytes(expected_unit)
     if quantitative:
         assert unit_contract is not None

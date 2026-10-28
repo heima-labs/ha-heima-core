@@ -28,8 +28,6 @@ class StagedStateTransitionAnchor:
 def _freeze_filters(values: tuple[object, ...] | None) -> tuple[object, ...] | None:
     if values is None:
         return None
-    if type(values) is not tuple:
-        raise TypeError("State transition filter must be an immutable tuple or None")
     frozen: list[object] = []
     for value in values:
         if value is not None and type(value) not in (str, int, float, bool, dict, list):
