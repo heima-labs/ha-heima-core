@@ -1,5 +1,82 @@
 # Heima V3 — piano di sviluppo per dipendenze
 
+## Riordino 2026-10-28 — integrare prima di estendere (P-16)
+
+**Questa sezione prevale sull'ordine C1→C2→C3→D1 descritto più sotto.** Le sezioni
+A–D restano il riferimento per contenuti e criteri di accettazione dei meccanismi,
+ma non per l'ordine di lavoro. Motivo: al 2026-10-28, 139 moduli V3 su 266 erano
+raggiungibili solo dai test (`scripts/v3_code_economy.py`;
+`testing/CODE_ECONOMY_CLASSIFICATION_20261028.md`). La spec Layer 8 §11 rende
+valida una generazione composta con Layer 3–6 reali ma vuoti: è lo stato di una casa
+appena configurata, non una definizione fittizia (R-14 resta valida). Quindi C2 non
+precede C3: ogni layer viene staged quando un passo ne consuma la definizione.
+
+Regole per ogni passo:
+- un modulo nuovo entra solo con il suo consumatore di produzione (P-13);
+- si integrano prima i moduli esistenti; una loro interfaccia che non corrisponde al
+  consumatore reale si corregge, non si aggira con un adattatore;
+- indicatore: il numero di moduli raggiungibili solo dai test deve scendere; ogni
+  passo riporta il valore prima e dopo;
+- ogni passo si chiude con una prova sull'istanza HA V3 isolata (P-10), oltre a suite,
+  Ruff e mypy;
+- un comportamento non specificato si ferma con una clarification (P-06).
+
+### I1. Primo avvio composto via websocket (nucleo di C3)
+
+- **Spec:** Layer 0 §4.7; Layer 8 §4, §6.2–6.4, §11, §13 (catalogo `heima/v3/`); Layer 2 §2.5.
+- **Risultato:** comandi websocket admin `heima/v3/session`, `objects/list`, `objects/get`,
+  `change_set/validate_edit`, `change_set/preview`, `change_set/apply`, con utente HA
+  autenticato e ruolo admin risolto secondo §4. Nessuna UI del pannello. Un change set
+  di oggetti Layer 2 (stanze, topologia, Sensor, Actuator) passa dagli stager reali; i
+  Layer 3–6 sono generazioni reali con insieme di definizioni vuoto, validate dai loro
+  stager e con fingerprint vero. L'anteprima produce l'impact record. L'apply verifica
+  la base e l'`impact_fingerprint`, scrive il manifest in una transazione SQLite atomica e
+  attiva al cycle boundary. Al restart il manifest viene ricaricato e il Layer 2 ricostruito.
+- **Accettazione in laboratorio:** con uno script websocket sull'HA V3 isolato, creare una
+  stanza, un Sensor di movimento (binary_sensor) e un Actuator luce, fare preview e apply,
+  riavviare HA e ottenere da `objects/get` la stessa generazione. Un apply con base vecchia
+  o fingerprint diverso non modifica nulla. Un utente non admin viene rifiutato.
+- **Fuori ambito:** UI, history/restore, suggestions, contenuti dei Layer 3–6.
+
+### I2. Ciclo attivo su HA (D1)
+
+- **Spec:** Layer 0 §§4.1, 4.4, 4.6, 5.1.1.1, 8; Layer 2 Sensor, Fusion e Actuator.
+- **Risultato:** i binding della generazione attiva alimentano il ciclo: intake HA di Sensor
+  e Actuator, clock, Fusion, persistenza durevole, contabilizzazione di gap e overflow, restart.
+- **Accettazione in laboratorio:** il movimento produce i fatti Sensor persistiti; il cambio
+  della luce produce `actuator.channel_state.*` con la provenienza CA4-166; dopo un restart
+  il gap di processo viene aperto e chiuso secondo §4.4.
+
+### I3. Semantica core di occupazione (Layer 4)
+
+- **Spec:** Layer 4 (occupazione della stanza e `occupancy` di casa, §9.2), Layer 0 §4.7.
+- **Risultato:** la generazione Layer 4 derivata dalla configurazione I1 calcola
+  l'occupazione della stanza e della casa nel ciclo attivo.
+- **Accettazione in laboratorio:** entrare e uscire dalla stanza cambia i due fatti
+  semantici con la stabilità prevista.
+
+### I4. Prima Reaction end to end: luce per occupazione della stanza
+
+- **Spec:** Layer 5 §7 `routine.actuation_bundle` (direct, `admin_direct`), §3.2 guard
+  `routine.actuation_bundle.guards.v1`, percorso di stanza vuota con
+  `elapsed_if_requalified`, §4.2 comandi di governance, gate di abilitazione
+  amministrativa e consenso; Layer 0 §6 hold; Layer 8 §13 comandi `reactions/*` e
+  `consent_authority/stage`.
+- **Risultato:** una Reaction diretta sulla stanza con trigger
+  `state_transition` dell'occupazione da libera a occupata, un membro `light_state` sulla
+  luce registrata e la guard `occupancy`. Lo spegnimento usa il percorso di stanza vuota
+  già registrato nel descriptor. Se la spec non basta, Codex scrive una clarification
+  invece di scegliere. Staging del Layer 5 solo per quanto serve a questa Reaction;
+  apply verso HA con conferma fisica.
+- **Accettazione in laboratorio:** si entra e la luce si accende; si esce e si spegne dopo
+  il ritardo; un comando manuale apre l'hold e Heima non lo sovrascrive; senza consenso o
+  abilitazione non succede nulla.
+
+### I5 e successivi
+
+Learning (L3), notifiche (L6), telemetria (tra cui i 4 moduli classe (iii) congelati),
+UI del pannello. L'ordine si decide alla chiusura di I4.
+
 ## Riconciliazione planning 23d3e9d — 2026-10-21
 
 Prima di riprendere A3, correggere due violazioni del contratto ora autorevole:
@@ -526,6 +603,8 @@ e la persistenza/autorizzazione delle dichiarazioni.
 
 ### C2. Staging reale Layer 3–6 e impatto cross-layer
 
+> Superata come fase separata dal riordino P-16 (2026-10-28): ogni layer viene staged quando un passo I1–I4 lo consuma. I criteri sotto restano validi per quel lavoro.
+
 - **Dipende da:** C1, contratti Layer 3–6 correnti.
 - **Motivo:** la specifica Layer 0 §4.7 richiede riferimenti validati per tutti
   i layer della composizione, non segnaposto. Le interfacce L0 per outbox,
@@ -600,6 +679,8 @@ Questo è il prerequisito, non la prova, dell'intake HA completo.
 - **Sblocca:** una dichiarazione circoscritta e verificabile di conformità V3.
 
 ## Prossime azioni eseguibili
+
+> Superata dal riordino P-16 (2026-10-28): la prossima azione è I1, vedi la sezione in testa e `WORKING_CONTEXT.md`.
 
 1. **A1:** definire la matrice delle obbligazioni (state, event, audit,
    continuity, empty cycle, producer missing), poi aggiungere una regressione

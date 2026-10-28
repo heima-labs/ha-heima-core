@@ -38,125 +38,39 @@ answer a specific historical question, never as bootstrap.
   FactSource provenance; reconciliation is in `CA4_RECONCILIATION.md`.
 - Plan position (`DEVELOPMENT_PLAN.md`): A1 acceptance waits for C3/D1;
   A2 complete; A3 mechanism closed; A4 isolated mechanisms complete; B1 real
-  HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
-  progress; C2/C3/D1/D2 not started.
+  HA Sensor/calendar ingress lab-verified, not active-generation bound. From
+  2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — CA4-166 reconciliation; scope decision pending
+## Current slice — none; next is I1 (P-16)
 
-CA4-166 resolves the Actuator provenance clarification. Staged channel
-registrations use the reserved Layer-0 claim owner as `source_id` and no
-`source_type`, preserving the other fields. Focused registration tests verify
-the wiring. Last full V3: 4,472 passed (seed 3145), before this slice. Stop
-before C1 until the developer resolves the scope discussion.
+The 2026-10-28 review queue is closed: P-12 cleanup, mutmut, code-economy metrics,
+C-04 test support, P-13 classification and CA4-166 provenance (`f9b8ff0e`). The developer
+reordered the work: integrate before extending (P-16, `DEVELOPMENT_PLAN.md` first section).
+Code-economy baseline at the reorder: 139 test-only-reachable modules out of 266; 41
+with no production importer; 663 guards.
 
 ## Next action
 
-Developer queue from the 2026-10-28 code review. Do these items in this order, before
-any new C1 mechanism slice. Each item is its own slice with evidence and commit.
+**I1 — composed first start via websocket.** Read the I1 section of `DEVELOPMENT_PLAN.md`
+and the spec sections it cites (Layer 0 §4.7; Layer 8 §4, §6.2–6.4, §11, §13; Layer 2 §2.5).
+Then:
 
-0. **Completed: close the in-progress slice.** It is uncommitted: `stage_core_registry_candidate`
-   in `runtime/core_formula_bootstrap.py`, `tests/v3/runtime/test_core_registry_staging_owner.py`,
-   and the clarification `clarifications/CA4_158_CORE_HOUSEHOLD_SOURCE_PROVENANCE.md`.
-   Full V3 passed with it at 4,801 on 2026-10-28 (Claude, read only); mypy was not run.
-   Apply P-12 to the new code first. The `type(core_unit_registry) is not ...` guard is
-   internal; remove it and its test, if any. Then commit. Commit the review's doc changes
-   (`AGENTS.md`, `CODE_RULES.md`, `IMPLEMENTATION_DECISIONS.md`, `DEVELOPMENT_POLICY.md`,
-   `DEVELOPMENT_PLAN.md`, `TEST_ENVIRONMENT.md`, `testing/MUTATION_EVIDENCE_GATE.md`, this
-   file) as a separate `docs(v3)` commit. New rules in force from now on: P-12 to P-15
-   and C-04 to C-07 in `IMPLEMENTATION_DECISIONS.md`.
-1. **Completed: verify Actuator source provenance (review item 3).** `layer2_actuator_registrations.py`
-   assigns `FactSource("system", actuator_id, "channel_observation", "heima", ...)` and calls
-   it the "existing provenance shape". Trace where that shape was first introduced and
-   whether a spec section (Layer 0 §5, §5.1.1.1; Layer 2 §2.4) or an approved decision
-   fixes `kind`, `source_id`, `source_type` and `actor_type` for channel observations.
-   If neither fixes them, this is the same gap as CA4-158. Extend that clarification to
-   cover Actuator channels; do not change the code until the developer answers. Report
-   the result either way. No code change is expected unless a contradiction with the spec
-   is found.
-2. **Completed: switch to mutmut (C-05; R-15 records why).** Delete the 197 `tests/v3/mutation_*.py`
-   scripts, `tests/v3/mutation_result.py` and `tests/v3/test_mutation_result.py`. In
-   `pyproject.toml`, drop the hand-maintained `only_mutate` list so that all of
-   `custom_components/heima/v3` can be mutated, and select the scope at run time by mutant-name
-   pattern. Verify the configuration once on one module: run it, and record generated, killed and
-   message-only survivors in one line in the slice evidence. Remove any instruction in
-   `tests/v3/README.md` that refers to the scripts. Earlier evidence records stay as history.
-3. **Completed: code-economy metrics and `vulture` (P-15, C-07).** Add `vulture` to
-   `requirements-v3-dev.in` and regenerate the hash-pinned lock (`TEST_ENVIRONMENT.md`).
-   Write `scripts/v3_code_economy.py`, read only and stdlib plus vulture. It reports:
-   (a) internal `type(...) is`/`is not` comparisons and `raise TypeError` outside the P-12
-   allowed paths; (b) V3 modules reachable from `custom_components/heima/__init__.py` by
-   imports, against modules reachable only from tests, and modules with no production importer,
-   with line counts; (c) `vulture` findings at confidence ≥ 80; (d) evidence-file count and
-   bytes; (e) test/production line ratio. Store a baseline JSON. `--check` fails if (a)
-   or the count of modules with no production importer grows. (a) is the guard for item 4.
-   Use focused behavioral tests only; this is tooling (P-14).
-4. **Completed: P-12 runtime-guard cleanup (review item 1).** Slice by package, in this order:
-   `runtime/`, `storage/` (excluding `decode_*`, `read_*` and codecs), `contracts/`, then
-   `adapters/ha/` (HA inputs: keep). Rules are in `CODE_RULES.md`. For every removed guard,
-   delete the test that only asserts that `TypeError`. Keep immutability tests (`MappingProxyType`
-   writes raising `TypeError`) and private-constructor tests. This refactor removes only
-   misuse rejection: the five-method evidence reduces to a classification table of kept and
-   removed guards per package, with counts. Gate per slice: full V3 suite, Ruff, mypy.
-   Lower the item-3 baseline after each package.
-   **Method (developer/Claude, after the 2026-10-28 dry run).** Do not remove all guards at once.
-   Claude classified the 591 `if <test>: raise TypeError` blocks in `runtime/` by AST:
-   225 have a subject that is a parameter or field whose annotation equals the checked class;
-   179 are compound or `callable`/`isinstance` tests; 107 check a loop element or a computed
-   value; 62 check a parameter declared as a generic, union or protocol (often `tuple[...]`
-   checked as `tuple`); 11 have a subject declared `object`/`Any`; 7 check a primitive on a
-   `Literal`/`str` field. Proceed in passes, each its own commit:
-   - **Pass A, mechanical:** the subject is a parameter or `self.<field>`, and the checked
-     class equals the annotation or its generic origin (`tuple[X, ...]` → `tuple`,
-     `frozenset[X]` → `frozenset`). Remove the whole `if` block. Expected result: no mypy change.
-     A mypy error means the check was narrowing: restore that block and move it to pass D.
-   - **Pass B:** loop elements whose container annotation already fixes the element type
-     (`for x in xs` with `xs: tuple[X, ...]`) are redundant like pass A.
-   - **Pass C, compound tests:** split them. Remove only the atoms that are redundant under A/B.
-     A remaining semantic atom (emptiness, range, membership, `callable` of a declared
-     `Callable`) stays. If it checks a value rather than a type, it raises `ValueError`.
-   - **Pass D, narrowing (`object`/`Any`/union subjects, mypy errors from A):** first try
-     to tighten the annotation at the source so that callers pass the typed value. Keep the check
-     only if the value really arrives untyped (decoded data, HA input, formula
-     configuration from a registry) and record it as a P-12 boundary.
-   Test failures caused by removed guards are **expected**. A test whose purpose is to assert that
-   `TypeError` is deleted, and a parametrized row is removed from its table. Stop only
-   for a failure that asserts something else (a semantic error, a state, a value): that
-   means the guard also carried a semantic rule, so keep or convert that part.
-   Expected outcome per pass: the count of tests removed, guards removed and guards kept with a
-   reason class, in the commit message (C-06).
-5. **Completed: test-helper decoupling (review item 4, C-04).** 25 test modules import private
-   helpers from other test modules (top: `test_registry_candidate` ×11,
-   `test_semantic_static_candidate` ×7, `test_continuity_accounting` ×6,
-   `test_sensor_staging` ×6). Move the shared builders to `tests/v3/support/` with public
-   names. This is a pure test refactor: same test count, no assertion changes.
-6. **Completed: consumer classification (P-13), report only.** For each module that the item-3 script
-   lists with no production importer (41 at 2026-10-28, e.g. `storage/inflight_eviction_owner.py`,
-   `storage/overflow_cycle_owner.py`, `adapters/ha/resource_probe.py`), say whether it is
-   (i) needed by a named C2/C3/D1 consumer (cite the plan/spec section), (ii) a test-only
-   duplicate of another path, or (iii) speculative. Also check whether the fail-closed
-   `self._blocked = True; raise` pattern in 9 modules is one Layer 0 rule (cite it) that
-   should have one owner, or distinct rules. Write the result to
-   `testing/CODE_ECONOMY_CLASSIFICATION_20261028.md`. Delete or refactor nothing:
-   the developer decides.
-7. **Then stop and wait for the developer's direction on scope** (see Open decisions)
-   before resuming the C1 items below.
+1. Write the I1 slice breakdown in "Current slice" before coding. For each slice, list
+   the existing modules it brings into production (from the classification report's C3
+   group and the Layer-2 stagers) and any new module with its consumer (P-13). Keep the
+   slices small; each one ends with a commit. A suggested order: (a) websocket registration,
+   `session` and admin resolution; (b) `objects/list|get` over the active (possibly absent)
+   generation; (c) `change_set/validate_edit` and `preview` with Layer-2 staging and
+   real empty Layer 3–6 generations; (d) `apply` with CAS, atomic manifest commit and
+   cycle-boundary activation; (e) restart reload; (f) the lab script and the lab run.
+2. If integrating an existing module needs a change to its interface, change the
+   module; do not wrap it. If the spec does not say how a fresh install with no manifest
+   behaves (for example what `objects/list` returns, or the base generation of the first
+   apply), write a clarification and stop that part.
+3. Report the test-only-reachable module count before and after each slice in the commit
+   message.
 
-Previously queued C1 work (on hold until item 7 is resolved):
-
-1. Build the remaining core household Layer-2 producer registrations and connect the core
-   Formula factory and prepared Sun pair owner to the composed lifecycle with
-   trusted HA observer-location snapshot capture. Continue
-   Layer-5 Reaction catalog/locale support for CA4-163/164 when its real stager exists.
-2. Stage the remaining validated Layer-3–7 consumer bindings needed for composed
-   impact, including Layer-4 signal/previous-cycle support when its real stager
-   exists. Complete Layer-3 family admission, then promote its resolved source
-   uses to validated consumer bindings. Bind genuine Layer-2–6 records to one
-   durable manifest and cycle-boundary activation. Wire the Layer-4 archive
-   restaging pair into bootstrap, then handle code-upgrade invalidations and diagnostics
-   (CA4-157/158/161). The plan labels these dependencies C2/C3.
-3. Connect authenticated direct-command/physical-control provenance to the
-   registered HA Actuator channel ingress. Review remaining Layer 0 §3.5 timing
-   paths against live HA intake.
+Do not start I2 before I1's lab acceptance passes; then stop for a developer check.
 
 ## Known open work and limitations (not decisions)
 
@@ -180,9 +94,7 @@ Previously queued C1 work (on hold until item 7 is resolved):
 
 ## Open decisions
 
-- **Scope and code economy:** developer decision pending on
-  `testing/CODE_ECONOMY_CLASSIFICATION_20261028.md` (41 unimported modules;
-  nine local fail-closed owners). Do not start new C1 mechanisms until settled.
+None. The scope discussion closed with P-16 (2026-10-28).
 
 ## Recently completed (newest first)
 
