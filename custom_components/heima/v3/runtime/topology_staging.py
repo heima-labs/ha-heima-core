@@ -91,8 +91,6 @@ class StagedTopology:
 
 def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory) -> StagedTopology:
     """Derive all views; no connection or view is independently authored."""
-    if type(openings) is not tuple or type(rooms) is not StagedRoomInventory:
-        raise TypeError("Topology needs immutable Openings and staged Rooms")
     enclosure = {room.room_id: room.enclosure for room in rooms.rooms}
     floors = {room.room_id: room.floor for room in rooms.rooms}
     by_id: dict[str, Opening] = {}

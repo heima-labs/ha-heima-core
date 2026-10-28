@@ -76,10 +76,8 @@ def compile_numeric_hysteresis(payload: Mapping[str, object] | None) -> Hysteres
 
 
 def _ordered_contracts(input_contracts: tuple[FactValueContract, ...], count: int) -> None:
-    if (
-        type(input_contracts) is not tuple
-        or len(input_contracts) != count
-        or any(type(contract) is not FactValueContract for contract in input_contracts)
+    if len(input_contracts) != count or any(
+        (type(contract) is not FactValueContract for contract in input_contracts)
     ):
         raise ValueError("Numeric Formula needs exact ordered input contracts")
     for contract in input_contracts:
@@ -91,7 +89,7 @@ def declare_numeric_difference_output(
 ) -> FactValueContract:
     if type(compiled) is not DifferenceConfiguration:
         raise TypeError("Numeric difference needs its compiled configuration")
-    if type(partial_contracts) is not tuple or len(partial_contracts) != 2:
+    if len(partial_contracts) != 2:
         raise ValueError("Numeric difference needs two partial input contracts")
     if any(type(contract) is not FactValueContract for contract in partial_contracts):
         raise ValueError("Numeric difference has no self-memory input")
@@ -104,8 +102,7 @@ def declare_numeric_hysteresis_output(
     if type(compiled) is not HysteresisConfiguration:
         raise TypeError("Numeric hysteresis needs its compiled configuration")
     if (
-        type(partial_contracts) is not tuple
-        or len(partial_contracts) != 2
+        len(partial_contracts) != 2
         or type(partial_contracts[0]) is not FactValueContract
         or partial_contracts[1] is not None
     ):
@@ -120,14 +117,10 @@ def validate_numeric_difference(
     inputs: tuple[StagedFormulaInput, ...],
     topology: FrozenTopologyView,
 ) -> ResolvedFormulaPlan:
-    if (
-        type(rule) is not FusionRule
-        or type(strategy) is not FormulaStrategy
-        or type(compiled) is not DifferenceConfiguration
-    ):
-        raise TypeError("Numeric difference needs a compiled Fusion binding")
-    if type(inputs) is not tuple or any(type(item) is not StagedFormulaInput for item in inputs):
-        raise TypeError("Numeric difference needs staged Formula inputs")
+    if type(compiled) is not DifferenceConfiguration:
+        raise ValueError("Numeric difference needs a compiled Fusion binding")
+    if any((type(item) is not StagedFormulaInput for item in inputs)):
+        raise ValueError("Numeric difference needs staged Formula inputs")
     input_contracts = tuple(item.contract for item in inputs)
     _ordered_contracts(input_contracts, 2)
     if len(rule.inputs) != 2 or any(ref.previous_cycle for ref in rule.inputs):
@@ -147,14 +140,10 @@ def validate_numeric_hysteresis(
     inputs: tuple[StagedFormulaInput, ...],
     topology: FrozenTopologyView,
 ) -> ResolvedFormulaPlan:
-    if (
-        type(rule) is not FusionRule
-        or type(strategy) is not FormulaStrategy
-        or type(compiled) is not HysteresisConfiguration
-    ):
-        raise TypeError("Numeric hysteresis needs a compiled Fusion binding")
-    if type(inputs) is not tuple or any(type(item) is not StagedFormulaInput for item in inputs):
-        raise TypeError("Numeric hysteresis needs staged Formula inputs")
+    if type(compiled) is not HysteresisConfiguration:
+        raise ValueError("Numeric hysteresis needs a compiled Fusion binding")
+    if any((type(item) is not StagedFormulaInput for item in inputs)):
+        raise ValueError("Numeric hysteresis needs staged Formula inputs")
     input_contracts = tuple(item.contract for item in inputs)
     _ordered_contracts(input_contracts, 2)
     if len(rule.inputs) != 2 or rule.inputs[0].previous_cycle or not rule.inputs[1].previous_cycle:

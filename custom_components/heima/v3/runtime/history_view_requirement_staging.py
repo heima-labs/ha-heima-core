@@ -88,8 +88,6 @@ def stage_history_view_requirements(
     The caller provides effective per-stream retention after all buffer declarations
     have been composed. No 15-minute default or unapproved absolute cap is inferred.
     """
-    if type(requirements) is not tuple or type(producers) is not ComposedFactProducers:
-        raise TypeError("History staging needs a tuple and composed producers")
     if not isinstance(retained_horizons, Mapping):
         raise TypeError("History staging needs an effective retention mapping")
     seen: set[str] = set()

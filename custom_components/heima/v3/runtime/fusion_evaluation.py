@@ -34,7 +34,7 @@ def _available_confidence(fact: HouseFact) -> float:
 
 def evaluate_generic_fusion(rule: FusionRule, inputs: Sequence[HouseFact]) -> FusionEvaluation:
     """Consume ordered, already resolved facts; no I/O or source lookup."""
-    if type(rule) is not FusionRule or len(inputs) != len(rule.inputs):
+    if len(inputs) != len(rule.inputs):
         raise ValueError("Fusion evaluation requires the staged input sequence")
     for ref, fact in zip(rule.inputs, inputs, strict=True):
         if (

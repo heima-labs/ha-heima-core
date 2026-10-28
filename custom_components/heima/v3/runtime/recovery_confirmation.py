@@ -39,12 +39,12 @@ class RecoveryConfirmationProposal:
         ):
             if type(value) is not str or not value:
                 raise ValueError("Recovery proposal identity must be nonempty text")
-        if type(self.proposed_facets) is not tuple or not self.proposed_facets:
+        if not self.proposed_facets:
             raise ValueError("Recovery proposal needs bounded facets")
         keys = []
         for item in self.proposed_facets:
-            if type(item) is not tuple or len(item) != 2:
-                raise TypeError("Recovery proposed facet must be a pair")
+            if len(item) != 2:
+                raise ValueError("Recovery proposed facet must be a pair")
             key, value = item
             if type(key) is not str or not key or type(value) is not str:
                 raise ValueError("Recovery proposed facets need text keys and values")
@@ -211,7 +211,7 @@ class RecoveryConfirmationOwner:
         if self._pending is not None:
             raise RuntimeError("Recovery confirmation transition pending checkpoint")
         parse_instant(now)
-        if type(monotonic_ns) is not int or monotonic_ns < 0:
+        if monotonic_ns < 0:
             raise ValueError("Recovery expiry needs monotonic time")
         for entry in self._requests.values():
             if (
@@ -284,9 +284,9 @@ class RecoveryConfirmationOwner:
         if self._pending is not None:
             raise RuntimeError("Recovery confirmation transition pending checkpoint")
         parse_instant(now)
-        if type(monotonic_ns) is not int or monotonic_ns < 0:
+        if monotonic_ns < 0:
             raise ValueError("Recovery confirmation needs monotonic time")
-        if type(generation_fingerprint) is not str or not generation_fingerprint:
+        if not generation_fingerprint:
             raise ValueError("Recovery confirmation needs generation identity")
         for entry in self._requests.values():
             if (
@@ -387,7 +387,7 @@ class RecoveryConfirmationOwner:
         if response.owner_id != "layer0.recovery_confirmation":
             return None
         parse_instant(now)
-        if type(monotonic_ns) is not int or monotonic_ns < 0:
+        if monotonic_ns < 0:
             raise ValueError("Recovery response needs monotonic time")
         old = self._requests.get(response.request_id)
         if (

@@ -32,11 +32,11 @@ class ProducerDiagnosticLedger:
     def record(
         self, *, producer_id: str, code: str, offending_ref: str, when: EvidenceInstant
     ) -> None:
-        if type(producer_id) is not str or not producer_id:
+        if not producer_id:
             raise ValueError("Producer diagnostic needs a nonempty producer id")
-        if type(code) is not str or not code:
+        if not code:
             raise ValueError("Producer diagnostic needs a nonempty code")
-        if type(offending_ref) is not str or len(offending_ref) > 64:
+        if len(offending_ref) > 64:
             raise ValueError("Producer diagnostic needs a bounded reference")
         instant = validate_instant(when)
         key = (producer_id, code)
@@ -78,7 +78,7 @@ class EventClaimAdmission:
         """Reject an undeclared exact key or wrong owner with one indexed lookup."""
         validate_fact_type(fact_type)
         Location.__post_init__(where)
-        if type(producer_id) is not str or not producer_id:
+        if not producer_id:
             raise ValueError("Event admission needs a nonempty producer id")
         canonical_json_bytes(producer_id)
         instant = validate_instant(when)

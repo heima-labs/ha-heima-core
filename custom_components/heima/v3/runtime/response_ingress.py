@@ -57,7 +57,7 @@ class ResponseIngress:
         self._active[declaration.request_id] = active
 
     def withdraw(self, request_id: str) -> None:
-        if type(request_id) is not str or not request_id:
+        if not request_id:
             raise ValueError("Response withdrawal needs request id")
         self._active.pop(request_id, None)
         self._closed.add(request_id)
@@ -84,7 +84,7 @@ class ResponseIngress:
             )
         ):
             raise ValueError("Response ingress needs nonempty primitive identities")
-        if type(monotonic_ns) is not int or monotonic_ns < 0:
+        if monotonic_ns < 0:
             raise ValueError("Response ingress needs monotonic time")
         actor = self._authenticate(ha_user_id)
         if actor is None:

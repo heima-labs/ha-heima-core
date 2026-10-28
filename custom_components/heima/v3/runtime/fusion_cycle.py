@@ -47,8 +47,6 @@ class FusionCycleOwner:
         forward: TransitionForward,
         on_deadline: FusionDeadlineDelivery,
     ) -> None:
-        if type(states) is not StateAcceptanceCoordinator or type(scheduler) is not AtJobScheduler:
-            raise TypeError("Fusion cycle requires state and elapsed-job owners")
         if not callable(forward) or not callable(on_deadline):
             raise TypeError("Fusion cycle requires forwarding and deadline ports")
         if frozenset(output_producers) != frozenset(candidate.by_id):
@@ -92,7 +90,7 @@ class FusionCycleOwner:
         """Install prepared retained state before this owner runs any cycle."""
         if not isinstance(cutover.runtime, Mapping):
             raise TypeError("Fusion cutover runtime requires a keyed state map")
-        if type(generation_id) is not str or not generation_id:
+        if not generation_id:
             raise ValueError("Fusion cutover needs a composed generation id")
         if self._started or self._installed_generation_id is not None:
             raise RuntimeError("Fusion cutover state can only be installed once before evaluation")
@@ -119,7 +117,7 @@ class FusionCycleOwner:
     ) -> FusionCycleResult:
         """Run all rules or one checked callback root and its dependents."""
         self._states.require_input_barrier(cycle)
-        if type(clock) is not ExecutionClockReading or clock.cycle_instant != cycle.when:
+        if clock.cycle_instant != cycle.when:
             raise ValueError("Fusion cycle needs the paired clock of its active cycle")
         if (callback is None) != (fusion_id is None):
             raise ValueError("Targeted Fusion evaluation needs rule id and deadline together")

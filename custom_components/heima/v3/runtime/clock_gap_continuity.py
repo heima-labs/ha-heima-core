@@ -16,8 +16,6 @@ class ClockGapContinuityBridge:
     """
 
     def __init__(self, gaps: ClockGapOwner, continuity: InProcessContinuity) -> None:
-        if type(gaps) is not ClockGapOwner or type(continuity) is not InProcessContinuity:
-            raise TypeError("Clock continuity needs its clock and process owners")
         self._gaps = gaps
         self._continuity = continuity
         self._reported: dict[str, tuple[EvidenceInstant, EvidenceInstant | None]] = {}

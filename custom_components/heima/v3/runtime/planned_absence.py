@@ -21,7 +21,7 @@ class PlannedAbsenceValue:
 
     def __post_init__(self) -> None:
         if type(self.active) is not bool or type(self.end_beyond_horizon) is not bool:
-            raise TypeError("Planned absence flags must be boolean")
+            raise ValueError("Planned absence flags must be boolean")
         for instant in (self.start, self.end):
             if instant is not None:
                 parse_instant(instant)
@@ -52,8 +52,6 @@ def evaluate_planned_absence(
     declarations: tuple[HouseholdDeclaration, ...],
 ) -> PlannedAbsenceEvaluation:
     """Return only the interval containing this cycle instant, if any."""
-    if type(staged) is not StagedDeclaredContext or type(calendar) is not FrozenCalendarView:
-        raise TypeError("Planned absence needs staged context and frozen calendar")
     now = calendar.barrier.when
     horizon_end = derive_instant(now, _HORIZON)
     if isinstance(horizon_end, Unrepresentable):

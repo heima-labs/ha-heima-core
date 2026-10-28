@@ -95,7 +95,7 @@ class StagedFormulaInput:
         self.contract.__post_init__()
         if self.producer_kind not in ("sensor", "fusion", "core", "extension"):
             raise ValueError("Formula input has an unknown producer kind")
-        if type(self.producer_id) is not str or not self.producer_id:
+        if not self.producer_id:
             raise ValueError("Formula input needs a staged producer id")
         canonical_json_bytes(self.producer_id)
         if self.physical_evidence_admission is None:
@@ -240,8 +240,6 @@ def evaluate_formula_result(
     binding: ResolvedFormulaPlan,
 ) -> FormulaEvaluation:
     """Execute one staged formula and validate its declared result mode."""
-    if type(formula) is not RegisteredFormula or type(binding) is not ResolvedFormulaPlan:
-        raise TypeError("Formula evaluation requires a staged core binding")
     if any(type(fact) is not HouseFact for fact in facts):
         raise TypeError("Formula inputs require concrete HouseFacts")
     if sum(fact.how.available for fact in facts) < formula.min_inputs:

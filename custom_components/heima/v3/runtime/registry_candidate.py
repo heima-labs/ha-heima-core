@@ -106,10 +106,8 @@ def stage_registry_candidate(
     core_unit_registry: CoreUnitConversionRegistry | None = None,
 ) -> RegistryCandidate:
     """Resolve one candidate without installing pointers, running HA I/O or persisting."""
-    if type(generation_id) is not str or not generation_id:
+    if not generation_id:
         raise ValueError("Registry candidate needs a nonempty generation id")
-    if type(definitions) is not RegistryDefinitions or type(snapshot) is not RegistryHASnapshot:
-        raise TypeError("Registry staging needs typed definitions and HA snapshots")
     context_types = ("household.guest_stay", "household.planned_absence")
     if any(
         type(sensor) is SensorDefinition and sensor.fact_type in context_types

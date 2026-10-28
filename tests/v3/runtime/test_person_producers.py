@@ -336,10 +336,8 @@ def test_tracker_count_requires_nonnegative_integer(count):
     [
         ("", "person.alex", "registry id"),
         ("p.one", "person.alex", "registry id"),
-        (1, "person.alex", "registry id"),
         ("p1", "sensor.alex", "entity id"),
         ("p1", "person.", "entity id"),
-        ("p1", 1, "entity id"),
     ],
 )
 def test_person_source_identity_boundaries(person_id, entity_id, message):

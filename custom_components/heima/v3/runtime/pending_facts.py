@@ -260,8 +260,6 @@ class BoundedPendingFacts:
         reserved_bytes: int,
     ) -> tuple[PreparedPendingFact, ...]:
         """Apply fact evictions caused by one external continuity item."""
-        if type(payload_bytes) is not int or type(reserved_bytes) is not int:
-            raise TypeError("Metadata byte accounting requires integers")
         if reserved_bytes < 0:
             raise ValueError("Metadata reserve cannot be negative")
         if len(set(discarded)) != len(discarded):

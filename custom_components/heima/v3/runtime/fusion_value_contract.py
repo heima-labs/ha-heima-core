@@ -20,10 +20,8 @@ def resolve_nonformula_value_contract(
     strategy: FusionStrategy, input_contracts: tuple[FactValueContract, ...]
 ) -> FactValueContract:
     """Apply the already validated strategy over staged input claim contracts."""
-    if (
-        type(input_contracts) is not tuple
-        or not input_contracts
-        or any(type(contract) is not FactValueContract for contract in input_contracts)
+    if not input_contracts or any(
+        (type(contract) is not FactValueContract for contract in input_contracts)
     ):
         raise ValueError("Fusion needs concrete ordered input value contracts")
     if any(contract.kind == "structured" for contract in input_contracts):
@@ -56,11 +54,7 @@ def derive_nonformula_dag_contracts(
     Core source contracts are an explicit input. The complete candidate owner
     must supply them after its core registrations are made authoritative.
     """
-    if (
-        type(evaluation_order) is not tuple
-        or len(evaluation_order) != len(rules)
-        or set(evaluation_order) != set(rules)
-    ):
+    if len(evaluation_order) != len(rules) or set(evaluation_order) != set(rules):
         raise ValueError("Fusion contract pass needs an exact evaluation order")
     contracts = dict(source_contracts)
     if any(type(value) is not FactValueContract for value in contracts.values()):

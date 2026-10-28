@@ -92,10 +92,10 @@ class StagedSignalConsumer:
     scope: Location
 
     def __post_init__(self) -> None:
-        if type(self.resolver_id) is not str or not self.resolver_id:
+        if not self.resolver_id:
             raise ValueError("Signal consumer needs a nonempty resolver id")
         canonical_json_bytes(self.resolver_id)
-        if type(self.resolver_kind_id) is not str or not self.resolver_kind_id:
+        if not self.resolver_kind_id:
             raise ValueError("Signal consumer needs a nonempty kind id")
         canonical_json_bytes(self.resolver_kind_id)
         _parameters(self.claim_parameters)
@@ -121,8 +121,6 @@ def stage_semantic_signal_routes(
     consumers: tuple[StagedSignalConsumer, ...],
 ) -> StagedSemanticSignalRoutes:
     """Resolve approved contract identity to one exact staged consumer in O(1)."""
-    if type(contracts) is not tuple or type(consumers) is not tuple:
-        raise TypeError("Signal route staging needs immutable snapshots")
     by_kind: dict[tuple[str, ClaimParameters], RegisteredIndirectRoute] = {}
     seen_contract_ids: set[str] = set()
     for contract in contracts:

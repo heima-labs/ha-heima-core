@@ -32,8 +32,6 @@ def resolve_semantic_fingerprints(
     signal contract, where installed, is supplied by the validated signal
     route stager. Zone scope requires its own membership-resolving stager.
     """
-    if type(definitions) is not tuple or not isinstance(core_versions, Mapping):
-        raise TypeError("Semantic fingerprints need definitions and a core version registry")
     if signal_bindings is None:
         signal_bindings = {}
     if not isinstance(signal_bindings, Mapping):

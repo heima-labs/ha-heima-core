@@ -14,7 +14,7 @@ class RecoveryEpisodeOwner:
 
     def __init__(self, started_at: EvidenceInstant, *, run_id: str) -> None:
         parse_instant(started_at)
-        if type(run_id) is not str or not run_id:
+        if not run_id:
             raise ValueError("Recovery episode needs a nonempty run id")
         canonical_json_bytes(run_id)
         self._started_at = started_at

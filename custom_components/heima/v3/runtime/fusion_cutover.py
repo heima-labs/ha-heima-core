@@ -35,11 +35,9 @@ def apply_fusion_stability_cutover(
     on_deadline: DeadlineDelivery,
 ) -> FusionCutoverState:
     """Cancel changed rules and rearm only unaffected old elapsed deadlines."""
-    if not isinstance(old_runtime, Mapping) or type(plan) is not Layer2CutoverPlan:
-        raise TypeError("Fusion cutover needs old states and a prepared Layer-2 plan")
-    if type(scheduler) is not AtJobScheduler or not callable(on_deadline):
-        raise TypeError("Fusion cutover needs a scheduler and delivery port")
-    if type(new_generation_id) is not str or not new_generation_id:
+    if not callable(on_deadline):
+        raise ValueError("Fusion cutover needs a scheduler and delivery port")
+    if not new_generation_id:
         raise ValueError("Fusion cutover needs a new generation id")
     if plan.cancel_old_fusion_ids & plan.retain_fusion_ids:
         raise ValueError("Fusion cutover cannot cancel a retained rule")

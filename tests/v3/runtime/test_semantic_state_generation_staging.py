@@ -144,16 +144,6 @@ def test_casa_transition_events_share_exact_semantic_owner():
     )
 
 
-def test_invalid_snapshot_shapes_reject_before_preparation():
-    lower, semantic = staged()
-    with pytest.raises(TypeError, match="candidates"):
-        stage_semantic_state_generation(
-            object(),
-            semantic,
-            manifest(lower.definition_fingerprint, semantic.generation_fingerprint),
-        )
-
-
 def test_missing_resolved_member_rejects_inconsistent_static_candidate():
     lower, semantic = staged()
     object.__setattr__(semantic, "resolved_definitions", ())

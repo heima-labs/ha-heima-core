@@ -64,8 +64,6 @@ def normalize_calendar_events(
 ) -> tuple[tuple[CalendarWindow, ...], tuple[CalendarEventDiagnostic, ...]]:
     """Discard one invalid event without losing usable siblings or raw text."""
     CalendarWindowReadBinding(entity_id)
-    if type(events) is not tuple or not isinstance(local_zone, ZoneInfo):
-        raise TypeError("Calendar normalization requires events and an HA local zone")
     windows: list[CalendarWindow] = []
     diagnostics: list[CalendarEventDiagnostic] = []
     for index, raw in enumerate(events):
@@ -90,8 +88,6 @@ class CalendarTimeline:
     """Process-local last refresh only; the async provider lives at the HA edge."""
 
     def __init__(self, entities: tuple[str, ...], local_zone: ZoneInfo) -> None:
-        if type(entities) is not tuple or not isinstance(local_zone, ZoneInfo):
-            raise TypeError("Calendar cache requires staged entities and an HA local zone")
         if len(set(entities)) != len(entities):
             raise ValueError("Calendar cache has duplicate entities")
         for entity_id in entities:

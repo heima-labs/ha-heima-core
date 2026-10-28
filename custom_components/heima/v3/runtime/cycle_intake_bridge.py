@@ -29,8 +29,6 @@ def establish_first_cycle_intake(
 
     The trusted caller still owns actual HA freshness and gap reporting.
     """
-    if type(runner) is not Layer01CycleRunner or type(lease) is not CycleLease:
-        raise TypeError("Cycle intake needs one runner and lease")
     evidence = collect_active_intake(
         cycle_id=lease.state.cycle_id,
         capture_barrier=lambda: runner.capture_after_intake(lease),
@@ -52,10 +50,6 @@ def freeze_cycle_history_after_intake(
     event_buffer: EventOccurrenceBuffer,
 ) -> FrozenHistoryView:
     """Read exact current-cycle continuity only at the established intake barrier."""
-    if type(runner) is not Layer01CycleRunner or type(lease) is not CycleLease:
-        raise TypeError("History freeze needs one runner and lease")
-    if type(evidence) is not CompleteIntakeEvidence or type(continuity) is not InProcessContinuity:
-        raise TypeError("History freeze needs complete intake and continuity owner")
     if evidence.barrier.cycle_id != lease.state.cycle_id:
         raise ValueError("History intake needs the same cycle barrier")
     if runner.require_input_barrier(lease) is not evidence.barrier:

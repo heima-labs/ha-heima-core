@@ -57,10 +57,10 @@ def assemble_sample_binding_shape(
     usage: BindingUsage,
 ) -> StagedSampleBindingShape:
     """Check cross-declaration rules; do not grant retention or family admission."""
-    if type(binding_id) is not str or not binding_id:
+    if not binding_id:
         raise ValueError("SampleBinding id must be nonempty text")
     canonical_json_bytes(binding_id)
-    if type(version) is not int or version <= 0:
+    if version <= 0:
         raise ValueError("SampleBinding version must be a positive integer")
     if type(anchor) not in (
         StagedIntervalAnchor,

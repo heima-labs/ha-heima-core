@@ -15,7 +15,7 @@ class ProducerValueSignature:
 
     def __post_init__(self) -> None:
         FactValueContract.__post_init__(self.value_contract)
-        if type(self.execution_fingerprint) is not str or not self.execution_fingerprint:
+        if not self.execution_fingerprint:
             raise ValueError("Producer signature needs an execution fingerprint")
         canonical_json_bytes(self.execution_fingerprint)
 
@@ -30,11 +30,10 @@ class FactConsumerBinding:
     def __post_init__(self) -> None:
         ComposedImpactEntry(self.layer, self.consumer_id, "breaking", "binding")
         if (
-            type(self.source) is not tuple
-            or len(self.source) != 2
+            len(self.source) != 2
             or type(self.source[0]) is not str
-            or not self.source[0]
-            or type(self.source[1]) is not Location
+            or (not self.source[0])
+            or (type(self.source[1]) is not Location)
         ):
             raise ValueError("Fact consumer needs an exact source claim")
         canonical_json_bytes(self.source[0])
@@ -49,8 +48,6 @@ def classify_fact_consumer_binding(
     upstream_semantic_changed: bool = False,
 ) -> ComposedImpactEntry | None:
     """Classify an existing exact binding; the caller resolves source identities."""
-    if type(binding) is not FactConsumerBinding or type(active) is not ProducerValueSignature:
-        raise TypeError("Impact comparison needs a staged binding and active producer")
     FactConsumerBinding.__post_init__(binding)
     ProducerValueSignature.__post_init__(active)
     if candidate is not None:

@@ -70,8 +70,6 @@ def test_missing_extra_duplicate_and_cross_layer_registrations_reject():
         assemble_composed_semantic_state_generation(
             partial, registrations + partial.semantic_registrations[:1]
         )
-    with pytest.raises(TypeError, match="immutable"):
-        assemble_composed_semantic_state_generation(partial, list(registrations))
 
 
 def test_empty_semantic_claims_still_require_complete_lower_inventory():

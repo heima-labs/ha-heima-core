@@ -38,15 +38,13 @@ class HouseholdDeclaration:
                 raise ValueError("Household declaration end must follow start")
         if self.fact_type == "household.planned_absence" and self.end is None:
             raise ValueError("Planned absence declaration needs an end")
-        if type(self.guest_room_ids) is not tuple or any(
-            type(room_id) is not str or not room_id for room_id in self.guest_room_ids
-        ):
+        if any((type(room_id) is not str or not room_id for room_id in self.guest_room_ids)):
             raise ValueError("Household declaration needs immutable room ids")
         if self.guest_room_ids != tuple(sorted(set(self.guest_room_ids))):
             raise ValueError("Household declaration rooms need canonical unique order")
         if self.fact_type == "household.planned_absence" and self.guest_room_ids:
             raise ValueError("Planned absence declaration has no guest rooms")
-        if type(self.revision) is not int or self.revision < 0:
+        if self.revision < 0:
             raise ValueError("Household declaration needs a nonnegative revision")
 
 
@@ -78,8 +76,6 @@ def evaluate_guest_stay(
     declarations: tuple[HouseholdDeclaration, ...],
 ) -> GuestStayEvaluation:
     """A panel stay can establish presence despite failed calendar sources."""
-    if type(staged) is not StagedDeclaredContext or type(calendar) is not FrozenCalendarView:
-        raise TypeError("Guest stay needs staged context and a frozen calendar view")
     now = calendar.barrier.when
     panel_active = False
     rooms: set[str] = set()

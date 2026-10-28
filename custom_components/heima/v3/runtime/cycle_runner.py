@@ -83,7 +83,7 @@ class Layer01CycleRunner:
         return lease
 
     def _require_active(self, lease: CycleLease) -> None:
-        if type(lease) is not CycleLease or self._active is not lease:
+        if self._active is not lease:
             raise RuntimeError("Cycle lease is no longer active")
 
     def capture_after_intake(self, lease: CycleLease) -> CycleInputBarrier:
@@ -133,8 +133,6 @@ class Layer01CycleRunner:
         """
         self._require_active(lease)
         barrier = self._states.require_input_barrier(lease.state)
-        if not isinstance(declarations, Mapping) or not callable(read_continuity):
-            raise TypeError("Frozen history needs declarations and a continuity reader")
         staged = dict(declarations)
         if any(type(consumer_id) is not str for consumer_id in staged):
             raise TypeError("Frozen history consumer ids must be text")

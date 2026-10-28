@@ -50,8 +50,6 @@ def stage_buffer_requirements(
     Every composed producer has a default retained stream. Duplicate reads of
     one stream contribute their maximum; there is no invented global cap.
     """
-    if type(requirements) is not tuple or type(producers) is not ComposedFactProducers:
-        raise TypeError("Buffer staging needs a tuple and composed producers")
     state: dict[FactIdentityKey, Window] = {}
     events: dict[EventBufferStream, Window] = {}
     for claim in producers.state_claims:

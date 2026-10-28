@@ -106,10 +106,6 @@ def test_declaration_and_continuity_ports_are_independently_required():
     lease = runner.begin("history")
     runner.capture_after_intake(lease)
     state_buffer, event_buffer = buffers()
-    with pytest.raises(TypeError, match="declarations and a continuity reader"):
-        runner.frozen_history_view(lease, None, continuity, state_buffer, event_buffer)
-    with pytest.raises(TypeError, match="declarations and a continuity reader"):
-        runner.frozen_history_view(lease, declarations(), None, state_buffer, event_buffer)
     assert (
         runner.frozen_history_view(lease, declarations(), continuity, state_buffer, event_buffer)
         .reader_for("learner")

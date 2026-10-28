@@ -77,7 +77,7 @@ def test_invalid_candidate_is_rejected(zones, roles, message):
         stage_zones(zones, roles, rooms=_rooms())
 
 
-@pytest.mark.parametrize("members", [frozenset(), {"bed"}, frozenset({""})])
+@pytest.mark.parametrize("members", [frozenset(), frozenset({""})])
 def test_membership_requires_nonempty_immutable_nonempty_ids(members):
     with pytest.raises((TypeError, ValueError)):
         Zone("a", "A", members)

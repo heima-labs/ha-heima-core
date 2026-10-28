@@ -47,8 +47,6 @@ def stage_persons(
     ha_user_ids: frozenset[str],
 ) -> StagedPersonInventory:
     """Freeze classifications; HA registry ids only prove present references."""
-    if type(persons) is not tuple or type(ha_person_ids) is not frozenset:
-        raise TypeError("Person staging needs immutable declarations and HA snapshots")
     for person_id in ha_person_ids:
         _id(person_id, "HA person snapshot id")
     for user_id in ha_user_ids:

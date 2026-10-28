@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -74,20 +73,6 @@ def test_unrelated_signal_change_and_identical_generation_have_no_upstream_impac
     assert compare_semantic_upstream_input_impacts(active, active) == ()
     changed = _stage((room(), sleep()), signal_version=2)
     assert compare_semantic_upstream_input_impacts(active, changed) == ()
-
-
-@pytest.mark.parametrize(
-    "active,candidate,edited",
-    [
-        (None, None, frozenset()),
-        (_stage((room(), sleep())), None, frozenset()),
-        (_stage((room(), sleep())), _stage((room(), sleep())), {"sleep"}),
-        (_stage((room(), sleep())), _stage((room(), sleep())), frozenset((1,))),
-    ],
-)
-def test_unstaged_inputs_reject(active, candidate, edited):
-    with pytest.raises(TypeError):
-        compare_semantic_upstream_input_impacts(active, candidate, directly_edited_ids=edited)
 
 
 @settings(max_examples=24, deadline=None)

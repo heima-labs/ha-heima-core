@@ -67,13 +67,6 @@ def capture_frozen_history_view(
     continuity from missing records or opens the durable store.
     """
     CycleInputBarrier.__post_init__(barrier)
-    if not isinstance(declarations, Mapping) or not isinstance(evidence, Mapping):
-        raise TypeError("History capture needs declaration and evidence mappings")
-    if (
-        type(state_buffer) is not StateTransitionBuffer
-        or type(event_buffer) is not EventOccurrenceBuffer
-    ):
-        raise TypeError("History capture needs both short-term buffers")
     staged = tuple(item for items in declarations.values() for item in items)
     ids = tuple(item.requirement.requirement_id for item in staged)
     if len(set(ids)) != len(ids):

@@ -283,8 +283,6 @@ def stage_sensor_candidates(
 ) -> SensorCandidate:
     from .person_producers import PersonProducerPlan
 
-    if type(sensors) is not tuple or type(rooms) is not StagedRoomInventory:
-        raise TypeError("Sensor staging needs immutable definitions and staged Rooms")
     if person_plan is not None and type(person_plan) is not PersonProducerPlan:
         raise TypeError("Core Person Sensors need a derived producer plan")
     core_sensors = person_plan.sensors if person_plan is not None else ()
@@ -308,8 +306,6 @@ def stage_sensor_candidates(
             raise ValueError("Core Sun Sensors need an HA observer-location SHA-256 fingerprint")
         solar_sensors = core_solar_sensors
     sensors = (*sensors, *core_sensors, *solar_sensors)
-    if type(zones) is not StagedZoneInventory or type(topology) is not StagedTopology:
-        raise TypeError("Sensor staging needs staged Zones and Topology")
     if zones.rooms is not rooms or topology.rooms is not rooms:
         raise ValueError("Sensor spatial candidates must share one Room inventory")
     by_id: dict[str, SensorDefinition] = {}

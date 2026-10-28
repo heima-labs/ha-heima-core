@@ -39,7 +39,7 @@ def rebase_unaffected_fusion_stability(
     state: FusionStabilityState, new_generation_id: str
 ) -> FusionStabilityState:
     """Carry one unchanged rule's pending elapsed deadline across a cutover."""
-    if type(new_generation_id) is not str or not new_generation_id:
+    if not new_generation_id:
         raise ValueError("Fusion cutover needs a nonempty generation id")
     if new_generation_id == state.generation_id:
         raise ValueError("Fusion cutover needs a different generation")
@@ -95,10 +95,6 @@ def advance_fusion_stability(
     callback_token: int | None = None,
 ) -> FusionStabilityDecision:
     """Return a commit and deadline changes; caller applies them on its cycle lease."""
-    if type(rule) is not FusionRule or type(raw) is not HouseFact:
-        raise TypeError("Fusion stability needs a staged rule and built fact")
-    if type(state) is not FusionStabilityState or type(generation_id) is not str:
-        raise TypeError("Fusion stability needs an immutable generation state")
     if type(now_seconds) not in (int, float) or not isfinite(now_seconds) or now_seconds < 0:
         raise ValueError("Fusion stability needs a finite monotonic instant")
     if raw.fact_type != rule.produces or raw.where != rule.where:

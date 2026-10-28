@@ -24,7 +24,7 @@ def emit_manual_control_from_observation(
     This bridge cross-checks its closed class and preserves the exact edge id
     and instant. It grants no HA command or physical-adapter authority.
     """
-    if type(correlation_id) is not str or not correlation_id:
+    if not correlation_id:
         raise ValueError("Manual-control bridge needs a correlation id")
     if type(edge.edge_id) is not str or not edge.edge_id:
         raise ValueError("Normalized manual edge needs a nonempty id")

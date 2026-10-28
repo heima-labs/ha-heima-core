@@ -30,16 +30,9 @@ class EventCycleIngress:
         deliver: Callable[[PreparedPendingFact], None],
         on_forwarding_failure: Callable[[EventBufferStream], None] | None = None,
     ) -> None:
-        if (
-            type(cycle) is not StateCycleContext
-            or type(coordinator) is not StateAcceptanceCoordinator
-        ):
-            raise TypeError("Event ingress needs an active coordinator cycle")
-        if type(claims) is not EventClaimAdmission or type(buffer) is not EventOccurrenceBuffer:
-            raise TypeError("Event ingress needs a claim gate and event buffer")
         if claims.composition is not cycle.generation.composition:
             raise ValueError("Event ingress claim inventory differs from cycle generation")
-        if type(producer_id) is not str or not producer_id:
+        if not producer_id:
             raise ValueError("Event ingress needs a nonempty producer owner id")
         if not callable(deliver):
             raise TypeError("Event ingress needs an ordered delivery owner")

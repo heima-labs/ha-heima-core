@@ -10,8 +10,6 @@ def impacted_layer2_fact_sources(
     candidate: RegistryCandidate,
 ) -> frozenset[tuple[str, Location]]:
     """Expose affected Fusion claims without changing producer signatures."""
-    if type(active) is not RegistryCandidate or type(candidate) is not RegistryCandidate:
-        raise TypeError("Impacted sources need active and candidate Layer-2 registries")
     delta = compare_layer2_candidates(active, candidate)
     return frozenset(
         (rule.produces, rule.where)

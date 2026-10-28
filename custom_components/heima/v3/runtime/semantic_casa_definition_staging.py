@@ -48,7 +48,7 @@ class SemanticInputBinding:
     previous_cycle: bool = False
 
     def __post_init__(self) -> None:
-        if type(self.slot_id) is not str or not self.slot_id:
+        if not self.slot_id:
             raise ValueError("Semantic input slot id must be nonempty text")
         canonical_json_bytes(self.slot_id)
         if self.origin not in ("layer2", "semantic"):
@@ -67,18 +67,14 @@ class SemanticResolverDefinition:
     enabled: bool
 
     def __post_init__(self) -> None:
-        if type(self.resolver_id) is not str or not self.resolver_id:
+        if not self.resolver_id:
             raise ValueError("Semantic resolver id must be nonempty text")
         canonical_json_bytes(self.resolver_id)
-        if type(self.resolver_kind_id) is not str or not self.resolver_kind_id:
+        if not self.resolver_kind_id:
             raise ValueError("Semantic resolver kind id must be nonempty text")
         canonical_json_bytes(self.resolver_kind_id)
-        if type(self.claim_parameters) is not tuple or type(self.parameters) is not tuple:
-            raise TypeError("Semantic parameters need immutable tuples")
-        if type(self.input_bindings) is not tuple or any(
-            type(binding) is not SemanticInputBinding for binding in self.input_bindings
-        ):
-            raise TypeError("Semantic input bindings need an immutable typed tuple")
+        if any((type(binding) is not SemanticInputBinding for binding in self.input_bindings)):
+            raise ValueError("Semantic input bindings need an immutable typed tuple")
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -103,8 +99,6 @@ def stage_casa_semantic_definitions(
     This does not activate a generation or validate signal/availability contracts.
     The trusted core registry supplies versions; no concrete version is invented here.
     """
-    if not isinstance(core_versions, Mapping) or not isinstance(layer2_value_contracts, Mapping):
-        raise TypeError("Semantic staging needs core versions and Layer-2 contracts")
     seen_ids: set[str] = set()
     outputs: dict[SemanticClaimKey, tuple[str, FactValueContract]] = {}
     enabled: list[SemanticResolverDefinition] = []

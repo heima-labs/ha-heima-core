@@ -63,10 +63,7 @@ class ActuatorDefinition:
 
     def __post_init__(self) -> None:
         _identifier(self.actuator_id, "Actuator id")
-        if (
-            type(self.entity_id) is not str
-            or fullmatch(r"[a-z_]+\.[a-z0-9_]+", self.entity_id) is None
-        ):
+        if fullmatch("[a-z_]+\\.[a-z0-9_]+", self.entity_id) is None:
             raise ValueError("Actuator requires a canonical HA entity id")
         Location.__post_init__(self.where)
         for value, label in (
@@ -107,10 +104,10 @@ class CoreChannelBinding:
             self.actuation_adapter_id,
         ):
             _identifier(value, "Core channel binding id")
-        if type(self.ha_domains) is not frozenset or not self.ha_domains:
+        if not self.ha_domains:
             raise ValueError("Core channel binding requires HA domains")
         for domain in self.ha_domains:
-            if type(domain) is not str or fullmatch(r"[a-z_]+", domain) is None:
+            if fullmatch("[a-z_]+", domain) is None:
                 raise ValueError("Core channel binding has an invalid HA domain")
 
     @property
@@ -155,15 +152,7 @@ def stage_actuators(
     core_bindings: tuple[CoreChannelBinding, ...],
 ) -> StagedActuatorInventory:
     """Resolve candidate identities; no command or generation activation occurs."""
-    if type(actuators) is not tuple or type(core_bindings) is not tuple:
-        raise TypeError("Actuator staging requires immutable records and core bindings")
-    if type(rooms) is not StagedRoomInventory or type(zones) is not StagedZoneInventory:
-        raise TypeError("Actuator staging requires staged Rooms and Zones")
-    if (
-        type(topology) is not StagedTopology
-        or zones.rooms is not rooms
-        or topology.rooms is not rooms
-    ):
+    if zones.rooms is not rooms or topology.rooms is not rooms:
         raise ValueError("Actuator staging requires one shared spatial candidate")
     if not isinstance(ha_entity_names, Mapping):
         raise TypeError("Actuator staging requires an HA entity-name snapshot")

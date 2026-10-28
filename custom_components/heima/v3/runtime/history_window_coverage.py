@@ -45,10 +45,6 @@ class HistoryContinuityEvidence:
         parse_instant(self.observing_since)
         for gap in self.process_gaps:
             ObservationGap.__post_init__(gap)
-        if not isinstance(self.stream_gaps, Mapping) or not isinstance(
-            self.stream_metadata_trustworthy, Mapping
-        ):
-            raise TypeError("Stream coverage needs mappings")
         for stream, gaps in self.stream_gaps.items():
             if type(stream) not in (StateBufferStream, EventBufferStream):
                 raise TypeError("Stream gap key must be typed")
@@ -124,17 +120,10 @@ def certify_history_windows(
     timeline also needs its at-or-before-start record. Durable early-pruning
     markers concern separate historical SQL reads and do not prune these buffers.
     """
-    if type(barrier) is not CycleInputBarrier or type(continuity) is not HistoryContinuityEvidence:
-        raise TypeError("History certification needs barrier and continuity evidence")
     CycleInputBarrier.__post_init__(barrier)
     HistoryContinuityEvidence.__post_init__(continuity)
     if not isinstance(declarations, Mapping):
         raise TypeError("History certification needs declarations")
-    if (
-        type(state_buffer) is not StateTransitionBuffer
-        or type(event_buffer) is not EventOccurrenceBuffer
-    ):
-        raise TypeError("History certification needs both exact buffers")
     if continuity.observing_since > barrier.when:
         raise ValueError("Observation begins after barrier")
     staged = tuple(item for items in declarations.values() for item in items)

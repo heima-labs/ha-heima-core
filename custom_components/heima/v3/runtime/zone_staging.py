@@ -28,7 +28,7 @@ class Zone:
     def __post_init__(self) -> None:
         _identifier(self.zone_id, "Zone id")
         presentation_name_key(self.display_name, explicit=True)
-        if type(self.room_ids) is not frozenset or not self.room_ids:
+        if not self.room_ids:
             raise ValueError("Zone membership must be a nonempty frozenset")
         for room_id in self.room_ids:
             _identifier(room_id, "Zone room id")
@@ -71,8 +71,6 @@ def stage_zones(
     rooms: StagedRoomInventory,
 ) -> StagedZoneInventory:
     """Resolve one candidate; no live HA lookup or activation occurs here."""
-    if type(zones) is not tuple or type(roles) is not tuple:
-        raise TypeError("Zone candidate records must be immutable tuples")
     by_id: dict[str, Zone] = {}
     names: set[str] = set()
     for zone in zones:

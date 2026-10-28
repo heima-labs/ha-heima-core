@@ -17,11 +17,6 @@ class PowerRecoveryObservation:
 
     def __post_init__(self) -> None:
         RecoveryObservationSet.__post_init__(self.observation_set)
-        if (
-            type(self.baselined_members) is not frozenset
-            or type(self.unavailable_or_changed_at_first_read) is not frozenset
-        ):
-            raise TypeError("Power evidence needs immutable member sets")
         members = set(self.observation_set.members)
         if not self.baselined_members <= members:
             raise ValueError("Power baseline outside recovery observation set")
@@ -59,11 +54,7 @@ def assess_power_recovery_counts(
         for value in (has_declared_sensor, power_off_to_on_during_downtime, after_startup)
     ):
         raise TypeError("Power evidence flags must be boolean")
-    if (
-        type(baselined_count) is not int
-        or type(affected_count) is not int
-        or not 0 <= affected_count <= baselined_count
-    ):
+    if not 0 <= affected_count <= baselined_count:
         raise ValueError("Power evidence counts are inconsistent")
     if has_declared_sensor:
         return "declared_sensor" if power_off_to_on_during_downtime else None

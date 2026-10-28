@@ -41,8 +41,6 @@ def freeze_calendar_view(
     timeline: CalendarTimeline,
 ) -> FrozenCalendarView:
     """Read only bounded process-local cache views once, then detach them."""
-    if type(barrier) is not CycleInputBarrier or type(requirements) is not tuple:
-        raise TypeError("Calendar view needs an intake barrier and immutable requirements")
     seen: set[str] = set()
     active: dict[str, CalendarWindowRead] = {}
     upcoming: dict[str, CalendarWindowRead] = {}

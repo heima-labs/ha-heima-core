@@ -173,14 +173,6 @@ def test_untracked_resident_list_is_diagnostic_only_but_tracked_uses_fusion():
     assert set(tracked) == {GUEST, ABSENCE}
 
 
-@pytest.mark.parametrize("invalid", [None, {}, "invalid"])
-def test_requires_staged_inputs(invalid):
-    with pytest.raises(TypeError):
-        core_household_producer_signatures(invalid, _people())
-    with pytest.raises(TypeError):
-        core_household_producer_signatures(_staged(), invalid)
-
-
 @given(word=st.text(alphabet="ABCabc ", min_size=1, max_size=15).filter(str.strip))
 @settings(max_examples=30, deadline=None)
 def test_property_keyword_normalization_equivalence(word):

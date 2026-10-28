@@ -45,8 +45,6 @@ def stage_semantic_state_generation(
     The returned producer snapshot has only Layer-4 registrations. A later owner
     must assemble Layer-2 and Layer-4 registrations before a composed swap.
     """
-    if type(layer2) is not RegistryCandidate or type(semantic) is not StagedSemanticStaticCandidate:
-        raise TypeError("Semantic generation needs staged Layer-2 and Layer-4 candidates")
     ComposedGenerationManifest.__post_init__(manifest)
     if manifest.layers[0].generation_id != layer2.generation_id:
         raise ValueError("Layer-2 generation id differs from candidate")

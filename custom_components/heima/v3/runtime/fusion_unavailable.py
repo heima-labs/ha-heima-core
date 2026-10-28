@@ -24,8 +24,6 @@ def unavailable_fusion_input(
     correlation_id: str,
 ) -> HouseFact:
     """Represent absent evidence, without admitting it into live state."""
-    if type(ref) is not FactRef or type(generation) is not PreparedStateProducerGeneration:
-        raise TypeError("Fusion fallback requires a staged ref and generation")
     if type(producer) not in (FixedSourceStateProducer, VariableRouteStateProducer):
         raise TypeError("Fusion fallback requires a bound state producer")
     registration = producer.registration

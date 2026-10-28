@@ -81,7 +81,7 @@ class FormulaStrategy:
     configuration: object = None
 
     def __post_init__(self) -> None:
-        if type(self.formula_id) is not str or not self.formula_id:
+        if not self.formula_id:
             raise ValueError("Formula needs a nonempty core id")
         canonical_json_bytes(self.formula_id)
         object.__setattr__(self, "configuration", freeze_formula_configuration(self.configuration))
@@ -120,10 +120,10 @@ class FusionRule:
     stability: Window | Stability | None = None
 
     def __post_init__(self) -> None:
-        if type(self.fusion_id) is not str or not self.fusion_id:
+        if not self.fusion_id:
             raise ValueError("Fusion id must be nonempty")
         canonical_json_bytes(self.fusion_id)
-        if type(self.inputs) is not tuple or not self.inputs:
+        if not self.inputs:
             raise ValueError("Fusion needs nonempty immutable inputs")
         for ref in self.inputs:
             ref.__post_init__()
@@ -431,8 +431,6 @@ def stage_fusion_candidates(
     """Resolve all rule contracts in one deterministic Fusion DAG order."""
     from .person_producers import PersonProducerPlan
 
-    if type(rules) is not tuple or type(sensors) is not SensorCandidate:
-        raise TypeError("Fusion staging requires immutable rules and staged Sensors")
     if person_plan is not None and type(person_plan) is not PersonProducerPlan:
         raise TypeError("Household presence needs a derived Person producer plan")
     if person_plan is not None:
@@ -442,8 +440,6 @@ def stage_fusion_candidates(
             raise ValueError("Person Fusion requires its core Sensors in the same candidate")
         if person_plan.household_rule is not None:
             rules = (*rules, person_plan.household_rule)
-    if type(rooms) is not StagedRoomInventory or type(zones) is not StagedZoneInventory:
-        raise TypeError("Fusion staging requires staged Rooms and Zones")
     if zones.rooms is not rooms:
         raise ValueError("Fusion spatial candidate does not share Rooms")
     if topology is not None and (
@@ -457,7 +453,7 @@ def stage_fusion_candidates(
     claims: list[StaticStateClaim] = list(sensors.producers.state_claims)
     structured_core_keys: set[tuple[str, Location]] = set()
     for claim in core_context_claims:
-        if type(claim) is not StaticStateClaim or (
+        if (
             claim.fact_type not in ("household.guest_stay", "household.planned_absence")
             or claim.where != Location("casa")
             or claim.owner_id != "layer2.registry"

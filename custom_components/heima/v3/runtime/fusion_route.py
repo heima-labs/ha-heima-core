@@ -30,7 +30,7 @@ def _route_entry(ref: FactRef, fact: HouseFact) -> dict[str, object]:
 
 def fusion_route_fingerprint(rule: FusionRule, inputs: Sequence[HouseFact]) -> str:
     """Hash selected/considered source identities, excluding observation data."""
-    if type(rule) is not FusionRule or len(inputs) != len(rule.inputs):
+    if len(inputs) != len(rule.inputs):
         raise ValueError("Fusion route requires the staged input sequence")
     for ref, fact in zip(rule.inputs, inputs, strict=True):
         if (

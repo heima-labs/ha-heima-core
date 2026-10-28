@@ -91,8 +91,6 @@ def test_malformed_and_duplicate_impact_inputs_reject():
         stage_composed_impact("base", refs[::-1], (entry,))
     with pytest.raises(ValueError, match="base"):
         stage_composed_impact("", refs, ())
-    with pytest.raises(TypeError, match="concrete"):
-        stage_composed_impact("base", refs, (object(),))
     with pytest.raises(ValueError, match="unknown layer"):
         ComposedImpactEntry("layer8", "panel", "breaking", "source gone")
     with pytest.raises(ValueError, match="unknown classification"):

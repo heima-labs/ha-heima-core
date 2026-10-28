@@ -75,8 +75,6 @@ class CoreUnitConversionRegistry:
 def build_core_unit_conversion_registry(
     units: frozenset[str], conversions: tuple[RegisteredUnitConversion, ...]
 ) -> CoreUnitConversionRegistry:
-    if type(units) is not frozenset or type(conversions) is not tuple:
-        raise TypeError("Core unit inventory must be immutable")
     for unit in units:
         _identifier(unit, "Core unit")
     entries: dict[UnitConversionRef, RegisteredUnitConversion] = {}
@@ -210,7 +208,7 @@ class BucketInterpretation:
 
 
 def stage_bucket_interpretation(buckets: tuple[Bucket, ...]) -> BucketInterpretation:
-    if type(buckets) is not tuple or not buckets:
+    if not buckets:
         raise ValueError("Bucket interpretation requires a nonempty tuple")
     previous: float | None = None
     for index, bucket in enumerate(buckets):

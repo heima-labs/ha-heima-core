@@ -53,17 +53,14 @@ def stage_composed_impact(
             raise ValueError("Impact base needs a nonempty generation id")
         canonical_json_bytes(base_composed_generation_id)
     if (
-        type(candidate_layers) is not tuple
-        or tuple(ref.layer if type(ref) is LayerGenerationRef else None for ref in candidate_layers)
+        tuple((ref.layer if type(ref) is LayerGenerationRef else None for ref in candidate_layers))
         != _LAYERS
     ):
         raise ValueError("Impact candidate needs five canonical layer references")
     for ref in candidate_layers:
         LayerGenerationRef.__post_init__(ref)
-    if type(entries) is not tuple or any(
-        type(entry) is not ComposedImpactEntry for entry in entries
-    ):
-        raise TypeError("Impact entries need immutable concrete records")
+    if any((type(entry) is not ComposedImpactEntry for entry in entries)):
+        raise ValueError("Impact entries need immutable concrete records")
     for entry in entries:
         ComposedImpactEntry.__post_init__(entry)
     ordered = tuple(

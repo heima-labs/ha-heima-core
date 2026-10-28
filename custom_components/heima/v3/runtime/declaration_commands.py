@@ -28,7 +28,7 @@ def prepare_household_declaration(
 ) -> HouseholdDeclaration:
     """Validate a new declaration; persistence owns id uniqueness and atomic save."""
     _authorized(actor)
-    if type(actor_ref) is not str or not actor_ref:
+    if not actor_ref:
         raise ValueError("Panel declaration needs the authenticated actor reference")
     canonical_json_bytes(actor_ref)
     parse_instant(saved_at)
@@ -53,7 +53,7 @@ def prepare_household_declaration_end(
     """Prepare a revision-checked end; the store commits it atomically."""
     _authorized(actor)
     declaration.__post_init__()
-    if type(expected_revision) is not int or expected_revision != declaration.revision:
+    if expected_revision != declaration.revision:
         raise ValueError("Stale household declaration revision")
     parse_instant(saved_at)
     if saved_at <= declaration.start or (

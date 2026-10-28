@@ -51,16 +51,8 @@ def stage_activity_definitions(
     stages. Each cooking heat-source anchor binds one exact CA4-160 suffixed
     Layer-2 fact; the lower producer inventory validates its stable id.
     """
-    if (
-        not isinstance(core_versions, Mapping)
-        or not isinstance(layer2_value_contracts, Mapping)
-        or not isinstance(semantic_value_contracts, Mapping)
-    ):
-        raise TypeError("Activity staging needs core and state-contract inventories")
-    if type(registered_room_ids) is not frozenset or any(
-        type(room_id) is not str or not room_id for room_id in registered_room_ids
-    ):
-        raise TypeError("Activity staging needs registered room ids")
+    if any((type(room_id) is not str or not room_id for room_id in registered_room_ids)):
+        raise ValueError("Activity staging needs registered room ids")
 
     seen_ids: set[str] = set()
     seen_claims: set[SemanticClaimKey] = set()

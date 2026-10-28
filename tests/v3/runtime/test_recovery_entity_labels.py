@@ -37,10 +37,3 @@ def test_candidate_label_always_requires_both_difference_and_known_match(differe
         assert different and reset_match
     if not different:
         assert label is None
-
-
-def test_nonboolean_evidence_is_rejected():
-    with pytest.raises(TypeError, match="boolean"):
-        classify_recovery_difference(
-            differed_from_checkpoint=1, matches_known_power_on_behavior=False
-        )

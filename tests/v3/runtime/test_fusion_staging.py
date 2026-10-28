@@ -102,7 +102,6 @@ def _stage(
 @pytest.mark.parametrize(
     "claim",
     (
-        "household.guest_stay",
         StaticStateClaim("other.fact", HOUSE, "layer2.registry"),
         StaticStateClaim("household.guest_stay", LIVING, "layer2.registry"),
         StaticStateClaim("household.guest_stay", HOUSE, "admin"),

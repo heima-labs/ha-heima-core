@@ -69,10 +69,8 @@ class PreviousCycleOwner:
     ) -> None:
         """At a generation boundary retain only unaffected declared keys."""
         new_keys = _declared_keys(declared)
-        if type(impacted) is not frozenset or any(
-            type(key) is not FactIdentityKey for key in impacted
-        ):
-            raise TypeError("Impacted previous-cycle keys require a frozen state-key set")
+        if any((type(key) is not FactIdentityKey for key in impacted)):
+            raise ValueError("Impacted previous-cycle keys require a frozen state-key set")
         if not impacted.issubset(self._declared | new_keys):
             raise ValueError("Impacted previous-cycle key was never declared")
         self._records = MappingProxyType(
@@ -111,7 +109,7 @@ class PreviousCycleOwner:
         completed_at: EvidenceInstant,
         final_facts: tuple[tuple[FactIdentityKey, HouseFact | None], ...],
     ) -> dict[FactIdentityKey, HouseFact]:
-        if type(cycle_id) is not int or cycle_id <= self._last_cycle_id:
+        if cycle_id <= self._last_cycle_id:
             raise ValueError("Completed cycle id must increase")
         parse_instant(completed_at)
         if len(final_facts) != len(self._declared):
@@ -119,8 +117,8 @@ class PreviousCycleOwner:
         result: dict[FactIdentityKey, HouseFact] = {}
         seen: set[FactIdentityKey] = set()
         for entry in final_facts:
-            if type(entry) is not tuple or len(entry) != 2:
-                raise TypeError("Final state entry requires a key and optional fact")
+            if len(entry) != 2:
+                raise ValueError("Final state entry requires a key and optional fact")
             key, fact = entry
             if type(key) is not FactIdentityKey or key not in self._declared or key in seen:
                 raise ValueError("Final state key is missing, unknown or repeated")

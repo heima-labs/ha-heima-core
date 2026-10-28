@@ -20,10 +20,6 @@ def run_fusion_deadline_cycle(
     dispatch. There is no HA read in a deadline-only cycle. The Fusion owner
     forwards changed facts inline before the lease can complete.
     """
-    if type(runner) is not Layer01CycleRunner or type(fusion) is not FusionCycleOwner:
-        raise TypeError("Fusion deadline needs the active cycle and DAG owners")
-    if type(fusion_id) is not str or type(deadline) is not FusionDeadline:
-        raise TypeError("Fusion deadline needs a staged rule id and captured intent")
     lease = runner.begin(correlation_id)
     try:
         runner.capture_after_intake(lease)

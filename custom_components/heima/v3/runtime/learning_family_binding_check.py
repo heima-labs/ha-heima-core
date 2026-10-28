@@ -18,13 +18,11 @@ class RegisteredBindingValidator:
     validate_binding: Callable[[StagedSampleBindingShape], None]
 
     def __post_init__(self) -> None:
-        if type(self.kind_id) is not str or not self.kind_id:
+        if not self.kind_id:
             raise ValueError("Learning type needs a kind id")
         canonical_json_bytes(self.kind_id)
-        if type(self.version) is not int or self.version < 1:
+        if self.version < 1:
             raise ValueError("Learning type needs a positive version")
-        if type(self.permits_no_outcome) is not bool or type(self.publishes_live) is not bool:
-            raise TypeError("Learning type binding flags must be booleans")
         if not callable(self.validate_binding):
             raise TypeError("Learning type needs a pure binding validator")
 

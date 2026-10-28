@@ -42,12 +42,8 @@ def stage_room_occupancy_definitions(
     Optional indirect signals are staged separately by exact contract routes.
     This step neither activates a semantic generation nor reads runtime facts.
     """
-    if not isinstance(core_versions, Mapping) or not isinstance(layer2_value_contracts, Mapping):
-        raise TypeError("Room semantic staging needs core and Layer-2 inventories")
-    if type(registered_room_ids) is not frozenset or any(
-        type(room_id) is not str or not room_id for room_id in registered_room_ids
-    ):
-        raise TypeError("Room semantic staging needs registered room ids")
+    if any((type(room_id) is not str or not room_id for room_id in registered_room_ids)):
+        raise ValueError("Room semantic staging needs registered room ids")
 
     seen_ids: set[str] = set()
     seen_outputs: set[SemanticClaimKey] = set()

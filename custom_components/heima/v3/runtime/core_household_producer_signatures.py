@@ -78,8 +78,6 @@ def core_household_producer_records(
     A generated household FusionRule uses the ordinary Fusion signature instead.
     This projection is constructed once at staging, before the evaluation cycle.
     """
-    if type(staged) is not StagedDeclaredContext or type(person_plan) is not PersonProducerPlan:
-        raise TypeError("Core signatures need staged context and Person producer plan")
     house = Location("casa")
     contracts = declared_context_value_contracts()
     guest_inputs = _source_inputs(staged, _GUEST_TYPE)

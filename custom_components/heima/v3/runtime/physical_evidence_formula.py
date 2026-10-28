@@ -124,10 +124,8 @@ def declare_physical_evidence_output(
     """Declare the fixed boolean output before binding staged Sensor profiles."""
     if type(compiled) is not PhysicalEvidenceWeightedConfig:
         raise TypeError("Physical evidence needs its compiled configuration")
-    if (
-        type(partial_contracts) is not tuple
-        or len(partial_contracts) != len(compiled.bindings)
-        or any(type(contract) is not FactValueContract for contract in partial_contracts)
+    if len(partial_contracts) != len(compiled.bindings) or any(
+        (type(contract) is not FactValueContract for contract in partial_contracts)
     ):
         raise ValueError("Physical evidence needs exact non-self input contracts")
     if any(contract != FactValueContract("boolean") for contract in partial_contracts):
@@ -144,18 +142,14 @@ def validate_physical_evidence_binding(
 ) -> ResolvedFormulaPlan:
     """Resolve Sensor evidence profiles without querying the candidate registry."""
     if (
-        type(rule) is not FusionRule
-        or type(strategy) is not FormulaStrategy
-        or strategy.formula_id != "physical_evidence.weighted_evidence"
+        strategy.formula_id != "physical_evidence.weighted_evidence"
         or type(compiled) is not PhysicalEvidenceWeightedConfig
-        or type(topology) is not FrozenTopologyView
     ):
-        raise TypeError("Physical evidence needs its registered staged Formula binding")
+        raise ValueError("Physical evidence needs its registered staged Formula binding")
     if (
-        type(inputs) is not tuple
-        or len(inputs) != len(rule.inputs)
+        len(inputs) != len(rule.inputs)
         or len(inputs) != len(compiled.bindings)
-        or any(type(item) is not StagedFormulaInput for item in inputs)
+        or any((type(item) is not StagedFormulaInput for item in inputs))
     ):
         raise ValueError("Physical evidence needs one staged input per binding")
     if rule.produces != "occupancy.physical" or rule.where.scope not in ("room", "casa"):

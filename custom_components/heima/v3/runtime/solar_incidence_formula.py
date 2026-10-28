@@ -99,19 +99,12 @@ def validate_solar_incidence_binding(
     topology: FrozenTopologyView,
 ) -> ResolvedFormulaPlan:
     if (
-        type(rule) is not FusionRule
-        or type(strategy) is not FormulaStrategy
-        or strategy.formula_id != "environment.solar_incidence.v1"
+        strategy.formula_id != "environment.solar_incidence.v1"
         or type(compiled) is not SolarIncidenceConfiguration
-        or type(topology) is not FrozenTopologyView
     ):
-        raise TypeError("Solar incidence needs a staged core Formula binding")
+        raise ValueError("Solar incidence needs a staged core Formula binding")
     expected_count = 2 if compiled.mode == "geometry_proxy" else 4
-    if (
-        type(inputs) is not tuple
-        or len(inputs) != expected_count
-        or len(rule.inputs) != expected_count
-    ):
+    if len(inputs) != expected_count or len(rule.inputs) != expected_count:
         raise ValueError("Solar incidence has the wrong input count")
     if any(type(item) is not StagedFormulaInput for item in inputs):
         raise TypeError("Solar incidence needs staged Formula inputs")

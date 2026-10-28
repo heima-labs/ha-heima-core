@@ -21,19 +21,10 @@ def compare_semantic_upstream_input_impacts(
     outputs still affect consumers. Any validated previous-cycle binding is
     included in the exact source inventory as well.
     """
-    if (
-        type(active) is not StagedSemanticStaticCandidate
-        or type(candidate) is not StagedSemanticStaticCandidate
-    ):
-        raise TypeError("Semantic impact needs two staged candidates")
-    if type(directly_edited_ids) is not frozenset or any(
-        type(resolver_id) is not str for resolver_id in directly_edited_ids
-    ):
-        raise TypeError("Direct edits need immutable resolver ids")
-    if type(impacted_producer_ids) is not frozenset or any(
-        type(resolver_id) is not str for resolver_id in impacted_producer_ids
-    ):
-        raise TypeError("Impacted producers need immutable resolver ids")
+    if any((type(resolver_id) is not str for resolver_id in directly_edited_ids)):
+        raise ValueError("Direct edits need immutable resolver ids")
+    if any((type(resolver_id) is not str for resolver_id in impacted_producer_ids)):
+        raise ValueError("Impacted producers need immutable resolver ids")
 
     def signatures(
         staged: StagedSemanticStaticCandidate,

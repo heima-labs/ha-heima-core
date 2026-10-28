@@ -26,7 +26,7 @@ class SemanticDAGNode:
     same_cycle_upstream_claims: tuple[SemanticClaimKey, ...]
 
     def __post_init__(self) -> None:
-        if type(self.resolver_id) is not str or not self.resolver_id:
+        if not self.resolver_id:
             raise ValueError("Semantic resolver id must be nonempty text")
         canonical_json_bytes(self.resolver_id)
         for key in self.same_cycle_upstream_claims:

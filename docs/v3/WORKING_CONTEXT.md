@@ -41,13 +41,13 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — P-12 runtime pass B complete
+## Current slice — P-12 runtime pass C complete
 
-Removed 56 redundant typed-loop-element guards and 10 misuse-only test cases.
-Full V3: 4,718 passed (seed 3145); Ruff lint/format and mypy on 268
-sources passed. Baseline 1,565 guards / 41 unimported modules. Evidence:
-`testing/CODE_REVIEW_P12_RUNTIME_PASS_B.md`. Next: runtime pass C
-(compound tests), then D (untyped/union narrowing); one commit each.
+Simplified 179 compound guards, removing 262 redundant atoms and 14
+misuse-only test cases. Full V3: 4,704 passed (seed 3145); Ruff lint/format
+and mypy on 268 sources passed. Baseline 1,233 guards / 41 unimported
+modules. Evidence: `testing/CODE_REVIEW_P12_RUNTIME_PASS_C.md`.
+Next: runtime pass D (untyped/union narrowing).
 
 ## Next action
 
@@ -188,6 +188,8 @@ Previously queued C1 work (on hold until item 7 is resolved):
   until this is settled.
 
 ## Recently completed (newest first)
+
+- P-12 runtime pass C (`testing/CODE_REVIEW_P12_RUNTIME_PASS_C.md`).
 
 - P-12 runtime pass B (`testing/CODE_REVIEW_P12_RUNTIME_PASS_B.md`).
 

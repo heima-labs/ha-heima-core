@@ -61,12 +61,12 @@ class CanonicalChannelObservation:
                 raise ValueError("Observation needs a registered channel identity")
             canonical_json_bytes(value)
         validate_instant(self.when)
-        if type(self.observed_facets) is not tuple or not self.observed_facets:
+        if not self.observed_facets:
             raise ValueError("Observation needs a complete nonempty facet snapshot")
         keys: list[str] = []
         for pair in self.observed_facets:
-            if type(pair) is not tuple or len(pair) != 2:
-                raise TypeError("Observation facet must be a canonical pair")
+            if len(pair) != 2:
+                raise ValueError("Observation facet must be a canonical pair")
             key, value = pair
             if type(key) is not str or fullmatch(r"[a-z][a-z0-9_]*", key) is None:
                 raise ValueError("Observation facet has an invalid key")
@@ -120,9 +120,9 @@ class ActuatorObservationEdgeNormalizer:
 
     def mark_unavailable(self, actuator_id: str, controlled_channel: str) -> None:
         """Break the observation epoch; recovery's first reading is a baseline."""
-        if type(actuator_id) is not str or not actuator_id:
+        if not actuator_id:
             raise ValueError("Unavailable channel needs Actuator id")
-        if type(controlled_channel) is not str or not controlled_channel:
+        if not controlled_channel:
             raise ValueError("Unavailable channel needs controlled channel")
         self._channels.pop((actuator_id, controlled_channel), None)
 

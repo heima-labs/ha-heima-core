@@ -75,7 +75,7 @@ class InProcessContinuity:
         *,
         stream: BufferStream | None = None,
     ) -> None:
-        if type(boundary_id) is not str or not boundary_id:
+        if not boundary_id:
             raise ValueError("Gap boundary needs a nonempty id")
         parse_instant(start)
         ObservationGap(HistoryInterval(start, start, True, True), reason)

@@ -52,12 +52,7 @@ class RuntimeResourceHealthOwner:
     ) -> None:
         if start is not self._active:
             raise RuntimeError("Resource cycle sample is not active")
-        if (
-            type(monotonic_ns) is not int
-            or monotonic_ns < start.monotonic_ns
-            or type(process_cpu_ns) is not int
-            or process_cpu_ns < start.process_cpu_ns
-        ):
+        if monotonic_ns < start.monotonic_ns or process_cpu_ns < start.process_cpu_ns:
             raise ValueError("Resource sample clocks moved backward")
         self._samples.append(
             _CompletedCycleSample(
@@ -85,14 +80,14 @@ class RuntimeResourceHealthOwner:
         self._last_probe_failure = None
 
     def probe_failed(self, reason: str) -> None:
-        if type(reason) is not str or not reason:
+        if not reason:
             raise ValueError("Probe failure needs a reason")
         self._probe_stale = True
         self._last_probe_failure = reason
 
     def publish(self, captured_monotonic_ns: int) -> RuntimeHealthSnapshot:
         """Sort bounded samples only on the slow publication path."""
-        if type(captured_monotonic_ns) is not int or captured_monotonic_ns < 0:
+        if captured_monotonic_ns < 0:
             raise ValueError("Health publication needs monotonic time")
         if (
             self._last_published is not None

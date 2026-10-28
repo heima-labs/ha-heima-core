@@ -22,8 +22,6 @@ def assemble_composed_semantic_state_generation(
     already validated against the same composed claim inventory and manifest.
     It cannot authenticate a source or perform the durable cutover.
     """
-    if type(layer2_fixed) is not tuple or type(layer2_variable) is not tuple:
-        raise TypeError("Layer-2 registrations need immutable tuples")
     if semantic.producers.composition is not semantic.composition:
         raise ValueError("Semantic ports differ from the composed inventory")
     if tuple(registration.claim for registration in semantic.semantic_registrations) != (

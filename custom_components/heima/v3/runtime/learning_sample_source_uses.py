@@ -20,11 +20,11 @@ class SampleSourceUse:
     source: ResolvedFactSlot
 
     def __post_init__(self) -> None:
-        if type(self.binding_id) is not str or not self.binding_id:
+        if not self.binding_id:
             raise ValueError("Sample source use needs a binding id")
         if self.kind not in ("anchor", "feature", "outcome"):
             raise ValueError("Sample source use has an unknown role")
-        if type(self.use_id) is not str or not self.use_id:
+        if not self.use_id:
             raise ValueError("Sample source use needs an id")
 
 

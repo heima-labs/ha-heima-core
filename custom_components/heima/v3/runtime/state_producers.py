@@ -201,10 +201,8 @@ class VariableRouteStateProducer:
         evidence: object = _OMITTED,
     ) -> FactBuildResult:
         self.require_generation(self._generation)
-        if (
-            type(route_fingerprint) is not str
-            or len(route_fingerprint) != 64
-            or any(character not in "0123456789abcdef" for character in route_fingerprint)
+        if len(route_fingerprint) != 64 or any(
+            (character not in "0123456789abcdef" for character in route_fingerprint)
         ):
             raise ValueError("Variable source route requires a SHA-256 hex digest")
         registration = self._registration

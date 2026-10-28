@@ -28,8 +28,6 @@ class CapturedHistoryRecord:
     order: AppendOrder
 
     def __post_init__(self) -> None:
-        if type(self.fact) is not HouseFact or type(self.order) is not AppendOrder:
-            raise TypeError("History capture needs a fact and append order")
         AppendOrder.__post_init__(self.order)
         parse_instant(self.fact.when)
 
@@ -43,7 +41,7 @@ class CertifiedHistorySlice:
     complete: bool
 
     def __post_init__(self) -> None:
-        if type(self.requirement_id) is not str or not self.requirement_id:
+        if not self.requirement_id:
             raise ValueError("History capture needs a requirement id")
         for record in self.records:
             CapturedHistoryRecord.__post_init__(record)
@@ -92,8 +90,6 @@ def freeze_history_view(
     identifies its producer and must not be used as reader authority. The caller
     must certify observation coverage, source-age gaps, and eviction before freeze.
     """
-    if type(barrier) is not CycleInputBarrier or not isinstance(declarations, Mapping):
-        raise TypeError("History view needs a barrier and consumer declarations")
     CycleInputBarrier.__post_init__(barrier)
     by_id: dict[str, StagedHistoryViewRequirement] = {}
     consumers: dict[str, tuple[str, ...]] = {}

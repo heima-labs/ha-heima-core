@@ -80,8 +80,6 @@ def _resolve_source(
     room_ids: frozenset[str],
     zone_ids: frozenset[str],
 ) -> ResolvedFactSlot:
-    if type(source) is not FactSlot or type(producers) is not ComposedFactProducers:
-        raise TypeError("Causal sequence needs a FactSlot and composed claims")
     FactSlot.__post_init__(source)
     event_claimed = any(
         fact_type_matches(claim.fact_type_pattern, source.fact_type)

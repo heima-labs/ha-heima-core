@@ -28,8 +28,6 @@ class ActuatorObservationCycleIngress:
         coordinator: StateAcceptanceCoordinator,
         lease: CycleLease,
     ) -> None:
-        if type(coordinator) is not StateAcceptanceCoordinator or type(lease) is not CycleLease:
-            raise TypeError("Actuator ingress needs a current cycle lease")
         coordinator.require_current_cycle(lease.state)
         self._normalizer = normalizer
         self._owner = owner

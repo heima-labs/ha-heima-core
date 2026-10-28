@@ -41,11 +41,7 @@ def resolve_state_fact_slot(
     zone_ids: frozenset[str],
 ) -> ResolvedFactSlot:
     """Check an exact state producer without admitting a learner."""
-    if type(slot) is not FactSlot or type(producers) is not ComposedFactProducers:
-        raise TypeError("FactSlot resolution needs a concrete slot and composed claims")
     FactSlot.__post_init__(slot)
-    if type(room_ids) is not frozenset or type(zone_ids) is not frozenset:
-        raise TypeError("FactSlot resolution needs frozen room and zone inventories")
     where = slot.where
     if where.scope == "room" and where.room_id not in room_ids:
         raise ValueError("FactSlot names an unknown room")
@@ -92,11 +88,7 @@ def resolve_event_fact_slot(
     zone_ids: frozenset[str],
 ) -> ResolvedFactSlot:
     """Require an exact staged event producer before any historical event read."""
-    if type(slot) is not FactSlot or type(producers) is not ComposedFactProducers:
-        raise TypeError("FactSlot resolution needs a concrete slot and composed claims")
     FactSlot.__post_init__(slot)
-    if type(room_ids) is not frozenset or type(zone_ids) is not frozenset:
-        raise TypeError("FactSlot resolution needs frozen room and zone inventories")
     where = slot.where
     if where.scope == "room" and where.room_id not in room_ids:
         raise ValueError("FactSlot names an unknown room")

@@ -32,7 +32,7 @@ class StagedFutureStateFractionOutcome:
 def _qualifying_values(
     values: tuple[bool | str, ...], contract: FactValueContract
 ) -> tuple[bool | str, ...]:
-    if type(values) is not tuple or not values:
+    if not values:
         raise ValueError("Future fraction needs a nonempty qualifying tuple")
     if contract.kind == "boolean":
         if any(type(value) is not bool for value in values):

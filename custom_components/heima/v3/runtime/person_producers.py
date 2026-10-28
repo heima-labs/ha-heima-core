@@ -27,12 +27,9 @@ class HAPersonSource:
     device_tracker_count: int
 
     def __post_init__(self) -> None:
-        if type(self.ha_person_id) is not str or not self.ha_person_id or "." in self.ha_person_id:
+        if not self.ha_person_id or "." in self.ha_person_id:
             raise ValueError("HA person source needs an unsuffixed stable registry id")
-        if (
-            type(self.entity_id) is not str
-            or fullmatch(r"person\.[a-z0-9_]+", self.entity_id) is None
-        ):
+        if fullmatch("person\\.[a-z0-9_]+", self.entity_id) is None:
             raise ValueError("HA person source needs a person.* entity id")
         if type(self.device_tracker_count) is not int or self.device_tracker_count < 0:
             raise ValueError("HA person tracker count must be nonnegative")
@@ -52,8 +49,6 @@ class PersonProducerPlan:
 def derive_person_producers(
     persons: StagedPersonInventory, sources: tuple[HAPersonSource, ...]
 ) -> PersonProducerPlan:
-    if type(persons) is not StagedPersonInventory or type(sources) is not tuple:
-        raise TypeError("Person producers need staged classifications and an immutable HA snapshot")
     by_id: dict[str, HAPersonSource] = {}
     entity_ids: set[str] = set()
     for source in sources:
@@ -128,7 +123,7 @@ def build_initial_unavailable_presence(
     correlation_id: str,
 ) -> InitialUnavailablePresence:
     """Build once at activation; the lifecycle owner admits the returned fact."""
-    if type(plan) is not PersonProducerPlan or plan.initial_unavailable_claim is None:
+    if plan.initial_unavailable_claim is None:
         raise ValueError("Initial unavailable presence requires no tracked resident")
     if producer.registration.claim != plan.initial_unavailable_claim:
         raise ValueError("Initial unavailable presence producer has the wrong claim")

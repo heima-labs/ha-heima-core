@@ -44,14 +44,14 @@ class DeclaredContextCalendarSource:
             "household.planned_absence",
         ):
             raise ValueError("Unknown declared-context fact type")
-        if type(self.calendar_entity_ids) is not tuple or not self.calendar_entity_ids:
+        if not self.calendar_entity_ids:
             raise ValueError("Declared context needs nonempty calendar ids")
         for entity_id in self.calendar_entity_ids:
-            if type(entity_id) is not str or fullmatch(r"calendar\.[a-z0-9_]+", entity_id) is None:
+            if fullmatch("calendar\\.[a-z0-9_]+", entity_id) is None:
                 raise ValueError("Declared context needs canonical calendar entities")
         if self.calendar_entity_ids != tuple(sorted(set(self.calendar_entity_ids))):
             raise ValueError("Declared-context calendars need canonical unique order")
-        if type(self.keywords) is not tuple or not self.keywords:
+        if not self.keywords:
             raise ValueError("Declared context needs nonempty keywords")
         stage_keyword_classifier({self.category: list(self.keywords)}, [self.category])
 
@@ -93,10 +93,6 @@ def stage_declared_context(
     ha_calendar_ids: frozenset[str],
 ) -> StagedDeclaredContext:
     """Validate calendar/room references; no live calendar reads occur here."""
-    if type(sources) is not tuple or type(defaults) is not GuestStayDefaults:
-        raise TypeError("Declared context needs immutable sources and defaults")
-    if type(rooms) is not StagedRoomInventory or type(ha_calendar_ids) is not frozenset:
-        raise TypeError("Declared context needs staged Rooms and HA calendar snapshot")
     if any(
         type(entity_id) is not str or fullmatch(r"calendar\.[a-z0-9_]+", entity_id) is None
         for entity_id in ha_calendar_ids

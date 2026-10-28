@@ -11,8 +11,6 @@ def actuator_channel_state_claim(
     actuator: ActuatorDefinition, channel: ActuatorChannel
 ) -> StaticStateClaim:
     """Use one exact channel claim identity for staging and cycle projection."""
-    if type(actuator) is not ActuatorDefinition or type(channel) is not ActuatorChannel:
-        raise TypeError("Channel claim needs staged Actuator definitions")
     if channel not in actuator.channels:
         raise ValueError("Channel is not registered on the Actuator")
     digest = sha256(
