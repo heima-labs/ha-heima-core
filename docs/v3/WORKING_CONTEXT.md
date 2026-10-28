@@ -28,8 +28,10 @@ answer a specific historical question, never as bootstrap.
   `a9f46272`. Durable multi-instant readers are committed as `45657c4e`.
   A full Layer-4 semantic durable record with CA4-161 generation identity is
   committed as `1eda5709`. This slice adds its archive digest and strict
-  storage read checks. Latest full V3 suite: 4,581 passed (seed 3145);
-  Ruff lint/format, mypy on 250 sources and six targeted mutants passed.
+  storage read checks (`b0a2ec86`). This slice adds typed Layer-4 archive
+  restaging against staged Layer-2 inputs and current core/signal versions.
+  Latest full V3 suite: 4,590 passed (seed 3145); Ruff lint/format, mypy on
+  251 sources and three targeted restage mutants passed.
   No live HA test in this block.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
@@ -48,10 +50,10 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Layer-4 archive read integrity is verified in
-`testing/C1_LAYER4_ARCHIVE_INTEGRITY.md`. A coherent archive rewrite can still
-pass the stored digest; semantic bootstrap restaging against current core kinds
-remains required before activation. No question is pending with the developer.
+Layer-4 archive restaging is verified in `testing/C1_LAYER4_ARCHIVE_RESTAGE.md`.
+It reports changed resolver identities and rejects definitions invalid under
+current Layer-2/core/signal inputs; bootstrap integration, invalidation and
+diagnostics remain open. No question is pending with the developer.
 
 ## Next action
 
@@ -59,7 +61,8 @@ remains required before activation. No question is pending with the developer.
    impact, including Layer-4 signal/previous-cycle support when its real stager
    exists. Decode and restage the full Layer-4 archive against current core
    versions; then bind genuine Layer-2–6 records to one durable manifest and
-   cycle-boundary activation. Handle code-upgrade invalidations and diagnostics
+   cycle-boundary activation. Wire the Layer-4 archive restager into bootstrap,
+   then handle code-upgrade invalidations and diagnostics
    (CA4-157/158/161). The plan labels these dependencies C2/C3.
 2. Connect authenticated HA/manual ingress to the existing
    `ActuatorObservationCycleOwner` (its pair already enters one cycle batch).
@@ -92,6 +95,8 @@ identity) were resolved by planning CA4-153–160.
 
 ## Recently completed (newest first)
 
+- Typed Layer-4 archive restage against current inputs/core versions
+  (`testing/C1_LAYER4_ARCHIVE_RESTAGE.md`).
 - Layer-4 archive digest and read-side identity checks
   (`testing/C1_LAYER4_ARCHIVE_INTEGRITY.md`).
 - Full Layer-4 semantic durable record (`testing/C1_LAYER4_DURABLE_RECORD.md`).
@@ -109,5 +114,3 @@ identity) were resolved by planning CA4-153–160.
   resolver fingerprints (`testing/C1_COMPOSED_SEMANTIC_STATE_GENERATION.md`).
 - Frozen-history multi-instant barrier (`testing/C1_FROZEN_HISTORY_MULTI_INSTANT.md`):
   23 focused passed, 3 mutants killed, full shared suite 4,528 passed.
-- `83c3773b` consumer impact wrapper, semantic Layer-4 ports, Actuator cycle pairing;
-  fixed `InFlightEvictionOwner` last-fact barrier check.
