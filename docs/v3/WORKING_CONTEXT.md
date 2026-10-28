@@ -32,9 +32,10 @@ answer a specific historical question, never as bootstrap.
   committed as `afdeec22`. This slice preserves every Layer-3 SampleBinding
   anchor/feature/outcome source use (`f3269840`). This slice retains the exact
   state/event persistence kind in each resolved Layer-3 FactSlot (`b7789e0c`).
-  This slice adds a registered family gate for `NoOutcome`, live usage and the
-  pure family validator. Latest full V3 suite: 4,606 passed (seed 3145);
-  Ruff lint/format, mypy on 253 sources and three targeted gate mutants passed.
+  The registered family gate for `NoOutcome` and live usage is committed as
+  `f5e8155c`. This slice chains genuine Layer-2/4 archive restaging in dependency
+  order. Latest full V3 suite: 4,612 passed (seed 3145); Ruff lint/format,
+  mypy on 254 sources and two targeted pair mutants passed.
   No live HA test in this block.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
@@ -53,10 +54,10 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-The Layer-3 family binding gate is verified in
-`testing/C1_LEARNING_FAMILY_BINDING_GATE.md`. The full frozen learning-type
-registry, retention/instance admission and authoritative consumer export
-remain open. No question is pending with the developer.
+Genuine Layer-2/4 archive restaging in dependency order is verified in
+`testing/C1_LAYER2_LAYER4_ARCHIVE_PAIR.md`. It does not assemble or activate a
+full composition. The Layer-3 learning-type registry, retention/instance
+admission and authoritative consumer export remain open.
 
 ## Next action
 
@@ -65,8 +66,7 @@ remain open. No question is pending with the developer.
    exists. Complete Layer-3 family admission, then promote its resolved source
    uses to validated consumer bindings. Bind genuine Layer-2–6 records to one
    durable manifest and cycle-boundary activation. Wire the Layer-4 archive
-   restager into bootstrap,
-   then handle code-upgrade invalidations and diagnostics
+   restaging pair into bootstrap, then handle code-upgrade invalidations and diagnostics
    (CA4-157/158/161). The plan labels these dependencies C2/C3.
 2. Connect authenticated HA/manual ingress to the existing
    `ActuatorObservationCycleOwner` (its pair already enters one cycle batch).
@@ -94,13 +94,16 @@ remain open. No question is pending with the developer.
 
 ## Open decisions
 
-No question is pending with the developer as of 2026-10-27. Earlier questions (numeric Formula
-claim/unit context, structured core claims, Formula self-memory, empty Calendar
-classifier, core household signatures, event-source ownership, multi-source cooking
-identity) were resolved by planning CA4-153–160.
+Pending developer clarification: Layer 2 §5.3/CA4-153 fixes a four-argument
+`validate_binding(rule, strategy, compiled, input_contracts)`, while the
+`physical_evidence.weighted_evidence` validator must resolve `admission` and
+`correlation_group` from the staged Sensor inventory, absent from those arguments.
+Asked whether the spec should pass that immutable inventory explicitly or
+authorize a candidate-bound closure. Do not implement this binding until resolved.
 
 ## Recently completed (newest first)
 
+- Genuine Layer-2/4 archive restaging pair (`testing/C1_LAYER2_LAYER4_ARCHIVE_PAIR.md`).
 - Registered Layer-3 family binding gate (`testing/C1_LEARNING_FAMILY_BINDING_GATE.md`).
 - Layer-3 resolved FactSlot persistence kind
   (`testing/C1_LAYER3_RESOLVED_SOURCE_KIND.md`).
@@ -117,5 +120,3 @@ identity) were resolved by planning CA4-153–160.
   (`testing/C1_MULTI_INSTANT_OVERFLOW_OWNERS.md`).
 - Multi-instant overflow index and global invalidation
   (`testing/C1_MULTI_INSTANT_OVERFLOW_INDEX.md`).
-- Layer-2/4 input impact composition and transitive semantic propagation
-  (`testing/C1_COMPOSED_SEMANTIC_INPUT_IMPACT.md`).
