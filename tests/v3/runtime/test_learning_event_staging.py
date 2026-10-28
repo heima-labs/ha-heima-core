@@ -62,7 +62,9 @@ def resolve(slot, *, declared=True):
 
 
 def test_exact_event_source_resolves_to_declaring_owner():
-    assert resolve(EVENT_SLOT).owner_id == "semantic.motion"
+    resolved = resolve(EVENT_SLOT)
+    assert resolved.owner_id == "semantic.motion"
+    assert resolved.emission_kind == "event"
 
 
 @pytest.mark.parametrize(

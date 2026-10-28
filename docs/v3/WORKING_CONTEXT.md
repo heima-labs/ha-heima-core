@@ -30,9 +30,10 @@ answer a specific historical question, never as bootstrap.
   committed as `1eda5709`. This slice adds its archive digest and strict
   storage read checks (`b0a2ec86`); typed Layer-4 archive restaging is
   committed as `afdeec22`. This slice preserves every Layer-3 SampleBinding
-  anchor/feature/outcome source use. Latest full V3 suite: 4,597 passed
-  (seed 3145); Ruff lint/format, mypy on 252 sources and three targeted
-  source-use mutants passed.
+  anchor/feature/outcome source use (`f3269840`). This slice retains the exact
+  state/event persistence kind in each resolved Layer-3 FactSlot. Latest full
+  V3 suite: 4,597 passed (seed 3145); Ruff lint/format, mypy on 252 sources
+  and two targeted kind mutants passed.
   No live HA test in this block.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
@@ -51,10 +52,11 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Layer-3 SampleBinding source-use extraction is verified in
-`testing/C1_LAYER3_SAMPLE_SOURCE_USES.md`. It preserves distinct references,
-but full learner-family validation and authoritative consumer export remain
-open. No question is pending with the developer.
+Layer-3 source-kind retention is verified in
+`testing/C1_LAYER3_RESOLVED_SOURCE_KIND.md`. Exact resolved SampleBinding
+source uses now preserve their state/event kind; full learner-family admission
+and authoritative consumer export remain open. No question is pending with the
+developer.
 
 ## Next action
 
@@ -98,6 +100,8 @@ identity) were resolved by planning CA4-153–160.
 
 ## Recently completed (newest first)
 
+- Layer-3 resolved FactSlot persistence kind
+  (`testing/C1_LAYER3_RESOLVED_SOURCE_KIND.md`).
 - Layer-3 SampleBinding exact source-use extraction
   (`testing/C1_LAYER3_SAMPLE_SOURCE_USES.md`).
 - Typed Layer-4 archive restage against current inputs/core versions
@@ -115,5 +119,3 @@ identity) were resolved by planning CA4-153–160.
   (`testing/C1_COMPOSED_SEMANTIC_INPUT_IMPACT.md`).
 - Exact upstream Layer-4 semantic consumer impact
   (`testing/C1_SEMANTIC_UPSTREAM_IMPACT.md`).
-- Composed Layer-2/4 state staging, exact Layer-4 input impact and CA4-161
-  resolver fingerprints (`testing/C1_COMPOSED_SEMANTIC_STATE_GENERATION.md`).

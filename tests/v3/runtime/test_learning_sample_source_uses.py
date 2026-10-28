@@ -40,6 +40,10 @@ def test_source_use_roles_are_distinct(anchor_index, feature_indices, no_outcome
     assert tuple((use.kind, use.use_id) for use in uses) == expected
     assert all(use.binding_id == "learner-input" for use in uses)
     assert all(use.source.owner_id in ("state_owner", "event_owner") for use in uses)
+    assert all(
+        use.source.emission_kind == ("state" if use.source.owner_id == "state_owner" else "event")
+        for use in uses
+    )
 
 
 def test_feature_and_outcome_can_use_same_source_without_collapsing():

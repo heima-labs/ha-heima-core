@@ -6,6 +6,7 @@ future Layer-3 stager.
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
 from ..contracts.fact_types import fact_type_matches, validate_fact_type
 from ..contracts.location import Location
@@ -28,6 +29,7 @@ class FactSlot:
 class ResolvedFactSlot:
     source: FactSlot
     owner_id: str
+    emission_kind: Literal["state", "event"]
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         raise TypeError("Resolve a FactSlot against composed claims")
@@ -80,6 +82,7 @@ def resolve_state_fact_slot(
     resolved = object.__new__(ResolvedFactSlot)
     object.__setattr__(resolved, "source", slot)
     object.__setattr__(resolved, "owner_id", owner_id)
+    object.__setattr__(resolved, "emission_kind", "state")
     return resolved
 
 
@@ -126,4 +129,5 @@ def resolve_event_fact_slot(
     resolved = object.__new__(ResolvedFactSlot)
     object.__setattr__(resolved, "source", slot)
     object.__setattr__(resolved, "owner_id", owner_id)
+    object.__setattr__(resolved, "emission_kind", "event")
     return resolved
