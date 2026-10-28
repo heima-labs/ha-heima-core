@@ -73,6 +73,27 @@ def test_stale_base_rejects_before_writing_a_second_composition(tmp_path):
         assert connection.execute("SELECT count(*) FROM layer_generations_v1").fetchone() == (5,)
 
 
+def test_empty_impact_still_rejects_stale_nonnull_base_inside_sql_transaction(tmp_path):
+    path = tmp_path / "v3.sqlite3"
+    writer = _writer(path)
+    first, first_impact = _write()
+    current, current_impact = _write(base="composed-1", version=2)
+    stale, stale_impact = _write(base="composed-1", version=3)
+    assert not stale_impact.entries
+    try:
+        writer.run(ConfirmedComposedGenerationWrite(first, first_impact, None))
+        writer.run(ConfirmedComposedGenerationWrite(current, current_impact, None))
+        with pytest.raises(ValueError, match="no longer active"):
+            writer.run(ConfirmedComposedGenerationWrite(stale, stale_impact, None))
+    finally:
+        writer.close()
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT composed_generation_id FROM composed_generations_v1 ORDER BY sequence"
+        ).fetchall() == [("composed-1",), ("composed-2",)]
+        assert connection.execute("SELECT count(*) FROM layer_generations_v1").fetchone() == (10,)
+
+
 def test_manifest_cannot_swap_preview_fingerprint_or_layer_refs():
     write, impact = _write()
     changed = ComposedGenerationManifest(

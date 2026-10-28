@@ -1,4 +1,12 @@
-# I1 first-install websocket base and object queries — open
+# I1 first-install websocket base and object queries — resolved by CA4-167
+
+Planning commit `4d89c24f` fixes the base as `str | None`: `None` exactly when
+no manifest is active. The base is compared on every apply, including an empty
+impact record. Every `objects/list|get` result carries
+`composed_generation_id: str | None`; without a manifest, list returns no
+objects and get returns ordinary not-found with a null generation id. There
+is no synthetic initial manifest or new error code. The original question
+below records the pre-decision gap.
 
 Layer 8 §11 says first-start steps are ordinary change sets, with each step
 applied separately. Layer 8 §6.2 declares `ChangeSet.base_composed_generation_id:

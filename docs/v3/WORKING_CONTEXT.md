@@ -34,14 +34,14 @@ answer a specific historical question, never as bootstrap.
 - Opening composed names have stable Room collision references and effective
   names at render time. Reaction presentation awaits its real Layer-5 catalog.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch
-  `feat/v3-planning`, HEAD `433bc9f4`. CA4-166 fixes Actuator channel-state
-  FactSource provenance; reconciliation is in `CA4_RECONCILIATION.md`.
+  `feat/v3-planning`, HEAD `4d89c24f`. CA4-167 fixes the first-install base
+  and object-query results; reconciliation is in `CA4_RECONCILIATION.md`.
 - Plan position (`DEVELOPMENT_PLAN.md`): A1 acceptance waits for C3/D1;
   A2 complete; A3 mechanism closed; A4 isolated mechanisms complete; B1 real
   HA Sensor/calendar ingress lab-verified, not active-generation bound. From
   2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — I1b first-install query/base clarification (P-16)
+## Current slice — I1b active object queries (P-16)
 
 I1 is split into the following commits. The count starts at 139 test-only-reachable
 V3 modules (`scripts/v3_code_economy.py`); every commit records before and after.
@@ -73,11 +73,11 @@ new modules are introduced only where that path uses them:
    non-admin calls, room/motion Sensor/light Actuator preview and apply,
    stale base and fingerprint rejection, and restart `objects/get` identity.
 
-I2 starts only after I1f passes; stop then for the developer check. The
-first-install manifest/base contract is unspecified and recorded in
-`clarifications/I1_FIRST_INSTALL_BASE.md`; the dependent I1b–I1d paths wait
-for the planning decision. Existing-generation restage and lab preparation can
-continue independently.
+I2 starts only after I1f passes; stop then for the developer check. CA4-167
+settled the first-install manifest/base contract in planning `4d89c24f`;
+`clarifications/I1_FIRST_INSTALL_BASE.md` is closed. A stale base rejects even
+when impact is empty. Lab users and tokens are confined to the isolated HA V3
+instance and never enter git, logs or commit evidence.
 
 ## Next action
 
@@ -124,12 +124,11 @@ Do not start I2 before I1's lab acceptance passes; then stop for a developer che
 
 ## Open decisions
 
-- **I1 first-install base and object-query response:**
-  `clarifications/I1_FIRST_INSTALL_BASE.md` (Layer 8 §§6.2–6.4, 11, 13;
-  Layer 0 §4.7). The scope discussion closed with P-16 (2026-10-28).
+None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- CA4-167 first-install base reconciliation and stale empty-impact SQL regression.
 - I1a websocket registration and authenticated session (lab acceptance pending I1f).
 - CA4-166 Actuator channel-state provenance (`433bc9f4` planning).
 - P-13 consumer classification (`testing/CODE_ECONOMY_CLASSIFICATION_20261028.md`).
@@ -139,4 +138,3 @@ Do not start I2 before I1's lab acceptance passes; then stop for a developer che
 - P-12 storage (`testing/CODE_REVIEW_P12_STORAGE.md`).
 - P-12 runtime pass D (`testing/CODE_REVIEW_P12_RUNTIME_PASS_D.md`).
 - P-12 runtime pass C (`testing/CODE_REVIEW_P12_RUNTIME_PASS_C.md`).
-- P-12 runtime pass B (`testing/CODE_REVIEW_P12_RUNTIME_PASS_B.md`).
