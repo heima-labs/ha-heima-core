@@ -41,17 +41,16 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — code-economy baseline
+## Current slice — P-12 runtime guard classification (in progress)
 
-`scripts/v3_code_economy.py` reports AST type guards, import reachability and
-unimported modules with line counts, vulture findings (confidence ≥80), evidence
-volume and the test/production line ratio. The read-only `--check` ratchets
-internal guard and unimported-module counts. Baseline: 2,229 guards and 41
-source modules with no production importer; 34 vulture findings; 402 evidence
-files / 2,617,850 bytes; 57,345 test lines / 34,319 production lines (1.6709).
-Two focused tool tests and Ruff lint/format passed; hash-pinned vulture 2.16
-installed and `pip check` passed. Full V3 and live HA not run for this tooling
-slice.
+The item-3 report counts 935 exact-type comparisons and 656 `raise TypeError`
+sites in `runtime/`. A dry-run removal of 539 simple type/TypeError guards
+caused 194 runtime test failures and 37 mypy errors (the checks also perform
+narrowing and are mixed with semantic validation). That dry run was fully
+reverted; the working tree is back at the verified item-3 commit. Classify
+functions and tests individually before editing the package. No item-4 code
+or tests have been committed. Next: runtime package cleanup, then storage,
+contracts and adapters/ha, each with full V3, Ruff, mypy and a lowered baseline.
 
 ## Next action
 
@@ -166,6 +165,8 @@ Previously queued C1 work (on hold until item 7 is resolved):
   until this is settled.
 
 ## Recently completed (newest first)
+
+- Code-economy script and baseline (`28ea31da`).
 
 - Mutmut migration (`056854fa`).
 
