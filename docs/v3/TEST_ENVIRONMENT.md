@@ -21,6 +21,10 @@ Verify that the selected interpreter is Python 3.14.5. The lock was resolved and
 verified on macOS arm64 (Apple M1) for that interpreter. It pins direct/transitive tool
 versions and artifact hashes; it does not freeze the OS or an HA deployment.
 Validate the lock on the eventual CI/lab platform before claiming support there.
+The 2026-10-28 lock refresh adds `vulture==2.16` with hashes and leaves the
+existing resolved versions unchanged. `scripts/v3_code_economy.py` uses it for
+read-only findings at confidence 80 or higher; `--check` compares the two
+ratcheted counts in `scripts/v3_code_economy_baseline.json`.
 
 The input `requirements-v3-dev.in` records the tooling dependencies. The pinned
 `requirements-v3-dev.txt` is the installation input. To deliberately refresh it:
@@ -109,7 +113,8 @@ Verified on 2026-10-13:
 | mutmut baseline, forced-failure check and mutations | 3/3 killed; 0 survived; no timeout |
 
 Pinned top-level versions: pytest 9.1.1, pytest-asyncio 1.4.0, pytest-cov 7.1.0,
-Hypothesis 6.169.0, mutmut 3.8.0, Ruff 0.17.0, mypy 2.4.0 and pip-tools 7.6.2.
+Hypothesis 6.169.0, mutmut 3.8.0, Ruff 0.17.0, mypy 2.4.0, vulture 2.16
+and pip-tools 7.6.2.
 LibCST 1.9.0 is a pinned mutation-tool dependency. SQLite linked to this local
 interpreter is 3.53.1; eventual HA storage/crash tests must verify their own runtime.
 These probes establish local tool usability, not a mutation score for V3.

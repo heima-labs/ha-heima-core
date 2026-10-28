@@ -41,14 +41,17 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — mutmut migration
+## Current slice — code-economy baseline
 
-Removed 197 handmade mutation runners and the mutation-result helper/tests;
-mutmut now generates from all 268 V3 modules with run-time mutant-name scope.
-Focused `Window` mutations: 12 generated, 12 killed, no survivors; a wider
-exploratory timing run had unreviewed survivors (see
-`testing/CODE_REVIEW_MUTMUT_SWITCH.md`). Full V3 with seed 3145: 4,792 passed;
-Ruff lint/format and mypy passed. No live HA test.
+`scripts/v3_code_economy.py` reports AST type guards, import reachability and
+unimported modules with line counts, vulture findings (confidence ≥80), evidence
+volume and the test/production line ratio. The read-only `--check` ratchets
+internal guard and unimported-module counts. Baseline: 2,229 guards and 41
+source modules with no production importer; 34 vulture findings; 402 evidence
+files / 2,617,850 bytes; 57,345 test lines / 34,319 production lines (1.6709).
+Two focused tool tests and Ruff lint/format passed; hash-pinned vulture 2.16
+installed and `pip check` passed. Full V3 and live HA not run for this tooling
+slice.
 
 ## Next action
 
@@ -81,7 +84,7 @@ any new C1 mechanism slice. Each item is its own slice with evidence and commit.
    pattern. Verify the configuration once on one module: run it, and record generated, killed and
    message-only survivors in one line in the slice evidence. Remove any instruction in
    `tests/v3/README.md` that refers to the scripts. Earlier evidence records stay as history.
-3. **Code-economy metrics and `vulture` (P-15, C-07).** Add `vulture` to
+3. **Completed: code-economy metrics and `vulture` (P-15, C-07).** Add `vulture` to
    `requirements-v3-dev.in` and regenerate the hash-pinned lock (`TEST_ENVIRONMENT.md`).
    Write `scripts/v3_code_economy.py`, read only and stdlib plus vulture. It reports:
    (a) internal `type(...) is`/`is not` comparisons and `raise TypeError` outside the P-12
@@ -163,6 +166,8 @@ Previously queued C1 work (on hold until item 7 is resolved):
   until this is settled.
 
 ## Recently completed (newest first)
+
+- Mutmut migration (`056854fa`).
 
 - Actuator provenance review and clarification (`55463e5`).
 

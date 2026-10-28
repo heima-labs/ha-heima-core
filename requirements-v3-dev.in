@@ -7,3 +7,4 @@ mutmut
 ruff
 mypy
 pip-tools
+vulture
