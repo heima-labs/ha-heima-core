@@ -20,7 +20,7 @@ answer a specific historical question, never as bootstrap.
 ## Verified state — 2026-10-28
 
 - Implementation: `feat/v3-implementation`, review docs commit `9b056111`; the core registry slice is being closed.
-  Last full V3 suite: 4,801 passed; Ruff lint/format and mypy
+  Last full V3 suite: 4,792 passed (seed 3145); Ruff lint/format and mypy
   on 268 sources passed. No live HA test in the latest C1 slices.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
@@ -41,13 +41,14 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — Actuator source provenance review
+## Current slice — mutmut migration
 
-The four Actuator channel-state source fields are not fixed by Layer 0 §5,
-§5.1.1.1, Layer 2 §2.4 or an approved decision. The implementation tuple
-originates in commit `8359499f`; the separate manual-control event has an
-explicit source. The clarification now asks the developer for a channel-state
-source decision. No code or tests changed; spec and Git history review only.
+Removed 197 handmade mutation runners and the mutation-result helper/tests;
+mutmut now generates from all 268 V3 modules with run-time mutant-name scope.
+Focused `Window` mutations: 12 generated, 12 killed, no survivors; a wider
+exploratory timing run had unreviewed survivors (see
+`testing/CODE_REVIEW_MUTMUT_SWITCH.md`). Full V3 with seed 3145: 4,792 passed;
+Ruff lint/format and mypy passed. No live HA test.
 
 ## Next action
 
@@ -73,7 +74,7 @@ any new C1 mechanism slice. Each item is its own slice with evidence and commit.
    cover Actuator channels; do not change the code until the developer answers. Report
    the result either way. No code change is expected unless a contradiction with the spec
    is found.
-2. **Switch to mutmut (C-05; R-15 records why).** Delete the 197 `tests/v3/mutation_*.py`
+2. **Completed: switch to mutmut (C-05; R-15 records why).** Delete the 197 `tests/v3/mutation_*.py`
    scripts, `tests/v3/mutation_result.py` and `tests/v3/test_mutation_result.py`. In
    `pyproject.toml`, drop the hand-maintained `only_mutate` list so that all of
    `custom_components/heima/v3` can be mutated, and select the scope at run time by mutant-name
@@ -162,6 +163,8 @@ Previously queued C1 work (on hold until item 7 is resolved):
   until this is settled.
 
 ## Recently completed (newest first)
+
+- Actuator provenance review and clarification (`55463e5`).
 
 - Core Formula candidate entry and CA4-165 reconciliation (`30121c53`).
 
