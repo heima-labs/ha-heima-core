@@ -54,7 +54,7 @@ def _stage(*actuators, bindings=None, names=None):
     topology = stage_topology(
         (
             Opening("window", "living", "window", "east"),
-            Opening("inner", "living", "window", "east", "bed"),
+            Opening("inner", "living", "window", "east", "bed", "Inner window"),
             Opening("passage", "living", "passage", None, "bed"),
         ),
         rooms=rooms,

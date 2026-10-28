@@ -62,6 +62,9 @@ answer a specific historical question, never as bootstrap.
   A single core Formula catalog factory now installs and freezes all four
   implemented entries. Full V3 suite: 4,676 passed (seed 3145); three selected
   mutants killed; Ruff lint/format and mypy on 259 sources passed.
+  Unnamed Opening collisions with identical type/orientation and owner Room are
+  now rejected by stable references. Full V3 suite: 4,678 passed (seed 3145);
+  three selected mutants killed; Ruff lint/format and mypy on 259 sources passed.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `0a13116b` (CA4-162 `38f75c07`, CA4-163 `0a13116b`). Implementation
   reconciliation now includes CA4-161/162/163, with remaining C1 acceptance noted in
@@ -79,10 +82,11 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-The core Formula catalog is verified in `testing/C1_CORE_FORMULA_BOOTSTRAP.md`.
-CA4-163 composed names remain open pending a shipped `en`/`it` presentation
+The stable same-reference Opening collision is verified in
+`testing/C1_COMPOSED_OPENING_STABLE_COLLISION.md`. CA4-163's locale-dependent
+collisions and rendering remain open pending a shipped `en`/`it` presentation
 source (`clarifications/CA4-163_TRANSLATION_SOURCE.md`). The composed lifecycle
-still needs to call the catalog factory and install the two core Sun Sensors.
+still needs to call the Formula catalog factory and install the two core Sun Sensors.
 
 ## Next action
 
@@ -129,6 +133,8 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 
 ## Recently completed (newest first)
 
+- CA4-163 stable same-reference Opening collision
+  (`testing/C1_COMPOSED_OPENING_STABLE_COLLISION.md`).
 - Frozen core Formula catalog factory (`testing/C1_CORE_FORMULA_BOOTSTRAP.md`).
 - CA4-162 solar-incidence Formula binding
   (`testing/C1_SOLAR_INCIDENCE_FORMULA_BINDING.md`).
@@ -142,5 +148,3 @@ None for the current CA4-162/163 contracts. Their approved rules are in
   (`testing/C1_ACTUATOR_CANONICAL_CYCLE_INGRESS.md`).
 - Genuine Layer-2/4 archive restaging pair (`testing/C1_LAYER2_LAYER4_ARCHIVE_PAIR.md`).
 - Registered Layer-3 family binding gate (`testing/C1_LEARNING_FAMILY_BINDING_GATE.md`).
-- Layer-3 resolved FactSlot persistence kind
-  (`testing/C1_LAYER3_RESOLVED_SOURCE_KIND.md`).

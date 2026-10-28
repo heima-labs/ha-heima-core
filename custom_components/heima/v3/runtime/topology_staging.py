@@ -92,6 +92,7 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
     floors = {room.room_id: room.floor for room in rooms.rooms}
     by_id: dict[str, Opening] = {}
     explicit_names: set[tuple[str, str]] = set()
+    composed_name_refs: set[tuple[str, OpeningType, CompassOrientation | None]] = set()
     connections: list[ResolvedConnection] = []
     exposure: dict[str, set[str]] = {room_id: set() for room_id in rooms.room_ids}
     for opening in openings:
@@ -110,6 +111,12 @@ def stage_topology(openings: tuple[Opening, ...], *, rooms: StagedRoomInventory)
             if name_key in explicit_names:
                 raise ValueError("Duplicate Opening display name within owner Room")
             explicit_names.add(name_key)
+        else:
+            # CA4-163: referenced Room identity is stable even when its HA area name changes.
+            name_ref = (opening.room_id, opening.type, opening.orientation)
+            if name_ref in composed_name_refs:
+                raise ValueError("Duplicate composed Opening name within owner Room")
+            composed_name_refs.add(name_ref)
         other = opening.other_side
         if other != "outside" and other not in enclosure:
             raise ValueError("Opening other-side Room is unregistered")

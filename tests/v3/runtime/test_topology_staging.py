@@ -23,7 +23,7 @@ def _rooms():
 def test_connections_and_exposure_are_derived_and_sorted():
     staged = stage_topology(
         (
-            Opening("z", "inside", "window", "north", "garden"),
+            Opening("z", "inside", "window", "north", "garden", "Garden window"),
             Opening("b", "inside", "door", other_side="outside"),
             Opening("a", "inside", "door_window", "south", "garage"),
             Opening("n", "inside", "window", "north"),
@@ -92,6 +92,52 @@ def test_same_explicit_opening_name_in_different_rooms_is_valid():
         rooms=_rooms(),
     )
     assert len(staged.openings) == 2
+
+
+def test_same_composed_opening_ref_collides_independent_of_live_room_name():
+    openings = (
+        Opening("a", "inside", "window", "north"),
+        Opening("b", "inside", "window", "north"),
+    )
+    for area_name in ("Kitchen", "Cucina"):
+        rooms = stage_rooms((Room("inside", "area", None, 0),), ha_area_names={"area": area_name})
+        with pytest.raises(ValueError, match="Duplicate composed Opening"):
+            stage_topology(openings, rooms=rooms)
+    assert len(stage_topology((openings[0],), rooms=_rooms()).openings) == 1
+    assert (
+        len(
+            stage_topology(
+                (openings[0], Opening("b", "garage", "window", "north")), rooms=_rooms()
+            ).openings
+        )
+        == 2
+    )
+    assert (
+        len(
+            stage_topology(
+                (openings[0], Opening("b", "inside", "window", "south")), rooms=_rooms()
+            ).openings
+        )
+        == 2
+    )
+    assert (
+        len(
+            stage_topology(
+                (openings[0], Opening("b", "inside", "window", "north", display_name="Second")),
+                rooms=_rooms(),
+            ).openings
+        )
+        == 2
+    )
+
+
+@given(st.permutations(("a", "b")))
+@settings(max_examples=2)
+def test_composed_collision_is_independent_of_input_order(ids):
+    with pytest.raises(ValueError, match="Duplicate composed Opening"):
+        stage_topology(
+            tuple(Opening(id_, "inside", "window", "north") for id_ in ids), rooms=_rooms()
+        )
 
 
 def test_distinct_explicit_opening_names_in_one_room_are_valid():
