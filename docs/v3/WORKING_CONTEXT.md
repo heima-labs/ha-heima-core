@@ -31,9 +31,10 @@ answer a specific historical question, never as bootstrap.
   storage read checks (`b0a2ec86`); typed Layer-4 archive restaging is
   committed as `afdeec22`. This slice preserves every Layer-3 SampleBinding
   anchor/feature/outcome source use (`f3269840`). This slice retains the exact
-  state/event persistence kind in each resolved Layer-3 FactSlot. Latest full
-  V3 suite: 4,597 passed (seed 3145); Ruff lint/format, mypy on 252 sources
-  and two targeted kind mutants passed.
+  state/event persistence kind in each resolved Layer-3 FactSlot (`b7789e0c`).
+  This slice adds a registered family gate for `NoOutcome`, live usage and the
+  pure family validator. Latest full V3 suite: 4,606 passed (seed 3145);
+  Ruff lint/format, mypy on 253 sources and three targeted gate mutants passed.
   No live HA test in this block.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
@@ -52,11 +53,10 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Layer-3 source-kind retention is verified in
-`testing/C1_LAYER3_RESOLVED_SOURCE_KIND.md`. Exact resolved SampleBinding
-source uses now preserve their state/event kind; full learner-family admission
-and authoritative consumer export remain open. No question is pending with the
-developer.
+The Layer-3 family binding gate is verified in
+`testing/C1_LEARNING_FAMILY_BINDING_GATE.md`. The full frozen learning-type
+registry, retention/instance admission and authoritative consumer export
+remain open. No question is pending with the developer.
 
 ## Next action
 
@@ -84,7 +84,8 @@ developer.
   upgrade impact. Current stagers reject unsupported shapes.
 - Calendar archive code-upgrade invalidation still needs composed bootstrap staging
   and diagnostic ownership (CA4-157/158).
-- `NoOutcome` in `SampleBinding` awaits the registered learning-family validator.
+- `NoOutcome` has a registered family gate, but no full learning-type registry
+  or admitted learner instance uses it yet.
 - Opening effective-name collisions with composed locale fallback names need a
   renderer/locale source before the check is complete.
 - Mass eviction latency: accepted limitation (`IMPLEMENTATION_DECISIONS.md` S-04).
@@ -100,6 +101,7 @@ identity) were resolved by planning CA4-153–160.
 
 ## Recently completed (newest first)
 
+- Registered Layer-3 family binding gate (`testing/C1_LEARNING_FAMILY_BINDING_GATE.md`).
 - Layer-3 resolved FactSlot persistence kind
   (`testing/C1_LAYER3_RESOLVED_SOURCE_KIND.md`).
 - Layer-3 SampleBinding exact source-use extraction
@@ -117,5 +119,3 @@ identity) were resolved by planning CA4-153–160.
   (`testing/C1_MULTI_INSTANT_OVERFLOW_INDEX.md`).
 - Layer-2/4 input impact composition and transitive semantic propagation
   (`testing/C1_COMPOSED_SEMANTIC_INPUT_IMPACT.md`).
-- Exact upstream Layer-4 semantic consumer impact
-  (`testing/C1_SEMANTIC_UPSTREAM_IMPACT.md`).
