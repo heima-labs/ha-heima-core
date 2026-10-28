@@ -20,8 +20,8 @@ answer a specific historical question, never as bootstrap.
 ## Verified state — 2026-10-28
 
 - Implementation: `feat/v3-implementation`, latest completed code commit `4e8a6234`; CA4-164 docs commit `eb4d2fe0`.
-  Last full V3 suite: 4,775 passed (seed 3145); Ruff lint/format and mypy
-  on 266 sources passed. No live HA test in the latest C1 slices.
+  Last full V3 suite: 4,783 passed (seed 3145); Ruff lint/format and mypy
+  on 267 sources passed. No live HA test in the latest C1 slices.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
   supported Layer-4 semantic state generation, and a staged Layer-2/4 source
@@ -41,16 +41,16 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — CA4-164 core label resource validation
+## Current slice — Reaction composed presentation
 
-Layer 8 §12 core label validation now requires every registered Reaction
-ID's exact key in `en` and `it`, with non-empty, per-locale unique labels
-under trim/NFC/case-fold. It freezes a copy outside semantic fingerprints.
-The actual catalog and resource owner remain unimplemented; the validator
-accepts their real descriptor IDs and resource mappings when they exist.
-Evidence: `testing/C1_CA4_164_CORE_LABEL_RESOURCES.md`; focused 18 passed,
-full V3 4,775 passed, seed 3145; three targeted mutants killed, Ruff
-lint/format and mypy on 266 sources passed. No live HA test.
+The pure CA4-163/164 path takes validated core descriptor labels, compares
+composed names by translated label plus canonical subject `LocationKey`, and
+renders with the subject's current effective name or a valid explicit name.
+The actual Layer-5 catalog-wide collision check and presentation-only upgrade
+diagnostics still need the real catalog owner. Evidence:
+`testing/C1_REACTION_COMPOSED_PRESENTATION.md`; focused 8 passed, full V3
+4,783 passed, seed 3145; four targeted mutants killed, Ruff lint/format and
+mypy on 267 sources passed. No live HA test.
 
 ## Next action
 
@@ -95,6 +95,7 @@ None. CA4-164 closed the descriptor-label source question.
 
 ## Recently completed (newest first)
 
+- Reaction composed collision key and effective-subject rendering (`testing/C1_REACTION_COMPOSED_PRESENTATION.md`).
 - CA4-164 core descriptor-label resource validator (`testing/C1_CA4_164_CORE_LABEL_RESOURCES.md`).
 - CA4-164 Reaction label-source clarification and reconciliation (`testing/C1_CA4_164_RECONCILIATION.md`).
 - Solar Sensor/Fusion source registration interoperability
@@ -108,4 +109,3 @@ None. CA4-164 closed the descriptor-label source question.
 - HA Sun observer-location fingerprint
   (`testing/C1_HA_SOLAR_OBSERVER_LOCATION.md`).
 - HA Sun pair read from one captured state (`testing/C1_HA_SOLAR_PAIR_READ.md`).
-- Core Sun Sensor definitions (`testing/C1_CORE_SUN_SENSOR_DEFINITIONS.md`).
