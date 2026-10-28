@@ -16,10 +16,6 @@ class HACycleResourceTiming:
         monotonic_ns: Callable[[], int] = time.monotonic_ns,
         process_cpu_ns: Callable[[], int] = time.process_time_ns,
     ) -> None:
-        if type(owner) is not RuntimeResourceHealthOwner:
-            raise TypeError("Cycle timing needs its resource health owner")
-        if not callable(monotonic_ns) or not callable(process_cpu_ns):
-            raise TypeError("Cycle timing needs both process clocks")
         self._owner = owner
         self._monotonic_ns = monotonic_ns
         self._process_cpu_ns = process_cpu_ns
@@ -27,7 +23,7 @@ class HACycleResourceTiming:
         self._start: CycleResourceStart | None = None
 
     def open_cycle(self, cycle_id: int) -> None:
-        if type(cycle_id) is not int or cycle_id < 0:
+        if cycle_id < 0:
             raise ValueError("Cycle timing needs a nonnegative cycle id")
         if self._cycle_id is not None:
             raise RuntimeError("A resource-timed cycle is already open")

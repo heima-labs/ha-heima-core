@@ -170,19 +170,9 @@ async def test_ha_process_coverage_is_independent_of_caller_claim(caller_claims_
 
 
 @pytest.mark.asyncio
-async def test_ha_read_requires_exact_staged_inputs(tmp_path):
+async def test_ha_read_reports_untrusted_process_metadata(tmp_path):
     runtime = await start_ha_runtime(tmp_path / "ha-history.db")
     try:
-        with pytest.raises(TypeError):
-            await runtime.read_history(object(), process_metadata_trustworthy=True)  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
-            await runtime.read_history(staged_read(), process_metadata_trustworthy=1)  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
-            await runtime.read_history(
-                staged_read(),
-                process_metadata_trustworthy=True,
-                retry_failed=1,  # type: ignore[arg-type]
-            )
         result = await runtime.read_history(staged_read(), process_metadata_trustworthy=False)
         assert "continuity_metadata_unknown" in result.observation_coverage.reasons
     finally:

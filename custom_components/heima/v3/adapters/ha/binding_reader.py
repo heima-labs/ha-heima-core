@@ -54,20 +54,12 @@ class HABindingReader:
     ) -> None:
         if not callable(states.get):
             raise TypeError("HA state registry requires an in-memory get operation")
-        if not callable(interpret):
-            raise TypeError("HA binding reader requires an interpretation port")
-        if calendar_active_now is not None and not callable(calendar_active_now):
-            raise TypeError("Calendar active_now port must be callable")
-        if check_state_source is not None and not callable(check_state_source):
-            raise TypeError("HA source check port must be callable")
         self._states = states
         self._interpret = interpret
         self._calendar_active_now = calendar_active_now
         self._check_state_source = check_state_source
 
     def read_sensor(self, sensor: StagedSensorRead) -> bool:
-        if type(sensor) is not StagedSensorRead:
-            raise TypeError("HA reader requires a staged Sensor read")
         sensor.__post_init__()
         binding = sensor.binding
         raw: RawBindingInput | None
@@ -86,8 +78,6 @@ class HABindingReader:
                 return False
             if self._check_state_source is not None:
                 source_ok = self._check_state_source(sensor, state)
-                if type(source_ok) is not bool:
-                    raise TypeError("HA source check must return a boolean")
                 if not source_ok:
                     return False
             if type(binding) is StateReadBinding:
@@ -97,12 +87,8 @@ class HABindingReader:
                     return False
                 raw = RawBindingInput(state.attributes[binding.attribute])
             else:
-                raise TypeError("HA reader requires a known binding shape")
+                raise ValueError("HA reader requires a known binding shape")
         if raw is None:
             return False
-        if type(raw) is not RawBindingInput:
-            raise TypeError("Calendar extraction requires a raw input wrapper")
         available = self._interpret(sensor, raw.value)
-        if type(available) is not bool:
-            raise TypeError("Sensor interpretation availability must be boolean")
         return available

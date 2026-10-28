@@ -38,8 +38,6 @@ class RecoveryBootstrapOwners:
         self, cadence: HARecoveryCheckpointRecurrence, now: EvidenceInstant
     ) -> tuple[RecoveryConfirmationOccurrence, ...]:
         """Durably close every old open request before new proposals are admitted."""
-        if type(cadence) is not HARecoveryCheckpointRecurrence:
-            raise TypeError("Restart invalidation needs the Recovery checkpoint cadence")
         completed: list[RecoveryConfirmationOccurrence] = []
         while True:
             pending = self.confirmation.retry_pending()
@@ -67,13 +65,7 @@ def compose_recovery_bootstrap(
     run_id: str,
 ) -> RecoveryBootstrapOwners:
     """Validate persisted trace against the staged generation without authorizing old requests."""
-    if type(snapshot) is not RecoveryBootstrapSnapshot:
-        raise TypeError("Recovery bootstrap needs its durable snapshot")
-    if type(handoff) is not RecoveryGenerationHandoff:
-        raise TypeError("Recovery bootstrap needs a staged generation handoff")
     handoff.__post_init__()
-    if type(host) is not SQLiteWriterHost or type(ingress) is not ResponseIngress:
-        raise TypeError("Recovery bootstrap needs its writer and response ingress")
     observation_set = handoff.observation_set
     stored = snapshot.critical
     if stored is None and snapshot.targets:

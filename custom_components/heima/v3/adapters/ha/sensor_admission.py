@@ -26,15 +26,6 @@ class HASensorAdmission:
         report_diagnostics: Callable[[tuple[SensorDiagnostic, ...]], None],
         forward_state: Callable[[AcceptedStateTransition], None],
     ) -> None:
-        if type(sensor) is not SensorDefinition or type(producer) is not FixedSourceStateProducer:
-            raise TypeError("Sensor admission requires staged Sensor and bound producer")
-        if (
-            type(coordinator) is not StateAcceptanceCoordinator
-            or type(reader) is not HASensorReader
-        ):
-            raise TypeError("Sensor admission requires cycle coordinator and HA reader")
-        if not callable(report_diagnostics) or not callable(forward_state):
-            raise TypeError("Sensor admission requires diagnostic and forwarding ports")
         registration = producer.registration
         if (
             registration.claim.fact_type != sensor.fact_type

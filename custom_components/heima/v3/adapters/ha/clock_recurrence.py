@@ -36,8 +36,6 @@ class ProducerAccountingState:
     producer_blocked_at: EvidenceInstant | None
 
     def __post_init__(self) -> None:
-        if type(self.inventory_complete) is not bool:
-            raise TypeError("Producer inventory completeness must be boolean")
         if self.producer_blocked_at is not None:
             parse_instant(self.producer_blocked_at)
 
@@ -66,16 +64,6 @@ class HAClockGapRecurrence:
         read_producer_accounting: Callable[[EvidenceInstant], ProducerAccountingState],
         report: Callable[[ClockRecurrenceFault], None],
     ) -> None:
-        if type(recurrences) is not IntervalRecurrences or type(clock) is not TimingClock:
-            raise TypeError("Clock recurrence requires timing owners")
-        if type(gaps) is not ClockGapOwner or type(host) is not SQLiteWriterHost:
-            raise TypeError("Clock recurrence requires its gap owner and worker")
-        if type(watermark) is not ContinuityWatermarkOwner:
-            raise TypeError("Clock recurrence requires its watermark owner")
-        if not callable(read_producer_accounting):
-            raise TypeError("Clock recurrence requires a producer accounting port")
-        if not callable(report):
-            raise TypeError("Clock recurrence requires a diagnostic sink")
         self._recurrences = recurrences
         self._clock = clock
         self._gaps = gaps
@@ -133,8 +121,6 @@ class HAClockGapRecurrence:
             watermark_attempt = self._watermark.retry()
         else:
             proof = self._read_producer_accounting(observed_at)
-            if type(proof) is not ProducerAccountingState:
-                raise TypeError("Producer accounting port returned no proof state")
             ProducerAccountingState.__post_init__(proof)
             watermark_attempt = self._watermark.dispatch(
                 observed_at,

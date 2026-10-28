@@ -19,8 +19,8 @@ answer a specific historical question, never as bootstrap.
 
 ## Verified state — 2026-10-28
 
-- Implementation: `feat/v3-implementation`, P-12 contracts cleanup verified.
-  Last full V3 suite: 4,473 passed (seed 3145); Ruff lint/format and mypy
+- Implementation: `feat/v3-implementation`, P-12 package cleanup verified.
+  Last full V3 suite: 4,472 passed (seed 3145); Ruff lint/format and mypy
   on 268 sources passed. No live HA test in the review cleanup slices.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
@@ -41,13 +41,14 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — P-12 contracts complete
+## Current slice — P-12 HA adapters complete
 
-Removed 73 explicit TypeError guards in `contracts/`; 176 misuse-only test cases
-were removed. Full V3: 4,473 passed (seed 3145); Ruff lint/format and mypy
-on 268 sources passed. Baseline 663 guards / 41 unimported modules. Kept
-boundary and value checks are classified in `testing/CODE_REVIEW_P12_CONTRACTS.md`.
-Next: `adapters/ha/`, then queue items 5 and 6; stop before C1.
+Removed 64 internal TypeError guards in `adapters/ha/`, converted two semantic
+binding fallbacks to ValueError, and retained 15 boundary/value/constructor
+checks. Full V3: 4,472 passed (seed 3145); Ruff lint/format and mypy on 268
+sources passed. Baseline 663 guards / 41 unimported modules. Classification:
+`testing/CODE_REVIEW_P12_HA_ADAPTERS.md`. Next: queue item 5, then item 6;
+stop before C1.
 
 ## Next action
 
@@ -90,7 +91,7 @@ any new C1 mechanism slice. Each item is its own slice with evidence and commit.
    bytes; (e) test/production line ratio. Store a baseline JSON. `--check` fails if (a)
    or the count of modules with no production importer grows. (a) is the guard for item 4.
    Use focused behavioral tests only; this is tooling (P-14).
-4. **P-12 runtime-guard cleanup (review item 1).** Slice by package, in this order:
+4. **Completed: P-12 runtime-guard cleanup (review item 1).** Slice by package, in this order:
    `runtime/`, `storage/` (excluding `decode_*`, `read_*` and codecs), `contracts/`, then
    `adapters/ha/` (HA inputs: keep). Rules are in `CODE_RULES.md`. For every removed guard,
    delete the test that only asserts that `TypeError`. Keep immutability tests (`MappingProxyType`

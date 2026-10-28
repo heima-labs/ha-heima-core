@@ -30,8 +30,6 @@ def freeze_calendar_sensor_inputs(
     timeline: CalendarTimeline, entities: tuple[str, ...], when: EvidenceInstant
 ) -> CalendarCycleSensorView:
     """Copy only pre-DAG active windows; later refreshes cannot alter a cycle."""
-    if type(timeline) is not CalendarTimeline or type(entities) is not tuple:
-        raise TypeError("Calendar Sensor view requires a timeline and declared entities")
     parse_instant(when)
     if len(set(entities)) != len(entities):
         raise ValueError("Calendar Sensor view has duplicate declarations")

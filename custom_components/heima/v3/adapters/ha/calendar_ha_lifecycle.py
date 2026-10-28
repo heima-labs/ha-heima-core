@@ -34,8 +34,6 @@ async def start_ha_calendar_timeline(
     changed: Callable[[str], None],
 ) -> HALiveCalendarTimeline:
     """Fresh-fetch registered calendars, then subscribe to HA changes/timers."""
-    if type(timeline) is not CalendarTimeline or not isinstance(horizons, Mapping):
-        raise TypeError("HA calendar startup requires a staged timeline and horizons")
     event = import_module("homeassistant.helpers.event")
     ha_core = import_module("homeassistant.core")
 

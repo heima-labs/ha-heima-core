@@ -38,22 +38,6 @@ class HAOrderlyStop:
         read_producer_accounting: Callable[[EvidenceInstant], ProducerAccountingState],
         read_last_clean_cycle: Callable[[], tuple[CycleCommitMarker, str] | None],
     ) -> None:
-        if type(gate) is not StartupInterruptionGate or type(inventory) is not AccountingInventory:
-            raise TypeError("Orderly stop requires its gate and accounting inventory")
-        if type(host) is not SQLiteWriterHost or type(previous) is not PreviousCycleOwner:
-            raise TypeError("Orderly stop requires its worker and previous-cycle owner")
-        if not all(
-            callable(port)
-            for port in (
-                quiesce_intake,
-                stop_clock_recurrence,
-                stop_recovery_checkpoint_recurrence,
-                drain_accepted,
-                read_producer_accounting,
-                read_last_clean_cycle,
-            )
-        ):
-            raise TypeError("Orderly stop requires lifecycle and proof ports")
         self._gate = gate
         self._inventory = inventory
         self._host = host
@@ -76,7 +60,7 @@ class HAOrderlyStop:
     async def begin(self, run_id: str, observed_at: EvidenceInstant) -> None:
         if self._run_id is not None or self._busy:
             raise RuntimeError("Orderly drain has already begun")
-        if type(run_id) is not str or not run_id:
+        if not run_id:
             raise ValueError("Orderly stop requires a nonempty run ID")
         parse_instant(observed_at)
         self._busy = True
@@ -105,8 +89,6 @@ class HAOrderlyStop:
             if not self._stop_durable:
                 await self._drain_accepted()
                 proof = self._read_producer_accounting(self._observed_at)
-                if type(proof) is not ProducerAccountingState:
-                    raise TypeError("Orderly stop requires a producer accounting state")
                 ProducerAccountingState.__post_init__(proof)
                 attempt = self._gate.dispatch_stop(
                     self._host,
@@ -133,11 +115,9 @@ class HAOrderlyStop:
                 if last is None:
                     self._complete = True
                     return False
-                if type(last) is not tuple or len(last) != 2:
-                    raise TypeError("Last clean cycle proof requires marker and generation")
+                if len(last) != 2:
+                    raise ValueError("Last clean cycle proof requires marker and generation")
                 cycle, generation_id = last
-                if type(cycle) is not CycleCommitMarker:
-                    raise TypeError("Last clean cycle requires a completed marker")
                 CycleCommitMarker.__post_init__(cycle)
                 self._marker = RecordCleanCycleMarker(
                     CleanCycleMarker(

@@ -52,31 +52,14 @@ class HASolarPairAdmission:
         report_diagnostics: Callable[[tuple[SensorDiagnostic, ...]], None],
         forward_state: Callable[[AcceptedStateTransition], None],
     ) -> None:
-        if (
-            type(sensors) is not tuple
-            or len(sensors) != 2
-            or any(type(sensor) is not SensorDefinition for sensor in sensors)
-        ):
-            raise TypeError("Solar admission needs the staged Sensor pair")
-        if (
-            type(producers) is not tuple
-            or len(producers) != 2
-            or any(type(producer) is not FixedSourceStateProducer for producer in producers)
-        ):
-            raise TypeError("Solar admission needs two bound producers")
-        if (
-            type(coordinator) is not StateAcceptanceCoordinator
-            or type(reader) is not HASensorReader
-        ):
-            raise TypeError("Solar admission needs the cycle coordinator and HA reader")
-        if (
-            type(observer_fingerprint) is not str
-            or len(observer_fingerprint) != 64
-            or any(character not in "0123456789abcdef" for character in observer_fingerprint)
+        if len(sensors) != 2:
+            raise ValueError("Solar admission needs the staged Sensor pair")
+        if len(producers) != 2:
+            raise ValueError("Solar admission needs two bound producers")
+        if len(observer_fingerprint) != 64 or any(
+            character not in "0123456789abcdef" for character in observer_fingerprint
         ):
             raise ValueError("Solar admission needs the staged observer-location fingerprint")
-        if not callable(report_diagnostics) or not callable(forward_state):
-            raise TypeError("Solar admission needs diagnostic and forwarding ports")
         for sensor, producer, sensor_id in zip(
             sensors, producers, ("solar_elevation", "solar_azimuth"), strict=True
         ):
@@ -157,10 +140,6 @@ def bind_ha_solar_pair_admission(
     forward_state: Callable[[AcceptedStateTransition], None],
 ) -> HASolarPairAdmission:
     """Bind only the exact staged Sun claims and fingerprints to one generation."""
-    if type(candidate) is not RegistryCandidate or type(snapshot) is not RegistryHASnapshot:
-        raise TypeError("Solar binding needs a staged Layer-2 candidate and HA snapshot")
-    if type(generation) is not PreparedStateProducerGeneration or not callable(read_active):
-        raise TypeError("Solar binding needs a prepared generation and active reader")
     layer2 = generation.manifest.layers[0]
     if (
         layer2.generation_id != candidate.generation_id
@@ -171,7 +150,7 @@ def bind_ha_solar_pair_admission(
     if not all(sensor_id in candidate.sensors.by_id for sensor_id in sensor_ids):
         raise ValueError("Solar binding needs both staged core Sun Sensors")
     observer_fingerprint = snapshot.solar_observer_location_fingerprint
-    if type(observer_fingerprint) is not str:
+    if observer_fingerprint is None:
         raise ValueError("Solar binding needs the candidate observer-location fingerprint")
     if candidate.solar_observer_location_fingerprint != observer_fingerprint:
         raise ValueError("Solar binding observer location differs from the staged candidate")

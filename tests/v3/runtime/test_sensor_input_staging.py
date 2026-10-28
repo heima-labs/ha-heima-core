@@ -212,20 +212,6 @@ def test_ha_reader_checks_current_unit_before_numeric_interpretation():
     assert values == [20.0]
 
 
-def test_ha_source_check_must_return_a_boolean():
-    class States:
-        def get(self, _entity_id):
-            class State:
-                state = "20"
-                attributes = {"unit_of_measurement": "°C"}
-
-            return State()
-
-    reader = HABindingReader(States(), lambda *_: True, check_state_source=lambda *_: 1)
-    with pytest.raises(TypeError, match="boolean"):
-        reader.read_sensor(_read(StateReadBinding("sensor.temperature")))
-
-
 @given(live_unit=st.sampled_from(["°C", "°F", "", None, 1, True]))
 @settings(max_examples=6)
 def test_property_live_quantitative_unit_gate_accepts_only_exact_registered_unit(live_unit):

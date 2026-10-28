@@ -116,8 +116,6 @@ def test_interpretation_failure_or_invalid_result_does_not_claim_availability():
     states = FakeStates({"sensor.one": FakeState("unmapped", {})})
     binding = sensor(StateReadBinding("sensor.one"))
     assert HABindingReader(states, lambda *_: False).read_sensor(binding) is False
-    with pytest.raises(TypeError, match="boolean"):
-        HABindingReader(states, lambda *_: 1).read_sensor(binding)
 
 
 def test_reader_can_supply_complete_mixed_intake_to_existing_coordinator():

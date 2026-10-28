@@ -41,8 +41,6 @@ class AsyncioMonotonicTimer:
             raise ValueError("Timer delay must be finite") from error
         if not isfinite(delay) or delay < 0:
             raise ValueError("Timer delay must be finite and nonnegative")
-        if not callable(callback):
-            raise TypeError("Timer callback must be callable")
         deadline = _deadline_after(self._loop.time(), delay)
         return _DeadlineTimer(self._loop, deadline, self._resolution, callback)
 

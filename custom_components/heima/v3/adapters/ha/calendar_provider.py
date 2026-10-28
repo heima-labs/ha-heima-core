@@ -63,7 +63,7 @@ class HACalendarProvider:
     """Refresh one registered timeline entity outside synchronous evaluation."""
 
     def __init__(self, services: HAServices, timeline: CalendarTimeline) -> None:
-        if not callable(services.async_call) or type(timeline) is not CalendarTimeline:
+        if not callable(services.async_call):
             raise TypeError("HA calendar provider requires services and a timeline")
         self._services = services
         self._timeline = timeline

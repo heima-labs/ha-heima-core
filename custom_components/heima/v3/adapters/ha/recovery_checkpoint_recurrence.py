@@ -42,12 +42,6 @@ class HARecoveryCheckpointRecurrence:
         host: SQLiteWriterHost,
         report: Callable[[RecoveryCheckpointRecurrenceFault], None],
     ) -> None:
-        if type(recurrences) is not IntervalRecurrences or type(clock) is not TimingClock:
-            raise TypeError("Recovery cadence requires timing owners")
-        if type(owner) is not RecoveryCheckpointOwner or type(host) is not SQLiteWriterHost:
-            raise TypeError("Recovery cadence requires its checkpoint owner and writer")
-        if not callable(report):
-            raise TypeError("Recovery cadence requires a diagnostic sink")
         self._recurrences = recurrences
         self._clock = clock
         self._owner = owner
@@ -158,8 +152,6 @@ class HARecoveryCheckpointRecurrence:
         self, confirmation: RecoveryConfirmationCheckpointOwner
     ) -> tuple[RecoveryConfirmationOccurrence, ApprovedRecoveryDispatch | None]:
         """Serialize a pending request transition with periodic and normal writes."""
-        if type(confirmation) is not RecoveryConfirmationCheckpointOwner:
-            raise TypeError("Confirmation write needs its matched owner")
         if confirmation.checkpoint is not self._owner:
             raise ValueError("Confirmation write has a different checkpoint owner")
         if self._closing:

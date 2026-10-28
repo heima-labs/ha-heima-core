@@ -31,15 +31,6 @@ class CalendarRefreshOwner:
         schedule: CalendarTimer,
         changed: Callable[[str], None],
     ) -> None:
-        if (
-            type(provider) is not HACalendarProvider
-            or type(timeline) is not CalendarTimeline
-            or not isinstance(horizons, Mapping)
-            or not callable(clock)
-            or not callable(schedule)
-            or not callable(changed)
-        ):
-            raise TypeError("Calendar refresh owner requires live ports and staged horizons")
         self._provider = provider
         self._timeline = timeline
         self._horizons = dict(horizons)

@@ -58,10 +58,6 @@ async def test_ha_maintenance_refuses_nonmatching_durable_inventory(tmp_path):
     path = tmp_path / "ha-history.db"
     runtime = await start_ha_runtime(path)
     try:
-        with pytest.raises(TypeError):
-            await runtime.maintain_history(object())  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
-            await runtime.maintain_history(maintain(), retry_failed=1)  # type: ignore[arg-type]
         with pytest.raises(RuntimeError, match="history maintenance failed") as failure:
             await runtime.maintain_history(maintain())
         assert isinstance(failure.value.__cause__, ValueError)

@@ -193,11 +193,9 @@ def test_clock_metadata_is_read_once_and_zero_is_not_a_default(monkeypatch):
     assert reads == ["monotonic"]
 
 
-def test_callback_and_unrepresentable_deadline_rejected_before_scheduling():
+def test_unrepresentable_deadline_rejected_before_scheduling():
     loop = Loop()
     timer = AsyncioMonotonicTimer(loop, clock_resolution=1)
-    with pytest.raises(TypeError):
-        timer.call_later(1, None)
     loop.now = 1.7976931348623157e308
     for delay in [5e-324, loop.now]:
         with pytest.raises(ValueError):

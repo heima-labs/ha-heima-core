@@ -36,7 +36,7 @@ class CoreObservedFacet:
     max_canonical_json_bytes: int
 
     def __post_init__(self) -> None:
-        if type(self.key) is not str or not self.key.isascii() or not self.key:
+        if not self.key.isascii() or not self.key:
             raise ValueError("Core facet needs an ASCII key")
         if (
             len(self.key) > 64
@@ -68,8 +68,6 @@ class HAActuatorChannelReader:
         states: HAActuatorStates,
         ingress: ActuatorObservationCycleIngress,
     ) -> None:
-        if type(actuators) is not StagedActuatorInventory:
-            raise TypeError("HA Actuator reader needs a staged inventory")
         actuator = actuators.by_id.get(actuator_id)
         if actuator is None:
             raise ValueError("HA Actuator reader needs a registered Actuator")
@@ -83,16 +81,14 @@ class HAActuatorChannelReader:
             or channel.actuation_adapter_id != adapter_id
         ):
             raise ValueError("HA Actuator reader differs from the staged channel binding")
-        if type(facets) is not tuple or not facets:
+        if not facets:
             raise ValueError("Core channel needs a finite nonempty facet set")
         for facet in facets:
-            if type(facet) is not CoreObservedFacet:
-                raise TypeError("Core channel needs typed facet bounds")
             facet.__post_init__()
         keys = tuple(facet.key for facet in facets)
         if keys != tuple(sorted(set(keys))):
             raise ValueError("Core facet set needs canonical unique key order")
-        if not callable(extract) or not callable(states.get):
+        if not callable(states.get):
             raise TypeError("HA Actuator reader needs core extraction and in-memory states")
         # A JSON string of at most n canonical bytes is at most 2n+2 bytes
         # when escaped in the enclosing ChannelStateValue. This conservative
@@ -108,8 +104,6 @@ class HAActuatorChannelReader:
         }
         if len(canonical_json_bytes(maximal)) > 8192:
             raise ValueError("Core channel projection cannot fit the 8 KiB fact limit")
-        if type(ingress) is not ActuatorObservationCycleIngress:
-            raise TypeError("HA Actuator reader needs a cycle ingress")
         self._actuator_id = actuator_id
         self._controlled_channel = controlled_channel
         self._entity_id = actuator.entity_id

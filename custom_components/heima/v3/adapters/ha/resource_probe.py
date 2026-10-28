@@ -228,8 +228,6 @@ async def refresh_resource_health(
     process_root: Path = Path("/proc/self"),
 ) -> None:
     """Run the probe off-loop and retain the prior complete reading on failure."""
-    if type(owner) is not RuntimeResourceHealthOwner:
-        raise TypeError("Resource refresh needs the health owner")
     try:
         probe = await asyncio.to_thread(
             probe_runtime_resources,

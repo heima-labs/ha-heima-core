@@ -183,8 +183,6 @@ class HAStartupRuntime:
         """Restore once after the caller validates and activates its generation."""
         if self._prehydration_attempted:
             raise RuntimeError("Clean startup pre-hydration was already attempted")
-        if type(owner) is not PreviousCycleOwner:
-            raise TypeError("Clean startup requires its previous-cycle owner")
         opening = self._gate.require_durable_opening()
         self._prehydration_attempted = True
         marker = opening.consumed_clean_cycle
@@ -203,8 +201,6 @@ class HAStartupRuntime:
 
     async def close_interruption(self, intake: CompleteIntakeEvidence) -> None:
         """Close only from one fresh complete intake and its matched SQL receipt."""
-        if type(intake) is not CompleteIntakeEvidence:
-            raise TypeError("Process gap closure requires complete intake evidence")
         if self._closing_intake is not None and intake is not self._closing_intake:
             raise RuntimeError("Process gap retry changed its intake barrier")
         self._closing_intake = intake
@@ -252,8 +248,6 @@ class HAStartupRuntime:
         self, *, retry_failed: bool = False
     ) -> RecoveryBootstrapSnapshot:
         """Read all Recovery partitions in one worker transaction before activation."""
-        if type(retry_failed) is not bool:
-            raise TypeError("Recovery bootstrap retry status must be a boolean")
         attempt = self._host.dispatch(
             "recovery_checkpoint",
             lambda connection: TransactionResult(
@@ -293,12 +287,6 @@ class HAStartupRuntime:
         matched acknowledgements. The current process reader always comes from
         this runtime's startup gate, including a pending closure.
         """
-        if type(prepared) is not ReadHistoricalResult:
-            raise TypeError("Historical read requires a staged read")
-        if type(process_metadata_trustworthy) is not bool:
-            raise TypeError("Process metadata trust must be a boolean")
-        if type(retry_failed) is not bool:
-            raise TypeError("Read retry status must be a boolean")
         staged = replace(
             prepared,
             process=self._gate.history_read(
@@ -329,11 +317,7 @@ class HAStartupRuntime:
         self, prepared: MaintainHistory, *, retry_failed: bool = False
     ) -> HistoryMaintenanceResult:
         """Run staged retention off the cycle path in one worker transaction."""
-        if type(prepared) is not MaintainHistory:
-            raise TypeError("History maintenance requires a staged operation")
         prepared.__post_init__()
-        if type(retry_failed) is not bool:
-            raise TypeError("Maintenance retry status must be a boolean")
 
         def maintain(
             connection: Connection,

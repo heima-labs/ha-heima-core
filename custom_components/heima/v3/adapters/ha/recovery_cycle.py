@@ -18,12 +18,6 @@ class HARecoveryCycle:
         checkpoint: RecoveryCheckpointOwner,
         cadence: HARecoveryCheckpointRecurrence,
     ) -> None:
-        if type(cycle) is not RecoveryCycleOwner:
-            raise TypeError("Recovery cycle boundary needs its classification owner")
-        if type(checkpoint) is not RecoveryCheckpointOwner:
-            raise TypeError("Recovery cycle boundary needs its checkpoint owner")
-        if type(cadence) is not HARecoveryCheckpointRecurrence:
-            raise TypeError("Recovery cycle boundary needs its HA checkpoint cadence")
         if cycle.observation_set != checkpoint.observation_set:
             raise ValueError("Recovery cycle and checkpoint have different sets")
         if cadence.checkpoint is not checkpoint:
@@ -61,8 +55,6 @@ class HARecoveryCycle:
 
     def complete_reconciliation(self, view: FrozenRecoveryView) -> bool:
         """Caller invokes only after this view's complete current evaluation commits."""
-        if type(view) is not FrozenRecoveryView:
-            raise TypeError("Recovery completion requires its frozen cycle view")
         view.__post_init__()
         if view is not self._last_view:
             raise RuntimeError("Recovery completion requires the latest cycle view")
