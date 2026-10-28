@@ -10,10 +10,12 @@ Owning contracts: Layer 2 §3.6, §5.3 environmental formula configurations, §9
 - **Property:** Hypothesis generates finite elevations from −π/2 to zero (seed 3145); direct proxy remains exactly zero. Test: `test_property_below_horizon_has_zero_geometric_direct_component`.
 - **Mutation:** `python tests/v3/mutation_solar_incidence.py` copies the source and tests into an isolated temporary checkout, verifies the green baseline, and requires pytest assertion failures. Four selected mutants killed: horizon gate, frozen orientation, diffuse contribution, and required-input gate. No selected mutant survived.
 
+An integrated `stage_fusion_candidates` test with the frozen core catalog additionally verifies that the resolved Opening plan changes the Fusion execution fingerprint when the selected orientation changes, while an unrelated Opening leaves it unchanged. The earlier `mutation_formula_staging_access.py` kills omission of the resolved-plan projection from that fingerprint.
+
 ## Verification
 
-- Focused: 16 passed.
-- Full V3 suite: 4,674 passed, seed 3145.
+- Focused: 17 passed after the integrated test.
+- Full V3 suite: 4,679 passed after the integrated test, seed 3145.
 - Ruff lint and format: passed (694 files formatted).
 - mypy: passed on 258 V3 source files.
 - `git diff --check`: passed.

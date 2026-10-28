@@ -10,6 +10,7 @@ from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.core_formula_bootstrap import build_core_formula_registry
 from custom_components.heima.v3.runtime.formula_registry import (
     CoreFormulaRegistry,
     InheritedFormulaResult,
@@ -17,8 +18,27 @@ from custom_components.heima.v3.runtime.formula_registry import (
     evaluate_formula_result,
 )
 from custom_components.heima.v3.runtime.formula_topology_view import freeze_formula_topology
-from custom_components.heima.v3.runtime.fusion_staging import FactRef, FormulaStrategy, FusionRule
+from custom_components.heima.v3.runtime.fusion_staging import (
+    FactRef,
+    FormulaStrategy,
+    FusionRule,
+    stage_fusion_candidates,
+)
+from custom_components.heima.v3.runtime.numeric_interpretation import (
+    NumericInterpretation,
+    build_core_unit_conversion_registry,
+    stage_quantitative_unit_contract,
+)
+from custom_components.heima.v3.runtime.read_binding_inventory import (
+    StagedSensorRead,
+    StateReadBinding,
+)
 from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
+from custom_components.heima.v3.runtime.sensor_staging import (
+    SensorDefinition,
+    stage_sensor_candidates,
+)
 from custom_components.heima.v3.runtime.solar_incidence_formula import (
     compile_solar_incidence_configuration,
     compute_solar_incidence,
@@ -27,6 +47,7 @@ from custom_components.heima.v3.runtime.solar_incidence_formula import (
     validate_solar_incidence_binding,
 )
 from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
+from custom_components.heima.v3.runtime.zone_staging import stage_zones
 
 CASA = Location("casa")
 ROOM = Location("room", room_id="living")
@@ -111,6 +132,60 @@ def test_opening_orientation_changes_resolved_plan_and_proxy():
     facts = (_fact(pi / 4), _fact(pi))
     assert compute_solar_incidence(facts, south_plan.configuration).value > 0
     assert compute_solar_incidence(facts, north_plan.configuration).value == 0
+
+
+def test_fusion_candidate_fingerprints_only_the_selected_opening_geometry():
+    units = build_core_unit_conversion_registry(frozenset({"rad"}), ())
+    unit = stage_quantitative_unit_contract(
+        source_unit="rad",
+        canonical_unit="rad",
+        source_unit_authority="ha_state_metadata",
+        conversion_ref=None,
+        registry=units,
+    )
+    sensors = tuple(
+        SensorDefinition(
+            stage_sensor_input(
+                StagedSensorRead(sensor_id, StateReadBinding(f"sensor.{sensor_id}")),
+                NumericInterpretation(),
+                unit_contract=unit,
+                expected_unit="rad",
+                staged_source_unit="rad",
+            ),
+            CASA,
+            fact_type,
+        )
+        for sensor_id, fact_type in (
+            ("elevation", "external.solar_elevation"),
+            ("azimuth", "external.solar_azimuth"),
+        )
+    )
+    rooms = ROOMS
+    zones = stage_zones((), (), rooms=rooms)
+    rule, _, _, _ = _binding()
+
+    def fingerprint(orientation, *, extra=False):
+        topology = stage_topology(
+            (Opening("window", "living", "window", orientation),)
+            + ((Opening("other", "living", "window", "north"),) if extra else ()),
+            rooms=rooms,
+        )
+        staged_sensors = stage_sensor_candidates(
+            sensors, rooms=rooms, zones=zones, topology=topology
+        )
+        return stage_fusion_candidates(
+            (rule,),
+            sensors=staged_sensors,
+            rooms=rooms,
+            zones=zones,
+            topology=topology,
+            formulas=build_core_formula_registry(),
+        ).semantic_fingerprints["solar"]
+
+    south = fingerprint("south")
+    assert south != fingerprint("north")
+    assert south == fingerprint("south", extra=True)
+    assert south == fingerprint("south")
 
 
 @pytest.mark.parametrize(
