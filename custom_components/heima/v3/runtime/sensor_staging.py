@@ -157,7 +157,11 @@ class SensorCandidate:
 
 
 def _sensor_semantic_fingerprint(
-    sensor: SensorDefinition, rooms: StagedRoomInventory, zones: StagedZoneInventory
+    sensor: SensorDefinition,
+    rooms: StagedRoomInventory,
+    zones: StagedZoneInventory,
+    *,
+    solar_observer_fingerprint: str | None = None,
 ) -> str:
     """Hash the resolved read and fact semantics once during staging."""
     binding = sensor.sensor_input.read.binding
@@ -219,28 +223,27 @@ def _sensor_semantic_fingerprint(
     else:
         assert where.zone_id is not None
         covered = zones.by_id[where.zone_id].room_ids
-    return sha256(
-        canonical_json_bytes(
-            (
-                sensor.sensor_id,
-                sensor.fact_type,
-                where.key,
-                tuple(sorted(covered)),
-                read,
-                interpreted,
-                units,
-                sensor.sensor_input.expected_unit,
-                sensor.related_opening_id,
-                sensor.max_source_age.seconds if sensor.max_source_age is not None else None,
-                sensor.numeric_bounds,
-                sensor.expected_device_class,
-                sensor.expected_state_class,
-                sensor.reliability,
-                sensor.physical_evidence_admission,
-                sensor.correlation_group,
-            )
-        )
-    ).hexdigest()
+    projection: tuple[object, ...] = (
+        sensor.sensor_id,
+        sensor.fact_type,
+        where.key,
+        tuple(sorted(covered)),
+        read,
+        interpreted,
+        units,
+        sensor.sensor_input.expected_unit,
+        sensor.related_opening_id,
+        sensor.max_source_age.seconds if sensor.max_source_age is not None else None,
+        sensor.numeric_bounds,
+        sensor.expected_device_class,
+        sensor.expected_state_class,
+        sensor.reliability,
+        sensor.physical_evidence_admission,
+        sensor.correlation_group,
+    )
+    if solar_observer_fingerprint is not None:
+        projection = (*projection, ("ha_observer_location", solar_observer_fingerprint))
+    return sha256(canonical_json_bytes(projection)).hexdigest()
 
 
 def _physical_evidence(sensor: SensorDefinition, *, core_person: bool) -> None:
@@ -279,6 +282,8 @@ def stage_sensor_candidates(
     zones: StagedZoneInventory,
     topology: StagedTopology,
     person_plan: "PersonProducerPlan | None" = None,
+    core_solar_sensors: tuple[SensorDefinition, SensorDefinition] | None = None,
+    solar_observer_fingerprint: str | None = None,
 ) -> SensorCandidate:
     from .person_producers import PersonProducerPlan
 
@@ -287,7 +292,26 @@ def stage_sensor_candidates(
     if person_plan is not None and type(person_plan) is not PersonProducerPlan:
         raise TypeError("Core Person Sensors need a derived producer plan")
     core_sensors = person_plan.sensors if person_plan is not None else ()
-    sensors = (*sensors, *core_sensors)
+    if core_solar_sensors is None:
+        if solar_observer_fingerprint is not None:
+            raise ValueError("Solar observer fingerprint needs core Sun Sensors")
+        solar_sensors: tuple[SensorDefinition, ...] = ()
+    else:
+        if (
+            type(core_solar_sensors) is not tuple
+            or len(core_solar_sensors) != 2
+            or tuple(sensor.sensor_id for sensor in core_solar_sensors)
+            != ("solar_elevation", "solar_azimuth")
+        ):
+            raise ValueError("Core Sun Sensors need the exact reserved pair")
+        if (
+            type(solar_observer_fingerprint) is not str
+            or len(solar_observer_fingerprint) != 64
+            or any(character not in "0123456789abcdef" for character in solar_observer_fingerprint)
+        ):
+            raise ValueError("Core Sun Sensors need an HA observer-location SHA-256 fingerprint")
+        solar_sensors = core_solar_sensors
+    sensors = (*sensors, *core_sensors, *solar_sensors)
     if type(zones) is not StagedZoneInventory or type(topology) is not StagedTopology:
         raise TypeError("Sensor staging needs staged Zones and Topology")
     if zones.rooms is not rooms or topology.rooms is not rooms:
@@ -360,7 +384,16 @@ def stage_sensor_candidates(
         "semantic_fingerprints",
         MappingProxyType(
             {
-                sensor.sensor_id: _sensor_semantic_fingerprint(sensor, rooms, zones)
+                sensor.sensor_id: _sensor_semantic_fingerprint(
+                    sensor,
+                    rooms,
+                    zones,
+                    solar_observer_fingerprint=(
+                        solar_observer_fingerprint
+                        if any(sensor is core for core in solar_sensors)
+                        else None
+                    ),
+                )
                 for sensor in sensors
             }
         ),

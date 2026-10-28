@@ -59,6 +59,7 @@ def restage_supported_layer2_archive(
         snapshot,
         core_channel_bindings=core_channel_bindings,
         formulas=formulas,
+        core_unit_registry=unit_registry,
     )
     archived_bytes = canonical_json_bytes(
         {

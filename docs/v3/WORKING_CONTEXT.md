@@ -80,6 +80,11 @@ answer a specific historical question, never as bootstrap.
   stable `room_id` collision references and live effective HA area names only
   at render time. Full V3 suite: 4,712 passed (seed 3145); five selected
   mutants killed; Ruff lint/format and mypy on 261 sources passed.
+  Solar Fusion candidates now add the exact core Sun Sensor pair with the
+  current unit converter; their execution identity includes the HA observer
+  location fingerprint. Archive restage rejects changed location identity.
+  Focused: 11 passed; full V3 suite: 4,723 passed (seed 3145); three
+  selected mutants killed; Ruff lint/format and mypy on 261 sources passed.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `0a13116b` (CA4-162 `38f75c07`, CA4-163 `0a13116b`). Implementation
   reconciliation now includes CA4-161/162/163, with remaining C1 acceptance noted in
@@ -97,17 +102,17 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Opening locale collision/rendering is verified in
-`testing/C1_OPENING_PRESENTATION_LOCALES.md`. CA4-163's Reaction catalog
-and descriptor-label/subject rendering remain open
-(`clarifications/CA4-163_TRANSLATION_SOURCE.md`). The composed lifecycle
-still needs to call the Formula catalog factory, add the Sun Sensors when needed,
-and include HA observer-location identity in their fingerprints.
+Core Sun candidate staging and archive restaging are verified in
+`testing/C1_CORE_SUN_CANDIDATE_INTEGRATION.md`. The lifecycle still needs to call the
+Formula catalog factory, compute trusted HA observer-location identity and
+admit the Sun pair at cycle ingress. CA4-163's Reaction catalog and
+descriptor-label/subject rendering remain open
+(`clarifications/CA4-163_TRANSLATION_SOURCE.md`).
 
 ## Next action
 
-1. Connect the core Formula factory and Sun Sensors to composed candidate
-   staging with HA observer-location identity and cycle admission. Continue
+1. Connect the core Formula factory and Sun Sensors to the composed lifecycle,
+   with trusted HA observer-location capture and cycle admission. Continue
    Layer-5 Reaction catalog/locale support for CA4-163 when its real stager exists.
 2. Stage the remaining validated Layer-3–7 consumer bindings needed for composed
    impact, including Layer-4 signal/previous-cycle support when its real stager
@@ -148,6 +153,8 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 
 ## Recently completed (newest first)
 
+- Solar candidate pair and observer identity
+  (`testing/C1_CORE_SUN_CANDIDATE_INTEGRATION.md`).
 - CA4-163 Opening locale source and renderer
   (`testing/C1_OPENING_PRESENTATION_LOCALES.md`).
 - HA Sun pair read from one captured state (`testing/C1_HA_SOLAR_PAIR_READ.md`).
@@ -163,4 +170,3 @@ None for the current CA4-162/163 contracts. Their approved rules are in
   (`testing/C1_PHYSICAL_EVIDENCE_FORMULA_BINDING.md`).
 - CA4-162 staged Formula access and resolved-plan fingerprint
   (`testing/C1_FORMULA_STAGED_ACCESS.md`).
-- CA4-162/163 planning decision reconciliation (`CA4_RECONCILIATION.md`).

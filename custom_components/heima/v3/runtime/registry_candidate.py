@@ -17,6 +17,7 @@ from .core_household_producer_signatures import (
     CoreHouseholdProducerRecord,
     core_household_producer_records,
 )
+from .core_solar_sensors import core_solar_sensor_definitions
 from .declared_context_staging import (
     DeclaredContextCalendarSource,
     GuestStayDefaults,
@@ -24,7 +25,8 @@ from .declared_context_staging import (
     stage_declared_context,
 )
 from .formula_registry import CoreFormulaRegistry
-from .fusion_staging import FusionCandidate, FusionRule, stage_fusion_candidates
+from .fusion_staging import FormulaStrategy, FusionCandidate, FusionRule, stage_fusion_candidates
+from .numeric_interpretation import CoreUnitConversionRegistry
 from .person_producers import HAPersonSource, PersonProducerPlan, derive_person_producers
 from .person_staging import Person, StagedPersonInventory, stage_persons
 from .producer_staging import (
@@ -68,6 +70,7 @@ class RegistryHASnapshot:
     calendar_ids: frozenset[str]
     actuator_entity_names: Mapping[str, str]
     sensor_state_units: Mapping[str, str] = dataclass_field(default_factory=dict)
+    solar_observer_location_fingerprint: str | None = None
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -99,6 +102,7 @@ def stage_registry_candidate(
     *,
     core_channel_bindings: tuple[CoreChannelBinding, ...],
     formulas: CoreFormulaRegistry | None = None,
+    core_unit_registry: CoreUnitConversionRegistry | None = None,
 ) -> RegistryCandidate:
     """Resolve one candidate without installing pointers, running HA I/O or persisting."""
     if type(generation_id) is not str or not generation_id:
@@ -130,12 +134,28 @@ def stage_registry_candidate(
         rooms=rooms,
         ha_calendar_ids=snapshot.calendar_ids,
     )
+    solar_required = any(
+        type(rule) is FusionRule
+        and type(rule.strategy) is FormulaStrategy
+        and rule.strategy.formula_id == "environment.solar_incidence.v1"
+        for rule in definitions.fusions
+    )
+    if solar_required:
+        if type(core_unit_registry) is not CoreUnitConversionRegistry:
+            raise ValueError("Solar Formula needs the current core unit registry")
+        solar_sensors = core_solar_sensor_definitions(core_unit_registry)
+    else:
+        solar_sensors = None
     sensors = stage_sensor_candidates(
         definitions.sensors,
         rooms=rooms,
         zones=zones,
         topology=topology,
         person_plan=person_producers,
+        core_solar_sensors=solar_sensors,
+        solar_observer_fingerprint=(
+            snapshot.solar_observer_location_fingerprint if solar_required else None
+        ),
     )
     for sensor in sensors.sensors:
         unit = sensor.sensor_input.unit_contract
