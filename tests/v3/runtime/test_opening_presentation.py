@@ -55,6 +55,30 @@ def test_explicit_opening_name_uses_its_text_without_room_lookup():
     assert render_opening_name(opening, _room(), locale="en", live_area_names={}) == "Shade"
 
 
+@pytest.mark.parametrize("length", [63, 64, 65])
+def test_live_area_name_is_truncated_after_64_unicode_characters(length):
+    opening = Opening("north", "kitchen", "window", "north")
+    assert (
+        render_opening_name(
+            opening, _room(), locale="en", live_area_names={"area-kitchen": "X" * length}
+        )
+        == f"North window · {'X' * min(length, 64)}"
+    )
+
+
+def test_live_area_name_normalizes_before_the_64_character_limit():
+    opening = Opening("north", "kitchen", "window", "north")
+    assert (
+        render_opening_name(
+            opening,
+            _room(),
+            locale="en",
+            live_area_names={"area-kitchen": "X" * 63 + "e\u0301Y"},
+        )
+        == "North window · " + "X" * 63 + "é"
+    )
+
+
 def test_orientation_changes_the_translated_composed_prefix():
     north = Opening("a", "kitchen", "window", "north")
     east = Opening("b", "kitchen", "window", "east")

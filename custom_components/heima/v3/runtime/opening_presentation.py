@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Literal
 
-from .room_staging import StagedRoomInventory, presentation_name_key
+from .room_staging import StagedRoomInventory, presentation_name_key, render_effective_name
 
 if TYPE_CHECKING:
     from .topology_staging import Opening
@@ -82,8 +82,8 @@ def render_opening_name(
         return opening.display_name.strip()
     room = rooms.by_id[opening.room_id]
     if room.display_name is not None:
-        room_name = room.display_name.strip()
+        room_name = render_effective_name(room.display_name)
     else:
         assert room.ha_area_id is not None
-        room_name = live_area_names[room.ha_area_id].strip()
+        room_name = render_effective_name(live_area_names[room.ha_area_id])
     return f"{opening_translated_prefix(opening, locale)} · {room_name}"

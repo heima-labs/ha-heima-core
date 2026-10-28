@@ -132,6 +132,25 @@ def test_missing_effective_subject_name_rejects_composed_rendering_only():
     )
 
 
+@pytest.mark.parametrize("length", [63, 64, 65])
+def test_live_subject_name_is_truncated_after_64_unicode_characters(length):
+    assert (
+        render_reaction_name(
+            "shading", subject_effective_name="X" * length, locale="en", labels=_labels()
+        )
+        == f"Shading · {'X' * min(length, 64)}"
+    )
+
+
+def test_live_subject_name_normalizes_before_the_64_character_limit():
+    assert (
+        render_reaction_name(
+            "shading", subject_effective_name="X" * 63 + "e\u0301Y", locale="en", labels=_labels()
+        )
+        == "Shading · " + "X" * 63 + "é"
+    )
+
+
 @settings(max_examples=25, derandomize=True)
 @given(st.text(min_size=1).filter(str.strip), st.text(min_size=1).filter(str.strip))
 def test_property_live_name_changes_only_rendered_suffix(first, second):

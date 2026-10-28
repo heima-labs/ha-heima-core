@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 from ..contracts.location import Location, LocationKey
 from .reaction_descriptor_labels import SHIPPED_REACTION_LOCALES
-from .room_staging import presentation_name_key
+from .room_staging import presentation_name_key, render_effective_name
 
 
 def reaction_composed_collision_key(
@@ -37,6 +37,6 @@ def render_reaction_name(
     if display_name is not None:
         presentation_name_key(display_name, explicit=True)
         return display_name.strip()
-    presentation_name_key(subject_effective_name, explicit=False)
+    subject_name = render_effective_name(subject_effective_name)
     label = labels[locale][descriptor_id]
-    return f"{label} · {subject_effective_name.strip()}"
+    return f"{label} · {subject_name}"

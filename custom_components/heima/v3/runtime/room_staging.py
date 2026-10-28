@@ -30,6 +30,12 @@ def presentation_name_key(value: str, *, explicit: bool) -> str:
     return nfc.casefold()
 
 
+def render_effective_name(value: str) -> str:
+    """Bound a current HA name after Unicode normalization for presentation."""
+    presentation_name_key(value, explicit=False)
+    return normalize("NFC", value.strip())[:64]
+
+
 @dataclass(frozen=True, slots=True)
 class Room:
     room_id: str

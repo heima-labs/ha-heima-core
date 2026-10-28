@@ -18,8 +18,8 @@ MUTATIONS = (
     ),
     (
         "use_english_for_all_locales",
-        "presentation_name_key(subject_effective_name, explicit=False)\n    label = labels[locale][descriptor_id]",
-        'presentation_name_key(subject_effective_name, explicit=False)\n    label = labels["en"][descriptor_id]',
+        "subject_name = render_effective_name(subject_effective_name)\n    label = labels[locale][descriptor_id]",
+        'subject_name = render_effective_name(subject_effective_name)\n    label = labels["en"][descriptor_id]',
         "effective_subject_rename",
     ),
     (
@@ -30,7 +30,7 @@ MUTATIONS = (
     ),
     (
         "freeze_live_subject_name",
-        'return f"{label} · {subject_effective_name.strip()}"',
+        'return f"{label} · {subject_name}"',
         'return f"{label} · Living room"',
         "effective_subject_rename",
     ),
