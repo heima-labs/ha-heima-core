@@ -19,12 +19,7 @@ class PruneObsoleteEarlyMarkers:
 
     value_decoder: FactValueDecoder
 
-    def __post_init__(self) -> None:
-        if not callable(self.value_decoder):
-            raise TypeError("Marker pruning requires a staged value decoder")
-
     def __call__(self, connection: Connection) -> int:
-        self.__post_init__()
         if not connection.in_transaction:
             raise RuntimeError("Marker pruning requires an explicit transaction")
         facts = read_retained_facts(connection, None, self.value_decoder)

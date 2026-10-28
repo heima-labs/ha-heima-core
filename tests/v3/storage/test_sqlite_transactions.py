@@ -283,8 +283,6 @@ def test_callback_transaction_ownership_violation_never_returns_a_receipt(tmp_pa
 
 def test_close_is_idempotent_and_invalid_operations_do_not_damage_an_open_writer(tmp_path):
     writer = SQLiteTransactionWriter(database(tmp_path), busy_timeout_ms=0)
-    with pytest.raises(TypeError):
-        writer.run(None)
     assert writer.run(lambda connection: 42) == 42
     writer.close()
     writer.close()
@@ -372,12 +370,6 @@ def test_dedicated_worker_runs_real_transactions_while_event_loop_remains_availa
     [
         (-1, ValueError),
         (2_147_483_648, ValueError),
-        (1.0, TypeError),
-        (float("nan"), TypeError),
-        (float("inf"), TypeError),
-        (True, TypeError),
-        (None, TypeError),
-        ("1", TypeError),
     ],
 )
 def test_lock_timeout_validation_before_creating_database(tmp_path, timeout, error):
@@ -388,8 +380,6 @@ def test_lock_timeout_validation_before_creating_database(tmp_path, timeout, err
 
 
 def test_path_and_missing_parent_fail_explicitly(tmp_path):
-    with pytest.raises(TypeError):
-        SQLiteTransactionWriter("not-a-Path", busy_timeout_ms=0)
     with pytest.raises(sqlite3.OperationalError):
         SQLiteTransactionWriter(tmp_path / "missing" / "v3.db", busy_timeout_ms=0)
 

@@ -73,12 +73,8 @@ class ReadHistoryRecords:
     value_decoder: FactValueDecoder
 
     def __post_init__(self) -> None:
-        if not isinstance(self.request, HistoryInterval):
-            raise TypeError("History selection requires a bounded request")
         HistoryInterval.__post_init__(self.request)
         validate_loss_stream_bindings(self.required_streams)
-        if not callable(self.value_decoder):
-            raise TypeError("History selection requires a staged value decoder")
 
     def __call__(self, connection: Connection) -> tuple[SelectedHistoryStream, ...]:
         self.__post_init__()

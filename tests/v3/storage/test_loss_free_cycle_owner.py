@@ -168,13 +168,18 @@ async def test_state_fact_cannot_enter_prepared_event_path(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("invalid", [None, object()])
-async def test_nonprepared_event_blocks_cycle(tmp_path, invalid):
+async def test_non_event_blocks_cycle(tmp_path):
     owner, _, inventory, host = _owner(tmp_path / "cycle.sqlite3")
     coordinator, cycle = _cycle()
     try:
-        with pytest.raises(TypeError, match="prepared fact"):
-            owner.admit_prepared_event(invalid)
+        with pytest.raises(ValueError, match="event semantics"):
+            owner.admit_prepared_event(
+                prepare_pending_fact(
+                    _event(coordinator, cycle, "invalid").fact,
+                    AppendOrder(cycle.cycle_id, 1),
+                    "state",
+                )
+            )
         coordinator.capture_input_barrier(cycle)
         with pytest.raises(RuntimeError, match="blocked"):
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)

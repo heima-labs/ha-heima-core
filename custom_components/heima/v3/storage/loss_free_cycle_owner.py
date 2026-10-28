@@ -44,11 +44,7 @@ class LossFreeCycleOwner:
         run_id: str,
         cycle_id: int,
     ) -> None:
-        if type(queue) is not FactRetryQueue or type(inventory) is not AccountingInventory:
-            raise TypeError("Cycle owner requires its concrete queue and accounting inventory")
-        if type(host) is not SQLiteWriterHost:
-            raise TypeError("Cycle owner requires its serialized writer host")
-        if type(run_id) is not str or not run_id:
+        if not run_id:
             raise ValueError("Cycle owner requires a nonempty run id")
         self._queue = queue
         self._inventory = inventory
@@ -81,12 +77,10 @@ class LossFreeCycleOwner:
         append blocks the ingress and this owner; the coordinator must record
         the continuity gap before claiming complete observation.
         """
-        if type(cycle) is not StateCycleContext or cycle.cycle_id != self._cycle_id:
+        if cycle.cycle_id != self._cycle_id:
             raise ValueError("Event ingress and loss-free owner must share one cycle")
         if self._blocked or self._operation is not None or self._committed:
             raise RuntimeError("Cycle admission is blocked or closed")
-        if type(continuity) is not InProcessContinuity:
-            raise TypeError("Event delivery needs an in-process continuity owner")
 
         def mark_failed_stream(stream: EventBufferStream) -> None:
             try:
@@ -116,8 +110,6 @@ class LossFreeCycleOwner:
         if self._blocked or self._operation is not None or self._committed:
             raise RuntimeError("Cycle admission is blocked or closed")
         try:
-            if type(transition) is not AcceptedStateTransition:
-                raise TypeError("Cycle owner needs an accepted state transition")
             AcceptedStateTransition.__post_init__(transition)
             prepared = prepare_pending_fact(transition.fact, transition.order, "state")
             self._admit_prepared(prepared)
@@ -135,8 +127,6 @@ class LossFreeCycleOwner:
         if self._blocked or self._operation is not None or self._committed:
             raise RuntimeError("Cycle admission is blocked or closed")
         try:
-            if type(prepared) is not PreparedPendingFact:
-                raise TypeError("Cycle event admission requires a prepared fact")
             if prepared.candidate.kind != "event":
                 raise ValueError("Cycle event admission requires event semantics")
             self._admit_prepared(prepared)

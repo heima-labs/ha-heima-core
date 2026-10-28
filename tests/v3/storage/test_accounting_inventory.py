@@ -351,8 +351,6 @@ def test_orderly_empty_boundary_and_invalid_inputs():
     assert barrier.through_sequence == 0
     with pytest.raises(RuntimeError, match="already frozen"):
         inventory.freeze_orderly_drain(NOW)
-    with pytest.raises(TypeError):
-        inventory.require_written_drain(inventory_complete=1, producer_blocked_at=None)
     assert (
         inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None).barrier
         is barrier

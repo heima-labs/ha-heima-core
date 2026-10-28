@@ -75,12 +75,12 @@ class CleanCycleMarker:
     generation_id: str
 
     def __post_init__(self) -> None:
-        if type(self.run_id) is not str or not self.run_id:
+        if not self.run_id:
             raise ValueError("Clean marker requires a run ID")
-        if type(self.cycle_id) is not int or self.cycle_id < 1:
+        if self.cycle_id < 1:
             raise ValueError("Clean marker requires a completed cycle ID")
         parse_instant(self.completed_at)
-        if type(self.generation_id) is not str or not self.generation_id:
+        if not self.generation_id:
             raise ValueError("Clean marker requires a generation ID")
         freeze_persisted_projection(
             {
@@ -111,15 +111,11 @@ class RecordCleanCycleMarker:
     snapshot: PreviousCycleSnapshot | None = None
 
     def __post_init__(self) -> None:
-        if type(self.marker) is not CleanCycleMarker:
-            raise TypeError("Clean marker write requires a concrete marker")
         CleanCycleMarker.__post_init__(self.marker)
         parse_instant(self.stopped_at)
         if self.marker.completed_at > self.stopped_at:
             raise ValueError("Clean cycle completed after observation stop")
         if self.snapshot is not None:
-            if type(self.snapshot) is not PreviousCycleSnapshot:
-                raise TypeError("Clean marker requires a frozen previous-cycle snapshot")
             if not self.snapshot.records.keys() <= self.snapshot.declared:
                 raise ValueError("Clean snapshot contains an undeclared key")
 
@@ -177,8 +173,6 @@ class RecordCleanCycleMarker:
             return ()
         rows: list[tuple[str, str, bytes | None]] = []
         for key in sorted(snapshot.declared, key=lambda item: (item.fact_type, _where_json(item))):
-            if type(key) is not FactIdentityKey:
-                raise TypeError("Clean snapshot declaration must be a state identity key")
             where_json = _where_json(key)
             fact = snapshot.records.get(key)
             encoded = None
@@ -274,14 +268,10 @@ def restore_clean_cycle_snapshot(
     staged value decoder. A changed generation or malformed snapshot yields no
     predecessor. This is a bounded in-memory read after startup COMMIT.
     """
-    if type(consumed) is not ConsumedCleanCycle:
-        raise TypeError("Clean restoration requires its consumed token")
-    if type(active_generation_id) is not str or not active_generation_id:
+    if not active_generation_id:
         raise ValueError("Clean restoration requires an active generation ID")
-    if type(declared) is not frozenset or any(type(key) is not FactIdentityKey for key in declared):
-        raise TypeError("Clean restoration requires declared state keys")
-    if not callable(value_decoder):
-        raise TypeError("Clean restoration requires a staged value decoder")
+    if any((type(key) is not FactIdentityKey for key in declared)):
+        raise ValueError("Clean restoration requires declared state keys")
     if active_generation_id != consumed.marker.generation_id:
         return None
     expected = {(key.fact_type, _where_json(key)): key for key in declared}

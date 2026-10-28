@@ -58,8 +58,6 @@ class PreparedRecoveryTarget:
 
 
 def prepare_recovery_target_checkpoint(snapshot: RecoveryTargetSnapshot) -> PreparedRecoveryTarget:
-    if type(snapshot) is not RecoveryTargetSnapshot:
-        raise TypeError("Recovery checkpoint requires a typed target")
     snapshot.__post_init__()
     encoded = canonical_json_bytes({"snapshot": snapshot})
     if len(encoded) > MAX_PAYLOAD_BYTES:
@@ -75,10 +73,6 @@ class PreparedRecoveryTargets:
     entries: tuple[PreparedRecoveryTarget, ...]
 
     def __post_init__(self) -> None:
-        if type(self.entries) is not tuple:
-            raise TypeError("Recovery targets require an immutable tuple")
-        if any(type(entry) is not PreparedRecoveryTarget for entry in self.entries):
-            raise TypeError("Recovery targets require prepared entries")
         keys = tuple(
             (entry.snapshot.actuator_id, entry.snapshot.controlled_channel)
             for entry in self.entries
@@ -96,8 +90,6 @@ class PreparedRecoveryTargets:
 def prepare_recovery_targets(
     snapshots: tuple[RecoveryTargetSnapshot, ...],
 ) -> PreparedRecoveryTargets:
-    if type(snapshots) is not tuple:
-        raise TypeError("Recovery targets require a tuple")
     return PreparedRecoveryTargets(
         tuple(prepare_recovery_target_checkpoint(snapshot) for snapshot in snapshots)
     )
@@ -117,8 +109,6 @@ class CriticalEntityCheckpoint:
 def prepare_critical_entity_checkpoint(
     member: RecoveryObservationMember, normalized_projection: dict[str, object]
 ) -> CriticalEntityCheckpoint:
-    if type(member) is not RecoveryObservationMember:
-        raise TypeError("Checkpoint requires a recovery observation member")
     RecoveryObservationMember.__post_init__(member)
     projection = freeze_persisted_projection(normalized_projection)
     encoded = canonical_json_bytes({"member": member, "projection": projection.value})
@@ -137,16 +127,8 @@ class PreparedCriticalCheckpointEntries:
     omitted_members: tuple[RecoveryObservationMember, ...]
 
     def __post_init__(self) -> None:
-        if type(self.observation_set) is not RecoveryObservationSet:
-            raise TypeError("Checkpoint needs a staged recovery observation set")
         RecoveryObservationSet.__post_init__(self.observation_set)
-        if type(self.entries) is not tuple or type(self.omitted_members) is not tuple:
-            raise TypeError("Checkpoint preparation requires immutable tuples")
-        if any(type(entry) is not CriticalEntityCheckpoint for entry in self.entries):
-            raise TypeError("Checkpoint preparation requires critical-entity entries")
         members = tuple(entry.member for entry in self.entries) + self.omitted_members
-        if any(type(member) is not RecoveryObservationMember for member in members):
-            raise TypeError("Checkpoint preparation requires observation members")
         if set(members) != set(self.observation_set.members) or len(members) != len(
             self.observation_set.members
         ):
@@ -163,11 +145,7 @@ def prepare_critical_checkpoint_entries(
     normalized_projections: dict[RecoveryObservationMember, dict[str, object]],
 ) -> PreparedCriticalCheckpointEntries:
     """An invalid entry loses its old baseline, without discarding valid peers."""
-    if type(observation_set) is not RecoveryObservationSet:
-        raise TypeError("Checkpoint requires a recovery observation set")
     RecoveryObservationSet.__post_init__(observation_set)
-    if type(normalized_projections) is not dict:
-        raise TypeError("Critical checkpoint projections require a mapping")
     if set(normalized_projections) - set(observation_set.members):
         raise ValueError("Checkpoint projection outside recovery observation set")
     entries = []
@@ -192,12 +170,8 @@ class ReplaceCriticalCheckpointEntries:
 
     def __post_init__(self) -> None:
         parse_instant(self.completed_at)
-        if type(self.prepared) is not PreparedCriticalCheckpointEntries:
-            raise TypeError("Checkpoint replacement requires prepared entries")
         PreparedCriticalCheckpointEntries.__post_init__(self.prepared)
         if self.targets is not None:
-            if type(self.targets) is not PreparedRecoveryTargets:
-                raise TypeError("Checkpoint targets must be prepared")
             self.targets.__post_init__()
 
     def __call__(self, connection: Connection) -> bool:

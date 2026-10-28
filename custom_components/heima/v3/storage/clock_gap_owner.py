@@ -28,11 +28,9 @@ class ClockGapOwner:
     """
 
     def __init__(self, run_id: str, inventory: AccountingInventory, host: SQLiteWriterHost) -> None:
-        if type(run_id) is not str or not run_id:
+        if not run_id:
             raise ValueError("Clock gap owner needs a nonempty run id")
         freeze_persisted_projection({"run_id": run_id})
-        if type(inventory) is not AccountingInventory or type(host) is not SQLiteWriterHost:
-            raise TypeError("Clock gap owner requires its accounting inventory and host")
         self._run_id = run_id
         self._inventory = inventory
         self._host = host
@@ -51,8 +49,6 @@ class ClockGapOwner:
         return not self._pending and self._active is None
 
     def observe(self, comparison: ClockComparison) -> None:
-        if type(comparison) is not ClockComparison:
-            raise TypeError("Clock gap owner requires a classified comparison")
         gap = comparison.gap
         if gap is None:
             return
@@ -66,8 +62,6 @@ class ClockGapOwner:
             self._closing_queued.add(gap_id)
 
     def finish_at_cycle(self, tick: CycleTick) -> None:
-        if type(tick) is not CycleTick:
-            raise TypeError("Clock gap completion requires a cycle tick")
         for gap_id, state in tuple(self._gaps.items()):
             if gap_id in self._closing_queued:
                 continue

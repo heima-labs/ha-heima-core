@@ -53,10 +53,6 @@ class CycleAppendAccounting:
     """
 
     def __init__(self, inventory: AccountingInventory, cycle_id: int) -> None:
-        if type(inventory) is not AccountingInventory:
-            raise TypeError("Append accounting requires its concrete inventory")
-        if type(cycle_id) is not int:
-            raise TypeError("Append accounting requires a primitive cycle id")
         self._inventory = inventory
         self._cycle_id = cycle_id
         self._registered_count = 0
@@ -66,13 +62,9 @@ class CycleAppendAccounting:
         """Atomic identifier registration before handing an accepted item away."""
         if self._sealed:
             raise RuntimeError("Completed append accounting is sealed")
-        if type(order) is not AppendOrder:
-            raise TypeError("Append registration requires the coordinator order")
         AppendOrder.__post_init__(order)
         if order.cycle_id != self._cycle_id:
             raise ValueError("Append order belongs to another cycle")
-        if type(kind) is not str:
-            raise TypeError("Append accounting kind must be text")
         if kind not in ("fact", "audit"):
             raise ValueError("Append position requires a fact or audit obligation")
         if order.ordinal <= self._registered_count:
@@ -87,11 +79,7 @@ class CycleAppendAccounting:
         """Require every append through the final allocator position, not intake."""
         if self._sealed:
             raise RuntimeError("Completed append accounting is sealed")
-        if type(completed) is not CompletedCycleBoundary:
-            raise TypeError("Append seal requires the coordinator completion")
         intake = completed.input_barrier
-        if type(intake) is not CycleInputBarrier:
-            raise TypeError("Completed cycle requires a concrete intake barrier")
         CycleInputBarrier.__post_init__(intake)
         if intake.cycle_id != self._cycle_id:
             raise ValueError("Completed cycle belongs to another append inventory")

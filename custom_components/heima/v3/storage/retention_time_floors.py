@@ -12,12 +12,8 @@ DEFAULT_RETENTION_SECONDS = 14 * 24 * 60 * 60
 
 def effective_retention_window(requirements: tuple[Window, ...]) -> Window:
     """Use the larger of the system-wide 14 days and declared durations."""
-    if type(requirements) is not tuple:
-        raise TypeError("Retention needs require an immutable staged snapshot")
     longest = Window(DEFAULT_RETENTION_SECONDS)
     for requirement in requirements:
-        if not isinstance(requirement, Window):
-            raise TypeError("Retention need requires Window")
         validated = Window(requirement.seconds)
         if validated.seconds > longest.seconds:
             longest = validated

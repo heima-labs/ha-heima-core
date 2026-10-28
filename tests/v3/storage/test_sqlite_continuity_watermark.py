@@ -231,12 +231,6 @@ def test_operation_and_result_reject_invalid_instants(bad, error):
             factory(bad)
 
 
-@pytest.mark.parametrize("bad", [None, 0, 1, "yes"])
-def test_result_requires_primitive_boolean(bad):
-    with pytest.raises(TypeError):
-        ContinuityWatermarkResult(instant(10), bad)
-
-
 def test_operation_and_result_are_frozen_slotted_and_malformed_proof_rejects():
     for value, attribute in (
         (ContinuityWatermarkWrite(instant(10)), "observed_at"),
@@ -297,18 +291,6 @@ def test_composition_uses_same_owned_barrier_for_check_and_operation():
     # fields. The proposed write must use that same chosen observation, never a
     # second reading that can cross a known producer blocker.
     assert operation == ContinuityWatermarkWrite(instant(0))
-
-
-@pytest.mark.parametrize("bad", [None, (), object()])
-def test_composition_requires_an_accounting_barrier(bad):
-    with pytest.raises(TypeError):
-        compose_accounted_watermark(
-            bad,
-            (),
-            previously_accounted_through=0,
-            inventory_complete=True,
-            producer_blocked_at=None,
-        )
 
 
 @pytest.mark.parametrize("slot,when", [(0, instant(10)), (2, instant(10)), (1, None)])

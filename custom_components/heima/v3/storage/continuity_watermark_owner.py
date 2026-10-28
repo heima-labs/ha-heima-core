@@ -23,10 +23,6 @@ class ContinuityWatermarkOwner:
     """
 
     def __init__(self, inventory: AccountingInventory, host: SQLiteWriterHost) -> None:
-        if type(inventory) is not AccountingInventory:
-            raise TypeError("Watermark owner requires its accounting inventory")
-        if type(host) is not SQLiteWriterHost:
-            raise TypeError("Watermark owner requires its serialized writer host")
         self._inventory = inventory
         self._host = host
         self._active: WriterAttempt[ContinuityWatermarkResult] | None = None
@@ -93,10 +89,7 @@ class ContinuityWatermarkOwner:
         if completion.error is not None:
             return outcome
         result = completion.value
-        if (
-            type(result) is not ContinuityWatermarkResult
-            or result.observed_at != operation.observed_at
-        ):
+        if result is None or result.observed_at != operation.observed_at:
             raise RuntimeError("Watermark receipt differs from the original intent")
         self._inventory.retire_accounted_through(barrier.through_sequence)
         self._pending = None

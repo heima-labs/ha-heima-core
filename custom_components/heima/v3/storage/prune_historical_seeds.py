@@ -25,12 +25,8 @@ class PruneHistoricalBaselineSeeds:
         validate_loss_stream_bindings(self.state_streams)
         if any(item.kind != "state" for item in self.state_streams):
             raise ValueError("Historical seed pruning requires state streams")
-        if type(self.types) is not tuple:
-            raise TypeError("Historical seed pruning requires immutable retention windows")
         names: set[str] = set()
         for item in self.types:
-            if type(item) is not RetentionTypeWindow:
-                raise TypeError("Historical seed pruning requires concrete retention windows")
             RetentionTypeWindow.__post_init__(item)
             if item.fact_type in names:
                 raise ValueError("Historical seed pruning has duplicate type windows")

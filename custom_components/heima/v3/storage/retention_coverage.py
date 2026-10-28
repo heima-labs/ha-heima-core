@@ -24,8 +24,6 @@ class RetentionStreamEvidence:
     predecessor_when: EvidenceInstant | None
 
     def __post_init__(self) -> None:
-        if type(self.binding) is not LossStreamBinding:
-            raise TypeError("Retention evidence requires a declared stream")
         LossStreamBinding.__post_init__(self.binding)
         for instant in (
             self.effective_time_floor,
@@ -50,16 +48,8 @@ def assess_retention_coverage(
     from durable retention metadata, and a state predecessor from retained
     committed records. An absent floor or untrusted metadata cannot certify.
     """
-    if not isinstance(request, HistoryInterval):
-        raise TypeError("Retention coverage requires a bounded request")
     HistoryInterval.__post_init__(request)
-    if type(required) is not tuple:
-        raise TypeError("Retention streams require an immutable tuple")
-    if type(metadata_trustworthy) is not bool:
-        raise TypeError("Retention metadata trust requires a boolean")
     for stream in required:
-        if type(stream) is not RetentionStreamEvidence:
-            raise TypeError("Retention requires concrete stream evidence")
         RetentionStreamEvidence.__post_init__(stream)
     validate_loss_stream_bindings(tuple(stream.binding for stream in required))
     if not metadata_trustworthy:

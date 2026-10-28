@@ -56,8 +56,6 @@ class StagedLayerRecord:
 
 
 def stage_layer_record(ref: LayerGenerationRef, definition: object) -> StagedLayerRecord:
-    if type(ref) is not LayerGenerationRef:
-        raise TypeError("Layer record needs a concrete generation reference")
     LayerGenerationRef.__post_init__(ref)
     encoded = canonical_json_bytes(definition)
     record = object.__new__(StagedLayerRecord)
@@ -68,8 +66,6 @@ def stage_layer_record(ref: LayerGenerationRef, definition: object) -> StagedLay
 
 def stage_layer2_registry_record(candidate: RegistryCandidate) -> StagedLayerRecord:
     """Bind one validated C1 candidate to its exact durable layer definition."""
-    if type(candidate) is not RegistryCandidate:
-        raise TypeError("Layer-2 record needs a validated registry candidate")
     encoded = candidate.definition_bytes
     fingerprint = candidate.definition_fingerprint
     if type(encoded) is not bytes or sha256(encoded).hexdigest() != fingerprint:
@@ -91,9 +87,7 @@ def stage_layer4_semantic_record(
     the resolved definitions for future bootstrap restaging; full composed
     validation and activation remain separate obligations.
     """
-    if type(candidate) is not StagedSemanticStaticCandidate:
-        raise TypeError("Layer-4 record needs a staged semantic candidate")
-    if type(generation_id) is not str or not generation_id:
+    if not generation_id:
         raise ValueError("Layer-4 record needs a generation id")
     fingerprint_payload = [
         [item.definition.resolver_id, item.definition_fingerprint]
@@ -133,10 +127,6 @@ class ConfirmedComposedGenerationWrite:
     reviewed_fingerprint: str | None
 
     def __post_init__(self) -> None:
-        if type(self.write) is not ComposedGenerationWrite:
-            raise TypeError("Confirmed composition needs a staged write")
-        if type(self.impact) is not ComposedImpactRecord:
-            raise TypeError("Confirmed composition needs a staged impact preview")
         self.write.__post_init__()
         manifest = self.write.manifest
         if (
@@ -150,8 +140,6 @@ class ConfirmedComposedGenerationWrite:
             self.impact,
             self.impact.fingerprint,
         )
-        if self.reviewed_fingerprint is not None and type(self.reviewed_fingerprint) is not str:
-            raise TypeError("Reviewed fingerprint must be a string")
 
     def __call__(self, connection: Connection) -> ComposedGenerationWriteResult:
         self.__post_init__()
@@ -185,20 +173,12 @@ class ComposedGenerationWrite:
     invalidations: tuple[Callable[[Connection], None], ...]
 
     def __post_init__(self) -> None:
-        if type(self.manifest) is not ComposedGenerationManifest:
-            raise TypeError("Composed write requires a concrete manifest")
         ComposedGenerationManifest.__post_init__(self.manifest)
-        if type(self.new_layer_records) is not tuple:
-            raise TypeError("New layer records require an immutable tuple")
-        if type(self.invalidations) is not tuple or not all(
-            callable(callback) for callback in self.invalidations
-        ):
-            raise TypeError("Layer invalidations require immutable SQL callbacks")
+        if not all((callable(callback) for callback in self.invalidations)):
+            raise ValueError("Layer invalidations require immutable SQL callbacks")
         allowed = {(ref.layer, ref.generation_id): ref for ref in self.manifest.layers}
         seen: set[tuple[str, str]] = set()
         for record in self.new_layer_records:
-            if type(record) is not StagedLayerRecord:
-                raise TypeError("Layer write requires staged records")
             key = (record.ref.layer, record.ref.generation_id)
             if key not in allowed or key in seen:
                 raise ValueError("New layer record is absent or repeated in manifest")

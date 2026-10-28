@@ -31,18 +31,12 @@ class PruneExpiredFacts:
 
     def __post_init__(self) -> None:
         parse_instant(self.now)
-        if type(self.types) is not tuple:
-            raise TypeError("Time pruning requires staged immutable type windows")
         seen: set[str] = set()
         for item in self.types:
-            if type(item) is not RetentionTypeWindow:
-                raise TypeError("Time pruning requires concrete type windows")
             RetentionTypeWindow.__post_init__(item)
             if item.fact_type in seen:
                 raise ValueError("Time pruning has duplicate fact types")
             seen.add(item.fact_type)
-        if not callable(self.value_decoder):
-            raise TypeError("Time pruning requires a staged fact-value decoder")
 
     def __call__(self, connection: Connection) -> TimePruneResult:
         self.__post_init__()

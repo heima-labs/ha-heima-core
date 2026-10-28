@@ -14,8 +14,6 @@ class ComposedGenerationWriter:
     """Expose a composed result only after the shared SQLite host settles it."""
 
     def __init__(self, host: SQLiteWriterHost) -> None:
-        if type(host) is not SQLiteWriterHost:
-            raise TypeError("Composed generation needs the shared SQLite writer host")
         self._host = host
         self._active: WriterAttempt[ComposedGenerationWriteResult] | None = None
         self._pending: ConfirmedComposedGenerationWrite | None = None
@@ -25,8 +23,6 @@ class ComposedGenerationWriter:
     ) -> WriterAttempt[ComposedGenerationWriteResult]:
         if self._active is not None:
             raise RuntimeError("Composed generation write is already active")
-        if type(operation) is not ConfirmedComposedGenerationWrite:
-            raise TypeError("Composed writer needs a reviewed SQL command")
         operation.__post_init__()
         if self._pending is not None and operation != self._pending:
             raise RuntimeError("Settle the retained composition before another command")
@@ -56,7 +52,7 @@ class ComposedGenerationWriter:
         if completion.error is not None:
             return outcome, None
         result = completion.value
-        if type(result) is not ComposedGenerationWriteResult:
+        if result is None:
             raise RuntimeError("Composed completion has no typed result")
         self._pending = None
         return outcome, result

@@ -19,24 +19,14 @@ def assess_source_availability(
     are separately durable, stream-scoped evidence selected by the caller.
     An absent state predecessor cannot prove availability at request start.
     """
-    if not isinstance(request, HistoryInterval):
-        raise TypeError("Source availability requires a bounded request")
     HistoryInterval.__post_init__(request)
-    if type(streams) is not tuple or type(source_age_gaps) is not tuple:
-        raise TypeError("Source availability requires immutable evidence")
-    if type(metadata_trustworthy) is not bool:
-        raise TypeError("Source boundary trust must be boolean")
     gaps = list(source_age_gaps)
     for gap in gaps:
-        if not isinstance(gap, ObservationGap):
-            raise TypeError("Source-age gap must be an ObservationGap")
         ObservationGap.__post_init__(gap)
         if gap.reason != "required_stream_unavailable":
             raise ValueError("Source-age gap has an unrelated reason")
     trustworthy = metadata_trustworthy
     for stream in streams:
-        if not isinstance(stream, SelectedHistoryStream):
-            raise TypeError("Source availability requires selected streams")
         if stream.binding.kind != "state":
             continue
         if stream.predecessor is None:

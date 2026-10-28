@@ -211,8 +211,6 @@ def test_empty_and_oversized_epoch_ids_fail_before_sql(tmp_path):
     for value in ("", "x" * 9000):
         with pytest.raises(ValueError):
             GlobalEpochWrite(value, marker())
-    with pytest.raises(TypeError):
-        GlobalEpochWrite(1, marker())
     path = tmp_path / "v3.db"
     owner = writer(path)
     with closing(sqlite3.connect(path, autocommit=True)) as connection:

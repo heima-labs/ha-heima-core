@@ -53,8 +53,6 @@ class MaintainHistory:
             tuple(item.fact_type for item in self.types), self.value_decoder, self.count_limit
         ).__post_init__()
         EnforceGlobalWatermark(self.value_decoder, self.watermark_bytes).__post_init__()
-        if type(self.source_boundaries_acknowledged) is not bool:
-            raise TypeError("Source boundary acknowledgement must be boolean")
 
     def __call__(self, connection: Connection) -> HistoryMaintenanceResult:
         self.__post_init__()

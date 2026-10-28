@@ -306,8 +306,6 @@ def test_marker_result_and_operation_are_frozen_slotted_and_projection_is_bounde
         assert not hasattr(value, "__dict__")
         with pytest.raises(FrozenInstanceError):
             setattr(value, field, None)
-    with pytest.raises(TypeError):
-        CycleBatchResult("run", marker, 1)
     with pytest.raises(ValueError):
         CycleCommitMarker(1, "bad")
 
@@ -315,12 +313,8 @@ def test_marker_result_and_operation_are_frozen_slotted_and_projection_is_bounde
 @pytest.mark.parametrize(
     "change,error",
     [
-        ("run_type", TypeError),
         ("run_empty", ValueError),
         ("run_size", ValueError),
-        ("marker_type", TypeError),
-        ("mutable", TypeError),
-        ("item_type", TypeError),
         ("other_cycle", ValueError),
         ("reversed", ValueError),
         ("duplicate", ValueError),

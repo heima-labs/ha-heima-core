@@ -354,10 +354,6 @@ async def test_foreign_duplicate_early_and_fabricated_completions_reject(tmp_pat
             h.settle(a, second, retained=False)
         with pytest.raises(RuntimeError):
             await h.wait(b)
-        with pytest.raises(TypeError):
-            h.settle(a, None, retained=False)
-        with pytest.raises(TypeError):
-            h.settle(a, first, retained=1)
         fake = object.__new__(WriterCompletion)
         for name in ("value", "error", "outcome", "_token"):
             object.__setattr__(fake, name, getattr(first, name))
@@ -368,8 +364,6 @@ async def test_foreign_duplicate_early_and_fabricated_completions_reject(tmp_pat
             h.settle(a, first, retained=False)
         with pytest.raises(RuntimeError):
             await h.wait(a)
-        with pytest.raises(TypeError):
-            await h.wait(None)
         other.settle(b, second, retained=False)
     finally:
         await h.aclose()
@@ -381,9 +375,6 @@ async def test_foreign_duplicate_early_and_fabricated_completions_reject(tmp_pat
     [
         ("kind", ""),
         ("kind", None),
-        ("operation", None),
-        ("write_pending", 1),
-        ("retry_failed", None),
     ],
 )
 async def test_bad_dispatch_rejects_before_creating_active_work(tmp_path, field, bad):
@@ -412,16 +403,10 @@ async def test_malformed_operation_result_rolls_back_before_commit(tmp_path):
 
         a = h.dispatch("facts", operation, write_pending=True)
         result, outcome = await finish(h, a)
-        assert isinstance(result.error, TypeError) and outcome.outcome == "uncertain"
+        assert isinstance(result.error, AttributeError) and outcome.outcome == "uncertain"
         assert read(path) == ()
     finally:
         await h.aclose()
-
-
-@pytest.mark.parametrize("bad", [None, 0, 1, "yes"])
-def test_transaction_result_requires_boolean(bad):
-    with pytest.raises(TypeError):
-        TransactionResult(None, bad)
 
 
 def test_factory_only_handles_and_immutable_transaction_result():
@@ -452,8 +437,6 @@ async def test_handles_are_frozen_slotted_close_is_idempotent_and_blocks_dispatc
 
 
 def test_constructor_requires_loop_and_callable():
-    with pytest.raises(TypeError):
-        SQLiteWriterHost(None)
     with pytest.raises(RuntimeError):
         SQLiteWriterHost(lambda: None)
 

@@ -54,12 +54,8 @@ class OverflowCycleOwner:
         run_id: str,
         epoch_id: str | None = None,
     ) -> None:
-        if type(queue) is not FactRetryQueue or type(inventory) is not AccountingInventory:
-            raise TypeError("Overflow owner requires its concrete queue and inventory")
-        if type(host) is not SQLiteWriterHost:
-            raise TypeError("Overflow owner requires its serialized writer host")
         validate_loss_stream_bindings(bindings)
-        if type(run_id) is not str or not run_id:
+        if not run_id:
             raise ValueError("Overflow owner requires a nonempty run id")
         if queue.pending_orders or queue.stream_losses or queue.global_loss is not None:
             raise RuntimeError("Overflow owner requires an empty fact queue")
@@ -93,9 +89,7 @@ class OverflowCycleOwner:
         if self._blocked or self._marker is not None or self._committed:
             raise RuntimeError("Overflow admission is blocked or sealed")
         try:
-            if type(prepared) is not PreparedPendingFact:
-                raise TypeError("Overflow admission requires an original prepared fact")
-            if accounting_kind not in ("fact", "audit") or type(accounting_kind) is not str:
+            if accounting_kind not in ("fact", "audit"):
                 raise ValueError("Overflow admission requires fact or audit accounting")
             if accounting_kind == "audit" and prepared.candidate.kind != "event":
                 raise ValueError("Audit accounting requires an event fact")
@@ -158,8 +152,6 @@ class OverflowCycleOwner:
         """Attach a caller-validated fresh assertion to its original queued fact."""
         if self._blocked or self._marker is not None or self._committed:
             raise RuntimeError("Baseline registration is blocked or sealed")
-        if type(seed) is not BaselineSeedWrite:
-            raise TypeError("Baseline registration requires an exact seed write")
         BaselineSeedWrite.__post_init__(seed)
         if seed.run_id != self._run_id or seed.epoch_id != self._epoch_id:
             raise ValueError("Baseline seed differs from the owner namespace")

@@ -42,8 +42,6 @@ class ContinuityWatermarkResult:
 
     def __post_init__(self) -> None:
         _observed_at(self.observed_at)
-        if type(self.advanced) is not bool:
-            raise TypeError("Watermark advance result requires a boolean")
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,8 +101,6 @@ def compose_accounted_watermark(
     Written/loss_declared outcomes already require matched durable receipts.
     A watermark cannot heal a declared gap, validate a baseline, or close an epoch.
     """
-    if not isinstance(barrier, ContinuityAccountingBarrier):
-        raise TypeError("Watermark composition requires an accounting barrier")
     # Own one observation for both checking and construction, matching the
     # accounting gate's defensive handling of reconstructed/subclass inputs.
     barrier = ContinuityAccountingBarrier(barrier.through_sequence, barrier.observed_at)

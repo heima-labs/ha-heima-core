@@ -37,8 +37,8 @@ class Layer2DefinitionArchive:
 
 def read_layer2_definition_archive(stored: StoredLayerDefinition) -> Layer2DefinitionArchive:
     """Reject an unknown archive envelope before typed restaging at bootstrap."""
-    if type(stored) is not StoredLayerDefinition or type(stored.ref) is not LayerGenerationRef:
-        raise TypeError("Layer-2 archive needs a stored layer definition")
+    if type(stored.ref) is not LayerGenerationRef:
+        raise ValueError("Layer-2 archive needs a stored layer definition")
     LayerGenerationRef.__post_init__(stored.ref)
     if stored.ref.layer != "layer2":
         raise ValueError("Layer-2 archive needs a Layer-2 reference")

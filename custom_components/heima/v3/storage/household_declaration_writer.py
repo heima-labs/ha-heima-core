@@ -11,8 +11,6 @@ class HouseholdDeclarationWriter:
     """Expose command results only after the shared writer settles its commit."""
 
     def __init__(self, host: SQLiteWriterHost) -> None:
-        if type(host) is not SQLiteWriterHost:
-            raise TypeError("Household declarations need the shared SQLite writer host")
         self._host = host
         self._active: WriterAttempt[DeclarationWriteResult] | None = None
         self._pending: WriteHouseholdDeclaration | None = None
@@ -22,8 +20,6 @@ class HouseholdDeclarationWriter:
     ) -> WriterAttempt[DeclarationWriteResult]:
         if self._active is not None:
             raise RuntimeError("Household declaration write is already active")
-        if type(operation) is not WriteHouseholdDeclaration:
-            raise TypeError("Household declaration writer needs a prepared SQL command")
         operation.__post_init__()
         if self._pending is not None and operation != self._pending:
             raise RuntimeError("Settle the retained household declaration before another command")
@@ -53,7 +49,7 @@ class HouseholdDeclarationWriter:
         if completion.error is not None:
             return outcome, None
         result = completion.value
-        if type(result) is not DeclarationWriteResult:
+        if result is None:
             raise RuntimeError("Household declaration completion has no typed result")
         self._pending = None
         return outcome, result

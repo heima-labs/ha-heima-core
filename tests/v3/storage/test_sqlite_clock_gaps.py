@@ -208,12 +208,9 @@ def test_operations_require_existing_transaction_before_sql(tmp_path, action):
     "field,value,error",
     [
         ("gap_id", "", ValueError),
-        ("gap_id", None, TypeError),
         ("boundary", "other", ValueError),
-        ("boundary", 1, TypeError),
+        ("boundary", 1, ValueError),
         ("when", "2026-01-01T00:00:00Z", ValueError),
-        ("includes_boundary", 1, TypeError),
-        ("includes_boundary", None, TypeError),
     ],
 )
 def test_staging_and_reconstructed_operation_revalidate_before_sql(tmp_path, field, value, error):

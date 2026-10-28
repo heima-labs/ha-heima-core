@@ -76,7 +76,7 @@ def _decode(encoded: bytes) -> HouseholdDeclaration:
 
 
 def _operation_id(value: str) -> None:
-    if type(value) is not str or not value:
+    if not value:
         raise ValueError("Household operation id must be nonempty text")
     canonical_json_bytes(value)
 
@@ -96,15 +96,11 @@ class WriteHouseholdDeclaration:
 
     def __post_init__(self) -> None:
         _operation_id(self.operation_id)
-        if type(self.declaration) is not HouseholdDeclaration:
-            raise TypeError("Household write needs a concrete declaration")
         self.declaration.__post_init__()
         if self.previous is None:
             if self.declaration.revision != 1 or self.ended_by is not None:
                 raise ValueError("New declaration needs revision one and no end actor")
         else:
-            if type(self.previous) is not HouseholdDeclaration:
-                raise TypeError("Household end needs a concrete previous declaration")
             self.previous.__post_init__()
             if self.declaration.revision != self.previous.revision + 1:
                 raise ValueError("Household end revision must advance once")
@@ -119,7 +115,7 @@ class WriteHouseholdDeclaration:
                 or (self.previous.end is not None and self.declaration.end >= self.previous.end)
             ):
                 raise ValueError("Household end may change only end and revision")
-            if type(self.ended_by) is not str or not self.ended_by:
+            if not self.ended_by:
                 raise ValueError("Household end needs an actor reference")
             canonical_json_bytes(self.ended_by)
 

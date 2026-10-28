@@ -41,8 +41,6 @@ def prepare_recovery_confirmation_schema(connection: Connection) -> None:
 
 
 def _encode(transition: PendingRecoveryTransition) -> bytes:
-    if type(transition) is not PendingRecoveryTransition:
-        raise TypeError("Recovery checkpoint needs a typed transition")
     request = transition.request
     proposal = transition.proposal
     request.__post_init__()

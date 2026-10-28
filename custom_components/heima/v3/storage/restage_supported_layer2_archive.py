@@ -32,8 +32,6 @@ def restage_supported_layer2_archive(
     Unsupported archive variants reject in their typed decoders. This does not
     install an active generation or make a complete composed-generation claim.
     """
-    if type(archive) is not Layer2DefinitionArchive:
-        raise TypeError("Layer-2 restart needs a validated archive")
     spatial = decode_layer2_spatial_definitions(archive)
     context = decode_layer2_context_definitions(archive)
     sensors = decode_layer2_sensor_inventory(

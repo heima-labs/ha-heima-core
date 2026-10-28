@@ -119,14 +119,10 @@ class RecordOrderlyObservationStop:
 def compose_orderly_observation_stop(
     run_id: str, proof: OrderlyDrainProof
 ) -> RecordOrderlyObservationStop:
-    if type(run_id) is not str or not run_id:
+    if not run_id:
         raise ValueError("Orderly stop requires a nonempty run ID")
     freeze_persisted_projection({"run_id": run_id})
-    if type(proof) is not OrderlyDrainProof:
-        raise TypeError("Orderly stop requires a concrete all-written drain proof")
     barrier = proof.barrier
-    if type(barrier) is not ContinuityAccountingBarrier:
-        raise TypeError("Orderly stop requires a concrete accounting barrier")
     ContinuityAccountingBarrier.__post_init__(barrier)
     operation = object.__new__(RecordOrderlyObservationStop)
     object.__setattr__(operation, "run_id", run_id)
@@ -145,20 +141,14 @@ class ProcessInterruptionOpening:
     consumed_snapshot_rows: tuple[CleanSnapshotRow, ...] = ()
 
     def __post_init__(self) -> None:
-        if type(self.interruption_id) is not int or self.interruption_id < 1:
+        if self.interruption_id < 1:
             raise ValueError("Process interruption requires a positive durable ID")
         if self.start_at is not None:
             parse_instant(self.start_at)
-        if type(self.opened) is not bool:
-            raise TypeError("Process interruption mutation status requires boolean")
         if self.consumed_clean_cycle is not None:
-            if type(self.consumed_clean_cycle) is not CleanCycleMarker:
-                raise TypeError("Consumed clean cycle requires a concrete marker")
             CleanCycleMarker.__post_init__(self.consumed_clean_cycle)
-        if type(self.consumed_snapshot_rows) is not tuple or any(
-            type(row) is not CleanSnapshotRow for row in self.consumed_snapshot_rows
-        ):
-            raise TypeError("Consumed clean snapshot rows must be immutable")
+        if any((type(row) is not CleanSnapshotRow for row in self.consumed_snapshot_rows)):
+            raise ValueError("Consumed clean snapshot rows must be immutable")
         if self.consumed_clean_cycle is None and self.consumed_snapshot_rows:
             raise ValueError("Clean snapshot rows require a consumed marker")
 
@@ -265,11 +255,7 @@ class CloseProcessInterruption:
     intake: CompleteIntakeEvidence
 
     def __init__(self, opening: ProcessInterruptionOpening, intake: CompleteIntakeEvidence) -> None:
-        if type(opening) is not ProcessInterruptionOpening:
-            raise TypeError("Closure requires a durable process opening")
         ProcessInterruptionOpening.__post_init__(opening)
-        if type(intake) is not CompleteIntakeEvidence:
-            raise TypeError("Closure requires complete intake evidence")
         if opening.start_at is not None and intake.barrier.when <= opening.start_at:
             raise ValueError("Closure intake must follow the process interruption start")
         object.__setattr__(self, "opening", opening)

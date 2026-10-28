@@ -121,13 +121,7 @@ def compose_global_epoch_closure(
     """
     _epoch_id(epoch_id)
     _epoch_id(accounting_run_id)
-    if type(expected_loss) is not GlobalQueueLoss:
-        raise TypeError("Closure requires a concrete global loss")
     GlobalQueueLoss.__post_init__(expected_loss)
-    if type(intake) is not CompleteIntakeEvidence:
-        raise TypeError("Closure requires complete intake evidence")
-    if type(snapshot) is not FullCycleAppendSnapshot:
-        raise TypeError("Closure requires a completed append snapshot")
     barrier = snapshot.completed.input_barrier
     if intake.barrier is not barrier:
         raise ValueError("Intake and completed cycle must share the original barrier")

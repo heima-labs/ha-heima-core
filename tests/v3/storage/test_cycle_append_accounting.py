@@ -126,8 +126,7 @@ def test_seal_rejects_missing_accepted_append_on_either_side_of_intake(omission)
         (AppendOrder(6, 2), "fact", ValueError),
         (AppendOrder(6, 1), "loss", ValueError),
         (AppendOrder(6, 1), "continuity", ValueError),
-        (AppendOrder(6, 1), 1, TypeError),
-        (None, "fact", TypeError),
+        (AppendOrder(6, 1), 1, ValueError),
     ],
 )
 def test_invalid_registration_does_not_allocate_accounting_obligation(order, kind, error):

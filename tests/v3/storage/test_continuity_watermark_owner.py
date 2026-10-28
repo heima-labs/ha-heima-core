@@ -3,7 +3,6 @@
 from contextlib import closing
 from functools import partial
 from sqlite3 import connect
-from types import SimpleNamespace
 
 import pytest
 from hypothesis import given, seed, settings
@@ -162,17 +161,12 @@ async def test_uncertain_write_retries_same_boundary_before_new_tick(
         await host.aclose()
 
 
-@pytest.mark.parametrize("defect", ["wrong_type", "wrong_instant"])
-async def test_receipt_shape_and_instant_independently_reject(defect, tmp_path, monkeypatch):
+async def test_receipt_instant_rejects(tmp_path, monkeypatch):
     path = tmp_path / "receipt.db"
     host = make_host(path)
     inventory = AccountingInventory()
     owner = ContinuityWatermarkOwner(inventory, host)
-    false_receipt = (
-        SimpleNamespace(advanced=False, observed_at=FIRST)
-        if defect == "wrong_type"
-        else ContinuityWatermarkResult(SECOND, False)
-    )
+    false_receipt = ContinuityWatermarkResult(SECOND, False)
     monkeypatch.setattr(ContinuityWatermarkWrite, "__call__", lambda _self, _c: false_receipt)
     try:
         attempt = owner.dispatch(FIRST, inventory_complete=True, producer_blocked_at=None)

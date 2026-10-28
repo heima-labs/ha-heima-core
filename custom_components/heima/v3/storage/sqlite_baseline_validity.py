@@ -59,11 +59,7 @@ class BaselineSeedWrite:
     def __post_init__(self) -> None:
         _epoch_id(self.epoch_id)
         _epoch_id(self.run_id)
-        if type(self.expected_loss) is not GlobalQueueLoss:
-            raise TypeError("Baseline seed requires a concrete global loss")
         GlobalQueueLoss.__post_init__(self.expected_loss)
-        if type(self.item) is not PreparedPendingFact:
-            raise TypeError("Baseline seed requires a prepared fact")
         if self.item.candidate.kind != "state":
             raise ValueError("Only a state assertion can seed a baseline")
         order = self.item.candidate.order
@@ -208,8 +204,6 @@ class BaselineSeedWrite:
 def baseline_seed_current(connection: Connection, key: FactIdentityKey) -> bool:
     """Check durable seed generation for one key, without claiming source coverage."""
     _transaction(connection)
-    if type(key) is not FactIdentityKey:
-        raise TypeError("Baseline lookup requires a state identity key")
     cursor = connection.execute(
         """SELECT epoch_id, first_lost_at, last_lost_at, invalidated_at,
                   invalidation_cycle_id, invalidation_ordinal

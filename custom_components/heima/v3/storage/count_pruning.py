@@ -32,15 +32,11 @@ class EnforceCountCeilings:
     limit: int = DEFAULT_COUNT_CEILING
 
     def __post_init__(self) -> None:
-        if type(self.fact_types) is not tuple:
-            raise TypeError("Count pruning requires immutable fact types")
         if len(set(self.fact_types)) != len(self.fact_types):
             raise ValueError("Count pruning has duplicate fact types")
         for fact_type in self.fact_types:
             validate_fact_type(fact_type)
-        if not callable(self.value_decoder):
-            raise TypeError("Count pruning requires a staged value decoder")
-        if type(self.limit) is not int or not 1 <= self.limit <= DEFAULT_COUNT_CEILING:
+        if not 1 <= self.limit <= DEFAULT_COUNT_CEILING:
             raise ValueError("Count ceiling must be between 1 and 50,000")
 
     def __call__(self, connection: Connection) -> tuple[CountPruneTypeResult, ...]:

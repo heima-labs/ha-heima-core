@@ -25,10 +25,6 @@ class HistoricalReadResult:
     observation_coverage: ObservationCoverage
 
     def __post_init__(self) -> None:
-        if type(self.records) is not tuple or any(
-            type(fact) is not HouseFact for fact in self.records
-        ):
-            raise TypeError("Historical result requires immutable HouseFacts")
         if self.retention_coverage not in ("complete", "truncated"):
             raise ValueError("Historical retention coverage is unknown")
         ObservationCoverage.__post_init__(self.observation_coverage)
@@ -49,23 +45,15 @@ def assemble_historical_result(
     global_queue: ObservationCoverage,
 ) -> HistoricalReadResult:
     """Merge request-scoped partial proof without inventing missing evidence."""
-    if not isinstance(request, HistoryInterval):
-        raise TypeError("Historical result requires a bounded request")
     HistoryInterval.__post_init__(request)
     validate_loss_stream_bindings(required_streams)
-    if type(selected) is not tuple:
-        raise TypeError("Historical selection requires an immutable tuple")
     required = {item.stream_ref: item for item in required_streams}
     chosen = {item.binding.stream_ref: item for item in selected}
     if len(chosen) != len(selected) or set(chosen) != set(required):
         raise ValueError("Historical selection does not match required streams")
     for ref, stream in chosen.items():
-        if type(stream) is not SelectedHistoryStream or stream.binding != required[ref]:
+        if stream.binding != required[ref]:
             raise ValueError("Historical selection has a different stream identity")
-    if type(time_floors) is not tuple or type(early_pruning) is not EarlyPruningEvidence:
-        raise TypeError("Historical retention needs typed durable evidence")
-    if type(source_age) is not SourceAgeGapEvidence:
-        raise TypeError("Historical source gaps need typed durable evidence")
     floors = dict(time_floors)
     markers = dict(early_pruning.markers)
     if len(floors) != len(time_floors) or len(markers) != len(early_pruning.markers):

@@ -26,7 +26,7 @@ class EarlyPruningMarker:
     evicted_when: EvidenceInstant
 
     def __post_init__(self) -> None:
-        if type(self.stream_ref) is not str or not self.stream_ref:
+        if not self.stream_ref:
             raise ValueError("Early-pruning marker requires a stream reference")
         parse_instant(self.evicted_when)
 
@@ -43,11 +43,7 @@ class EarlyPruningWrite:
     markers: tuple[EarlyPruningMarker, ...]
 
     def __post_init__(self) -> None:
-        if type(self.markers) is not tuple:
-            raise TypeError("Early-pruning write requires immutable markers")
         for marker in self.markers:
-            if type(marker) is not EarlyPruningMarker:
-                raise TypeError("Early-pruning write requires concrete markers")
             EarlyPruningMarker.__post_init__(marker)
 
     def __call__(self, connection: Connection) -> None:
@@ -90,8 +86,6 @@ class ReadEarlyPruningMarkers:
 
     def __post_init__(self) -> None:
         validate_loss_stream_bindings(self.required_streams)
-        if type(self.metadata_floor_trustworthy) is not bool:
-            raise TypeError("Retention marker-floor trust must be boolean")
 
     def __call__(self, connection: Connection) -> EarlyPruningEvidence:
         self.__post_init__()

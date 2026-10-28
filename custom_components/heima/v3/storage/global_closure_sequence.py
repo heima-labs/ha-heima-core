@@ -35,8 +35,6 @@ class GlobalClosureSequence:
         inventory_complete: bool,
         producer_blocked_at: EvidenceInstant | None,
     ) -> None:
-        if type(queue) is not FactRetryQueue:
-            raise TypeError("Global closure requires its fact queue owner")
         closure = compose_global_epoch_closure(
             epoch_id=epoch_id,
             expected_loss=expected_loss,
@@ -94,7 +92,7 @@ class GlobalClosureSequence:
         outcome = host.settle(attempt, completion, retained=retained)
         self._close_active = None
         if completion.error is None:
-            if type(completion.value) is not bool:
+            if completion.value is None:
                 raise RuntimeError("Global close lost its SQL result")
             self._queue.complete_global_closure()
             self._closed = True
@@ -152,7 +150,7 @@ class GlobalClosureSequence:
         outcome = host.settle(attempt, completion, retained=retained)
         self._open_active = None
         if completion.error is None:
-            if type(completion.value) is not bool:
+            if completion.value is None:
                 raise RuntimeError("New global opening lost its SQL result")
             self._queue.acknowledge(active[2])
         else:

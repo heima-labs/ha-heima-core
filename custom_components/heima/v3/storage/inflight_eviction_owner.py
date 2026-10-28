@@ -98,12 +98,8 @@ class InFlightEvictionOwner:
         run_id: str,
         epoch_id: str | None = None,
     ) -> None:
-        if type(queue) is not FactRetryQueue or type(inventory) is not AccountingInventory:
-            raise TypeError("In-flight owner requires its concrete queue and inventory")
-        if type(host) is not SQLiteWriterHost:
-            raise TypeError("In-flight owner requires its serialized writer host")
         validate_loss_stream_bindings(bindings)
-        if type(run_id) is not str or not run_id:
+        if not run_id:
             raise ValueError("In-flight owner requires a nonempty run id")
         if queue.pending_orders or queue.stream_losses or queue.global_loss is not None:
             raise RuntimeError("In-flight owner requires an empty fact queue")
@@ -175,8 +171,6 @@ class InFlightEvictionOwner:
         """Bind a caller-validated current-cycle baseline to its queued fact."""
         if self._blocked or self._next_appends is None:
             raise RuntimeError("Baseline registration requires an open next cycle")
-        if type(seed) is not BaselineSeedWrite:
-            raise TypeError("Baseline registration requires an exact seed write")
         BaselineSeedWrite.__post_init__(seed)
         if seed.run_id != self._run_id or seed.epoch_id != self._epoch_id:
             raise ValueError("Baseline seed differs from the owner namespace")
@@ -197,9 +191,7 @@ class InFlightEvictionOwner:
         if self._blocked or self._old_batch is not None or self._old_active is not None:
             raise RuntimeError("First-cycle admission is blocked or sealed")
         try:
-            if type(prepared) is not PreparedPendingFact:
-                raise TypeError("First-cycle admission requires an original prepared fact")
-            if type(accounting_kind) is not str or accounting_kind not in ("fact", "audit"):
+            if accounting_kind not in ("fact", "audit"):
                 raise ValueError("First-cycle accounting requires fact or audit")
             if accounting_kind == "audit" and prepared.candidate.kind != "event":
                 raise ValueError("Audit accounting requires an event fact")
@@ -299,9 +291,7 @@ class InFlightEvictionOwner:
         if self._blocked or (self._old_active is None and not self._old_settled):
             raise RuntimeError("Next-cycle admission needs the active old write")
         try:
-            if type(prepared) is not PreparedPendingFact:
-                raise TypeError("Next-cycle admission requires an original prepared fact")
-            if type(accounting_kind) is not str or accounting_kind not in ("fact", "audit"):
+            if accounting_kind not in ("fact", "audit"):
                 raise ValueError("Next-cycle accounting requires fact or audit")
             if accounting_kind == "audit" and prepared.candidate.kind != "event":
                 raise ValueError("Audit accounting requires an event fact")

@@ -36,10 +36,6 @@ class AccountingResolution:
     outcome: ResolvedDisposition
 
     def __post_init__(self) -> None:
-        if type(self.item) is not AccountingItem:
-            raise TypeError("Resolution requires an original accounting item")
-        if type(self.outcome) is not str:
-            raise TypeError("Resolution outcome must be text")
         if self.outcome not in ("written", "loss_declared"):
             raise ValueError("Unknown accounting resolution")
 
@@ -52,13 +48,9 @@ class AccountedSQLResult:
     forgotten_through: int | None = None
 
     def __post_init__(self) -> None:
-        if type(self.resolutions) is not tuple:
-            raise TypeError("SQL membership requires an immutable tuple")
         for resolution in self.resolutions:
             AccountingResolution.__post_init__(resolution)
         if self.forgotten_through is not None:
-            if type(self.forgotten_through) is not int:
-                raise TypeError("Forgotten accounting boundary must be an integer")
             if self.forgotten_through < 1:
                 raise ValueError("Forgotten accounting boundary must be positive")
 
@@ -108,8 +100,6 @@ class AccountingInventory:
     def register(self, kind: AccountingKind) -> AccountingItem:
         if self._drain_barrier is not None:
             raise RuntimeError("Accounting admission is frozen for orderly drain")
-        if type(kind) is not str:
-            raise TypeError("Accounting kind must be text")
         if kind not in ("fact", "audit", "continuity", "loss"):
             raise ValueError("Unknown accounting kind")
         item = object.__new__(AccountingItem)
@@ -127,7 +117,7 @@ class AccountingInventory:
         before calling this. An active writer's original references remain
         explicit until its exact/absent completion is reconciled.
         """
-        if type(item) is not AccountingItem or self._items.get(item.sequence) is not item:
+        if self._items.get(item.sequence) is not item:
             raise ValueError("Discard compaction requires a current original item")
         if item.kind not in ("fact", "audit"):
             raise ValueError("Only discarded facts or audits can be compacted")
@@ -164,8 +154,6 @@ class AccountingInventory:
         return tuple((first, last) for first, last in missing if first <= last)
 
     def _require_resolutions(self, resolutions: tuple[AccountingResolution, ...]) -> None:
-        if type(resolutions) is not tuple:
-            raise TypeError("Attempt membership requires an immutable tuple")
         if not resolutions:
             raise ValueError("An accounted attempt must resolve at least one obligation")
         seen: set[int] = set()
@@ -195,19 +183,11 @@ class AccountingInventory:
             raise RuntimeError("An accounting attempt is already unsettled")
         self._require_resolutions(resolutions)
         if forgotten_through is not None:
-            if type(forgotten_through) is not int:
-                raise TypeError("Forgotten boundary must be an integer")
             if forgotten_through < 1 or forgotten_through > self._through_sequence:
                 raise ValueError("Forgotten boundary exceeds accepted inventory")
-        if not callable(operation):
-            raise TypeError("Accounted SQL operation must be callable")
 
         def checked(connection: Connection) -> TransactionResult[AccountedSQLResult]:
             result = operation(connection)
-            if type(result) is not TransactionResult:
-                raise TypeError("Accounted SQL requires a transaction result")
-            if type(result.value) is not AccountedSQLResult:
-                raise TypeError("Accounted SQL requires exact membership")
             AccountedSQLResult.__post_init__(result.value)
             if result.value.forgotten_through != forgotten_through:
                 raise ValueError("SQL forgotten membership differs from the attempt")
@@ -238,7 +218,7 @@ class AccountingInventory:
         outcome = host.settle(attempt, completion, retained=retained)
         if completion.error is None:
             result = completion.value
-            if type(result) is not AccountedSQLResult:
+            if result is None:
                 raise RuntimeError("Successful accounted writer lost its membership")
             if result.forgotten_through is not None:
                 for first, last in self._forgotten_pending_runs(result.forgotten_through):
@@ -285,8 +265,6 @@ class AccountingInventory:
         barrier = self._drain_barrier
         if barrier is None:
             raise RuntimeError("Orderly drain has not been frozen")
-        if type(inventory_complete) is not bool:
-            raise TypeError("Orderly drain completeness must be boolean")
         if producer_blocked_at is not None:
             parse_instant(producer_blocked_at)
         if self._active is not None or any(entry.outcome == "pending" for entry in self.ranges()):
@@ -308,8 +286,6 @@ class AccountingInventory:
         settlement. This is range reclamation, never issuance of a proof or
         advancement of the durable watermark.
         """
-        if type(sequence) is not int:
-            raise TypeError("Retirement sequence must be a non-boolean integer")
         if sequence < self._retired_through or sequence > self.through_sequence:
             raise ValueError("Retirement must advance within the accepted inventory")
         if any(

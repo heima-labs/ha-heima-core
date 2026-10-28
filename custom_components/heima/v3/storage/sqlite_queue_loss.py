@@ -93,11 +93,7 @@ class StreamLossWrite:
     losses: tuple[StreamQueueLoss, ...]
 
     def __post_init__(self) -> None:
-        if type(self.losses) is not tuple:
-            raise TypeError("Stream loss writes require an immutable snapshot")
         for loss in self.losses:
-            if type(loss) is not StreamQueueLoss:
-                raise TypeError("Stream loss writes require concrete markers")
             StreamQueueLoss.__post_init__(loss)
 
     def __call__(self, connection: Connection) -> bool:

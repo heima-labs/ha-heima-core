@@ -115,8 +115,8 @@ def restage_layer4_archive(
     A changed fingerprint identifies code/contract impact for the composed
     bootstrap owner; this function neither invalidates consumers nor activates.
     """
-    if type(stored) is not StoredLayerDefinition or stored.ref.layer != "layer4":
-        raise TypeError("Layer-4 restage needs a stored Layer-4 definition")
+    if stored.ref.layer != "layer4":
+        raise ValueError("Layer-4 restage needs a stored Layer-4 definition")
     _verify_layer4_archive(stored.definition_bytes, stored.ref)
     envelope = json.loads(stored.definition_bytes)
     archived = envelope["resolved_definitions"]

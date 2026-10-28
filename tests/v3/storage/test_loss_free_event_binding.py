@@ -25,6 +25,7 @@ from custom_components.heima.v3.runtime.event_claim_admission import (
 from custom_components.heima.v3.runtime.fact_retry_queue import FactRetryQueue
 from custom_components.heima.v3.runtime.history_view_requirement_staging import EventBufferStream
 from custom_components.heima.v3.runtime.in_process_continuity import InProcessContinuity
+from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
 from custom_components.heima.v3.runtime.producer_staging import (
     EventProducerDeclaration,
     compose_fact_producers,
@@ -198,8 +199,10 @@ async def test_binding_blocked_owner_refused_before_event_port_exists(tmp_path):
         tmp_path / "blocked.sqlite3"
     )
     try:
-        with pytest.raises(TypeError):
-            owner.admit_prepared_event("invalid")
+        with pytest.raises(ValueError, match="event semantics"):
+            owner.admit_prepared_event(
+                prepare_pending_fact(_fact(), AppendOrder(cycle.cycle_id, 1), "state")
+            )
         with pytest.raises(RuntimeError, match="blocked or closed"):
             owner.bind_event_ingress(
                 cycle=cycle,
@@ -223,8 +226,10 @@ async def test_delivery_failure_invalidates_exact_stream_continuity(tmp_path):
     try:
         barrier = CycleInputBarrier(cycle.cycle_id, NOW, 0)
         assert continuity.snapshot(barrier, (STREAM,)).stream_metadata_trustworthy[STREAM]
-        with pytest.raises(TypeError):
-            owner.admit_prepared_event("invalid")
+        with pytest.raises(ValueError, match="event semantics"):
+            owner.admit_prepared_event(
+                prepare_pending_fact(_fact(), AppendOrder(cycle.cycle_id, 1), "state")
+            )
         with pytest.raises(RuntimeError, match="blocked or closed"):
             port.admit(_fact())
         assert not continuity.snapshot(barrier, (STREAM,)).stream_metadata_trustworthy[STREAM]
@@ -252,8 +257,10 @@ async def test_failed_event_absent_from_continuity_inventory_invalidates_process
         producer_id=OWNER,
     )
     try:
-        with pytest.raises(TypeError):
-            owner.admit_prepared_event("invalid")
+        with pytest.raises(ValueError, match="event semantics"):
+            owner.admit_prepared_event(
+                prepare_pending_fact(_fact(), AppendOrder(cycle.cycle_id, 1), "state")
+            )
         with pytest.raises(RuntimeError, match="blocked or closed"):
             port.admit(_fact())
         assert not continuity.snapshot(

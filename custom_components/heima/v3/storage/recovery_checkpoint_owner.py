@@ -60,13 +60,7 @@ class RecoveryCheckpointOwner:
         committed_at: EvidenceInstant | None = None,
         committed_targets: PreparedRecoveryTargets | None = None,
     ) -> None:
-        if type(host) is not SQLiteWriterHost:
-            raise TypeError("Recovery checkpoint owner requires its writer host")
-        if type(observation_set) is not RecoveryObservationSet:
-            raise TypeError("Recovery checkpoint owner needs the pushed observation set")
         RecoveryObservationSet.__post_init__(observation_set)
-        if committed is not None and type(committed) is not PreparedCriticalCheckpointEntries:
-            raise TypeError("Committed checkpoint entries must be prepared")
         if committed is not None and committed.observation_set != observation_set:
             raise ValueError("Committed checkpoint has a different observation set")
         if committed is not None and committed_at is None:
@@ -126,8 +120,6 @@ class RecoveryCheckpointOwner:
 
     def stage(self, entries: PreparedCriticalCheckpointEntries) -> None:
         """Memory-only update; multiple changes before a tick coalesce."""
-        if type(entries) is not PreparedCriticalCheckpointEntries:
-            raise TypeError("Recovery checkpoint needs prepared critical entries")
         PreparedCriticalCheckpointEntries.__post_init__(entries)
         if entries.observation_set != self._observation_set:
             raise ValueError("Checkpoint entries use a different observation set")
@@ -145,11 +137,7 @@ class RecoveryCheckpointOwner:
         current_targets: tuple[RecoveryTargetSnapshot, ...] | None = None,
     ) -> None:
         """Switch to a committed generation's complete Recovery membership."""
-        if type(entries) is not PreparedCriticalCheckpointEntries:
-            raise TypeError("Recovery cutover needs prepared critical entries")
         PreparedCriticalCheckpointEntries.__post_init__(entries)
-        if not isinstance(active_channels, Mapping):
-            raise TypeError("Recovery cutover needs resolved active channels")
         if self._active is not None or self._pending is not None:
             raise RuntimeError("Settle the prior checkpoint before generation cutover")
         source_targets = (
@@ -198,8 +186,6 @@ class RecoveryCheckpointOwner:
             raise RuntimeError("Recovery checkpoint write is already active")
         if self._pending is not None:
             raise RuntimeError("Retry the failed checkpoint before a new one")
-        if confirmation is not None and type(confirmation) is not PendingRecoveryTransition:
-            raise TypeError("Immediate confirmation checkpoint needs a typed transition")
         when = observed_at
         if self._committed_at is not None and when <= self._committed_at:
             try:
@@ -248,7 +234,7 @@ class RecoveryCheckpointOwner:
         self._active = None
         if completion.error is not None:
             return outcome
-        if type(completion.value) is not bool:
+        if completion.value is None:
             raise RuntimeError("Recovery checkpoint completion has no result")
         when, entries, targets = self._pending
         self._committed = entries

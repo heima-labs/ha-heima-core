@@ -24,10 +24,6 @@ class TransactionResult[T]:
     value: T
     mutated: bool
 
-    def __post_init__(self) -> None:
-        if type(self.mutated) is not bool:
-            raise TypeError("Transaction mutation status requires a boolean")
-
 
 @dataclass(frozen=True, slots=True, init=False)
 class WriterCompletion[T]:
@@ -75,8 +71,6 @@ class SQLiteWriterHost:
     """
 
     def __init__(self, open_writer: Callable[[], SQLiteTransactionWriter]) -> None:
-        if not callable(open_writer):
-            raise TypeError("Writer host requires an explicit connection factory")
         self._loop = asyncio.get_running_loop()
         self._open_writer = open_writer
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="heima-v3-sqlite")
@@ -112,12 +106,6 @@ class SQLiteWriterHost:
         # uncertain-commit retries that can resolve to an exact no-op.
         # Reuse CA4-110 kind validation without inventing a new kind vocabulary.
         DurableWriteOutcome(kind, "failed", False)
-        if not callable(operation):
-            raise TypeError("Writer operation must be callable")
-        if type(write_pending) is not bool:
-            raise TypeError("Pending write status requires a boolean")
-        if type(retry_failed) is not bool:
-            raise TypeError("Explicit retry status requires a boolean")
         token = object()
         try:
             future = self._submit(
@@ -167,9 +155,6 @@ class SQLiteWriterHost:
 
             def checked(connection: Connection) -> TransactionResult[T]:
                 result = operation(connection)
-                if type(result) is not TransactionResult:
-                    raise TypeError("Writer operation requires a transaction result")
-                TransactionResult.__post_init__(result)
                 if result.mutated and not write_pending:
                     raise ValueError("A read-only request cannot report a durable mutation")
                 return result
@@ -186,8 +171,6 @@ class SQLiteWriterHost:
 
     def _require_attempt(self, attempt: WriterAttempt[object]) -> None:
         self._assert_loop()
-        if type(attempt) is not WriterAttempt:
-            raise TypeError("Writer settlement requires an attempt")
         if attempt is not self._active:
             raise RuntimeError("Writer attempt is no longer current")
 
@@ -205,10 +188,6 @@ class SQLiteWriterHost:
         None can mean a successful no-op or a refusal/read failure: inspect error.
         """
         self._require_attempt(cast(WriterAttempt[object], attempt))
-        if type(retained) is not bool:
-            raise TypeError("Current retained-work state requires a boolean")
-        if type(completion) is not WriterCompletion:
-            raise TypeError("Writer settlement requires its completion")
         if completion._token is not attempt._token:
             raise RuntimeError("Writer completion belongs to another attempt")
         if not attempt._future.done():

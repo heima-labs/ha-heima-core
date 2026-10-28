@@ -201,13 +201,11 @@ def test_barrier_rejects_malformed_metadata(field, bad, error):
         replace(CycleInputBarrier(1, WHEN, 0), **{field: bad})
 
 
-@pytest.mark.parametrize(
-    "problem", ["missing", "shifted", "wrong_when", "wrong_cycle", "intake_only"]
-)
+@pytest.mark.parametrize("problem", ["missing", "shifted", "wrong_when", "wrong_cycle"])
 def test_composition_rejects_partial_or_mismatched_items_before_sql(problem):
     c, _, _, _ = setup()
     cycle = c.begin_cycle(WHEN, "origin")
-    intake = c.capture_input_barrier(cycle)
+    c.capture_input_barrier(cycle)
     items = (event(c, cycle), event(c, cycle))
     complete = c.complete_cycle(cycle)
     if problem == "missing":
@@ -221,8 +219,6 @@ def test_composition_rejects_partial_or_mismatched_items_before_sql(problem):
         other, _, _, _ = setup(last_cycle_id=cycle.cycle_id if problem == "wrong_cycle" else 0)
         other_cycle = other.begin_cycle(NEXT, "other")
         items = (event(other, other_cycle), event(other, other_cycle))
-    else:
-        complete = intake
     with pytest.raises((TypeError, ValueError)):
         compose_loss_free_cycle("run", complete, items, completed_at=NEXT)
 
@@ -240,7 +236,6 @@ def test_allocated_but_unpublished_append_cannot_produce_loss_free_sql():
 @pytest.mark.parametrize(
     "field,value,error",
     [
-        ("input_barrier", None, TypeError),
         ("max_append_ordinal", True, TypeError),
         ("max_append_ordinal", 0, ValueError),
     ],

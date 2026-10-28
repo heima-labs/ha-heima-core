@@ -22,20 +22,14 @@ class PruneSourceAgeGaps:
         validate_loss_stream_bindings(self.state_streams)
         if any(item.kind != "state" for item in self.state_streams):
             raise ValueError("Source-age pruning requires state streams")
-        if type(self.types) is not tuple:
-            raise TypeError("Source-age pruning requires immutable retention windows")
         names: set[str] = set()
         for item in self.types:
-            if type(item) is not RetentionTypeWindow:
-                raise TypeError("Source-age pruning requires concrete retention windows")
             RetentionTypeWindow.__post_init__(item)
             if item.fact_type in names:
                 raise ValueError("Source-age pruning has duplicate type windows")
             names.add(item.fact_type)
         if names != {item.fact_type for item in self.state_streams}:
             raise ValueError("Source-age pruning lacks exact state retention windows")
-        if type(self.pending_boundaries_acknowledged) is not bool:
-            raise TypeError("Source-age pruning requires boolean acknowledgement proof")
 
     def __call__(self, connection: Connection) -> int:
         self.__post_init__()

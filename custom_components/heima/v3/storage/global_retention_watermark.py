@@ -59,12 +59,7 @@ class EnforceGlobalWatermark:
     watermark_bytes: int = DEFAULT_WATERMARK_BYTES
 
     def __post_init__(self) -> None:
-        if not callable(self.value_decoder):
-            raise TypeError("Global retention requires a staged value decoder")
-        if (
-            type(self.watermark_bytes) is not int
-            or not 1 <= self.watermark_bytes <= DEFAULT_WATERMARK_BYTES
-        ):
+        if not 1 <= self.watermark_bytes <= DEFAULT_WATERMARK_BYTES:
             raise ValueError("Global retention watermark must be within 512 MiB")
 
     def __call__(self, connection: Connection) -> GlobalWatermarkResult:

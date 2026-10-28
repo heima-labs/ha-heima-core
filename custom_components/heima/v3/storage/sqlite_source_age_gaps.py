@@ -40,9 +40,9 @@ class SourceAgeGapBoundary:
     when: EvidenceInstant
 
     def __post_init__(self) -> None:
-        if type(self.stream_ref) is not str or not self.stream_ref:
+        if not self.stream_ref:
             raise ValueError("Source-age gap needs a nonempty stream reference")
-        if type(self.gap_id) is not str or not self.gap_id:
+        if not self.gap_id:
             raise ValueError("Source-age gap needs a nonempty id")
         if self.boundary not in ("opening", "closing"):
             raise ValueError("Source-age gap has an unknown boundary")
@@ -56,8 +56,6 @@ class SourceAgeGapBoundaryWrite:
     boundary: SourceAgeGapBoundary
 
     def __post_init__(self) -> None:
-        if type(self.boundary) is not SourceAgeGapBoundary:
-            raise TypeError("Source-age writer requires a concrete boundary")
         SourceAgeGapBoundary.__post_init__(self.boundary)
 
     def __call__(self, connection: Connection) -> SourceAgeGapBoundary:
@@ -112,12 +110,8 @@ class ReadSourceAgeGaps:
     pending_boundaries_acknowledged: bool
 
     def __post_init__(self) -> None:
-        if not isinstance(self.request, HistoryInterval):
-            raise TypeError("Source-age read requires a bounded request")
         HistoryInterval.__post_init__(self.request)
         validate_loss_stream_bindings(self.required_streams)
-        if type(self.pending_boundaries_acknowledged) is not bool:
-            raise TypeError("Pending source-age acknowledgement requires a boolean")
 
     def __call__(self, connection: Connection) -> SourceAgeGapEvidence:
         self.__post_init__()

@@ -200,12 +200,9 @@ def test_open_gap_projection_at_calendar_extremes(value):
 @pytest.mark.parametrize(
     "field,value,error",
     [
-        ("gap_id", None, TypeError),
         ("gap_id", "", ValueError),
         ("boundary", "unknown", ValueError),
-        ("boundary", None, TypeError),
         ("when", "invalid", ValueError),
-        ("includes_boundary", 1, TypeError),
     ],
 )
 def test_receipt_validation(field, value, error):
@@ -224,11 +221,8 @@ def test_receipt_validation(field, value, error):
     "field,value,error",
     [
         ("gap_id", "", ValueError),
-        ("gap", None, TypeError),
         ("include_start", 1, TypeError),
         ("include_end", None, TypeError),
-        ("opening_receipt", True, TypeError),
-        ("closing_receipt", True, TypeError),
     ],
 )
 def test_durability_validation(field, value, error):
@@ -237,19 +231,10 @@ def test_durability_validation(field, value, error):
 
 
 def test_nested_reconstructed_inputs_are_validated_before_any_early_complete_result():
-    malformed = state()
-    object.__setattr__(malformed.gap, "await_floor_recovery", 1)
-    for query in (span(0, 5), span(0, 0, False, False)):
-        with pytest.raises(TypeError):
-            clock_gap_observation_coverage(query, malformed)
     malformed = state(closing=True)
     object.__setattr__(malformed.closing_receipt, "when", "invalid")
     with pytest.raises(ValueError):
         clock_gap_observation_coverage(span(0, 5), malformed)
-    with pytest.raises(TypeError):
-        clock_gap_observation_coverage(None, state())
-    with pytest.raises(TypeError):
-        clock_gap_observation_coverage(span(0, 5), None)
 
 
 def test_receipts_and_durability_snapshots_are_immutable():

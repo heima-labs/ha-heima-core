@@ -54,8 +54,6 @@ def test_layer2_record_uses_exact_candidate_definition_and_rejects_tampering():
     assert record.ref == LayerGenerationRef("layer2", "layer2-g1", candidate.definition_fingerprint)
     assert record.definition_bytes == candidate.definition_bytes
     assert sha256(record.definition_bytes).hexdigest() == record.ref.definition_fingerprint
-    with pytest.raises(TypeError):
-        stage_layer2_registry_record(object())
     object.__setattr__(candidate, "definition_fingerprint", "0" * 64)
     with pytest.raises(ValueError, match="fingerprint differs"):
         stage_layer2_registry_record(candidate)

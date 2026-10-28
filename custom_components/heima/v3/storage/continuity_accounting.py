@@ -7,8 +7,6 @@ from ..contracts.instants import EvidenceInstant, parse_instant
 
 
 def _sequence(value: int, minimum: int) -> None:
-    if type(value) is not int:
-        raise TypeError("Accounting sequence must be a non-boolean integer")
     if value < minimum:
         raise ValueError("Accounting sequence is below its minimum")
 
@@ -48,8 +46,6 @@ class DurabilityRange:
     def __post_init__(self) -> None:
         _sequence(self.first_sequence, 1)
         _sequence(self.last_sequence, self.first_sequence)
-        if type(self.outcome) is not str:
-            raise TypeError("Durability outcome must be text")
         if self.outcome not in ("pending", "written", "loss_pending", "loss_declared", "accounted"):
             raise ValueError("Unknown durability outcome")
 
@@ -71,18 +67,12 @@ def continuity_barrier_accounted(
     This check neither issues receipts nor writes/advances the durable watermark;
     overall observation coverage and global-overflow closure remain separate checks.
     """
-    if not isinstance(barrier, ContinuityAccountingBarrier):
-        raise TypeError("Accounting requires a continuity barrier")
     barrier = ContinuityAccountingBarrier(barrier.through_sequence, barrier.observed_at)
     _sequence(previously_accounted_through, 0)
     if previously_accounted_through > barrier.through_sequence:
         raise ValueError("Previous accounting prefix exceeds the chosen barrier")
-    if type(inventory_complete) is not bool:
-        raise TypeError("Accounting inventory completeness must be boolean")
     if producer_blocked_at is not None:
         parse_instant(producer_blocked_at)
-    if type(ranges) is not tuple:
-        raise TypeError("Accounting ranges must be an immutable tuple")
     ready = inventory_complete
     if producer_blocked_at is not None:
         if producer_blocked_at <= barrier.observed_at:
@@ -90,8 +80,6 @@ def continuity_barrier_accounted(
     cursor = previously_accounted_through
     previous_end = 0
     for item in ranges:
-        if not isinstance(item, DurabilityRange):
-            raise TypeError("Accounting requires DurabilityRange inputs")
         interval = DurabilityRange(item.first_sequence, item.last_sequence, item.outcome)
         if interval.first_sequence <= previous_end:
             raise ValueError("Accounting ranges must be ordered and disjoint")

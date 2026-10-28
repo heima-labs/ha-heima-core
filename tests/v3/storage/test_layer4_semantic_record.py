@@ -56,8 +56,6 @@ def test_wrong_generation_digest_and_unstaged_candidate_reject():
     object.__setattr__(corrupted, "generation_fingerprint", "0" * 64)
     with pytest.raises(ValueError, match="generation fingerprint"):
         stage_layer4_semantic_record("semantic-1", corrupted)
-    with pytest.raises(TypeError):
-        stage_layer4_semantic_record("semantic-1", None)
     with pytest.raises(ValueError):
         stage_layer4_semantic_record("", staged)
 

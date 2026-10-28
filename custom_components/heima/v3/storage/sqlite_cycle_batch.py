@@ -18,12 +18,8 @@ def _transaction(connection: Connection) -> None:
 
 
 def _namespace(run_id: str, marker: CycleCommitMarker) -> None:
-    if type(run_id) is not str:
-        raise TypeError("Cycle batch namespace requires a primitive string")
     if not run_id:
         raise ValueError("Cycle batch namespace must be nonempty")
-    if type(marker) is not CycleCommitMarker:
-        raise TypeError("Cycle batch requires a completed-cycle marker")
     CycleCommitMarker.__post_init__(marker)
     freeze_persisted_projection(
         {"run_id": run_id, "cycle_id": marker.cycle_id, "completed_at": marker.completed_at}
@@ -63,8 +59,6 @@ class CycleBatchResult:
 
     def __post_init__(self) -> None:
         _namespace(self.run_id, self.marker)
-        if type(self.inserted) is not bool:
-            raise TypeError("Cycle insertion result requires a boolean")
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,13 +76,9 @@ class CycleFactBatchWrite:
 
     def __post_init__(self) -> None:
         _namespace(self.run_id, self.marker)
-        if type(self.items) is not tuple:
-            raise TypeError("Cycle batch requires immutable prepared fact references")
         previous_ordinal = 0
         previous_when = None
         for item in self.items:
-            if type(item) is not PreparedPendingFact:
-                raise TypeError("Cycle batch requires concrete prepared facts")
             if item.candidate.order.cycle_id != self.marker.cycle_id:
                 raise ValueError("Cycle fact belongs to another cycle")
             if item.candidate.order.ordinal <= previous_ordinal:
@@ -157,8 +147,6 @@ def probe_cycle_batch(
     The caller must still bind the probe to the original worker outcome and
     settle its accounting obligations through a matched trusted callback.
     """
-    if type(operation) is not CycleFactBatchWrite:
-        raise TypeError("Cycle probe requires the original batch write")
     CycleFactBatchWrite.__post_init__(operation)
     _transaction(connection)
     cursor = connection.execute(
@@ -202,11 +190,7 @@ def compose_loss_free_cycle(
     A gap requires future loss/audit continuity composition, not a fabricated
     success. No queue mutation, source authority, write or receipt is produced.
     """
-    if type(completed) is not CompletedCycleBoundary:
-        raise TypeError("Cycle composition requires the coordinator's full completion boundary")
     intake = completed.input_barrier
-    if type(intake) is not CycleInputBarrier:
-        raise TypeError("Completed cycle requires a concrete intake barrier")
     CycleInputBarrier.__post_init__(intake)
     # Defensive validation also avoids iterating a huge fabricated ordinal range.
     final = CycleInputBarrier(intake.cycle_id, intake.when, completed.max_append_ordinal)

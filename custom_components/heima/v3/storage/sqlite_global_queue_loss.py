@@ -14,8 +14,6 @@ def _transaction(connection: Connection) -> None:
 
 
 def _epoch_id(value: str) -> None:
-    if type(value) is not str:
-        raise TypeError("Global loss epoch id must be a primitive string")
     if not value:
         raise ValueError("Global loss epoch id must be nonempty")
     freeze_persisted_projection({"epoch_id": value})
@@ -51,8 +49,6 @@ class GlobalEpochWrite:
 
     def __post_init__(self) -> None:
         _epoch_id(self.epoch_id)
-        if type(self.marker) is not GlobalQueueLoss:
-            raise TypeError("Global epoch requires a concrete loss marker")
         GlobalQueueLoss.__post_init__(self.marker)
 
     def __call__(self, connection: Connection) -> bool:

@@ -8,7 +8,7 @@ from ..contracts.fact_state import fact_identity_key
 from ..contracts.location import location_key_json
 from ..runtime.fact_retry_queue import FactQueueAttempt
 from ..runtime.pending_cycle_marker import PreparedPendingCycleMarker
-from ..runtime.pending_facts import PendingFactLease, PreparedPendingFact
+from ..runtime.pending_facts import PreparedPendingFact
 from ..runtime.queue_loss import LossStreamBinding, validate_loss_stream_bindings
 from .sqlite_baseline_validity import BaselineSeedWrite
 from .sqlite_cycle_batch import CycleFactBatchWrite, probe_cycle_batch
@@ -44,8 +44,6 @@ class QueueAttemptBatchWrite:
         seen: set[int] = set()
         current: QueueAttemptBatchWrite | None = self
         while current is not None:
-            if type(current) is not QueueAttemptBatchWrite:
-                raise TypeError("Committed predecessor requires an original queue batch")
             identity = id(current)
             if identity in seen:
                 raise ValueError("Committed predecessor chain contains a cycle")
@@ -57,16 +55,10 @@ class QueueAttemptBatchWrite:
         return tuple(reversed(chain))
 
     def _validate_local(self) -> None:
-        if type(self.attempt) is not FactQueueAttempt:
-            raise TypeError("Queue batch requires an original fact-queue attempt")
         validate_loss_stream_bindings(self.bindings)
-        if type(self.cycle_batches) is not tuple:
-            raise TypeError("Queue cycle batches require an immutable tuple")
         previous_cycle = None
         run_id = None
         for batch in self.cycle_batches:
-            if type(batch) is not CycleFactBatchWrite:
-                raise TypeError("Queue batch requires concrete cycle writes")
             CycleFactBatchWrite.__post_init__(batch)
             if previous_cycle is not None and batch.marker.cycle_id <= previous_cycle:
                 raise ValueError("Queue cycle batches must keep strict cycle order")
@@ -75,8 +67,6 @@ class QueueAttemptBatchWrite:
             previous_cycle = batch.marker.cycle_id
             run_id = batch.run_id
         lease = self.attempt.lease
-        if lease is not None and type(lease) is not PendingFactLease:
-            raise TypeError("Queue batch requires a concrete fact lease")
         for boundary in self.attempt.boundaries:
             if not any(
                 boundary.marker is batch.marker for batch in self.cycle_batches
@@ -87,8 +77,6 @@ class QueueAttemptBatchWrite:
         committed: tuple[PreparedPendingFact, ...] = ()
         if self.committed_prior is not None:
             prior = self.committed_prior
-            if type(prior) is not QueueAttemptBatchWrite:
-                raise TypeError("Committed predecessor requires an original queue batch")
             if prior is self:
                 raise ValueError("Queue batch cannot prove itself as committed")
             if not prior.cycle_batches or not self.cycle_batches:
@@ -132,14 +120,10 @@ class QueueAttemptBatchWrite:
             and self.attempt.global_loss is None
         ):
             raise ValueError("Marker-only queue batch requires a loss marker")
-        if type(self.seeds) is not tuple:
-            raise TypeError("Baseline seeds require an immutable tuple")
         if self.seeds and not self.cycle_batches:
             raise ValueError("Baseline seed requires its cycle batch")
         seen_seed_keys: set[tuple[str, str]] = set()
         for seed in self.seeds:
-            if type(seed) is not BaselineSeedWrite:
-                raise TypeError("Baseline seeds require concrete writes")
             BaselineSeedWrite.__post_init__(seed)
             seed_key = fact_identity_key(seed.item.fact)
             identity = (seed_key.fact_type, location_key_json(seed_key.where))
@@ -155,8 +139,6 @@ class QueueAttemptBatchWrite:
         if (self.prior_cycle is None) != (self.prior_status is None):
             raise ValueError("Prior cycle and expected status must be supplied together")
         if self.lost_prior_boundary is not None:
-            if type(self.lost_prior_boundary) is not PreparedPendingCycleMarker:
-                raise TypeError("Lost prior boundary requires its prepared original")
             if self.prior_status != "absent" or self.prior_cycle is None:
                 raise ValueError("Lost prior boundary requires an absent original cycle")
             if self.lost_prior_boundary.marker is not self.prior_cycle.marker:
@@ -169,8 +151,6 @@ class QueueAttemptBatchWrite:
             ):
                 raise ValueError("Lost prior boundary lacks its global loss declaration")
         if self.prior_cycle is not None:
-            if type(self.prior_cycle) is not CycleFactBatchWrite:
-                raise TypeError("Prior cycle probe requires its original batch")
             CycleFactBatchWrite.__post_init__(self.prior_cycle)
             if self.prior_status not in ("absent", "exact"):
                 raise ValueError("Unknown prior cycle status")
@@ -277,8 +257,6 @@ def probe_queue_batch(
     guard. Mixed or conflicting rows fail closed. This read does not settle an
     accounting item or acknowledge a queue lease.
     """
-    if type(operation) is not QueueAttemptBatchWrite:
-        raise TypeError("Follow-up probe requires its original queue batch")
     chain = operation._validated_chain()
     for prior in chain[:-1]:
         if _probe_queue_batch_one(connection, prior) != "exact":

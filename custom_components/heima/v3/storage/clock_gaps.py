@@ -24,17 +24,11 @@ class ClockGapBoundaryReceipt:
     includes_boundary: bool
 
     def __post_init__(self) -> None:
-        if type(self.gap_id) is not str:
-            raise TypeError("Clock gap id must be text")
         if not self.gap_id:
             raise ValueError("Clock gap id must be nonempty")
-        if type(self.boundary) is not str:
-            raise TypeError("Clock gap boundary must be text")
         if self.boundary not in ("opening", "closing"):
             raise ValueError("Unknown clock gap boundary")
         parse_instant(self.when)
-        if type(self.includes_boundary) is not bool:
-            raise TypeError("Boundary inclusion must be boolean")
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,10 +47,6 @@ class ClockGapDurability:
     closing_receipt: ClockGapBoundaryReceipt | None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.gap, ClockGap):
-            raise TypeError("Durability requires a ClockGap intent")
-        if type(self.gap.await_floor_recovery) is not bool:
-            raise TypeError("Clock gap end rule must be boolean")
         end = self.gap.start if self.gap.end is None else self.gap.end
         HistoryInterval(self.gap.start, end, self.include_start, self.include_end)
         # Validate the id even if neither boundary has a receipt yet.
@@ -73,8 +63,6 @@ class ClockGapDurability:
     ) -> None:
         if receipt is None:
             return
-        if not isinstance(receipt, ClockGapBoundaryReceipt):
-            raise TypeError("Clock gap proof requires a boundary receipt")
         validated = ClockGapBoundaryReceipt(
             receipt.gap_id, receipt.boundary, receipt.when, receipt.includes_boundary
         )
@@ -97,8 +85,6 @@ def clock_gap_observation_coverage(
     This function does not certify the completeness of the entire timeline.
     """
     requested = intersect_history_intervals(request, request)
-    if not isinstance(durability, ClockGapDurability):
-        raise TypeError("Clock gap coverage requires explicit durability state")
     state = ClockGapDurability(
         durability.gap_id,
         durability.gap,

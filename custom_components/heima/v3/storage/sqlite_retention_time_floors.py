@@ -62,12 +62,8 @@ class ReadRetentionTimeFloors:
 
     def __post_init__(self) -> None:
         parse_instant(self.now)
-        if type(self.types) is not tuple:
-            raise TypeError("Retention type windows require immutable staging")
         seen: set[str] = set()
         for item in self.types:
-            if type(item) is not RetentionTypeWindow:
-                raise TypeError("Retention floor read requires concrete type windows")
             RetentionTypeWindow.__post_init__(item)
             if item.fact_type in seen:
                 raise ValueError("Fact type has duplicate retention windows")

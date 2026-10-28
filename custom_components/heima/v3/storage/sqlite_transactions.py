@@ -72,10 +72,6 @@ class SQLiteTransactionWriter:
 
     def __init__(self, path: Path, *, busy_timeout_ms: int) -> None:
         _outside_event_loop()
-        if not isinstance(path, Path):
-            raise TypeError("SQLite writer requires an explicit database path")
-        if type(busy_timeout_ms) is not int:
-            raise TypeError("SQLite lock timeout must be a non-boolean integer in milliseconds")
         if busy_timeout_ms < 0 or busy_timeout_ms > 2_147_483_647:
             raise ValueError("SQLite lock timeout is outside its integer-millisecond range")
         # Authorization runs at preparation, not execution. Cached statements could
@@ -105,8 +101,6 @@ class SQLiteTransactionWriter:
         self._assert_owner()
         if self._closed:
             raise RuntimeError("SQLite writer is closed")
-        if not callable(operation):
-            raise TypeError("SQLite operation must be callable")
         if self._connection.in_transaction:
             raise RuntimeError("SQLite writer does not allow nested transactions")
         try:

@@ -82,9 +82,7 @@ class StartupInterruptionGate:
             raise RuntimeError("Orderly drain requires durable interruption closure")
         if self._drain_inventory is not None:
             raise RuntimeError("Orderly drain is already in progress")
-        if type(inventory) is not AccountingInventory:
-            raise TypeError("Orderly drain requires its accounting inventory")
-        if type(run_id) is not str or not run_id:
+        if not run_id:
             raise ValueError("Orderly drain requires a nonempty run ID")
         freeze_persisted_projection({"run_id": run_id})
         parse_instant(observed_at)
@@ -142,7 +140,7 @@ class StartupInterruptionGate:
         outcome = host.settle(attempt, completion, retained=completion.error is not None)
         self._stopping = None
         if completion.error is None:
-            if type(completion.value) is not OrderlyObservationStopResult:
+            if completion.value is None:
                 raise RuntimeError("Orderly stop lost its SQL result")
             if (
                 self._stop_operation is None
@@ -159,8 +157,6 @@ class StartupInterruptionGate:
         if self._drain_inventory is not None:
             raise RuntimeError("Historical reads are closed during orderly drain")
         opening = self.require_durable_opening()
-        if type(metadata_trustworthy) is not bool:
-            raise TypeError("Continuity metadata trust must be boolean")
         closure = self._closure
         if opening.start_at is None:
             unknown_affects_request = closure is None or request.start < closure.closed_at
@@ -233,7 +229,7 @@ class StartupInterruptionGate:
         outcome = host.settle(attempt, completion, retained=completion.error is not None)
         self._closing = None
         if completion.error is None:
-            if type(completion.value) is not ProcessInterruptionClosure:
+            if completion.value is None:
                 raise RuntimeError("Process interruption closure lost its SQL result")
             expected = operation.intake.barrier
             if (
@@ -273,7 +269,7 @@ class StartupInterruptionGate:
         outcome = host.settle(attempt, completion, retained=completion.error is not None)
         self._active = None
         if completion.error is None:
-            if type(completion.value) is not ProcessInterruptionOpening:
+            if completion.value is None:
                 raise RuntimeError("Startup interruption lost its SQL result")
             ProcessInterruptionOpening.__post_init__(completion.value)
             self._opening = completion.value

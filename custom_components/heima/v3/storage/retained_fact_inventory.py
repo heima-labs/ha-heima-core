@@ -35,8 +35,6 @@ def read_retained_facts(
     """Read one type or all types, rejecting unmarked/unbound/corrupt rows."""
     if not connection.in_transaction:
         raise RuntimeError("Retention inventory requires an explicit transaction")
-    if not callable(value_decoder):
-        raise TypeError("Retention inventory requires a staged value decoder")
     query = """SELECT f.run_id, f.cycle_id, f.ordinal, f.kind, f.fact_bytes, m.completed_at
                FROM cycle_facts_v1 AS f
                LEFT JOIN cycle_commit_markers_v1 AS m

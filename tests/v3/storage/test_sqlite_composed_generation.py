@@ -181,10 +181,9 @@ def test_new_records_must_be_distinct_members_of_manifest(kind):
         ComposedGenerationWrite(manifest, records, ())
 
 
-@pytest.mark.parametrize("invalidations", [[], (object(),)])
-def test_invalidations_must_be_immutable_sql_callbacks(invalidations):
-    with pytest.raises(TypeError, match="immutable SQL callbacks"):
-        ComposedGenerationWrite(_manifest(), (), invalidations)
+def test_invalidations_must_be_sql_callbacks():
+    with pytest.raises(ValueError, match="SQL callbacks"):
+        ComposedGenerationWrite(_manifest(), (), (object(),))
 
 
 @pytest.mark.parametrize("kind", ["fingerprint", "definition"])
