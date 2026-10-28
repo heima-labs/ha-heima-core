@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-166 (planning `e5695446` + CA4-166).
+**Reconciled through:** CA4-167 (planning `433bc9f4` + CA4-167).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -145,8 +145,9 @@ generation** [L0-COMPOSED-GENERATION] (L0 §4.7):
   builds a dependency index from producer declarations and consumer references.
 - **Impact.** Every consumer outside the edited objects is `breaking` (its binding no longer
   validates: missing producer, changed `FactValueContract`, changed scope…), `semantic_only` (an
-  upstream execution fingerprint changed) or `unaffected`. A non-empty impact record needs the
-  administrator to confirm its `impact_fingerprint` against the base generation.
+  upstream execution fingerprint changed) or `unaffected`. Every commit is checked against its base
+  generation (`None` before the first manifest; CA4-167). A non-empty impact record also needs the
+  administrator to confirm its `impact_fingerprint` (L0 §4.7).
 - **Commit.** One atomic transaction writes the manifest, layer generation records and dependent
   invalidations; the engine swaps all layers at the next cycle boundary. No cycle sees a mix.
 - **Code upgrade.** At bootstrap the latest manifest is restaged; a changed formula, learning

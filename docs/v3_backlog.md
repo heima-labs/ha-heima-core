@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-167 — First start had no change-set base or object-query result
+
+**Status:** DONE (2026-10-28; specification readiness). **Severity:** P2. **Origin:** implementation step I1 (`docs/v3/clarifications/I1_FIRST_INSTALL_BASE.md`, 2026-10-28). **References:** [Layer 8 §6.2–6.4, §11, §13, §16](specs/v3/layer8_administration_spec.md), [Layer 0 §4.7, §10.1](specs/v3/layer0_runtime_spec.md).
+
+**Problem.** Before the first manifest, the `ChangeSet`/`ChangePreview` base was typed `str` with no value to send, no rule said how the panel learns the base, and `objects/list|get` had no result for a missing generation. Layer 0 §4.7 also tied the base check to a non-empty impact while Layer 8 §6.4 always checked it; at first start every edit is an `add` with an empty impact, so the gap was real.
+
+**Approved resolution (2026-10-28).** The base is `str | None`, `None` exactly when no manifest is active (the same meaning as `previous_composed_generation_id`). The base is always compared, whatever the impact; only `impact_fingerprint` stays conditional. `objects/list|get` always return `composed_generation_id: str | None`, used by the panel as the base. With no manifest, list is empty and get returns the ordinary not-found result; the null id distinguishes the cases, so there is no new error code. The first commit writes `previous_composed_generation_id=None` and ends `no_active_manifest`. Rejected: a sentinel base string (a fictitious id); a synthetic empty manifest at install (configuration nobody applied, and it empties the §10.1 cause). See the [CA4-167 review](specs/v3/reviews/CA4-167.md); no V3 runtime test ran.
+
 #### CA4-166 — Actuator channel-state facts had no FactSource contract
 
 **Status:** DONE (2026-10-28; specification readiness). **Severity:** P2. **Origin:** implementation review of staged Actuator channel registrations (`docs/v3/clarifications/CA4_158_CORE_HOUSEHOLD_SOURCE_PROVENANCE.md`, 2026-10-28). **References:** [Layer 0 §5, §5.1.1.1, §4.7](specs/v3/layer0_runtime_spec.md), [Layer 2 §2.5](specs/v3/layer2_registries_spec.md).

@@ -287,7 +287,7 @@ class ConfigurationEdit:
 
 @dataclass(frozen=True)
 class ChangeSet:
-    base_composed_generation_id: str
+    base_composed_generation_id: str | None   # None exactly when no manifest is active (§11; CA4-167)
     edits: tuple[ConfigurationEdit, ...]  # at most one edit per object, canonical order
 ```
 
@@ -323,7 +323,7 @@ replaces its edit.
 ```python
 @dataclass(frozen=True)
 class ChangePreview:
-    base_composed_generation_id: str
+    base_composed_generation_id: str | None   # as in ChangeSet
     changes: tuple[ObjectDiff, ...]       # field-level old/new values per edited object
     impact: ImpactRecord                  # Layer 0 §4.7 canonical record
     impact_fingerprint: str
@@ -341,7 +341,9 @@ staging run; it never mutates anything.
 
 `apply_change_set(change_set, impact_fingerprint, operation_id)` commits through Layer 0 §4.7 with
 the base generation and the reviewed fingerprint (none needed when the impact record is empty).
-If the active generation changed meanwhile, Layer 0 rejects it without mutation; Layer 8 rebases
+The base is always compared, also with an empty impact record (Layer 0 §4.7): a base of `None`
+is accepted only while no manifest is active. If the active generation changed meanwhile, Layer 0
+rejects it without mutation; Layer 8 rebases
 the edits on the new base — an edit whose `expected_fingerprint` no longer matches is a conflict
 the administrator resolves field by field — and shows the preview again. An exact retry with the
 same `operation_id` returns the first result.
@@ -949,6 +951,12 @@ The integration also registers the map card (§9.14) from the same build.
   answers through Layer 0's response ingress (§5.1.3) with the HA user, exactly like a button press;
   finding acknowledgement as Layer-8 view state (Layer 3 §6.1.1); house-map layout (§9).
 - Every command carries an `operation_id`; exact retries return the first result.
+- **Active generation in object queries (CA4-167).** Every `objects/list` and `objects/get` result
+  carries `composed_generation_id: str | None`, the generation it was read from, or `None` when no
+  manifest is active. The panel uses it as the change set's base. With no manifest, `objects/list`
+  returns no objects and `objects/get` returns its ordinary "object not found" result; the null
+  `composed_generation_id` alone distinguishes "not set up yet" from an object absent from an active
+  generation. No new error code exists for this case.
 
 Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are the §4 roles:
 
@@ -1050,6 +1058,13 @@ developer or a script.
    (§10.3); the owners name Layer 8 as a consumer (CA4-82).
 
 ## 16. Initial acceptance criteria
+
+- First start (CA4-167): before any apply, `objects/list` returns no objects and
+  `composed_generation_id=None`, and `objects/get` returns "not found" with
+  `composed_generation_id=None`. Health is `error` with `no_active_manifest`. A rooms change set
+  with base `None` previews with an empty impact and applies without confirmation. Then both
+  queries return the new id, health leaves `error` when no other cause holds, and a second change
+  set still based on `None` is rejected without mutation and rebased.
 
 - A resident cannot call any administrator command even by crafting a request; an administrator
   without consent authority cannot grant consent; both are rejected before the owning layer.

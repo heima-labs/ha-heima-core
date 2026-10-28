@@ -1687,11 +1687,15 @@ and cause. `impact_fingerprint` is SHA-256 over RFC-8785 canonical JSON of the b
 generation id, the candidate layer fingerprints and the ordered impact entries. Staging that fails
 a layer's own validation is rejected as before and produces no impact record.
 
-**Confirmation.** When the impact record contains any entry, the commit command must carry the
-`impact_fingerprint` the administrator reviewed and the base `composed_generation_id`. A
-different base generation or fingerprint rejects the commit without mutation; the administrator
-receives a fresh preview. An empty impact record needs no confirmation. Rendering the preview and
-issuing the confirmation are Layer-8 obligations.
+**Confirmation.** Every commit command carries its base `composed_generation_id`, or `None`
+exactly when no manifest is active (first start). The base is always compared with the active
+generation, whatever the impact record: a different base, including `None` once a manifest exists,
+rejects the commit without mutation and the administrator receives a fresh preview (CA4-167). When
+the impact record contains any entry, the command must also carry the `impact_fingerprint` the
+administrator reviewed, and a different fingerprint rejects it the same way. An empty impact record
+needs no confirmation. The first commit writes `previous_composed_generation_id=None` and ends the
+`no_active_manifest` cause (§10.1). Rendering the preview and issuing the confirmation are Layer-8
+obligations.
 
 **Commit and activation.** One durable atomic transaction writes the manifest, every new layer
 generation record, the dependent invalidations that each owning layer defines (Layer 2 §2.5,
@@ -3582,7 +3586,10 @@ concrete checklist rather than re-deriving one:
   semantics, lists a Layer-5 timing-model binding pinned to it as `breaking`; a
   serving-, scheduling- or presentation-only learner edit leaves it `unaffected`. A commit with a stale base generation or a different
   `impact_fingerprint` mutates nothing; an empty impact needs no
-  confirmation. A crash before the manifest write leaves the old composition
+  confirmation. First start (CA4-167): with no manifest, a commit with base `None` and an empty
+  impact writes the first manifest with `previous_composed_generation_id=None` and ends
+  `no_active_manifest`; a second concurrent first commit with base `None` then mutates nothing,
+  and a commit with any non-`None` base before the first manifest mutates nothing. A crash before the manifest write leaves the old composition
   active; after it, bootstrap loads the new manifest. No cycle observes a mix
   of layer generations. A code upgrade invalidating part of the committed
   composition is applied at bootstrap under the system actor with a
