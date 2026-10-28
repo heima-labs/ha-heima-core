@@ -89,6 +89,10 @@ answer a specific historical question, never as bootstrap.
   elevation into a canonical location fingerprint. Focused: 14 passed;
   full V3 suite: 4,737 passed (seed 3145); three selected mutants killed;
   Ruff lint/format and mypy on 262 sources passed.
+  A specialized HA Sun pair admission now fences both producers to one cycle,
+  reads one Sun state, and emits unavailable facts on observer-location drift.
+  Focused: 9 passed; full V3 suite: 4,746 passed (seed 3145); four selected
+  mutants killed; Ruff lint/format and mypy on 263 sources passed.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `0a13116b` (CA4-162 `38f75c07`, CA4-163 `0a13116b`). Implementation
   reconciliation now includes CA4-161/162/163, with remaining C1 acceptance noted in
@@ -106,17 +110,17 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-HA observer-location capture is verified in
-`testing/C1_HA_SOLAR_OBSERVER_LOCATION.md`. The lifecycle still needs to call the Formula catalog factory,
-capture the location in its trusted snapshot and admit the Sun pair at cycle
-ingress. CA4-163's Reaction catalog and
+Sun pair admission is verified in `testing/C1_HA_SOLAR_PAIR_ADMISSION.md`.
+The composed lifecycle still
+needs to call the Formula catalog factory and bind this owner to its active
+cycle. CA4-163's Reaction catalog and
 descriptor-label/subject rendering remain open
 (`clarifications/CA4-163_TRANSLATION_SOURCE.md`).
 
 ## Next action
 
-1. Connect the core Formula factory and Sun Sensors to the composed lifecycle,
-   with trusted HA observer-location snapshot binding and cycle admission. Continue
+1. Connect the core Formula factory and Sun pair admission to the composed
+   lifecycle with trusted HA observer-location snapshot binding. Continue
    Layer-5 Reaction catalog/locale support for CA4-163 when its real stager exists.
 2. Stage the remaining validated Layer-3–7 consumer bindings needed for composed
    impact, including Layer-4 signal/previous-cycle support when its real stager
@@ -157,6 +161,7 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 
 ## Recently completed (newest first)
 
+- HA Sun pair cycle admission (`testing/C1_HA_SOLAR_PAIR_ADMISSION.md`).
 - HA Sun observer-location fingerprint
   (`testing/C1_HA_SOLAR_OBSERVER_LOCATION.md`).
 - Solar candidate pair and observer identity
@@ -172,5 +177,3 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 - Frozen core Formula catalog factory (`testing/C1_CORE_FORMULA_BOOTSTRAP.md`).
 - CA4-162 solar-incidence Formula binding
   (`testing/C1_SOLAR_INCIDENCE_FORMULA_BINDING.md`).
-- CA4-162 registered physical-evidence Formula binding
-  (`testing/C1_PHYSICAL_EVIDENCE_FORMULA_BINDING.md`).
