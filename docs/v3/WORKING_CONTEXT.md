@@ -19,7 +19,7 @@ answer a specific historical question, never as bootstrap.
 
 ## Verified state — 2026-10-28
 
-- Implementation: `feat/v3-implementation`, P-12 package cleanup verified.
+- Implementation: `feat/v3-implementation`, P-12 cleanup and C-04 test-helper decoupling verified.
   Last full V3 suite: 4,472 passed (seed 3145); Ruff lint/format and mypy
   on 268 sources passed. No live HA test in the review cleanup slices.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
@@ -41,14 +41,13 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — P-12 HA adapters complete
+## Current slice — C-04 test-helper decoupling complete
 
-Removed 64 internal TypeError guards in `adapters/ha/`, converted two semantic
-binding fallbacks to ValueError, and retained 15 boundary/value/constructor
-checks. Full V3: 4,472 passed (seed 3145); Ruff lint/format and mypy on 268
-sources passed. Baseline 663 guards / 41 unimported modules. Classification:
-`testing/CODE_REVIEW_P12_HA_ADAPTERS.md`. Next: queue item 5, then item 6;
-stop before C1.
+Moved shared test builders into ten public `tests/v3/support/` modules. No
+private helper import from another `test_*` module remains; test count and
+assertions are unchanged. Full V3: 4,472 passed (seed 3145); Ruff lint/format,
+mypy on 268 sources, and code-economy check passed. Next: queue item 6,
+report only, then stop before C1.
 
 ## Next action
 
@@ -125,7 +124,7 @@ any new C1 mechanism slice. Each item is its own slice with evidence and commit.
    means the guard also carried a semantic rule, so keep or convert that part.
    Expected outcome per pass: the count of tests removed, guards removed and guards kept with a
    reason class, in the commit message (C-06).
-5. **Test-helper decoupling (review item 4, C-04).** 25 test modules import private
+5. **Completed: test-helper decoupling (review item 4, C-04).** 25 test modules import private
    helpers from other test modules (top: `test_registry_candidate` ×11,
    `test_semantic_static_candidate` ×7, `test_continuity_accounting` ×6,
    `test_sensor_staging` ×6). Move the shared builders to `tests/v3/support/` with public

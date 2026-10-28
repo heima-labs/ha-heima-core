@@ -11,7 +11,9 @@ from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.semantic_layer2_contract_inventory import (
     semantic_layer2_contract_inventory,
 )
-from tests.v3.runtime.test_registry_candidate import _definitions, _sensor, _stage
+from tests.v3.support.registry_candidate import definitions as _definitions
+from tests.v3.support.registry_candidate import sensor as _sensor
+from tests.v3.support.registry_candidate import stage as _stage
 
 
 def test_empty_candidate_freezes_exact_core_layer2_contracts():

@@ -21,7 +21,9 @@ from custom_components.heima.v3.runtime.actuator_staging import (
 from custom_components.heima.v3.runtime.layer2_actuator_registrations import (
     layer2_actuator_channel_registrations,
 )
-from tests.v3.runtime.test_registry_candidate import _definitions, _snapshot, _stage
+from tests.v3.support.registry_candidate import definitions as _definitions
+from tests.v3.support.registry_candidate import snapshot as _snapshot
+from tests.v3.support.registry_candidate import stage as _stage
 
 
 def _candidate(channels=("on_off",), *, name=None, policy="never"):

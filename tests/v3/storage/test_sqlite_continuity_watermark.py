@@ -27,10 +27,10 @@ from custom_components.heima.v3.storage.sqlite_continuity_watermark import (
 )
 from custom_components.heima.v3.storage.sqlite_cycle_batch import prepare_cycle_batch_schema
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
-from tests.v3.storage.test_continuity_accounting import instant
 from tests.v3.storage.test_sqlite_cycle_batch import batch
 from tests.v3.storage.test_sqlite_cycle_batch import read as read_cycle
 from tests.v3.storage.test_sqlite_transactions import faulty_connection
+from tests.v3.support.continuity_accounting import instant
 
 
 def writer(path):

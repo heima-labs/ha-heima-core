@@ -26,12 +26,14 @@ from custom_components.heima.v3.runtime.actuator_staging import (
 from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
-from tests.v3.runtime.test_actuator_observation_cycle_owner import (
+from tests.v3.support.actuator_observation_cycle import (
     BARRIER,
     EDGE_WHEN,
     EVENT_STREAM,
     ROOM,
-    _setup,
+)
+from tests.v3.support.actuator_observation_cycle import (
+    setup as _setup,
 )
 
 

@@ -13,16 +13,10 @@ from custom_components.heima.v3.storage.restage_layer4_archive import restage_la
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer4_semantic_record,
 )
-from tests.v3.runtime.test_registry_candidate import _definitions
-from tests.v3.runtime.test_registry_candidate import _stage as _stage_layer2
-from tests.v3.runtime.test_semantic_static_candidate import (
-    VERSIONS,
-    candidate,
-    room,
-    signal,
-    sleep,
-)
-from tests.v3.storage.test_layer4_semantic_record import _stage
+from tests.v3.support.layer4_semantic_record import stage as _stage
+from tests.v3.support.registry_candidate import definitions as _definitions
+from tests.v3.support.registry_candidate import stage as _stage_layer2
+from tests.v3.support.semantic_static_candidate import VERSIONS, candidate, room, signal, sleep
 
 
 def _stored(definitions):

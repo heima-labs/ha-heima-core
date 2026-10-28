@@ -28,7 +28,7 @@ from custom_components.heima.v3.runtime.state_producers import (
     InactiveProducerGeneration,
     prepare_state_producer_generation,
 )
-from tests.v3.runtime.test_sensor_staging import _mapped
+from tests.v3.support.sensor_staging import mapped as _mapped
 
 WHEN = EvidenceInstant("2026-10-23T12:00:00.000000+00:00")
 REPORTED = datetime(2026, 10, 23, 12, 0, tzinfo=UTC)

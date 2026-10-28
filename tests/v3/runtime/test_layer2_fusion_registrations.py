@@ -8,8 +8,10 @@ from custom_components.heima.v3.runtime.fusion_staging import DirectStrategy, Fa
 from custom_components.heima.v3.runtime.layer2_fusion_registrations import (
     layer2_fusion_registrations,
 )
-from tests.v3.runtime.test_registry_candidate import _definitions, _sensor, _stage
-from tests.v3.runtime.test_registry_solar_candidate import _stage as _solar_stage
+from tests.v3.support.registry_candidate import definitions as _definitions
+from tests.v3.support.registry_candidate import sensor as _sensor
+from tests.v3.support.registry_candidate import stage as _stage
+from tests.v3.support.registry_solar_candidate import stage as _solar_stage
 
 ROOM = Location("room", room_id="living")
 

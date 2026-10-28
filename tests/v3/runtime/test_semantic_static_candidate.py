@@ -7,7 +7,6 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
-from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.semantic_casa_definition_staging import (
     SemanticInputBinding,
     SemanticResolverDefinition,
@@ -18,56 +17,19 @@ from custom_components.heima.v3.runtime.semantic_signal_route_staging import (
 from custom_components.heima.v3.runtime.semantic_static_candidate import (
     stage_semantic_static_candidate,
 )
-from tests.v3.runtime.test_registry_candidate import _definitions, _sensor, _stage
-
-ROOM = Location("room", room_id="living")
-CASA = Location("casa")
-VERSIONS = {
-    "casa_occupancy": 1,
-    "presence": 1,
-    "occupied_without_residents": 1,
-    "room_occupancy": 1,
-    "activity": 1,
-}
-
-
-def definition(kind, resolver_id, where, bindings, params=()):
-    return SemanticResolverDefinition(resolver_id, kind, where, params, bindings, (), True)
-
-
-def room():
-    return definition(
-        "room_occupancy",
-        "room",
-        ROOM,
-        (SemanticInputBinding("physical", "layer2", "occupancy.physical", ROOM),),
-    )
-
-
-def sleep():
-    return definition(
-        "activity",
-        "sleep",
-        ROOM,
-        (SemanticInputBinding("occupancy", "semantic", "occupancy", ROOM),),
-        (("activity_id", "sleeping"),),
-    )
-
-
-def candidate():
-    return _stage(_definitions(sensors=(_sensor("occupancy.physical"),)))
-
-
-def signal():
-    return RegisteredIndirectRoute(
-        "activity.sleeping.indirect.v1",
-        "indirect.semantic_assist.v1",
-        "activity",
-        (("activity_id", "sleeping"),),
-        frozenset(("room",)),
-        "active",
-        "routine_affinity",
-    )
+from tests.v3.support.registry_candidate import definitions as _definitions
+from tests.v3.support.registry_candidate import sensor as _sensor
+from tests.v3.support.registry_candidate import stage as _stage
+from tests.v3.support.semantic_static_candidate import (
+    CASA,
+    ROOM,
+    VERSIONS,
+    candidate,
+    definition,
+    room,
+    signal,
+    sleep,
+)
 
 
 def test_signal_contract_version_changes_only_routed_resolver_execution():

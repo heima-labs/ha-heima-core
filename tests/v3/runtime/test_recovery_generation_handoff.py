@@ -11,7 +11,8 @@ from custom_components.heima.v3.runtime.recovery_generation_handoff import (
     compose_recovery_generation_handoff,
 )
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
-from tests.v3.runtime.test_sensor_staging import _mapped, _stage
+from tests.v3.support.sensor_staging import mapped as _mapped
+from tests.v3.support.sensor_staging import stage as _stage
 
 
 def channel(actuator, controlled, policy="reconcile", fingerprint="fp-a"):

@@ -16,9 +16,9 @@ from custom_components.heima.v3.storage.sqlite_process_interruption import (
     OpenStartupInterruption,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
-from tests.v3.storage.test_continuity_accounting import instant
 from tests.v3.storage.test_sqlite_clean_shutdown import marker, prepared, records
 from tests.v3.storage.test_sqlite_process_interruption import intake, writer
+from tests.v3.support.continuity_accounting import instant
 
 CHILD = """
 import sys
@@ -28,7 +28,7 @@ from custom_components.heima.v3.storage.sqlite_clean_shutdown import RecordClean
 from custom_components.heima.v3.storage.sqlite_process_interruption import OpenStartupInterruption
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 from tests.v3.storage.test_sqlite_clean_shutdown import marker
-from tests.v3.storage.test_continuity_accounting import instant
+from tests.v3.support.continuity_accounting import instant
 from tests.v3.storage.test_sqlite_process_interruption import drained_stop
 
 path, stage = Path(sys.argv[1]), sys.argv[2]

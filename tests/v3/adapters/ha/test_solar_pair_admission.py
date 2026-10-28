@@ -49,7 +49,8 @@ from custom_components.heima.v3.runtime.state_producers import (
     InactiveProducerGeneration,
     prepare_state_producer_generation,
 )
-from tests.v3.runtime.test_registry_solar_candidate import _definitions, _snapshot
+from tests.v3.support.registry_solar_candidate import definitions as _definitions
+from tests.v3.support.registry_solar_candidate import snapshot as _snapshot
 
 WHEN = EvidenceInstant("2026-10-28T12:00:00.000000+00:00")
 REPORTED = datetime(2026, 10, 28, 12, tzinfo=UTC)

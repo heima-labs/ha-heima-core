@@ -11,13 +11,7 @@ from custom_components.heima.v3.runtime.semantic_static_candidate import (
 from custom_components.heima.v3.runtime.semantic_upstream_consumer_impact import (
     compare_semantic_upstream_input_impacts,
 )
-from tests.v3.runtime.test_semantic_static_candidate import (
-    VERSIONS,
-    candidate,
-    room,
-    signal,
-    sleep,
-)
+from tests.v3.support.semantic_static_candidate import VERSIONS, candidate, room, signal, sleep
 
 
 def _stage(definitions, *, room_version=1, signal_version=1):

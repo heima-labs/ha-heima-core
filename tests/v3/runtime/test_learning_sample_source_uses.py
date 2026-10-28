@@ -9,7 +9,7 @@ from custom_components.heima.v3.runtime.learning_sample_binding_shape import (
     assemble_sample_binding_shape,
 )
 from custom_components.heima.v3.runtime.learning_sample_source_uses import sample_source_uses
-from tests.v3.runtime.test_learning_sample_binding_shape import _pieces
+from tests.v3.support.learning_sample_binding_shape import pieces as _pieces
 
 
 def _shape(*, anchor_index=4, feature_indices=(0,), outcome_index=3, no_outcome=False):

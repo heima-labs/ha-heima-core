@@ -18,9 +18,11 @@ from custom_components.heima.v3.runtime.state_producers import (
     InactiveProducerGeneration,
     VariableRouteStateProducerRegistration,
 )
-from tests.v3.runtime.test_registry_candidate import _definitions, _sensor, _stage
 from tests.v3.runtime.test_semantic_state_generation_staging import prepare, staged
-from tests.v3.runtime.test_semantic_static_candidate import VERSIONS, room
+from tests.v3.support.registry_candidate import definitions as _definitions
+from tests.v3.support.registry_candidate import sensor as _sensor
+from tests.v3.support.registry_candidate import stage as _stage
+from tests.v3.support.semantic_static_candidate import VERSIONS, room
 
 
 def lower_registrations(lower):

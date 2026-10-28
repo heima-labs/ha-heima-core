@@ -21,7 +21,8 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
 )
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
-from tests.v3.runtime.test_sensor_staging import _mapped, _numeric
+from tests.v3.support.sensor_staging import mapped as _mapped
+from tests.v3.support.sensor_staging import numeric as _numeric
 
 
 @dataclass(frozen=True)

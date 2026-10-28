@@ -40,11 +40,6 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
     StagedSensorRead,
     StateReadBinding,
 )
-from custom_components.heima.v3.runtime.registry_candidate import (
-    RegistryDefinitions,
-    RegistryHASnapshot,
-    stage_registry_candidate,
-)
 from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
     canonical_registry_definition,
 )
@@ -54,50 +49,10 @@ from custom_components.heima.v3.runtime.registry_impact import (
 )
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
-from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
-
-
-def _definitions(**changes):
-    baseline = RegistryDefinitions(
-        rooms=(Room("living", None, "Living", 0),),
-        zones=(),
-        zone_roles=(),
-        openings=(),
-        persons=(),
-        sensors=(),
-        fusions=(),
-        actuators=(),
-        declared_context_sources=(),
-        guest_stay_defaults=GuestStayDefaults(("living",)),
-    )
-    return replace(baseline, **changes)
-
-
-def _snapshot(**changes):
-    baseline = RegistryHASnapshot({}, (), frozenset(), frozenset(), {})
-    return replace(baseline, **changes)
-
-
-def _stage(definitions=None, snapshot=None, bindings=(), formulas=None):
-    return stage_registry_candidate(
-        "g1",
-        _definitions() if definitions is None else definitions,
-        _snapshot() if snapshot is None else snapshot,
-        core_channel_bindings=bindings,
-        formulas=formulas,
-    )
-
-
-def _sensor(fact_type="lab.status", *, observation="none"):
-    return SensorDefinition(
-        stage_sensor_input(
-            StagedSensorRead("status", StateReadBinding("binary_sensor.status")),
-            stage_mapping_interpretation({"on": True}, default=False),
-        ),
-        Location("room", room_id="living"),
-        fact_type,
-        recovery_observation=observation,
-    )
+from tests.v3.support.registry_candidate import definitions as _definitions
+from tests.v3.support.registry_candidate import sensor as _sensor
+from tests.v3.support.registry_candidate import snapshot as _snapshot
+from tests.v3.support.registry_candidate import stage as _stage
 
 
 def test_empty_candidate_reserves_three_household_claims_without_activation():

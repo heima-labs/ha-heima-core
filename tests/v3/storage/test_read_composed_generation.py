@@ -26,7 +26,7 @@ from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer_record,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
-from tests.v3.storage.test_layer4_semantic_record import _stage
+from tests.v3.support.layer4_semantic_record import stage as _stage
 
 EMPTY_SEMANTIC = _stage(())
 

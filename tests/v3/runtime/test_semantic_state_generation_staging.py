@@ -18,14 +18,10 @@ from custom_components.heima.v3.runtime.semantic_static_candidate import (
     stage_semantic_static_candidate,
 )
 from custom_components.heima.v3.runtime.state_producers import InactiveProducerGeneration
-from tests.v3.runtime.test_registry_candidate import _definitions, _sensor, _stage
-from tests.v3.runtime.test_semantic_static_candidate import (
-    VERSIONS,
-    candidate,
-    definition,
-    room,
-    sleep,
-)
+from tests.v3.support.registry_candidate import definitions as _definitions
+from tests.v3.support.registry_candidate import sensor as _sensor
+from tests.v3.support.registry_candidate import stage as _stage
+from tests.v3.support.semantic_static_candidate import VERSIONS, candidate, definition, room, sleep
 
 WHEN = EvidenceInstant("2026-10-27T12:00:00.000000+00:00")
 FP = "a" * 64

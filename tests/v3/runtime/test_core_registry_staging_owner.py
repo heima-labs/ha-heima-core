@@ -11,7 +11,9 @@ from custom_components.heima.v3.runtime.core_formula_bootstrap import (
 )
 from custom_components.heima.v3.runtime.fusion_staging import FormulaStrategy
 from custom_components.heima.v3.runtime.registry_candidate import stage_registry_candidate
-from tests.v3.runtime.test_registry_solar_candidate import _definitions, _snapshot, _units
+from tests.v3.support.registry_solar_candidate import definitions as _definitions
+from tests.v3.support.registry_solar_candidate import snapshot as _snapshot
+from tests.v3.support.registry_solar_candidate import units as _units
 
 
 def _stage(*, solar=True, units=None, snapshot=None):

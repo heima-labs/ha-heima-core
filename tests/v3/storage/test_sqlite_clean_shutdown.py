@@ -36,7 +36,7 @@ from custom_components.heima.v3.storage.sqlite_process_interruption import (
     prepare_process_interruption_schema,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
-from tests.v3.storage.test_continuity_accounting import instant
+from tests.v3.support.continuity_accounting import instant
 
 
 def prepared(path):

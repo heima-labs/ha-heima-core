@@ -17,15 +17,10 @@ from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
     stage_layer4_semantic_record,
 )
-from tests.v3.runtime.test_registry_candidate import _snapshot, _stage
-from tests.v3.runtime.test_semantic_static_candidate import (
-    VERSIONS,
-    candidate,
-    room,
-    signal,
-    sleep,
-)
-from tests.v3.storage.test_layer4_semantic_record import _stage as _stage_semantic
+from tests.v3.support.layer4_semantic_record import stage as _stage_semantic
+from tests.v3.support.registry_candidate import snapshot as _snapshot
+from tests.v3.support.registry_candidate import stage as _stage
+from tests.v3.support.semantic_static_candidate import VERSIONS, candidate, room, signal, sleep
 
 
 def _record(staged):

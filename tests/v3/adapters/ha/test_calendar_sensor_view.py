@@ -20,7 +20,7 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
 )
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
-from tests.v3.runtime.test_sensor_input_staging import _calendar
+from tests.v3.support.sensor_input_staging import calendar as _calendar
 
 NOW = EvidenceInstant("2026-10-23T12:00:00.000000+00:00")
 

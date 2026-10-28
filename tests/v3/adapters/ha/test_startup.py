@@ -35,10 +35,10 @@ from custom_components.heima.v3.storage.sqlite_recovery_confirmation import (
 from custom_components.heima.v3.storage.sqlite_transactions import (
     SQLiteTransactionWriter,
 )
-from tests.v3.storage.test_layer4_semantic_record import _stage
 from tests.v3.storage.test_sqlite_recovery_checkpoint import make_prepared
 from tests.v3.storage.test_sqlite_recovery_confirmation import proposal
 from tests.v3.storage.test_sqlite_recovery_targets import target
+from tests.v3.support.layer4_semantic_record import stage as _stage
 
 
 @pytest.mark.asyncio

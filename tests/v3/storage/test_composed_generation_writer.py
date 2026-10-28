@@ -18,7 +18,7 @@ from custom_components.heima.v3.storage.sqlite_composed_generation import (
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost
-from tests.v3.storage.test_confirmed_composed_generation import _write
+from tests.v3.support.confirmed_composed_generation import write as _write
 
 
 def _host(path):

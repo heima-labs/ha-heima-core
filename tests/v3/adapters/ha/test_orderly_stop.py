@@ -29,8 +29,8 @@ from custom_components.heima.v3.storage.sqlite_process_interruption import (
     RecordOrderlyObservationStop,
 )
 from custom_components.heima.v3.storage.writer_host import TransactionResult
-from tests.v3.storage.test_continuity_accounting import instant
 from tests.v3.storage.test_sqlite_process_interruption import intake
+from tests.v3.support.continuity_accounting import instant
 
 
 async def opened_and_closed(path):

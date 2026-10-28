@@ -11,21 +11,12 @@ from hypothesis import strategies as st
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.runtime.semantic_static_candidate import (
     StagedSemanticStaticCandidate,
-    stage_semantic_static_candidate,
 )
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer4_semantic_record,
 )
-from tests.v3.runtime.test_semantic_static_candidate import VERSIONS, candidate, room, sleep
-
-
-def _stage(definitions, *, version=1):
-    return stage_semantic_static_candidate(
-        candidate(),
-        definitions,
-        core_versions={**VERSIONS, "room_occupancy": version},
-        indirect_contracts=(),
-    )
+from tests.v3.support.layer4_semantic_record import stage as _stage
+from tests.v3.support.semantic_static_candidate import room, sleep
 
 
 def test_record_retains_full_definitions_and_exact_generation_fingerprint():

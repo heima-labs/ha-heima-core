@@ -1,7 +1,6 @@
 """Whole-prefix accounting, independent audit holes and durable loss declarations."""
 
 from dataclasses import FrozenInstanceError
-from datetime import timedelta
 from itertools import groupby
 
 import pytest
@@ -9,7 +8,6 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.history_intervals import HistoryInterval
-from custom_components.heima.v3.contracts.instants import format_instant, parse_instant
 from custom_components.heima.v3.contracts.observation_gaps import (
     ObservationGap,
     assess_observation_coverage,
@@ -19,13 +17,9 @@ from custom_components.heima.v3.storage.continuity_accounting import (
     DurabilityRange,
     continuity_barrier_accounted,
 )
+from tests.v3.support.continuity_accounting import instant
 
-ANCHOR = "2026-01-01T00:00:00.000000+00:00"
 OUTCOMES = ("pending", "written", "loss_pending", "loss_declared")
-
-
-def instant(us):
-    return format_instant(parse_instant(ANCHOR) + timedelta(microseconds=us))
 
 
 def accounted(ranges=(), through=3, previous=0, complete=True, blocked=None):

@@ -7,10 +7,6 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.adapters.ha.binding_reader import HABindingReader
-from custom_components.heima.v3.runtime.calendar_interpretation import (
-    stage_calendar_interpretation,
-    stage_keyword_classifier,
-)
 from custom_components.heima.v3.runtime.mapping_interpretation import (
     stage_mapping_interpretation,
 )
@@ -28,6 +24,7 @@ from custom_components.heima.v3.runtime.read_binding_inventory import (
     StateReadBinding,
 )
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
+from tests.v3.support.sensor_input_staging import calendar as _calendar
 
 
 def _unit(authority="ha_state_metadata"):
@@ -43,12 +40,6 @@ def _unit(authority="ha_state_metadata"):
 
 def _read(binding):
     return StagedSensorRead("temperature", binding)
-
-
-def _calendar():
-    return stage_calendar_interpretation(
-        stage_keyword_classifier({"holiday": ["holiday"]}, ["holiday"])
-    )
 
 
 def test_state_mapping_and_attribute_mapping_preserve_categorical_fallback():

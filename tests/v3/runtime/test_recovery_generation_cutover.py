@@ -26,8 +26,8 @@ from custom_components.heima.v3.storage.recovery_checkpoint_owner import Recover
 from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
     prepare_critical_checkpoint_entries,
 )
-from tests.v3.runtime.test_sensor_staging import _stage
 from tests.v3.storage.test_recovery_checkpoint_owner import prepared_host
+from tests.v3.support.sensor_staging import stage as _stage
 
 WHEN = EvidenceInstant("2026-10-22T12:00:00.000000+00:00")
 LATER = EvidenceInstant("2026-10-22T12:00:00.000001+00:00")

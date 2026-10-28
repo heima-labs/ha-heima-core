@@ -10,42 +10,17 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.generations import (
     ComposedGenerationManifest,
-    LayerGenerationRef,
 )
 from custom_components.heima.v3.runtime.composed_impact import (
     ComposedImpactEntry,
-    stage_composed_impact,
 )
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     ComposedGenerationWrite,
     ConfirmedComposedGenerationWrite,
     prepare_composed_generation_schema,
-    stage_layer_record,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
-
-
-def _write(base=None, *, impact_entries=(), version=1):
-    refs = tuple(
-        LayerGenerationRef(f"layer{number}", f"{number}-{version}", f"fp-{number}-{version}")
-        for number in range(2, 7)
-    )
-    impact = stage_composed_impact(base, refs, impact_entries)
-    manifest = ComposedGenerationManifest(
-        f"composed-{version}",
-        base,
-        refs,
-        impact.fingerprint,
-        (),
-        "admin",
-        f"2026-10-24T12:00:0{version}.000000+00:00",
-    )
-    write = ComposedGenerationWrite(
-        manifest,
-        tuple(stage_layer_record(ref, {"id": ref.generation_id}) for ref in refs),
-        (),
-    )
-    return write, impact
+from tests.v3.support.confirmed_composed_generation import write as _write
 
 
 def _writer(path):

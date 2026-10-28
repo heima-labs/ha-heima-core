@@ -22,8 +22,9 @@ from custom_components.heima.v3.runtime.semantic_static_candidate import (
 )
 from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
 from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
-from tests.v3.runtime.test_registry_candidate import _definitions, _stage
-from tests.v3.runtime.test_semantic_static_candidate import ROOM, VERSIONS, room, sleep
+from tests.v3.support.registry_candidate import definitions as _definitions
+from tests.v3.support.registry_candidate import stage as _stage
+from tests.v3.support.semantic_static_candidate import ROOM, VERSIONS, room, sleep
 
 HEAT = "appliance.cooking_heat_source_active.status"
 

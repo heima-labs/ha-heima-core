@@ -10,7 +10,7 @@ from custom_components.heima.v3.runtime.learning_family_binding_check import (
     check_sample_binding_family,
 )
 from custom_components.heima.v3.runtime.learning_sample_binding_shape import NoOutcome
-from tests.v3.runtime.test_learning_sample_binding_shape import _assemble
+from tests.v3.support.learning_sample_binding_shape import assemble as _assemble
 
 
 def _registered(*, no_outcome=False, live=False, validate=None):
