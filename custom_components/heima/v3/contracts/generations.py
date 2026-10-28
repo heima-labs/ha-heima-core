@@ -11,8 +11,6 @@ _LAYER_ORDER = get_args(ConfigurationLayer.__value__)
 
 
 def _text(value: str) -> None:
-    if type(value) is not str:
-        raise TypeError("Generation metadata requires primitive strings")
     canonical_json_bytes(value)
 
 
@@ -44,17 +42,11 @@ class ComposedGenerationManifest:
         _text(self.composed_generation_id)
         if self.previous_composed_generation_id is not None:
             _text(self.previous_composed_generation_id)
-        if type(self.layers) is not tuple:
-            raise TypeError("Layer generations require an immutable tuple")
         for ref in self.layers:
-            if type(ref) is not LayerGenerationRef:
-                raise TypeError("Layer generations require concrete references")
             LayerGenerationRef.__post_init__(ref)
         if tuple(ref.layer for ref in self.layers) != _LAYER_ORDER:
             raise ValueError("Manifest requires every layer once in canonical order")
         _text(self.impact_fingerprint)
-        if type(self.invalidated_dependents) is not tuple:
-            raise TypeError("Invalidated dependents require an immutable tuple")
         for dependent in self.invalidated_dependents:
             _text(dependent)
         _text(self.actor_ref)

@@ -28,8 +28,6 @@ def validate_instant(value: object) -> EvidenceInstant:
 
 def format_instant(value: datetime) -> EvidenceInstant:
     """Explicit producer normalization; never repair a contract-field string."""
-    if not isinstance(value, datetime):
-        raise TypeError("Producer instant must be datetime")
     if value.utcoffset() is None:
         raise ValueError("Producer instant must have a timezone")
     try:

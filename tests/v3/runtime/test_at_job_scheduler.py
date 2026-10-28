@@ -243,7 +243,7 @@ class UnvalidatedJob(AtJob):
         pass
 
 
-@pytest.mark.parametrize("field,value", [("basis", "wrong"), ("due", "invalid"), ("owner", None)])
+@pytest.mark.parametrize("field,value", [("basis", "wrong"), ("due", "invalid")])
 def test_invalid_dynamic_job_never_changes_pending_registration(runtime, field, value):
     timer, scheduler = runtime
     delivered = []

@@ -14,14 +14,9 @@ class CalendarViewRequirement:
     upcoming_horizon: Window
 
     def __post_init__(self) -> None:
-        if type(self.requirement_id) is not str or not self.requirement_id:
+        if not self.requirement_id:
             raise ValueError("Calendar view needs a nonempty requirement id")
         canonical_json_bytes(self.requirement_id)
-        if (
-            type(self.entity_id) is not str
-            or fullmatch(r"calendar\.[a-z0-9_]+", self.entity_id) is None
-        ):
+        if fullmatch("calendar\\.[a-z0-9_]+", self.entity_id) is None:
             raise ValueError("Calendar view needs one canonical calendar entity")
-        if type(self.upcoming_horizon) is not Window:
-            raise TypeError("Calendar view needs a positive bounded horizon")
         Window.__post_init__(self.upcoming_horizon)

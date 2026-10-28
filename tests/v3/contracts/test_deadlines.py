@@ -110,8 +110,6 @@ def test_calendar_remaining_seconds_and_days(anchor, seconds, expected):
     [
         ("2026-10-14T12:00:00Z", Window(1), False, ValueError),
         (None, Window(1), False, TypeError),
-        (ANCHOR, 1, False, TypeError),
-        (ANCHOR, Window(1), 1, TypeError),
     ],
 )
 def test_rejects_invalid_input_instead_of_normalizing(anchor, duration, strict, error):

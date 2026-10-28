@@ -19,9 +19,9 @@ answer a specific historical question, never as bootstrap.
 
 ## Verified state — 2026-10-28
 
-- Implementation: `feat/v3-implementation`, review docs commit `9b056111`; the core registry slice is being closed.
-  Last full V3 suite: 4,792 passed (seed 3145); Ruff lint/format and mypy
-  on 268 sources passed. No live HA test in the latest C1 slices.
+- Implementation: `feat/v3-implementation`, P-12 contracts cleanup verified.
+  Last full V3 suite: 4,473 passed (seed 3145); Ruff lint/format and mypy
+  on 268 sources passed. No live HA test in the review cleanup slices.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
   supported Layer-4 semantic state generation, and a staged Layer-2/4 source
@@ -41,13 +41,13 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — P-12 storage complete
+## Current slice — P-12 contracts complete
 
-Removed 193 redundant conditional TypeError guards in `storage/`, outside
-decoder, reader and codec paths. Full V3: 4,649 passed (seed 3145);
-Ruff lint/format and mypy on 268 sources passed. Baseline 790 guards /
-41 unimported modules. Evidence: `testing/CODE_REVIEW_P12_STORAGE.md`.
-Next: contracts package.
+Removed 73 explicit TypeError guards in `contracts/`; 176 misuse-only test cases
+were removed. Full V3: 4,473 passed (seed 3145); Ruff lint/format and mypy
+on 268 sources passed. Baseline 663 guards / 41 unimported modules. Kept
+boundary and value checks are classified in `testing/CODE_REVIEW_P12_CONTRACTS.md`.
+Next: `adapters/ha/`, then queue items 5 and 6; stop before C1.
 
 ## Next action
 

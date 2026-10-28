@@ -90,8 +90,6 @@ def test_rejects_missing_calendar_room_and_duplicate_fact_source():
 def test_calendar_view_requirement_rejects_unbounded_or_wrong_entity():
     with pytest.raises(ValueError, match="canonical calendar"):
         CalendarViewRequirement("id", "sensor.other", Window(3600))
-    with pytest.raises(TypeError, match="positive bounded"):
-        CalendarViewRequirement("id", "calendar.home", None)
 
 
 @settings(max_examples=15)

@@ -26,10 +26,6 @@ def derive_instant(
     The strict variant belongs to consumers such as Layer-2 source-age expiry.
     """
     start = parse_instant(anchor)
-    if not isinstance(duration, Window):
-        raise TypeError("Deadline construction requires Window")
-    if type(strictly_after) is not bool:
-        raise TypeError("Strict deadline selection must be boolean")
     validated = Window(duration.seconds)
     numerator, denominator = Decimal(
         canonical_json_bytes(validated.seconds).decode("ascii")

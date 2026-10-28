@@ -94,8 +94,6 @@ def test_extreme_calendar_points_do_not_require_overflowing_successor():
         ((instant(1), instant(0), True, True), ValueError),
         (("2026-10-15T12:00:00Z", instant(1), True, True), ValueError),
         ((instant(0), None, True, True), TypeError),
-        ((instant(0), instant(1), 1, True), TypeError),
-        ((instant(0), instant(1), True, None), TypeError),
     ],
 )
 def test_invalid_shape_rejected_without_normalizing(args, error):
@@ -107,8 +105,6 @@ def test_immutability_and_independent_intersection_validation():
     valid = interval(0, 10)
     with pytest.raises(FrozenInstanceError):
         valid.include_end = False
-    with pytest.raises(TypeError):
-        intersect_history_intervals(None, valid)
     invalid = object.__new__(HistoryInterval)
     for field, value in (
         ("start", instant(10)),

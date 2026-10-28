@@ -40,15 +40,9 @@ class Text(StrEnum):
 @pytest.mark.parametrize(
     "status,reasons,first,error",
     [
-        (None, (), None, TypeError),
-        (True, (), None, TypeError),
-        (Text.COMPLETE, (), None, TypeError),
         ("unknown", (), None, ValueError),
         ("COMPLETE", (), None, ValueError),
-        ("complete", [], None, TypeError),
         ("incomplete", ("made_up",), START, ValueError),
-        ("incomplete", (Text.CLOCK,), START, TypeError),
-        ("incomplete", (1,), START, TypeError),
         ("complete", ("clock_discontinuity",), None, ValueError),
         ("complete", (), START, ValueError),
         ("incomplete", (), START, ValueError),
@@ -56,7 +50,6 @@ class Text(StrEnum):
         ("incomplete", ("clock_discontinuity", "clock_discontinuity"), START, ValueError),
         ("incomplete", ("queue_overflow", "clock_discontinuity"), START, ValueError),
         ("incomplete", ("clock_discontinuity",), "2026-10-15T12:00:00Z", ValueError),
-        ("incomplete", ("clock_discontinuity",), True, TypeError),
     ],
 )
 def test_rejects_invalid_or_contradictory_result(status, reasons, first, error):
@@ -131,14 +124,6 @@ def test_process_and_required_stream_decision_table(process, streams, status, re
 def test_empty_stream_set_cannot_hide_unknown_process_metadata():
     process = missing("continuity_metadata_unknown")
     assert combine_observation_coverage(process) == process
-    with pytest.raises(TypeError):
-        combine_observation_coverage(None)
-
-
-@pytest.mark.parametrize("streams", [None, [], [complete()], (None,), ("complete",)])
-def test_invalid_required_stream_shape_is_not_treated_as_complete(streams):
-    with pytest.raises(TypeError):
-        combine_observation_coverage(complete(), streams)
 
 
 def test_reconstructed_invalid_result_rejected_at_composition_boundary():

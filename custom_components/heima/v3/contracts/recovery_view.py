@@ -40,8 +40,6 @@ class RecoveryCycleClassification:
             raise ValueError("Unknown recovery state")
         if self.recovery_episode_id is not None:
             _nonempty(self.recovery_episode_id, "Recovery episode id")
-        if type(self.reconciliation_ready) is not bool:
-            raise TypeError("Reconciliation readiness must be boolean")
         if self.reconciliation_ready and (
             self.state != "normal" or self.recovery_episode_id is None
         ):
@@ -109,10 +107,8 @@ class RecoveryTargetSnapshot:
             ("Actuator configuration fingerprint", self.actuator_configuration_fingerprint),
         ):
             _nonempty(value, label)
-        if type(self.facets) is not tuple or not self.facets:
+        if not self.facets:
             raise ValueError("Recovery target needs a nonempty facet tuple")
-        if any(type(facet) is not RecoveryFacetBaseline for facet in self.facets):
-            raise TypeError("Recovery target needs typed facets")
         for facet in self.facets:
             facet.__post_init__()
         if tuple(facet.facet for facet in self.facets) != tuple(
@@ -140,10 +136,6 @@ class FrozenRecoveryView:
 
     def __post_init__(self) -> None:
         RecoveryCycleClassification(self.state, self.recovery_episode_id, False)
-        if type(self.baselines) is not tuple:
-            raise TypeError("Recovery view baselines require an immutable tuple")
-        if any(type(item) is not RecoveryTargetSnapshot for item in self.baselines):
-            raise TypeError("Recovery view needs typed target snapshots")
         for item in self.baselines:
             item.__post_init__()
         keys = tuple((item.actuator_id, item.controlled_channel) for item in self.baselines)
@@ -162,11 +154,7 @@ def freeze_recovery_view(
     eligible_baselines: tuple[RecoveryTargetSnapshot, ...],
 ) -> FrozenRecoveryView:
     """Copy eligible targets only when the current episode can reconcile."""
-    if type(decision) is not RecoveryCycleClassification:
-        raise TypeError("Recovery view requires its cycle classification")
     decision.__post_init__()
-    if type(eligible_baselines) is not tuple:
-        raise TypeError("Recovery targets require an immutable tuple")
     baselines = eligible_baselines if decision.reconciliation_ready else ()
     view = FrozenRecoveryView(
         decision.state,

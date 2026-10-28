@@ -122,7 +122,7 @@ def test_calendar_extreme_point_clipping(value):
 
 
 @pytest.mark.parametrize(
-    "reason,error", [("unknown", ValueError), (None, TypeError), (1, TypeError)]
+    "reason,error", [("unknown", ValueError), (None, ValueError), (1, ValueError)]
 )
 def test_invalid_reason_rejected_by_construction_and_clipping(reason, error):
     interval = span(0, 10)
@@ -137,15 +137,7 @@ def test_invalid_reason_rejected_by_construction_and_clipping(reason, error):
             clip_observation_gaps(query, (forged,))
 
 
-@pytest.mark.parametrize("interval", [None, {}, (instant(0), instant(10))])
-def test_wrong_interval_type_rejected(interval):
-    with pytest.raises(TypeError):
-        ObservationGap(interval, "queue_overflow")
-
-
-@pytest.mark.parametrize(
-    "field,value,error", [("start", instant(11), ValueError), ("include_end", 1, TypeError)]
-)
+@pytest.mark.parametrize("field,value,error", [("start", instant(11), ValueError)])
 def test_reconstructed_nested_interval_is_revalidated(field, value, error):
     malformed = span(0, 10)
     object.__setattr__(malformed, field, value)
@@ -164,16 +156,6 @@ def test_input_shapes_and_immutable_result():
         gap.reason = "queue_overflow"
     with pytest.raises(FrozenInstanceError):
         gap.interval = span(2, 3)
-    for gaps in (None, [], [gap], iter((gap,))):
-        with pytest.raises(TypeError):
-            clip_observation_gaps(span(0, 10), gaps)
-    for query in (None, {}, "interval"):
-        with pytest.raises(TypeError):
-            clip_observation_gaps(query, ())
-    with pytest.raises(TypeError):
-        clip_observation_gaps(span(0, 10), (None,))
-    with pytest.raises(TypeError):
-        clip_observation_gaps(span(0, 0, False, False), (None,))
 
 
 spans = st.builds(

@@ -22,8 +22,6 @@ class ObservationGap:
     reason: ObservationGapReason
 
     def __post_init__(self) -> None:
-        if not isinstance(self.interval, HistoryInterval):
-            raise TypeError("Observation gap requires a HistoryInterval")
         # Reuse the authoritative geometry and closed-reason validators, including
         # reconstructed inputs; no second reason list or endpoint convention.
         intersect_history_intervals(self.interval, self.interval)
@@ -61,8 +59,6 @@ def assess_observation_coverage(
     Pending/open extents, availability and overflow validity belong to the evidence
     producer; they must not be omitted to obtain an optimistic complete result.
     """
-    if type(metadata_trustworthy) is not bool:
-        raise TypeError("Continuity metadata trust must be boolean")
     reasons: set[ObservationGapReason] = set()
     first = None
     for gap, overlap in _gap_intersections(request, gaps):
@@ -92,11 +88,7 @@ def _gap_intersections(
 ) -> Iterator[tuple[ObservationGap, HistoryInterval]]:
     """Retain the original opening for §4.4's already-open-gap boundary rule."""
     request_intersection = intersect_history_intervals(request, request)
-    if type(gaps) is not tuple:
-        raise TypeError("Observation gaps must be an immutable tuple")
     for gap in gaps:
-        if not isinstance(gap, ObservationGap):
-            raise TypeError("Clipping requires ObservationGap inputs")
         validated = ObservationGap(gap.interval, gap.reason)
         if request_intersection is not None:
             overlap = intersect_history_intervals(request_intersection, validated.interval)

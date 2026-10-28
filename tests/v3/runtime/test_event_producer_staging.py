@@ -100,7 +100,6 @@ def test_restage_is_deterministic_and_failure_does_not_change_prior_inventory():
     "field,value",
     [
         ("fact_type", "custom.*"),
-        ("fact_type", None),
         ("where", None),
         ("where", Location("room", room_id="\ud800")),
         ("owner_id", "\ud800"),

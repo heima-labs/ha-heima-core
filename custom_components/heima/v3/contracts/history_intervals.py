@@ -17,10 +17,6 @@ class HistoryInterval:
         end = parse_instant(self.end)
         if end < start:
             raise ValueError("History interval end precedes start")
-        if type(self.include_start) is not bool:
-            raise TypeError("Start inclusion must be boolean")
-        if type(self.include_end) is not bool:
-            raise TypeError("End inclusion must be boolean")
 
     @property
     def empty(self) -> bool:
@@ -65,6 +61,4 @@ def intersect_history_intervals(
 
 
 def _validated_interval(value: HistoryInterval) -> HistoryInterval:
-    if not isinstance(value, HistoryInterval):
-        raise TypeError("Historical intersection requires HistoryInterval")
     return HistoryInterval(value.start, value.end, value.include_start, value.include_end)

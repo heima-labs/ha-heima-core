@@ -123,5 +123,3 @@ def test_invalid_gap_reason_and_trust_are_rejected():
     wrong = ObservationGap(HistoryInterval(at(12), at(14), True, False), "queue_overflow")
     with pytest.raises(ValueError, match="unrelated"):
         coverage(selected(5, True), extra=(wrong,))
-    with pytest.raises(TypeError, match="boolean"):
-        coverage(selected(5, True), trusted=1)  # type: ignore[arg-type]

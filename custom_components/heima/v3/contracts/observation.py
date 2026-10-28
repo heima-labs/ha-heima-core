@@ -24,15 +24,9 @@ class ObservationCoverage:
     first_incomplete_at: EvidenceInstant | None
 
     def __post_init__(self) -> None:
-        if type(self.status) is not str:
-            raise TypeError("Observation status must be text")
         if self.status not in ("complete", "incomplete"):
             raise ValueError("Unknown observation status")
-        if type(self.reasons) is not tuple:
-            raise TypeError("Observation reasons must be an immutable tuple")
         for reason in self.reasons:
-            if type(reason) is not str:
-                raise TypeError("Observation reason must be text")
             if reason not in _GAP_REASONS:
                 raise ValueError("Unknown observation gap reason")
         if tuple(sorted(set(self.reasons))) != self.reasons:
@@ -60,8 +54,6 @@ def combine_observation_coverage(
     neither reads storage nor certifies an acknowledgement or retention coverage.
     """
     process = _validated_coverage(process)
-    if type(required_streams) is not tuple:
-        raise TypeError("Required-stream coverage must be an immutable tuple")
     reasons = set(process.reasons)
     first = process.first_incomplete_at
     for stream in required_streams:
@@ -79,6 +71,4 @@ def combine_observation_coverage(
 
 
 def _validated_coverage(value: ObservationCoverage) -> ObservationCoverage:
-    if not isinstance(value, ObservationCoverage):
-        raise TypeError("Coverage composition requires ObservationCoverage")
     return ObservationCoverage(value.status, value.reasons, value.first_incomplete_at)

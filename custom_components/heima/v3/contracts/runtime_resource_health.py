@@ -31,12 +31,10 @@ class RuntimeResourceProbeSnapshot:
     memory_pressure_avg10: float | None
 
     def __post_init__(self) -> None:
-        if type(self.captured_monotonic_ns) is not int or self.captured_monotonic_ns < 0:
+        if self.captured_monotonic_ns < 0:
             raise ValueError("Resource probe needs monotonic time")
         if self.source not in ("linux_cgroup_v2", "portable"):
             raise ValueError("Unknown resource probe source")
-        if type(self.capabilities) is not frozenset:
-            raise TypeError("Resource capabilities must be frozen")
         if not self.capabilities <= {
             "effective_cpu_capacity",
             "enforceable_memory_limit",
@@ -100,21 +98,20 @@ class RuntimeHealthSnapshot:
     recent_engine_cpu_usage: float | None
 
     def __post_init__(self) -> None:
-        if type(self.captured_monotonic_ns) is not int or self.captured_monotonic_ns < 0:
+        if self.captured_monotonic_ns < 0:
             raise ValueError("Runtime health capture needs monotonic time")
-        if type(self.probe_stale) is not bool:
-            raise TypeError("Probe stale flag must be boolean")
         if self.last_probe_failure is not None and (
             type(self.last_probe_failure) is not str or not self.last_probe_failure
         ):
             raise ValueError("Probe failure must be nonempty text")
-        if type(self.completed_cycle_count) is not int or self.completed_cycle_count < 0:
+        if self.completed_cycle_count < 0:
             raise ValueError("Cycle sample count is invalid")
         if (
-            type(self.recent_cycle_latencies_ns) is not tuple
-            or len(self.recent_cycle_latencies_ns) != self.completed_cycle_count
+            len(self.recent_cycle_latencies_ns) != self.completed_cycle_count
             or len(self.recent_cycle_latencies_ns) > 128
-            or any(type(value) is not int or value < 0 for value in self.recent_cycle_latencies_ns)
+            or any(
+                (type(value) is not int or value < 0 for value in self.recent_cycle_latencies_ns)
+            )
         ):
             raise ValueError("Recent cycle latency distribution is invalid")
         for value in (self.latency_p50_ns, self.latency_p95_ns):

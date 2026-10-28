@@ -42,9 +42,6 @@ class AtJob:
     basis: Literal["elapsed", "wall_clock"]
 
     def __post_init__(self) -> None:
-        _validate_text(self.job_id)
-        _validate_text(self.owner)
-        _validate_text(self.label)
         parse_instant(self.due)
         if type(self.basis) is not str or self.basis not in ("elapsed", "wall_clock"):
             raise ValueError("Job basis must be elapsed or wall_clock")
@@ -72,8 +69,6 @@ class WeeklyRecurrence:
         The configured installation zone is explicit. This does not compute a
         next due or apply the scheduler's single-firing/gap policy.
         """
-        if not isinstance(time_zone, ZoneInfo):
-            raise TypeError("A configured ZoneInfo is required")
         local = parse_instant(when).astimezone(time_zone)
         return (
             local.weekday() in self.weekdays
@@ -87,8 +82,6 @@ class IntervalRecurrence:
     interval: Window
 
     def __post_init__(self) -> None:
-        if not isinstance(self.interval, Window):
-            raise TypeError("Interval recurrence requires Window")
         object.__setattr__(self, "interval", Window(self.interval.seconds))
 
 
@@ -98,13 +91,6 @@ class CronEntry:
     owner: str
     pattern: IntervalRecurrence
     label: str
-
-    def __post_init__(self) -> None:
-        _validate_text(self.job_id)
-        _validate_text(self.owner)
-        _validate_text(self.label)
-        if not isinstance(self.pattern, IntervalRecurrence):
-            raise TypeError("Cron entry requires IntervalRecurrence")
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,8 +105,6 @@ class CalendarWindow:
         end = parse_instant(self.end)
         if end <= start:
             raise ValueError("Calendar end must follow start")
-        _validate_text(self.summary)
-        _validate_text(self.source_entity)
 
     def contains(self, now: EvidenceInstant) -> bool:
         parse_instant(now)
@@ -132,8 +116,3 @@ def _validate_civil_component(value: object, maximum: int) -> None:
         raise TypeError("Civil time components must be non-boolean integers")
     if not 0 <= value <= maximum:
         raise ValueError("Civil time component outside its range")
-
-
-def _validate_text(value: object) -> None:
-    if type(value) is not str:
-        raise TypeError("Contract text must be str")

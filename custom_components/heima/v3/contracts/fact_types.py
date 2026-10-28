@@ -11,8 +11,6 @@ type FactEmissionKind = Literal["state", "event"]
 
 
 def _segments(pattern: str) -> tuple[str, ...]:
-    if type(pattern) is not str:
-        raise TypeError("Fact identifiers require primitive strings")
     segments = tuple(pattern.split("."))
     if any(not segment for segment in segments):
         raise ValueError("Fact identifiers require nonempty dotted segments")
@@ -35,11 +33,7 @@ class FactTypeClaim:
 
     def __post_init__(self) -> None:
         _segments(self.fact_type_pattern)
-        if type(self.owner_id) is not str:
-            raise TypeError("Fact claim owner must be a primitive string")
         canonical_json_bytes(self.owner_id)
-        if type(self.emission_kind) is not str:
-            raise TypeError("Fact emission kind must be a primitive string")
         if self.emission_kind not in ("state", "event"):
             raise ValueError("Unknown fact emission kind")
 
@@ -62,11 +56,7 @@ def validate_fact_type_claims(claims: tuple[FactTypeClaim, ...]) -> None:
     The future composition owner must include reserved core claims and validate
     exact state locations, then resolve kind/owner into producer-specific ports.
     """
-    if type(claims) is not tuple:
-        raise TypeError("Fact claim validation requires an immutable tuple")
     for claim in claims:
-        if type(claim) is not FactTypeClaim:
-            raise TypeError("Fact claim validation requires concrete claims")
         FactTypeClaim.__post_init__(claim)
     for left, right in combinations(claims, 2):
         if left.owner_id == right.owner_id and left.emission_kind == right.emission_kind:

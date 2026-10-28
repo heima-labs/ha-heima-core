@@ -274,7 +274,6 @@ def test_composition_and_binding_require_staging_factory(record):
 @pytest.mark.parametrize(
     "changes",
     [
-        {"type_claims": []},
         {"zone_ids": frozenset(("",))},
         {"room_ids": frozenset(("\ud800",))},
         {"zone_ids": frozenset(("\ud800",))},
@@ -289,7 +288,6 @@ def test_malformed_candidate_inputs_reject(changes):
     "field,value",
     [
         ("fact_type", "*"),
-        ("fact_type", None),
         ("where", None),
         ("where", Location("room", room_id="\ud800")),
         ("owner_id", "\ud800"),

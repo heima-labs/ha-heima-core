@@ -10,9 +10,7 @@ type ScopeKind = Literal["casa", "room", "zone", "rooms"]
 type LocationKey = tuple[str, ...]
 
 
-def _identifier(value: object) -> None:
-    if type(value) is not str:
-        raise TypeError("Location identifiers must be strings")
+def _identifier(value: str) -> None:
     if not value:
         raise ValueError("Location identifiers must be nonempty")
 
@@ -27,8 +25,6 @@ class Location:
     room_ids: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
-        if type(self.scope) is not str:
-            raise TypeError("Location scope must be a string")
         if self.scope not in ("casa", "room", "zone", "rooms"):
             raise ValueError("Unknown Location scope")
         actual = (self.room_id is not None, self.zone_id is not None, self.room_ids is not None)
@@ -36,8 +32,10 @@ class Location:
         if actual != expected:
             raise ValueError("Location fields do not match its scope")
         if self.scope == "room":
+            assert self.room_id is not None
             _identifier(self.room_id)
         elif self.scope == "zone":
+            assert self.zone_id is not None
             _identifier(self.zone_id)
         elif self.scope == "rooms":
             if type(self.room_ids) is not frozenset:
@@ -77,8 +75,6 @@ def _location_key(location: Location) -> LocationKey:
 
 def location_from_key(key: LocationKey) -> Location:
     """Recover the canonical key; never normalize malformed persisted identity."""
-    if type(key) is not tuple:
-        raise TypeError("Location key must be a tuple")
     if not key:
         raise ValueError("Location key cannot be empty")
     for item in key:
@@ -99,18 +95,16 @@ def location_from_key(key: LocationKey) -> Location:
 
 def location_key_json(location: Location) -> str:
     """Canonical scalar key text for identity storage and follow-up projections."""
-    if not isinstance(location, Location):
-        raise TypeError("Location key encoding requires a Location")
     return canonical_json_bytes(_location_key(location)).decode("utf-8")
 
 
 def location_from_key_json(text: str) -> Location:
     """Decode canonical persisted key text, not a general-purpose JSON document."""
-    if type(text) is not str:
-        raise TypeError("Location key JSON must be text")
     decoded = json.loads(text)
     if type(decoded) is not list:
         raise TypeError("Location key JSON must contain an array")
+    if any(type(item) is not str for item in decoded):
+        raise TypeError("Location key JSON entries must be strings")
     location = location_from_key(tuple(decoded))
     if location_key_json(location) != text:
         raise ValueError("Location key JSON is not canonical")

@@ -2,7 +2,6 @@
 
 import json
 from dataclasses import FrozenInstanceError, fields, replace
-from enum import StrEnum
 from itertools import product
 from typing import get_args
 from uuid import UUID
@@ -92,7 +91,7 @@ def test_control_actor_ignores_correlation_identity(role, admin, correlation):
     assert control_actor_for_source(first) == control_actor_for_source(second)
 
 
-@pytest.mark.parametrize("role,admin", [("unknown", False), ("resident", 1)])
+@pytest.mark.parametrize("role,admin", [("unknown", False)])
 def test_user_actor_rejects_invalid_axes(role, admin):
     with pytest.raises((TypeError, ValueError)):
         UserActor(role, admin)
@@ -141,16 +140,8 @@ def test_exact_actor_vocabulary_without_person_identity(cls, actor):
         ("kind", "administrator", ValueError),
         ("kind", "SENSOR", ValueError),
         ("kind", "", ValueError),
-        ("kind", False, TypeError),
         ("actor_type", "administrator", ValueError),
         ("actor_type", "", ValueError),
-        ("actor_type", None, TypeError),
-        ("source_id", None, TypeError),
-        ("source_id", 1, TypeError),
-        ("source_type", True, TypeError),
-        ("configuration_fingerprint", {}, TypeError),
-        ("correlation_id", None, TypeError),
-        ("correlation_id", b"id", TypeError),
     ],
 )
 def test_source_shape_rejects_wrong_fields_without_echoing_raw_data(cls, field, value, error):
@@ -170,33 +161,6 @@ def test_fact_route_is_preserved_and_action_has_no_route_field(value):
     assert source(route_fingerprint=value).route_fingerprint == value
     with pytest.raises(TypeError):
         source(ApplyStepSource, route_fingerprint=value)
-
-
-@pytest.mark.parametrize("value", [False, 1, [], object()])
-def test_route_rejects_non_string_metadata(value):
-    with pytest.raises(TypeError):
-        source(route_fingerprint=value)
-
-
-class SourceEnum(StrEnum):
-    REACTION = "reaction"
-
-
-@pytest.mark.parametrize(
-    "field",
-    [
-        "kind",
-        "actor_type",
-        "source_id",
-        "source_type",
-        "configuration_fingerprint",
-        "route_fingerprint",
-        "correlation_id",
-    ],
-)
-def test_enum_members_are_not_primitive_source_fields(field):
-    with pytest.raises(TypeError):
-        source(**{field: SourceEnum.REACTION})
 
 
 @pytest.mark.parametrize("cls", [FactSource, ApplyStepSource, FactSourceFingerprint])
@@ -253,18 +217,6 @@ def test_legacy_is_archive_only_even_in_test_mode(test_mode):
     assert value.kind == "legacy"
     with pytest.raises(ValueError):
         validate_runtime_source_shape(value, test_mode=test_mode)
-
-
-@pytest.mark.parametrize("test_mode", [0, 1, None, "test"])
-def test_runtime_mode_is_not_truthiness_based(test_mode):
-    with pytest.raises(TypeError):
-        validate_runtime_source_shape(source(), test_mode=test_mode)
-
-
-@pytest.mark.parametrize("value", [None, {}, "reaction", fact_source_fingerprint(source())])
-def test_runtime_shape_requires_typed_source(value):
-    with pytest.raises(TypeError):
-        validate_runtime_source_shape(value)
 
 
 def test_structurally_valid_admin_fields_are_data_without_an_authority_claim():
@@ -327,12 +279,7 @@ def test_fingerprint_has_exact_stable_fields_and_excludes_correlation():
     "field,value,error",
     [
         ("kind", "fake", ValueError),
-        ("source_id", None, TypeError),
-        ("source_type", [], TypeError),
-        ("configuration_fingerprint", False, TypeError),
-        ("route_fingerprint", False, TypeError),
         ("actor_type", "fake", ValueError),
-        ("correlation_id", None, TypeError),
     ],
 )
 def test_forged_fact_source_is_revalidated_by_runtime_shape_and_fingerprint(field, value, error):
@@ -348,8 +295,6 @@ def test_forged_fact_source_is_revalidated_by_runtime_shape_and_fingerprint(fiel
     "field,value,error",
     [
         ("kind", "sensor", ValueError),
-        ("source_id", False, TypeError),
-        ("correlation_id", None, TypeError),
     ],
 )
 def test_forged_action_source_is_revalidated(field, value, error):
@@ -363,22 +308,11 @@ def test_forged_action_source_is_revalidated(field, value, error):
     "field,value,error",
     [
         ("kind", "fake", ValueError),
-        ("source_id", None, TypeError),
-        ("source_type", [], TypeError),
-        ("actor_type", None, TypeError),
-        ("configuration_fingerprint", False, TypeError),
-        ("route_fingerprint", False, TypeError),
     ],
 )
 def test_fingerprint_constructor_validates_its_own_fields(field, value, error):
     with pytest.raises(error):
         replace(fact_source_fingerprint(source()), **{field: value})
-
-
-@pytest.mark.parametrize("value", [None, "reaction", source(ApplyStepSource)])
-def test_fingerprint_requires_fact_source(value):
-    with pytest.raises(TypeError):
-        fact_source_fingerprint(value)
 
 
 opaque = st.text(alphabet=st.characters(blacklist_categories=("Cs",)), max_size=12)
@@ -405,75 +339,8 @@ def test_property_configuration_and_route_are_separate_stable_axes(config, route
     )
 
 
-@pytest.mark.parametrize("base", [FactSource, ApplyStepSource])
-def test_runtime_shape_validation_does_not_dispatch_to_overridden_subclass_hook(base):
-    class UncheckedSource(base):
-        def __post_init__(self):
-            pass
-
-    unchecked = source(UncheckedSource, correlation_id=None)
-    with pytest.raises(TypeError):
-        validate_runtime_source_shape(unchecked)
-    if base is FactSource:
-        with pytest.raises(TypeError):
-            fact_source_fingerprint(unchecked)
-
-
-def test_fingerprint_validates_excluded_correlation_without_subclass_dispatch():
-    class UncheckedFact(FactSource):
-        def __post_init__(self):
-            pass
-
-    with pytest.raises(TypeError):
-        fact_source_fingerprint(source(UncheckedFact, correlation_id=None))
-
-
 @pytest.mark.parametrize("cls", [FactSource, ApplyStepSource])
 @pytest.mark.parametrize("field", ["kind", "actor_type"])
 def test_default_runtime_mode_rejects_test_data_without_explicit_mode(cls, field):
     with pytest.raises(ValueError):
         validate_runtime_source_shape(source(cls, **{field: "test"}))
-
-
-@pytest.mark.parametrize("base", [FactSource, ApplyStepSource])
-def test_extended_operational_source_is_rejected_before_serializing_person_fields(base):
-    from dataclasses import dataclass
-
-    @dataclass(frozen=True, slots=True)
-    class ExtendedSource(base):
-        actor_ref: str = "fixture-person"
-
-    extended = source(ExtendedSource)
-    # Concrete witness: the generic frozen-dataclass codec includes extra fields.
-    assert json.loads(canonical_json_bytes(extended))["actor_ref"] == "fixture-person"
-    with pytest.raises(TypeError):
-        validate_runtime_source_shape(extended)
-    if base is FactSource:
-        with pytest.raises(TypeError):
-            fact_source_fingerprint(extended)
-
-
-@given(
-    st.sampled_from([FactSource, ApplyStepSource]),
-    st.sampled_from(["actor_ref", "raw_payload", "extra"]),
-    opaque,
-    st.booleans(),
-)
-def test_property_operational_source_admission_rejects_any_extended_schema(
-    base, name, payload, test_mode
-):
-    from dataclasses import field, make_dataclass
-
-    extended_type = make_dataclass(
-        "ExtendedSource",
-        [(name, str, field(default=payload))],
-        bases=(base,),
-        frozen=True,
-        slots=True,
-    )
-    extended = source(extended_type)
-    with pytest.raises(TypeError):
-        validate_runtime_source_shape(extended, test_mode=test_mode)
-    if base is FactSource:
-        with pytest.raises(TypeError):
-            fact_source_fingerprint(extended)

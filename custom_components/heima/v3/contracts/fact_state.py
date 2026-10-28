@@ -45,8 +45,6 @@ def fact_identity_key(fact: HouseFact) -> FactIdentityKey:
     This is not producer admission or an event-kind classifier. Query-key
     construction will have its own validated boundary.
     """
-    if type(fact) is not HouseFact:
-        raise TypeError("State identity requires a concrete HouseFact")
     key = object.__new__(FactIdentityKey)
     object.__setattr__(key, "fact_type", fact.fact_type)
     object.__setattr__(key, "where", fact.where)
@@ -56,8 +54,6 @@ def fact_identity_key(fact: HouseFact) -> FactIdentityKey:
 def state_identity_key(fact_type: str, where: Location) -> FactIdentityKey:
     """Construct a validated exact state lookup key from a staged claim."""
     validate_fact_type(fact_type)
-    if type(where) is not Location:
-        raise TypeError("State lookup requires a concrete Location")
     Location.__post_init__(where)
     key = object.__new__(FactIdentityKey)
     object.__setattr__(key, "fact_type", fact_type)
@@ -71,8 +67,6 @@ def fact_change_fingerprint(fact: HouseFact) -> FactChangeFingerprint:
     Input must be a build_house_fact output, whose payload is already validated
     and immutable. Unavailable value is undefined and must not even be projected.
     """
-    if type(fact) is not HouseFact:
-        raise TypeError("State fingerprint requires a concrete HouseFact")
     result = object.__new__(FactChangeFingerprint)
     object.__setattr__(result, "available", fact.how.available)
     object.__setattr__(result, "confidence", fact.how.confidence)

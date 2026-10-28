@@ -227,8 +227,6 @@ def test_staged_state_lookup_key_matches_builder_identity():
     built = fact()
     assert state_identity_key(built.fact_type, built.where) == fact_identity_key(built)
     assert hash(state_identity_key(built.fact_type, built.where)) == hash(fact_identity_key(built))
-    with pytest.raises(TypeError, match="Location"):
-        state_identity_key(built.fact_type, object())
     with pytest.raises(ValueError):
         state_identity_key("bad.*", built.where)
 
@@ -237,10 +235,3 @@ def test_staged_state_lookup_key_matches_builder_identity():
 def test_direct_construction_requires_factory(record):
     with pytest.raises(TypeError):
         record()
-
-
-@pytest.mark.parametrize("extract", [fact_identity_key, fact_change_fingerprint])
-@pytest.mark.parametrize("invalid", [None, {}, SOURCE, object()])
-def test_extraction_requires_concrete_builder_output(extract, invalid):
-    with pytest.raises(TypeError):
-        extract(invalid)

@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts import fact_sources
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
-from custom_components.heima.v3.contracts.fact_sources import ApplyStepSource, FactSource, UserActor
+from custom_components.heima.v3.contracts.fact_sources import FactSource, UserActor
 from custom_components.heima.v3.contracts.house_facts import (
     FactBuildResult,
     HouseFact,
@@ -235,12 +235,6 @@ def test_fact_names_keep_exact_unicode_identity(fact_type):
     assert build(fact_type=fact_type).fact.fact_type == fact_type
 
 
-@pytest.mark.parametrize("fact_type", [None, 1, True])
-def test_fact_names_are_primitive_strings(fact_type):
-    with pytest.raises(TypeError):
-        build(fact_type=fact_type)
-
-
 @pytest.mark.parametrize(
     "when",
     [
@@ -252,20 +246,6 @@ def test_fact_names_are_primitive_strings(fact_type):
 def test_fact_instant_uses_shared_validator_without_normalization(when):
     with pytest.raises(ValueError):
         build(when=when)
-
-
-@pytest.mark.parametrize("where", [None, "kitchen", {"scope": "room"}])
-def test_location_is_mandatory_and_typed(where):
-    with pytest.raises(TypeError):
-        build(where=where)
-
-
-@pytest.mark.parametrize(
-    "source", [None, {}, ApplyStepSource("reaction", "r", correlation_id="origin")]
-)
-def test_fact_source_must_be_concrete_fact_side_source(source):
-    with pytest.raises(TypeError):
-        build(source=source)
 
 
 @pytest.mark.parametrize("field", ["kind", "actor_type"])
@@ -389,12 +369,6 @@ def test_records_and_result_are_slotted_and_result_is_frozen():
         result.diagnostics = ()
 
 
-@pytest.mark.parametrize("value", [None, {}, build().fact.how])
-def test_fact_encoder_requires_concrete_fact(value):
-    with pytest.raises(TypeError):
-        house_fact_canonical_bytes(value)
-
-
 @given(
     st.lists(st.integers(-(2**53 - 1), 2**53 - 1), max_size=12),
     st.dictionaries(st.text(alphabet="abc", max_size=8), st.booleans(), max_size=8),
@@ -441,8 +415,3 @@ def test_builder_owns_location_fields_without_dispatching_subclass_hooks():
     result = build(where=FalseKey("zone", zone_id="night"))
     assert type(result.fact.where) is Location
     assert result.fact.where.key == ("zone", "night")
-
-
-def test_source_mode_flag_is_validated_as_boolean():
-    with pytest.raises(TypeError):
-        build(test_mode=1)

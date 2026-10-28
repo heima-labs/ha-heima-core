@@ -124,18 +124,6 @@ class Name(StrEnum):
     VALUE = "state"
 
 
-@pytest.mark.parametrize("invalid", [None, 1, True, Name.VALUE])
-def test_primitive_string_boundary(invalid):
-    with pytest.raises(TypeError):
-        validate_fact_type(invalid)
-    with pytest.raises(TypeError):
-        FactTypeClaim(invalid, "owner", "state")
-    with pytest.raises(TypeError):
-        FactTypeClaim("x", invalid, "state")
-    with pytest.raises(TypeError):
-        FactTypeClaim("x", "owner", invalid)
-
-
 @pytest.mark.parametrize("kind", ["", "STATE", "occurrence"])
 def test_closed_emission_vocabulary(kind):
     with pytest.raises(ValueError):
@@ -165,12 +153,6 @@ def test_empty_single_and_equivalent_duplicate_claims():
     c = FactTypeClaim("x.*", "owner", "state")
     validate_fact_type_claims((c,))
     validate_fact_type_claims((c, c, FactTypeClaim("x.a*", "owner", "state")))
-
-
-@pytest.mark.parametrize("claims", [[], (object(),), (None,)])
-def test_staging_snapshot_requires_concrete_claims(claims):
-    with pytest.raises(TypeError):
-        validate_fact_type_claims(claims)
 
 
 def test_conflict_is_detected_beyond_first_pair():

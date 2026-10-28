@@ -12,8 +12,6 @@ class CycleCommitMarker:
     completed_at: EvidenceInstant
 
     def __post_init__(self) -> None:
-        if type(self.cycle_id) is not int:
-            raise TypeError("Cycle marker id requires a primitive integer")
         parse_instant(self.completed_at)
         self.projection()
 

@@ -13,10 +13,6 @@ class CycleInputBarrier:
     max_append_ordinal: int
 
     def __post_init__(self) -> None:
-        if type(self.cycle_id) is not int:
-            raise TypeError("Intake cycle id requires a primitive integer")
-        if type(self.max_append_ordinal) is not int:
-            raise TypeError("Intake ordinal requires a primitive integer")
         if self.max_append_ordinal < 0:
             raise ValueError("Intake ordinal cannot be negative")
         parse_instant(self.when)

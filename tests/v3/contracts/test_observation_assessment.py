@@ -172,12 +172,6 @@ def test_process_and_only_required_streams_compose_without_cross_stream_contamin
     )
 
 
-@pytest.mark.parametrize("trusted", [None, 0, 1, "true"])
-def test_trust_flag_requires_explicit_boolean(trusted):
-    with pytest.raises(TypeError):
-        assess(span(0, 10), trusted=trusted)
-
-
 def test_trust_has_no_optimistic_default():
     with pytest.raises(TypeError):
         assess_observation_coverage(span(0, 10), ())
@@ -185,12 +179,6 @@ def test_trust_has_no_optimistic_default():
 
 @pytest.mark.parametrize("trusted", [True, False])
 def test_malformed_evidence_rejects_even_when_metadata_already_unknown(trusted):
-    with pytest.raises(TypeError):
-        assess(span(0, 10), [], trusted)
-    with pytest.raises(TypeError):
-        assess(span(0, 10), (None,), trusted)
-    with pytest.raises(TypeError):
-        assess(None, (), trusted)
     forged = object.__new__(ObservationGap)
     object.__setattr__(forged, "interval", span(20, 30))
     object.__setattr__(forged, "reason", "unknown")

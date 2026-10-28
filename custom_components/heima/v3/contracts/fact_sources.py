@@ -48,33 +48,11 @@ class UserActor:
 
     def __post_init__(self) -> None:
         _closed(self.household_role, get_args(HouseholdRole))
-        if type(self.ha_admin) is not bool:
-            raise TypeError("HA administrator flag must be boolean")
-
-
-def _text(value: object, *, optional: bool = False) -> None:
-    if value is None and optional:
-        return
-    if type(value) is not str:
-        raise TypeError("Source fields require primitive strings")
 
 
 def _closed(value: object, vocabulary: tuple[object, ...]) -> None:
-    _text(value)
     if value not in vocabulary:
         raise ValueError("Source vocabulary value is unknown")
-
-
-def _stable_fields(
-    source_id: str,
-    source_type: str | None,
-    configuration_fingerprint: str | None,
-    actor_type: FactSourceActorType,
-) -> None:
-    _text(source_id)
-    _text(source_type, optional=True)
-    _text(configuration_fingerprint, optional=True)
-    _closed(actor_type, get_args(FactSourceActorType))
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,11 +70,7 @@ class FactSource:
 
     def __post_init__(self) -> None:
         _closed(self.kind, get_args(FactSourceKind))
-        _stable_fields(
-            self.source_id, self.source_type, self.configuration_fingerprint, self.actor_type
-        )
-        _text(self.route_fingerprint, optional=True)
-        _text(self.correlation_id)
+        _closed(self.actor_type, get_args(FactSourceActorType))
         _user_actor(self.actor_type, self.user_actor)
 
 
@@ -114,17 +88,12 @@ class ApplyStepSource:
 
     def __post_init__(self) -> None:
         _closed(self.kind, get_args(ApplyStepSourceKind))
-        _stable_fields(
-            self.source_id, self.source_type, self.configuration_fingerprint, self.actor_type
-        )
-        _text(self.correlation_id)
+        _closed(self.actor_type, get_args(FactSourceActorType))
         _user_actor(self.actor_type, self.user_actor)
 
 
 def _user_actor(actor_type: FactSourceActorType, actor: UserActor | None) -> None:
     if actor is not None:
-        if type(actor) is not UserActor:
-            raise TypeError("User actor requires a UserActor")
         UserActor.__post_init__(actor)
     if (actor_type == "user") != (actor is not None):
         raise ValueError("UserActor is required exactly for user provenance")
@@ -132,8 +101,6 @@ def _user_actor(actor_type: FactSourceActorType, actor: UserActor | None) -> Non
 
 def control_actor_for_source(source: FactSource | ApplyStepSource) -> ControlActor:
     """Project verified provenance to the coarse manual-control actor class."""
-    if type(source) not in (FactSource, ApplyStepSource):
-        raise TypeError("Control actor requires a typed source")
     if isinstance(source, FactSource):
         FactSource.__post_init__(source)
     else:
@@ -162,16 +129,11 @@ class FactSourceFingerprint:
 
     def __post_init__(self) -> None:
         _closed(self.kind, get_args(FactSourceKind))
-        _stable_fields(
-            self.source_id, self.source_type, self.configuration_fingerprint, self.actor_type
-        )
-        _text(self.route_fingerprint, optional=True)
+        _closed(self.actor_type, get_args(FactSourceActorType))
 
 
 def fact_source_fingerprint(source: FactSource) -> FactSourceFingerprint:
     """Extract the concrete source shape; validate correlation, then exclude it."""
-    if type(source) is not FactSource:
-        raise TypeError("Fact source fingerprint requires a FactSource")
     FactSource.__post_init__(source)
     return FactSourceFingerprint(
         source.kind,
@@ -191,10 +153,6 @@ def validate_runtime_source_shape(
     The owner must separately assign kind, identity, generation, route and actor
     from its verified boundary. Do not deserialize arbitrary source data as authority.
     """
-    if type(test_mode) is not bool:
-        raise TypeError("Source validation mode must be boolean")
-    if type(source) not in (FactSource, ApplyStepSource):
-        raise TypeError("Runtime source shape requires a typed source")
     if isinstance(source, FactSource):
         FactSource.__post_init__(source)
     else:

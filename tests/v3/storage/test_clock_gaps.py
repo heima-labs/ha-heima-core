@@ -221,8 +221,6 @@ def test_receipt_validation(field, value, error):
     "field,value,error",
     [
         ("gap_id", "", ValueError),
-        ("include_start", 1, TypeError),
-        ("include_end", None, TypeError),
     ],
 )
 def test_durability_validation(field, value, error):

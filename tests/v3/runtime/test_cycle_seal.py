@@ -188,9 +188,7 @@ def test_records_are_frozen_slotted_and_completion_is_factory_only():
 @pytest.mark.parametrize(
     "field,bad,error",
     [
-        ("cycle_id", True, TypeError),
         ("cycle_id", 2**53, ValueError),
-        ("max_append_ordinal", True, TypeError),
         ("max_append_ordinal", -1, ValueError),
         ("max_append_ordinal", 2**53, ValueError),
         ("when", "bad", ValueError),
@@ -236,7 +234,6 @@ def test_allocated_but_unpublished_append_cannot_produce_loss_free_sql():
 @pytest.mark.parametrize(
     "field,value,error",
     [
-        ("max_append_ordinal", True, TypeError),
         ("max_append_ordinal", 0, ValueError),
     ],
 )

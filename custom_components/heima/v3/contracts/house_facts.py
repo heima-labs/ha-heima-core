@@ -92,13 +92,9 @@ def build_house_fact(
     validate_fact_type(fact_type)
     parse_instant(when)
     _confidence_pair(confidence, available)
-    if not isinstance(where, Location):
-        raise TypeError("Fact location must be a Location")
     location = Location(where.scope, where.room_id, where.zone_id, where.room_ids)
     location_key_json(location)
     validate_runtime_source_shape(source, test_mode=test_mode)
-    if type(source) is not FactSource:
-        raise TypeError("A fact requires a fact-side source")
     owned_source = FactSource(
         source.kind,
         source.source_id,
@@ -128,8 +124,6 @@ def build_house_fact(
 
 def house_fact_canonical_bytes(fact: HouseFact) -> bytes:
     """Encode a builder output; this is not untrusted-input admission/decoding."""
-    if type(fact) is not HouseFact:
-        raise TypeError("Fact encoding requires a concrete HouseFact")
     location = fact.where
     return canonical_json_bytes(
         {
