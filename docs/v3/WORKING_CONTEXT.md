@@ -19,9 +19,9 @@ answer a specific historical question, never as bootstrap.
 
 ## Verified state — 2026-10-28
 
-- Implementation: `feat/v3-implementation`, P-12 cleanup and C-04 test-helper decoupling verified.
-  Last full V3 suite: 4,472 passed (seed 3145); Ruff lint/format and mypy
-  on 268 sources passed. No live HA test in the review cleanup slices.
+- Implementation: `feat/v3-implementation`, I1a session and I1b first-start
+  object queries wired. Last full V3 suite: 4,478 passed (seed 3145);
+  Ruff lint/format and mypy on 270 sources passed. I1 lab acceptance is pending.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
   supported Layer-4 semantic state generation, and a staged Layer-2/4 source
@@ -41,7 +41,7 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound. From
   2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — I1b active object queries (P-16)
+## Current slice — I1c edit validation and preview (P-16)
 
 I1 is split into the following commits. The count starts at 139 test-only-reachable
 V3 modules (`scripts/v3_code_economy.py`); every commit records before and after.
@@ -53,10 +53,11 @@ new modules are introduced only where that path uses them:
    `adapters/ha/startup.py` and a new websocket adapter. The adapter is called
    by HA websocket registration and resolves the authenticated HA user and admin
    role for each request; no client-supplied role is trusted.
-2. **I1b — `objects/list|get`:** the websocket adapter consumes the active
-   generation held by startup and `storage/read_composed_generation.py`; any
-   new query code is called directly by these commands. Determine the specified
-   no-manifest response before implementing that case.
+2. **I1b — first-start `objects/list|get` completed locally:** the websocket
+   adapter returns empty/not-found with `composed_generation_id=None` and
+   rejects a non-admin before reaching the runtime. A stored but unrestaged
+   manifest returns `not_ready`; active-generation object projection joins
+   I1e once the validated pointer exists.
 3. **I1c — `validate_edit` and `preview`:** the command path consumes
    `runtime/registry_candidate.py`, `runtime/core_formula_bootstrap.py`,
    `adapters/ha/sensor_unit_snapshot.py`,
@@ -68,7 +69,8 @@ new modules are introduced only where that path uses them:
    pointer swap are tested together.
 5. **I1e — restart reload:** startup consumes
    `storage/restage_layer2_layer4_pair.py` and the Layer-2 archive restagers,
-   rebuilding the active generation from the committed manifest.
+   rebuilding the active generation from the committed manifest. The object
+   queries then read that validated active generation, never raw stored bytes.
 6. **I1f — isolated HA V3 lab:** a websocket lab script exercises admin and
    non-admin calls, room/motion Sensor/light Actuator preview and apply,
    stale base and fingerprint rejection, and restart `objects/get` identity.
@@ -128,6 +130,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I1b first-start object queries and admin gate (active query pending I1e).
 - CA4-167 first-install base reconciliation and stale empty-impact SQL regression.
 - I1a websocket registration and authenticated session (lab acceptance pending I1f).
 - CA4-166 Actuator channel-state provenance (`433bc9f4` planning).
@@ -137,4 +140,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - P-12 contracts (`testing/CODE_REVIEW_P12_CONTRACTS.md`).
 - P-12 storage (`testing/CODE_REVIEW_P12_STORAGE.md`).
 - P-12 runtime pass D (`testing/CODE_REVIEW_P12_RUNTIME_PASS_D.md`).
-- P-12 runtime pass C (`testing/CODE_REVIEW_P12_RUNTIME_PASS_C.md`).
