@@ -47,8 +47,8 @@ answer a specific historical question, never as bootstrap.
   suite: 4,638 passed (seed 3145); four targeted reader mutants killed;
   Ruff lint/format and mypy on 256 V3 source files passed. No live HA test.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
-  HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
-  reconciliation now includes CA4-161, with remaining C1 acceptance noted in
+  HEAD `0a13116b` (CA4-162 `38f75c07`, CA4-163 `0a13116b`). Implementation
+  reconciliation now includes CA4-161/162/163, with remaining C1 acceptance noted in
   `CA4_RECONCILIATION.md`.
 - Plan position (`DEVELOPMENT_PLAN.md`):
   - A1: mechanism in place; final acceptance waits for C3/D1 (complete producer inventory).
@@ -61,13 +61,13 @@ answer a specific historical question, never as bootstrap.
     are built; composed generation activation is not.
   - C2, C3, D1, D2: not started.
 
-## Current slice — ready for next C1 block
+## Current slice — ready for CA4-162 Formula staging access
 
-Registered HA Actuator channel read is verified in
-`testing/C1_HA_ACTUATOR_CHANNEL_READ.md`. The Layer-2 registry still needs to
-publish finite core facet contracts in its composed generation, and authentic
-direct-command/physical-control provenance remains separate. No generic HA
-state change is manual evidence.
+Developer clarified the validator signature and resolved-plan impact in
+planning `38f75c07`. CA4-162/163 are reconciled in the living table. Next
+update the Formula registry and Fusion staging to pass ordered staged producer
+metadata and a frozen candidate Topology view, preserving CA4-156's
+declaration order.
 
 ## Next action
 
@@ -104,20 +104,12 @@ state change is manual evidence.
 
 ## Open decisions
 
-Pending developer clarification: Layer 2 §5.3/CA4-153 fixes a four-argument
-`validate_binding(rule, strategy, compiled, input_contracts)`, while the
-`physical_evidence.weighted_evidence` validator must resolve `admission` and
-`correlation_group` from the staged Sensor inventory, absent from those arguments.
-Asked whether the spec should pass that immutable inventory explicitly or
-authorize a candidate-bound closure. Do not implement this binding until resolved.
-
-Pending developer clarification: Layer 2 §2.7 uses the Room in composed
-Opening fallback names but does not say whether that is the live effective
-Room name or its stable id. Asked whether to use effective Room names and
-re-evaluate locale collision checks on HA name changes, or use stable ids.
+None for the current CA4-162/163 contracts. Their approved rules are in
+`CA4_RECONCILIATION.md` and the planning commits above.
 
 ## Recently completed (newest first)
 
+- CA4-162/163 planning decision reconciliation (`CA4_RECONCILIATION.md`).
 - Registered HA Actuator channel read (`testing/C1_HA_ACTUATOR_CHANNEL_READ.md`).
 - Canonical Actuator observation cycle ingress
   (`testing/C1_ACTUATOR_CANONICAL_CYCLE_INGRESS.md`).
@@ -132,5 +124,3 @@ re-evaluate locale collision checks on HA name changes, or use stable ids.
 - Layer-4 archive digest and read-side identity checks
   (`testing/C1_LAYER4_ARCHIVE_INTEGRITY.md`).
 - Full Layer-4 semantic durable record (`testing/C1_LAYER4_DURABLE_RECORD.md`).
-- Multi-instant durable history, retention and baseline readers
-  (`testing/C1_MULTI_INSTANT_DURABLE_READERS.md`).
