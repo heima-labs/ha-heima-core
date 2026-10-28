@@ -68,6 +68,10 @@ answer a specific historical question, never as bootstrap.
   The solar Formula's resolved Opening is now verified through Fusion staging:
   selected orientation changes its execution fingerprint, unrelated Openings
   do not. Full V3 suite: 4,679 passed (seed 3145). No new source change.
+  Core Sun Sensor definitions now supply exact `sun.sun` attribute paths,
+  declared degree-to-radian conversion, bounds and 30-minute source age.
+  Full V3 suite: 4,693 passed (seed 3145); four selected mutants killed;
+  Ruff lint/format and mypy on 260 sources passed.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `0a13116b` (CA4-162 `38f75c07`, CA4-163 `0a13116b`). Implementation
   reconciliation now includes CA4-161/162/163, with remaining C1 acceptance noted in
@@ -85,11 +89,12 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-The solar fingerprint's integrated staging test is recorded in
-`testing/C1_SOLAR_INCIDENCE_FORMULA_BINDING.md`. CA4-163's locale-dependent
+The core Sun Sensor definitions are verified in
+`testing/C1_CORE_SUN_SENSOR_DEFINITIONS.md`. CA4-163's locale-dependent
 collisions and rendering remain open pending a shipped `en`/`it` presentation
 source (`clarifications/CA4-163_TRANSLATION_SOURCE.md`). The composed lifecycle
-still needs to call the Formula catalog factory and install the two core Sun Sensors.
+still needs to call the Formula catalog factory, add the Sun Sensors when needed,
+and include HA observer-location identity in their fingerprints.
 
 ## Next action
 
@@ -136,6 +141,7 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 
 ## Recently completed (newest first)
 
+- Core Sun Sensor definitions (`testing/C1_CORE_SUN_SENSOR_DEFINITIONS.md`).
 - Solar Fusion fingerprint integration test
   (`testing/C1_SOLAR_INCIDENCE_FORMULA_BINDING.md`).
 - CA4-163 stable same-reference Opening collision
@@ -151,4 +157,3 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 - Registered HA Actuator channel read (`testing/C1_HA_ACTUATOR_CHANNEL_READ.md`).
 - Canonical Actuator observation cycle ingress
   (`testing/C1_ACTUATOR_CANONICAL_CYCLE_INGRESS.md`).
-- Genuine Layer-2/4 archive restaging pair (`testing/C1_LAYER2_LAYER4_ARCHIVE_PAIR.md`).
