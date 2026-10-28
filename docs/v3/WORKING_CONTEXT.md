@@ -28,10 +28,11 @@ answer a specific historical question, never as bootstrap.
   `a9f46272`. Durable multi-instant readers are committed as `45657c4e`.
   A full Layer-4 semantic durable record with CA4-161 generation identity is
   committed as `1eda5709`. This slice adds its archive digest and strict
-  storage read checks (`b0a2ec86`). This slice adds typed Layer-4 archive
-  restaging against staged Layer-2 inputs and current core/signal versions.
-  Latest full V3 suite: 4,590 passed (seed 3145); Ruff lint/format, mypy on
-  251 sources and three targeted restage mutants passed.
+  storage read checks (`b0a2ec86`); typed Layer-4 archive restaging is
+  committed as `afdeec22`. This slice preserves every Layer-3 SampleBinding
+  anchor/feature/outcome source use. Latest full V3 suite: 4,597 passed
+  (seed 3145); Ruff lint/format, mypy on 252 sources and three targeted
+  source-use mutants passed.
   No live HA test in this block.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
@@ -50,18 +51,19 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Layer-4 archive restaging is verified in `testing/C1_LAYER4_ARCHIVE_RESTAGE.md`.
-It reports changed resolver identities and rejects definitions invalid under
-current Layer-2/core/signal inputs; bootstrap integration, invalidation and
-diagnostics remain open. No question is pending with the developer.
+Layer-3 SampleBinding source-use extraction is verified in
+`testing/C1_LAYER3_SAMPLE_SOURCE_USES.md`. It preserves distinct references,
+but full learner-family validation and authoritative consumer export remain
+open. No question is pending with the developer.
 
 ## Next action
 
 1. Stage the remaining validated Layer-3–7 consumer bindings needed for composed
    impact, including Layer-4 signal/previous-cycle support when its real stager
-   exists. Decode and restage the full Layer-4 archive against current core
-   versions; then bind genuine Layer-2–6 records to one durable manifest and
-   cycle-boundary activation. Wire the Layer-4 archive restager into bootstrap,
+   exists. Complete Layer-3 family admission, then promote its resolved source
+   uses to validated consumer bindings. Bind genuine Layer-2–6 records to one
+   durable manifest and cycle-boundary activation. Wire the Layer-4 archive
+   restager into bootstrap,
    then handle code-upgrade invalidations and diagnostics
    (CA4-157/158/161). The plan labels these dependencies C2/C3.
 2. Connect authenticated HA/manual ingress to the existing
@@ -72,7 +74,8 @@ diagnostics remain open. No question is pending with the developer.
 
 - Trusted HA freshness proof and exhaustive gap reporters (process interruption,
   source age, queue overflow) are not wired; hot history cannot be certified complete.
-- Layer-3–7 validated consumer-binding exports do not exist yet
+- Layer-3–7 validated consumer-binding exports do not exist yet; Layer-3
+  source-use extraction is only a prerequisite
   (`testing/C1_CONSUMER_BINDING_READINESS.md`).
 - Full CA4-161 Layer-4 acceptance still needs explicit signal-slot definitions,
   zone membership, a valid previous-cycle/parameter-bearing kind and bootstrap
@@ -95,6 +98,8 @@ identity) were resolved by planning CA4-153–160.
 
 ## Recently completed (newest first)
 
+- Layer-3 SampleBinding exact source-use extraction
+  (`testing/C1_LAYER3_SAMPLE_SOURCE_USES.md`).
 - Typed Layer-4 archive restage against current inputs/core versions
   (`testing/C1_LAYER4_ARCHIVE_RESTAGE.md`).
 - Layer-4 archive digest and read-side identity checks
@@ -112,5 +117,3 @@ identity) were resolved by planning CA4-153–160.
   (`testing/C1_SEMANTIC_UPSTREAM_IMPACT.md`).
 - Composed Layer-2/4 state staging, exact Layer-4 input impact and CA4-161
   resolver fingerprints (`testing/C1_COMPOSED_SEMANTIC_STATE_GENERATION.md`).
-- Frozen-history multi-instant barrier (`testing/C1_FROZEN_HISTORY_MULTI_INSTANT.md`):
-  23 focused passed, 3 mutants killed, full shared suite 4,528 passed.
