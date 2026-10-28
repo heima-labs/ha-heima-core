@@ -1,7 +1,17 @@
-# CA4-163 Reaction descriptor label source
+# CA4-163 Reaction descriptor label source — resolved by CA4-164
 
-Layer 2 §2.1 and CA4-163 require a Reaction's composed name to render the translated descriptor label plus the subject's effective name. The collision key uses the translated descriptor label and the subject `LocationKey` in every shipped locale. Layer 5 §3.2's `RegisteredReactionDescriptor` lists semantic and behavioral fields but no presentation label or translation key. The implementation has no Layer-5 Reaction stager or shipped descriptor-label catalog yet.
+Planning commit `3d961e32` (CA4-164) closes this clarification. Layer 5 §4.2
+and Layer 8 §12 make `reaction_descriptor.<reaction_descriptor_id>.label` the
+authoritative key in the versioned core translation resources (`en` source,
+`it` shipped). It is not a `RegisteredReactionDescriptor` field and does not
+enter a semantic fingerprint.
 
-**Question for the product/spec owner:** Which versioned, shipped source supplies each Reaction descriptor's `en` and `it` label for staging collision checks and later rendering? Should it be a key derived from `reaction_descriptor_id`, an explicit field on the registered descriptor, or a separate core translation catalog? The choice must keep live subject names out of collision admission and semantic fingerprints.
+The resource test requires a non-empty label for every registered descriptor
+in every shipped locale, unique per locale. Layer 2 §2.7 uses the translated
+label and the subject `LocationKey` as the composed collision key. Rendering
+uses that label plus the subject's effective name. A presentation-only
+collision after a core upgrade produces a diagnostic to resolve with an
+explicit name; it never invalidates the Reaction.
 
-No rejected alternative in `IMPLEMENTATION_DECISIONS.md` settles this label-source contract. Opening composition already uses a shared `en`/`it` source; its approach cannot determine Reaction descriptor labels without an authoritative catalog. Continue independent C1 work while this remains open. Planning is read only.
+Implementation remains pending until the real Layer-5 Reaction catalog and
+Layer-8 core resource owner exist. Planning is read only.
