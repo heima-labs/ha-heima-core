@@ -24,9 +24,11 @@ from custom_components.heima.v3.storage.sqlite_composed_generation import (
     ComposedGenerationWrite,
     prepare_composed_generation_schema,
     stage_layer2_registry_record,
+    stage_layer4_semantic_record,
     stage_layer_record,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from tests.v3.storage.test_layer4_semantic_record import _stage
 
 
 def _candidate(name="Living"):
@@ -66,8 +68,13 @@ def test_layer2_record_uses_exact_candidate_definition_and_rejects_tampering():
 def test_layer2_record_round_trips_through_atomic_composed_history(tmp_path):
     candidate = _candidate()
     record = stage_layer2_registry_record(candidate)
+    semantic = _stage(())
     other_refs = tuple(
-        LayerGenerationRef(f"layer{layer}", f"layer{layer}-g1", "test-fingerprint")
+        LayerGenerationRef(
+            f"layer{layer}",
+            f"layer{layer}-g1",
+            semantic.generation_fingerprint if layer == 4 else "test-fingerprint",
+        )
         for layer in range(3, 7)
     )
     manifest = ComposedGenerationManifest(
@@ -86,7 +93,15 @@ def test_layer2_record_round_trips_through_atomic_composed_history(tmp_path):
         result = writer.run(
             ComposedGenerationWrite(
                 manifest,
-                (record, *(stage_layer_record(ref, {"test": ref.layer}) for ref in other_refs)),
+                (
+                    record,
+                    *(
+                        stage_layer4_semantic_record(ref.generation_id, semantic)
+                        if ref.layer == "layer4"
+                        else stage_layer_record(ref, {"test": ref.layer})
+                        for ref in other_refs
+                    ),
+                ),
                 (),
             )
         )

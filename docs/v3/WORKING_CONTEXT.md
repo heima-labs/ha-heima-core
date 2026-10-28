@@ -17,7 +17,7 @@ answer a specific historical question, never as bootstrap.
    a question awaiting the developer goes under "Open decisions".
 4. Never claim a test ran when it did not; say "not run".
 
-## Verified state — 2026-10-27
+## Verified state — 2026-10-28
 
 - Implementation: branch `feat/v3-implementation`; frozen-history multi-instant
   block `47dc6c96` and composed semantic state generation/CA4-161 block
@@ -27,8 +27,9 @@ answer a specific historical question, never as bootstrap.
   committed as `70cfc8e8`; both overflow cycle owners are corrected in
   `a9f46272`. Durable multi-instant readers are committed as `45657c4e`.
   A full Layer-4 semantic durable record with CA4-161 generation identity is
-  verified in this slice. Latest full V3 suite: 4,577 passed (seed 3145);
-  Ruff lint/format, mypy on 250 sources and three targeted mutants passed.
+  committed as `1eda5709`. This slice adds its archive digest and strict
+  storage read checks. Latest full V3 suite: 4,581 passed (seed 3145);
+  Ruff lint/format, mypy on 250 sources and six targeted mutants passed.
   No live HA test in this block.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
@@ -47,10 +48,10 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Layer-4 resolved definitions now have a complete staged durable record;
-`testing/C1_LAYER4_DURABLE_RECORD.md` records the bytes and fingerprint proof.
-Activation and bootstrap restaging remain unimplemented. No question is pending
-with the developer.
+Layer-4 archive read integrity is verified in
+`testing/C1_LAYER4_ARCHIVE_INTEGRITY.md`. A coherent archive rewrite can still
+pass the stored digest; semantic bootstrap restaging against current core kinds
+remains required before activation. No question is pending with the developer.
 
 ## Next action
 
@@ -91,6 +92,8 @@ identity) were resolved by planning CA4-153–160.
 
 ## Recently completed (newest first)
 
+- Layer-4 archive digest and read-side identity checks
+  (`testing/C1_LAYER4_ARCHIVE_INTEGRITY.md`).
 - Full Layer-4 semantic durable record (`testing/C1_LAYER4_DURABLE_RECORD.md`).
 - Multi-instant durable history, retention and baseline readers
   (`testing/C1_MULTI_INSTANT_DURABLE_READERS.md`).
@@ -108,4 +111,3 @@ identity) were resolved by planning CA4-153–160.
   23 focused passed, 3 mutants killed, full shared suite 4,528 passed.
 - `83c3773b` consumer impact wrapper, semantic Layer-4 ports, Actuator cycle pairing;
   fixed `InFlightEvictionOwner` last-fact barrier check.
-- `b9b16dfb` CA4-160 cooking heat-source namespace; semantic static candidate.

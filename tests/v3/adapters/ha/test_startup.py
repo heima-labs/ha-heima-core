@@ -22,6 +22,7 @@ from custom_components.heima.v3.contracts.instants import EvidenceInstant
 from custom_components.heima.v3.runtime.recovery_confirmation import RecoveryConfirmationOwner
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     ComposedGenerationWrite,
+    stage_layer4_semantic_record,
     stage_layer_record,
 )
 from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
@@ -34,6 +35,7 @@ from custom_components.heima.v3.storage.sqlite_recovery_confirmation import (
 from custom_components.heima.v3.storage.sqlite_transactions import (
     SQLiteTransactionWriter,
 )
+from tests.v3.storage.test_layer4_semantic_record import _stage
 from tests.v3.storage.test_sqlite_recovery_checkpoint import make_prepared
 from tests.v3.storage.test_sqlite_recovery_confirmation import proposal
 from tests.v3.storage.test_sqlite_recovery_targets import target
@@ -218,12 +220,15 @@ async def test_restart_reads_persisted_candidate_without_activating_it(tmp_path)
     path = tmp_path / "v3.sqlite3"
     first = await start_ha_runtime(path)
     await first.aclose()
+    semantic = _stage(())
     refs = tuple(
         LayerGenerationRef(
             f"layer{number}",
             f"generation-{number}",
             sha256(canonical_json_bytes({"id": f"generation-{number}"})).hexdigest()
             if number == 2
+            else semantic.generation_fingerprint
+            if number == 4
             else f"fingerprint-{number}",
         )
         for number in range(2, 7)
@@ -244,7 +249,12 @@ async def test_restart_reads_persisted_candidate_without_activating_it(tmp_path)
             writer.run(
                 ComposedGenerationWrite(
                     manifest,
-                    tuple(stage_layer_record(ref, {"id": ref.generation_id}) for ref in refs),
+                    tuple(
+                        stage_layer4_semantic_record(ref.generation_id, semantic)
+                        if ref.layer == "layer4"
+                        else stage_layer_record(ref, {"id": ref.generation_id})
+                        for ref in refs
+                    ),
                     (),
                 )
             )

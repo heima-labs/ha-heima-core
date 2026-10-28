@@ -1,5 +1,6 @@
 """A persisted manifest is only a candidate for complete layer staging."""
 
+import json
 import sqlite3
 from hashlib import sha256
 from pathlib import Path
@@ -21,9 +22,13 @@ from custom_components.heima.v3.storage.read_composed_generation import (
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     ComposedGenerationWrite,
     prepare_composed_generation_schema,
+    stage_layer4_semantic_record,
     stage_layer_record,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from tests.v3.storage.test_layer4_semantic_record import _stage
+
+EMPTY_SEMANTIC = _stage(())
 
 
 def _manifest(version=1, *, parent=None):
@@ -33,6 +38,8 @@ def _manifest(version=1, *, parent=None):
             f"{layer}-{version}",
             sha256(canonical_json_bytes({"id": f"{layer}-{version}"})).hexdigest()
             if layer == 2
+            else EMPTY_SEMANTIC.generation_fingerprint
+            if layer == 4
             else f"fingerprint-{layer}-{version}",
         )
         for layer in range(2, 7)
@@ -56,7 +63,10 @@ def _write(path, versions=1):
         for version in range(1, versions + 1):
             manifest = _manifest(version, parent=parent)
             records = tuple(
-                stage_layer_record(ref, {"id": ref.generation_id}) for ref in manifest.layers
+                stage_layer4_semantic_record(ref.generation_id, EMPTY_SEMANTIC)
+                if ref.layer == "layer4"
+                else stage_layer_record(ref, {"id": ref.generation_id})
+                for ref in manifest.layers
             )
             writer.run(ComposedGenerationWrite(manifest, records, ()))
             parent = manifest.composed_generation_id
@@ -86,7 +96,52 @@ def test_property_latest_record_has_five_exactly_referenced_layer_bytes(versions
         assert candidate is not None
         assert candidate.manifest.composed_generation_id == f"composed-{versions}"
         assert tuple(layer.ref for layer in candidate.layers) == candidate.manifest.layers
-        assert all(layer.definition_bytes.startswith(b'{"id":') for layer in candidate.layers)
+        assert all(
+            layer.definition_bytes.startswith(b'{"archive_digest":')
+            if layer.ref.layer == "layer4"
+            else layer.definition_bytes.startswith(b'{"id":')
+            for layer in candidate.layers
+        )
+
+
+@pytest.mark.parametrize("corruption", ("digest", "definition", "identity", "field_set"))
+def test_layer4_archive_digest_and_generation_identity_are_verified(tmp_path, corruption):
+    path = tmp_path / "v3.sqlite3"
+    _write(path)
+    original = _read(path)
+    assert original is not None
+    layer4 = original.layers[2]
+    altered = json.loads(layer4.definition_bytes)
+    if corruption == "digest":
+        altered["archive_digest"] = "0" * 64
+        expected = "archive payload digest"
+    elif corruption == "definition":
+        altered["resolved_definitions"].append({"unexpected": "resolver"})
+        expected = "archive payload digest"
+    elif corruption == "identity":
+        altered["resolved_definitions"] = [
+            {
+                "definition": {"resolver_id": "tampered"},
+                "implementation_version": 1,
+                "zone_members": [],
+                "execution_fingerprint": "0" * 64,
+                "definition_fingerprint": "1" * 64,
+            }
+        ]
+        altered["archive_digest"] = sha256(
+            canonical_json_bytes(altered["resolved_definitions"])
+        ).hexdigest()
+        expected = "archive identity"
+    else:
+        altered["extra"] = True
+        expected = "field set"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "UPDATE layer_generations_v1 SET definition_bytes = ? WHERE layer = 'layer4'",
+            (canonical_json_bytes(altered),),
+        )
+    with pytest.raises(ValueError, match=expected):
+        _read(path)
 
 
 @pytest.mark.parametrize(

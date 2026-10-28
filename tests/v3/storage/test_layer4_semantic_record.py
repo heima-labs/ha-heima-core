@@ -2,11 +2,13 @@
 
 import json
 from dataclasses import replace
+from hashlib import sha256
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.runtime.semantic_static_candidate import (
     StagedSemanticStaticCandidate,
     stage_semantic_static_candidate,
@@ -29,19 +31,21 @@ def _stage(definitions, *, version=1):
 def test_record_retains_full_definitions_and_exact_generation_fingerprint():
     staged = _stage((room(), sleep()))
     record = stage_layer4_semantic_record("semantic-1", staged)
-    archive = json.loads(record.definition_bytes)
+    envelope = json.loads(record.definition_bytes)
+    archive = envelope["resolved_definitions"]
     assert record.ref.layer == "layer4"
     assert record.ref.generation_id == "semantic-1"
     assert record.ref.definition_fingerprint == staged.generation_fingerprint
     assert [item["definition"]["resolver_id"] for item in archive] == ["room", "sleep"]
     assert all("implementation_version" in item for item in archive)
     assert all("execution_fingerprint" in item for item in archive)
+    assert envelope["archive_digest"] == sha256(canonical_json_bytes(archive)).hexdigest()
 
 
 def test_empty_valid_semantic_generation_archives_as_empty_array():
     staged = _stage(())
     record = stage_layer4_semantic_record("semantic-empty", staged)
-    assert record.definition_bytes == b"[]"
+    assert json.loads(record.definition_bytes)["resolved_definitions"] == []
     assert record.ref.definition_fingerprint == staged.generation_fingerprint
 
 

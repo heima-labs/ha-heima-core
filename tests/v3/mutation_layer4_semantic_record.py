@@ -19,8 +19,8 @@ MUTATIONS = (
     ),
     (
         "archive_only_fingerprints",
-        "encoded = canonical_json_bytes(candidate.resolved_definitions)",
-        "encoded = canonical_json_bytes(fingerprint_payload)",
+        '"resolved_definitions": candidate.resolved_definitions,',
+        '"resolved_definitions": fingerprint_payload,',
     ),
     (
         "allow_empty_id",

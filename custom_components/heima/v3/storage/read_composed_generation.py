@@ -105,6 +105,41 @@ def _manifest(encoded: bytes) -> ComposedGenerationManifest:
     )
 
 
+def _verify_layer4_archive(encoded: bytes, ref: LayerGenerationRef) -> None:
+    """Verify the full archive and CA4-161 identity before bootstrap uses it."""
+    envelope = _fields(_decode(encoded), frozenset({"archive_digest", "resolved_definitions"}))
+    definitions = envelope["resolved_definitions"]
+    digest = envelope["archive_digest"]
+    if type(definitions) is not list or type(digest) is not str:
+        raise ValueError("Layer-4 archive has invalid definitions or digest")
+    if sha256(canonical_json_bytes(definitions)).hexdigest() != digest:
+        raise ValueError("Layer-4 archive payload digest differs from definitions")
+    identities: list[list[str]] = []
+    for raw in definitions:
+        item = _fields(
+            raw,
+            frozenset(
+                {
+                    "definition",
+                    "implementation_version",
+                    "zone_members",
+                    "execution_fingerprint",
+                    "definition_fingerprint",
+                }
+            ),
+        )
+        definition = item["definition"]
+        if type(definition) is not dict:
+            raise ValueError("Layer-4 archive has no resolver definition")
+        resolver_id = definition.get("resolver_id")
+        fingerprint = item["definition_fingerprint"]
+        if type(resolver_id) is not str or type(fingerprint) is not str:
+            raise ValueError("Layer-4 archive has invalid resolver identity")
+        identities.append([resolver_id, fingerprint])
+    if sha256(canonical_json_bytes(identities)).hexdigest() != ref.definition_fingerprint:
+        raise ValueError("Layer-4 archive identity differs from generation fingerprint")
+
+
 def read_latest_composed_generation(connection: Connection) -> UnvalidatedComposition | None:
     """Read one consistent latest snapshot inside the caller's transaction."""
     if not connection.in_transaction:
@@ -137,5 +172,7 @@ def read_latest_composed_generation(connection: Connection) -> UnvalidatedCompos
         _decode(stored[1])
         if ref.layer == "layer2" and sha256(stored[1]).hexdigest() != ref.definition_fingerprint:
             raise ValueError("Layer-2 definition digest differs from record")
+        if ref.layer == "layer4":
+            _verify_layer4_archive(stored[1], ref)
         layers.append(StoredLayerDefinition(ref, stored[1]))
     return UnvalidatedComposition(manifest, tuple(layers))

@@ -104,7 +104,13 @@ def stage_layer4_semantic_record(
         != candidate.generation_fingerprint
     ):
         raise ValueError("Layer-4 generation fingerprint differs from resolved definitions")
-    encoded = canonical_json_bytes(candidate.resolved_definitions)
+    definitions = canonical_json_bytes(candidate.resolved_definitions)
+    encoded = canonical_json_bytes(
+        {
+            "archive_digest": sha256(definitions).hexdigest(),
+            "resolved_definitions": candidate.resolved_definitions,
+        }
+    )
     ref = LayerGenerationRef("layer4", generation_id, candidate.generation_fingerprint)
     record = object.__new__(StagedLayerRecord)
     object.__setattr__(record, "ref", ref)
