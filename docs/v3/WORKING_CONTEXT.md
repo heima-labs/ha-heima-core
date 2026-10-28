@@ -20,8 +20,8 @@ answer a specific historical question, never as bootstrap.
 ## Verified state — 2026-10-28
 
 - Implementation: `feat/v3-implementation`, latest completed code commit `4e8a6234`; CA4-164 docs commit `eb4d2fe0`.
-  Last full V3 suite: 4,791 passed (seed 3145); Ruff lint/format and mypy
-  on 267 sources passed. No live HA test in the latest C1 slices.
+  Last full V3 suite: 4,796 passed (seed 3145); Ruff lint/format and mypy
+  on 268 sources passed. No live HA test in the latest C1 slices.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
   supported Layer-4 semantic state generation, and a staged Layer-2/4 source
@@ -41,18 +41,19 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — live HA name rendering bound
+## Current slice — Layer-2 Actuator source registrations
 
-Regression-first tests showed Opening and Reaction composed rendering passed
-through HA names of 65 characters. Both now use one trim/NFC/64-character
-presentation helper; collision keys and fingerprints stay stable. Evidence:
-`testing/C1_LIVE_NAME_RENDER_BOUND.md`; focused 23 passed, full V3 4,791
-passed, seed 3145; two new and four existing targeted mutants killed;
-Ruff lint/format and mypy on 267 sources passed. No live HA test.
+Each staged Actuator channel now has a fixed source registration with the
+same exact claim identity used by its cycle projector and the Actuator's
+resolved execution fingerprint. These are prepared sources, not active
+installation or HA provenance proof. Evidence:
+`testing/C1_LAYER2_ACTUATOR_SOURCE_REGISTRATIONS.md`; focused 25 passed,
+full V3 4,796 passed, seed 3145; three targeted mutants killed;
+Ruff lint/format and mypy on 268 sources passed. No live HA test.
 
 ## Next action
 
-1. Build the remaining Layer-2 producer registrations and connect the core
+1. Build the remaining core household Layer-2 producer registrations and connect the core
    Formula factory and prepared Sun pair owner to the composed lifecycle with
    trusted HA observer-location snapshot capture. Continue
    Layer-5 Reaction catalog/locale support for CA4-163/164 when its real stager exists.
@@ -93,6 +94,7 @@ None. CA4-164 closed the descriptor-label source question.
 
 ## Recently completed (newest first)
 
+- Actuator channel source registrations (`testing/C1_LAYER2_ACTUATOR_SOURCE_REGISTRATIONS.md`).
 - Live HA name rendering bound for Opening and Reaction (`testing/C1_LIVE_NAME_RENDER_BOUND.md`).
 - Reaction composed collision key and effective-subject rendering (`testing/C1_REACTION_COMPOSED_PRESENTATION.md`).
 - CA4-164 core descriptor-label resource validator (`testing/C1_CA4_164_CORE_LABEL_RESOURCES.md`).
@@ -105,5 +107,3 @@ None. CA4-164 closed the descriptor-label source question.
   (`testing/C1_LAYER2_SENSOR_SOURCE_REGISTRATIONS.md`).
 - Sun candidate-to-cycle binding (`testing/C1_SOLAR_CANDIDATE_CYCLE_BINDING.md`).
 - HA Sun pair cycle admission (`testing/C1_HA_SOLAR_PAIR_ADMISSION.md`).
-- HA Sun observer-location fingerprint
-  (`testing/C1_HA_SOLAR_OBSERVER_LOCATION.md`).

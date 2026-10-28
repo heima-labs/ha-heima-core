@@ -1,11 +1,10 @@
 """Bounded, pure projection of registered Actuator channel observations."""
 
 from dataclasses import dataclass
-from hashlib import sha256
 
-from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.instants import EvidenceInstant, validate_instant
 from ..contracts.payloads import PreparedPayload, freeze_house_fact_value
+from .actuator_channel_state_claims import actuator_channel_state_claim
 from .actuator_observation_edge import (
     CanonicalChannelObservation,
     NormalizedActuatorObservationEdge,
@@ -42,12 +41,7 @@ class ChannelStateProjector:
         for actuator in actuators.actuators:
             for channel in actuator.channels:
                 key = (actuator.actuator_id, channel.controlled_channel)
-                digest = sha256(canonical_json_bytes(list(key))).hexdigest()
-                claim = StaticStateClaim(
-                    f"actuator.channel_state.{digest}",
-                    actuator.where,
-                    "layer0.channel_observation",
-                )
+                claim = actuator_channel_state_claim(actuator, channel)
                 channels[key] = (channel, claim)
         self._channels = channels
 
