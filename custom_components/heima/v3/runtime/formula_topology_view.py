@@ -37,8 +37,6 @@ class FrozenTopologyView:
 
 
 def freeze_formula_topology(topology: StagedTopology) -> FrozenTopologyView:
-    if type(topology) is not StagedTopology:
-        raise TypeError("Formula Topology needs a staged candidate")
     openings: dict[str, FrozenFormulaOpening] = {}
     for opening in topology.openings:
         fields = (

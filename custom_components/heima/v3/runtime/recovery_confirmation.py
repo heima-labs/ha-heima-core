@@ -39,8 +39,6 @@ class RecoveryConfirmationProposal:
         ):
             if type(value) is not str or not value:
                 raise ValueError("Recovery proposal identity must be nonempty text")
-        if type(self.subject) is not Location:
-            raise TypeError("Recovery proposal subject must be a Location")
         if type(self.proposed_facets) is not tuple or not self.proposed_facets:
             raise ValueError("Recovery proposal needs bounded facets")
         keys = []
@@ -151,8 +149,6 @@ def confirmation_occurrence(
     transition: PendingRecoveryTransition,
 ) -> RecoveryConfirmationOccurrence:
     """One stable operation per request phase for Layer 6 and Layer 8."""
-    if type(transition) is not PendingRecoveryTransition:
-        raise TypeError("Recovery occurrence needs a prepared transition")
     phase: Literal["opened", "closed"] = (
         "opened" if transition.request.state == "open" else "closed"
     )
@@ -262,8 +258,6 @@ class RecoveryConfirmationOwner:
         """Load checkpoint trace only; restored open entries cannot accept responses."""
         if self._requests or self._pending is not None:
             raise RuntimeError("Recovery confirmation owner already started")
-        if type(entries) is not tuple:
-            raise TypeError("Recovery checkpoint requests require a tuple")
         for entry in entries:
             if type(entry) is not PendingRecoveryTransition:
                 raise TypeError("Recovery checkpoint request must be typed")
@@ -391,16 +385,12 @@ class RecoveryConfirmationOwner:
     ) -> PendingRecoveryTransition | Literal["awaiting_resident_answer"] | None:
         if self._pending is not None:
             raise RuntimeError("Recovery confirmation transition pending checkpoint")
-        if type(response) is not VerifiedResponse:
-            raise TypeError("Only verified recovery responses are accepted")
         response.__post_init__()
         if response.owner_id != "layer0.recovery_confirmation":
             return None
         parse_instant(now)
         if type(monotonic_ns) is not int or monotonic_ns < 0:
             raise ValueError("Recovery response needs monotonic time")
-        if type(resident_recipient_exists) is not bool:
-            raise TypeError("Resident recipient presence must be boolean")
         old = self._requests.get(response.request_id)
         if (
             old is None

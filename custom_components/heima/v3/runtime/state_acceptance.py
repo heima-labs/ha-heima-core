@@ -34,10 +34,6 @@ class AppendOrder:
     ordinal: int
 
     def __post_init__(self) -> None:
-        if type(self.cycle_id) is not int:
-            raise TypeError("Cycle id must be a primitive integer")
-        if type(self.ordinal) is not int:
-            raise TypeError("Append ordinal must be a primitive integer")
         if self.ordinal < 1:
             raise ValueError("Accepted append ordinals start at one")
 
@@ -48,10 +44,6 @@ class AcceptedStateTransition:
     order: AppendOrder
 
     def __post_init__(self) -> None:
-        if type(self.fact) is not HouseFact:
-            raise TypeError("A transition requires a concrete fact")
-        if type(self.order) is not AppendOrder:
-            raise TypeError("A transition requires a concrete append order")
         AppendOrder.__post_init__(self.order)
 
 
@@ -109,8 +101,6 @@ class StateAcceptanceCoordinator:
             raise TypeError("Coordinator requires an active-generation reader")
         if not callable(report_diagnostics):
             raise TypeError("Coordinator requires a diagnostic sink")
-        if type(last_cycle_id) is not int:
-            raise TypeError("Cycle id seed must be a primitive integer")
         if last_cycle_when is not None:
             parse_instant(last_cycle_when)
         self._read_active = read_active
@@ -155,8 +145,6 @@ class StateAcceptanceCoordinator:
                 prior = cast(EvidenceInstant | None, previous_when)
             if prior is not None and when <= prior:
                 raise ValueError("Cycle instant must increase strictly")
-            if type(correlation_id) is not str:
-                raise TypeError("Cycle origin must be a primitive string")
             canonical_json_bytes(correlation_id)
             generation = self._read_active()
             if type(generation) is not PreparedStateProducerGeneration:
@@ -286,8 +274,6 @@ class StateAcceptanceCoordinator:
             self._input_barrier = None
 
     def current(self, key: FactIdentityKey) -> AcceptedStateTransition | None:
-        if type(key) is not FactIdentityKey:
-            raise TypeError("Live state lookup requires a fact identity key")
         state = self._current.get(key)
         return None if state is None else state.transition
 
@@ -310,8 +296,6 @@ class StateAcceptanceCoordinator:
         """
         with self._mutation():
             self._require_current(cycle)
-            if type(producer) is not FixedSourceStateProducer:
-                raise TypeError("State admission requires a bound fixed-source producer")
             fact_when = cycle.when if when is None else when
             self._require_fact_instant(cycle, fact_when)
             producer.require_generation(cycle.generation)
@@ -340,8 +324,6 @@ class StateAcceptanceCoordinator:
         """Admit one active analyzer result with its evaluated source route."""
         with self._mutation():
             self._require_current(cycle)
-            if type(producer) is not VariableRouteStateProducer:
-                raise TypeError("Variable state admission requires a bound analyzer producer")
             fact_when = cycle.when if when is None else when
             self._require_fact_instant(cycle, fact_when)
             producer.require_generation(cycle.generation)

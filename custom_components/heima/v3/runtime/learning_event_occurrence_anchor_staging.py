@@ -31,8 +31,6 @@ def stage_event_occurrence_anchor(
     zone_ids: frozenset[str],
 ) -> StagedEventOccurrenceAnchor:
     """Resolve one event source and freeze optional occurrence filters."""
-    if type(anchor) is not EventOccurrenceAnchor:
-        raise TypeError("Event occurrence anchor needs a concrete declaration")
     source = resolve_event_fact_slot(anchor.source, producers, room_ids=room_ids, zone_ids=zone_ids)
     values = anchor.values
     if values is not None:

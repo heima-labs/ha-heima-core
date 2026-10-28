@@ -17,8 +17,6 @@ def reaction_composed_collision_key(
     """Compare stable subject identity, never an HA or display name."""
     if locale not in SHIPPED_REACTION_LOCALES:
         raise ValueError("Reaction locale is not shipped")
-    if type(subject) is not Location:
-        raise TypeError("Reaction subject needs a Location")
     label = labels[locale][descriptor_id]
     return presentation_name_key(label, explicit=False), subject.key
 

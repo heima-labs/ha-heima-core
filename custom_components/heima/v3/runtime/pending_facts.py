@@ -81,8 +81,6 @@ class PendingFactSnapshot:
 
 
 def _positive_capacity(capacity_bytes: int) -> None:
-    if type(capacity_bytes) is not int:
-        raise TypeError("Pending capacity requires integer bytes")
     if capacity_bytes <= 0:
         raise ValueError("Pending capacity must be positive")
 
@@ -98,8 +96,6 @@ class BoundedPendingFacts:
 
     def __init__(self, *, capacity_bytes: int, reserved_bytes: int) -> None:
         _positive_capacity(capacity_bytes)
-        if type(reserved_bytes) is not int:
-            raise TypeError("Metadata reserve requires integer bytes")
         if reserved_bytes < 0:
             raise ValueError("Metadata reserve cannot be negative")
         if reserved_bytes > capacity_bytes:
@@ -146,8 +142,6 @@ class BoundedPendingFacts:
         This fences only this container, not separate loss metadata or durable
         validity. A complete admission owner must fence their joint state too.
         """
-        if type(view) is not PendingFactSnapshot:
-            raise TypeError("Pending decision requires a concrete snapshot")
         if view._revision is not self._revision:
             raise RuntimeError("Pending decision snapshot is no longer current")
 
@@ -162,8 +156,6 @@ class BoundedPendingFacts:
 
     def _set_metadata_reserve(self, reserved_bytes: int) -> None:
         # Only the joint queue owner calls this after computing marker bytes.
-        if type(reserved_bytes) is not int:
-            raise TypeError("Metadata reserve requires integer bytes")
         if reserved_bytes < 0:
             raise ValueError("Metadata reserve cannot be negative")
         self._reserve = reserved_bytes
@@ -185,10 +177,6 @@ class BoundedPendingFacts:
         """
         self.require_snapshot(view)
         self._validate_append(incoming)
-        if type(retained) is not tuple:
-            raise TypeError("Overflow retention requires an immutable order tuple")
-        if type(reserved_bytes) is not int:
-            raise TypeError("Metadata reserve requires integer bytes")
         if reserved_bytes < 0:
             raise ValueError("Metadata reserve cannot be negative")
         available = {item.candidate.order: item for item in (*view.items, incoming)}
@@ -237,14 +225,6 @@ class BoundedPendingFacts:
         tuple; later settlement still reconciles only surviving pending references.
         """
         self._validate_append(incoming)
-        if type(discarded) is not tuple:
-            raise TypeError("Discard delta requires immutable orders")
-        if type(retained) is not bool:
-            raise TypeError("Retention requires a boolean")
-        if type(payload_bytes) is not int:
-            raise TypeError("Payload bytes require an integer")
-        if type(reserved_bytes) is not int:
-            raise TypeError("Metadata reserve requires integer bytes")
         if reserved_bytes < 0:
             raise ValueError("Metadata reserve cannot be negative")
         seen: set[AppendOrder] = set()
@@ -284,8 +264,6 @@ class BoundedPendingFacts:
         reserved_bytes: int,
     ) -> tuple[PreparedPendingFact, ...]:
         """Apply fact evictions caused by one external continuity item."""
-        if type(discarded) is not tuple:
-            raise TypeError("Metadata discard delta requires immutable orders")
         if type(payload_bytes) is not int or type(reserved_bytes) is not int:
             raise TypeError("Metadata byte accounting requires integers")
         if reserved_bytes < 0:
@@ -310,8 +288,6 @@ class BoundedPendingFacts:
         self._revision = object()
 
     def _validate_append(self, item: PreparedPendingFact) -> None:
-        if type(item) is not PreparedPendingFact:
-            raise TypeError("Pending storage requires a prepared fact")
         order = item.candidate.order
         position = (order.cycle_id, order.ordinal)
         if self._last is not None:
@@ -342,8 +318,6 @@ class BoundedPendingFacts:
 
     def prefix_end_at_or_before(self, end: AppendOrder) -> AppendOrder | None:
         """Find a retained prefix without materializing the whole pending index."""
-        if type(end) is not AppendOrder:
-            raise TypeError("Pending prefix boundary requires AppendOrder")
         selected = None
         for order in self._items:
             if (order.cycle_id, order.ordinal) > (end.cycle_id, end.ordinal):
@@ -359,8 +333,6 @@ class BoundedPendingFacts:
         """
         if self._active is not None:
             raise RuntimeError("A pending prefix is already in flight")
-        if type(end) is not AppendOrder:
-            raise TypeError("Pending prefix end requires AppendOrder")
         if end not in self._items:
             raise KeyError(end)
         selected: list[PreparedPendingFact] = []
@@ -378,8 +350,6 @@ class BoundedPendingFacts:
         return lease
 
     def _require_lease(self, lease: PendingFactLease) -> None:
-        if type(lease) is not PendingFactLease:
-            raise TypeError("Pending completion requires a prefix lease")
         if lease is not self._active:
             raise RuntimeError("Pending prefix lease is not current")
 

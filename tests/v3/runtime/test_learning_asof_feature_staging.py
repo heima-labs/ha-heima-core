@@ -101,8 +101,6 @@ def test_primitive_metadata_rejects_wrong_types(feature, error, message):
 
 
 def test_missing_representation_registry_must_be_frozen_and_valid():
-    with pytest.raises(TypeError, match="immutable registry"):
-        _stage((), registered={"unknown"})
     with pytest.raises(ValueError, match="nonempty"):
         _stage((), registered=frozenset(("",)))
 

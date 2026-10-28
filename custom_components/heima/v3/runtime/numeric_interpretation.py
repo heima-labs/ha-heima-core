@@ -15,8 +15,6 @@ type NumericDiagnostic = Literal["invalid_numeric_input", "invalid_converted_num
 
 
 def _identifier(value: str, label: str) -> None:
-    if type(value) is not str:
-        raise TypeError(f"{label} must be a primitive string")
     if not value:
         raise ValueError(f"{label} must be nonempty")
     canonical_json_bytes(value)
@@ -54,8 +52,6 @@ class RegisteredUnitConversion:
     convert: Callable[[float], float]
 
     def __post_init__(self) -> None:
-        if type(self.ref) is not UnitConversionRef:
-            raise TypeError("Registered conversion needs a concrete reference")
         self.ref.__post_init__()
         _identifier(self.source_unit, "Source unit")
         _identifier(self.canonical_unit, "Canonical unit")
@@ -138,8 +134,6 @@ def stage_quantitative_unit_contract(
     conversion_ref: UnitConversionRef | None,
     registry: CoreUnitConversionRegistry,
 ) -> StagedQuantitativeUnitContract:
-    if type(registry) is not CoreUnitConversionRegistry:
-        raise TypeError("Unit contract needs the frozen core registry")
     if source_unit not in registry.units or canonical_unit not in registry.units:
         raise ValueError("Unit contract uses an unknown core unit")
     if source_unit_authority not in ("ha_state_metadata", "declared_attribute_contract"):
@@ -177,8 +171,6 @@ class NumericReadResult:
 @dataclass(frozen=True, slots=True)
 class NumericInterpretation:
     def decode(self, raw: object, unit: StagedQuantitativeUnitContract) -> NumericReadResult:
-        if type(unit) is not StagedQuantitativeUnitContract:
-            raise TypeError("Numeric interpretation needs a staged unit contract")
         value, diagnostic = unit.normalize(raw)
         return NumericReadResult(value is not None, value, diagnostic)
 
@@ -189,8 +181,6 @@ class Bucket:
     upper_bound: float | None
 
     def __post_init__(self) -> None:
-        if type(self.label) is not str:
-            raise TypeError("Bucket label must be a primitive string")
         freeze_house_fact_value(self.label)
         bound = self.upper_bound
         if bound is not None and (type(bound) not in (int, float) or not isfinite(bound)):
@@ -212,8 +202,6 @@ class BucketInterpretation:
         raise TypeError("Stage ordered buckets before evaluation")
 
     def decode(self, raw: object, unit: StagedQuantitativeUnitContract) -> BucketReadResult:
-        if type(unit) is not StagedQuantitativeUnitContract:
-            raise TypeError("Bucket interpretation needs a staged unit contract")
         value, diagnostic = unit.normalize(raw)
         if value is None:
             return BucketReadResult(False, None, diagnostic)

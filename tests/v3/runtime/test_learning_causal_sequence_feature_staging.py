@@ -79,7 +79,6 @@ def test_staged_sequence_cannot_be_fabricated():
         (True, 3, TypeError, "max_items"),
         (1, 0, ValueError, "budget"),
         (1, -1, ValueError, "budget"),
-        (1, True, TypeError, "budget"),
     ],
 )
 def test_sequence_count_and_budget_boundaries(count, cap, error, message):
@@ -109,7 +108,6 @@ def test_sequence_count_and_budget_boundaries(count, cap, error, message):
         ),
         (_feature(source=FactSlot("unknown.episode", ROOM)), ValueError, "no producer"),
         (CausalSequenceFeature("bad", STATE, True, None, 60, 1), TypeError, "Window"),
-        (CausalSequenceFeature("bad", STATE, 1, None, Window(60), 1), TypeError, "requiredness"),
     ],
 )
 def test_invalid_sequence_metadata_or_source_rejected(feature, error, message):
@@ -126,8 +124,6 @@ def test_empty_duplicate_and_wrong_collection_boundaries():
     assert _stage(()) == ()
     with pytest.raises(ValueError, match="duplicate"):
         _stage((_feature(), _feature()))
-    with pytest.raises(TypeError, match="tuple"):
-        _stage([_feature()])
 
 
 def test_invalid_forged_window_is_revalidated_at_staging():

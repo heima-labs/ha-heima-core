@@ -10,8 +10,6 @@ def layer2_sensor_registrations(
     candidate: RegistryCandidate,
 ) -> tuple[FixedStateProducerRegistration, ...]:
     """Use candidate claims and execution identity; never derive from HA values."""
-    if type(candidate) is not RegistryCandidate:
-        raise TypeError("Sensor registrations need a staged Layer-2 candidate")
     declared = frozenset(candidate.producers.state_claims)
     registrations: list[FixedStateProducerRegistration] = []
     for sensor in candidate.sensors.sensors:

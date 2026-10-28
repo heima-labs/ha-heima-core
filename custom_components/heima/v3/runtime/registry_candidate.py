@@ -110,8 +110,6 @@ def stage_registry_candidate(
         raise ValueError("Registry candidate needs a nonempty generation id")
     if type(definitions) is not RegistryDefinitions or type(snapshot) is not RegistryHASnapshot:
         raise TypeError("Registry staging needs typed definitions and HA snapshots")
-    if type(core_channel_bindings) is not tuple:
-        raise TypeError("Registry staging needs immutable core channel bindings")
     context_types = ("household.guest_stay", "household.planned_absence")
     if any(
         type(sensor) is SensorDefinition and sensor.fact_type in context_types

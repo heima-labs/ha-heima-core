@@ -40,8 +40,6 @@ class StateTransitionBuffer:
         self._maintenance_when: EvidenceInstant | None = None
 
     def _stream(self, key: FactIdentityKey) -> deque[AcceptedStateTransition]:
-        if type(key) is not FactIdentityKey:
-            raise TypeError("State buffer lookup requires a state identity key")
         return self._streams[key]
 
     def effective_horizon(self, key: FactIdentityKey) -> Window:
@@ -54,8 +52,6 @@ class StateTransitionBuffer:
 
     def append(self, transition: AcceptedStateTransition) -> None:
         """Append one already accepted state transition, never deduplicate values."""
-        if type(transition) is not AcceptedStateTransition:
-            raise TypeError("State buffer requires an accepted state transition")
         AcceptedStateTransition.__post_init__(transition)
         stream = self._stream(fact_identity_key(transition.fact))
         when, order = transition.fact.when, transition.order

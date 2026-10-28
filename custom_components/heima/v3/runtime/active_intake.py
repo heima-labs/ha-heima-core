@@ -22,8 +22,6 @@ def collect_active_intake(
     source-health recheck. This detects a visible pointer swap but cannot
     prove a caller's claim of activation, HA freshness, or an atomic lease.
     """
-    if type(cycle_id) is not int:
-        raise TypeError("Active intake cycle id must be a primitive integer")
     if not callable(capture_barrier):
         raise TypeError("Active intake requires a barrier capture port")
     if not callable(current_inventory):

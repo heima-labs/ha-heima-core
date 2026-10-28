@@ -19,12 +19,6 @@ class RecoveryGenerationCutover:
         targets: RecoveryTargets,
         checkpoint: RecoveryCheckpointOwner,
     ) -> None:
-        if type(cycle) is not RecoveryCycleOwner:
-            raise TypeError("Recovery cutover needs its cycle owner")
-        if type(targets) is not RecoveryTargets:
-            raise TypeError("Recovery cutover needs its target owner")
-        if type(checkpoint) is not RecoveryCheckpointOwner:
-            raise TypeError("Recovery cutover needs its checkpoint owner")
         self._cycle = cycle
         self._targets = targets
         self._checkpoint = checkpoint
@@ -36,11 +30,7 @@ class RecoveryGenerationCutover:
         stored: StoredCriticalCheckpointEntries | None,
     ) -> None:
         """Caller invokes only at a committed manifest cutover between cycles."""
-        if type(handoff) is not RecoveryGenerationHandoff:
-            raise TypeError("Recovery cutover needs the resolved C1 handoff")
         handoff.__post_init__()
-        if type(entries) is not PreparedCriticalCheckpointEntries:
-            raise TypeError("Recovery cutover needs prepared critical entries")
         entries.__post_init__()
         if entries.observation_set != handoff.observation_set:
             raise ValueError("Recovery cutover entries differ from the C1 set")

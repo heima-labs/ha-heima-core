@@ -28,8 +28,6 @@ class BufferRequirement:
             EventBufferStream.__post_init__(self.stream)
         else:
             raise TypeError("Buffer requirement needs a state or event stream")
-        if type(self.horizon) is not Window:
-            raise TypeError("Buffer requirement needs a positive Window")
         object.__setattr__(self, "horizon", Window(self.horizon.seconds))
 
 

@@ -16,8 +16,6 @@ _REF_CHECK_INSTANT = EvidenceInstant("9999-12-31T23:59:59.999999+00:00")
 def _stream_projection(
     stream_ref: str, first: EvidenceInstant, last: EvidenceInstant
 ) -> PreparedPayload:
-    if type(stream_ref) is not str:
-        raise TypeError("Loss stream reference must be a primitive string")
     if not stream_ref:
         raise ValueError("Loss stream reference must be nonempty")
     return freeze_persisted_projection(
@@ -72,8 +70,6 @@ class LossStreamBinding:
 
 def validate_loss_stream_bindings(bindings: tuple[LossStreamBinding, ...]) -> None:
     """Validate a finite bijection; exact duplicate registrations are harmless."""
-    if type(bindings) is not tuple:
-        raise TypeError("Loss bindings require an immutable staged snapshot")
     by_ref: dict[str, tuple[FactEmissionKind, str, Location]] = {}
     by_stream: dict[tuple[FactEmissionKind, str, Location], str] = {}
     for binding in bindings:
@@ -108,10 +104,6 @@ class StreamQueueLoss:
 
 def fact_queue_loss(binding: LossStreamBinding, item: PreparedPendingFact) -> StreamQueueLoss:
     """Describe one discarded fact using its pre-resolved stream binding."""
-    if type(binding) is not LossStreamBinding:
-        raise TypeError("Fact loss requires a staged stream binding")
-    if type(item) is not PreparedPendingFact:
-        raise TypeError("Fact loss requires a prepared pending fact")
     if item.candidate.kind != binding.kind:
         raise ValueError("Fact loss kind does not match its stream")
     if (item.fact.fact_type, item.fact.where) != (binding.fact_type, binding.where):
@@ -120,10 +112,6 @@ def fact_queue_loss(binding: LossStreamBinding, item: PreparedPendingFact) -> St
 
 
 def merge_stream_losses(left: StreamQueueLoss, right: StreamQueueLoss) -> StreamQueueLoss:
-    if type(left) is not StreamQueueLoss:
-        raise TypeError("Loss merge requires stream markers")
-    if type(right) is not StreamQueueLoss:
-        raise TypeError("Loss merge requires stream markers")
     if left.stream_ref != right.stream_ref:
         raise ValueError("Cannot merge losses from different streams")
     return StreamQueueLoss(
@@ -151,8 +139,6 @@ class GlobalQueueLoss:
         parse_instant(self.invalidated_at)
         if self.first_lost_at > self.invalidated_at:
             raise ValueError("Global loss cannot start after its invalidation")
-        if type(self.invalidation_order) is not AppendOrder:
-            raise TypeError("Global invalidation requires AppendOrder")
         AppendOrder.__post_init__(self.invalidation_order)
         self.projection()
 
@@ -180,8 +166,6 @@ def open_global_loss(
 ) -> GlobalQueueLoss:
     """Fold replaced stream markers into the one global historical extent."""
     _loss_range(first, last)
-    if type(replaced_losses) is not tuple:
-        raise TypeError("Replaced loss markers require an immutable snapshot")
     for loss in replaced_losses:
         if type(loss) is not StreamQueueLoss:
             raise TypeError("Replaced loss requires a stream marker")
@@ -197,8 +181,6 @@ def extend_global_loss(
     marker: GlobalQueueLoss, first: EvidenceInstant, last: EvidenceInstant
 ) -> GlobalQueueLoss:
     """Ordinary new losses extend the same open epoch, not its invalidation."""
-    if type(marker) is not GlobalQueueLoss:
-        raise TypeError("Global extension requires an open global marker")
     _loss_range(first, last)
     return GlobalQueueLoss(
         min(marker.first_lost_at, first),
@@ -212,11 +194,7 @@ def advance_global_invalidation(
     marker: GlobalQueueLoss, when: EvidenceInstant, order: AppendOrder
 ) -> GlobalQueueLoss:
     """Advance only for a further irreducible loss; never acknowledge a baseline."""
-    if type(marker) is not GlobalQueueLoss:
-        raise TypeError("Invalidation advancement requires an open global marker")
     parse_instant(when)
-    if type(order) is not AppendOrder:
-        raise TypeError("Invalidation advancement requires AppendOrder")
     AppendOrder.__post_init__(order)
     before = marker.invalidation_order
     position, previous = (order.cycle_id, order.ordinal), (before.cycle_id, before.ordinal)

@@ -53,12 +53,6 @@ class Layer01CycleRunner:
         previous: PreviousCycleOwner,
         finish_clock_gaps: Callable[[CycleTick], None],
     ) -> None:
-        if type(clock) is not TimingClock:
-            raise TypeError("Cycle runner requires its timing clock")
-        if type(states) is not StateAcceptanceCoordinator:
-            raise TypeError("Cycle runner requires state admission")
-        if type(previous) is not PreviousCycleOwner:
-            raise TypeError("Cycle runner requires a previous-cycle owner")
         if not callable(finish_clock_gaps):
             raise TypeError("Cycle runner requires a clock-gap completion port")
         self._clock = clock

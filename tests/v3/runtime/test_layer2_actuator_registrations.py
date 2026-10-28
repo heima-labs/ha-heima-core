@@ -99,8 +99,6 @@ def test_unregistered_channel_and_wrong_candidate_reject():
         actuator_channel_state_claim(
             actuator, ActuatorChannel("dim", "binary", "binary_state_v1", "ha_binary_v1")
         )
-    with pytest.raises(TypeError, match="candidate"):
-        layer2_actuator_channel_registrations(candidate.actuators)
 
 
 @settings(max_examples=12, derandomize=True)

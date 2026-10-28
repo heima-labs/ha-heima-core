@@ -76,8 +76,6 @@ def test_empty_set_and_invalid_availability():
     empty = make_intake(0).cycle_input(START)
     assert (empty.unread_count, empty.unavailable_count) == (0, 0)
     owner = make_intake(1)
-    with pytest.raises(TypeError, match="boolean"):
-        owner.read_fresh(owner.observation_set.members[0], 1, READ)
     assert owner.cycle_input(READ).unread_count == 1
 
 

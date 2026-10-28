@@ -17,8 +17,6 @@ def registry_producer_signatures(
     signatures. Transitive Fusion impact is determined by the Layer-2
     dependency delta, not by these own fingerprints.
     """
-    if type(candidate) is not RegistryCandidate:
-        raise TypeError("Producer signatures need a staged registry candidate")
     signatures: dict[tuple[str, Location], ProducerValueSignature] = {}
     for sensor in candidate.sensors.sensors:
         key = (sensor.fact_type, sensor.where)

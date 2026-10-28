@@ -10,8 +10,6 @@ from ..contracts.instants import EvidenceInstant, parse_instant
 
 
 def _declared_keys(keys: tuple[FactIdentityKey, ...]) -> frozenset[FactIdentityKey]:
-    if type(keys) is not tuple:
-        raise TypeError("Previous-cycle declarations require an immutable tuple")
     result: set[FactIdentityKey] = set()
     for key in keys:
         if type(key) is not FactIdentityKey:
@@ -54,8 +52,6 @@ class PreviousCycleOwner:
 
     def install_pre_hydrated(self, snapshot: PreviousCycleSnapshot) -> None:
         """Install a startup-validated clean snapshot before the first DAG."""
-        if type(snapshot) is not PreviousCycleSnapshot:
-            raise TypeError("Pre-hydration requires a frozen previous-cycle snapshot")
         if self._last_cycle_id != 0 or self._hydrated:
             raise RuntimeError("Previous-cycle pre-hydration is only for bootstrap")
         if snapshot.declared != self._declared:
@@ -120,8 +116,6 @@ class PreviousCycleOwner:
         if type(cycle_id) is not int or cycle_id <= self._last_cycle_id:
             raise ValueError("Completed cycle id must increase")
         parse_instant(completed_at)
-        if type(final_facts) is not tuple:
-            raise TypeError("Final state inventory requires an immutable tuple")
         if len(final_facts) != len(self._declared):
             raise ValueError("Final state inventory must cover every declared key")
         result: dict[FactIdentityKey, HouseFact] = {}

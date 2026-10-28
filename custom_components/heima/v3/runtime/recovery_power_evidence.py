@@ -27,8 +27,6 @@ class PowerRecoveryObservation:
             raise ValueError("Power baseline outside recovery observation set")
         if not self.unavailable_or_changed_at_first_read <= self.baselined_members:
             raise ValueError("Power changes require checkpoint baselines")
-        if type(self.power_off_to_on_during_downtime) is not bool:
-            raise TypeError("Power transition evidence must be boolean")
 
 
 def assess_power_recovery_evidence(

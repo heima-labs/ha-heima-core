@@ -63,10 +63,6 @@ class EventClaimAdmission:
     def __init__(
         self, producers: ComposedFactProducers, diagnostics: ProducerDiagnosticLedger
     ) -> None:
-        if type(producers) is not ComposedFactProducers:
-            raise TypeError("Event admission needs composed producers")
-        if type(diagnostics) is not ProducerDiagnosticLedger:
-            raise TypeError("Event admission needs a producer diagnostic ledger")
         self._composition = producers
         self._claims = producers.event_by_key
         self._diagnostics = diagnostics
@@ -81,8 +77,6 @@ class EventClaimAdmission:
     ) -> bool:
         """Reject an undeclared exact key or wrong owner with one indexed lookup."""
         validate_fact_type(fact_type)
-        if type(where) is not Location:
-            raise TypeError("Event admission needs an exact Location")
         Location.__post_init__(where)
         if type(producer_id) is not str or not producer_id:
             raise ValueError("Event admission needs a nonempty producer id")

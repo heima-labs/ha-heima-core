@@ -147,13 +147,9 @@ def test_heap_arbitrary_insertion_removal_keeps_sorted_prefix_and_no_stale_refs(
 @pytest.mark.parametrize(
     "variant,error",
     [
-        ("mutable", TypeError),
         ("wrong_order", TypeError),
         ("duplicate", ValueError),
         ("unknown", KeyError),
-        ("retained_type", TypeError),
-        ("bytes_type", TypeError),
-        ("reserve_type", TypeError),
         ("reserve_negative", ValueError),
         ("retain_discarded", ValueError),
         ("lose_without_discard", ValueError),

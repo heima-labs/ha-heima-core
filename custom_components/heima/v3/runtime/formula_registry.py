@@ -74,11 +74,7 @@ class ResolvedFormulaPlan:
     destination_rule: Literal["join", "first_input"] = "join"
 
     def __post_init__(self) -> None:
-        if type(self.output_contract) is not FactValueContract:
-            raise TypeError("Formula plan needs a concrete output value contract")
         self.output_contract.__post_init__()
-        if type(self.permitted_previous_positions) is not frozenset:
-            raise TypeError("Formula self-memory positions must be immutable")
         if any(type(index) is not int or index < 0 for index in self.permitted_previous_positions):
             raise ValueError("Formula self-memory positions must be nonnegative integers")
         if self.destination_rule not in ("join", "first_input"):
@@ -96,8 +92,6 @@ class StagedFormulaInput:
     correlation_group: str | None = None
 
     def __post_init__(self) -> None:
-        if type(self.contract) is not FactValueContract:
-            raise TypeError("Formula input needs a concrete fact value contract")
         self.contract.__post_init__()
         if self.producer_kind not in ("sensor", "fusion", "core", "extension"):
             raise ValueError("Formula input has an unknown producer kind")
@@ -221,8 +215,6 @@ class CoreFormulaRegistry:
     def register(self, formula: RegisteredFormula) -> None:
         if self._frozen is not None:
             raise RuntimeError("Formula registry is frozen")
-        if type(formula) is not RegisteredFormula:
-            raise TypeError("Core formula registry requires a concrete registration")
         formula.__post_init__()
         if formula.formula_id in self._entries:
             raise ValueError("Duplicate core formula id")

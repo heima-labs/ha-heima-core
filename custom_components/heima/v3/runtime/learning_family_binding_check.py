@@ -43,10 +43,6 @@ def check_sample_binding_family(
     binding: StagedSampleBindingShape, registered: RegisteredBindingValidator
 ) -> FamilyCheckedSampleBinding:
     """Run the type gate; retention and full learner admission remain separate."""
-    if type(binding) is not StagedSampleBindingShape:
-        raise TypeError("Family check needs an assembled SampleBinding shape")
-    if type(registered) is not RegisteredBindingValidator:
-        raise TypeError("Family check needs a registered core binding validator")
     RegisteredBindingValidator.__post_init__(registered)
     if type(binding.outcome) is NoOutcome and not registered.permits_no_outcome:
         raise ValueError("Learning family does not permit NoOutcome")

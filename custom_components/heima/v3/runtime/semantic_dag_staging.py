@@ -29,10 +29,6 @@ class SemanticDAGNode:
         if type(self.resolver_id) is not str or not self.resolver_id:
             raise ValueError("Semantic resolver id must be nonempty text")
         canonical_json_bytes(self.resolver_id)
-        if type(self.output) is not StaticStateClaim:
-            raise TypeError("Semantic DAG output requires a staged state claim")
-        if type(self.same_cycle_upstream_claims) is not tuple:
-            raise TypeError("Semantic DAG inputs require an immutable tuple")
         for key in self.same_cycle_upstream_claims:
             if type(key) is not tuple or len(key) != 2:
                 raise TypeError("Semantic DAG input requires an exact claim key")
@@ -52,8 +48,6 @@ class StagedSemanticDAG:
 
 def stage_semantic_dag(nodes: tuple[SemanticDAGNode, ...]) -> StagedSemanticDAG:
     """Reject absent/duplicate exact claims and cycles; tie-break by resolver id."""
-    if type(nodes) is not tuple:
-        raise TypeError("Semantic DAG candidate requires an immutable tuple")
     by_id: dict[str, SemanticDAGNode] = {}
     producer_by_claim: dict[SemanticClaimKey, str] = {}
     for node in nodes:

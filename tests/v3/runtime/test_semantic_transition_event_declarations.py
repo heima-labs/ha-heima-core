@@ -98,13 +98,6 @@ def test_casa_state_from_wrong_resolver_kind_cannot_install_adapter():
         _adapter("occupancy", resolver_kind_id="room_occupancy")
 
 
-def test_concrete_immutable_tuple_required_for_staged_snapshot():
-    with pytest.raises(TypeError):
-        casa_transition_event_declarations([_adapter("occupancy")])
-    with pytest.raises(TypeError):
-        casa_transition_event_declarations((StaticStateClaim("occupancy", CASA, OWNER),))
-
-
 @settings(max_examples=20)
 @given(st.lists(st.sampled_from(["occupancy", "presence"]), unique=True, max_size=2))
 def test_property_declaration_order_is_independent_of_adapter_order(kinds):

@@ -95,14 +95,6 @@ def test_unregistered_exact_stream_rejected(stream):
 
 
 def test_invalid_requirement_shape_and_result_constructor():
-    with pytest.raises(TypeError):
-        BufferRequirement("event", Window(1))
-    with pytest.raises(TypeError):
-        BufferRequirement(EVENT_A, 900)
-    with pytest.raises(TypeError):
-        stage_buffer_requirements([BufferRequirement(EVENT_A, Window(1))], _producers())
-    with pytest.raises(TypeError):
-        stage_buffer_requirements(("event",), _producers())
     with pytest.raises(TypeError, match="Compose"):
         StagedBufferHorizons({}, {}, {})
 

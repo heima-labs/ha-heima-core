@@ -10,8 +10,6 @@ def layer2_fusion_registrations(
     candidate: RegistryCandidate,
 ) -> tuple[VariableRouteStateProducerRegistration, ...]:
     """Keep the evaluated input route dynamic while freezing rule semantics."""
-    if type(candidate) is not RegistryCandidate:
-        raise TypeError("Fusion registrations need a staged Layer-2 candidate")
     declared = frozenset(candidate.producers.state_claims)
     registrations: list[VariableRouteStateProducerRegistration] = []
     for rule in candidate.fusions.rules:

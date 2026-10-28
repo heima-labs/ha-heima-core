@@ -29,8 +29,6 @@ class RecoveryTargets:
     """Stage only accepted target changes; no command or disk write happens here."""
 
     def __init__(self, restored: tuple[RecoveryTargetSnapshot, ...] = ()) -> None:
-        if type(restored) is not tuple:
-            raise TypeError("Recovery targets require an immutable tuple")
         self._targets: dict[RecoveryChannelKey, RecoveryTargetSnapshot] = {}
         for target in restored:
             if type(target) is not RecoveryTargetSnapshot:
@@ -45,8 +43,6 @@ class RecoveryTargets:
 
     def accept_update(self, update: RecoveryTargetSnapshot) -> TargetUpdateDisposition:
         """Merge touched facets, or omit the channel if its envelope cannot fit."""
-        if type(update) is not RecoveryTargetSnapshot:
-            raise TypeError("Recovery update requires a typed target")
         update.__post_init__()
         key = (update.actuator_id, update.controlled_channel)
         previous = self._targets.get(key)

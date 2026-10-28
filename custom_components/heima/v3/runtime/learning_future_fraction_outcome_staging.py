@@ -62,8 +62,6 @@ def stage_future_state_fraction_outcome(
     zone_ids: frozenset[str],
 ) -> StagedFutureStateFractionOutcome:
     """Validate one future fraction target without reading or inventing history."""
-    if type(outcome) is not FutureStateFractionOutcome:
-        raise TypeError("Future fraction staging needs a concrete declaration")
     if type(outcome.horizon) is not Window:
         raise TypeError("Future fraction horizon must be a Window")
     Window(outcome.horizon.seconds)

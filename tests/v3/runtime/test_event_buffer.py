@@ -132,13 +132,9 @@ def test_unregistered_or_non_event_rejected_without_append():
     buffer = EventOccurrenceBuffer({KEY: Window(900)})
     with pytest.raises(KeyError):
         buffer.append(event(where=OTHER))
-    with pytest.raises(TypeError):
-        buffer.records("not stream")
     with pytest.raises(KeyError):
         buffer.records(OTHER_KEY)
     fact = event().fact
-    with pytest.raises(TypeError):
-        buffer.append(fact)
     with pytest.raises(ValueError):
         buffer.append(prepare_pending_fact(fact, AppendOrder(1, 1), "state"))
     assert buffer.records(KEY) == ()

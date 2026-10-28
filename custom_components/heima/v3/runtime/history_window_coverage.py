@@ -43,8 +43,6 @@ class HistoryContinuityEvidence:
 
     def __post_init__(self) -> None:
         parse_instant(self.observing_since)
-        if type(self.process_gaps) is not tuple:
-            raise TypeError("Process gaps must be immutable")
         for gap in self.process_gaps:
             if type(gap) is not ObservationGap:
                 raise TypeError("Process gap must be typed")
@@ -53,8 +51,6 @@ class HistoryContinuityEvidence:
             self.stream_metadata_trustworthy, Mapping
         ):
             raise TypeError("Stream coverage needs mappings")
-        if type(self.process_metadata_trustworthy) is not bool:
-            raise TypeError("Process metadata trust must be boolean")
         for stream, gaps in self.stream_gaps.items():
             if type(stream) not in (StateBufferStream, EventBufferStream):
                 raise TypeError("Stream gap key must be typed")

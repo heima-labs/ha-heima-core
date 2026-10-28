@@ -37,8 +37,6 @@ class HistoryWindowEvidence:
             "truncated",
         ):
             raise ValueError("History capture needs a retention coverage verdict")
-        if type(self.observation_coverage) is not ObservationCoverage:
-            raise TypeError("History capture needs observation coverage")
         ObservationCoverage.__post_init__(self.observation_coverage)
 
 
@@ -68,8 +66,6 @@ def capture_frozen_history_view(
     trustworthy coverage verdict per requirement. This adapter never infers
     continuity from missing records or opens the durable store.
     """
-    if type(barrier) is not CycleInputBarrier:
-        raise TypeError("History capture needs a cycle barrier")
     CycleInputBarrier.__post_init__(barrier)
     if not isinstance(declarations, Mapping) or not isinstance(evidence, Mapping):
         raise TypeError("History capture needs declaration and evidence mappings")

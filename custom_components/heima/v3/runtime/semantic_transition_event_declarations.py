@@ -21,8 +21,6 @@ class StagedCasaTransitionAdapter:
     resolver_kind_id: str
 
     def __post_init__(self) -> None:
-        if type(self.state_output) is not StaticStateClaim:
-            raise TypeError("Casa transition adapter needs a staged state output")
         if self.state_output.where != _CASA:
             raise ValueError("Casa transition adapter needs a reviewed casa state output")
         if self.state_output.fact_type not in _EPISODES_BY_STATE:
@@ -35,8 +33,6 @@ def casa_transition_event_declarations(
     adapters: tuple[StagedCasaTransitionAdapter, ...],
 ) -> tuple[EventProducerDeclaration, ...]:
     """Declare only installed adapters, using their staged persistent owner."""
-    if type(adapters) is not tuple:
-        raise TypeError("Casa transition adapters need an immutable tuple")
     seen: set[str] = set()
     declarations: list[EventProducerDeclaration] = []
     for adapter in adapters:

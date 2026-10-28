@@ -9,8 +9,6 @@ type DurableWriteResult = Literal["committed", "failed", "uncertain"]
 
 
 def _write_kind(kind: str) -> None:
-    if type(kind) is not str:
-        raise TypeError("Write kind requires a primitive string")
     if not kind:
         raise ValueError("Write kind must be nonempty")
     canonical_json_bytes(kind)
@@ -35,8 +33,6 @@ class DurableWriteOutcome:
             raise TypeError("Write outcome requires a primitive string")
         if self.outcome not in ("committed", "failed", "uncertain"):
             raise ValueError("Unknown durable write outcome")
-        if type(self.retained) is not bool:
-            raise TypeError("Retained failed-work state requires a boolean")
 
 
 class PersistenceHealth:
@@ -48,8 +44,6 @@ class PersistenceHealth:
     """
 
     def __init__(self, write_kinds: tuple[str, ...]) -> None:
-        if type(write_kinds) is not tuple:
-            raise TypeError("Write inventory requires an immutable tuple")
         for kind in write_kinds:
             _write_kind(kind)
         self._kinds = frozenset(write_kinds)

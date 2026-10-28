@@ -49,8 +49,6 @@ class StagedSemanticLayer2Input:
         if type(self.binding) is not SemanticInputBinding or self.binding.origin != "layer2":
             raise TypeError("Semantic Layer-2 input needs a Layer-2 binding")
         SemanticInputBinding.__post_init__(self.binding)
-        if type(self.required_contract) is not FactValueContract:
-            raise TypeError("Semantic Layer-2 input needs a value contract")
         FactValueContract.__post_init__(self.required_contract)
 
 
@@ -81,8 +79,6 @@ def stage_semantic_static_candidate(
     This candidate has no runtime evaluator or activation authority. It
     validates only definitions supported by the current fixed stagers.
     """
-    if type(layer2) is not RegistryCandidate:
-        raise TypeError("Semantic staging needs a registry candidate")
     if type(definitions) is not tuple or type(indirect_contracts) is not tuple:
         raise TypeError("Semantic staging needs immutable definition and contract snapshots")
     # Validate the full signal registry even when it routes to no enabled claim.

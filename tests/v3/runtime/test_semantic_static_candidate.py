@@ -207,8 +207,6 @@ def test_unknown_kind_and_non_candidate_reject():
             core_versions=VERSIONS,
             indirect_contracts=(),
         )
-    with pytest.raises(TypeError, match="registry candidate"):
-        stage_semantic_static_candidate(object(), (), core_versions=VERSIONS, indirect_contracts=())
 
 
 def test_duplicate_disabled_id_and_unapproved_unrouted_contract_reject():

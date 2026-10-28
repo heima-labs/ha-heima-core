@@ -213,21 +213,8 @@ def test_production_registration_rejects_test_and_legacy_sources(source):
 
 
 def test_registration_and_preparation_validate_concrete_shapes():
-    with pytest.raises(TypeError):
-        FixedStateProducerRegistration(None, SOURCE)
-    with pytest.raises(TypeError):
-        FixedStateProducerRegistration(CLAIM, None)
     with pytest.raises(ValueError):
         FixedStateProducerRegistration(CLAIM, replace(SOURCE, source_id="\ud800"))
-    prepared = generation()
-    with pytest.raises(TypeError):
-        prepare_state_producer_generation(None, prepared.composition, ())
-    with pytest.raises(TypeError):
-        prepare_state_producer_generation(prepared.manifest, None, ())
-    with pytest.raises(TypeError):
-        prepare_state_producer_generation(prepared.manifest, prepared.composition, [])
-    with pytest.raises(TypeError):
-        prepare_state_producer_generation(prepared.manifest, prepared.composition, (None,))
 
 
 def test_unclaimed_wrong_owner_and_duplicate_registrations_reject():
@@ -255,15 +242,12 @@ def test_unclaimed_wrong_owner_and_duplicate_registrations_reject():
 def test_binding_requires_prepared_identity_owner_and_reader():
     prepared = generation()
     for invalid in (
-        None,
         StaticStateClaim("other", CLAIM.where, CLAIM.owner_id),
         StaticStateClaim(CLAIM.fact_type, Location("casa"), CLAIM.owner_id),
         StaticStateClaim(CLAIM.fact_type, CLAIM.where, "other"),
     ):
         with pytest.raises((TypeError, ValueError)):
             prepared.bind(invalid, lambda: prepared)
-    with pytest.raises(TypeError):
-        prepared.bind(CLAIM, None)
     empty = prepare_state_producer_generation(prepared.manifest, prepared.composition, ())
     with pytest.raises(ValueError):
         empty.bind(CLAIM, lambda: empty)

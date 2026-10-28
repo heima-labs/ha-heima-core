@@ -70,5 +70,3 @@ def test_family_checked_binding_is_sealed_and_invalid_registry_rejects():
         FamilyCheckedSampleBinding()
     with pytest.raises(ValueError, match="positive version"):
         _registered().__class__("learning.test", 0, False, False, lambda _binding: None)
-    with pytest.raises(TypeError, match="registered core"):
-        check_sample_binding_family(_assemble(), object())

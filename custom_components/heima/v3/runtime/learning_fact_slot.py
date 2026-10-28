@@ -20,8 +20,6 @@ class FactSlot:
 
     def __post_init__(self) -> None:
         validate_fact_type(self.fact_type)
-        if type(self.where) is not Location:
-            raise TypeError("FactSlot needs an exact Location")
         Location.__post_init__(self.where)
 
 

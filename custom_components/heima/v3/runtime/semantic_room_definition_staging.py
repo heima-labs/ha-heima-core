@@ -42,8 +42,6 @@ def stage_room_occupancy_definitions(
     Optional indirect signals are staged separately by exact contract routes.
     This step neither activates a semantic generation nor reads runtime facts.
     """
-    if type(definitions) is not tuple:
-        raise TypeError("Semantic definitions need an immutable tuple")
     if not isinstance(core_versions, Mapping) or not isinstance(layer2_value_contracts, Mapping):
         raise TypeError("Room semantic staging needs core and Layer-2 inventories")
     if type(registered_room_ids) is not frozenset or any(

@@ -23,8 +23,6 @@ def compare_semantic_layer2_input_impacts(
     Semantic-origin upstream claims require a separate Layer-4 signature
     comparison and are intentionally outside this Layer-2 projection.
     """
-    if type(active_semantic) is not StagedSemanticStaticCandidate:
-        raise TypeError("Semantic impact needs a staged active semantic candidate")
     inputs = active_semantic.layer2_inputs
     if type(inputs) is not tuple:
         raise TypeError("Semantic impact needs immutable staged inputs")
@@ -58,8 +56,6 @@ def compare_semantic_input_impacts(
     candidates by their owners. The result is the Layer-4 part of a future
     complete composed impact record, not a full cross-layer preview.
     """
-    if type(candidate_semantic) is not StagedSemanticStaticCandidate:
-        raise TypeError("Semantic impact needs a staged candidate generation")
     lower = compare_semantic_layer2_input_impacts(active_semantic, active_layer2, candidate_layer2)
     upstream = compare_semantic_upstream_input_impacts(
         active_semantic,

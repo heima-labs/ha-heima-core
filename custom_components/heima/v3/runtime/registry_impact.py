@@ -63,8 +63,6 @@ def compare_layer2_candidates(
     """Find direct/derived Layer-2 changes without committing or activating."""
     if active is not None and type(active) is not RegistryCandidate:
         raise TypeError("Layer-2 impact needs an active registry candidate or None")
-    if type(candidate) is not RegistryCandidate:
-        raise TypeError("Layer-2 impact needs a staged registry candidate")
     old = _producers(active)
     new = _producers(candidate)
     direct = frozenset(

@@ -25,8 +25,6 @@ def resolve_fusion_inputs(
     in-memory views. The fallback must be built through a trusted staged
     producer; this function never admits or publishes it.
     """
-    if type(rule) is not FusionRule:
-        raise TypeError("Fusion input resolution requires a staged rule")
     if not callable(read_current) or not callable(read_previous) or not callable(unavailable):
         raise TypeError("Fusion input resolution requires in-memory read and fallback ports")
     resolved: list[HouseFact] = []
@@ -60,10 +58,6 @@ def resolve_fusion_from_live_state(
     unavailable: UnavailableFact,
 ) -> tuple[HouseFact, ...]:
     """Bind current state and sealed prior view without HA or storage reads."""
-    if type(states) is not StateAcceptanceCoordinator:
-        raise TypeError("Fusion current reads require the state coordinator")
-    if type(previous) is not PreviousCycleSnapshot:
-        raise TypeError("Fusion prior reads require a sealed snapshot")
 
     def read_current(ref: FactRef) -> HouseFact | None:
         transition = states.current(state_identity_key(ref.fact_type, ref.where))

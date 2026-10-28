@@ -31,8 +31,6 @@ def build_fusion_fact(
     correlation_id: str,
 ) -> FusionFactResult:
     """Build before queue admission; caller owns diagnostic and stability handoffs."""
-    if type(producer) is not VariableRouteStateProducer:
-        raise TypeError("Fusion needs a bound variable-route analyzer producer")
     producer.require_generation(generation)
     registration = producer.registration
     if (

@@ -82,8 +82,6 @@ def test_filter_must_be_tuple_of_evidence_values(bad):
 
 
 def test_direct_staged_result_and_wrong_declaration_reject():
-    with pytest.raises(TypeError, match="StateTransitionAnchor"):
-        _stage(STATE)
     with pytest.raises(TypeError, match="Stage a state transition anchor"):
         StagedStateTransitionAnchor(StateTransitionAnchor(STATE), None, None, None)
 

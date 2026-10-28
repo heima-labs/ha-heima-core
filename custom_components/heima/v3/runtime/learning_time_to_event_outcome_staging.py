@@ -33,8 +33,6 @@ def stage_time_to_event_outcome(
     zone_ids: frozenset[str],
 ) -> StagedTimeToEventOutcome:
     """Validate declaration only; right-censoring needs historical coverage."""
-    if type(outcome) is not TimeToEventOutcome:
-        raise TypeError("Time-to-event staging needs a concrete declaration")
     if type(outcome.horizon) is not Window:
         raise TypeError("Time-to-event horizon must be a Window")
     Window(outcome.horizon.seconds)

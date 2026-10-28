@@ -47,8 +47,6 @@ class FusionCycleOwner:
         forward: TransitionForward,
         on_deadline: FusionDeadlineDelivery,
     ) -> None:
-        if type(candidate) is not FusionCandidate:
-            raise TypeError("Fusion cycle requires a staged candidate")
         if type(states) is not StateAcceptanceCoordinator or type(scheduler) is not AtJobScheduler:
             raise TypeError("Fusion cycle requires state and elapsed-job owners")
         if not callable(forward) or not callable(on_deadline):
@@ -92,8 +90,6 @@ class FusionCycleOwner:
 
     def install_cutover_state(self, cutover: FusionCutoverState, generation_id: str) -> None:
         """Install prepared retained state before this owner runs any cycle."""
-        if type(cutover) is not FusionCutoverState:
-            raise TypeError("Fusion cutover requires prepared retained state")
         if not isinstance(cutover.runtime, Mapping):
             raise TypeError("Fusion cutover runtime requires a keyed state map")
         if type(generation_id) is not str or not generation_id:

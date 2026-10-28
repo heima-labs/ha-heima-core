@@ -44,11 +44,7 @@ class FactRef:
 
     def __post_init__(self) -> None:
         validate_fact_type(self.fact_type)
-        if type(self.where) is not Location:
-            raise TypeError("Fusion input requires a concrete Location")
         Location.__post_init__(self.where)
-        if type(self.previous_cycle) is not bool:
-            raise TypeError("Fusion temporal input flag must be boolean")
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,8 +140,6 @@ class FusionRule:
         ):
             raise TypeError("Fusion needs one closed core strategy")
         validate_fact_type(self.produces)
-        if type(self.where) is not Location:
-            raise TypeError("Fusion output requires a concrete Location")
         Location.__post_init__(self.where)
         if self.stability is not None:
             if type(self.stability) is Window:
@@ -443,8 +437,6 @@ def stage_fusion_candidates(
         raise TypeError("Fusion staging requires immutable rules and staged Sensors")
     if person_plan is not None and type(person_plan) is not PersonProducerPlan:
         raise TypeError("Household presence needs a derived Person producer plan")
-    if type(core_context_claims) is not tuple:
-        raise TypeError("Core context claims need an immutable tuple")
     if person_plan is not None:
         if not all(
             any(sensor is staged for staged in sensors.sensors) for sensor in person_plan.sensors

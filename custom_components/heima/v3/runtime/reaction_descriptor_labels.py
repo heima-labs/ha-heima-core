@@ -17,8 +17,6 @@ def validate_reaction_descriptor_labels(
     The Layer-5 catalog supplies its actual registered IDs. This check belongs
     to core resource loading, not a per-Reaction semantic fingerprint.
     """
-    if type(descriptor_ids) is not tuple:
-        raise TypeError("Reaction descriptor IDs need an immutable tuple")
     if any(type(identifier) is not str or not identifier for identifier in descriptor_ids):
         raise ValueError("Reaction descriptor IDs must be nonempty and unique")
     if len(descriptor_ids) != len(set(descriptor_ids)):

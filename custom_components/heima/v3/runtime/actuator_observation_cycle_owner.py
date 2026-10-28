@@ -46,12 +46,6 @@ class ActuatorObservationCycleOwner:
         event_buffer: EventOccurrenceBuffer,
         continuity: InProcessContinuity,
     ) -> None:
-        if type(lease) is not CycleLease:
-            raise TypeError("Observation owner needs a cycle lease")
-        if type(batch) is not LossFreeCycleOwner:
-            raise TypeError("Observation owner needs its loss-free cycle batch")
-        if type(state_buffer) is not StateTransitionBuffer:
-            raise TypeError("Observation owner needs a state transition buffer")
         coordinator.require_current_cycle(lease.state)
         for claim in actuator_channel_state_claims(actuators):
             state_buffer.effective_horizon(state_identity_key(claim.fact_type, claim.where))

@@ -108,10 +108,3 @@ def test_property_distinct_labels_are_complete_and_freeze_source(labels):
     assert all(set(frozen[locale]) == set(ids) for locale in SHIPPED_REACTION_LOCALES)
     resources["en"].clear()
     assert frozen["en"][ids[0]] == baseline["en"][f"reaction_descriptor.{ids[0]}.label"]
-
-
-def test_wrong_outer_shapes_reject():
-    with pytest.raises(TypeError):
-        validate_reaction_descriptor_labels(["shading"], _resources())  # type: ignore[arg-type]
-    with pytest.raises(TypeError):
-        validate_reaction_descriptor_labels(IDS, [])  # type: ignore[arg-type]

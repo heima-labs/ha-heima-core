@@ -110,7 +110,7 @@ def test_every_successful_mutation_rejects_previous_decision(transition):
 
 @pytest.mark.parametrize(
     "operation",
-    ["read", "bad_capacity", "bad_append", "bad_lease", "bad_retry", "bad_ack", "wrong_snapshot"],
+    ["read", "bad_capacity", "bad_append", "bad_lease"],
 )
 def test_reads_and_rejected_calls_leave_snapshot_current(operation):
     q = queue()

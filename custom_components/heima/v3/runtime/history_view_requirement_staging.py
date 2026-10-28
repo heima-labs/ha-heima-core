@@ -21,8 +21,6 @@ class StateBufferStream:
     key: FactIdentityKey
 
     def __post_init__(self) -> None:
-        if type(self.key) is not FactIdentityKey:
-            raise TypeError("State buffer stream needs a state identity key")
         object.__setattr__(self, "key", state_identity_key(self.key.fact_type, self.key.where))
 
 
@@ -33,8 +31,6 @@ class EventBufferStream:
 
     def __post_init__(self) -> None:
         validate_fact_type(self.fact_type)
-        if type(self.where) is not Location:
-            raise TypeError("Event buffer stream needs an exact Location")
         Location.__post_init__(self.where)
         object.__setattr__(
             self,
@@ -55,8 +51,6 @@ class HistoryViewRequirement:
     slice_kind: SliceKind
 
     def __post_init__(self) -> None:
-        if type(self.requirement_id) is not str:
-            raise TypeError("History requirement id needs a primitive string")
         if not self.requirement_id:
             raise ValueError("History requirement id must be nonempty")
         canonical_json_bytes(self.requirement_id)
@@ -66,8 +60,6 @@ class HistoryViewRequirement:
             EventBufferStream.__post_init__(self.stream)
         else:
             raise TypeError("History requirement needs a state or event stream")
-        if type(self.horizon) is not Window:
-            raise TypeError("History requirement needs a positive Window")
         object.__setattr__(self, "horizon", Window(self.horizon.seconds))
         if type(self.slice_kind) is not str or self.slice_kind not in (
             "state_timeline",

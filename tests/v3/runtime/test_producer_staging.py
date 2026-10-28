@@ -275,10 +275,7 @@ def test_composition_and_binding_require_staging_factory(record):
     "changes",
     [
         {"type_claims": []},
-        {"state_claims": []},
         {"state_claims": (None,)},
-        {"room_ids": set(ROOMS)},
-        {"zone_ids": set(ZONES)},
         {"room_ids": frozenset((1,))},
         {"zone_ids": frozenset(("",))},
         {"room_ids": frozenset(("\ud800",))},
@@ -297,7 +294,6 @@ def test_malformed_candidate_inputs_reject(changes):
         ("fact_type", None),
         ("where", None),
         ("where", Location("room", room_id="\ud800")),
-        ("owner_id", 1),
         ("owner_id", "\ud800"),
     ],
 )

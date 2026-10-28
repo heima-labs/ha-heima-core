@@ -33,8 +33,6 @@ class RecoveryFirstReads:
     ) -> None:
         if member not in self._members:
             raise ValueError("First recovery read is outside the pushed set")
-        if type(available) is not bool:
-            raise TypeError("First recovery read availability must be boolean")
         if member in self._seen:
             return
         self._seen.add(member)

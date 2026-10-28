@@ -26,8 +26,6 @@ class SampleSourceUse:
             raise ValueError("Sample source use has an unknown role")
         if type(self.use_id) is not str or not self.use_id:
             raise ValueError("Sample source use needs an id")
-        if type(self.source) is not ResolvedFactSlot:
-            raise TypeError("Sample source use needs a resolved FactSlot")
 
 
 def sample_source_uses(shape: StagedSampleBindingShape) -> tuple[SampleSourceUse, ...]:
@@ -36,8 +34,6 @@ def sample_source_uses(shape: StagedSampleBindingShape) -> tuple[SampleSourceUse
     The shape has not passed a learning-family validator. These uses cannot be
     promoted to an authoritative composed consumer inventory until it has.
     """
-    if type(shape) is not StagedSampleBindingShape:
-        raise TypeError("Sample source export needs a staged binding shape")
     uses: list[SampleSourceUse] = []
     if isinstance(shape.anchor, (StagedStateTransitionAnchor, StagedEventOccurrenceAnchor)):
         uses.append(SampleSourceUse(shape.binding_id, "anchor", "anchor", shape.anchor.source))

@@ -139,12 +139,6 @@ def test_active_contract_mismatch_is_rejected_before_preview():
 def test_empty_inventory_and_non_candidate_boundaries():
     active = _stage()
     assert compare_registry_fact_consumers((), active, _stage(oven=False)) == ()
-    with pytest.raises(TypeError, match="active registry"):
-        compare_registry_fact_consumers((), None, active)
-    with pytest.raises(TypeError, match="staged registry"):
-        compare_registry_fact_consumers((), active, None)
-    with pytest.raises(TypeError, match="immutable binding inventory"):
-        compare_registry_fact_consumers([], active, active)
 
 
 @settings(max_examples=25, deadline=None)

@@ -41,16 +41,14 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — P-12 runtime guard classification (in progress)
+## Current slice — P-12 runtime pass A complete
 
-The item-3 report counts 935 exact-type comparisons and 656 `raise TypeError`
-sites in `runtime/`. A dry-run removal of 539 simple type/TypeError guards
-caused 194 runtime test failures and 37 mypy errors (the checks also perform
-narrowing and are mixed with semantic validation). That dry run was fully
-reverted; the working tree is back at the verified item-3 commit. Classify
-functions and tests individually before editing the package. No item-4 code
-or tests have been committed. Next: runtime package cleanup, then storage,
-contracts and adapters/ha, each with full V3, Ruff, mypy and a lowered baseline.
+Removed 276 redundant annotated-subject type guards; kept two spec-owned value
+checks. The archived `FactRef.previous_cycle` flag is checked at storage decode.
+Deleted 64 misuse-only test cases. Full V3: 4,728 passed (seed 3145); Ruff
+lint/format and mypy on 268 sources passed. Baseline 1,677 guards / 41
+unimported modules. Evidence: `testing/CODE_REVIEW_P12_RUNTIME_PASS_A.md`.
+Next: runtime pass B (typed loop elements), then C and D; one commit each.
 
 ## Next action
 
@@ -191,6 +189,8 @@ Previously queued C1 work (on hold until item 7 is resolved):
   until this is settled.
 
 ## Recently completed (newest first)
+
+- P-12 runtime pass A (`testing/CODE_REVIEW_P12_RUNTIME_PASS_A.md`).
 
 - Code-economy script and baseline (`28ea31da`).
 

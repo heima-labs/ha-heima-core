@@ -42,8 +42,6 @@ class ResponseIngress:
         *,
         monotonic_deadline_ns: int | None,
     ) -> None:
-        if type(declaration) is not ResponseRequestDeclaration:
-            raise TypeError("Response ingress needs a typed declaration")
         declaration.__post_init__()
         if declaration.request_id in self._closed:
             raise ValueError("Closed response request id cannot reopen")

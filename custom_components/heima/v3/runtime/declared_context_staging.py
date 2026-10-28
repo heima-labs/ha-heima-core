@@ -65,8 +65,6 @@ class GuestStayDefaults:
     guest_room_ids: tuple[str, ...]
 
     def __post_init__(self) -> None:
-        if type(self.guest_room_ids) is not tuple:
-            raise TypeError("Guest room defaults require an immutable tuple")
         if any(type(room_id) is not str or not room_id for room_id in self.guest_room_ids):
             raise ValueError("Guest room defaults need nonempty room ids")
         if self.guest_room_ids != tuple(sorted(set(self.guest_room_ids))):

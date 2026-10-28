@@ -49,10 +49,6 @@ def queued_fact_bytes(fact: HouseFact, order: AppendOrder) -> bytes:
     stores these bytes once and includes pending continuity/loss metadata bytes
     separately. Returning bytes does not enqueue, acknowledge, or permit replay.
     """
-    if type(fact) is not HouseFact:
-        raise TypeError("Queue accounting requires a concrete HouseFact")
-    if type(order) is not AppendOrder:
-        raise TypeError("Queue accounting requires a concrete AppendOrder")
     AppendOrder.__post_init__(order)
     return canonical_json_bytes({"fact": fact, "order": order})
 
@@ -66,8 +62,6 @@ class RetryEvictionCandidate:
     state_key: FactIdentityKey | None = None
 
     def __post_init__(self) -> None:
-        if type(self.order) is not AppendOrder:
-            raise TypeError("Eviction candidate requires AppendOrder")
         AppendOrder.__post_init__(self.order)
         if type(self.kind) is not str:
             raise TypeError("Queue item kind must be a primitive string")
@@ -104,8 +98,6 @@ def retry_eviction_priority(
     snapshot/late receipt remains that owner's responsibility. A single oversized
     incoming item is handled immediately by that owner, not by this partition.
     """
-    if type(candidates) is not tuple:
-        raise TypeError("Eviction selection requires an immutable candidate snapshot")
     previous: tuple[int, int] | None = None
     for candidate in candidates:
         if type(candidate) is not RetryEvictionCandidate:

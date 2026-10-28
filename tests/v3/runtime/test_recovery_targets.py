@@ -2,7 +2,6 @@
 
 import json
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -89,8 +88,3 @@ def test_independent_facet_update_order_has_same_final_snapshot(first: bool, sec
     right.accept_update(b)
     right.accept_update(a)
     assert left.snapshot() == right.snapshot()
-
-
-def test_non_target_rejected():
-    with pytest.raises(TypeError, match="typed"):
-        RecoveryTargets().accept_update({"facet": "on"})

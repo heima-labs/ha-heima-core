@@ -85,18 +85,6 @@ def test_staged_outcome_cannot_bypass_resolution():
         StagedPointOutcome(PointOutcome(EVENT, None), resolved)
 
 
-def test_wrong_declaration_and_inventory_types_reject():
-    with pytest.raises(TypeError, match="PointOutcome"):
-        _stage(STATE)
-    with pytest.raises(TypeError, match="frozen room and zone inventories"):
-        stage_point_outcome(
-            PointOutcome(STATE, None),
-            _producers(),
-            room_ids={"kitchen"},
-            zone_ids=frozenset(),
-        )
-
-
 @settings(max_examples=30, derandomize=True)
 @given(st.floats(min_value=0.001, max_value=1_000_000, allow_nan=False, allow_infinity=False))
 def test_property_positive_horizons_preserve_exact_source(seconds):

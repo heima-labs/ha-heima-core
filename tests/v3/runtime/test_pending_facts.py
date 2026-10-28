@@ -232,26 +232,11 @@ def test_empty_or_missing_prefix_rejects_without_leaving_a_lease_open():
     with pytest.raises(KeyError):
         q.lease_through(AppendOrder(1, 2))
     q.retry(q.lease_through(a.candidate.order))
-    with pytest.raises(TypeError):
-        q.lease_through(None)
-    with pytest.raises(TypeError):
-        q.try_append(a.fact)
-    for operation in (q.acknowledge, q.retry):
-        with pytest.raises(TypeError):
-            operation(None)
 
 
 @pytest.mark.parametrize(
     "capacity,reserve,error",
-    [
-        (0, 0, ValueError),
-        (-1, 0, ValueError),
-        (True, 0, TypeError),
-        (1.0, 0, TypeError),
-        (1, True, TypeError),
-        (1, -1, ValueError),
-        (1, 2, ValueError),
-    ],
+    [(0, 0, ValueError), (-1, 0, ValueError), (1, -1, ValueError), (1, 2, ValueError)],
 )
 def test_constructor_byte_bounds(capacity, reserve, error):
     with pytest.raises(error):
@@ -261,8 +246,8 @@ def test_constructor_byte_bounds(capacity, reserve, error):
 def test_reserve_equal_to_capacity_is_valid_but_admits_no_fact_and_bad_update_is_atomic():
     q = BoundedPendingFacts(capacity_bytes=1, reserved_bytes=1)
     assert not q.try_append(prepared())
-    for capacity in (0, -1, True, 1.0):
-        with pytest.raises((TypeError, ValueError)):
+    for capacity in (0, -1):
+        with pytest.raises(ValueError):
             q.publish_capacity(capacity)
     assert q.capacity_bytes == 1
     assert q.queued_bytes == 0

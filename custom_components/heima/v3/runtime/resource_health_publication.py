@@ -17,10 +17,6 @@ class RuntimeResourceHealthPublisher:
         pending: BoundedPendingFacts,
         project_health: Callable[[RuntimeHealthSnapshot], None],
     ) -> None:
-        if type(owner) is not RuntimeResourceHealthOwner:
-            raise TypeError("Resource publication needs its health owner")
-        if type(pending) is not BoundedPendingFacts:
-            raise TypeError("Resource publication needs its pending queue")
         if not callable(project_health):
             raise TypeError("Resource publication needs the Layer-8 projection port")
         self._owner = owner

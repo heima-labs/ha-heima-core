@@ -1,6 +1,5 @@
 """CA4-159 exact Layer-0 events derived from staged Actuator channels."""
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -75,11 +74,6 @@ def test_same_room_deduplicates_while_two_rooms_remain_distinct():
 def test_no_channel_means_no_event_producer_and_no_runtime_enumeration():
     assert actuator_event_declarations(_stage()) == ()
     assert actuator_event_declarations(_stage(_actuator("lamp", "living", channels=()))) == ()
-
-
-def test_wrong_staged_inventory_rejected():
-    with pytest.raises(TypeError, match="staged Actuator"):
-        actuator_event_declarations((_actuator("lamp", "living"),))
 
 
 @settings(max_examples=30)

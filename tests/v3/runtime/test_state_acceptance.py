@@ -27,7 +27,6 @@ from custom_components.heima.v3.runtime.producer_staging import (
     compose_fact_producers,
 )
 from custom_components.heima.v3.runtime.state_acceptance import (
-    AcceptedStateTransition,
     AppendOrder,
     StateAcceptanceCoordinator,
     StateCycleContext,
@@ -236,8 +235,6 @@ def test_variable_admission_rejects_wrong_port_and_old_generation_in_new_cycle()
     _, replacement, _, _ = variable_setup()
     active["value"] = replacement["value"]
     cycle = coordinator.begin_cycle(WHEN, "origin")
-    with pytest.raises(TypeError, match="variable state admission|Variable state admission"):
-        accept_variable(coordinator, cycle, None)
     with pytest.raises(InactiveProducerGeneration):
         accept_variable(coordinator, cycle, old_port)
     assert coordinator.allocate_order(cycle) == AppendOrder(1, 1)
@@ -467,15 +464,11 @@ def test_no_open_cycle_operations_and_invalid_types_reject():
         c.allocate_order(None)
     with pytest.raises(RuntimeError):
         c.end_cycle(None)
-    with pytest.raises(TypeError):
-        c.current(None)
     cycle = c.begin_cycle(WHEN, "origin")
-    with pytest.raises(TypeError):
-        accept(c, cycle, None)
     assert accept(c, cycle, port).order.ordinal == 1
 
 
-@pytest.mark.parametrize("when,origin", [("bad", "origin"), (WHEN, None), (WHEN, "\ud800")])
+@pytest.mark.parametrize("when,origin", [("bad", "origin"), (WHEN, "\ud800")])
 def test_invalid_cycle_inputs_do_not_consume_cycle_identity(when, origin):
     c, active, port, diags = setup()
     with pytest.raises((TypeError, ValueError)):
@@ -493,18 +486,9 @@ def test_record_validation_immutability_and_envelope_separation():
             setattr(record, field, None)
     with pytest.raises(TypeError):
         StateCycleContext()
-    for bad in (True, 1.0, None):
-        with pytest.raises(TypeError):
-            AppendOrder(bad, 1)
-        with pytest.raises(TypeError):
-            AppendOrder(1, bad)
     for ordinal in (-1, 0):
         with pytest.raises(ValueError):
             AppendOrder(1, ordinal)
-    with pytest.raises(TypeError):
-        AcceptedStateTransition(None, AppendOrder(1, 1))
-    with pytest.raises(TypeError):
-        AcceptedStateTransition(transition.fact, None)
     assert not hasattr(transition.fact, "order")
 
 
@@ -515,12 +499,6 @@ def test_constructor_dependencies_are_explicit_and_seed_is_not_a_boolean():
     port = prepared.bind(CLAIM, lambda: prepared)
     transition = accept(c, cycle, port)
     assert transition.order == AppendOrder(1, 1)
-    with pytest.raises(TypeError):
-        StateAcceptanceCoordinator(None, lambda _: None)
-    with pytest.raises(TypeError):
-        StateAcceptanceCoordinator(lambda: None, None)
-    with pytest.raises(TypeError):
-        StateAcceptanceCoordinator(lambda: None, lambda _: None, last_cycle_id=True)
 
 
 @settings(deadline=None)

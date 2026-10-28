@@ -35,8 +35,6 @@ def stage_event_window_outcome(
     zone_ids: frozenset[str],
 ) -> StagedEventWindowOutcome:
     """Validate one event outcome declaration before history is read."""
-    if type(outcome) is not EventWindowOutcome:
-        raise TypeError("Event window outcome needs a concrete declaration")
     if type(outcome.horizon) is not Window:
         raise TypeError("Event window horizon must be a Window")
     Window(outcome.horizon.seconds)

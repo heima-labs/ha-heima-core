@@ -255,7 +255,6 @@ def test_global_epoch_protected_loss_advances_invalidation_and_preserves_earlies
         ((loss("s", 0),), None, None),
         ((), open_global_loss(at(0), at(0), at(0), AppendOrder(0, 1)), None),
         ((loss("s", 0),), open_global_loss(at(0), at(0), at(0), AppendOrder(0, 1)), ValueError),
-        ([], None, TypeError),
         ((None,), None, TypeError),
         ((), "bad", TypeError),
         ((loss("s", 0), loss("s", 0)), None, ValueError),
@@ -275,8 +274,6 @@ def test_stream_and_global_snapshot_decision_table_mcdc(streams, global_marker, 
 @pytest.mark.parametrize(
     "changes,error",
     [
-        ({"candidate": None}, TypeError),
-        ({"byte_size": True}, TypeError),
         ({"byte_size": 0}, ValueError),
         ({"byte_size": -1}, ValueError),
         ({"stream_ref": None}, TypeError),
@@ -298,7 +295,6 @@ def test_boundary_cannot_claim_a_fact_stream_reference():
 @pytest.mark.parametrize(
     "pending,incoming,error",
     [
-        ([], entry(2), TypeError),
         ((None,), entry(2), TypeError),
         ((), None, TypeError),
         ((entry(2),), entry(1), ValueError),

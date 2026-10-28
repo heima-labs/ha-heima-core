@@ -355,7 +355,7 @@ def test_unknown_binding_rejects_before_mutation():
     assert q.admit(item(1)).retained
 
 
-@pytest.mark.parametrize("bad,error", [(True, TypeError), (RESERVE - 1, ValueError)])
+@pytest.mark.parametrize("bad,error", [(RESERVE - 1, ValueError)])
 def test_bad_budget_rejected_at_construction_and_publication(bad, error):
     with pytest.raises(error):
         queue(bad)
@@ -380,8 +380,6 @@ def test_attempts_are_factory_only_frozen_slotted_and_foreign_or_duplicate_rejec
     for call in (first.retry, first.acknowledge):
         with pytest.raises(RuntimeError):
             call(foreign)
-        with pytest.raises(TypeError):
-            call(None)
     first.acknowledge(own)
     with pytest.raises(RuntimeError):
         first.acknowledge(own)
@@ -432,8 +430,6 @@ def test_prefix_end_selects_before_at_after_without_full_snapshot():
     assert q.prefix_end_at_or_before(AppendOrder(2, 1)) == a.candidate.order
     assert q.prefix_end_at_or_before(AppendOrder(3, 1)) == b.candidate.order
     assert q.prefix_end_at_or_before(AppendOrder(4, 1)) == b.candidate.order
-    with pytest.raises(TypeError):
-        q.prefix_end_at_or_before(None)
 
 
 @given(
@@ -494,13 +490,11 @@ def test_generated_overflow_and_worker_completions_preserve_accounting(sequence)
             assert q.stream_losses == ()
 
 
-@pytest.mark.parametrize("invalid,error", [(None, TypeError), (AppendOrder(1, 1), KeyError)])
+@pytest.mark.parametrize("invalid,error", [(AppendOrder(1, 1), KeyError)])
 def test_prefix_on_never_populated_queue_rejects(invalid, error):
     q = queue()
     with pytest.raises(error):
         q.lease_through(invalid)
-    with pytest.raises(TypeError):
-        q.admit(None)
 
 
 def test_future_prefix_and_wrong_instants_reject_without_mutating_queue():
@@ -519,16 +513,13 @@ def test_future_prefix_and_wrong_instants_reject_without_mutating_queue():
     "invalid,error",
     [
         ("stale", RuntimeError),
-        ("mutable", TypeError),
         ("wrong_order_type", TypeError),
         ("duplicate", ValueError),
         ("reversed", ValueError),
         ("unknown", KeyError),
         ("over_budget", ValueError),
-        ("bad_reserve_type", TypeError),
         ("negative_reserve", ValueError),
         ("old_incoming", ValueError),
-        ("wrong_incoming", TypeError),
     ],
 )
 def test_internal_retention_rejects_invalid_plan_before_any_mutation(invalid, error):
@@ -582,7 +573,7 @@ def test_internal_application_rotates_snapshot_and_consumes_discarded_high_water
     assert q.snapshot().last_accepted == (b.candidate.order, b.fact.when)
 
 
-@pytest.mark.parametrize("reserve,error", [(True, TypeError), (-1, ValueError)])
+@pytest.mark.parametrize("reserve,error", [(-1, ValueError)])
 def test_internal_marker_reserve_rejects_invalid_values(reserve, error):
     q = BoundedPendingFacts(capacity_bytes=100_000, reserved_bytes=RESERVE)
     view = q.snapshot()

@@ -36,8 +36,6 @@ def aggregate_event_consumer_impacts(
     candidate: ComposedFactProducers,
 ) -> tuple[ComposedImpactEntry, ...]:
     """Mark an existing event consumer breaking when its exact producer disappears."""
-    if type(bindings) is not tuple:
-        raise TypeError("Event consumer inventory needs an immutable tuple")
     if type(active) is not ComposedFactProducers or type(candidate) is not ComposedFactProducers:
         raise TypeError("Event impact needs staged producer inventories")
     seen: set[tuple[str, str, EventSourceClaim]] = set()

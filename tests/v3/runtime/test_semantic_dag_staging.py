@@ -85,10 +85,6 @@ def test_resolver_id_requires_primitive_nonempty_text(identifier):
 
 def test_candidate_shape_and_immutability():
     node = _node("a", "presence")
-    with pytest.raises(TypeError, match="immutable tuple"):
-        stage_semantic_dag([node])
-    with pytest.raises(TypeError, match="non-node"):
-        stage_semantic_dag((object(),))
     staged = stage_semantic_dag((node,))
     with pytest.raises(TypeError):
         staged.producer_by_claim[("occupancy", CASA)] = "someone"

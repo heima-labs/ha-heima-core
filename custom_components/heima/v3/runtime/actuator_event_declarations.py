@@ -9,8 +9,6 @@ def actuator_event_declarations(
     actuators: StagedActuatorInventory,
 ) -> tuple[EventProducerDeclaration, ...]:
     """Declare each channel room once for manual-control and hold events."""
-    if type(actuators) is not StagedActuatorInventory:
-        raise TypeError("Event derivation needs a staged Actuator inventory")
     rooms: set[Location] = set()
     for actuator in actuators.actuators:
         if not actuator.channels:

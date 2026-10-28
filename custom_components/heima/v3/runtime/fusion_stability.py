@@ -39,8 +39,6 @@ def rebase_unaffected_fusion_stability(
     state: FusionStabilityState, new_generation_id: str
 ) -> FusionStabilityState:
     """Carry one unchanged rule's pending elapsed deadline across a cutover."""
-    if type(state) is not FusionStabilityState:
-        raise TypeError("Fusion cutover needs a concrete stability state")
     if type(new_generation_id) is not str or not new_generation_id:
         raise ValueError("Fusion cutover needs a nonempty generation id")
     if new_generation_id == state.generation_id:

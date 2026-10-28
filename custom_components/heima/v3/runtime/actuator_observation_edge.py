@@ -132,11 +132,7 @@ class ActuatorObservationEdgeNormalizer:
         origin: VerifiedObservationOrigin,
     ) -> NormalizedActuatorObservationEdge | None:
         """Return an edge only when a canonical physical facet changes."""
-        if type(observation) is not CanonicalChannelObservation:
-            raise TypeError("Observation must be a canonical channel snapshot")
         observation.__post_init__()
-        if type(origin) is not VerifiedObservationOrigin:
-            raise TypeError("Observation needs verified origin classification")
         origin.__post_init__()
         key = (observation.actuator_id, observation.controlled_channel)
         current = self._channels.get(key)

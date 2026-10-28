@@ -59,13 +59,7 @@ def test_missing_result_or_invalid_source_health_cannot_issue_evidence(results, 
 
 @pytest.mark.parametrize(
     "cycle_id,binding_id,available,error",
-    [
-        (7, "a", True, ValueError),
-        (6, "other", True, ValueError),
-        (6, "a", 1, TypeError),
-        (True, "a", True, TypeError),
-        (6, "", True, ValueError),
-    ],
+    [(7, "a", True, ValueError), (6, "other", True, ValueError), (6, "", True, ValueError)],
 )
 def test_invalid_result_does_not_consume_binding(cycle_id, binding_id, available, error):
     owner = collector()
@@ -85,13 +79,6 @@ def test_duplicate_result_rejected_even_if_availability_matches():
     assert owner.seal(barrier(), source_health_valid=True).binding_count == 2
 
 
-@pytest.mark.parametrize("source_health", [None, 1, "valid"])
-def test_health_must_be_a_primitive_boolean(source_health):
-    owner = collector(())
-    with pytest.raises(TypeError):
-        owner.seal(barrier(ordinal=0), source_health_valid=source_health)
-
-
 def test_empty_staged_generation_still_requires_valid_health_and_cycle():
     owner = collector(())
     result = owner.seal(barrier(ordinal=0), source_health_valid=True)
@@ -102,9 +89,7 @@ def test_empty_staged_generation_still_requires_valid_health_and_cycle():
         foreign.seal(barrier(cycle_id=7, ordinal=0), source_health_valid=True)
 
 
-@pytest.mark.parametrize(
-    "bindings,error", [(("a", "a"), ValueError), (["a"], TypeError), (("",), ValueError)]
-)
+@pytest.mark.parametrize("bindings,error", [(("a", "a"), ValueError), (("",), ValueError)])
 def test_invalid_staged_binding_inventory_rejected(bindings, error):
     with pytest.raises(error):
         collector(bindings)

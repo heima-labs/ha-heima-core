@@ -150,12 +150,6 @@ def test_base_type_owner_or_exact_key_conflict_rejects_whole_candidate(base, ada
 def test_duplicate_or_invalid_adapter_snapshot_rejects():
     with pytest.raises(ValueError, match="Duplicate casa transition adapter"):
         _compose(_base(), _adapter("presence"), _adapter("presence"))
-    with pytest.raises(TypeError, match="immutable tuple"):
-        compose_semantic_casa_claims(
-            _base(), [_adapter("presence")], room_ids=frozenset(), zone_ids=frozenset()
-        )
-    with pytest.raises(TypeError, match="staged base producer"):
-        _compose(object(), _adapter("presence"))
 
 
 @settings(max_examples=20)

@@ -64,10 +64,6 @@ def compose_recovery_generation_handoff(
     channels: tuple[ResolvedRecoveryChannel, ...],
 ) -> RecoveryGenerationHandoff:
     """Stage the complete pushed set from the candidate's resolved declarations."""
-    if type(sensors) is not SensorCandidate:
-        raise TypeError("Recovery generation needs the staged Sensor candidate")
-    if type(channels) is not tuple:
-        raise TypeError("Recovery generation needs immutable resolved Actuator channels")
     members = []
     for sensor in sensors.sensors:
         role = sensor.recovery_observation

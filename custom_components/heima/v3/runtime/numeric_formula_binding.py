@@ -126,8 +126,6 @@ def validate_numeric_difference(
         or type(compiled) is not DifferenceConfiguration
     ):
         raise TypeError("Numeric difference needs a compiled Fusion binding")
-    if type(topology) is not FrozenTopologyView:
-        raise TypeError("Numeric difference needs frozen candidate Topology")
     if type(inputs) is not tuple or any(type(item) is not StagedFormulaInput for item in inputs):
         raise TypeError("Numeric difference needs staged Formula inputs")
     input_contracts = tuple(item.contract for item in inputs)
@@ -155,8 +153,6 @@ def validate_numeric_hysteresis(
         or type(compiled) is not HysteresisConfiguration
     ):
         raise TypeError("Numeric hysteresis needs a compiled Fusion binding")
-    if type(topology) is not FrozenTopologyView:
-        raise TypeError("Numeric hysteresis needs frozen candidate Topology")
     if type(inputs) is not tuple or any(type(item) is not StagedFormulaInput for item in inputs):
         raise TypeError("Numeric hysteresis needs staged Formula inputs")
     input_contracts = tuple(item.contract for item in inputs)
@@ -245,8 +241,6 @@ def compute_numeric_hysteresis(
 
 def register_core_numeric_formulas(registry: CoreFormulaRegistry) -> None:
     """Install the two closed numeric formulas during core bootstrap."""
-    if type(registry) is not CoreFormulaRegistry:
-        raise TypeError("Numeric formulas need a core Formula registry")
     registry.register(
         RegisteredFormula(
             "numeric.difference.v1",

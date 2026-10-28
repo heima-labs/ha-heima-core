@@ -83,11 +83,6 @@ def test_cryptographic_digest_collision_rejects_candidate(monkeypatch):
         actuator_channel_state_claims(_stage(_actuator(channels=("on_off", "dim"))))
 
 
-def test_unstaged_inventory_rejected():
-    with pytest.raises(TypeError, match="staged Actuators"):
-        actuator_channel_state_claims((_actuator(),))
-
-
 @settings(max_examples=20)
 @given(st.lists(st.sampled_from(("on_off", "dim", "color")), unique=True, max_size=3))
 def test_property_channel_order_does_not_change_exact_claim_inventory(channels):

@@ -30,8 +30,6 @@ def plan_calendar_refresh(
     declared_horizon: Window | None,
 ) -> CalendarRefreshPlan:
     """Zero-horizon Sensors still fetch a bounded window to detect boundaries."""
-    if type(snapshot) is not CalendarWindowRead:
-        raise TypeError("Calendar refresh planning requires a timeline snapshot")
     parse_instant(now)
     if declared_horizon is not None and type(declared_horizon) is not Window:
         raise TypeError("Calendar horizon must be a staged Window or zero")

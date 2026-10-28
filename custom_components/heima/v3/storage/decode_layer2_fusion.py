@@ -69,9 +69,9 @@ def _window(value: object) -> Window | None:
 
 def _ref(value: object) -> FactRef:
     row = _record(value, FactRef, {"fact_type", "where", "previous_cycle"})
-    return FactRef(
-        cast(str, row["fact_type"]), _location(row["where"]), cast(bool, row["previous_cycle"])
-    )
+    if type(row["previous_cycle"]) is not bool:
+        raise ValueError("Fusion temporal input flag must be boolean")
+    return FactRef(cast(str, row["fact_type"]), _location(row["where"]), row["previous_cycle"])
 
 
 def _formula_configuration(value: object, depth: int = 1) -> object:

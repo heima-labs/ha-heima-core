@@ -32,8 +32,6 @@ def actuator_channel_state_claims(
     ``[actuator_id, controlled_channel]``. A duplicate digest or exact claim
     rejects the candidate before any active generation is changed.
     """
-    if type(actuators) is not StagedActuatorInventory:
-        raise TypeError("Channel-state claims need staged Actuators")
     seen_digests: set[str] = set()
     claims: list[StaticStateClaim] = []
     for actuator in actuators.actuators:

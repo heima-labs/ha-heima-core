@@ -82,8 +82,6 @@ class FactRetryQueue:
 
     @staticmethod
     def _validate_capacity(capacity_bytes: int) -> None:
-        if type(capacity_bytes) is not int:
-            raise TypeError("Queue capacity requires integer bytes")
         if capacity_bytes < GLOBAL_LOSS_RESERVE_BYTES:
             raise ValueError("Queue capacity cannot contain the global reserve")
 
@@ -153,12 +151,8 @@ class FactRetryQueue:
         exact closure. This queue verifies its own prefix and prevents later loss
         from extending the old, already durable marker.
         """
-        if type(boundary) is not CompletedCycleBoundary:
-            raise TypeError("Closure requires a completed cycle boundary")
         if boundary.max_append_ordinal < boundary.input_barrier.max_append_ordinal:
             raise ValueError("Closure boundary precedes its intake")
-        if type(expected) is not GlobalQueueLoss:
-            raise TypeError("Closure requires the current global loss")
         if self._closing is not None or self._active is not None:
             raise RuntimeError("Closure requires an idle queue owner")
         if self._global is not expected or self._global_dirty:
@@ -218,8 +212,6 @@ class FactRetryQueue:
 
     def admit_boundary(self, item: PreparedPendingCycleMarker) -> FactQueueAdmission:
         """Charge one completed cycle marker beside facts and loss metadata."""
-        if type(item) is not PreparedPendingCycleMarker:
-            raise TypeError("Queue boundary admission requires a prepared cycle marker")
         order = item.candidate.order
         self._validate_next(order, item.loss_start)
         if self._closing is not None and self._position(order) <= self._position(
@@ -311,8 +303,6 @@ class FactRetryQueue:
 
     def admit(self, item: PreparedPendingFact) -> FactQueueAdmission:
         """Atomically decide and apply loss; ordinary append has no queue scan."""
-        if type(item) is not PreparedPendingFact:
-            raise TypeError("Queue admission requires a prepared fact")
         self._validate_next(item.candidate.order, item.fact.when)
         if self._closing is not None and (
             item.candidate.order.cycle_id,
@@ -446,8 +436,6 @@ class FactRetryQueue:
             raise RuntimeError("Closure or new opening must settle before facts")
         if self._active is not None:
             raise RuntimeError("A fact queue attempt is already in flight")
-        if type(end) is not AppendOrder:
-            raise TypeError("Fact queue prefix requires AppendOrder")
         if self._last is None:
             raise KeyError(end)
         if (end.cycle_id, end.ordinal) > (self._last[0].cycle_id, self._last[0].ordinal):
@@ -474,8 +462,6 @@ class FactRetryQueue:
         return attempt
 
     def _require_attempt(self, attempt: FactQueueAttempt) -> None:
-        if type(attempt) is not FactQueueAttempt:
-            raise TypeError("Fact queue completion requires a write attempt")
         if attempt is not self._active:
             raise RuntimeError("Fact queue attempt is not current")
 
@@ -488,8 +474,6 @@ class FactRetryQueue:
     def acknowledge(self, attempt: FactQueueAttempt, *, preserve_losses: bool = False) -> None:
         """Trusted success bookkeeping; no baseline validity or closure receipt."""
         self._require_attempt(attempt)
-        if type(preserve_losses) is not bool:
-            raise TypeError("Loss preservation requires a boolean")
         if attempt.lease is not None:
             for item in attempt.lease.items:
                 # A worker can still hold items removed by overflow. Its late

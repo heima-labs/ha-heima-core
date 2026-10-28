@@ -16,8 +16,6 @@ def semantic_layer2_contract_inventory(
     Actuator channel state is a Layer-0 claim and has no Layer-2 value
     contract. A caller cannot silently infer its type from a fact pattern.
     """
-    if type(candidate) is not RegistryCandidate:
-        raise TypeError("Semantic Layer-2 inventory needs a registry candidate")
     contracts = dict(candidate.fusions.value_contracts)
     claims = {(claim.fact_type, claim.where) for claim in candidate.fusions.producers.state_claims}
     if contracts.keys() != claims:

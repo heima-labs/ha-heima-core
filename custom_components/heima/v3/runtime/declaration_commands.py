@@ -10,8 +10,6 @@ from .guest_stay import DeclaredFactType, HouseholdDeclaration
 
 
 def _authorized(actor: UserActor) -> None:
-    if type(actor) is not UserActor:
-        raise TypeError("Household declaration needs an authenticated HA user")
     actor.__post_init__()
     if actor.household_role != "resident" and not actor.ha_admin:
         raise PermissionError("Only residents and HA administrators may declare household context")
@@ -29,8 +27,6 @@ def prepare_household_declaration(
     guest_room_ids: tuple[str, ...] | None,
 ) -> HouseholdDeclaration:
     """Validate a new declaration; persistence owns id uniqueness and atomic save."""
-    if type(staged) is not StagedDeclaredContext:
-        raise TypeError("Panel declaration needs staged household context")
     _authorized(actor)
     if type(actor_ref) is not str or not actor_ref:
         raise ValueError("Panel declaration needs the authenticated actor reference")
@@ -56,8 +52,6 @@ def prepare_household_declaration_end(
 ) -> HouseholdDeclaration:
     """Prepare a revision-checked end; the store commits it atomically."""
     _authorized(actor)
-    if type(declaration) is not HouseholdDeclaration:
-        raise TypeError("Household end needs a concrete declaration")
     declaration.__post_init__()
     if type(expected_revision) is not int or expected_revision != declaration.revision:
         raise ValueError("Stale household declaration revision")

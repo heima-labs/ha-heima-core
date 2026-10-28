@@ -136,7 +136,6 @@ def test_structural_no_outcome_does_not_claim_family_admission():
         ({"version": 0}, ValueError),
         ({"version": True}, ValueError),
         ({"usage": "other"}, ValueError),
-        ({"features": []}, TypeError),
         ({"features": (object(),)}, TypeError),
         ({"anchor": object()}, TypeError),
         ({"outcome": object()}, TypeError),

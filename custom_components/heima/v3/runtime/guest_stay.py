@@ -80,8 +80,6 @@ def evaluate_guest_stay(
     """A panel stay can establish presence despite failed calendar sources."""
     if type(staged) is not StagedDeclaredContext or type(calendar) is not FrozenCalendarView:
         raise TypeError("Guest stay needs staged context and a frozen calendar view")
-    if type(declarations) is not tuple:
-        raise TypeError("Guest stay needs immutable panel declarations")
     now = calendar.barrier.when
     panel_active = False
     rooms: set[str] = set()

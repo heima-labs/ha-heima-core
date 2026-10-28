@@ -41,10 +41,6 @@ class RuntimeHealthTracker:
         persistence_write_failing: bool,
         detected_at: EvidenceInstant,
     ) -> RuntimeHealthOccurrence | None:
-        if type(no_active_manifest) is not bool:
-            raise TypeError("Manifest cause requires an explicit boolean")
-        if type(persistence_write_failing) is not bool:
-            raise TypeError("Persistence cause requires an explicit boolean")
         parse_instant(detected_at)
         causes: list[RuntimeErrorCause] = []
         if no_active_manifest:

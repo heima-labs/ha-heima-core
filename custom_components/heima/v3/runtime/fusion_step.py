@@ -47,8 +47,6 @@ def prepare_fusion_step(
     """Read fresh inputs; return intents without arming or admitting a fact."""
     if type(candidate) is not FusionCandidate or type(cycle) is not StateCycleContext:
         raise TypeError("Fusion step requires a staged candidate and active cycle context")
-    if type(runtime_state) is not FusionStabilityState:
-        raise TypeError("Fusion step requires an ephemeral runtime state")
     generation = cycle.generation
     generation_id = generation.manifest.composed_generation_id
     if callback_token is not None and not callback_matches(

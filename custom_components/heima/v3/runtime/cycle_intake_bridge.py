@@ -31,8 +31,6 @@ def establish_first_cycle_intake(
     """
     if type(runner) is not Layer01CycleRunner or type(lease) is not CycleLease:
         raise TypeError("Cycle intake needs one runner and lease")
-    if type(continuity) is not InProcessContinuity:
-        raise TypeError("Cycle intake needs its continuity owner")
     evidence = collect_active_intake(
         cycle_id=lease.state.cycle_id,
         capture_barrier=lambda: runner.capture_after_intake(lease),

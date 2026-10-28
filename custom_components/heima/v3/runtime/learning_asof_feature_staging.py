@@ -33,10 +33,6 @@ def stage_asof_state_features(
     missing_representation_ids: frozenset[str],
 ) -> tuple[StagedAsOfStateFeature, ...]:
     """Validate common feature metadata and exact state claims only."""
-    if type(features) is not tuple:
-        raise TypeError("As-of features need an immutable tuple")
-    if type(missing_representation_ids) is not frozenset:
-        raise TypeError("Missing representations need an immutable registry id set")
     for representation_id in missing_representation_ids:
         if type(representation_id) is not str:
             raise TypeError("Registered missing representation id must be text")

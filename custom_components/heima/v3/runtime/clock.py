@@ -98,8 +98,6 @@ class ClockDiscontinuityDetector:
 
     def compare(self, wall: EvidenceInstant, monotonic_ns: int) -> ClockComparison:
         validated = validate_instant(wall)
-        if type(monotonic_ns) is not int:
-            raise TypeError("Monotonic reading must be a non-boolean integer")
         if monotonic_ns < 0:
             raise ValueError("Monotonic reading must be nonnegative")
         direction: Literal["forward", "backward"] | None = None

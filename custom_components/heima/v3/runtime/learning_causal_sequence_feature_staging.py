@@ -43,10 +43,6 @@ def stage_causal_sequence_features(
     max_sequence_items: int,
 ) -> tuple[StagedCausalSequenceFeature, ...]:
     """Validate declaration bounds and exact source claims, before history reads."""
-    if type(features) is not tuple:
-        raise TypeError("Causal sequence features need an immutable tuple")
-    if type(max_sequence_items) is not int:
-        raise TypeError("Causal sequence budget must be an integer")
     if max_sequence_items <= 0:
         raise ValueError("Causal sequence budget must be positive")
 

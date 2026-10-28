@@ -39,8 +39,6 @@ class EventOccurrenceBuffer:
         self._maintenance_when: EvidenceInstant | None = None
 
     def _stream(self, stream: EventBufferStream) -> deque[PreparedPendingFact]:
-        if type(stream) is not EventBufferStream:
-            raise TypeError("Event buffer lookup needs an EventBufferStream")
         return self._streams[stream]
 
     def effective_horizon(self, stream: EventBufferStream) -> Window:
@@ -52,8 +50,6 @@ class EventOccurrenceBuffer:
         return tuple(self._stream(stream))
 
     def append(self, prepared: PreparedPendingFact) -> None:
-        if type(prepared) is not PreparedPendingFact:
-            raise TypeError("Event buffer needs a prepared event")
         if prepared.candidate.kind != "event":
             raise ValueError("Event buffer cannot append state facts")
         fact, order = prepared.fact, prepared.candidate.order

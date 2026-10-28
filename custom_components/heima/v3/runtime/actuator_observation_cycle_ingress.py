@@ -28,10 +28,6 @@ class ActuatorObservationCycleIngress:
         coordinator: StateAcceptanceCoordinator,
         lease: CycleLease,
     ) -> None:
-        if type(normalizer) is not ActuatorObservationEdgeNormalizer:
-            raise TypeError("Actuator ingress needs its edge normalizer")
-        if type(owner) is not ActuatorObservationCycleOwner:
-            raise TypeError("Actuator ingress needs its cycle owner")
         if type(coordinator) is not StateAcceptanceCoordinator or type(lease) is not CycleLease:
             raise TypeError("Actuator ingress needs a current cycle lease")
         coordinator.require_current_cycle(lease.state)
@@ -60,11 +56,7 @@ class ActuatorObservationCycleIngress:
         """Admit a first available state or one changed physical edge."""
         self._active()
         try:
-            if type(observation) is not CanonicalChannelObservation:
-                raise TypeError("Actuator ingress needs a canonical observation")
             observation.__post_init__()
-            if type(origin) is not VerifiedObservationOrigin:
-                raise TypeError("Actuator ingress needs verified origin")
             origin.__post_init__()
             if user_actor is not None and type(user_actor) is not UserActor:
                 raise TypeError("Actuator ingress needs an authenticated UserActor")

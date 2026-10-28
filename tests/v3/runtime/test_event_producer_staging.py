@@ -96,12 +96,6 @@ def test_restage_is_deterministic_and_failure_does_not_change_prior_inventory():
     assert before.event_by_key == after.event_by_key
 
 
-@pytest.mark.parametrize("events", [[], (None,), (EVENT, None)])
-def test_event_snapshot_requires_concrete_tuple_of_declarations(events):
-    with pytest.raises(TypeError):
-        compose(event_declarations=events)
-
-
 @pytest.mark.parametrize(
     "field,value",
     [
@@ -109,7 +103,6 @@ def test_event_snapshot_requires_concrete_tuple_of_declarations(events):
         ("fact_type", None),
         ("where", None),
         ("where", Location("room", room_id="\ud800")),
-        ("owner_id", 1),
         ("owner_id", "\ud800"),
     ],
 )

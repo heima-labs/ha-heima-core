@@ -54,10 +54,6 @@ class ManualControlEventProducer:
     """
 
     def __init__(self, actuators: StagedActuatorInventory, ingress: EventCycleIngress) -> None:
-        if type(actuators) is not StagedActuatorInventory:
-            raise TypeError("Manual control needs staged Actuators")
-        if type(ingress) is not EventCycleIngress:
-            raise TypeError("Manual control needs exact cycle event ingress")
         self._actuators = actuators
         self._ingress = ingress
         self._seen: dict[str, HouseFact] = {}
@@ -65,8 +61,6 @@ class ManualControlEventProducer:
     def emit_verified(self, edge: VerifiedManualControlEdge) -> bool:
         """Return False for an identical retry or an undeclared event stream."""
         self._ingress.require_active()
-        if type(edge) is not VerifiedManualControlEdge:
-            raise TypeError("Manual control needs a verified edge record")
         edge.__post_init__()
         actuator = self._actuators.by_id.get(edge.actuator_id)
         if actuator is None or not any(

@@ -95,8 +95,6 @@ def validate_composed_impact_confirmation(
     reviewed_fingerprint: str | None,
 ) -> None:
     """Check preview freshness and the fingerprint reviewed for a risky commit."""
-    if type(impact) is not ComposedImpactRecord:
-        raise TypeError("Impact confirmation requires a staged impact record")
     if active_composed_generation_id is not None and (
         type(active_composed_generation_id) is not str or not active_composed_generation_id
     ):

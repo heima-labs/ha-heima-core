@@ -68,8 +68,6 @@ def assemble_sample_binding_shape(
         StagedEventOccurrenceAnchor,
     ):
         raise TypeError("SampleBinding needs a staged anchor")
-    if type(features) is not tuple:
-        raise TypeError("SampleBinding features need an immutable tuple")
     if type(usage) is not str or usage not in ("analysis_only", "runtime_resolvable"):
         raise ValueError("SampleBinding usage must be analysis_only or runtime_resolvable")
     names: set[str] = set()

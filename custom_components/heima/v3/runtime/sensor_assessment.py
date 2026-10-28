@@ -41,10 +41,6 @@ def assess_sensor_reading(
     live_state_class: object,
 ) -> AssessedSensorReading:
     """Apply declared availability gates without inventing a fresh device report."""
-    if type(sensor) is not SensorDefinition:
-        raise TypeError("Sensor assessment requires a staged definition")
-    if type(raw_available) is not bool:
-        raise TypeError("Binding availability must be boolean")
     now = parse_instant(observed_at)
     if not raw_available:
         return AssessedSensorReading(False, None, None, ())

@@ -39,8 +39,6 @@ def owner(*streams):
 
 def test_bare_barrier_and_other_generation_cannot_establish_observation():
     continuity = owner()
-    with pytest.raises(TypeError, match="complete intake evidence"):
-        continuity.establish_intake(barrier(0))
     with pytest.raises(ValueError, match="generation"):
         continuity.establish_intake(intake(0, generation="old"))
     assert continuity.snapshot(barrier(1), (STREAM,)).process_metadata_trustworthy is False

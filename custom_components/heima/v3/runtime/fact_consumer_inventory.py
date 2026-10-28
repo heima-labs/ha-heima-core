@@ -22,10 +22,6 @@ def aggregate_fact_consumer_impacts(
     impacted_source_keys: frozenset[FactSourceClaim] = frozenset(),
 ) -> tuple[ComposedImpactEntry, ...]:
     """Classify exact declared sources and combine their causes per consumer."""
-    if type(bindings) is not tuple:
-        raise TypeError("Consumer inventory needs an immutable binding tuple")
-    if type(impacted_source_keys) is not frozenset:
-        raise TypeError("Impacted sources need an immutable exact-source set")
 
     seen: set[tuple[str, str, FactSourceClaim]] = set()
     impacts: dict[tuple[str, str], list[ComposedImpactEntry]] = {}

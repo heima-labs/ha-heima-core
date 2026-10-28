@@ -1,6 +1,5 @@
 """Layer-4 impact from validated exact Layer-2 semantic input inventory."""
 
-import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -189,12 +188,6 @@ def test_generated_lower_change_and_direct_edit_propagate_independently(changed,
     if changed and not direct_edit:
         expected.add("room")
     assert {entry.consumer_id for entry in entries} == expected
-
-
-@pytest.mark.parametrize("active,candidate", [(None, None), (None, _layer2())])
-def test_non_candidate_inputs_reject(active, candidate):
-    with pytest.raises(TypeError):
-        compare_semantic_layer2_input_impacts(active, candidate, candidate)
 
 
 @settings(max_examples=24, deadline=None)

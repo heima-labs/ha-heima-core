@@ -51,8 +51,6 @@ def stage_causal_aggregate_features(
     missing_representation_ids: frozenset[str],
 ) -> tuple[StagedCausalAggregateFeature, ...]:
     """Check declaration shape and aggregate compatibility before any history read."""
-    if type(features) is not tuple:
-        raise TypeError("Causal aggregate features need an immutable tuple")
     names: set[str] = set()
     staged: list[StagedCausalAggregateFeature] = []
     for feature in features:

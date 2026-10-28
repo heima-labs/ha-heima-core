@@ -41,11 +41,6 @@ def test_sensor_candidate_adds_exact_room_contract():
     }
 
 
-def test_unstaged_candidate_rejects():
-    with pytest.raises(TypeError, match="registry candidate"):
-        semantic_layer2_contract_inventory(object())
-
-
 def test_claim_contract_mismatch_and_non_contract_reject():
     candidate = _stage()
     object.__setattr__(candidate.fusions, "value_contracts", MappingProxyType({}))

@@ -31,10 +31,6 @@ def prepare_pending_cycle_marker(
     The extra ordinal is an internal queue position, never an accepted fact or
     a claim that the coordinator allocated another fact append position.
     """
-    if type(completed) is not CompletedCycleBoundary:
-        raise TypeError("Queue cycle marker requires a completed allocator boundary")
-    if type(marker) is not CycleCommitMarker:
-        raise TypeError("Queue cycle marker requires a concrete marker")
     CycleCommitMarker.__post_init__(marker)
     if marker.cycle_id != completed.input_barrier.cycle_id:
         raise ValueError("Queue marker belongs to another cycle")

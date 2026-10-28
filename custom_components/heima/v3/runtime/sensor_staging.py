@@ -82,10 +82,6 @@ class SensorDefinition:
         return self.sensor_input.read.sensor_id
 
     def __post_init__(self) -> None:
-        if type(self.sensor_input) is not StagedSensorInput:
-            raise TypeError("Sensor needs a staged input")
-        if type(self.where) is not Location:
-            raise TypeError("Sensor needs a concrete Location")
         Location.__post_init__(self.where)
         validate_fact_type(self.fact_type)
         for value, label in (

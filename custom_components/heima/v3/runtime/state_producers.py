@@ -31,10 +31,6 @@ class FixedStateProducerRegistration:
     source: FactSourceFingerprint
 
     def __post_init__(self) -> None:
-        if type(self.claim) is not StaticStateClaim:
-            raise TypeError("Fixed-source producer requires a concrete static claim")
-        if type(self.source) is not FactSourceFingerprint:
-            raise TypeError("Fixed-source producer requires a source fingerprint")
         FactSourceFingerprint.__post_init__(self.source)
         source = self.source
         validate_runtime_source_shape(
@@ -82,8 +78,6 @@ class PreparedStateProducerGeneration:
         Preparing/binding a snapshot never activates it. The coordinator installs
         it only through the durable composed commit and cycle-boundary swap.
         """
-        if type(claim) is not StaticStateClaim:
-            raise TypeError("Producer binding requires a concrete static claim")
         registration = self._producers.get((claim.fact_type, claim.where))
         if registration is None:
             raise ValueError("Fixed-source producer was not prepared")
@@ -100,8 +94,6 @@ class PreparedStateProducerGeneration:
     def bind_variable(
         self, claim: StaticStateClaim, read_active: ActiveStateGeneration
     ) -> VariableRouteStateProducer:
-        if type(claim) is not StaticStateClaim:
-            raise TypeError("Variable producer binding requires a concrete static claim")
         registration = self._variable_producers.get((claim.fact_type, claim.where))
         if registration is None or registration.claim != claim:
             raise ValueError("Variable-route producer was not prepared")
@@ -252,15 +244,7 @@ def prepare_state_producer_generation(
     actor permissions, authentic digests, commit completion or active status.
     The composition/layer definitions must belong to this candidate manifest.
     """
-    if type(manifest) is not ComposedGenerationManifest:
-        raise TypeError("Producer generation requires a concrete manifest")
     ComposedGenerationManifest.__post_init__(manifest)
-    if type(composition) is not ComposedFactProducers:
-        raise TypeError("Producer generation requires composed declarations")
-    if type(registrations) is not tuple:
-        raise TypeError("Fixed-source registrations require an immutable tuple")
-    if type(variable_registrations) is not tuple:
-        raise TypeError("Variable-route registrations require an immutable tuple")
     producers: dict[_StateKey, FixedStateProducerRegistration] = {}
     declared = frozenset(composition.state_claims)
     for registration in registrations:

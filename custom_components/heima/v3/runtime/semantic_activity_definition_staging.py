@@ -51,8 +51,6 @@ def stage_activity_definitions(
     stages. Each cooking heat-source anchor binds one exact CA4-160 suffixed
     Layer-2 fact; the lower producer inventory validates its stable id.
     """
-    if type(definitions) is not tuple:
-        raise TypeError("Activity definitions need an immutable tuple")
     if (
         not isinstance(core_versions, Mapping)
         or not isinstance(layer2_value_contracts, Mapping)

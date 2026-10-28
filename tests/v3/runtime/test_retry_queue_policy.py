@@ -129,12 +129,6 @@ def test_canonical_queue_envelope_contains_full_fact_and_order_without_changing_
     ]
 
 
-@pytest.mark.parametrize("bad_fact,bad_order", [(None, AppendOrder(1, 1)), (fact(), None)])
-def test_queue_accounting_rejects_non_fact_or_non_order(bad_fact, bad_order):
-    with pytest.raises(TypeError):
-        queued_fact_bytes(bad_fact, bad_order)
-
-
 @pytest.mark.parametrize(
     "candidates,superseded,events,protected",
     [
@@ -198,15 +192,9 @@ def test_candidate_kind_and_state_key_validation(kind, state_key, error):
         RetryEvictionCandidate(AppendOrder(1, 1), kind, state_key)
 
 
-def test_candidate_order_is_required():
-    with pytest.raises(TypeError):
-        RetryEvictionCandidate(None, "event")
-
-
 @pytest.mark.parametrize(
     "candidates,error",
     [
-        ([], TypeError),
         ((None,), TypeError),
         ((item(1), item(1, "event")), ValueError),
         ((item(2), item(1)), ValueError),

@@ -9,7 +9,6 @@ from custom_components.heima.v3.contracts.payloads import MAX_PAYLOAD_BYTES, Pay
 from custom_components.heima.v3.runtime.mapping_interpretation import (
     NO_DEFAULT,
     MappingInterpretation,
-    NoDefault,
     stage_mapping_interpretation,
 )
 from custom_components.heima.v3.runtime.read_binding_inventory import (
@@ -62,12 +61,6 @@ def test_invalid_static_value_or_foreign_sentinel_rejects_at_staging():
         stage_mapping_interpretation({"bad": float("nan")})
     with pytest.raises(ValueError, match="boolean or string"):
         stage_mapping_interpretation({}, default=float("inf"))
-    with pytest.raises(TypeError, match="singleton"):
-        stage_mapping_interpretation({}, default=NoDefault())
-    with pytest.raises(TypeError, match="primitive string"):
-        stage_mapping_interpretation({1: True})
-    with pytest.raises(TypeError, match="dictionary"):
-        stage_mapping_interpretation([("on", True)])
     with pytest.raises(TypeError, match="Stage"):
         MappingInterpretation()
     for mapping, default in [

@@ -74,8 +74,6 @@ class RuntimeResourceHealthOwner:
         self._active = None
 
     def accept_probe(self, probe: RuntimeResourceProbeSnapshot) -> None:
-        if type(probe) is not RuntimeResourceProbeSnapshot:
-            raise TypeError("Resource health needs a complete probe snapshot")
         probe.__post_init__()
         if (
             self._probe is not None

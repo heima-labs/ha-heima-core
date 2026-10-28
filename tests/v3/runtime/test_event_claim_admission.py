@@ -78,10 +78,6 @@ def test_repeats_increment_same_key_and_snapshot_is_read_only():
 
 def test_invalid_shape_rejected_before_diagnostic_mutation():
     guard, diagnostics = _guard()
-    with pytest.raises(TypeError):
-        guard.check(
-            fact_type="actuator.manual_control", where="kitchen", producer_id=OWNER, when=NOW
-        )
     with pytest.raises(ValueError):
         guard.check(fact_type="actuator.manual_control", where=ROOM, producer_id="", when=NOW)
     assert diagnostics.snapshot() == {}

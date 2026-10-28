@@ -54,8 +54,6 @@ def evaluate_planned_absence(
     """Return only the interval containing this cycle instant, if any."""
     if type(staged) is not StagedDeclaredContext or type(calendar) is not FrozenCalendarView:
         raise TypeError("Planned absence needs staged context and frozen calendar")
-    if type(declarations) is not tuple:
-        raise TypeError("Planned absence needs immutable panel declarations")
     now = calendar.barrier.when
     horizon_end = derive_instant(now, _HORIZON)
     if isinstance(horizon_end, Unrepresentable):

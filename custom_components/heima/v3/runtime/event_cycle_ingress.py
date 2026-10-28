@@ -63,8 +63,6 @@ class EventCycleIngress:
     def admit(self, fact: HouseFact) -> bool:
         """Return False for a diagnosed undeclared claim; no order is consumed."""
         self.require_active()
-        if type(fact) is not HouseFact:
-            raise TypeError("Event ingress needs an immutable HouseFact")
         self._coordinator.require_fact_instant(self._cycle, fact.when)
         if not self._claims.check(
             fact_type=fact.fact_type,

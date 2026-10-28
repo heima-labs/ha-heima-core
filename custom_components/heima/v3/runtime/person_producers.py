@@ -132,8 +132,6 @@ def build_initial_unavailable_presence(
     """Build once at activation; the lifecycle owner admits the returned fact."""
     if type(plan) is not PersonProducerPlan or plan.initial_unavailable_claim is None:
         raise ValueError("Initial unavailable presence requires no tracked resident")
-    if type(producer) is not FixedSourceStateProducer:
-        raise TypeError("Initial unavailable presence needs a fixed core producer")
     if producer.registration.claim != plan.initial_unavailable_claim:
         raise ValueError("Initial unavailable presence producer has the wrong claim")
     source = producer.registration.source

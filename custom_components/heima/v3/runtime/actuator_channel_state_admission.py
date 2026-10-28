@@ -34,10 +34,6 @@ class ChannelStateAdmission:
         read_active: ActiveStateGeneration,
         coordinator: StateAcceptanceCoordinator,
     ) -> None:
-        if type(generation) is not PreparedStateProducerGeneration:
-            raise TypeError("Channel admission needs a prepared state generation")
-        if type(coordinator) is not StateAcceptanceCoordinator:
-            raise TypeError("Channel admission needs a state coordinator")
         if not callable(read_active):
             raise TypeError("Channel admission needs an active generation reader")
         projector = ChannelStateProjector(actuators)
@@ -50,8 +46,6 @@ class ChannelStateAdmission:
         self._coordinator = coordinator
 
     def _active(self, lease: CycleLease) -> None:
-        if type(lease) is not CycleLease:
-            raise TypeError("Channel admission needs a cycle lease")
         self._coordinator.require_current_cycle(lease.state)
         if lease.state.generation is not self._generation:
             raise ValueError("Channel admission belongs to another generation")

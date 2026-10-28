@@ -73,8 +73,6 @@ def stage_zones(
     """Resolve one candidate; no live HA lookup or activation occurs here."""
     if type(zones) is not tuple or type(roles) is not tuple:
         raise TypeError("Zone candidate records must be immutable tuples")
-    if type(rooms) is not StagedRoomInventory:
-        raise TypeError("Zone staging requires staged Rooms")
     by_id: dict[str, Zone] = {}
     names: set[str] = set()
     for zone in zones:

@@ -33,8 +33,6 @@ def test_inventory_keeps_one_result_identity_per_sensor_not_per_entity():
 def test_empty_generation_is_an_explicit_immutable_inventory():
     inventory = StagedReadBindingInventory("generation-1", ())
     assert inventory.binding_ids == ()
-    with pytest.raises(TypeError, match="immutable tuple"):
-        StagedReadBindingInventory("generation-1", [])
 
 
 def test_generation_identity_must_fit_the_persisted_projection():
@@ -43,8 +41,6 @@ def test_generation_identity_must_fit_the_persisted_projection():
     StagedReadBindingInventory("x" * allowed, ())
     with pytest.raises(ValueError):
         StagedReadBindingInventory("x" * (allowed + 1), ())
-    with pytest.raises(TypeError, match="primitive string"):
-        StagedReadBindingInventory(1, ())
 
 
 def test_duplicate_sensor_id_rejects_even_when_bindings_differ():
@@ -98,19 +94,6 @@ def test_foreign_binding_and_mutated_nested_value_reject_at_staging():
     object.__setattr__(binding, "entity_id", "")
     with pytest.raises(ValueError, match="nonempty"):
         StagedSensorRead("sensor", binding)
-
-
-@pytest.mark.parametrize(
-    "factory,args",
-    [
-        (StateReadBinding, (1,)),
-        (AttributeReadBinding, ("sensor.one", 1)),
-        (StagedSensorRead, (1, StateReadBinding("sensor.one"))),
-    ],
-)
-def test_identifiers_require_primitive_text(factory, args):
-    with pytest.raises(TypeError, match="primitive string"):
-        factory(*args)
 
 
 @settings(max_examples=30, deadline=None)

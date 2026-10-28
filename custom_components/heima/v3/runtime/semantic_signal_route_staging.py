@@ -82,8 +82,6 @@ class RegisteredIndirectRoute:
         if type(self.contract_version) is not int or self.contract_version < 1:
             raise ValueError("Signal contract version must be a positive integer")
         _parameters(self.claim_parameters)
-        if type(self.legal_scopes) is not frozenset:
-            raise TypeError("Signal route scopes need an immutable set")
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,8 +99,6 @@ class StagedSignalConsumer:
             raise ValueError("Signal consumer needs a nonempty kind id")
         canonical_json_bytes(self.resolver_kind_id)
         _parameters(self.claim_parameters)
-        if type(self.scope) is not Location:
-            raise TypeError("Signal consumer needs an exact Location")
 
 
 @dataclass(frozen=True, slots=True)

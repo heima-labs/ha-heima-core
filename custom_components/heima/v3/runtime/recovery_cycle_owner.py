@@ -75,8 +75,6 @@ class RecoveryCycleOwner:
         *,
         power_off_to_on_during_downtime: bool = False,
     ) -> None:
-        if type(power_off_to_on_during_downtime) is not bool:
-            raise TypeError("Power transition evidence must be boolean")
         if power_off_to_on_during_downtime and (member.kind != "power_evidence" or not available):
             raise ValueError("Power transition requires an available power-evidence member")
         if self._last_cycle_at is not None and observed_at < self._last_cycle_at:
@@ -119,8 +117,6 @@ class RecoveryCycleOwner:
         ),
     ) -> FrozenRecoveryView:
         """Freeze Recovery once after the cycle's fresh intake is sealed."""
-        if type(barrier) is not CycleInputBarrier:
-            raise TypeError("Recovery view requires a cycle input barrier")
         barrier.__post_init__()
         decision = self.classify(barrier.when)
         if callable(eligible_baselines):

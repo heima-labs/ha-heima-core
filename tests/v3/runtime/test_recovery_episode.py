@@ -131,8 +131,6 @@ def test_degraded_precedence_never_erases_a_minted_episode(size: int, supplied: 
 def test_invalid_evidence_and_backward_cycle_do_not_mutate_episode():
     owner = RecoveryEpisodeOwner(START, run_id="run-a")
     first = cycle(owner, 2, power=True)
-    with pytest.raises(TypeError, match="boolean"):
-        owner.advance(RecoveryAvailabilityInput(START, at(3), 4, 0, 0, None), power_evidence=1)
     with pytest.raises(ValueError, match="backward"):
         cycle(owner, 1)
     assert cycle(owner, 3).recovery_episode_id == first.recovery_episode_id

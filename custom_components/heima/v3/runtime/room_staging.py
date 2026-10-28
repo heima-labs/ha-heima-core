@@ -10,16 +10,12 @@ from ..contracts.canonical_json import canonical_json_bytes
 
 
 def _identifier(value: str, label: str) -> None:
-    if type(value) is not str:
-        raise TypeError(f"{label} must be a primitive string")
     if not value:
         raise ValueError(f"{label} must be nonempty")
     canonical_json_bytes(value)
 
 
 def presentation_name_key(value: str, *, explicit: bool) -> str:
-    if type(value) is not str:
-        raise TypeError("Presentation name must be a primitive string")
     canonical_json_bytes(value)
     trimmed = value.strip()
     if not trimmed:
@@ -75,8 +71,6 @@ def stage_rooms(
     rooms: tuple[Room, ...], *, ha_area_names: Mapping[str, str]
 ) -> StagedRoomInventory:
     """Validate one immutable candidate without consulting live HA later."""
-    if type(rooms) is not tuple:
-        raise TypeError("Room candidate inventory must be a tuple")
     if not isinstance(ha_area_names, Mapping):
         raise TypeError("HA area snapshot must be a mapping")
     for snapshot_area_id, snapshot_name in ha_area_names.items():

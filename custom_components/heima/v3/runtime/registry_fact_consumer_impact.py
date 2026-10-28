@@ -20,12 +20,6 @@ def compare_registry_fact_consumers(
     included through the candidate dependency delta. This is an entry source
     for the Layer-0 composed impact record, not commit authorization.
     """
-    if type(active) is not RegistryCandidate:
-        raise TypeError("Fact consumer impact needs an active registry candidate")
-    if type(candidate) is not RegistryCandidate:
-        raise TypeError("Fact consumer impact needs a staged registry candidate")
-    if type(bindings) is not tuple:
-        raise TypeError("Fact consumer impact needs an immutable binding inventory")
     return aggregate_fact_consumer_impacts(
         bindings,
         registry_producer_signatures(active),

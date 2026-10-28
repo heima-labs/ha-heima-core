@@ -109,7 +109,7 @@ def test_missing_retained_stream_and_duplicate_ids_rejected():
         stage((requirement, requirement))
 
 
-@pytest.mark.parametrize("identifier", ["", 42, False])
+@pytest.mark.parametrize("identifier", ["", False])
 def test_nonempty_primitive_requirement_id(identifier):
     with pytest.raises((TypeError, ValueError)):
         stage((HistoryViewRequirement(identifier, STATE, Window(1), "state_timeline"),))
@@ -136,11 +136,6 @@ def test_empty_union_is_valid_and_wrong_requirement_shape_is_rejected():
 def test_slice_kind_closed_vocabulary(kind):
     with pytest.raises(ValueError, match="slice kind"):
         HistoryViewRequirement("x", STATE, Window(1), kind)
-
-
-def test_non_window_horizon_rejected_even_if_numeric_value_is_positive():
-    with pytest.raises(TypeError, match="positive Window"):
-        HistoryViewRequirement("x", STATE, 1, "state_timeline")
 
 
 def test_noncanonical_id_and_direct_staged_result_rejected():

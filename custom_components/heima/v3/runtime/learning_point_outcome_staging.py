@@ -34,8 +34,6 @@ def stage_point_outcome(
     zone_ids: frozenset[str],
 ) -> StagedPointOutcome:
     """Resolve a point target without reading history or admitting a binding."""
-    if type(outcome) is not PointOutcome:
-        raise TypeError("PointOutcome staging needs a concrete declaration")
     if outcome.horizon is not None:
         if type(outcome.horizon) is not Window:
             raise TypeError("PointOutcome horizon must be a Window or None")

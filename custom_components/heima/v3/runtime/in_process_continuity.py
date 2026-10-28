@@ -40,8 +40,6 @@ class InProcessContinuity:
     """
 
     def __init__(self, streams: Iterable[BufferStream], *, generation_id: str) -> None:
-        if type(generation_id) is not str:
-            raise TypeError("Continuity generation id must be text")
         if not generation_id:
             raise ValueError("Continuity generation id must be nonempty")
         canonical_json_bytes(generation_id)
@@ -59,8 +57,6 @@ class InProcessContinuity:
 
     def establish_intake(self, intake: CompleteIntakeEvidence) -> None:
         """Anchor observation to one complete current-generation intake."""
-        if type(intake) is not CompleteIntakeEvidence:
-            raise TypeError("Fresh intake requires complete intake evidence")
         if intake.generation_id != self._generation_id:
             raise ValueError("Fresh intake belongs to another generation")
         barrier = intake.barrier
@@ -116,8 +112,6 @@ class InProcessContinuity:
     def snapshot(
         self, barrier: CycleInputBarrier, streams: Iterable[BufferStream]
     ) -> HistoryContinuityEvidence:
-        if type(barrier) is not CycleInputBarrier:
-            raise TypeError("Continuity snapshot requires a cycle barrier")
         CycleInputBarrier.__post_init__(barrier)
         selected = tuple(streams)
         if len(set(selected)) != len(selected) or any(

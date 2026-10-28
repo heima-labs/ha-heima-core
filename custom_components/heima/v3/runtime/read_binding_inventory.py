@@ -9,8 +9,6 @@ from ..contracts.payloads import freeze_persisted_projection
 
 
 def _identifier(value: str, label: str) -> None:
-    if type(value) is not str:
-        raise TypeError(f"{label} must be a primitive string")
     if not value:
         raise ValueError(f"{label} must be nonempty")
     canonical_json_bytes(value)
@@ -88,8 +86,6 @@ class StagedReadBindingInventory:
     def __post_init__(self) -> None:
         _identifier(self.generation_id, "Read inventory generation id")
         freeze_persisted_projection({"generation_id": self.generation_id})
-        if type(self.sensors) is not tuple:
-            raise TypeError("Read inventory requires an immutable tuple")
         seen: set[str] = set()
         for sensor in self.sensors:
             if type(sensor) is not StagedSensorRead:

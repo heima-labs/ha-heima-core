@@ -19,8 +19,6 @@ def _categories(values: set[str]) -> FactValueContract:
 
 def derive_sensor_value_contract(staged: StagedSensorInput) -> FactValueContract:
     """Return the output kind, vocabulary or canonical unit, never a live value."""
-    if type(staged) is not StagedSensorInput:
-        raise TypeError("Value contract needs a staged Sensor input")
     interpretation = staged.interpretation
     if type(interpretation) is NumericInterpretation:
         contract = staged.unit_contract

@@ -51,8 +51,6 @@ def stage_mapping_interpretation(
     mapping: dict[str, bool | str], *, default: bool | str | NoDefault = NO_DEFAULT
 ) -> MappingInterpretation:
     """Validate one closed boolean or categorical output set before cutover."""
-    if type(mapping) is not dict:
-        raise TypeError("Mapping interpretation requires a dictionary")
     prepared: dict[str, PreparedPayload] = {}
     outputs: list[bool | str] = []
     for raw, value in mapping.items():

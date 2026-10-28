@@ -35,8 +35,6 @@ class ChannelStateProjector:
     """
 
     def __init__(self, actuators: StagedActuatorInventory) -> None:
-        if type(actuators) is not StagedActuatorInventory:
-            raise TypeError("Channel projection needs staged Actuators")
         channels: dict[_ChannelKey, tuple[ActuatorChannel, StaticStateClaim]] = {}
         for actuator in actuators.actuators:
             for channel in actuator.channels:
@@ -55,8 +53,6 @@ class ChannelStateProjector:
         self, observation: CanonicalChannelObservation, *, barrier_when: EvidenceInstant
     ) -> ChannelStateProjection:
         """Project startup, availability recovery or durable-only re-seed."""
-        if type(observation) is not CanonicalChannelObservation:
-            raise TypeError("Initial channel state needs a canonical observation")
         observation.__post_init__()
         validate_instant(barrier_when)
         channel, claim = self._bound((observation.actuator_id, observation.controlled_channel))
@@ -72,8 +68,6 @@ class ChannelStateProjector:
 
     def changed(self, edge: NormalizedActuatorObservationEdge) -> ChannelStateProjection:
         """Preserve exact physical-edge instant and manual join id, when proven."""
-        if type(edge) is not NormalizedActuatorObservationEdge:
-            raise TypeError("Physical channel state needs a normalized edge")
         channel, claim = self._bound((edge.actuator_id, edge.controlled_channel))
         CanonicalChannelObservation(
             edge.actuator_id, edge.controlled_channel, edge.observed_facets, edge.when

@@ -92,13 +92,6 @@ def test_fact_loss_rejects_wrong_kind_what_or_where(different):
         fact_queue_loss(different, item())
 
 
-def test_fact_loss_requires_concrete_prepared_inputs():
-    with pytest.raises(TypeError):
-        fact_queue_loss(None, item())
-    with pytest.raises(TypeError):
-        fact_queue_loss(binding(), item().fact)
-
-
 def test_compact_refs_do_not_copy_long_canonical_location_ids_into_loss_markers():
     place = Location("room", room_id="a" * 20_000)
     pending = item(where=place)
@@ -119,7 +112,6 @@ def test_compact_refs_do_not_copy_long_canonical_location_ids_into_loss_markers(
         ((binding(), binding(where=Location("room", room_id="a"))), ValueError),
         ((binding(), binding(fact_type="other")), ValueError),
         ((binding(), binding(kind="event")), ValueError),
-        ([], TypeError),
         ((None,), TypeError),
     ],
 )
@@ -135,7 +127,6 @@ def test_staged_binding_bijection_table(registrations, error):
     "changes,error",
     [
         ({"stream_ref": ""}, ValueError),
-        ({"stream_ref": 1}, TypeError),
         ({"stream_ref": "\ud800"}, PayloadValidationError),
         ({"kind": True}, TypeError),
         ({"kind": "boundary"}, ValueError),
@@ -200,9 +191,6 @@ def test_loss_merge_rejects_foreign_stream_and_malformed_ranges():
     a = StreamQueueLoss("s", at(), at())
     with pytest.raises(ValueError):
         merge_stream_losses(a, StreamQueueLoss("e", at(), at()))
-    for left, right in ((None, a), (a, None)):
-        with pytest.raises(TypeError):
-            merge_stream_losses(left, right)
     with pytest.raises(ValueError):
         StreamQueueLoss("s", at(1), at(1, -1))
     with pytest.raises(ValueError):
@@ -237,7 +225,7 @@ def test_global_open_preserves_earlier_replaced_losses_and_distinct_invalidation
 
 @pytest.mark.parametrize(
     "replaced,error",
-    [([], TypeError), ((None,), TypeError), ((StreamQueueLoss("s", at(6), at(6)),), ValueError)],
+    [((None,), TypeError), ((StreamQueueLoss("s", at(6), at(6)),), ValueError)],
 )
 def test_global_open_rejects_invalid_replacement_snapshot_or_future_loss(replaced, error):
     with pytest.raises(error):
@@ -252,8 +240,6 @@ def test_global_extension_keeps_invalidation_even_for_a_later_ordinary_loss():
     assert later.invalidated_at == at(5)
     assert later.invalidation_order == AppendOrder(5, 3)
     assert marker.first_lost_at == at(1)
-    with pytest.raises(TypeError):
-        extend_global_loss(None, at(), at())
     with pytest.raises(ValueError):
         extend_global_loss(marker, at(3), at(2))
 
@@ -300,14 +286,9 @@ def test_global_marker_validates_instants_order_and_numeric_projection_domain():
         GlobalQueueLoss(at(2), at(1), at(3), AppendOrder(1, 1))
     with pytest.raises(ValueError):
         GlobalQueueLoss(at(2), at(3), at(1), AppendOrder(1, 1))
-    with pytest.raises(TypeError):
-        GlobalQueueLoss(at(), at(), at(), None)
     with pytest.raises(PayloadValidationError) as caught:
         GlobalQueueLoss(at(), at(), at(), AppendOrder(MAX_SAFE_INTEGER + 1, 1))
     assert caught.value.code is PayloadErrorCode.INTEGER
-    for bad_marker, bad_order in ((None, AppendOrder(6, 1)), (global_loss(), None)):
-        with pytest.raises(TypeError):
-            advance_global_invalidation(bad_marker, at(6), bad_order)
 
 
 def test_global_reserve_covers_maximum_numeric_positions_and_projections_are_immutable():

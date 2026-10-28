@@ -209,8 +209,6 @@ def validate_physical_evidence_binding(
 
 def register_physical_evidence_formula(registry: CoreFormulaRegistry) -> None:
     """Install the closed physical-evidence Formula during core bootstrap."""
-    if type(registry) is not CoreFormulaRegistry:
-        raise TypeError("Physical evidence needs a core Formula registry")
     registry.register(
         RegisteredFormula(
             "physical_evidence.weighted_evidence",

@@ -33,8 +33,6 @@ class RecoveryEpisodeOwner:
         inputs.__post_init__()
         if inputs.started_at != self._started_at:
             raise ValueError("Recovery cycle has a different process start")
-        if type(power_evidence) is not bool:
-            raise TypeError("Power evidence must be boolean")
         if self._last_cycle is not None and inputs.observed_at <= self._last_cycle:
             raise ValueError("Recovery cycle moves backward or repeats")
 
@@ -74,8 +72,6 @@ class RecoveryEpisodeOwner:
 
     def complete_reconciliation(self, episode_id: str) -> bool:
         """Consume an episode only after its full current evaluation completed."""
-        if type(episode_id) is not str:
-            raise TypeError("Recovery episode id must be text")
         if (
             self._state != "normal"
             or self._episode_id != episode_id

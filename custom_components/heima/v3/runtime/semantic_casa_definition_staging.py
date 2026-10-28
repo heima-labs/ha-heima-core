@@ -54,10 +54,6 @@ class SemanticInputBinding:
         if self.origin not in ("layer2", "semantic"):
             raise ValueError("Unknown semantic input origin")
         validate_fact_type(self.fact_type)
-        if type(self.where) is not Location:
-            raise TypeError("Semantic binding needs an exact Location")
-        if type(self.previous_cycle) is not bool:
-            raise TypeError("Semantic previous-cycle selection must be boolean")
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,16 +73,12 @@ class SemanticResolverDefinition:
         if type(self.resolver_kind_id) is not str or not self.resolver_kind_id:
             raise ValueError("Semantic resolver kind id must be nonempty text")
         canonical_json_bytes(self.resolver_kind_id)
-        if type(self.scope) is not Location:
-            raise TypeError("Semantic definition needs an explicit Location")
         if type(self.claim_parameters) is not tuple or type(self.parameters) is not tuple:
             raise TypeError("Semantic parameters need immutable tuples")
         if type(self.input_bindings) is not tuple or any(
             type(binding) is not SemanticInputBinding for binding in self.input_bindings
         ):
             raise TypeError("Semantic input bindings need an immutable typed tuple")
-        if type(self.enabled) is not bool:
-            raise TypeError("Semantic enabled flag must be boolean")
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -111,8 +103,6 @@ def stage_casa_semantic_definitions(
     This does not activate a generation or validate signal/availability contracts.
     The trusted core registry supplies versions; no concrete version is invented here.
     """
-    if type(definitions) is not tuple:
-        raise TypeError("Semantic definitions need an immutable tuple")
     if not isinstance(core_versions, Mapping) or not isinstance(layer2_value_contracts, Mapping):
         raise TypeError("Semantic staging needs core versions and Layer-2 contracts")
     seen_ids: set[str] = set()

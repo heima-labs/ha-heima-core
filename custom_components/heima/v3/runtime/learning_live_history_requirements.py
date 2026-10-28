@@ -37,10 +37,6 @@ def derive_live_feature_history_requirements(
     This creates metadata only. The runtime barrier still owns a frozen view,
     coverage checks and the same feature resolver for history/live inference.
     """
-    if type(binding) is not StagedSampleBindingShape:
-        raise TypeError("Live history derivation needs a staged SampleBinding shape")
-    if type(producers) is not ComposedFactProducers:
-        raise TypeError("Live history derivation needs composed producers")
     if binding.usage != "runtime_resolvable":
         return ()
     requirements: list[HistoryViewRequirement] = []

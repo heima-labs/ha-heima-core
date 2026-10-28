@@ -49,8 +49,6 @@ def stage_state_transition_anchor(
     zone_ids: frozenset[str],
 ) -> StagedStateTransitionAnchor:
     """Resolve a state source; filter matching remains with SampleBinding."""
-    if type(anchor) is not StateTransitionAnchor:
-        raise TypeError("StateTransitionAnchor staging needs a concrete declaration")
     source = resolve_state_fact_slot(anchor.source, producers, room_ids=room_ids, zone_ids=zone_ids)
     from_values = _freeze_filters(anchor.from_values)
     to_values = _freeze_filters(anchor.to_values)

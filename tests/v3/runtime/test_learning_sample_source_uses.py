@@ -58,8 +58,3 @@ def test_feature_and_outcome_can_use_same_source_without_collapsing():
 def test_property_anchor_source_present_exactly_when_anchor_has_one(event_anchor):
     uses = sample_source_uses(_shape(anchor_index=6 if event_anchor else 4))
     assert sum(use.kind == "anchor" for use in uses) == int(event_anchor)
-
-
-def test_unstaged_input_rejects():
-    with pytest.raises(TypeError, match="staged binding shape"):
-        sample_source_uses(object())

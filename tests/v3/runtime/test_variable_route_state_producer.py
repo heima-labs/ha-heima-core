@@ -105,10 +105,6 @@ def test_variable_registration_rejects_fixed_route_wrong_kind_and_duplicate():
             (),
             variable_registrations=(registration, registration),
         )
-    with pytest.raises(TypeError, match="tuple"):
-        prepare_state_producer_generation(
-            prepared.manifest, prepared.composition, (), variable_registrations=[]
-        )
 
 
 def test_variable_binding_and_route_digest_fail_closed():

@@ -12,8 +12,6 @@ from ..contracts.timing import CalendarWindow
 
 
 def _normalized(value: str) -> str:
-    if type(value) is not str:
-        raise TypeError("Calendar classifier text must be a primitive string")
     canonical_json_bytes(value)
     return " ".join(normalize("NFKC", value).casefold().split())
 
@@ -30,8 +28,6 @@ class KeywordClassifier:
         raise TypeError("Stage a keyword classifier before evaluation")
 
     def classify(self, texts: tuple[str, ...]) -> str | None:
-        if type(texts) is not tuple:
-            raise TypeError("Keyword classifier needs a finite tuple of texts")
         normalized_texts = tuple(_normalized(text) for text in texts)
         for category in self.priority_order:
             if any(
@@ -106,8 +102,6 @@ class CalendarInterpretation:
 
 
 def stage_calendar_interpretation(classifier: KeywordClassifier) -> CalendarInterpretation:
-    if type(classifier) is not KeywordClassifier:
-        raise TypeError("Calendar interpretation needs a staged classifier")
     result = object.__new__(CalendarInterpretation)
     object.__setattr__(result, "classifier", classifier)
     return result

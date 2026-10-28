@@ -39,8 +39,6 @@ class OverflowEntry:
         return self.when if self.loss_end is None else self.loss_end
 
     def __post_init__(self) -> None:
-        if type(self.candidate) is not RetryEvictionCandidate:
-            raise TypeError("Overflow entry requires a queue candidate")
         parse_instant(self.when)
         parse_instant(self.loss_start)
         if self.loss_end is not None:
@@ -49,8 +47,6 @@ class OverflowEntry:
             raise ValueError("A known loss cannot start after its queued boundary")
         if self.loss_through < self.when:
             raise ValueError("A boundary loss cannot end before its cycle instant")
-        if type(self.byte_size) is not int:
-            raise TypeError("Overflow byte size must be an integer")
         if self.byte_size <= 0:
             raise ValueError("Overflow byte size must be positive")
         if self.candidate.kind == "boundary":
@@ -76,8 +72,6 @@ def overflow_fact_entry(binding: LossStreamBinding, item: PreparedPendingFact) -
 
 def overflow_cycle_marker_entry(item: PreparedPendingCycleMarker) -> OverflowEntry:
     """Use the real canonical marker bytes and earliest uncertain cycle instant."""
-    if type(item) is not PreparedPendingCycleMarker:
-        raise TypeError("Overflow boundary requires a prepared cycle marker")
     return OverflowEntry(
         item.candidate,
         item.loss_start,
@@ -325,15 +319,9 @@ def plan_overflow_admission(
     describe a coherent staged index snapshot. This pure O(n) result carries no
     source authority, writer receipt, queue mutation, recovery or closure proof.
     """
-    if type(capacity_bytes) is not int:
-        raise TypeError("Overflow capacity must be integer bytes")
     if capacity_bytes < GLOBAL_LOSS_RESERVE_BYTES:
         raise ValueError("Overflow capacity cannot contain the fixed global reserve")
-    if type(pending) is not tuple:
-        raise TypeError("Pending overflow snapshot must be immutable")
     _validate_entries((*pending, incoming))
-    if type(stream_losses) is not tuple:
-        raise TypeError("Loss snapshot must be immutable")
     if global_loss is not None:
         if type(global_loss) is not GlobalQueueLoss:
             raise TypeError("Global loss snapshot requires GlobalQueueLoss")

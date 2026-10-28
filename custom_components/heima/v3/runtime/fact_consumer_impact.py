@@ -14,8 +14,6 @@ class ProducerValueSignature:
     execution_fingerprint: str
 
     def __post_init__(self) -> None:
-        if type(self.value_contract) is not FactValueContract:
-            raise TypeError("Producer signature needs a fact value contract")
         FactValueContract.__post_init__(self.value_contract)
         if type(self.execution_fingerprint) is not str or not self.execution_fingerprint:
             raise ValueError("Producer signature needs an execution fingerprint")
@@ -40,8 +38,6 @@ class FactConsumerBinding:
         ):
             raise ValueError("Fact consumer needs an exact source claim")
         canonical_json_bytes(self.source[0])
-        if type(self.required_contract) is not FactValueContract:
-            raise TypeError("Fact consumer needs a value contract")
         FactValueContract.__post_init__(self.required_contract)
 
 
@@ -61,8 +57,6 @@ def classify_fact_consumer_binding(
         if type(candidate) is not ProducerValueSignature:
             raise TypeError("Candidate producer needs a value signature or None")
         ProducerValueSignature.__post_init__(candidate)
-    if type(upstream_semantic_changed) is not bool:
-        raise TypeError("Upstream semantic impact must be a boolean")
     if binding.required_contract != active.value_contract:
         raise ValueError("Fact consumer active contract does not match its producer")
 

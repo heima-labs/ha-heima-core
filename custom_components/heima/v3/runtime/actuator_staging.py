@@ -68,8 +68,6 @@ class ActuatorDefinition:
             or fullmatch(r"[a-z_]+\.[a-z0-9_]+", self.entity_id) is None
         ):
             raise ValueError("Actuator requires a canonical HA entity id")
-        if type(self.where) is not Location:
-            raise TypeError("Actuator requires a concrete Location")
         Location.__post_init__(self.where)
         for value, label in (
             (self.opening_id, "Actuator Opening id"),
@@ -82,8 +80,6 @@ class ActuatorDefinition:
             raise TypeError("Actuator exterior property must be boolean or absent")
         if self.display_name is not None:
             presentation_name_key(self.display_name, explicit=True)
-        if type(self.channels) is not tuple:
-            raise TypeError("Actuator channels must be an immutable tuple")
         for channel in self.channels:
             if type(channel) is not ActuatorChannel:
                 raise TypeError("Actuator requires concrete channel definitions")
@@ -118,8 +114,6 @@ class CoreChannelBinding:
         for domain in self.ha_domains:
             if type(domain) is not str or fullmatch(r"[a-z_]+", domain) is None:
                 raise ValueError("Core channel binding has an invalid HA domain")
-        if type(self.complete_changed_facets) is not bool:
-            raise TypeError("Core changed-facet proof flag must be boolean")
 
     @property
     def key(self) -> tuple[str, str, str]:

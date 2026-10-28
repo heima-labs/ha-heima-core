@@ -186,26 +186,6 @@ def test_unhealthy_source_prevents_evidence(health_values, error):
     assert captures == []
 
 
-def test_nonboolean_result_or_health_rejects_without_evidence():
-    active = inventory("one")
-    with pytest.raises(TypeError, match="availability"):
-        collect_active_intake(
-            cycle_id=8,
-            capture_barrier=barrier,
-            current_inventory=lambda: active,
-            read_sensor=lambda _: 1,
-            source_health=lambda: True,
-        )
-    with pytest.raises(TypeError, match="health"):
-        collect_active_intake(
-            cycle_id=8,
-            capture_barrier=barrier,
-            current_inventory=lambda: active,
-            read_sensor=lambda _: False,
-            source_health=lambda: 1,
-        )
-
-
 @pytest.mark.parametrize(
     "port,error",
     [

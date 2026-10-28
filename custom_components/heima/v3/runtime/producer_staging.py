@@ -38,8 +38,6 @@ CORE_FACT_TYPE_CLAIMS: Final = (
 
 
 def _owner(owner_id: str) -> None:
-    if type(owner_id) is not str:
-        raise TypeError("Producer owner requires a primitive string")
     canonical_json_bytes(owner_id)
 
 
@@ -126,8 +124,6 @@ def _resolve_type(
 
 
 def _inventory(ids: frozenset[str]) -> None:
-    if type(ids) is not frozenset:
-        raise TypeError("Producer location inventory requires a frozenset")
     for identifier in ids:
         if type(identifier) is not str:
             raise TypeError("Producer inventory identifiers must be primitive strings")
@@ -183,10 +179,6 @@ def compose_fact_producers(
     validate_fact_type_claims(type_claims)
     for claim in type_claims:
         _validate_extension_namespace(claim)
-    if type(state_claims) is not tuple:
-        raise TypeError("Static state claim snapshot requires a tuple")
-    if type(event_declarations) is not tuple:
-        raise TypeError("Event producer declaration snapshot requires a tuple")
     _inventory(room_ids)
     _inventory(zone_ids)
     claims = CORE_FACT_TYPE_CLAIMS + tuple(

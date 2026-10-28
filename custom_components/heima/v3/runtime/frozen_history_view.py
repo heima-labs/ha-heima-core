@@ -45,10 +45,6 @@ class CertifiedHistorySlice:
     def __post_init__(self) -> None:
         if type(self.requirement_id) is not str or not self.requirement_id:
             raise ValueError("History capture needs a requirement id")
-        if type(self.records) is not tuple:
-            raise TypeError("History capture records must be immutable")
-        if type(self.complete) is not bool:
-            raise TypeError("History capture completeness must be boolean")
         for record in self.records:
             if type(record) is not CapturedHistoryRecord:
                 raise TypeError("History capture needs ordered facts")
@@ -101,8 +97,6 @@ def freeze_history_view(
     if type(barrier) is not CycleInputBarrier or not isinstance(declarations, Mapping):
         raise TypeError("History view needs a barrier and consumer declarations")
     CycleInputBarrier.__post_init__(barrier)
-    if type(captures) is not tuple:
-        raise TypeError("History captures must be an immutable tuple")
     by_id: dict[str, StagedHistoryViewRequirement] = {}
     consumers: dict[str, tuple[str, ...]] = {}
     for consumer_id, staged in declarations.items():

@@ -23,8 +23,6 @@ class StagedIntervalAnchor:
 
 def stage_interval_anchor(anchor: IntervalAnchor) -> StagedIntervalAnchor:
     """Validate a cadence; this does not schedule an engine-cycle timer."""
-    if type(anchor) is not IntervalAnchor:
-        raise TypeError("Interval anchor needs a concrete declaration")
     if type(anchor.sampling_interval) is not Window:
         raise TypeError("Interval anchor sampling interval must be a Window")
     window = Window(anchor.sampling_interval.seconds)

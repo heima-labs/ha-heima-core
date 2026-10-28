@@ -96,8 +96,6 @@ def stage_sensor_input(
     staged_source_unit: object = None,
 ) -> StagedSensorInput:
     """Resolve the read shape and quantitative unit authority before cycles."""
-    if type(read) is not StagedSensorRead:
-        raise TypeError("Sensor input needs a concrete staged read")
     read.__post_init__()
     binding = read.binding
     if type(binding) is CalendarWindowReadBinding:

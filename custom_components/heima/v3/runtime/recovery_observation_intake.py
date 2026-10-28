@@ -31,8 +31,6 @@ class RecoveryObservationIntake:
     ) -> None:
         if member not in self._members:
             raise ValueError("Recovery intake member is outside the pushed set")
-        if type(available) is not bool:
-            raise TypeError("Recovery availability must be boolean")
         parse_instant(observed_at)
         if observed_at < self._last_read_at:
             raise ValueError("Recovery member read moves backward")

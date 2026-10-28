@@ -25,8 +25,6 @@ def compose_semantic_casa_claims(
     The caller must first validate the Layer-4 definitions, bindings, signals and
     transition adapter attachments. This function does not activate a generation.
     """
-    if type(base) is not ComposedFactProducers:
-        raise TypeError("Semantic composition needs a staged base producer inventory")
     events = casa_transition_event_declarations(adapters)
     states: tuple[StaticStateClaim, ...] = tuple(
         sorted(
