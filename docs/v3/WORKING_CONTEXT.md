@@ -106,6 +106,10 @@ answer a specific historical question, never as bootstrap.
   from exact staged claims, stable Fusion IDs and execution fingerprints.
   Focused: 4 passed; full V3 suite: 4,757 passed (seed 3145); three selected
   mutants killed; Ruff lint/format and mypy on 265 sources passed.
+  The solar candidate-to-cycle test now uses the real Sensor and Fusion source
+  registration builders in one prepared generation. Focused: 12 passed;
+  full V3 suite: 4,757 passed (seed 3145); seven selected mutants killed;
+  Ruff lint/format and mypy on 265 sources passed.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `0a13116b` (CA4-162 `38f75c07`, CA4-163 `0a13116b`). Implementation
   reconciliation now includes CA4-161/162/163, with remaining C1 acceptance noted in
@@ -123,8 +127,8 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Fusion registration staging is verified in
-`testing/C1_LAYER2_FUSION_SOURCE_REGISTRATIONS.md`. The composed lifecycle still needs the remaining Layer-2
+The real Sensor/Fusion source registration path is verified in
+`testing/C1_SOLAR_SOURCE_REGISTRATION_INTEROP.md`. The composed lifecycle still needs the remaining Layer-2
 registration set, a core Formula catalog and owner installation at activation.
 CA4-163's Reaction catalog and
 descriptor-label/subject rendering remain open
@@ -170,11 +174,14 @@ descriptor-label/subject rendering remain open
 
 ## Open decisions
 
-None for the current CA4-162/163 contracts. Their approved rules are in
-`CA4_RECONCILIATION.md` and the planning commits above.
+CA4-163 Reaction descriptor labels have no specified translation source in
+Layer 5's registered descriptor contract. The exact question is recorded in
+`clarifications/CA4-163_TRANSLATION_SOURCE.md`; Opening behavior is settled.
 
 ## Recently completed (newest first)
 
+- Solar Sensor/Fusion source registration interoperability
+  (`testing/C1_SOLAR_SOURCE_REGISTRATION_INTEROP.md`).
 - Layer-2 Fusion source registrations
   (`testing/C1_LAYER2_FUSION_SOURCE_REGISTRATIONS.md`).
 - Layer-2 Sensor source registrations
@@ -185,8 +192,6 @@ None for the current CA4-162/163 contracts. Their approved rules are in
   (`testing/C1_HA_SOLAR_OBSERVER_LOCATION.md`).
 - Solar candidate pair and observer identity
   (`testing/C1_CORE_SUN_CANDIDATE_INTEGRATION.md`).
-- CA4-163 Opening locale source and renderer
-  (`testing/C1_OPENING_PRESENTATION_LOCALES.md`).
 - HA Sun pair read from one captured state (`testing/C1_HA_SOLAR_PAIR_READ.md`).
 - Core Sun Sensor definitions (`testing/C1_CORE_SUN_SENSOR_DEFINITIONS.md`).
 - Solar Fusion fingerprint integration test

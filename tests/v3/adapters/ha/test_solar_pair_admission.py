@@ -29,6 +29,12 @@ from custom_components.heima.v3.runtime.core_solar_sensors import (
     core_solar_sensor_definitions,
     solar_angle_conversion,
 )
+from custom_components.heima.v3.runtime.layer2_fusion_registrations import (
+    layer2_fusion_registrations,
+)
+from custom_components.heima.v3.runtime.layer2_sensor_registrations import (
+    layer2_sensor_registrations,
+)
 from custom_components.heima.v3.runtime.numeric_interpretation import (
     build_core_unit_conversion_registry,
 )
@@ -259,21 +265,12 @@ def _binding_setup(latitude=45.0):
         "system",
         WHEN,
     )
-    registrations = tuple(
-        FixedStateProducerRegistration(
-            StaticStateClaim(sensor.fact_type, sensor.where, "layer2.registry"),
-            FactSourceFingerprint(
-                "sensor",
-                sensor.sensor_id,
-                "sun",
-                "heima",
-                candidate.sensors.semantic_fingerprints[sensor.sensor_id],
-                None,
-            ),
-        )
-        for sensor in candidate.sensors.sensors
+    generation = prepare_state_producer_generation(
+        manifest,
+        candidate.producers,
+        layer2_sensor_registrations(candidate),
+        variable_registrations=layer2_fusion_registrations(candidate),
     )
-    generation = prepare_state_producer_generation(manifest, candidate.producers, registrations)
     active = {"generation": generation}
     coordinator = StateAcceptanceCoordinator(lambda: active["generation"], lambda _: None)
     states = States()
@@ -298,6 +295,15 @@ def _bind(candidate, snapshot, generation, active, coordinator, states, home, fo
 def test_candidate_binding_uses_exact_pair_and_active_generation():
     data = _binding_setup()
     admission = _bind(*data)
+    fusion_claim = StaticStateClaim(
+        "environment.solar_incidence_proxy.shade",
+        Location("room", room_id="living"),
+        "layer2.registry",
+    )
+    assert (
+        data[2].bind_variable(fusion_claim, lambda: data[2]).registration.source.source_id
+        == "solar"
+    )
     cycle = data[4].begin_cycle(WHEN, "solar-cycle")
     admission.accept(cycle)
     assert data[5].reads == 1 and len(data[7]) == 2
