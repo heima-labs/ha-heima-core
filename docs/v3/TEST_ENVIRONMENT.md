@@ -62,9 +62,9 @@ lock deliberately pins the verified universal wheel artifact for rfc8785 0.1.4.
   a compound decision. coverage.py line/branch data does not certify MC/DC.
 - Property-Based Testing: Hypothesis properties, reproducible failing examples,
   explicit seeds when replaying a run, and shrinking.
-- Mutation Testing: mutmut scoped to changed V3 functions, with surviving and
-  equivalent mutants reviewed. mutmut 3 mutates functions; executable logic
-  outside its scope needs supplementary targeted mutation evidence.
+- Mutation Testing: mutmut only, scoped to the changed decision/safety functions
+  by mutant-name pattern (`mutmut run "<module path>.x_<function>*"`); rules in
+  `DEVELOPMENT_POLICY.md` (C-05). No hand-made mutation scripts.
 
 Ruff provides lint/format checks and mypy provides type checks. No coverage or
 mutation percentage threshold has been chosen.

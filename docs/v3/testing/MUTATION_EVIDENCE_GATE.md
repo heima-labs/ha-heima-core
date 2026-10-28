@@ -1,5 +1,7 @@
 # Targeted mutation evidence gate — 2026-10-19
 
+> Superseded 2026-10-28 by C-05 (mutmut only); kept as history. See `IMPLEMENTATION_DECISIONS.md` R-15.
+
 Ten targeted mutation scripts previously counted every nonzero pytest status as
 a kill, including collection errors and missing tests. They now run an unmutated
 baseline and use `tests/v3/mutation_result.py` to require pytest exit 1, a

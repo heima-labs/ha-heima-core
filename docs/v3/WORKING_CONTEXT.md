@@ -53,6 +53,72 @@ Ruff lint/format and mypy on 268 sources passed. No live HA test.
 
 ## Next action
 
+Developer queue from the 2026-10-28 code review. Do these items in this order, before
+any new C1 mechanism slice. Each item is its own slice with evidence and commit.
+
+0. **Close the in-progress slice.** It is uncommitted: `stage_core_registry_candidate`
+   in `runtime/core_formula_bootstrap.py`, `tests/v3/runtime/test_core_registry_staging_owner.py`,
+   and the clarification `clarifications/CA4_158_CORE_HOUSEHOLD_SOURCE_PROVENANCE.md`.
+   Full V3 passed with it at 4,801 on 2026-10-28 (Claude, read only); mypy was not run.
+   Apply P-12 to the new code first. The `type(core_unit_registry) is not ...` guard is
+   internal; remove it and its test, if any. Then commit. Commit the review's doc changes
+   (`AGENTS.md`, `CODE_RULES.md`, `IMPLEMENTATION_DECISIONS.md`, `DEVELOPMENT_POLICY.md`,
+   `DEVELOPMENT_PLAN.md`, `TEST_ENVIRONMENT.md`, `testing/MUTATION_EVIDENCE_GATE.md`, this
+   file) as a separate `docs(v3)` commit. New rules in force from now on: P-12 to P-15
+   and C-04 to C-07 in `IMPLEMENTATION_DECISIONS.md`.
+1. **Verify Actuator source provenance (review item 3).** `layer2_actuator_registrations.py`
+   assigns `FactSource("system", actuator_id, "channel_observation", "heima", ...)` and calls
+   it the "existing provenance shape". Trace where that shape was first introduced and
+   whether a spec section (Layer 0 §5, §5.1.1.1; Layer 2 §2.4) or an approved decision
+   fixes `kind`, `source_id`, `source_type` and `actor_type` for channel observations.
+   If neither fixes them, this is the same gap as CA4-158. Extend that clarification to
+   cover Actuator channels; do not change the code until the developer answers. Report
+   the result either way. No code change is expected unless a contradiction with the spec
+   is found.
+2. **Switch to mutmut (C-05; R-15 records why).** Delete the 197 `tests/v3/mutation_*.py`
+   scripts, `tests/v3/mutation_result.py` and `tests/v3/test_mutation_result.py`. In
+   `pyproject.toml`, drop the hand-maintained `only_mutate` list so that all of
+   `custom_components/heima/v3` can be mutated, and select the scope at run time by mutant-name
+   pattern. Verify the configuration once on one module: run it, and record generated, killed and
+   message-only survivors in one line in the slice evidence. Remove any instruction in
+   `tests/v3/README.md` that refers to the scripts. Earlier evidence records stay as history.
+3. **Code-economy metrics and `vulture` (P-15, C-07).** Add `vulture` to
+   `requirements-v3-dev.in` and regenerate the hash-pinned lock (`TEST_ENVIRONMENT.md`).
+   Write `scripts/v3_code_economy.py`, read only and stdlib plus vulture. It reports:
+   (a) internal `type(...) is`/`is not` comparisons and `raise TypeError` outside the P-12
+   allowed paths; (b) V3 modules reachable from `custom_components/heima/__init__.py` by
+   imports, against modules reachable only from tests, and modules with no production importer,
+   with line counts; (c) `vulture` findings at confidence ≥ 80; (d) evidence-file count and
+   bytes; (e) test/production line ratio. Store a baseline JSON. `--check` fails if (a)
+   or the count of modules with no production importer grows. (a) is the guard for item 4.
+   Use focused behavioral tests only; this is tooling (P-14).
+4. **P-12 runtime-guard cleanup (review item 1).** Slice by package, in this order:
+   `runtime/`, `storage/` (excluding `decode_*`, `read_*` and codecs), `contracts/`, then
+   `adapters/ha/` (HA inputs: keep). Rules are in `CODE_RULES.md`. For every removed guard,
+   delete the test that only asserts that `TypeError`. Keep immutability tests (`MappingProxyType`
+   writes raising `TypeError`) and private-constructor tests. This refactor removes only
+   misuse rejection: the five-method evidence reduces to a classification table of kept and
+   removed guards per package, with counts. Gate per slice: full V3 suite, Ruff, mypy.
+   Lower the item-3 baseline after each package.
+5. **Test-helper decoupling (review item 4, C-04).** 25 test modules import private
+   helpers from other test modules (top: `test_registry_candidate` ×11,
+   `test_semantic_static_candidate` ×7, `test_continuity_accounting` ×6,
+   `test_sensor_staging` ×6). Move the shared builders to `tests/v3/support/` with public
+   names. This is a pure test refactor: same test count, no assertion changes.
+6. **Consumer classification (P-13): report only.** For each module that the item-3 script
+   lists with no production importer (41 at 2026-10-28, e.g. `storage/inflight_eviction_owner.py`,
+   `storage/overflow_cycle_owner.py`, `adapters/ha/resource_probe.py`), say whether it is
+   (i) needed by a named C2/C3/D1 consumer (cite the plan/spec section), (ii) a test-only
+   duplicate of another path, or (iii) speculative. Also check whether the fail-closed
+   `self._blocked = True; raise` pattern in 9 modules is one Layer 0 rule (cite it) that
+   should have one owner, or distinct rules. Write the result to
+   `testing/CODE_ECONOMY_CLASSIFICATION_20261028.md`. Delete or refactor nothing:
+   the developer decides.
+7. **Then stop and wait for the developer's direction on scope** (see Open decisions)
+   before resuming the C1 items below.
+
+Previously queued C1 work (on hold until item 7 is resolved):
+
 1. Build the remaining core household Layer-2 producer registrations and connect the core
    Formula factory and prepared Sun pair owner to the composed lifecycle with
    trusted HA observer-location snapshot capture. Continue
@@ -90,7 +156,12 @@ Ruff lint/format and mypy on 268 sources passed. No live HA test.
 
 ## Open decisions
 
-None. CA4-164 closed the descriptor-label source question.
+- **CA4-158 core household FactSource provenance:** open, awaiting the developer
+  (`clarifications/CA4_158_CORE_HOUSEHOLD_SOURCE_PROVENANCE.md`). It may be extended to
+  Actuator channels by Next action item 1.
+- **Scope and code economy:** the developer is reviewing how to stop writing code that does
+  not serve a current consumer (2026-10-28 review). Do not start new C1 mechanisms
+  until this is settled.
 
 ## Recently completed (newest first)
 

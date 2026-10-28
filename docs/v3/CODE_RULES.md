@@ -23,6 +23,34 @@ Separate mechanisms from thresholds, weights, and policy decisions. Give each ru
 
 Use names from the domain. Prefer focused functions and readable control flow; reduce deep nesting and use guard clauses when they clarify intent. Make Boolean meanings explicit; replace unexplained numeric and string literals with named domain concepts. Avoid generic `Manager`, `Helper`, `Utils`, `Data`, and `Info` names when a precise concept exists. Comment why a non-obvious rule exists, not a line-by-line description of what the code does. Represent errors, degraded states, and valid absence of evidence explicitly. Prefer composition to inheritance without a strong “is-a” relationship. Avoid premature optimization and premature abstraction. Favor readability, determinism, testability, and observability.
 
+## Runtime validation only at trust boundaries (P-12, approved 2026-10-28)
+
+Inside the V3 package, static typing is the type contract: mypy checks every V3 source. Do not re-check at runtime what mypy already proves. Validate a value once, where it enters the system, and let downstream code trust the typed object.
+
+Keep runtime type and shape validation only where one of these holds:
+
+1. **Trust boundary:** Home Assistant states, attributes, events and service data in `adapters/ha/`; rows or JSON decoded from SQLite or storage (`storage/decode_*`, `storage/read_*`, codecs); config-entry, options and administrative input.
+2. **Spec-owned value contract:** the Layer 1 numeric domain (F-04: `bool` is not an `int`, finite floats, integer range), `HouseFact.value` validators, inputs to the canonical-JSON projection (F-02).
+3. **Construction or immutability contract:** private constructors behind an approved entry point (F-01), frozen mappings and tuples (F-03).
+
+Do not add these, and remove them in code you touch:
+
+- `type(x) is not C` or `isinstance` guards that raise `TypeError` on parameters, fields or return values whose type is declared and checked by mypy.
+- Exact-type checks that reject subclasses or test doubles of internal collaborators (queues, writer hosts, registries, candidates, owners). Python cannot make in-process objects unforgeable, so such a check grants no authority and breaks substitution. If a spec requires an unforgeable proof, write a clarification; do not emulate it with a type check.
+- Tests whose only assertion is that an internal callable raises `TypeError` for a wrongly typed argument.
+
+Semantic invariants are not affected. Non-empty IDs, uniqueness, positive windows, ranges, reference resolution and closed-enum membership of decoded values stay as explicit `ValueError` or domain errors, with tests.
+
+## Code economy (P-13, approved 2026-10-28)
+
+Write correct code, not more code. A new mechanism (module, class, owner, registry, stager) enters only together with the production path that uses it in the same slice: a production caller reachable from the HA entry point, or the one staged consumer named in `DEVELOPMENT_PLAN.md` for the current phase. "Prepared for later" code without a consumer is not written. Spec completeness for a contract is reached when its consumer exists, not before. If a slice needs a mechanism whose consumer does not exist yet, stop and ask the developer.
+
+`scripts/v3_code_economy.py` reports the code-economy metrics (P-15). A metric under a ratchet must not get worse in a slice without a reason recorded in the commit message.
+
+## Test support code (C-04, approved 2026-10-28)
+
+A test module never imports private `_helpers` from another test module. Shared builders and fixtures live in `tests/v3/support/` (plain modules with public names) or in a package-level `conftest.py`. A helper used by a single module stays private in that module.
+
 ## Errors, refactoring, and public boundaries
 
 Catch the narrowest useful exception and handle it visibly; never use `except Exception: pass`. Distinguish technical failures from valid domain results such as insufficient data, no valid candidate, or low confidence. A refactor preserves observable behavior unless the task expressly changes it. If a feature or fix requires broad refactoring, limit the necessary edit or surface a separate task.
@@ -31,6 +59,6 @@ V3 starts clean: do not migrate V2 configuration, history, runtime state, or lea
 
 ## Verification evidence
 
-Each test must exercise a specified behavior, requirement, invariant, boundary, error condition, state transition, regression, or meaningful property. Coverage percentage is not the primary objective; do not add tests solely to execute uncovered lines. For a bug fix, demonstrate the new regression test failing on the previous implementation for the expected reason before applying the fix. Follow all five testing techniques in `DEVELOPMENT_POLICY.md` for changed code; the attachment's “when available and relevant” wording does not weaken the user's earlier explicit requirement.
+Each test must exercise a specified behavior, requirement, invariant, boundary, error condition, state transition, regression, or meaningful property. Coverage percentage is not the primary objective; do not add tests solely to execute uncovered lines. For a bug fix, demonstrate the new regression test failing on the previous implementation for the expected reason before applying the fix. Apply the five testing techniques in `DEVELOPMENT_POLICY.md` to changed code as the proportional-rigor rule (P-14) requires: always for decision, safety, authority, persistence-integrity and temporal logic; focused behavioral tests for wiring and plumbing.
 
 Before reporting completion, inspect the diff for unrelated changes; run focused tests, the relevant suite, lint, type checking, format check, and pertinent Home Assistant integration tests. Report each result and any unavailable validation. Do not claim a structural check or coverage percentage proves contract behavior.

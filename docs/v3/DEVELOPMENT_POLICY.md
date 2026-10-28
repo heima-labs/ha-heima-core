@@ -13,7 +13,8 @@ Status: mixed. The user approved the five-method testing requirement and the con
 
 1. State the bounded task, owning spec sections, dependencies, open issues, acceptance behavior, and expected files. Update the current-task field in `WORKING_CONTEXT.md`.
 2. Implement one reviewable vertical slice. If the spec is contradictory or requires an unapproved product choice, stop that dependent behavior, record the exact case, and continue independent work. Do not silently decide a product rule in code.
-3. For every code change, derive tests from the changed behavior and record evidence for all five required techniques: **Decision Tables**, **Boundary Value Analysis**, **MC/DC**, **Property-Based Testing**, and **Mutation Testing**. A test must be capable of detecting a meaningful defect in the changed code, not merely repeat its implementation. The technique-specific requirements are below.
+3. For every code change, derive behavioral tests from the changed behavior. A test must be capable of detecting a meaningful defect in the changed code, not merely repeat its implementation. **Proportional rigor (P-14, 2026-10-28):** the five techniques (**Decision Tables**, **Boundary Value Analysis**, **MC/DC**, **Property-Based Testing**, **Mutation Testing**) are required for decision, safety, authority, persistence-integrity and temporal logic. Wiring, adapters that only translate shapes, registration plumbing and data containers need focused behavioral tests only; the evidence states the classification in one line. The technique-specific requirements are below.
+   **Evidence (C-06, 2026-10-28):** results go in the commit message: tests run, results, mutmut line, and gates that were not run. A separate evidence file is written only for a limitation, a non-obvious equivalence, an accepted risk or a decision the developer needs to see, and it is kept under about 40 lines.
 4. Run focused tests first. Before declaring a slice ready, run appropriate lint/format/type checks and the agreed V3 integration checks when the slice is integrated with the component. The inherited V2 CI script has been removed; the V3 CI gate is pending. Run `python3 scripts/check_v3_specs.py` in the planning worktree only when changing specs there. Record commands, outcomes, mutation results, and unrun gates separately.
 5. Review the diff against the owning contract and acceptance criteria; run `git diff --check`; update `WORKING_CONTEXT.md`.
 
@@ -23,9 +24,9 @@ Status: mixed. The user approved the five-method testing requirement and the con
 - **Boundary Value Analysis:** exercise values just below, at, and just above each meaningful limit or transition, including empty/maximum shapes and time boundaries where applicable. State why a boundary belongs to the changed contract.
 - **MC/DC:** for each compound Boolean decision introduced or changed, demonstrate that each atomic condition independently changes the decision outcome while the other applicable conditions are held fixed. Record the condition/outcome pairs; do not label ordinary branch coverage as MC/DC.
 - **Property-Based Testing:** define invariants or relations that should hold across generated valid and invalid inputs, with reproducible seeds and shrinking where the chosen tool supports them. Properties must assert contract behavior, not reimplement the same algorithm as an oracle.
-- **Mutation Testing:** mutate the changed code and run the relevant test subset. Investigate surviving non-equivalent mutants and strengthen tests or explain the contract gap before calling the slice ready. Record tool, scope, command, killed/surviving results, and any equivalent-mutant assessment.
+- **Mutation Testing (C-05, 2026-10-28):** run `mutmut` on the changed functions that hold decision, safety or authority logic. Plumbing and pure data wiring are exempt; record the exemption in one line. Do not write hand-made mutation scripts. A surviving mutant that only changes the text of an exception message counts as equivalent without individual review. Investigate every other survivor: strengthen a test, or explain the contract gap or the equivalence. A hand-made mutant is allowed only for executable logic that mutmut cannot reach (for example module-level code), and the evidence must say why. Evidence is one line: command/scope, generated, killed, message-only survivors, other survivors and their resolution.
 
-If a technique has no applicable construct in a particular code slice (for example, MC/DC when no compound decision exists), record that specific reason in the task's test evidence. Do not silently omit a technique. The initial toolchain is recorded below; coverage thresholds and mutation score gates remain to be agreed with the developer; do not present an arbitrary threshold as approved policy. A green structural check is not proof of semantic behavior.
+Within logic that requires the five techniques, if a technique has no applicable construct (for example, MC/DC when no compound decision exists), say so in one line. Do not silently omit a technique. The initial toolchain is recorded below; coverage thresholds and mutation score gates remain to be agreed with the developer; do not present an arbitrary threshold as approved policy. A green structural check is not proof of semantic behavior.
 
 ## V3 test environment
 
@@ -37,8 +38,7 @@ Ruff and mypy; pip-tools generates the pinned dependency file. See
 `TEST_ENVIRONMENT.md` for exact versions, verification and reproduction commands.
 Decision-table/boundary/MC/DC evidence is expressed through pytest cases mapped to
 specified rules; coverage.py measures line/branch coverage and does not certify
-MC/DC. Mutmut's scope limits must be recorded and any executable logic outside
-its function scope needs targeted supplementary mutation evidence. Numerical
+MC/DC. Mutation testing uses mutmut only, under the C-05 rule above. Numerical
 coverage/mutation thresholds remain undecided. The HA integration release and
 its harness are selected at the HA-adapter phase, not inherited from V2's pins.
 

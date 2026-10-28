@@ -68,8 +68,8 @@ una suite verde non sostituisce l'accettazione del contratto.
   generazione composta attiva.
 
 Per ogni blocco comportamentale: ricostruire il requisito nel planning corrente,
-scrivere prima una regressione che fallisce per i bug, documentare decision
-table, boundary value analysis, MC/DC, proprietà e mutazioni pertinenti;
+scrivere prima una regressione che fallisce per i bug, applicare le cinque
+tecniche secondo il rigore proporzionale (P-14) e le mutazioni con mutmut (C-05);
 eseguire test mirati, suite V3 completa, Ruff lint e format, mypy, `git diff
 --check`, review del diff e aggiornare `WORKING_CONTEXT.md` ed evidenze.
 Completare un blocco verificato con commit DCO. Le prove live usano soltanto
