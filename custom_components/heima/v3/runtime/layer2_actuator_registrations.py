@@ -23,8 +23,8 @@ def layer2_actuator_channel_registrations(
                     claim,
                     FactSourceFingerprint(
                         "system",
-                        actuator.actuator_id,
-                        "channel_observation",
+                        "layer0.channel_observation",
+                        None,
                         "heima",
                         fingerprint,
                         None,

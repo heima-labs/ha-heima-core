@@ -34,19 +34,19 @@ answer a specific historical question, never as bootstrap.
 - Opening composed names have stable Room collision references and effective
   names at render time. Reaction presentation awaits its real Layer-5 catalog.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch
-  `feat/v3-planning`, HEAD `e5695446`. CA4-165 fixes core household
+  `feat/v3-planning`, HEAD `433bc9f4`. CA4-166 fixes Actuator channel-state
   FactSource provenance; reconciliation is in `CA4_RECONCILIATION.md`.
 - Plan position (`DEVELOPMENT_PLAN.md`): A1 acceptance waits for C3/D1;
   A2 complete; A3 mechanism closed; A4 isolated mechanisms complete; B1 real
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — review queue complete; scope decision pending
+## Current slice — CA4-166 reconciliation; scope decision pending
 
-Item 6 classified all 41 modules without a direct production importer and
-the nine local fail-closed owners in
-`testing/CODE_ECONOMY_CLASSIFICATION_20261028.md`. Report only; no production
-code changed. Last full V3: 4,472 passed (seed 3145), after item 5. Stop
+CA4-166 resolves the Actuator provenance clarification. Staged channel
+registrations use the reserved Layer-0 claim owner as `source_id` and no
+`source_type`, preserving the other fields. Focused registration tests verify
+the wiring. Last full V3: 4,472 passed (seed 3145), before this slice. Stop
 before C1 until the developer resolves the scope discussion.
 
 ## Next action
@@ -180,15 +180,13 @@ Previously queued C1 work (on hold until item 7 is resolved):
 
 ## Open decisions
 
-- **Actuator channel FactSource provenance:** awaiting developer decision in
-  `clarifications/CA4_158_CORE_HOUSEHOLD_SOURCE_PROVENANCE.md`. CA4-165
-  resolved the separate core household producer question.
 - **Scope and code economy:** developer decision pending on
   `testing/CODE_ECONOMY_CLASSIFICATION_20261028.md` (41 unimported modules;
   nine local fail-closed owners). Do not start new C1 mechanisms until settled.
 
 ## Recently completed (newest first)
 
+- CA4-166 Actuator channel-state provenance (`433bc9f4` planning).
 - P-13 consumer classification (`testing/CODE_ECONOMY_CLASSIFICATION_20261028.md`).
 - C-04 shared test builders (`11d11ab3`).
 - P-12 HA adapters (`testing/CODE_REVIEW_P12_HA_ADAPTERS.md`).
@@ -198,4 +196,3 @@ Previously queued C1 work (on hold until item 7 is resolved):
 - P-12 runtime pass C (`testing/CODE_REVIEW_P12_RUNTIME_PASS_C.md`).
 - P-12 runtime pass B (`testing/CODE_REVIEW_P12_RUNTIME_PASS_B.md`).
 - P-12 runtime pass A (`testing/CODE_REVIEW_P12_RUNTIME_PASS_A.md`).
-- Code-economy script and baseline (`28ea31da`).

@@ -29,7 +29,19 @@ No rejected choice in `IMPLEMENTATION_DECISIONS.md` settles this source
 contract. Sensor, Fusion and Actuator channel registration work continues
 independently. Planning remains read only.
 
-## Actuator channel observation provenance — open (review item 3)
+## Actuator channel observation provenance — resolved by CA4-166
+
+Planning commit `433bc9f4` fixes the channel-state source in Layer 0
+§5.1.1.1: `kind="system"`, `source_id="layer0.channel_observation"`,
+`source_type=None`, `actor_type="heima"`, the Actuator execution semantic
+fingerprint as `configuration_fingerprint`, and no route fingerprint. The
+producing cycle supplies `correlation_id`. The source is constant across
+manual, Heima-linked, external and initial observations. The value's `origin`
+records the edge class; the separate manual-control event records a verified
+manual edge. Neither changes the channel-state source.
+The staged registration now uses this tuple. Its activation remains C1 work.
+
+The original question below is retained as the record of the gap.
 
 The staged channel registrations introduced in implementation commit `8359499f`
 assign `FactSourceFingerprint("system", actuator_id,

@@ -67,8 +67,8 @@ def test_fixed_source_tracks_staged_actuator_execution_semantics():
     plain = _candidate()
     registration = layer2_actuator_channel_registrations(plain)[0]
     assert registration.source.kind == "system"
-    assert registration.source.source_id == "lamp"
-    assert registration.source.source_type == "channel_observation"
+    assert registration.source.source_id == "layer0.channel_observation"
+    assert registration.source.source_type is None
     assert registration.source.actor_type == "heima"
     assert (
         registration.source.configuration_fingerprint
