@@ -28,3 +28,23 @@ calendar/panel-derived guest stay and planned absence use `analyzer` or
 No rejected choice in `IMPLEMENTATION_DECISIONS.md` settles this source
 contract. Sensor, Fusion and Actuator channel registration work continues
 independently. Planning remains read only.
+
+## Actuator channel observation provenance — open (review item 3)
+
+The staged channel registrations introduced in implementation commit `8359499f`
+assign `FactSourceFingerprint("system", actuator_id,
+"channel_observation", "heima", ...)`. Earlier channel-state commits
+`b584a5e2` and `2a3145a6` establish the claim and projection, but do not
+assign this source tuple. Layer 0 §5 defines the available kind and actor
+vocabulary; §5.1.1.1 specifies the durable channel-state projection and
+observation identity. Layer 2 §2.4 covers numeric and cardinality validation.
+None of those sections or an approved implementation decision fixes the
+channel observation's `kind`, `source_id`, `source_type` and `actor_type`.
+The explicit `user_response`/`actuator_control` source in Layer 0 §5.1.1
+belongs to the separate manual-control event, not the state projection.
+
+**Question:** What exact four source fields and route policy should the
+durable `actuator.channel_state.*` fact carry? Should the current staged
+`system`/Actuator ID/`channel_observation`/`heima` tuple be approved, or
+changed? The registration is only prepared; no active source assignment
+should infer this answer.

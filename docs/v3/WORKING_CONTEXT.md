@@ -41,14 +41,13 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound; C1 in
   progress; C2/C3/D1/D2 not started.
 
-## Current slice — close core registry candidate
+## Current slice — Actuator source provenance review
 
-`stage_core_registry_candidate` supplies the frozen core Formula catalog to
-the Layer-2 stager. The new internal exact-type guard and its misuse test were
-removed under P-12. CA4-165 closes the household FactSource question in the
-clarification, but binding those sources to fact emission remains C1 work.
-Focused tests: 5 passed; full V3: 4,801 passed; Ruff lint/format and mypy
-passed. Mutation exempt (wiring); no live HA test.
+The four Actuator channel-state source fields are not fixed by Layer 0 §5,
+§5.1.1.1, Layer 2 §2.4 or an approved decision. The implementation tuple
+originates in commit `8359499f`; the separate manual-control event has an
+explicit source. The clarification now asks the developer for a channel-state
+source decision. No code or tests changed; spec and Git history review only.
 
 ## Next action
 
@@ -65,7 +64,7 @@ any new C1 mechanism slice. Each item is its own slice with evidence and commit.
    `DEVELOPMENT_PLAN.md`, `TEST_ENVIRONMENT.md`, `testing/MUTATION_EVIDENCE_GATE.md`, this
    file) as a separate `docs(v3)` commit. New rules in force from now on: P-12 to P-15
    and C-04 to C-07 in `IMPLEMENTATION_DECISIONS.md`.
-1. **Verify Actuator source provenance (review item 3).** `layer2_actuator_registrations.py`
+1. **Completed: verify Actuator source provenance (review item 3).** `layer2_actuator_registrations.py`
    assigns `FactSource("system", actuator_id, "channel_observation", "heima", ...)` and calls
    it the "existing provenance shape". Trace where that shape was first introduced and
    whether a spec section (Layer 0 §5, §5.1.1.1; Layer 2 §2.4) or an approved decision
@@ -155,13 +154,16 @@ Previously queued C1 work (on hold until item 7 is resolved):
 
 ## Open decisions
 
-- **Actuator channel FactSource provenance:** verify in Next action item 1.
-  CA4-165 resolved the separate core household producer question.
+- **Actuator channel FactSource provenance:** awaiting developer decision in
+  `clarifications/CA4_158_CORE_HOUSEHOLD_SOURCE_PROVENANCE.md`. CA4-165
+  resolved the separate core household producer question.
 - **Scope and code economy:** the developer is reviewing how to stop writing code that does
   not serve a current consumer (2026-10-28 review). Do not start new C1 mechanisms
   until this is settled.
 
 ## Recently completed (newest first)
+
+- Core Formula candidate entry and CA4-165 reconciliation (`30121c53`).
 
 - Actuator channel source registrations (`testing/C1_LAYER2_ACTUATOR_SOURCE_REGISTRATIONS.md`).
 - Live HA name rendering bound for Opening and Reaction (`testing/C1_LIVE_NAME_RENDER_BOUND.md`).
