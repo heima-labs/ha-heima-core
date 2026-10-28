@@ -5,6 +5,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Protocol
 
+from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocket
 from .v3.adapters.ha.object_websocket import register_object_websocket
 from .v3.adapters.ha.session_websocket import register_session_websocket
 from .v3.adapters.ha.startup import start_ha_runtime
@@ -39,6 +40,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
     try:
         register_session_websocket(hass, runtime)
         register_object_websocket(hass, runtime)
+        register_validate_edit_websocket(hass, runtime)
     except Exception:
         await runtime.aclose()
         _LOGGER.exception("Heima V3 websocket registration failed")
