@@ -1,5 +1,6 @@
 """Fusion producers are unique and ordered before a candidate can run."""
 
+from dataclasses import replace
 from itertools import permutations
 
 import pytest
@@ -13,6 +14,7 @@ from custom_components.heima.v3.runtime.formula_registry import (
     CoreFormulaRegistry,
     RegisteredFormula,
     ResolvedFormulaPlan,
+    StagedFormulaInput,
 )
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
@@ -39,7 +41,7 @@ from custom_components.heima.v3.runtime.sensor_staging import (
     SensorDefinition,
     stage_sensor_candidates,
 )
-from custom_components.heima.v3.runtime.topology_staging import stage_topology
+from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
 from custom_components.heima.v3.runtime.zone_staging import Zone, stage_zones
 
 LIVING = Location("room", room_id="living")
@@ -65,6 +67,7 @@ def _stage(
     formulas=None,
     core_context_claims=(),
     zone_room_ids=frozenset({"living", "bed"}),
+    openings=(),
 ):
     rooms = stage_rooms(
         (Room("living", None, "Living", 0), Room("bed", None, "Bedroom", 0)),
@@ -79,14 +82,14 @@ def _stage(
         if sensors is None
         else sensors
     )
-    candidate = stage_sensor_candidates(
-        sensor_defs, rooms=rooms, zones=zones, topology=stage_topology((), rooms=rooms)
-    )
+    topology = stage_topology(openings, rooms=rooms)
+    candidate = stage_sensor_candidates(sensor_defs, rooms=rooms, zones=zones, topology=topology)
     return stage_fusion_candidates(
         tuple(rules),
         sensors=candidate,
         rooms=rooms,
         zones=zones,
+        topology=topology,
         formulas=formulas,
         core_context_claims=core_context_claims,
     )
@@ -168,7 +171,7 @@ def _formulas(*, validator=None, declarer=None, min_inputs=1, version="1"):
             declarer or (lambda _compiled, _partial: FactValueContract("boolean")),
             validator
             or (
-                lambda _rule, _strategy, compiled, _contracts: ResolvedFormulaPlan(
+                lambda _rule, _strategy, compiled, _inputs, _topology: ResolvedFormulaPlan(
                     compiled, FactValueContract("boolean")
                 )
             ),
@@ -264,9 +267,9 @@ def test_formula_declares_output_before_validating_self_memory_in_dag_order():
         assert partial == (boolean, None)
         return boolean
 
-    def validate(_rule, _strategy, compiled, contracts):
-        seen.append(("validate", contracts))
-        assert contracts == (boolean, boolean)
+    def validate(_rule, _strategy, compiled, inputs, _topology):
+        seen.append(("validate", tuple(item.contract for item in inputs)))
+        assert tuple(item.contract for item in inputs) == (boolean, boolean)
         return ResolvedFormulaPlan(compiled, boolean, frozenset({1}))
 
     registry = CoreFormulaRegistry()
@@ -295,6 +298,143 @@ def test_formula_declares_output_before_validating_self_memory_in_dag_order():
     assert candidate.value_contracts[("house.memory", HOUSE)] == boolean
 
 
+def test_formula_receives_exact_sensor_profile_and_fingerprints_resolved_plan():
+    seen = []
+
+    def validate(_rule, _strategy, _compiled, inputs, topology):
+        (source,) = inputs
+        seen.append((source, topology.fingerprint))
+        return ResolvedFormulaPlan(
+            (source.physical_evidence_admission, source.correlation_group),
+            FactValueContract("boolean"),
+        )
+
+    registry = _formulas(validator=validate)
+    rule = _rule(
+        "physical",
+        (FactRef("occupancy.evidence.motion.motion", LIVING),),
+        "occupancy.physical",
+        LIVING,
+        FormulaStrategy("test.formula"),
+    )
+    sensor = replace(
+        _sensor("motion", "occupancy.evidence.motion.motion", LIVING),
+        physical_evidence_admission="corroborating",
+        correlation_group="motion",
+    )
+    first = _stage(rule, sensors=(sensor,), formulas=registry)
+    assert seen[-1][0].producer_kind == "sensor"
+    assert seen[-1][0].producer_id == "motion"
+    assert seen[-1][0].contract == FactValueContract("boolean")
+    assert seen[-1][0].physical_evidence_admission == "corroborating"
+    assert seen[-1][0].correlation_group == "motion"
+    same = _stage(rule, sensors=(sensor,), formulas=registry)
+    assert same.semantic_fingerprints["physical"] == first.semantic_fingerprints["physical"]
+    changed = _stage(
+        rule,
+        sensors=(replace(sensor, physical_evidence_admission="immediate"),),
+        formulas=registry,
+    )
+    assert changed.semantic_fingerprints["physical"] != first.semantic_fingerprints["physical"]
+    changed_group = _stage(
+        rule,
+        sensors=(replace(sensor, correlation_group="other"),),
+        formulas=registry,
+    )
+    assert (
+        changed_group.semantic_fingerprints["physical"] != first.semantic_fingerprints["physical"]
+    )
+    unrelated = _stage(
+        rule,
+        sensors=(sensor, _sensor("door", "door.open", BED)),
+        formulas=registry,
+    )
+    assert unrelated.semantic_fingerprints["physical"] == first.semantic_fingerprints["physical"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "admission", "group", "valid"),
+    [
+        ("sensor", None, None, True),
+        ("sensor", "immediate", "group", True),
+        ("sensor", "immediate", None, False),
+        ("fusion", "immediate", "group", False),
+        ("sensor", "unknown", "group", False),
+        ("sensor", None, "group", False),
+    ],
+)
+def test_staged_formula_input_accepts_only_sensor_evidence_profile(kind, admission, group, valid):
+    if valid:
+        staged = StagedFormulaInput(
+            FactValueContract("boolean"), kind, "producer", admission, group
+        )
+        assert staged.correlation_group == group
+    else:
+        with pytest.raises(ValueError):
+            StagedFormulaInput(FactValueContract("boolean"), kind, "producer", admission, group)
+
+
+def test_formula_reads_only_frozen_topology_and_fingerprints_selected_opening():
+    def validate(_rule, _strategy, _compiled, _inputs, topology):
+        selected = topology.opening("window")
+        assert selected.room_id == "living"
+        return ResolvedFormulaPlan(selected.fingerprint, FactValueContract("boolean"))
+
+    registry = _formulas(validator=validate)
+    rule = _rule(
+        "solar",
+        (FactRef("motion.seen", LIVING),),
+        "solar.exposed",
+        LIVING,
+        FormulaStrategy("test.formula"),
+    )
+    north = Opening("window", "living", "window", "north")
+    first = _stage(rule, openings=(north,), formulas=registry)
+    east = _stage(rule, openings=(replace(north, orientation="east"),), formulas=registry)
+    assert first.semantic_fingerprints["solar"] != east.semantic_fingerprints["solar"]
+    unrelated = _stage(
+        rule,
+        openings=(north, Opening("other", "bed", "window", "west")),
+        formulas=registry,
+    )
+    assert first.semantic_fingerprints["solar"] == unrelated.semantic_fingerprints["solar"]
+    assert (
+        _stage(rule, openings=(north,), formulas=registry).semantic_fingerprints["solar"]
+        == first.semantic_fingerprints["solar"]
+    )
+
+
+@given(st.text(alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=12))
+@settings(max_examples=12)
+def test_property_resolved_sensor_group_has_stable_distinct_formula_fingerprint(group):
+    registry = _formulas(
+        validator=lambda _r, _s, _c, inputs, _t: ResolvedFormulaPlan(
+            inputs[0].correlation_group, FactValueContract("boolean")
+        )
+    )
+    rule = _rule(
+        "physical",
+        (FactRef("occupancy.evidence.motion.motion", LIVING),),
+        "occupancy.physical",
+        LIVING,
+        FormulaStrategy("test.formula"),
+    )
+    sensor = replace(
+        _sensor("motion", "occupancy.evidence.motion.motion", LIVING),
+        physical_evidence_admission="corroborating",
+        correlation_group=group,
+    )
+    first = _stage(rule, sensors=(sensor,), formulas=registry).semantic_fingerprints["physical"]
+    same = _stage(rule, sensors=(sensor,), formulas=registry).semantic_fingerprints["physical"]
+    other = _stage(
+        rule,
+        sensors=(replace(sensor, correlation_group=group + "x"),),
+        formulas=registry,
+    ).semantic_fingerprints["physical"]
+    assert first == same
+    assert first != other
+
+
 def test_formula_validator_cannot_change_declared_output_contract():
     rule = _rule(
         "f",
@@ -307,7 +447,7 @@ def test_formula_validator_cannot_change_declared_output_contract():
         _stage(
             rule,
             formulas=_formulas(
-                validator=lambda _r, _s, compiled, _contracts: ResolvedFormulaPlan(
+                validator=lambda _r, _s, compiled, _inputs, _topology: ResolvedFormulaPlan(
                     compiled, FactValueContract("numeric", canonical_unit="1")
                 )
             ),
@@ -535,9 +675,9 @@ def test_temporal_or_unregistered_formula_rule_is_rejected():
 def test_formula_compiles_frozen_configuration_and_records_versioned_plan():
     seen = []
 
-    def validate(rule, strategy, compiled, contracts):
+    def validate(rule, strategy, compiled, inputs, _topology):
         seen.append((rule.fusion_id, strategy.formula_id, compiled))
-        assert contracts == (FactValueContract("boolean"),)
+        assert tuple(item.contract for item in inputs) == (FactValueContract("boolean"),)
         with pytest.raises(TypeError):
             compiled["nested"][0]["value"] = 4
         return ResolvedFormulaPlan(compiled, FactValueContract("boolean"))
@@ -562,7 +702,7 @@ def test_formula_compiles_frozen_configuration_and_records_versioned_plan():
 
 def test_formula_previous_cycle_requires_exact_authorized_self_memory():
     permitted = _formulas(
-        validator=lambda _rule, _strategy, compiled, _contracts: ResolvedFormulaPlan(
+        validator=lambda _rule, _strategy, compiled, _inputs, _topology: ResolvedFormulaPlan(
             compiled, FactValueContract("boolean"), frozenset({1})
         )
     )
@@ -614,7 +754,7 @@ def test_formula_destination_rule_is_core_declared():
     with pytest.raises(ValueError, match="does not cover"):
         _stage(rule, formulas=_formulas())
     first_input = _formulas(
-        validator=lambda _rule, _strategy, compiled, _contracts: ResolvedFormulaPlan(
+        validator=lambda _rule, _strategy, compiled, _inputs, _topology: ResolvedFormulaPlan(
             compiled, FactValueContract("boolean"), destination_rule="first_input"
         )
     )

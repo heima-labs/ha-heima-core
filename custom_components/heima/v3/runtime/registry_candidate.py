@@ -151,6 +151,7 @@ def stage_registry_candidate(
         sensors=sensors,
         rooms=rooms,
         zones=zones,
+        topology=topology,
         formulas=formulas,
         person_plan=person_producers,
         core_context_claims=tuple(

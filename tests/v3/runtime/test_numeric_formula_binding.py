@@ -6,7 +6,11 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
 from custom_components.heima.v3.contracts.location import Location
-from custom_components.heima.v3.runtime.formula_registry import ResolvedFormulaPlan
+from custom_components.heima.v3.runtime.formula_registry import (
+    ResolvedFormulaPlan,
+    StagedFormulaInput,
+)
+from custom_components.heima.v3.runtime.formula_topology_view import freeze_formula_topology
 from custom_components.heima.v3.runtime.fusion_staging import FactRef, FormulaStrategy, FusionRule
 from custom_components.heima.v3.runtime.numeric_formula_binding import (
     compile_numeric_difference,
@@ -16,12 +20,23 @@ from custom_components.heima.v3.runtime.numeric_formula_binding import (
     validate_numeric_difference,
     validate_numeric_hysteresis,
 )
+from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.topology_staging import stage_topology
 
 ROOM = Location("room", room_id="living")
 OUTDOOR = Location("casa")
 CELSIUS = FactValueContract("numeric", canonical_unit="°C")
 PERCENT = FactValueContract("numeric", canonical_unit="%")
 BOOLEAN = FactValueContract("boolean")
+_ROOMS = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+TOPOLOGY = freeze_formula_topology(stage_topology((), rooms=_ROOMS))
+
+
+def _inputs(contracts):
+    return tuple(
+        StagedFormulaInput(contract, "sensor", f"source-{index}")
+        for index, contract in enumerate(contracts)
+    )
 
 
 def test_numeric_formulas_declare_output_before_self_binding_validation():
@@ -60,19 +75,28 @@ def _hysteresis(inputs=None, where=ROOM):
 def test_difference_uses_same_numeric_unit_and_minuend_location():
     compiled = compile_numeric_difference({"source_unit": "°C"})
     plan = validate_numeric_difference(
-        _difference(), FormulaStrategy("numeric.difference.v1"), compiled, (CELSIUS, CELSIUS)
+        _difference(),
+        FormulaStrategy("numeric.difference.v1"),
+        compiled,
+        _inputs((CELSIUS, CELSIUS)),
+        TOPOLOGY,
     )
     assert plan == ResolvedFormulaPlan(compiled, CELSIUS, destination_rule="first_input")
     with pytest.raises(ValueError, match="canonical units"):
         validate_numeric_difference(
-            _difference(), FormulaStrategy("numeric.difference.v1"), compiled, (CELSIUS, PERCENT)
+            _difference(),
+            FormulaStrategy("numeric.difference.v1"),
+            compiled,
+            _inputs((CELSIUS, PERCENT)),
+            TOPOLOGY,
         )
     with pytest.raises(ValueError, match="minuend Location"):
         validate_numeric_difference(
             _difference(where=OUTDOOR),
             FormulaStrategy("numeric.difference.v1"),
             compiled,
-            (CELSIUS, CELSIUS),
+            _inputs((CELSIUS, CELSIUS)),
+            TOPOLOGY,
         )
     with pytest.raises(ValueError, match="current-cycle"):
         validate_numeric_difference(
@@ -81,7 +105,8 @@ def test_difference_uses_same_numeric_unit_and_minuend_location():
             ),
             FormulaStrategy("numeric.difference.v1"),
             compiled,
-            (CELSIUS, CELSIUS),
+            _inputs((CELSIUS, CELSIUS)),
+            TOPOLOGY,
         )
 
 
@@ -99,7 +124,8 @@ def test_hysteresis_declares_boolean_output_and_self_memory(direction, entry, ex
         _hysteresis(),
         FormulaStrategy("numeric.hysteresis_condition.v1"),
         compiled,
-        (CELSIUS, BOOLEAN),
+        _inputs((CELSIUS, BOOLEAN)),
+        TOPOLOGY,
     )
     assert plan.output_contract == BOOLEAN
     assert plan.permitted_previous_positions == frozenset({1})
@@ -128,7 +154,8 @@ def test_hysteresis_rejects_wrong_input_contracts(contracts, error):
             _hysteresis(),
             FormulaStrategy("numeric.hysteresis_condition.v1"),
             compiled,
-            contracts,
+            _inputs(contracts),
+            TOPOLOGY,
         )
 
 
@@ -154,7 +181,8 @@ def test_hysteresis_rejects_wrong_self_memory_or_location(inputs, where):
             _hysteresis(inputs, where),
             FormulaStrategy("numeric.hysteresis_condition.v1"),
             compiled,
-            (CELSIUS, BOOLEAN),
+            _inputs((CELSIUS, BOOLEAN)),
+            TOPOLOGY,
         )
 
 
@@ -176,7 +204,8 @@ def test_above_hysteresis_rejects_equal_or_reversed_thresholds(entry, exit):
             _hysteresis(),
             FormulaStrategy("numeric.hysteresis_condition.v1"),
             compiled,
-            (CELSIUS, BOOLEAN),
+            _inputs((CELSIUS, BOOLEAN)),
+            TOPOLOGY,
         )
 
 
@@ -215,6 +244,7 @@ def test_property_strict_above_threshold_order_accepts(entry, gap):
         _hysteresis(),
         FormulaStrategy("numeric.hysteresis_condition.v1"),
         compiled,
-        (CELSIUS, BOOLEAN),
+        _inputs((CELSIUS, BOOLEAN)),
+        TOPOLOGY,
     )
     assert plan.output_contract == BOOLEAN

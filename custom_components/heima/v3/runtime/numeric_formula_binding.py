@@ -12,7 +12,9 @@ from .formula_registry import (
     InheritedFormulaResult,
     RegisteredFormula,
     ResolvedFormulaPlan,
+    StagedFormulaInput,
 )
+from .formula_topology_view import FrozenTopologyView
 from .fusion_staging import FormulaStrategy, FusionRule
 
 
@@ -115,7 +117,8 @@ def validate_numeric_difference(
     rule: FusionRule,
     strategy: FormulaStrategy,
     compiled: object,
-    input_contracts: tuple[FactValueContract, ...],
+    inputs: tuple[StagedFormulaInput, ...],
+    topology: FrozenTopologyView,
 ) -> ResolvedFormulaPlan:
     if (
         type(rule) is not FusionRule
@@ -123,6 +126,11 @@ def validate_numeric_difference(
         or type(compiled) is not DifferenceConfiguration
     ):
         raise TypeError("Numeric difference needs a compiled Fusion binding")
+    if type(topology) is not FrozenTopologyView:
+        raise TypeError("Numeric difference needs frozen candidate Topology")
+    if type(inputs) is not tuple or any(type(item) is not StagedFormulaInput for item in inputs):
+        raise TypeError("Numeric difference needs staged Formula inputs")
+    input_contracts = tuple(item.contract for item in inputs)
     _ordered_contracts(input_contracts, 2)
     if len(rule.inputs) != 2 or any(ref.previous_cycle for ref in rule.inputs):
         raise ValueError("Numeric difference needs two current-cycle inputs")
@@ -138,7 +146,8 @@ def validate_numeric_hysteresis(
     rule: FusionRule,
     strategy: FormulaStrategy,
     compiled: object,
-    input_contracts: tuple[FactValueContract, ...],
+    inputs: tuple[StagedFormulaInput, ...],
+    topology: FrozenTopologyView,
 ) -> ResolvedFormulaPlan:
     if (
         type(rule) is not FusionRule
@@ -146,6 +155,11 @@ def validate_numeric_hysteresis(
         or type(compiled) is not HysteresisConfiguration
     ):
         raise TypeError("Numeric hysteresis needs a compiled Fusion binding")
+    if type(topology) is not FrozenTopologyView:
+        raise TypeError("Numeric hysteresis needs frozen candidate Topology")
+    if type(inputs) is not tuple or any(type(item) is not StagedFormulaInput for item in inputs):
+        raise TypeError("Numeric hysteresis needs staged Formula inputs")
+    input_contracts = tuple(item.contract for item in inputs)
     _ordered_contracts(input_contracts, 2)
     if len(rule.inputs) != 2 or rule.inputs[0].previous_cycle or not rule.inputs[1].previous_cycle:
         raise ValueError("Numeric hysteresis needs current numeric then previous boolean")

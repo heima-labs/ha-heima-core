@@ -416,7 +416,7 @@ def test_layer2_cutover_declares_self_memory_and_invalidates_only_impacted_key()
             "inherit_input",
             lambda configuration: configuration,
             lambda _compiled, _partial: FactValueContract("boolean"),
-            lambda _rule, _strategy, compiled, _contracts: ResolvedFormulaPlan(
+            lambda _rule, _strategy, compiled, _inputs, _topology: ResolvedFormulaPlan(
                 compiled, FactValueContract("boolean"), frozenset({1}), "first_input"
             ),
             lambda _facts, _compiled: None,

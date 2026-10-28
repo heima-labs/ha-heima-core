@@ -18,8 +18,10 @@ from .formula_registry import (
     CoreFormulaRegistry,
     RegisteredFormula,
     ResolvedFormulaPlan,
+    StagedFormulaInput,
     freeze_formula_configuration,
 )
+from .formula_topology_view import freeze_formula_topology
 from .producer_staging import (
     ComposedFactProducers,
     StaticStateClaim,
@@ -27,6 +29,7 @@ from .producer_staging import (
 )
 from .room_staging import StagedRoomInventory
 from .sensor_staging import SensorCandidate
+from .topology_staging import StagedTopology
 from .zone_staging import StagedZoneInventory
 
 if TYPE_CHECKING:
@@ -225,6 +228,13 @@ def _covered_rooms(
     return zones.by_id[where.zone_id].room_ids
 
 
+def _canonical_resolved_formula_plan(plan: ResolvedFormulaPlan) -> str:
+    """Include every validator-resolved semantic field, including enrichment."""
+    from .registry_definition_fingerprint import _project
+
+    return canonical_json_bytes(_project(plan, set())).decode("utf-8")
+
+
 def _fusion_semantic_fingerprint(
     rule: FusionRule,
     rooms: StagedRoomInventory,
@@ -273,6 +283,7 @@ def _fusion_semantic_fingerprint(
             formula_plan.binding.output_contract,
             tuple(sorted(formula_plan.binding.permitted_previous_positions)),
             formula_plan.binding.destination_rule,
+            _canonical_resolved_formula_plan(formula_plan.binding),
         )
     stability = rule.stability
     if type(stability) is Window:
@@ -419,6 +430,7 @@ def stage_fusion_candidates(
     sensors: SensorCandidate,
     rooms: StagedRoomInventory,
     zones: StagedZoneInventory,
+    topology: StagedTopology | None = None,
     formulas: CoreFormulaRegistry | None = None,
     person_plan: "PersonProducerPlan | None" = None,
     core_context_claims: tuple[StaticStateClaim, ...] = (),
@@ -443,6 +455,10 @@ def stage_fusion_candidates(
         raise TypeError("Fusion staging requires staged Rooms and Zones")
     if zones.rooms is not rooms:
         raise ValueError("Fusion spatial candidate does not share Rooms")
+    if topology is not None and (
+        type(topology) is not StagedTopology or topology.rooms is not rooms
+    ):
+        raise ValueError("Fusion Topology must share the staged Rooms")
     by_id: dict[str, FusionRule] = {}
     output_by_key: dict[tuple[str, Location], str | None] = {}
     for sensor in sensors.sensors:
@@ -493,6 +509,8 @@ def stage_fusion_candidates(
         if type(rule.strategy) is FormulaStrategy:
             if type(formulas) is not CoreFormulaRegistry:
                 raise ValueError("Formula Fusion requires a registered core formula binding")
+            if topology is None:
+                raise ValueError("Formula Fusion requires frozen candidate Topology")
         else:
             _validate_strategy(rule, rooms, zones, None)
         for ref in rule.inputs:
@@ -560,7 +578,31 @@ def stage_fusion_candidates(
             input_contracts = tuple(declared if item is None else item for item in partial)
             if any(item.kind == "structured" for item in input_contracts):
                 raise ValueError("Formula cannot bind a structured input")
-            binding = registered.validate_binding(rule, strategy, compiled, input_contracts)
+            assert topology is not None
+            sensor_by_key = {(sensor.fact_type, sensor.where): sensor for sensor in sensors.sensors}
+            staged_inputs: list[StagedFormulaInput] = []
+            for ref, contract in zip(rule.inputs, input_contracts, strict=True):
+                key = (ref.fact_type, ref.where)
+                source_sensor = sensor_by_key.get(key)
+                if ref.previous_cycle:
+                    staged_inputs.append(StagedFormulaInput(contract, "fusion", rule.fusion_id))
+                elif source_sensor is not None:
+                    staged_inputs.append(
+                        StagedFormulaInput(
+                            contract,
+                            "sensor",
+                            source_sensor.sensor_id,
+                            source_sensor.physical_evidence_admission,
+                            source_sensor.correlation_group,
+                        )
+                    )
+                elif (producer_id := output_by_key[key]) is not None:
+                    staged_inputs.append(StagedFormulaInput(contract, "fusion", producer_id))
+                else:
+                    staged_inputs.append(StagedFormulaInput(contract, "core", ref.fact_type))
+            binding = registered.validate_binding(
+                rule, strategy, compiled, tuple(staged_inputs), freeze_formula_topology(topology)
+            )
             if type(binding) is not ResolvedFormulaPlan:
                 raise TypeError("Core Formula validator must return a resolved plan")
             binding.__post_init__()

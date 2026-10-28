@@ -46,6 +46,11 @@ answer a specific historical question, never as bootstrap.
   unknown-origin channel observations through that cycle ingress. Full V3
   suite: 4,638 passed (seed 3145); four targeted reader mutants killed;
   Ruff lint/format and mypy on 256 V3 source files passed. No live HA test.
+  CA4-162 staged Formula access now supplies ordered producer metadata and a
+  frozen Topology view to validators, and hashes the canonical resolved plan
+  into Fusion execution identity. Full V3 suite: 4,647 passed (seed 3145);
+  four selected mutants killed; Ruff lint/format and mypy on 257 V3 sources
+  passed. Physical-evidence and solar core bindings are still open.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `0a13116b` (CA4-162 `38f75c07`, CA4-163 `0a13116b`). Implementation
   reconciliation now includes CA4-161/162/163, with remaining C1 acceptance noted in
@@ -61,26 +66,28 @@ answer a specific historical question, never as bootstrap.
     are built; composed generation activation is not.
   - C2, C3, D1, D2: not started.
 
-## Current slice — ready for CA4-162 Formula staging access
+## Current slice — ready for CA4-162 physical-evidence binding
 
-Developer clarified the validator signature and resolved-plan impact in
-planning `38f75c07`. CA4-162/163 are reconciled in the living table. Next
-update the Formula registry and Fusion staging to pass ordered staged producer
-metadata and a frozen candidate Topology view, preserving CA4-156's
-declaration order.
+The five-argument Formula validator staging and plan fingerprint are verified
+in `testing/C1_FORMULA_STAGED_ACCESS.md`. Next register
+`physical_evidence.weighted_evidence` against staged Sensor evidence profiles,
+then complete solar binding and CA4-163 composed names. CA4-156's declaration
+order is preserved.
 
 ## Next action
 
-1. Stage the remaining validated Layer-3–7 consumer bindings needed for composed
+1. Finish CA4-162 physical-evidence and solar bindings; implement CA4-163
+   composed-name collision/rendering against stable references and live names.
+2. Stage the remaining validated Layer-3–7 consumer bindings needed for composed
    impact, including Layer-4 signal/previous-cycle support when its real stager
    exists. Complete Layer-3 family admission, then promote its resolved source
    uses to validated consumer bindings. Bind genuine Layer-2–6 records to one
    durable manifest and cycle-boundary activation. Wire the Layer-4 archive
    restaging pair into bootstrap, then handle code-upgrade invalidations and diagnostics
    (CA4-157/158/161). The plan labels these dependencies C2/C3.
-2. Connect authenticated HA/manual ingress to the existing
-   `ActuatorObservationCycleOwner` (its pair already enters one cycle batch).
-   Review remaining Layer 0 §3.5 timing paths against live HA intake.
+3. Connect authenticated direct-command/physical-control provenance to the
+   registered HA Actuator channel ingress. Review remaining Layer 0 §3.5 timing
+   paths against live HA intake.
 
 ## Known open work and limitations (not decisions)
 
@@ -109,6 +116,8 @@ None for the current CA4-162/163 contracts. Their approved rules are in
 
 ## Recently completed (newest first)
 
+- CA4-162 staged Formula access and resolved-plan fingerprint
+  (`testing/C1_FORMULA_STAGED_ACCESS.md`).
 - CA4-162/163 planning decision reconciliation (`CA4_RECONCILIATION.md`).
 - Registered HA Actuator channel read (`testing/C1_HA_ACTUATOR_CHANNEL_READ.md`).
 - Canonical Actuator observation cycle ingress
@@ -123,4 +132,3 @@ None for the current CA4-162/163 contracts. Their approved rules are in
   (`testing/C1_LAYER4_ARCHIVE_RESTAGE.md`).
 - Layer-4 archive digest and read-side identity checks
   (`testing/C1_LAYER4_ARCHIVE_INTEGRITY.md`).
-- Full Layer-4 semantic durable record (`testing/C1_LAYER4_DURABLE_RECORD.md`).

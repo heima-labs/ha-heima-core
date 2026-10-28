@@ -15,6 +15,7 @@ from ..contracts.house_facts import HouseFact
 from ..contracts.payloads import freeze_house_fact_value
 
 if TYPE_CHECKING:
+    from .formula_topology_view import FrozenTopologyView
     from .fusion_staging import FormulaStrategy, FusionRule
 
 type FormulaConfidenceMode = Literal["continuous", "categorical", "inherit_input"]
@@ -85,6 +86,37 @@ class ResolvedFormulaPlan:
 
 
 @dataclass(frozen=True, slots=True)
+class StagedFormulaInput:
+    """Exact ordered staged producer metadata available to a core validator."""
+
+    contract: FactValueContract
+    producer_kind: Literal["sensor", "fusion", "core", "extension"]
+    producer_id: str
+    physical_evidence_admission: Literal["immediate", "corroborating"] | None = None
+    correlation_group: str | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.contract) is not FactValueContract:
+            raise TypeError("Formula input needs a concrete fact value contract")
+        self.contract.__post_init__()
+        if self.producer_kind not in ("sensor", "fusion", "core", "extension"):
+            raise ValueError("Formula input has an unknown producer kind")
+        if type(self.producer_id) is not str or not self.producer_id:
+            raise ValueError("Formula input needs a staged producer id")
+        canonical_json_bytes(self.producer_id)
+        if self.physical_evidence_admission is None:
+            if self.correlation_group is not None:
+                raise ValueError("Formula evidence group needs Sensor admission")
+        elif (
+            self.producer_kind != "sensor"
+            or self.physical_evidence_admission not in ("immediate", "corroborating")
+            or type(self.correlation_group) is not str
+            or not self.correlation_group
+        ):
+            raise ValueError("Formula evidence profile needs a staged Sensor")
+
+
+@dataclass(frozen=True, slots=True)
 class RegisteredFormula:
     formula_id: str
     implementation_version: str
@@ -95,7 +127,8 @@ class RegisteredFormula:
         [object, tuple[FactValueContract | None, ...]], FactValueContract
     ]
     validate_binding: Callable[
-        [FusionRule, FormulaStrategy, object, tuple[FactValueContract, ...]], ResolvedFormulaPlan
+        [FusionRule, FormulaStrategy, object, tuple[StagedFormulaInput, ...], FrozenTopologyView],
+        ResolvedFormulaPlan,
     ]
     compute: Callable[[Sequence[HouseFact], object], FormulaResult | None]
     scale: float | None = None
