@@ -1,0 +1,126 @@
+"""The V3 session command takes identity and admin authority from HA."""
+
+import sys
+from types import ModuleType, SimpleNamespace
+
+import pytest
+
+from custom_components import heima
+from custom_components.heima.v3.adapters.ha import session_websocket
+
+
+class _Connection:
+    def __init__(self, user):
+        self.user = user
+        self.results = []
+        self.errors = []
+
+    def send_result(self, message_id, result):
+        self.results.append((message_id, result))
+
+    def send_error(self, message_id, code, message):
+        self.errors.append((message_id, code, message))
+
+
+class _WebsocketAPI:
+    def __init__(self):
+        self.commands = []
+
+    def websocket_command(self, schema):
+        assert schema == {"type": "heima/v3/session"}
+        return lambda handler: handler
+
+    def async_register_command(self, hass, handler):
+        self.commands.append((hass, handler))
+
+
+def _handler(monkeypatch, stored_composition=None):
+    api = _WebsocketAPI()
+    monkeypatch.setattr(session_websocket, "import_module", lambda _: api)
+    hass = object()
+    session_websocket.register_session_websocket(
+        hass, SimpleNamespace(stored_composition=stored_composition)
+    )
+    assert len(api.commands) == 1
+    assert api.commands[0][0] is hass
+    return api.commands[0][1], hass
+
+
+def test_session_uses_authenticated_ha_admin_and_no_client_role(monkeypatch):
+    handler, hass = _handler(monkeypatch)
+    admin = _Connection(SimpleNamespace(id="ha-admin", is_admin=True))
+    handler(hass, admin, {"id": 7, "role": "resident"})
+    assert admin.results == [
+        (
+            7,
+            {
+                "ha_user_id": "ha-admin",
+                "actor": {"household_role": "none", "ha_admin": True},
+                "roles": ["administrator"],
+                "person_id": None,
+                "recipient_id": None,
+                "consent_authority": False,
+            },
+        )
+    ]
+    non_admin = _Connection(SimpleNamespace(id="ha-guest", is_admin=False))
+    handler(hass, non_admin, {"id": 8, "role": "administrator"})
+    assert non_admin.results[0][1]["roles"] == []
+    assert non_admin.results[0][1]["actor"] == {"household_role": "none", "ha_admin": False}
+
+
+def test_session_rejects_missing_authentication_or_unrestaged_manifest(monkeypatch):
+    handler, hass = _handler(monkeypatch)
+    anonymous = _Connection(None)
+    handler(hass, anonymous, {"id": 3})
+    assert anonymous.errors[0][:2] == (3, "unauthorized")
+    assert anonymous.results == []
+
+    handler, hass = _handler(monkeypatch, stored_composition=object())
+    admin = _Connection(SimpleNamespace(id="ha-admin", is_admin=True))
+    handler(hass, admin, {"id": 4})
+    assert admin.errors[0][:2] == (4, "not_ready")
+    assert admin.results == []
+
+
+@pytest.mark.asyncio
+async def test_ha_setup_registers_session_and_closes_failed_registration(monkeypatch, tmp_path):
+    const = ModuleType("homeassistant.const")
+    const.EVENT_HOMEASSISTANT_STOP = "stop"
+    monkeypatch.setitem(sys.modules, "homeassistant", ModuleType("homeassistant"))
+    monkeypatch.setitem(sys.modules, "homeassistant.const", const)
+
+    class Runtime:
+        def __init__(self):
+            self.closed = False
+
+        async def aclose(self):
+            self.closed = True
+
+    runtime = Runtime()
+
+    async def start(_path):
+        return runtime
+
+    monkeypatch.setattr(heima, "start_ha_runtime", start)
+    registered = []
+    monkeypatch.setattr(
+        heima, "register_session_websocket", lambda hass, owner: registered.append(owner)
+    )
+    hass = SimpleNamespace(
+        config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
+        bus=SimpleNamespace(async_listen_once=lambda event, callback: None),
+        data={},
+    )
+    assert await heima.async_setup(hass, {})
+    assert registered == [runtime]
+    assert hass.data["heima"] is runtime
+
+    def fail(_hass, _runtime):
+        raise RuntimeError("registration failed")
+
+    monkeypatch.setattr(heima, "register_session_websocket", fail)
+    hass.data.clear()
+    assert not await heima.async_setup(hass, {})
+    assert runtime.closed
+    assert "heima" not in hass.data

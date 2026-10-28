@@ -41,13 +41,41 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound. From
   2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — none; next is I1 (P-16)
+## Current slice — I1b active object queries (P-16)
 
-The 2026-10-28 review queue is closed: P-12 cleanup, mutmut, code-economy metrics,
-C-04 test support, P-13 classification and CA4-166 provenance (`f9b8ff0e`). The developer
-reordered the work: integrate before extending (P-16, `DEVELOPMENT_PLAN.md` first section).
-Code-economy baseline at the reorder: 139 test-only-reachable modules out of 266; 41
-with no production importer; 663 guards.
+I1 is split into the following commits. The count starts at 139 test-only-reachable
+V3 modules (`scripts/v3_code_economy.py`); every commit records before and after.
+Each slice consumes the listed existing modules through a production path, and
+new modules are introduced only where that path uses them:
+
+1. **I1a — completed locally, lab pending I1f:** websocket registration and
+   `session`. The HA entry point consumes
+   `adapters/ha/startup.py` and a new websocket adapter. The adapter is called
+   by HA websocket registration and resolves the authenticated HA user and admin
+   role for each request; no client-supplied role is trusted.
+2. **I1b — `objects/list|get`:** the websocket adapter consumes the active
+   generation held by startup and `storage/read_composed_generation.py`; any
+   new query code is called directly by these commands. Determine the specified
+   no-manifest response before implementing that case.
+3. **I1c — `validate_edit` and `preview`:** the command path consumes
+   `runtime/registry_candidate.py`, `runtime/core_formula_bootstrap.py`,
+   `adapters/ha/sensor_unit_snapshot.py`,
+   `runtime/composed_semantic_state_generation.py` and real empty Layer-3/5/6
+   staging. Any new composition code is called directly by preview.
+4. **I1d — `apply`:** preview consumes `runtime/composed_impact.py`; apply
+   consumes `storage/composed_generation_writer.py` and the existing serialized
+   writer through startup. CAS, impact confirmation and the cycle-boundary
+   pointer swap are tested together.
+5. **I1e — restart reload:** startup consumes
+   `storage/restage_layer2_layer4_pair.py` and the Layer-2 archive restagers,
+   rebuilding the active generation from the committed manifest.
+6. **I1f — isolated HA V3 lab:** a websocket lab script exercises admin and
+   non-admin calls, room/motion Sensor/light Actuator preview and apply,
+   stale base and fingerprint rejection, and restart `objects/get` identity.
+
+I2 starts only after I1f passes; stop then for the developer check. If the
+first-install manifest/base contract is unspecified, record a clarification
+and stop the dependent part without inventing a value.
 
 ## Next action
 
@@ -98,6 +126,7 @@ None. The scope discussion closed with P-16 (2026-10-28).
 
 ## Recently completed (newest first)
 
+- I1a websocket registration and authenticated session (lab acceptance pending I1f).
 - CA4-166 Actuator channel-state provenance (`433bc9f4` planning).
 - P-13 consumer classification (`testing/CODE_ECONOMY_CLASSIFICATION_20261028.md`).
 - C-04 shared test builders (`11d11ab3`).
@@ -107,4 +136,3 @@ None. The scope discussion closed with P-16 (2026-10-28).
 - P-12 runtime pass D (`testing/CODE_REVIEW_P12_RUNTIME_PASS_D.md`).
 - P-12 runtime pass C (`testing/CODE_REVIEW_P12_RUNTIME_PASS_C.md`).
 - P-12 runtime pass B (`testing/CODE_REVIEW_P12_RUNTIME_PASS_B.md`).
-- P-12 runtime pass A (`testing/CODE_REVIEW_P12_RUNTIME_PASS_A.md`).

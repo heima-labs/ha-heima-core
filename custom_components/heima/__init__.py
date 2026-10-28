@@ -5,6 +5,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Protocol
 
+from .v3.adapters.ha.session_websocket import register_session_websocket
 from .v3.adapters.ha.startup import start_ha_runtime
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,6 +34,12 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         runtime = await start_ha_runtime(path)
     except Exception:
         _LOGGER.exception("Heima V3 startup continuity opening failed")
+        return False
+    try:
+        register_session_websocket(hass, runtime)
+    except Exception:
+        await runtime.aclose()
+        _LOGGER.exception("Heima V3 websocket registration failed")
         return False
     hass.data[DOMAIN] = runtime
 
