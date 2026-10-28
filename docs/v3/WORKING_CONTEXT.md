@@ -42,6 +42,10 @@ answer a specific historical question, never as bootstrap.
   state/manual owner. Full V3 suite: 4,618 passed (seed 3145); focused suite
   after one test-only addition: 12 passed; four selected mutants killed;
   mypy on 255 V3 source files passed. HA provenance verification is still open.
+  A registered HA Actuator read now validates finite core facets and admits
+  unknown-origin channel observations through that cycle ingress. Full V3
+  suite: 4,638 passed (seed 3145); four targeted reader mutants killed;
+  Ruff lint/format and mypy on 256 V3 source files passed. No live HA test.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch `feat/v3-planning`,
   HEAD `c9a4dd8a` (handoff restructure; CA4-161 is `eeeac8e5`). Implementation
   reconciliation now includes CA4-161, with remaining C1 acceptance noted in
@@ -59,10 +63,11 @@ answer a specific historical question, never as bootstrap.
 
 ## Current slice — ready for next C1 block
 
-Canonical Actuator cycle ingress is verified in
-`testing/C1_ACTUATOR_CANONICAL_CYCLE_INGRESS.md`. The next boundary is a real
-HA/core adapter that freezes finite facet extraction and proves origin before
-calling this ingress. Do not classify a generic HA state change as manual.
+Registered HA Actuator channel read is verified in
+`testing/C1_HA_ACTUATOR_CHANNEL_READ.md`. The Layer-2 registry still needs to
+publish finite core facet contracts in its composed generation, and authentic
+direct-command/physical-control provenance remains separate. No generic HA
+state change is manual evidence.
 
 ## Next action
 
@@ -113,6 +118,7 @@ re-evaluate locale collision checks on HA name changes, or use stable ids.
 
 ## Recently completed (newest first)
 
+- Registered HA Actuator channel read (`testing/C1_HA_ACTUATOR_CHANNEL_READ.md`).
 - Canonical Actuator observation cycle ingress
   (`testing/C1_ACTUATOR_CANONICAL_CYCLE_INGRESS.md`).
 - Genuine Layer-2/4 archive restaging pair (`testing/C1_LAYER2_LAYER4_ARCHIVE_PAIR.md`).
@@ -128,5 +134,3 @@ re-evaluate locale collision checks on HA name changes, or use stable ids.
 - Full Layer-4 semantic durable record (`testing/C1_LAYER4_DURABLE_RECORD.md`).
 - Multi-instant durable history, retention and baseline readers
   (`testing/C1_MULTI_INSTANT_DURABLE_READERS.md`).
-- Multi-instant overflow cycle owners
-  (`testing/C1_MULTI_INSTANT_OVERFLOW_OWNERS.md`).
