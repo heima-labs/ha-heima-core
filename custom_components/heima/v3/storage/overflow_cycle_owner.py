@@ -21,7 +21,7 @@ from .accounting_inventory import (
     AccountingItem,
     AccountingResolution,
 )
-from .cycle_append_accounting import CycleAppendAccounting
+from .cycle_append_accounting import CycleAppendAccounting, FullCycleAppendSnapshot
 from .sqlite_baseline_validity import BaselineSeedWrite
 from .sqlite_cycle_batch import CycleFactBatchWrite
 from .sqlite_queue_attempt_batch import QueueAttemptBatchWrite
@@ -75,6 +75,7 @@ class OverflowCycleOwner:
         self._epoch_id = epoch_id
         self._start_sequence = inventory.through_sequence
         self._appends: CycleAppendAccounting | None = None
+        self._snapshot: FullCycleAppendSnapshot | None = None
         self._facts: dict[AppendOrder, _FactObligation] = {}
         self._accepted_count = 0
         self._last_order: AppendOrder | None = None
@@ -186,6 +187,11 @@ class OverflowCycleOwner:
             raise ValueError("Baseline seed requires a retained original fact")
         self._seeds[fact_identity_key(seed.item.fact)] = seed
 
+    @property
+    def append_snapshot(self) -> FullCycleAppendSnapshot | None:
+        """The full completed append boundary, pending its durable receipt."""
+        return self._snapshot
+
     def seal(
         self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant
     ) -> None:
@@ -195,7 +201,7 @@ class OverflowCycleOwner:
         try:
             if self._appends is None:
                 raise RuntimeError("Use the loss-free owner for an empty cycle")
-            self._appends.seal(completed)
+            self._snapshot = self._appends.seal(completed)
             if any(
                 record.when > completed.input_barrier.when
                 for record in self._facts.values()

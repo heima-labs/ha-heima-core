@@ -535,13 +535,17 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
             ).fetchone() == (None,)
             assert connection.execute(
                 "SELECT open_slot FROM global_queue_loss_epochs_v1"
-            ).fetchone() == (1,)
+            ).fetchone() == (None,)
+            assert connection.execute(
+                "SELECT intake_cycle_id, binding_count, accounted_through "
+                "FROM global_queue_loss_closures_v1"
+            ).fetchone() == (2, 2, 6)
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await owner.run_once()
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM global_queue_loss_epochs_v1"
-            ).fetchone() == (1,)
+            ).fetchone() == (2,)
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone() == (1,)

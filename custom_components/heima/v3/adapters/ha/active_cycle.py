@@ -46,6 +46,7 @@ from ...runtime.timing_clock import TimingClock
 from ...storage.accounting_inventory import AccountingInventory
 from ...storage.active_cycle_queue_owner import ActiveCycleQueueOwner
 from ...storage.clock_gap_owner import ClockGapOwner
+from ...storage.global_closure_sequence import GlobalClosureSequence
 from .actuator_reader import (
     CoreObservedFacet,
     HAActuatorChannelReader,
@@ -170,6 +171,9 @@ class HAActiveCycle:
         self._normalizer = ActuatorObservationEdgeNormalizer()
         self._accounting = AccountingInventory()
         self._run_id = uuid4().hex
+        self._epoch_number = 1
+        self._global_closure: GlobalClosureSequence | None = None
+        self._global_closure_failed = False
         self._gaps = ClockGapOwner(self._run_id, self._accounting, runtime.writer_host)
         self._scheduler = AtJobScheduler(AsyncioMonotonicTimer(hass.loop))
         self._clock = TimingClock(
@@ -299,6 +303,37 @@ class HAActiveCycle:
         self._buffer.append(transition)
         batch.admit_state(transition)
 
+    async def _try_global_close(self) -> bool:
+        sequence = self._global_closure
+        if sequence is None:
+            return True
+        host = self._runtime.writer_host
+        attempt = sequence.dispatch_close(
+            host, retry_failed=self._global_closure_failed
+        )
+        try:
+            completion = await host.wait(attempt)
+        except BaseException:
+            completion = await host.wait(attempt)
+            sequence.settle_close(
+                host, attempt, completion, retained=completion.error is not None
+            )
+            self._global_closure_failed = completion.error is not None
+            raise
+        sequence.settle_close(
+            host, attempt, completion, retained=completion.error is not None
+        )
+        if completion.error is not None:
+            self._global_closure_failed = True
+            _LOGGER.error(
+                "Heima V3 global overflow closure remains pending: %s", completion.error
+            )
+            return False
+        self._global_closure_failed = False
+        self._global_closure = None
+        self._epoch_number += 1
+        return True
+
     async def _drain(self) -> None:
         while (self._pending or self._deadlines) and not self._closed:
             deadline = None
@@ -318,6 +353,8 @@ class HAActiveCycle:
         """Admit staged Actuator and Sensor observations before the input barrier."""
         if self._closed or self._blocked:
             raise RuntimeError("Active Sensor cycle is closed or blocked")
+        if not await self._try_global_close():
+            return
         lease = self._runner.begin("ha-cycle-" + uuid4().hex)
         batch = ActiveCycleQueueOwner(
             self._queue,
@@ -326,7 +363,7 @@ class HAActiveCycle:
             self._bindings,
             run_id=self._run_id,
             cycle_id=lease.state.cycle_id,
-            epoch_id=self._run_id + "-overflow",
+            epoch_id=self._run_id + "-overflow-" + str(self._epoch_number),
         )
         self._cycle_batch = batch
 
@@ -472,6 +509,27 @@ class HAActiveCycle:
                     _LOGGER.exception("Heima V3 process interruption closure pending")
                 else:
                     self._interruption_closed = True
+            if intake is not None and batch.marker_retained:
+                loss = self._queue.global_loss
+                snapshot = batch.append_snapshot
+                if (
+                    loss is not None
+                    and self._queue.pending_global_loss is None
+                    and snapshot is not None
+                    and intake.barrier.cycle_id > loss.invalidation_order.cycle_id
+                ):
+                    self._global_closure = GlobalClosureSequence(
+                        self._queue,
+                        epoch_id=self._run_id + "-overflow-" + str(self._epoch_number),
+                        expected_loss=loss,
+                        intake=intake,
+                        snapshot=snapshot,
+                        accounting_run_id=self._run_id,
+                        previously_accounted_through=self._accounting.retired_through,
+                        inventory_complete=True,
+                        producer_blocked_at=None,
+                    )
+                    await self._try_global_close()
         except BaseException:
             self._blocked = True
             raise
