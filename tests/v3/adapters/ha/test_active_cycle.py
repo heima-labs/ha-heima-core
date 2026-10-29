@@ -33,6 +33,13 @@ from custom_components.heima.v3.runtime.queue_loss import GLOBAL_LOSS_RESERVE_BY
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.sensor_assessment import AssessedSensorReading
 from custom_components.heima.v3.runtime.timing_clock import ClockSample
+from custom_components.heima.v3.storage.sqlite_clock_gaps import ClockGapBoundaryWrite
+from custom_components.heima.v3.storage.sqlite_global_queue_closure import (
+    GlobalEpochClosureWrite,
+)
+from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import (
+    QueueAttemptBatchWrite,
+)
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
     _states,
@@ -619,6 +626,124 @@ async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_failed_active_batch_retries_same_queue_before_new_intake(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="retry-install",
+        change_set_fingerprint="retry-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    original = QueueAttemptBatchWrite.__call__
+    calls = 0
+
+    def fail_once(self, connection):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("before COMMIT")
+        return original(self, connection)
+
+    monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_once)
+    try:
+        await owner.run_once()
+        assert owner._pending_write is not None
+        assert owner._queue.pending_orders
+        assert not owner._read_producer_accounting(
+            format_instant(datetime.now(UTC))
+        ).inventory_complete
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (0,)
+        await owner.run_once()
+        assert owner._pending_write is None
+        assert not owner._queue.pending_orders
+        assert calls == 3
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (2,)
+            assert connection.execute(
+                "SELECT open_slot FROM process_interruptions_v1"
+            ).fetchone() == (None,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="closure-retry-install",
+        change_set_fingerprint="closure-retry-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    original = GlobalEpochClosureWrite.__call__
+    calls = 0
+
+    def fail_once(self, connection):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("before closure COMMIT")
+        return original(self, connection)
+
+    try:
+        owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+        await owner.run_once()
+        owner._queue.publish_capacity(32 * 1024 * 1024)
+        monkeypatch.setattr(GlobalEpochClosureWrite, "__call__", fail_once)
+        await owner.run_once()
+        assert owner._global_closure is not None
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT open_slot FROM global_queue_loss_epochs_v1"
+            ).fetchone() == (1,)
+        await owner.run_once()
+        assert calls == 2
+        assert owner._global_closure is None
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT open_slot FROM global_queue_loss_epochs_v1"
+            ).fetchone() == (None,)
+            assert connection.execute(
+                "SELECT count(*) FROM global_queue_loss_closures_v1"
+            ).fetchone() == (1,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
 async def test_active_sensor_diagnostic_reaches_ha_log(tmp_path, monkeypatch, caplog):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
@@ -831,6 +956,160 @@ async def test_clock_gap_boundaries_are_durable_before_changed_cycle_batch(
             ("closing", format_instant(shifted)),
         ]
         assert markers == (2,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_failed_clock_boundary_retries_before_original_batch(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="clock-retry-install",
+        change_set_fingerprint="clock-retry-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    first = datetime.now(UTC)
+    shifted = first + timedelta(seconds=10)
+    samples = iter(
+        (
+            ClockSample(format_instant(first), 0),
+            ClockSample(format_instant(first), 0),
+            ClockSample(format_instant(shifted), 1_000_000_000),
+            ClockSample(format_instant(shifted), 1_000_000_000),
+        )
+    )
+    monkeypatch.setattr(owner._clock._source, "sample", lambda: next(samples))
+    original = ClockGapBoundaryWrite.__call__
+    calls = 0
+
+    def fail_twice(self, connection):
+        nonlocal calls
+        calls += 1
+        if calls <= 2:
+            raise RuntimeError("clock boundary write failed")
+        return original(self, connection)
+
+    try:
+        await owner.run_once()
+        monkeypatch.setattr(ClockGapBoundaryWrite, "__call__", fail_twice)
+        await owner.run_once()
+        assert owner._pending_write is not None
+        assert owner._gap_retry_failed
+        await owner.run_once()
+        assert owner._pending_write is not None
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (1,)
+        assert await owner._flush_pending_write()
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT boundary FROM clock_gap_boundaries_v1 ORDER BY boundary DESC"
+            ).fetchall() == [("opening",), ("closing",)]
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (2,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_active_periodic_clock_advances_accounted_watermark(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="periodic-install",
+        change_set_fingerprint="periodic-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    wall = datetime.now(UTC)
+    sample = [ClockSample(format_instant(wall), 0)]
+    monkeypatch.setattr(owner._clock._source, "sample", lambda: sample[0])
+    try:
+        await owner.run_once()
+        assert owner._clock_recurrence.start() is None
+        sample[0] = ClockSample(
+            format_instant(wall + timedelta(seconds=60)), 60_000_000_000
+        )
+        owner._clock_recurrence._on_due(None)
+        await owner._clock_recurrence.wait_idle()
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT observed_at FROM continuity_watermark_v1"
+            ).fetchone() == (sample[0].wall,)
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (1,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_periodic_watermark_inventory_fails_closed_for_inactive_owner(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="periodic-health-install",
+        change_set_fingerprint="periodic-health-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    observed_at = format_instant(datetime.now(UTC))
+    try:
+        assert not owner._read_producer_accounting(observed_at).inventory_complete
+        await owner.run_once()
+        assert owner._read_producer_accounting(observed_at).inventory_complete
+        hass.is_running = False
+        assert not owner._read_producer_accounting(observed_at).inventory_complete
+        hass.is_running = True
+        owner._blocked = True
+        assert not owner._read_producer_accounting(observed_at).inventory_complete
+        owner._blocked = False
+        runtime._active_composition = None
+        assert not owner._read_producer_accounting(observed_at).inventory_complete
+        runtime._active_composition = preview
+        owner._closed = True
+        assert not owner._read_producer_accounting(observed_at).inventory_complete
     finally:
         await owner.aclose()
         await runtime.aclose()

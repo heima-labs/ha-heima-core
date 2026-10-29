@@ -21,7 +21,7 @@ answer a specific historical question, never as bootstrap.
 
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
   isolated HA V3 lab on port 18823; the developer approved I1. The full V3
-  suite passed after I2d3b: 4,518 tests. Ruff on changed files and mypy on 280
+  suite passed after I2d3c: 4,523 tests. Ruff on changed files and mypy on 280
   sources passed. The isolated HA V3 lab persisted initial motion Sensor and
   Actuator channel-state facts after restart. Both I1 lab users' test tokens
   remain revoked. Evidence: `testing/I1_LAB_ACCEPTANCE.md`,
@@ -85,8 +85,11 @@ before and after in every commit message:
    exact SQLite closure receipt (71 → 70). **I2d3b complete:** an open global
    epoch and monotonic cycle ID floor survive restart; a fresh cycle closes
    the original epoch and a later overflow opens a distinct one (70 → 70).
-   **I2d3c:** provide progressive baseline seeds, writer retry, periodic
-   clock/watermark accounting and source-age expiry for staged consumers.
+   **I2d3c complete:** failed fact and clock-gap writes retry their retained
+   original before new intake; the system 60-second clock/watermark recurrence
+   uses the serialized writer and complete producer accounting (70 → 70).
+   **I2d3d:** progressive baseline seeds and source-age expiry for staged
+   consumers.
 5. **I2e — isolated HA V3 acceptance:** exercise movement, light edge and
    restart on port 18823; inspect persisted facts, CA4-166 provenance and
    process-gap opening/closure. Run focused tests, full V3 suite, Ruff and mypy;
@@ -97,8 +100,8 @@ dependencies before implementation; do not add an unused generic mechanism.
 
 ## Next action
 
-Begin I2d3c: bind the periodic clock/watermark recurrence, writer retry and
-progressive baseline seeds. Only add source-age jobs when a
+Begin I2d3d: integrate progressive baseline assertions after global invalidation.
+Only add source-age jobs when a
 staged active producer declares that gate. Verify interruption and overflow
 coverage after restart before I2e laboratory acceptance.
 

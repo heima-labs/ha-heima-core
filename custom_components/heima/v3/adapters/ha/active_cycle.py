@@ -35,23 +35,29 @@ from ...runtime.fusion_step import InputProducer
 from ...runtime.history_view_requirement_staging import EventBufferStream
 from ...runtime.in_process_continuity import InProcessContinuity
 from ...runtime.intake_evidence import CompleteIntakeEvidence
+from ...runtime.interval_recurrences import IntervalRecurrences
 from ...runtime.previous_cycle import PreviousCycleOwner
 from ...runtime.producer_staging import StaticStateClaim
 from ...runtime.queue_loss import LossStreamBinding
 from ...runtime.read_binding_inventory import StagedReadBindingInventory
-from ...runtime.state_acceptance import StateAcceptanceCoordinator
+from ...runtime.state_acceptance import (
+    CompletedCycleBoundary,
+    StateAcceptanceCoordinator,
+)
 from ...runtime.state_buffer import StateTransitionBuffer
 from ...runtime.timing import AtJobScheduler
 from ...runtime.timing_clock import TimingClock
 from ...storage.accounting_inventory import AccountingInventory
 from ...storage.active_cycle_queue_owner import ActiveCycleQueueOwner
 from ...storage.clock_gap_owner import ClockGapOwner
+from ...storage.continuity_watermark_owner import ContinuityWatermarkOwner
 from ...storage.global_closure_sequence import GlobalClosureSequence
 from .actuator_reader import (
     CoreObservedFacet,
     HAActuatorChannelReader,
     extract_binary_light_state,
 )
+from .clock_recurrence import HAClockGapRecurrence, ProducerAccountingState
 from .clock_source import SystemClockSource
 from .monotonic_timer import AsyncioMonotonicTimer
 from .sensor_admission import HASensorAdmission
@@ -185,6 +191,7 @@ class HAActiveCycle:
         self._global_closure: GlobalClosureSequence | None = None
         self._global_closure_failed = False
         self._gaps = ClockGapOwner(self._run_id, self._accounting, runtime.writer_host)
+        self._write_lock = asyncio.Lock()
         self._scheduler = AtJobScheduler(AsyncioMonotonicTimer(hass.loop))
         self._clock = TimingClock(
             runtime.cycle_clock,
@@ -192,6 +199,20 @@ class HAActiveCycle:
             self._scheduler,
             self._observe_clock,
             lambda fault: _LOGGER.error("Heima V3 clock rearm failed: %s", fault),
+        )
+        self._clock_recurrence = HAClockGapRecurrence(
+            IntervalRecurrences(
+                self._scheduler,
+                self._clock.read_execution,
+                lambda fault: _LOGGER.error("Heima V3 recurrence failed: %s", fault),
+            ),
+            self._clock,
+            self._gaps,
+            runtime.writer_host,
+            ContinuityWatermarkOwner(self._accounting, runtime.writer_host),
+            self._read_producer_accounting,
+            lambda fault: _LOGGER.error("Heima V3 continuity clock failed: %s", fault),
+            write_lock=self._write_lock,
         )
         self._coordinator = StateAcceptanceCoordinator(
             self._read_active,
@@ -254,6 +275,19 @@ class HAActiveCycle:
         self._closed = False
         self._closing_intake: CompleteIntakeEvidence | None = None
         self._interruption_closed = False
+        self._last_complete_intake: CompleteIntakeEvidence | None = None
+        self._pending_write: (
+            tuple[
+                ActiveCycleQueueOwner,
+                CompletedCycleBoundary,
+                CompleteIntakeEvidence | None,
+                bool,
+            ]
+            | None
+        ) = None
+        self._gap_retry_failed = False
+        self._batch_retry_failed = False
+        self._retry_timer: asyncio.TimerHandle | None = None
 
     def _read_active(self):
         active = self._runtime.active_composition
@@ -270,8 +304,29 @@ class HAActiveCycle:
     def _finish_clock(self, tick) -> None:
         self._gaps.finish_at_cycle(tick)
 
+    def _read_producer_accounting(self, _observed_at) -> ProducerAccountingState:
+        return ProducerAccountingState(
+            self._last_complete_intake is not None
+            and self._runtime.active_composition is self._preview
+            and self._hass.is_running
+            and not self._blocked
+            and not self._closed
+            and self._pending_write is None,
+            None,
+        )
+
+    def _schedule_retry(self) -> None:
+        if not self._closed and self._retry_timer is None:
+            self._retry_timer = self._hass.loop.call_later(5, self._retry_due)
+
+    def _retry_due(self) -> None:
+        self._retry_timer = None
+        self.request_cycle()
+
     def start(self) -> None:
         """Subscribe only to the staged HA entities, then read the initial state."""
+        if self._clock_recurrence.start() is not None:
+            raise RuntimeError("V3 continuity clock cannot be scheduled")
         event = import_module("homeassistant.helpers.event")
         ha_core = import_module("homeassistant.core")
         entity_ids = tuple(
@@ -339,6 +394,7 @@ class HAActiveCycle:
             _LOGGER.error(
                 "Heima V3 global overflow closure remains pending: %s", completion.error
             )
+            self._schedule_retry()
             return False
         self._global_closure_failed = False
         self._global_closure = None
@@ -363,8 +419,16 @@ class HAActiveCycle:
         self, *, deadline: tuple[str, FusionDeadline] | None = None
     ) -> None:
         """Admit staged Actuator and Sensor observations before the input barrier."""
+        async with self._write_lock:
+            await self._run_once_locked(deadline=deadline)
+
+    async def _run_once_locked(
+        self, *, deadline: tuple[str, FusionDeadline] | None = None
+    ) -> None:
         if self._closed or self._blocked:
             raise RuntimeError("Active Sensor cycle is closed or blocked")
+        if self._pending_write is not None and not await self._flush_pending_write():
+            return
         if not await self._try_global_close():
             return
         lease = self._runner.begin("ha-cycle-" + uuid4().hex)
@@ -485,69 +549,105 @@ class HAActiveCycle:
             raise
         finally:
             self._cycle_batch = None
+        self._pending_write = (batch, completed, intake, False)
+        if not await self._flush_pending_write():
+            return
+
+    async def _flush_pending_write(self) -> bool:
+        pending = self._pending_write
+        if pending is None:
+            return True
+        batch, completed, intake, sealed = pending
+        host = self._runtime.writer_host
         try:
-            while (gap_attempt := self._gaps.dispatch()) is not None:
-                gap_completion = await self._runtime.writer_host.wait(gap_attempt)
+            while (
+                gap_attempt := self._gaps.dispatch(retry_failed=self._gap_retry_failed)
+            ) is not None:
+                try:
+                    gap_completion = await host.wait(gap_attempt)
+                except BaseException:
+                    gap_completion = await host.wait(gap_attempt)
+                    self._gaps.settle(gap_attempt, gap_completion)
+                    raise
                 self._gaps.settle(gap_attempt, gap_completion)
                 if gap_completion.error is not None:
-                    raise RuntimeError(
-                        "Clock gap boundary was not committed"
-                    ) from gap_completion.error
-            batch.seal(
-                completed, completed_at=self._clock.read_execution().cycle_instant
-            )
-            attempt = batch.dispatch()
+                    self._gap_retry_failed = True
+                    _LOGGER.error("Heima V3 clock gap boundary remains pending")
+                    self._schedule_retry()
+                    return False
+                self._gap_retry_failed = False
+            if not sealed:
+                batch.seal(
+                    completed, completed_at=self._clock.read_execution().cycle_instant
+                )
+                self._pending_write = (batch, completed, intake, True)
+            attempt = batch.dispatch(retry_failed=self._batch_retry_failed)
             try:
-                completion = await self._runtime.writer_host.wait(attempt)
+                completion = await host.wait(attempt)
             except BaseException:
-                completion = await self._runtime.writer_host.wait(attempt)
+                completion = await host.wait(attempt)
                 batch.settle(attempt, completion)
                 raise
             batch.settle(attempt, completion)
             if completion.error is not None:
-                raise RuntimeError(
-                    "Active Sensor batch was not committed"
-                ) from completion.error
-            if (
-                intake is not None
-                and batch.marker_retained
-                and not self._interruption_closed
-            ):
-                if self._closing_intake is None:
-                    self._closing_intake = intake
-                try:
-                    await self._runtime.close_interruption(self._closing_intake)
-                except Exception:
-                    _LOGGER.exception("Heima V3 process interruption closure pending")
-                else:
-                    self._interruption_closed = True
-            if intake is not None and batch.marker_retained:
-                loss = self._queue.global_loss
-                snapshot = batch.append_snapshot
-                if (
-                    loss is not None
-                    and self._queue.pending_global_loss is None
-                    and snapshot is not None
-                    and intake.barrier.cycle_id > loss.invalidation_order.cycle_id
-                ):
-                    self._global_closure = GlobalClosureSequence(
-                        self._queue,
-                        epoch_id=self._epoch_id,
-                        expected_loss=loss,
-                        intake=intake,
-                        snapshot=snapshot,
-                        accounting_run_id=self._run_id,
-                        previously_accounted_through=self._accounting.retired_through,
-                        inventory_complete=True,
-                        producer_blocked_at=None,
-                    )
-                    await self._try_global_close()
+                self._batch_retry_failed = True
+                _LOGGER.error("Heima V3 active batch remains pending")
+                self._schedule_retry()
+                return False
+            self._batch_retry_failed = False
+            self._pending_write = None
+            await self._after_committed_batch(batch, intake)
+            return True
         except BaseException:
             self._blocked = True
             raise
 
+    async def _after_committed_batch(
+        self, batch: ActiveCycleQueueOwner, intake: CompleteIntakeEvidence | None
+    ) -> None:
+        if intake is not None and batch.marker_retained:
+            self._last_complete_intake = intake
+        if (
+            intake is not None
+            and batch.marker_retained
+            and not self._interruption_closed
+        ):
+            if self._closing_intake is None:
+                self._closing_intake = intake
+            try:
+                await self._runtime.close_interruption(self._closing_intake)
+            except Exception:
+                _LOGGER.exception("Heima V3 process interruption closure pending")
+            else:
+                self._interruption_closed = True
+        if intake is not None and batch.marker_retained:
+            loss = self._queue.global_loss
+            snapshot = batch.append_snapshot
+            if (
+                loss is not None
+                and self._queue.pending_global_loss is None
+                and snapshot is not None
+                and intake.barrier.cycle_id > loss.invalidation_order.cycle_id
+            ):
+                self._global_closure = GlobalClosureSequence(
+                    self._queue,
+                    epoch_id=self._epoch_id,
+                    expected_loss=loss,
+                    intake=intake,
+                    snapshot=snapshot,
+                    accounting_run_id=self._run_id,
+                    previously_accounted_through=self._accounting.retired_through,
+                    inventory_complete=True,
+                    producer_blocked_at=None,
+                )
+                await self._try_global_close()
+
     async def aclose(self) -> None:
         self._closed = True
+        if self._retry_timer is not None:
+            self._retry_timer.cancel()
+            self._retry_timer = None
+        await self._clock_recurrence.aclose()
         self._scheduler.cancel_all()
         unsubscribe = self._unsubscribe
         if unsubscribe is not None:
