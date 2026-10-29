@@ -10,3 +10,26 @@ calendar:
 input_boolean:
   heima_v3_probe:
     name: Heima V3 probe
+  heima_v3_motion:
+    name: Heima V3 motion source
+  heima_v3_light:
+    name: Heima V3 light source
+
+template:
+  - binary_sensor:
+      - name: Heima V3 motion
+        unique_id: heima_v3_motion
+        device_class: motion
+        state: "{{ is_state('input_boolean.heima_v3_motion', 'on') }}"
+    light:
+      - name: Heima V3 light
+        unique_id: heima_v3_light
+        state: "{{ is_state('input_boolean.heima_v3_light', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.heima_v3_light
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.heima_v3_light

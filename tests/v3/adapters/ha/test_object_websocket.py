@@ -1,12 +1,15 @@
 """First-start object queries expose the null generation and enforce HA admin."""
 
+import json
 from types import SimpleNamespace
 
 from custom_components.heima.v3.adapters.ha import object_websocket
 from custom_components.heima.v3.adapters.ha.first_start_change_set import (
     stage_first_start_change_set,
 )
-from custom_components.heima.v3.adapters.ha.first_start_preview import stage_first_start_preview
+from custom_components.heima.v3.adapters.ha.first_start_preview import (
+    stage_first_start_preview,
+)
 
 
 class _Connection:
@@ -113,7 +116,25 @@ def test_active_object_queries_read_staged_room_and_manifest_id(monkeypatch):
                     "floor": 0,
                     "enclosure": "interior",
                 },
-            }
+            },
+            {
+                "owner_layer": "layer2",
+                "object_kind": "sensor",
+                "object_id": "motion",
+                "operation": "add",
+                "expected_fingerprint": None,
+                "payload": {
+                    "sensor_id": "motion",
+                    "entity_id": "binary_sensor.motion",
+                    "where": {"scope": "room", "room_id": "living"},
+                    "fact_type": "occupancy.evidence.motion.motion",
+                    "mapping": {"on": True, "off": False},
+                    "default": False,
+                    "physical_evidence_admission": "immediate",
+                    "correlation_group": "pir",
+                    "recovery_observation": "observed",
+                },
+            },
         ],
     }
     registry = stage_first_start_change_set(
@@ -126,8 +147,16 @@ def test_active_object_queries_read_staged_room_and_manifest_id(monkeypatch):
     commands["heima/v3/objects/get"](
         hass, admin, {"id": 8, "object_kind": "room", "object_id": "living"}
     )
+    commands["heima/v3/objects/get"](
+        hass, admin, {"id": 9, "object_kind": "sensor", "object_id": "motion"}
+    )
     generation_id = active.producers.manifest.composed_generation_id
     assert admin.results[0][1]["composed_generation_id"] == generation_id
     assert admin.results[0][1]["objects"][0]["object_id"] == "living"
     assert admin.results[1][1]["composed_generation_id"] == generation_id
     assert admin.results[1][1]["object"] == admin.results[0][1]["objects"][0]
+    assert admin.results[2][1]["composed_generation_id"] == generation_id
+    assert admin.results[2][1]["object"]["object_id"] == "motion"
+    sensor_definition = admin.results[2][1]["object"]["definition"]
+    assert sensor_definition["$fields"]["fact_type"] == "occupancy.evidence.motion.motion"
+    json.dumps(sensor_definition)

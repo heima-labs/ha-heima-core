@@ -21,8 +21,19 @@ It also constructs one source-stamped `HouseFact` from a real HA State through
 the B1 admission bridge and writes `HEIMA_V3_LAB_SENSOR_FACT_PASS`. The probe
 uses an ephemeral candidate generation and grants no active-manifest or
 complete-cycle authority.
-The Heima integration itself exposes no entities or commands and does not close
-the interruption: generation and intake ownership are pending.
+The Heima integration registers the I1 websocket commands for first-start
+configuration. For the I1 acceptance run, create two users on this isolated HA
+instance: `heima-lab-admin` with the HA administrator flag and `heima-lab-user`
+without it. Create a long-lived access token for each user in its HA profile.
+Pass them to `i1_websocket_acceptance.py` only as
+`HEIMA_V3_LAB_ADMIN_TOKEN` and `HEIMA_V3_LAB_USER_TOKEN` environment variables.
+Run the script inside this container with `HEIMA_V3_LAB_PHASE=before_restart`,
+restart this container, then run `after_restart` and `cleanup` in that order.
+`cleanup` revokes the dedicated users' tokens and checks that both access tokens
+are rejected. Keep tokens and any local token files out of Git and logs. The
+first phase expects a fresh Heima V3 SQLite database; it checks the null base,
+admin gate, preview, apply, rejection paths and active objects. The second
+phase checks the same generation and objects after restart.
 
 To stop the lab, run `docker compose -f tests/v3/live_ha/compose.yaml stop`.
 Do not reuse the V2 instance or its data for V3 validation.

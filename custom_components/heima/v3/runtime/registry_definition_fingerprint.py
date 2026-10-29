@@ -34,7 +34,10 @@ def _project(value: object, ancestors: set[int]) -> object:
             ]
             return {"$map": sorted(entries, key=lambda entry: canonical_json_bytes(entry[0]))}
         if type(value) is PreparedPayload:
-            return {"$type": "PreparedPayload", "value": _project(value.value, ancestors)}
+            return {
+                "$type": "PreparedPayload",
+                "value": _project(value.value, ancestors),
+            }
         if is_dataclass(value) and not isinstance(value, type):
             record = {
                 field.name: _project(getattr(value, field.name), ancestors)
@@ -48,6 +51,11 @@ def _project(value: object, ancestors: set[int]) -> object:
         raise TypeError("Registry definition has an unsupported value")
     finally:
         ancestors.remove(identity)
+
+
+def project_registry_definition(value: object) -> object:
+    """Return the validated registry's JSON-safe definition projection."""
+    return _project(value, set())
 
 
 def canonical_registry_definition(

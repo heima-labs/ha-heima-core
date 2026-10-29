@@ -1,11 +1,10 @@
 """Layer-8 object queries over the currently installed composition."""
 
-import json
 from collections.abc import Mapping
 from importlib import import_module
 from typing import Protocol, TypedDict
 
-from ...contracts.canonical_json import canonical_json_bytes
+from ...runtime.registry_definition_fingerprint import project_registry_definition
 from .first_start_preview import FirstStartPreview
 from .startup import HAStartupRuntime
 
@@ -72,7 +71,7 @@ def _objects(active: FirstStartPreview, kind: str) -> list[dict[str, object]]:
         {
             "object_kind": kind,
             "object_id": object_id,
-            "definition": json.loads(canonical_json_bytes(definition)),
+            "definition": project_registry_definition(definition),
         }
         for object_id, definition in sorted(definitions.items())
     ]
@@ -89,7 +88,9 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         active = runtime.active_composition
         if runtime.stored_composition is not None and active is None:
             connection.send_error(
-                message["id"], "not_ready", "Committed configuration has not been restaged"
+                message["id"],
+                "not_ready",
+                "Committed configuration has not been restaged",
             )
             return
         connection.send_result(
@@ -109,7 +110,9 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         active = runtime.active_composition
         if runtime.stored_composition is not None and active is None:
             connection.send_error(
-                message["id"], "not_ready", "Committed configuration has not been restaged"
+                message["id"],
+                "not_ready",
+                "Committed configuration has not been restaged",
             )
             return
         connection.send_result(
