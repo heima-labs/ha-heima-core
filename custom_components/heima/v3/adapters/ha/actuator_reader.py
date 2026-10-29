@@ -6,7 +6,9 @@ from typing import Protocol
 
 from ...contracts.canonical_json import canonical_json_bytes
 from ...contracts.instants import EvidenceInstant
-from ...runtime.actuator_observation_cycle_ingress import ActuatorObservationCycleIngress
+from ...runtime.actuator_observation_cycle_ingress import (
+    ActuatorObservationCycleIngress,
+)
 from ...runtime.actuator_observation_edge import (
     CanonicalChannelObservation,
     VerifiedObservationOrigin,
@@ -30,6 +32,13 @@ class HAActuatorStates(Protocol):
 type ExtractChannelFacets = Callable[[HAActuatorState], Mapping[str, object] | None]
 
 
+def extract_binary_light_state(state: HAActuatorState) -> Mapping[str, object] | None:
+    """The I1 light contract exposes one complete boolean power facet."""
+    if state.state not in ("on", "off"):
+        return None
+    return {"power": state.state == "on"}
+
+
 @dataclass(frozen=True, slots=True)
 class CoreObservedFacet:
     key: str
@@ -41,10 +50,15 @@ class CoreObservedFacet:
         if (
             len(self.key) > 64
             or self.key[0] not in "abcdefghijklmnopqrstuvwxyz"
-            or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789_" for char in self.key)
+            or any(
+                char not in "abcdefghijklmnopqrstuvwxyz0123456789_" for char in self.key
+            )
         ):
             raise ValueError("Core facet key is outside the closed shape")
-        if type(self.max_canonical_json_bytes) is not int or self.max_canonical_json_bytes < 1:
+        if (
+            type(self.max_canonical_json_bytes) is not int
+            or self.max_canonical_json_bytes < 1
+        ):
             raise ValueError("Core facet needs a finite positive canonical byte bound")
 
 
@@ -72,7 +86,11 @@ class HAActuatorChannelReader:
         if actuator is None:
             raise ValueError("HA Actuator reader needs a registered Actuator")
         channel = next(
-            (item for item in actuator.channels if item.controlled_channel == controlled_channel),
+            (
+                item
+                for item in actuator.channels
+                if item.controlled_channel == controlled_channel
+            ),
             None,
         )
         if (
@@ -80,7 +98,9 @@ class HAActuatorChannelReader:
             or channel.observable_state_contract_id != contract_id
             or channel.actuation_adapter_id != adapter_id
         ):
-            raise ValueError("HA Actuator reader differs from the staged channel binding")
+            raise ValueError(
+                "HA Actuator reader differs from the staged channel binding"
+            )
         if not facets:
             raise ValueError("Core channel needs a finite nonempty facet set")
         for facet in facets:
@@ -89,7 +109,9 @@ class HAActuatorChannelReader:
         if keys != tuple(sorted(set(keys))):
             raise ValueError("Core facet set needs canonical unique key order")
         if not callable(states.get):
-            raise TypeError("HA Actuator reader needs core extraction and in-memory states")
+            raise TypeError(
+                "HA Actuator reader needs core extraction and in-memory states"
+            )
         # A JSON string of at most n canonical bytes is at most 2n+2 bytes
         # when escaped in the enclosing ChannelStateValue. This conservative
         # admission proof includes every changed key and the longest origin.
@@ -97,7 +119,9 @@ class HAActuatorChannelReader:
             "actuator_id": actuator_id,
             "controlled_channel": controlled_channel,
             "observable_state_contract_id": contract_id,
-            "observed_facets": {item.key: "\\" * item.max_canonical_json_bytes for item in facets},
+            "observed_facets": {
+                item.key: "\\" * item.max_canonical_json_bytes for item in facets
+            },
             "changed_facets": list(keys),
             "control_edge_id": "f" * 32,
             "origin": "external_integration",
@@ -120,21 +144,31 @@ class HAActuatorChannelReader:
         try:
             state = self._states.get(self._entity_id)
             if state is None:
-                return self._ingress.unavailable(self._actuator_id, self._controlled_channel)
-            if type(state.state) is not str or not isinstance(state.attributes, Mapping):
+                return self._ingress.unavailable(
+                    self._actuator_id, self._controlled_channel
+                )
+            if type(state.state) is not str or not isinstance(
+                state.attributes, Mapping
+            ):
                 raise TypeError("HA Actuator State has an invalid shape")
             if state.state in ("unknown", "unavailable"):
-                return self._ingress.unavailable(self._actuator_id, self._controlled_channel)
+                return self._ingress.unavailable(
+                    self._actuator_id, self._controlled_channel
+                )
             values = self._extract(state)
             if values is None:
-                return self._ingress.unavailable(self._actuator_id, self._controlled_channel)
+                return self._ingress.unavailable(
+                    self._actuator_id, self._controlled_channel
+                )
             if not isinstance(values, Mapping) or set(values) != set(self._bounds):
-                raise ValueError("Core extractor did not provide the complete facet set")
+                raise ValueError(
+                    "Core extractor did not provide the complete facet set"
+                )
             canonical: list[tuple[str, str]] = []
             for key in sorted(self._bounds):
                 value = values[key]
                 if isinstance(value, (dict, list, tuple)):
-                    raise ValueError("Core facet must be a canonical scalar")
+                    raise TypeError("Core facet must be a canonical scalar")
                 encoded = canonical_json_bytes(value)
                 if len(encoded) > self._bounds[key]:
                     raise ValueError("Core facet exceeds its staged byte bound")
@@ -142,7 +176,9 @@ class HAActuatorChannelReader:
             observation = CanonicalChannelObservation(
                 self._actuator_id, self._controlled_channel, tuple(canonical), when
             )
-            return self._ingress.observe(observation, VerifiedObservationOrigin("unknown", "none"))
+            return self._ingress.observe(
+                observation, VerifiedObservationOrigin("unknown", "none")
+            )
         except Exception:
             self._blocked = True
             raise

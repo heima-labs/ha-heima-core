@@ -33,7 +33,9 @@ from custom_components.heima.v3.runtime.event_claim_admission import (
     ProducerDiagnosticLedger,
 )
 from custom_components.heima.v3.runtime.fact_retry_queue import FactRetryQueue
-from custom_components.heima.v3.runtime.history_view_requirement_staging import EventBufferStream
+from custom_components.heima.v3.runtime.history_view_requirement_staging import (
+    EventBufferStream,
+)
 from custom_components.heima.v3.runtime.in_process_continuity import InProcessContinuity
 from custom_components.heima.v3.runtime.previous_cycle import PreviousCycleOwner
 from custom_components.heima.v3.runtime.producer_staging import (
@@ -59,8 +61,12 @@ from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
 from custom_components.heima.v3.storage.accounting_inventory import AccountingInventory
 from custom_components.heima.v3.storage.loss_free_cycle_owner import LossFreeCycleOwner
-from custom_components.heima.v3.storage.sqlite_cycle_batch import prepare_cycle_batch_schema
-from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from custom_components.heima.v3.storage.sqlite_cycle_batch import (
+    prepare_cycle_batch_schema,
+)
+from custom_components.heima.v3.storage.sqlite_transactions import (
+    SQLiteTransactionWriter,
+)
 from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost
 
 FLOOR = EvidenceInstant("2026-10-27T12:00:00.000000+00:00")
@@ -91,7 +97,7 @@ class _Timer:
         raise AssertionError("no scheduler job expected")
 
 
-def setup(path, *, declare_event=True, host_sink=None):
+def setup(path, *, declare_event=True, host_sink=None, extra_unbound=False):
     with sqlite3.connect(path) as connection:
         connection.execute("BEGIN")
         prepare_cycle_batch_schema(connection)
@@ -99,17 +105,26 @@ def setup(path, *, declare_event=True, host_sink=None):
     zones = stage_zones((), (), rooms=rooms)
     actuators = stage_actuators(
         (
+            *(
+                (ActuatorDefinition("a_unbound", "light.unbound", ROOM),)
+                if extra_unbound
+                else ()
+            ),
             ActuatorDefinition(
                 "lamp",
                 "light.lamp",
                 ROOM,
-                channels=(ActuatorChannel("on_off", "binary", "binary_state_v1", "ha_binary_v1"),),
+                channels=(
+                    ActuatorChannel(
+                        "on_off", "binary", "binary_state_v1", "ha_binary_v1"
+                    ),
+                ),
             ),
         ),
         rooms=rooms,
         zones=zones,
         topology=stage_topology((), rooms=rooms),
-        ha_entity_names={"light.lamp": "Lamp"},
+        ha_entity_names={"light.lamp": "Lamp", "light.unbound": "Unbound"},
         core_bindings=(
             CoreChannelBinding(
                 "binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True
@@ -119,7 +134,9 @@ def setup(path, *, declare_event=True, host_sink=None):
     (claim,) = actuator_channel_state_claims(actuators)
     composition = compose_fact_producers(
         type_claims=(
-            FactTypeClaim("actuator.channel_state.*", "layer0.channel_observation", "state"),
+            FactTypeClaim(
+                "actuator.channel_state.*", "layer0.channel_observation", "state"
+            ),
         ),
         state_claims=(claim,),
         event_declarations=(
@@ -146,7 +163,9 @@ def setup(path, *, declare_event=True, host_sink=None):
         "system",
         FLOOR,
     )
-    source = FactSourceFingerprint("system", "lamp", "channel_observation", "heima", None, None)
+    source = FactSourceFingerprint(
+        "system", "lamp", "channel_observation", "heima", None, None
+    )
     generation = prepare_state_producer_generation(
         manifest, composition, (FixedStateProducerRegistration(claim, source),)
     )
@@ -154,10 +173,16 @@ def setup(path, *, declare_event=True, host_sink=None):
     def reader():
         return generation
 
-    coordinator = StateAcceptanceCoordinator(reader, lambda _: None, last_cycle_when=FLOOR)
+    coordinator = StateAcceptanceCoordinator(
+        reader, lambda _: None, last_cycle_when=FLOOR
+    )
     runner = Layer01CycleRunner(
         TimingClock(
-            CycleClock(FLOOR), _Source(), AtJobScheduler(_Timer()), lambda _: None, lambda _: None
+            CycleClock(FLOOR),
+            _Source(),
+            AtJobScheduler(_Timer()),
+            lambda _: None,
+            lambda _: None,
         ),
         coordinator,
         PreviousCycleOwner(()),
@@ -177,7 +202,9 @@ def setup(path, *, declare_event=True, host_sink=None):
     batch = LossFreeCycleOwner(
         queue, AccountingInventory(), host, run_id="run", cycle_id=lease.state.cycle_id
     )
-    state_buffer = StateTransitionBuffer({state_identity_key(claim.fact_type, ROOM): Window(900)})
+    state_buffer = StateTransitionBuffer(
+        {state_identity_key(claim.fact_type, ROOM): Window(900)}
+    )
     event_buffer = EventOccurrenceBuffer({EVENT_STREAM: Window(900)})
     diagnostics = ProducerDiagnosticLedger()
     owner = ActuatorObservationCycleOwner(
@@ -192,4 +219,15 @@ def setup(path, *, declare_event=True, host_sink=None):
         event_buffer=event_buffer,
         continuity=InProcessContinuity((EVENT_STREAM,), generation_id="g"),
     )
-    return owner, batch, queue, host, runner, lease, state_buffer, event_buffer, claim, diagnostics
+    return (
+        owner,
+        batch,
+        queue,
+        host,
+        runner,
+        lease,
+        state_buffer,
+        event_buffer,
+        claim,
+        diagnostics,
+    )

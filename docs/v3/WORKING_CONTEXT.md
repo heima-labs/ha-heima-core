@@ -21,10 +21,11 @@ answer a specific historical question, never as bootstrap.
 
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
   isolated HA V3 lab on port 18823; the developer approved I1. The full V3
-  suite passed after I2a: 4,505 tests. Ruff on changed files and mypy on 280
-  sources passed. The isolated HA V3 lab persisted a motion Sensor fact after
-  restart. Both I1 lab users' test tokens remain revoked. Evidence:
-  `testing/I1_LAB_ACCEPTANCE.md`, `testing/I2A_ACTIVE_SENSOR_CYCLE.md`.
+  suite passed after I2b: 4,509 tests. Ruff on changed files and mypy on 280
+  sources passed. The isolated HA V3 lab persisted initial motion Sensor and
+  Actuator channel-state facts after restart. Both I1 lab users' test tokens
+  remain revoked. Evidence: `testing/I1_LAB_ACCEPTANCE.md`,
+  `testing/I2A_ACTIVE_SENSOR_CYCLE.md`, `testing/I2B_ACTUATOR_CHANNEL_CYCLE.md`.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
   supported Layer-4 semantic state generation, a staged Layer-2/4 source union,
@@ -57,10 +58,12 @@ before and after in every commit message:
    the production entry point in the isolated HA V3 lab. Read membership stays
    pinned per cycle. Evidence: `testing/I2A_ACTIVE_SENSOR_CYCLE.md`.
    Test-only-reachable modules: 115 → 92.
-2. **I2b — Actuator channel cycle:** feed the same cycle from frozen Actuator
-   bindings, normalize light edges, emit and persist
-   `actuator.channel_state.*` with CA4-166 source provenance. Handle unavailable
-   and unchanged observations according to the staged contract.
+2. **I2b — Actuator channel cycle:** completed. The same active cycle reads
+   frozen Actuator bindings, normalizes light edges, and persists
+   `actuator.channel_state.*` with CA4-166 provenance. Initial HA lab state
+   persisted; focused behavior tests cover changed, unavailable and unchanged
+   observations. Evidence: `testing/I2B_ACTUATOR_CHANNEL_CYCLE.md`.
+   Test-only-reachable modules: 92 → 84.
 3. **I2c — Fusion and cycle scheduling:** execute staged Fusion DAG after Sensor
    facts in that same active cycle; connect clock/elapsed jobs and persistence
    where the active generation has real consumers. Empty Fusion generation is
@@ -79,13 +82,14 @@ dependencies before implementation; do not add an unused generic mechanism.
 
 ## Next action
 
-Begin I2b: connect frozen Actuator channel bindings and light observations to
-the same active cycle and durable batch, preserving CA4-166 provenance.
+Begin I2c: connect the staged Fusion DAG after Sensor/Actuator intake, and
+clock/elapsed jobs for real active-generation consumers. Preserve the single
+end-of-cycle batch and test a nonempty Fusion definition through production.
 
 ## Known open work and limitations (not decisions)
 
-- The active Sensor cycle does not yet close the process interruption; Actuator,
-  source-age, clock and queue-overflow accounting await I2b/I2d. Hot history
+- The active HA cycle does not yet close the process interruption; source-age,
+  clock and queue-overflow accounting await I2d. Hot history
   cannot yet be certified complete.
 - Layer-3–7 validated consumer-binding exports do not exist yet; Layer-3
   source-use extraction is only a prerequisite
@@ -109,6 +113,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I2b: Actuator channel fact shares active HA cycle and durable batch (92 → 84).
 - I2a: active HA Sensor intake and durable motion fact (115 → 92).
 - I1 consolidation 3: Layer 2 §6 has no concrete channel-binding catalog (115 → 115).
 - I1 consolidation 2: one runtime change-set staging path and HA-only snapshot (115 → 115).
@@ -118,4 +123,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - I1d atomic first-install apply and active pointer (128 → 127).
 - I1c3 five-layer preview (133 → 128).
 - I1c2b complete candidate validate_edit (133 → 133).
-- I1c2a first-start Layer-2 candidate (139 → 133).

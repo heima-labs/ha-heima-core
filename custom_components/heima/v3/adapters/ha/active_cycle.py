@@ -1,4 +1,4 @@
-"""Run staged Sensor reads in a real HA cycle and settle one durable batch."""
+"""Run staged Sensor and Actuator reads in one HA cycle and durable batch."""
 
 import asyncio
 import logging
@@ -12,9 +12,22 @@ from ...contracts.canonical_json import canonical_json_bytes
 from ...contracts.fact_state import state_identity_key
 from ...contracts.timing import Window
 from ...runtime.active_intake import collect_active_intake
+from ...runtime.actuator_channel_state_claims import actuator_channel_state_claims
+from ...runtime.actuator_observation_cycle_ingress import (
+    ActuatorObservationCycleIngress,
+)
+from ...runtime.actuator_observation_cycle_owner import ActuatorObservationCycleOwner
+from ...runtime.actuator_observation_edge import ActuatorObservationEdgeNormalizer
 from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.cycle_runner import Layer01CycleRunner
+from ...runtime.event_buffer import EventOccurrenceBuffer
+from ...runtime.event_claim_admission import (
+    EventClaimAdmission,
+    ProducerDiagnosticLedger,
+)
 from ...runtime.fact_retry_queue import FactRetryQueue
+from ...runtime.history_view_requirement_staging import EventBufferStream
+from ...runtime.in_process_continuity import InProcessContinuity
 from ...runtime.previous_cycle import PreviousCycleOwner
 from ...runtime.producer_staging import StaticStateClaim
 from ...runtime.queue_loss import LossStreamBinding
@@ -25,6 +38,11 @@ from ...runtime.timing import AtJobScheduler
 from ...runtime.timing_clock import TimingClock
 from ...storage.accounting_inventory import AccountingInventory
 from ...storage.loss_free_cycle_owner import LossFreeCycleOwner
+from .actuator_reader import (
+    CoreObservedFacet,
+    HAActuatorChannelReader,
+    extract_binary_light_state,
+)
 from .clock_source import SystemClockSource
 from .monotonic_timer import AsyncioMonotonicTimer
 from .sensor_admission import HASensorAdmission
@@ -34,8 +52,8 @@ from .startup import HAStartupRuntime
 _LOGGER = logging.getLogger(__name__)
 
 
-class HAActiveSensorCycle:
-    """One active generation's serialized, fail-closed Sensor cycle owner.
+class HAActiveCycle:
+    """One active generation's serialized, fail-closed HA cycle owner.
 
     The startup interruption remains open until the complete continuity owner
     introduced by I2d can acknowledge it. A failed batch blocks later cycles,
@@ -49,20 +67,54 @@ class HAActiveSensorCycle:
         self._runtime = runtime
         self._preview = preview
         sensors = preview.registry.sensors.sensors
+        actuators = preview.registry.actuators.actuators
+        channel_claims = actuator_channel_state_claims(preview.registry.actuators)
+        manual_streams = tuple(
+            sorted(
+                {
+                    EventBufferStream("actuator.manual_control", actuator.where)
+                    for actuator in actuators
+                    if actuator.channels
+                },
+                key=repr,
+            )
+        )
         self._inventory = StagedReadBindingInventory(
             preview.producers.manifest.composed_generation_id,
             tuple(sensor.sensor_input.read for sensor in sensors),
         )
         self._queue = FactRetryQueue(
-            tuple(
-                LossStreamBinding(
-                    "sensor."
-                    + sha256(canonical_json_bytes(sensor.sensor_id)).hexdigest(),
-                    "state",
-                    sensor.fact_type,
-                    sensor.where,
-                )
-                for sensor in sensors
+            (
+                *(
+                    LossStreamBinding(
+                        "sensor."
+                        + sha256(canonical_json_bytes(sensor.sensor_id)).hexdigest(),
+                        "state",
+                        sensor.fact_type,
+                        sensor.where,
+                    )
+                    for sensor in sensors
+                ),
+                *(
+                    LossStreamBinding(
+                        "channel."
+                        + claim.fact_type.removeprefix("actuator.channel_state."),
+                        "state",
+                        claim.fact_type,
+                        claim.where,
+                    )
+                    for claim in channel_claims
+                ),
+                *(
+                    LossStreamBinding(
+                        "manual."
+                        + sha256(canonical_json_bytes(stream.where.key)).hexdigest(),
+                        "event",
+                        stream.fact_type,
+                        stream.where,
+                    )
+                    for stream in manual_streams
+                ),
             ),
             capacity_bytes=32 * 1024 * 1024,
         )
@@ -71,7 +123,23 @@ class HAActiveSensorCycle:
                 state_identity_key(sensor.fact_type, sensor.where): Window(900)
                 for sensor in sensors
             }
+            | {
+                state_identity_key(claim.fact_type, claim.where): Window(900)
+                for claim in channel_claims
+            }
         )
+        self._event_buffer = EventOccurrenceBuffer(
+            {stream: Window(900) for stream in manual_streams}
+        )
+        self._continuity = InProcessContinuity(
+            manual_streams,
+            generation_id=preview.producers.manifest.composed_generation_id,
+        )
+        self._event_diagnostics = ProducerDiagnosticLedger()
+        self._event_claims = EventClaimAdmission(
+            preview.producers.composition, self._event_diagnostics
+        )
+        self._normalizer = ActuatorObservationEdgeNormalizer()
         self._accounting = AccountingInventory()
         self._run_id = uuid4().hex
         self._clock_bad = False
@@ -124,7 +192,13 @@ class HAActiveSensorCycle:
         event = import_module("homeassistant.helpers.event")
         ha_core = import_module("homeassistant.core")
         entity_ids = tuple(
-            sorted({sensor.binding.entity_id for sensor in self._inventory.sensors})
+            sorted(
+                {sensor.binding.entity_id for sensor in self._inventory.sensors}
+                | {
+                    actuator.entity_id
+                    for actuator in self._preview.registry.actuators.actuators
+                }
+            )
         )
 
         @ha_core.callback
@@ -150,13 +224,13 @@ class HAActiveSensorCycle:
                 await self.run_once()
             except Exception:
                 self._blocked = True
-                _LOGGER.exception("Heima V3 active Sensor cycle blocked")
+                _LOGGER.exception("Heima V3 active HA cycle blocked")
 
     async def run_once(self) -> None:
-        """Admit every staged Sensor before freezing the input barrier."""
+        """Admit staged Actuator and Sensor observations before the input barrier."""
         if self._closed or self._blocked:
             raise RuntimeError("Active Sensor cycle is closed or blocked")
-        lease = self._runner.begin("ha-sensor-" + uuid4().hex)
+        lease = self._runner.begin("ha-cycle-" + uuid4().hex)
         batch = LossFreeCycleOwner(
             self._queue,
             self._accounting,
@@ -186,6 +260,38 @@ class HAActiveSensorCycle:
             for sensor in self._preview.registry.sensors.sensors
         }
         try:
+            if any(
+                actuator.channels
+                for actuator in self._preview.registry.actuators.actuators
+            ):
+                actuator_owner = ActuatorObservationCycleOwner(
+                    actuators=self._preview.registry.actuators,
+                    generation=self._preview.producers,
+                    read_active=self._read_active,
+                    coordinator=self._coordinator,
+                    lease=lease,
+                    batch=batch,
+                    state_buffer=self._buffer,
+                    event_claims=self._event_claims,
+                    event_buffer=self._event_buffer,
+                    continuity=self._continuity,
+                )
+                ingress = ActuatorObservationCycleIngress(
+                    self._normalizer, actuator_owner, self._coordinator, lease
+                )
+                for actuator in self._preview.registry.actuators.actuators:
+                    for channel in actuator.channels:
+                        HAActuatorChannelReader(
+                            self._preview.registry.actuators,
+                            actuator.actuator_id,
+                            channel.controlled_channel,
+                            contract_id=channel.observable_state_contract_id,
+                            adapter_id=channel.actuation_adapter_id,
+                            facets=(CoreObservedFacet("power", 5),),
+                            extract=extract_binary_light_state,
+                            states=self._hass.states,
+                            ingress=ingress,
+                        ).read(lease.tick.when)
             collect_active_intake(
                 cycle_id=lease.state.cycle_id,
                 capture_barrier=lambda: self._runner.capture_after_intake(lease),

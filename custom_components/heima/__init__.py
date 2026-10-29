@@ -6,7 +6,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Protocol
 
-from .v3.adapters.ha.active_sensor_cycle import HAActiveSensorCycle
+from .v3.adapters.ha.active_cycle import HAActiveCycle
 from .v3.adapters.ha.apply_websocket import register_apply_websocket
 from .v3.adapters.ha.binding_reader import HAStateRegistry
 from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocket
@@ -59,20 +59,20 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         return False
     hass.data[DOMAIN] = runtime
 
-    active_sensor_cycle: HAActiveSensorCycle | None = None
+    active_cycle: HAActiveCycle | None = None
     stopping = False
 
     def on_active_composition(preview) -> None:
         def install_on_loop() -> None:
-            nonlocal active_sensor_cycle
+            nonlocal active_cycle
             if stopping:
                 return
             try:
-                owner = HAActiveSensorCycle(hass, runtime, preview)
+                owner = HAActiveCycle(hass, runtime, preview)
                 owner.start()
-                active_sensor_cycle = owner
+                active_cycle = owner
             except Exception:
-                _LOGGER.exception("Heima V3 active Sensor cycle installation failed")
+                _LOGGER.exception("Heima V3 active HA cycle installation failed")
 
         hass.loop.call_soon_threadsafe(install_on_loop)
 
@@ -97,8 +97,8 @@ async def async_setup(hass: _Hass, config: object) -> bool:
     async def stop(_event: object) -> None:
         nonlocal stopping
         stopping = True
-        if active_sensor_cycle is not None:
-            await active_sensor_cycle.aclose()
+        if active_cycle is not None:
+            await active_cycle.aclose()
         await runtime.aclose()
 
     hass.bus.async_listen_once(stop_event, stop)

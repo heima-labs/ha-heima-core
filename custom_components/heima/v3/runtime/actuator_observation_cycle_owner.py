@@ -48,17 +48,28 @@ class ActuatorObservationCycleOwner:
     ) -> None:
         coordinator.require_current_cycle(lease.state)
         for claim in actuator_channel_state_claims(actuators):
-            state_buffer.effective_horizon(state_identity_key(claim.fact_type, claim.where))
+            state_buffer.effective_horizon(
+                state_identity_key(claim.fact_type, claim.where)
+            )
         for actuator in actuators.actuators:
+            if not actuator.channels:
+                continue
             declaration = event_claims.composition.event_by_key.get(
                 ("actuator.manual_control", actuator.where)
             )
-            if declaration is None or declaration.owner_id != "layer0.manual_control_ingress":
-                raise ValueError("Actuator manual event needs an exact staged declaration")
+            if (
+                declaration is None
+                or declaration.owner_id != "layer0.manual_control_ingress"
+            ):
+                raise ValueError(
+                    "Actuator manual event needs an exact staged declaration"
+                )
             event_buffer.effective_horizon(
                 EventBufferStream("actuator.manual_control", actuator.where)
             )
-        admission = ChannelStateAdmission(actuators, generation, read_active, coordinator)
+        admission = ChannelStateAdmission(
+            actuators, generation, read_active, coordinator
+        )
         ingress = batch.bind_event_ingress(
             cycle=lease.state,
             coordinator=coordinator,
@@ -88,7 +99,9 @@ class ActuatorObservationCycleOwner:
             self._batch.admit_state(transition)
         return transition
 
-    def initial(self, observation: CanonicalChannelObservation) -> AcceptedStateTransition | None:
+    def initial(
+        self, observation: CanonicalChannelObservation
+    ) -> AcceptedStateTransition | None:
         """Forward a first available observation at the barrier instant."""
         self._require_active()
         try:
@@ -104,7 +117,9 @@ class ActuatorObservationCycleOwner:
         self._require_active()
         try:
             return self._forward(
-                self._admission.unavailable(self._lease, actuator_id, controlled_channel)
+                self._admission.unavailable(
+                    self._lease, actuator_id, controlled_channel
+                )
             )
         except Exception:
             self._blocked = True
@@ -128,7 +143,10 @@ class ActuatorObservationCycleOwner:
                 raise ValueError("Changed state lost its observation instant")
             if edge.origin == "manual":
                 value = transition.fact.value
-                if not isinstance(value, Mapping) or value.get("control_edge_id") != edge.edge_id:
+                if (
+                    not isinstance(value, Mapping)
+                    or value.get("control_edge_id") != edge.edge_id
+                ):
                     raise ValueError("Manual state lost its control edge id")
             self._forward(transition)
             if edge.origin == "manual" and not emit_manual_control_from_observation(

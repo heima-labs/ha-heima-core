@@ -1,6 +1,7 @@
 """Actuator state/manual event handoff through one ordered loss-free batch."""
 
 import sqlite3
+from itertools import pairwise
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -47,18 +48,64 @@ def _edge(origin="manual", proof="direct_authenticated_command", *, edge_id="edg
 
 
 @pytest.mark.asyncio
+async def test_channel_owner_accepts_observation_only_actuator_alongside_bound_channel(
+    tmp_path,
+):
+    owner, _, _, host, runner, lease, _, _, _, _ = _setup(
+        tmp_path / "unbound.sqlite3", extra_unbound=True
+    )
+    try:
+        assert (
+            owner.initial(
+                CanonicalChannelObservation(
+                    "lamp", "on_off", (("power", "false"),), EDGE_WHEN
+                )
+            )
+            is not None
+        )
+    finally:
+        runner.abort(lease)
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_unbound_actuator_cannot_hide_missing_bound_channel_event_claim(tmp_path):
+    hosts = []
+    try:
+        with pytest.raises(ValueError, match="exact staged declaration"):
+            _setup(
+                tmp_path / "missing-manual.sqlite3",
+                extra_unbound=True,
+                declare_event=False,
+                host_sink=hosts,
+            )
+    finally:
+        for host in hosts:
+            await host.aclose()
+
+
+@pytest.mark.asyncio
 async def test_canonical_ingress_pairs_manual_change_after_barrier_baseline(tmp_path):
     owner, _, queue, host, runner, lease, states, events, claim, _ = _setup(
         tmp_path / "ingress.sqlite3"
     )
     normalizer = ActuatorObservationEdgeNormalizer()
-    ingress = ActuatorObservationCycleIngress(normalizer, owner, owner._coordinator, lease)
-    baseline = CanonicalChannelObservation("lamp", "on_off", (("power", "false"),), EDGE_WHEN)
-    changed = CanonicalChannelObservation("lamp", "on_off", (("power", "true"),), EDGE_WHEN)
+    ingress = ActuatorObservationCycleIngress(
+        normalizer, owner, owner._coordinator, lease
+    )
+    baseline = CanonicalChannelObservation(
+        "lamp", "on_off", (("power", "false"),), EDGE_WHEN
+    )
+    changed = CanonicalChannelObservation(
+        "lamp", "on_off", (("power", "true"),), EDGE_WHEN
+    )
     try:
         first = ingress.observe(baseline, VerifiedObservationOrigin("unknown", "none"))
         assert first is not None and first.fact.when == BARRIER
-        assert ingress.observe(baseline, VerifiedObservationOrigin("unknown", "none")) is None
+        assert (
+            ingress.observe(baseline, VerifiedObservationOrigin("unknown", "none"))
+            is None
+        )
         second = ingress.observe(
             changed,
             VerifiedObservationOrigin("manual", "direct_authenticated_command"),
@@ -68,12 +115,16 @@ async def test_canonical_ingress_pairs_manual_change_after_barrier_baseline(tmp_
         assert second.fact.value["changed_facets"] == ("power",)
         (event,) = events.records(EVENT_STREAM)
         assert event.fact.when == second.fact.when
-        assert event.fact.value["control_edge_id"] == second.fact.value["control_edge_id"]
+        assert (
+            event.fact.value["control_edge_id"] == second.fact.value["control_edge_id"]
+        )
         assert len(states.records(state_identity_key(claim.fact_type, ROOM))) == 2
         assert len(queue.pending_orders) == 3
         ingress.unavailable("lamp", "on_off")
         assert not normalizer.has_baseline("lamp", "on_off")
-        recovered = ingress.observe(baseline, VerifiedObservationOrigin("unknown", "none"))
+        recovered = ingress.observe(
+            baseline, VerifiedObservationOrigin("unknown", "none")
+        )
         assert recovered is not None and recovered.fact.value["origin"] == "initial"
         assert len(events.records(EVENT_STREAM)) == 1
     finally:
@@ -84,7 +135,9 @@ async def test_canonical_ingress_pairs_manual_change_after_barrier_baseline(tmp_
 @pytest.mark.asyncio
 @settings(max_examples=12, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(st.lists(st.booleans(), min_size=1, max_size=8))
-async def test_canonical_ingress_emits_only_adjacent_physical_changes(tmp_path, reports):
+async def test_canonical_ingress_emits_only_adjacent_physical_changes(
+    tmp_path, reports
+):
     owner, _, _, host, runner, lease, states, events, claim, _ = _setup(
         tmp_path / "property.sqlite3"
     )
@@ -95,12 +148,18 @@ async def test_canonical_ingress_emits_only_adjacent_physical_changes(tmp_path, 
         for value in reports:
             ingress.observe(
                 CanonicalChannelObservation(
-                    "lamp", "on_off", (("power", "true" if value else "false"),), EDGE_WHEN
+                    "lamp",
+                    "on_off",
+                    (("power", "true" if value else "false"),),
+                    EDGE_WHEN,
                 ),
                 VerifiedObservationOrigin("unknown", "none"),
             )
-        changed_count = sum(left != right for left, right in zip(reports, reports[1:]))
-        assert len(states.records(state_identity_key(claim.fact_type, ROOM))) == 1 + changed_count
+        changed_count = sum(left != right for left, right in pairwise(reports))
+        assert (
+            len(states.records(state_identity_key(claim.fact_type, ROOM)))
+            == 1 + changed_count
+        )
         assert events.records(EVENT_STREAM) == ()
     finally:
         runner.abort(lease)
@@ -118,20 +177,28 @@ async def test_canonical_ingress_emits_only_adjacent_physical_changes(tmp_path, 
         ("invalid_actor", TypeError),
     ],
 )
-async def test_canonical_ingress_rejects_invalid_report_and_blocks_cycle(tmp_path, case, error):
+async def test_canonical_ingress_rejects_invalid_report_and_blocks_cycle(
+    tmp_path, case, error
+):
     owner, _, _, host, runner, lease, _, _, _, _ = _setup(tmp_path / f"{case}.sqlite3")
     ingress = ActuatorObservationCycleIngress(
         ActuatorObservationEdgeNormalizer(), owner, owner._coordinator, lease
     )
-    baseline = CanonicalChannelObservation("lamp", "on_off", (("power", "false"),), EDGE_WHEN)
-    changed = CanonicalChannelObservation("lamp", "on_off", (("power", "true"),), EDGE_WHEN)
+    baseline = CanonicalChannelObservation(
+        "lamp", "on_off", (("power", "false"),), EDGE_WHEN
+    )
+    changed = CanonicalChannelObservation(
+        "lamp", "on_off", (("power", "true"),), EDGE_WHEN
+    )
     try:
         if case != "unknown_channel":
             ingress.observe(baseline, VerifiedObservationOrigin("unknown", "none"))
         with pytest.raises(error):
             if case == "future":
                 ingress.observe(
-                    CanonicalChannelObservation("lamp", "on_off", (("power", "true"),), DONE),
+                    CanonicalChannelObservation(
+                        "lamp", "on_off", (("power", "true"),), DONE
+                    ),
                     VerifiedObservationOrigin("unknown", "none"),
                 )
             elif case == "unknown_channel":
@@ -146,7 +213,9 @@ async def test_canonical_ingress_rejects_invalid_report_and_blocks_cycle(tmp_pat
                     changed,
                     VerifiedObservationOrigin(
                         "manual" if case == "missing_actor" else "unknown",
-                        "direct_authenticated_command" if case == "missing_actor" else "none",
+                        "direct_authenticated_command"
+                        if case == "missing_actor"
+                        else "none",
                     ),
                     user_actor=(
                         UserActor("resident", False)
@@ -167,7 +236,9 @@ async def test_canonical_ingress_rejects_invalid_report_and_blocks_cycle(tmp_pat
 @pytest.mark.asyncio
 async def test_manual_state_and_event_enter_one_ordered_durable_batch(tmp_path):
     path = tmp_path / "paired.sqlite3"
-    owner, batch, queue, host, runner, lease, state_buffer, events, claim, _ = _setup(path)
+    owner, batch, queue, host, runner, lease, state_buffer, events, claim, _ = _setup(
+        path
+    )
     try:
         state = owner.changed(_edge(), user_actor=UserActor("resident", False))
         (event,) = events.records(EVENT_STREAM)
@@ -175,9 +246,13 @@ async def test_manual_state_and_event_enter_one_ordered_durable_batch(tmp_path):
         assert event.candidate.order == AppendOrder(lease.state.cycle_id, 2)
         assert state.fact.when == event.fact.when == EDGE_WHEN
         assert (
-            state.fact.value["control_edge_id"] == event.fact.value["control_edge_id"] == "edge-1"
+            state.fact.value["control_edge_id"]
+            == event.fact.value["control_edge_id"]
+            == "edge-1"
         )
-        assert state_buffer.records(state_identity_key(claim.fact_type, ROOM)) == (state,)
+        assert state_buffer.records(state_identity_key(claim.fact_type, ROOM)) == (
+            state,
+        )
         assert queue.pending_orders == (state.order, event.candidate.order)
         runner.capture_after_intake(lease)
         completed = runner.complete(lease, ())
@@ -196,7 +271,9 @@ async def test_manual_state_and_event_enter_one_ordered_durable_batch(tmp_path):
 
 @pytest.mark.asyncio
 async def test_nonmanual_and_initial_forward_state_only_in_instant_order(tmp_path):
-    owner, _, queue, host, runner, lease, _, events, _, _ = _setup(tmp_path / "state.sqlite3")
+    owner, _, queue, host, runner, lease, _, events, _, _ = _setup(
+        tmp_path / "state.sqlite3"
+    )
     try:
         first = owner.changed(_edge("unknown", "none"))
         initial = owner.initial(
@@ -225,14 +302,18 @@ async def test_missing_manual_event_claim_rejects_owner_before_any_append(tmp_pa
 
 @pytest.mark.asyncio
 async def test_bad_manual_actor_blocks_owner_after_state_handoff(tmp_path):
-    owner, _, queue, host, runner, lease, _, events, _, _ = _setup(tmp_path / "actor.sqlite3")
+    owner, _, queue, host, runner, lease, _, events, _, _ = _setup(
+        tmp_path / "actor.sqlite3"
+    )
     try:
         with pytest.raises(ValueError, match="authenticated UserActor"):
             owner.changed(_edge())
         assert queue.pending_orders == (AppendOrder(lease.state.cycle_id, 1),)
         assert events.records(EVENT_STREAM) == ()
         with pytest.raises(RuntimeError, match="blocked"):
-            owner.changed(_edge(edge_id="edge-2"), user_actor=UserActor("resident", False))
+            owner.changed(
+                _edge(edge_id="edge-2"), user_actor=UserActor("resident", False)
+            )
         runner.abort(lease)
     finally:
         await host.aclose()
@@ -253,7 +334,9 @@ async def test_origin_property_event_iff_verified_manual(tmp_path, origin):
     try:
         state = owner.changed(_edge(origin, proof))
         assert (len(events.records(EVENT_STREAM)) == 1) == (origin == "manual")
-        assert state.fact.value["control_edge_id"] == ("edge-1" if origin == "manual" else None)
+        assert state.fact.value["control_edge_id"] == (
+            "edge-1" if origin == "manual" else None
+        )
         runner.abort(lease)
     finally:
         await host.aclose()

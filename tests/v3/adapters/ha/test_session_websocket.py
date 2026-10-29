@@ -153,7 +153,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(
         async def aclose(self):
             pass
 
-    monkeypatch.setattr(heima, "HAActiveSensorCycle", FakeCycle)
+    monkeypatch.setattr(heima, "HAActiveCycle", FakeCycle)
     hass = SimpleNamespace(
         config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
         bus=SimpleNamespace(async_listen_once=lambda event, callback: None),
