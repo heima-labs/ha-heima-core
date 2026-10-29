@@ -5,11 +5,13 @@ import logging
 from collections.abc import Callable
 from hashlib import sha256
 from importlib import import_module
+from time import monotonic
 from typing import Any
 from uuid import uuid4
 
 from ...contracts.canonical_json import canonical_json_bytes
 from ...contracts.fact_state import state_identity_key
+from ...contracts.location import Location
 from ...contracts.timing import Window
 from ...runtime.active_intake import collect_active_intake
 from ...runtime.actuator_channel_state_claims import actuator_channel_state_claims
@@ -19,6 +21,7 @@ from ...runtime.actuator_observation_cycle_ingress import (
 from ...runtime.actuator_observation_cycle_owner import ActuatorObservationCycleOwner
 from ...runtime.actuator_observation_edge import ActuatorObservationEdgeNormalizer
 from ...runtime.change_set_preview import ChangeSetPreview
+from ...runtime.core_formula_bootstrap import build_core_formula_registry
 from ...runtime.cycle_runner import Layer01CycleRunner
 from ...runtime.event_buffer import EventOccurrenceBuffer
 from ...runtime.event_claim_admission import (
@@ -26,6 +29,9 @@ from ...runtime.event_claim_admission import (
     ProducerDiagnosticLedger,
 )
 from ...runtime.fact_retry_queue import FactRetryQueue
+from ...runtime.fusion_cycle import FusionCycleOwner
+from ...runtime.fusion_stability import FusionDeadline
+from ...runtime.fusion_step import InputProducer
 from ...runtime.history_view_requirement_staging import EventBufferStream
 from ...runtime.in_process_continuity import InProcessContinuity
 from ...runtime.previous_cycle import PreviousCycleOwner
@@ -69,6 +75,7 @@ class HAActiveCycle:
         sensors = preview.registry.sensors.sensors
         actuators = preview.registry.actuators.actuators
         channel_claims = actuator_channel_state_claims(preview.registry.actuators)
+        fusion_rules = preview.registry.fusions.rules
         manual_streams = tuple(
             sorted(
                 {
@@ -115,6 +122,15 @@ class HAActiveCycle:
                     )
                     for stream in manual_streams
                 ),
+                *(
+                    LossStreamBinding(
+                        "fusion." + rule.fusion_id,
+                        "state",
+                        rule.produces,
+                        rule.where,
+                    )
+                    for rule in fusion_rules
+                ),
             ),
             capacity_bytes=32 * 1024 * 1024,
         )
@@ -126,6 +142,10 @@ class HAActiveCycle:
             | {
                 state_identity_key(claim.fact_type, claim.where): Window(900)
                 for claim in channel_claims
+            }
+            | {
+                state_identity_key(rule.produces, rule.where): Window(900)
+                for rule in fusion_rules
             }
         )
         self._event_buffer = EventOccurrenceBuffer(
@@ -143,10 +163,11 @@ class HAActiveCycle:
         self._accounting = AccountingInventory()
         self._run_id = uuid4().hex
         self._clock_bad = False
+        self._scheduler = AtJobScheduler(AsyncioMonotonicTimer(hass.loop))
         self._clock = TimingClock(
             runtime.cycle_clock,
             SystemClockSource(),
-            AtJobScheduler(AsyncioMonotonicTimer(hass.loop)),
+            self._scheduler,
             self._observe_clock,
             lambda fault: _LOGGER.error("Heima V3 clock rearm failed: %s", fault),
         )
@@ -157,12 +178,51 @@ class HAActiveCycle:
             ),
             last_cycle_when=runtime.durable_clock_floor,
         )
+        previous_keys = tuple(
+            state_identity_key(rule.produces, rule.where)
+            for rule in fusion_rules
+            if any(ref.previous_cycle for ref in rule.inputs)
+        )
         self._runner = Layer01CycleRunner(
             self._clock,
             self._coordinator,
-            PreviousCycleOwner(()),
+            PreviousCycleOwner(previous_keys),
             self._finish_clock,
         )
+        self._cycle_batch: LossFreeCycleOwner | None = None
+        self._deadlines: list[tuple[str, FusionDeadline]] = []
+        self._fusion: FusionCycleOwner | None = None
+        if fusion_rules:
+            input_ports: dict[tuple[str, Location], InputProducer] = {
+                (sensor.fact_type, sensor.where): preview.producers.bind(
+                    StaticStateClaim(sensor.fact_type, sensor.where, "layer2.registry"),
+                    self._read_active,
+                )
+                for sensor in sensors
+            }
+            output_ports = {
+                rule.fusion_id: preview.producers.bind_variable(
+                    StaticStateClaim(rule.produces, rule.where, "layer2.registry"),
+                    self._read_active,
+                )
+                for rule in fusion_rules
+            }
+            input_ports.update(
+                {
+                    (rule.produces, rule.where): output_ports[rule.fusion_id]
+                    for rule in fusion_rules
+                }
+            )
+            self._fusion = FusionCycleOwner(
+                preview.registry.fusions,
+                states=self._coordinator,
+                scheduler=self._scheduler,
+                input_producers=input_ports,
+                output_producers=output_ports,
+                formulas=build_core_formula_registry(),
+                forward=self._forward_fusion,
+                on_deadline=self._request_deadline,
+            )
         self._reader = HASensorReader(hass.states)
         self._pending = False
         self._task: asyncio.Task[None] | None = None
@@ -217,16 +277,36 @@ class HAActiveCycle:
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._drain())
 
+    def _request_deadline(self, fusion_id: str, deadline: FusionDeadline) -> None:
+        if self._closed or self._blocked:
+            return
+        self._deadlines.append((fusion_id, deadline))
+        if self._task is None or self._task.done():
+            self._task = asyncio.create_task(self._drain())
+
+    def _forward_fusion(self, transition) -> None:
+        batch = self._cycle_batch
+        if batch is None:
+            raise RuntimeError("Fusion transition outside an active batch")
+        self._buffer.append(transition)
+        batch.admit_state(transition)
+
     async def _drain(self) -> None:
-        while self._pending and not self._closed:
-            self._pending = False
+        while (self._pending or self._deadlines) and not self._closed:
+            deadline = None
+            if self._pending:
+                self._pending = False
+            else:
+                deadline = self._deadlines.pop(0)
             try:
-                await self.run_once()
+                await self.run_once(deadline=deadline)
             except Exception:
                 self._blocked = True
                 _LOGGER.exception("Heima V3 active HA cycle blocked")
 
-    async def run_once(self) -> None:
+    async def run_once(
+        self, *, deadline: tuple[str, FusionDeadline] | None = None
+    ) -> None:
         """Admit staged Actuator and Sensor observations before the input barrier."""
         if self._closed or self._blocked:
             raise RuntimeError("Active Sensor cycle is closed or blocked")
@@ -238,6 +318,7 @@ class HAActiveCycle:
             run_id=self._run_id,
             cycle_id=lease.state.cycle_id,
         )
+        self._cycle_batch = batch
 
         def forward(transition) -> None:
             self._buffer.append(transition)
@@ -260,7 +341,7 @@ class HAActiveCycle:
             for sensor in self._preview.registry.sensors.sensors
         }
         try:
-            if any(
+            if deadline is None and any(
                 actuator.channels
                 for actuator in self._preview.registry.actuators.actuators
             ):
@@ -292,15 +373,34 @@ class HAActiveCycle:
                             states=self._hass.states,
                             ingress=ingress,
                         ).read(lease.tick.when)
-            collect_active_intake(
-                cycle_id=lease.state.cycle_id,
-                capture_barrier=lambda: self._runner.capture_after_intake(lease),
-                current_inventory=self._current_inventory,
-                read_sensor=lambda staged: (
-                    admissions[staged.sensor_id].accept_reading(lease.state).available
-                ),
-                source_health=lambda: self._hass.is_running,
-            )
+            if deadline is None:
+                collect_active_intake(
+                    cycle_id=lease.state.cycle_id,
+                    capture_barrier=lambda: self._runner.capture_after_intake(lease),
+                    current_inventory=self._current_inventory,
+                    read_sensor=lambda staged: (
+                        admissions[staged.sensor_id]
+                        .accept_reading(lease.state)
+                        .available
+                    ),
+                    source_health=lambda: self._hass.is_running,
+                )
+            else:
+                self._runner.capture_after_intake(lease)
+            fusion = self._fusion
+            if fusion is not None:
+                reading = lease.tick.comparison.execution_clock
+                assert reading is not None
+                result = fusion.run(
+                    lease.state,
+                    lease.previous,
+                    now_seconds=monotonic(),
+                    clock=reading,
+                    callback=None if deadline is None else deadline[1],
+                    fusion_id=None if deadline is None else deadline[0],
+                )
+                if result.unrepresentable or result.producer_contract_violations:
+                    _LOGGER.warning("Heima V3 Fusion diagnostics: %s", result)
             completed = self._runner.complete(
                 lease, self._runner.final_state_facts(lease)
             )
@@ -308,6 +408,8 @@ class HAActiveCycle:
             self._runner.abort(lease)
             self._blocked = True
             raise
+        finally:
+            self._cycle_batch = None
         try:
             batch.seal(
                 completed, completed_at=self._clock.read_execution().cycle_instant
@@ -330,6 +432,7 @@ class HAActiveCycle:
 
     async def aclose(self) -> None:
         self._closed = True
+        self._scheduler.cancel_all()
         unsubscribe = self._unsubscribe
         if unsubscribe is not None:
             unsubscribe()

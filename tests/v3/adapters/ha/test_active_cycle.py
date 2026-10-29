@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from sqlite3 import connect
 from types import SimpleNamespace
@@ -13,9 +14,21 @@ from custom_components.heima.v3.adapters.ha.active_cycle import (
     HAActiveCycle,
 )
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
 )
+from custom_components.heima.v3.runtime.change_set_staging import (
+    decode_change_set,
+    stage_change_set,
+)
+from custom_components.heima.v3.runtime.fusion_staging import (
+    DirectStrategy,
+    FactRef,
+    FusionRule,
+)
+from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.sensor_assessment import AssessedSensorReading
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
@@ -73,6 +86,144 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
             fact["how"]["source"]["correlation_id"].startswith("ha-cycle-")
             for fact in motion
         )
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    decoded = decode_change_set(_change_set())
+    where = Location("room", room_id="living")
+    rule = FusionRule(
+        "motion_copy",
+        (FactRef("occupancy.evidence.motion.motion", where),),
+        DirectStrategy(),
+        "occupancy.direct.motion",
+        where,
+    )
+    decoded = replace(
+        decoded,
+        definitions=replace(decoded.definitions, fusions=(rule,)),
+    )
+    candidate = stage_change_set(
+        decoded,
+        RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
+    )
+    preview = stage_change_set_preview(candidate)
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="fusion-install",
+        change_set_fingerprint="fusion-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT cycle_id, ordinal, fact_bytes FROM cycle_facts_v1 "
+                "ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        facts = [(cycle, json.loads(data)["fact"]) for cycle, _, data in rows]
+        assert facts[0][1]["fact_type"].startswith("actuator.channel_state.")
+        assert [fact["fact_type"] for _, fact in facts[1:]] == [
+            "occupancy.evidence.motion.motion",
+            "occupancy.direct.motion",
+        ]
+        assert len({cycle for cycle, _ in facts}) == 1
+        assert facts[-1][1]["value"] is False
+        assert facts[-1][1]["how"]["source"]["kind"] == "analyzer"
+        assert facts[-1][1]["how"]["source"]["source_id"] == "motion_copy"
+        states.get("binary_sensor.motion").state = "on"
+        states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+        await owner.run_once()
+        with connect(path) as connection:
+            changed = connection.execute(
+                "SELECT cycle_id, fact_bytes FROM cycle_facts_v1 "
+                "WHERE cycle_id > ? ORDER BY cycle_id, ordinal",
+                (facts[0][0],),
+            ).fetchall()
+        changed_facts = [(cycle, json.loads(data)["fact"]) for cycle, data in changed]
+        assert [fact["fact_type"] for _, fact in changed_facts] == [
+            "occupancy.evidence.motion.motion",
+            "occupancy.direct.motion",
+        ]
+        assert changed_facts[0][0] == changed_facts[1][0]
+        assert changed_facts[1][1]["value"] is True
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_fusion_elapsed_deadline_recomputes_without_ha_read(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    decoded = decode_change_set(_change_set())
+    where = Location("room", room_id="living")
+    rule = FusionRule(
+        "motion_dwell",
+        (FactRef("occupancy.evidence.motion.motion", where),),
+        DirectStrategy(),
+        "occupancy.dwell.motion",
+        where,
+        Window(0.04),
+    )
+    decoded = replace(
+        decoded, definitions=replace(decoded.definitions, fusions=(rule,))
+    )
+    candidate = stage_change_set(
+        decoded,
+        RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
+    )
+    preview = stage_change_set_preview(candidate)
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="dwell-install",
+        change_set_fingerprint="dwell-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+
+        def unexpected_read(_sensor, _when):
+            raise AssertionError("Elapsed Fusion callback read HA")
+
+        monkeypatch.setattr(owner._reader, "assess", unexpected_read)
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT cycle_id, fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        facts = [(cycle, json.loads(data)["fact"]) for cycle, data in rows]
+        derived = [
+            (cycle, fact)
+            for cycle, fact in facts
+            if fact["fact_type"] == "occupancy.dwell.motion"
+        ]
+        assert len(derived) == 1
+        assert derived[0][0] != facts[0][0]
+        assert derived[0][1]["value"] is False
     finally:
         await owner.aclose()
         await runtime.aclose()

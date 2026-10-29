@@ -21,11 +21,12 @@ answer a specific historical question, never as bootstrap.
 
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
   isolated HA V3 lab on port 18823; the developer approved I1. The full V3
-  suite passed after I2b: 4,509 tests. Ruff on changed files and mypy on 280
+  suite passed after I2c: 4,511 tests. Ruff on changed files and mypy on 279
   sources passed. The isolated HA V3 lab persisted initial motion Sensor and
   Actuator channel-state facts after restart. Both I1 lab users' test tokens
   remain revoked. Evidence: `testing/I1_LAB_ACCEPTANCE.md`,
-  `testing/I2A_ACTIVE_SENSOR_CYCLE.md`, `testing/I2B_ACTUATOR_CHANNEL_CYCLE.md`.
+  `testing/I2A_ACTIVE_SENSOR_CYCLE.md`, `testing/I2B_ACTUATOR_CHANNEL_CYCLE.md`,
+  `testing/I2C_FUSION_ACTIVE_CYCLE.md`.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
   supported Layer-4 semantic state generation, a staged Layer-2/4 source union,
@@ -64,10 +65,11 @@ before and after in every commit message:
    persisted; focused behavior tests cover changed, unavailable and unchanged
    observations. Evidence: `testing/I2B_ACTUATOR_CHANNEL_CYCLE.md`.
    Test-only-reachable modules: 92 → 84.
-3. **I2c — Fusion and cycle scheduling:** execute staged Fusion DAG after Sensor
-   facts in that same active cycle; connect clock/elapsed jobs and persistence
-   where the active generation has real consumers. Empty Fusion generation is
-   valid for the I1 lab manifest.
+3. **I2c — Fusion and cycle scheduling:** completed. A nonempty staged Direct
+   Fusion candidate produces a derived fact after Sensor intake in the same
+   durable cycle. An elapsed deadline runs a targeted cycle without an HA
+   read. The I1 lab manifest's empty Fusion DAG remains valid. Evidence:
+   `testing/I2C_FUSION_ACTIVE_CYCLE.md`. Test-only-reachable modules: 84 → 73.
 4. **I2d — continuity, retry and restart:** connect the active cycle receipt to
    process-gap closure only after a complete intake; bind clock/source gaps and
    bounded durable queue overflow to the same writer. Rehydrate/restage on
@@ -82,9 +84,10 @@ dependencies before implementation; do not add an unused generic mechanism.
 
 ## Next action
 
-Begin I2c: connect the staged Fusion DAG after Sensor/Actuator intake, and
-clock/elapsed jobs for real active-generation consumers. Preserve the single
-end-of-cycle batch and test a nonempty Fusion definition through production.
+Begin I2d: close the process interruption only after a complete, durably
+acknowledged active intake. Connect clock/source gaps and queue overflow to
+their durable accounting, then verify restart behavior without claiming
+continuity through the interruption.
 
 ## Known open work and limitations (not decisions)
 
@@ -113,6 +116,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I2c: staged Fusion and elapsed callback use the active cycle and writer (84 → 73).
 - I2b: Actuator channel fact shares active HA cycle and durable batch (92 → 84).
 - I2a: active HA Sensor intake and durable motion fact (115 → 92).
 - I1 consolidation 3: Layer 2 §6 has no concrete channel-binding catalog (115 → 115).
@@ -122,4 +126,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - I1e restart restaging and active object queries (127 → 115).
 - I1d atomic first-install apply and active pointer (128 → 127).
 - I1c3 five-layer preview (133 → 128).
-- I1c2b complete candidate validate_edit (133 → 133).
