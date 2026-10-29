@@ -117,6 +117,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
         config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
         bus=SimpleNamespace(async_listen_once=lambda event, callback: None),
         data={},
+        states=SimpleNamespace(get=lambda _entity_id: None),
     )
     assert await heima.async_setup(hass, {})
     assert registered == [runtime, runtime, runtime]

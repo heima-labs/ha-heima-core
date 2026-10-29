@@ -5,6 +5,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Protocol
 
+from .v3.adapters.ha.binding_reader import HAStateRegistry
 from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocket
 from .v3.adapters.ha.object_websocket import register_object_websocket
 from .v3.adapters.ha.session_websocket import register_session_websocket
@@ -26,6 +27,7 @@ class _Hass(Protocol):
     config: _HAConfig
     bus: _HABus
     data: dict[str, object]
+    states: HAStateRegistry
 
 
 async def async_setup(hass: _Hass, config: object) -> bool:

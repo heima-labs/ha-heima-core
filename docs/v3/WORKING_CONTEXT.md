@@ -41,7 +41,7 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound. From
   2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — I1c1 Room edit validation (P-16)
+## Current slice — I1c2a first-start Layer-2 candidate (P-16)
 
 I1 is split into the following commits. The count starts at 139 test-only-reachable
 V3 modules (`scripts/v3_code_economy.py`); every commit records before and after.
@@ -61,22 +61,26 @@ new modules are introduced only where that path uses them:
 3. **I1c1 — Room `validate_edit`:** the HA websocket command consumes the
    existing `runtime/room_staging.py` stager against an HA area snapshot. This
    is the first-start Room add path; the command is admin-gated.
-4. **I1c2 — remaining Layer-2 edit validation:** extend the same command to
-   topology, Sensor and Actuator edits, consuming their real stagers and
-   `adapters/ha/sensor_unit_snapshot.py`.
-5. **I1c3 — `preview`:** consume `runtime/registry_candidate.py`,
-   `runtime/core_formula_bootstrap.py`,
+4. **I1c2a — first-start Layer-2 candidate:** the Room validator consumes a
+   complete candidate builder that accepts one canonical set of Room, Opening,
+   mapping Sensor and binary light Actuator additions. It uses
+   `runtime/core_formula_bootstrap.py`, `runtime/registry_candidate.py` and
+   `adapters/ha/sensor_unit_snapshot.py`; the actual Layer-2 stagers validate
+   cross-edit references against one frozen HA snapshot.
+5. **I1c2b — full `validate_edit`:** extend the command to validate each
+   supported edit with session context, including topology, Sensor and Actuator.
+6. **I1c3 — `preview`:** consume
    `runtime/composed_semantic_state_generation.py`, and real empty Layer-3/5/6
    staging. Any new composition code is called directly by preview.
-6. **I1d — `apply`:** preview consumes `runtime/composed_impact.py`; apply
+7. **I1d — `apply`:** preview consumes `runtime/composed_impact.py`; apply
    consumes `storage/composed_generation_writer.py` and the existing serialized
    writer through startup. CAS, impact confirmation and the cycle-boundary
    pointer swap are tested together.
-7. **I1e — restart reload:** startup consumes
+8. **I1e — restart reload:** startup consumes
    `storage/restage_layer2_layer4_pair.py` and the Layer-2 archive restagers,
    rebuilding the active generation from the committed manifest. The object
    queries then read that validated active generation, never raw stored bytes.
-8. **I1f — isolated HA V3 lab:** a websocket lab script exercises admin and
+9. **I1f — isolated HA V3 lab:** a websocket lab script exercises admin and
    non-admin calls, room/motion Sensor/light Actuator preview and apply,
    stale base and fingerprint rejection, and restart `objects/get` identity.
 
