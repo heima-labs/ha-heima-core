@@ -1,5 +1,5 @@
 [tool.mutmut]
 source_paths = ["custom_components/heima/v3"]
-also_copy = ["pytest-v3.ini"]
+also_copy = ["pytest-v3.ini", "scripts", "custom_components/heima/__init__.py"]
 pytest_add_cli_args = ["-c", "pytest-v3.ini", "--hypothesis-seed=3145"]
 pytest_add_cli_args_test_selection = ["tests/v3"]

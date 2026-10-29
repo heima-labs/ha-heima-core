@@ -1,5 +1,7 @@
 """First-install apply is atomic, reviewed and installs only after durable completion."""
 
+import asyncio
+from hashlib import sha256
 from sqlite3 import connect
 from types import SimpleNamespace
 
@@ -11,6 +13,7 @@ from custom_components.heima.v3.adapters.ha.first_start_change_set import (
 )
 from custom_components.heima.v3.adapters.ha.first_start_preview import stage_first_start_preview
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.storage.read_composed_generation import (
     read_latest_composed_generation,
 )
@@ -68,6 +71,11 @@ async def test_apply_checks_reviewed_fingerprint_before_sql_and_installs_after_c
         )
         assert runtime.active_composition is not None
         assert runtime.active_composition.producers.manifest == manifest
+        assert manifest.actor_ref == "admin-1"
+        assert (
+            manifest.composed_generation_id
+            == "composed-" + sha256(canonical_json_bytes("op-1")).hexdigest()
+        )
         with connect(path) as connection:
             connection.execute("BEGIN")
             stored = read_latest_composed_generation(connection)
@@ -78,6 +86,24 @@ async def test_apply_checks_reviewed_fingerprint_before_sql_and_installs_after_c
             runtime.replay_first_start("op-1", "edit-set-1", "admin-1", preview.impact.fingerprint)
             == manifest
         )
+        assert (
+            await runtime.commit_first_start(
+                preview,
+                actor_ref="admin-1",
+                operation_id="op-1",
+                change_set_fingerprint="edit-set-1",
+                reviewed_fingerprint=preview.impact.fingerprint,
+            )
+            == manifest
+        )
+        with pytest.raises(ValueError, match="Operation id was already used"):
+            await runtime.commit_first_start(
+                preview,
+                actor_ref="admin-1",
+                operation_id="op-1",
+                change_set_fingerprint="different",
+                reviewed_fingerprint=preview.impact.fingerprint,
+            )
         with pytest.raises(ValueError, match="base is no longer active"):
             await runtime.commit_first_start(
                 preview,
@@ -86,6 +112,68 @@ async def test_apply_checks_reviewed_fingerprint_before_sql_and_installs_after_c
                 change_set_fingerprint="edit-set-1",
                 reviewed_fingerprint=preview.impact.fingerprint,
             )
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("actor, operation", [("", "op-1"), ("admin-1", "")])
+async def test_apply_requires_actor_and_operation_before_write(tmp_path, actor, operation):
+    runtime = await start_ha_runtime(tmp_path / "heima.sqlite3")
+    try:
+        with pytest.raises(ValueError, match="authenticated actor and operation id"):
+            await runtime.commit_first_start(
+                _preview(),
+                actor_ref=actor,
+                operation_id=operation,
+                change_set_fingerprint="edit-set-1",
+                reviewed_fingerprint=None,
+            )
+        assert runtime.active_composition is None
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_apply_installs_completed_commit_before_rethrow(tmp_path, monkeypatch):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    preview = _preview()
+    original_wait = runtime._host.wait
+    calls = 0
+
+    async def interrupted_wait(attempt):
+        nonlocal calls
+        calls += 1
+        completion = await original_wait(attempt)
+        if calls == 1:
+            raise asyncio.CancelledError
+        return completion
+
+    monkeypatch.setattr(runtime._host, "wait", interrupted_wait)
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await runtime.commit_first_start(
+                preview,
+                actor_ref="admin-1",
+                operation_id="op-cancelled",
+                change_set_fingerprint="edit-set-cancelled",
+                reviewed_fingerprint=preview.impact.fingerprint,
+            )
+        assert calls == 2
+        assert runtime.active_composition is not None
+        manifest = runtime.active_composition.producers.manifest
+        with connect(path) as connection:
+            connection.execute("BEGIN")
+            stored = read_latest_composed_generation(connection)
+            assert stored is not None
+            assert stored.manifest == manifest
+        assert (
+            runtime.replay_first_start(
+                "op-cancelled", "edit-set-cancelled", "admin-1", preview.impact.fingerprint
+            )
+            == manifest
+        )
     finally:
         await runtime.aclose()
 

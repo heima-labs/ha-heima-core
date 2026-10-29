@@ -111,6 +111,24 @@ def test_manifest_cannot_swap_preview_fingerprint_or_layer_refs():
         )
 
 
+def test_manifest_cannot_swap_preview_base_with_same_layer_refs():
+    write, impact = _write(base="composed-1", version=2)
+    manifest = write.manifest
+    changed = ComposedGenerationManifest(
+        manifest.composed_generation_id,
+        "different-base",
+        manifest.layers,
+        manifest.impact_fingerprint,
+        manifest.invalidated_dependents,
+        manifest.actor_ref,
+        manifest.effective_at,
+    )
+    with pytest.raises(ValueError, match="Manifest differs"):
+        ConfirmedComposedGenerationWrite(
+            ComposedGenerationWrite(changed, write.new_layer_records, ()), impact, None
+        )
+
+
 @given(st.integers(min_value=0, max_value=4), st.booleans())
 @settings(max_examples=12, deadline=None)
 def test_property_sql_write_requires_review_exactly_when_impact_is_nonempty(count, reviewed):

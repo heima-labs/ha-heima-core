@@ -1,11 +1,13 @@
 """HA admin authorization wraps the async apply before Layer-0 staging."""
 
 import asyncio
+from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
 
 from custom_components.heima.v3.adapters.ha import apply_websocket
+from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 
 
 class _Connection:
@@ -70,3 +72,138 @@ async def test_non_admin_apply_is_rejected_before_layer0(monkeypatch):
     await asyncio.sleep(0)
     assert user.errors[0][:2] == (1, "unauthorized")
     assert user.results == []
+
+
+@pytest.mark.asyncio
+async def test_admin_apply_reaches_commit_with_reviewed_fingerprint(monkeypatch):
+    api = _WebsocketAPI()
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    monkeypatch.setattr(
+        apply_websocket,
+        "import_module",
+        lambda name: api if name == "homeassistant.components.websocket_api" else area_registry,
+    )
+    registry = object()
+    preview = object()
+    monkeypatch.setattr(apply_websocket, "stage_first_start_change_set", lambda *_a, **_k: registry)
+    monkeypatch.setattr(apply_websocket, "stage_first_start_preview", lambda candidate: preview)
+    manifest = SimpleNamespace(
+        composed_generation_id="generation-1",
+        impact_fingerprint="reviewed-1",
+        effective_at="2026-10-29T00:00:00Z",
+    )
+    calls = []
+    replay_calls = []
+
+    async def commit(candidate, **kwargs):
+        calls.append((candidate, kwargs))
+        return manifest
+
+    runtime = SimpleNamespace(
+        stored_composition=None,
+        active_composition=None,
+        replay_first_start=lambda *args: replay_calls.append(args),
+        commit_first_start=commit,
+    )
+    hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: None))
+    apply_websocket.register_apply_websocket(hass, runtime)
+    admin = _Connection(admin=True)
+    message = {
+        "id": 2,
+        "change_set": {"base_composed_generation_id": None, "edits": []},
+        "impact_fingerprint": "reviewed-1",
+        "operation_id": "op-admin",
+    }
+    api.handler(hass, admin, message)
+    await asyncio.sleep(0)
+    assert admin.errors == []
+    assert admin.results == [
+        (
+            2,
+            {
+                "composed_generation_id": "generation-1",
+                "impact_fingerprint": "reviewed-1",
+                "effective_at": "2026-10-29T00:00:00Z",
+            },
+        )
+    ]
+    assert len(calls) == 1
+    assert calls[0][0] is preview
+    assert calls[0][1]["actor_ref"] == "user-1"
+    assert calls[0][1]["reviewed_fingerprint"] == "reviewed-1"
+    assert calls[0][1]["operation_id"] == "op-admin"
+    fingerprint = sha256(canonical_json_bytes(message["change_set"])).hexdigest()
+    assert calls[0][1]["change_set_fingerprint"] == fingerprint
+    assert replay_calls == [("op-admin", fingerprint, "user-1", "reviewed-1")]
+
+
+@pytest.mark.asyncio
+async def test_admin_apply_rejects_nontext_impact_fingerprint_before_staging(monkeypatch):
+    api = _WebsocketAPI()
+    monkeypatch.setattr(apply_websocket, "import_module", lambda _name: api)
+    monkeypatch.setattr(
+        apply_websocket,
+        "stage_first_start_change_set",
+        lambda *_args, **_kwargs: pytest.fail("invalid review reached staging"),
+    )
+    runtime = SimpleNamespace(
+        replay_first_start=lambda *_args: pytest.fail("invalid review replayed")
+    )
+    hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: None))
+    apply_websocket.register_apply_websocket(hass, runtime)
+    admin = _Connection(admin=True)
+    api.handler(
+        hass,
+        admin,
+        {
+            "id": 3,
+            "change_set": {"base_composed_generation_id": None, "edits": []},
+            "impact_fingerprint": 42,
+            "operation_id": "op-invalid-review",
+        },
+    )
+    await asyncio.sleep(0)
+    assert admin.errors[0][:2] == (3, "invalid_format")
+    assert admin.results == []
+
+
+@pytest.mark.asyncio
+async def test_exact_retry_returns_first_result_before_restaging(monkeypatch):
+    api = _WebsocketAPI()
+    monkeypatch.setattr(apply_websocket, "import_module", lambda _name: api)
+    monkeypatch.setattr(
+        apply_websocket,
+        "stage_first_start_change_set",
+        lambda *_args, **_kwargs: pytest.fail("exact retry restaged"),
+    )
+    manifest = SimpleNamespace(
+        composed_generation_id="generation-1",
+        impact_fingerprint="reviewed-1",
+        effective_at="2026-10-29T00:00:00Z",
+    )
+    runtime = SimpleNamespace(replay_first_start=lambda *_args: manifest)
+    hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: None))
+    apply_websocket.register_apply_websocket(hass, runtime)
+    admin = _Connection(admin=True)
+    api.handler(
+        hass,
+        admin,
+        {
+            "id": 4,
+            "change_set": {"base_composed_generation_id": None, "edits": []},
+            "impact_fingerprint": "reviewed-1",
+            "operation_id": "op-admin",
+        },
+    )
+    await asyncio.sleep(0)
+    assert admin.results == [
+        (
+            4,
+            {
+                "composed_generation_id": "generation-1",
+                "impact_fingerprint": "reviewed-1",
+                "effective_at": "2026-10-29T00:00:00Z",
+            },
+        )
+    ]
+    assert admin.errors == []

@@ -20,9 +20,9 @@ answer a specific historical question, never as bootstrap.
 ## Verified state — 2026-10-29
 
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
-  isolated HA V3 lab on port 18823. The full V3 suite passed at I1f:
-  4,491 tests (seed 3145). Ruff lint/format, mypy on 277 sources and the
-  before/after restart lab phases passed. Both lab users'
+  isolated HA V3 lab on port 18823; the developer approved I1. The full V3
+  suite passed after consolidation 1: 4,498 tests (seed 3145). Ruff lint/format,
+  mypy on 277 sources and the before/after restart lab phases passed. Both lab users'
   test tokens were revoked. Evidence: `testing/I1_LAB_ACCEPTANCE.md`.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
@@ -43,71 +43,34 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound. From
   2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — I1 accepted; stop before I2 (P-16)
+## Current slice — I1 consolidation 1/3 completed; I2 follows
 
-I1 is split into the following commits. The count starts at 139 test-only-reachable
-V3 modules (`scripts/v3_code_economy.py`); every commit records before and after.
-Each slice consumes the listed existing modules through a production path, and
-new modules are introduced only where that path uses them:
+The developer approved I1. Before I2, consolidate it in three separate commits:
 
-1. **I1a — completed and lab-verified:** websocket registration and
-   `session`. The HA entry point consumes
-   `adapters/ha/startup.py` and a new websocket adapter. The adapter is called
-   by HA websocket registration and resolves the authenticated HA user and admin
-   role for each request; no client-supplied role is trusted.
-2. **I1b — first-start `objects/list|get` completed and lab-verified:** the websocket
-   adapter returns empty/not-found with `composed_generation_id=None` and
-   rejects a non-admin before reaching the runtime. A stored but unrestaged
-   manifest returns `not_ready`; active-generation object projection joins
-   I1e once the validated pointer exists.
-3. **I1c1 — Room `validate_edit`:** the HA websocket command consumes the
-   existing `runtime/room_staging.py` stager against an HA area snapshot. This
-   is the first-start Room add path; the command is admin-gated.
-4. **I1c2a — completed locally:** the Room validator consumes a
-   complete candidate builder that accepts one canonical set of Room, Opening,
-   mapping Sensor and binary light Actuator additions. It uses
-   `runtime/core_formula_bootstrap.py`, `runtime/registry_candidate.py` and
-   `adapters/ha/sensor_unit_snapshot.py`; the actual Layer-2 stagers validate
-   cross-edit references against one frozen HA snapshot.
-5. **I1c2b — completed locally:** the admin command accepts
-   the target edit and the complete first-start change set, then stages the
-   candidate so Room, Opening, Sensor and Actuator references resolve together.
-   Validation errors carry the requested object's reference.
-6. **I1c3 — completed locally:** the admin websocket stages the five-layer composition
-   without a write. It consumes `runtime/composed_semantic_state_generation.py`,
-   the Layer-2 fixed/variable producer registrations, Layer-4 empty semantic
-   staging, and canonical empty Layer-3/5/6 staging. The impact record and
-   field-level add diffs are returned to the caller.
-7. **I1d — completed locally:** the admin websocket restages the candidate against a fresh
-   HA snapshot, verifies the reviewed fingerprint, and commits the five records
-   through `storage/composed_generation_writer.py` and the serialized startup
-   writer. SQL checks the base inside the transaction. In I1 there is no active
-   evaluation cycle; the committed pointer installs at the idle event-loop
-   boundary after durable completion. An exact in-process operation retry
-   returns its first result.
-8. **I1e — completed locally and lab-verified:** after HA starts, startup
-   consumes `storage/restage_layer2_layer4_pair.py` and the Layer-2 archive
-   restagers with fresh HA snapshots. Empty Layer-3/5/6 archives must match
-   their canonical staged records. The five regenerated layer records and
-   prepared producer manifest must match the stored composition before the
-   pointer installs. `objects/list|get` read that active pointer, never raw
-   stored bytes.
-9. **I1f — accepted in isolated HA V3 lab:** a websocket lab script exercises admin and
-   non-admin calls, room/motion Sensor/light Actuator preview and apply,
-   stale base and fingerprint rejection, and restart `objects/get` identity.
+1. **I1 consolidation 1 — mutation review:** completed. Mutmut covered the HA
+   admin command wrappers and the base/impact review comparisons, with focused
+   regressions for an SQL base mismatch and the admin apply/retry path. Evidence:
+   `testing/I1_CONSOLIDATION_MUTMUT.md`. Test-only-reachable modules: 115 → 115.
+2. **I1 consolidation 2 — runtime change-set path:** next. Move decoding and
+   staging from `adapters/ha/first_start_change_set.py` and
+   `first_start_preview.py` into `runtime/`; HA adapters keep only HA snapshot
+   extraction. Preserve first-install behavior and tests; no replace/remove or
+   non-null base support yet. One commit.
+3. **I1 consolidation 3 — core channel bindings:** inspect Layer 2 §6. If its
+   core catalog is closed, consume it in place of
+   `FIRST_START_CORE_CHANNEL_BINDINGS`; otherwise keep the constant and record
+   why in the commit. One commit.
 
-I1f passed. Stop here for the developer check before I2. CA4-167
-settled the first-install manifest/base contract in planning `4d89c24f`;
-`clarifications/I1_FIRST_INSTALL_BASE.md` is closed. A stale base rejects even
-when impact is empty. Lab users and tokens are confined to the isolated HA V3
-instance and never enter git, logs or commit evidence.
+Then write the I2 slice breakdown here before I2 code. Follow I2 in
+`DEVELOPMENT_PLAN.md`; stop after isolated HA V3 laboratory acceptance.
 
 ## Next action
 
-Wait for the developer check after I1 laboratory acceptance. Do not start I2
-until that discussion is closed. The I1 evidence is in
-`testing/I1_LAB_ACCEPTANCE.md`; the next planned phase is I2 in
-`DEVELOPMENT_PLAN.md`.
+Perform consolidation 2. Read only the needed Layer 0 §4.7, Layer 8 §6 and
+Layer 2 §2.5 sections and direct dependencies, then move the one change-set
+path to `runtime/`. Run same-behavior tests, Ruff and mypy, commit with DCO
+sign-off and test-only-reachable count before/after. Do not start I2 before
+consolidation 3 is committed and its slice breakdown is written here.
 
 ## Known open work and limitations (not decisions)
 
@@ -135,6 +98,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I1 consolidation 1: mutmut review of admin wrappers and apply base/impact checks (115 → 115).
 - I1f isolated HA V3 lab acceptance and active Sensor query fix (115 → 115).
 - I1e restart restaging and active object queries (127 → 115).
 - I1d atomic first-install apply and active pointer (128 → 127).
@@ -144,4 +108,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - I1c1 Room validate_edit (139 → 139).
 - I1b first-start object queries and admin gate (139 → 139).
 - CA4-167 first-install base reconciliation and stale empty-impact SQL regression.
-- I1a websocket registration and authenticated session (139 → 139).
