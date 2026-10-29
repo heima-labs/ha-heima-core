@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from custom_components.heima.v3.adapters.ha import change_set_websocket
+from custom_components.heima.v3.adapters.ha import change_set_snapshot, change_set_websocket
 
 
 class _Connection:
@@ -51,6 +51,7 @@ def _registered(monkeypatch, *, stored=None, areas=None):
         return area_registry
 
     monkeypatch.setattr(change_set_websocket, "import_module", imported)
+    monkeypatch.setattr(change_set_snapshot, "import_module", imported)
     hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: None))
     change_set_websocket.register_validate_edit_websocket(
         hass, SimpleNamespace(stored_composition=stored, active_composition=None)

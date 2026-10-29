@@ -1,14 +1,17 @@
 """Authenticated first-install composed apply through the HA websocket API."""
 
-from hashlib import sha256
 from importlib import import_module
 from typing import Protocol, TypedDict
 
-from ...contracts.canonical_json import canonical_json_bytes
 from ...contracts.generations import ComposedGenerationManifest
+from ...runtime.change_set_preview import stage_change_set_preview
+from ...runtime.change_set_staging import (
+    decode_change_set,
+    fingerprint_change_set,
+    stage_change_set,
+)
 from .binding_reader import HAStateRegistry
-from .first_start_change_set import stage_first_start_change_set
-from .first_start_preview import stage_first_start_preview
+from .change_set_snapshot import snapshot_registry_ha
 from .startup import HAStartupRuntime
 
 
@@ -51,7 +54,7 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
         change_set = message["change_set"]
         operation_id = message["operation_id"]
         try:
-            fingerprint = sha256(canonical_json_bytes(change_set)).hexdigest()
+            fingerprint = fingerprint_change_set(change_set)
             replay = runtime.replay_first_start(operation_id, fingerprint, user.id, reviewed)
             if replay is not None:
                 connection.send_result(message["id"], _result(replay))
@@ -61,14 +64,16 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                     message["id"], "not_ready", "Committed configuration has not been restaged"
                 )
                 return
-            area_registry = import_module("homeassistant.helpers.area_registry")
-            areas = area_registry.async_get(hass).areas
-            registry = stage_first_start_change_set(
-                change_set,
-                area_names={area_id: area.name for area_id, area in areas.items()},
-                states=hass.states,
+            decoded = decode_change_set(change_set)
+            registry = stage_change_set(
+                decoded,
+                snapshot_registry_ha(
+                    hass,
+                    sensors=decoded.definitions.sensors,
+                    actuators=decoded.definitions.actuators,
+                ),
             )
-            preview = stage_first_start_preview(registry)
+            preview = stage_change_set_preview(registry)
             manifest = await runtime.commit_first_start(
                 preview,
                 actor_ref=user.id,

@@ -1,24 +1,22 @@
-"""Decode first-start Layer-2 edits and stage one real registry candidate."""
+"""Decode a configuration change set and stage its Layer-2 candidate."""
 
-from collections.abc import Mapping
+from dataclasses import dataclass
 from hashlib import sha256
 from typing import Literal, cast
 
-from ...contracts.canonical_json import canonical_json_bytes
-from ...contracts.location import Location
-from ...runtime.actuator_staging import ActuatorChannel, ActuatorDefinition, CoreChannelBinding
-from ...runtime.core_formula_bootstrap import stage_core_registry_candidate
-from ...runtime.declared_context_staging import GuestStayDefaults
-from ...runtime.mapping_interpretation import stage_mapping_interpretation
-from ...runtime.numeric_interpretation import build_core_unit_conversion_registry
-from ...runtime.read_binding_inventory import StagedSensorRead, StateReadBinding
-from ...runtime.registry_candidate import RegistryCandidate, RegistryDefinitions, RegistryHASnapshot
-from ...runtime.room_staging import Room
-from ...runtime.sensor_input_staging import stage_sensor_input
-from ...runtime.sensor_staging import SensorDefinition
-from ...runtime.topology_staging import Opening
-from .binding_reader import HAStateRegistry
-from .sensor_unit_snapshot import snapshot_quantitative_state_units
+from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.location import Location
+from .actuator_staging import ActuatorChannel, ActuatorDefinition, CoreChannelBinding
+from .core_formula_bootstrap import stage_core_registry_candidate
+from .declared_context_staging import GuestStayDefaults
+from .mapping_interpretation import stage_mapping_interpretation
+from .numeric_interpretation import build_core_unit_conversion_registry
+from .read_binding_inventory import StagedSensorRead, StateReadBinding
+from .registry_candidate import RegistryCandidate, RegistryDefinitions, RegistryHASnapshot
+from .room_staging import Room
+from .sensor_input_staging import stage_sensor_input
+from .sensor_staging import SensorDefinition
+from .topology_staging import Opening
 
 _EDIT_FIELDS = frozenset(
     {"owner_layer", "object_kind", "object_id", "operation", "expected_fingerprint", "payload"}
@@ -53,6 +51,18 @@ _CHANNEL_FIELDS = frozenset(
 FIRST_START_CORE_CHANNEL_BINDINGS = (
     CoreChannelBinding("binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True),
 )
+
+
+@dataclass(frozen=True, slots=True)
+class DecodedChangeSet:
+    generation_id: str
+    definitions: RegistryDefinitions
+    changes: tuple[dict[str, object], ...]
+
+
+def fingerprint_change_set(change_set: object) -> str:
+    """Identify the exact request for idempotent operation matching."""
+    return sha256(canonical_json_bytes(change_set)).hexdigest()
 
 
 def _record(value: object, fields: frozenset[str], label: str) -> dict[str, object]:
@@ -190,13 +200,12 @@ def _actuator(value: object) -> ActuatorDefinition:
     )
 
 
-def stage_first_start_change_set(
-    change_set: object,
-    *,
-    area_names: Mapping[str, str],
-    states: HAStateRegistry,
-) -> RegistryCandidate:
-    """Stage first-install additions as one candidate, including cross-edit references."""
+def decode_change_set(change_set: object, *, target_edit: object | None = None) -> DecodedChangeSet:
+    """Decode the supported Layer-2 additions once before HA snapshot staging."""
+    if target_edit is not None and (
+        type(change_set) is not dict or type(change_set.get("edits")) is not list
+    ):
+        raise ValueError("Edit validation needs the session change set")
     envelope = _record(
         change_set, frozenset({"base_composed_generation_id", "edits"}), "Change set"
     )
@@ -205,11 +214,14 @@ def stage_first_start_change_set(
     raw_edits = envelope["edits"]
     if type(raw_edits) is not list:
         raise ValueError("Change set edits need an array")
+    if target_edit is not None and target_edit not in raw_edits:
+        raise ValueError("Edited object is absent from the session change set")
     rooms: list[Room] = []
     openings: list[Opening] = []
     sensors: list[SensorDefinition] = []
     actuators: list[ActuatorDefinition] = []
     keys: list[tuple[str, str, str]] = []
+    changes: list[dict[str, object]] = []
     for raw_edit in raw_edits:
         edit = _record(raw_edit, _EDIT_FIELDS, "Edit")
         if edit["owner_layer"] != "layer2" or edit["operation"] != "add":
@@ -238,9 +250,20 @@ def stage_first_start_change_set(
             actuators.append(actuator)
         else:
             raise ValueError("First-install edit kind is not yet supported")
+        changes.append(
+            {
+                "object_kind": kind,
+                "object_id": object_id,
+                "operation": "add",
+                "fields": {
+                    field: {"old": None, "new": value}
+                    for field, value in cast(dict[str, object], edit["payload"]).items()
+                },
+            }
+        )
     if keys != sorted(set(keys)):
         raise ValueError("Change set edits need canonical unique order")
-    digest = sha256(canonical_json_bytes(envelope)).hexdigest()
+    digest = fingerprint_change_set(envelope)
     definitions = RegistryDefinitions(
         tuple(rooms),
         (),
@@ -253,25 +276,14 @@ def stage_first_start_change_set(
         (),
         GuestStayDefaults(()),
     )
-    state_get = states.get
-    entity_names: dict[str, str] = {}
-    for actuator in actuators:
-        state = state_get(actuator.entity_id)
-        if state is None:
-            continue
-        name = state.attributes.get("friendly_name")
-        entity_names[actuator.entity_id] = name if type(name) is str else actuator.entity_id
-    snapshot = RegistryHASnapshot(
-        area_names,
-        (),
-        frozenset(),
-        frozenset(),
-        entity_names,
-        snapshot_quantitative_state_units(states, tuple(sensors)),
-    )
+    return DecodedChangeSet(f"layer2-{digest}", definitions, tuple(changes))
+
+
+def stage_change_set(decoded: DecodedChangeSet, snapshot: RegistryHASnapshot) -> RegistryCandidate:
+    """Stage the decoded candidate against one frozen HA snapshot."""
     return stage_core_registry_candidate(
-        f"layer2-{digest}",
-        definitions,
+        decoded.generation_id,
+        decoded.definitions,
         snapshot,
         core_channel_bindings=FIRST_START_CORE_CHANNEL_BINDINGS,
         core_unit_registry=build_core_unit_conversion_registry(frozenset(), ()),

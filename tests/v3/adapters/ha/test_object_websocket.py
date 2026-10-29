@@ -4,12 +4,10 @@ import json
 from types import SimpleNamespace
 
 from custom_components.heima.v3.adapters.ha import object_websocket
-from custom_components.heima.v3.adapters.ha.first_start_change_set import (
-    stage_first_start_change_set,
+from custom_components.heima.v3.runtime.change_set_preview import (
+    stage_change_set_preview as stage_first_start_preview,
 )
-from custom_components.heima.v3.adapters.ha.first_start_preview import (
-    stage_first_start_preview,
-)
+from tests.v3.adapters.ha.test_first_start_change_set import stage_first_start_change_set
 
 
 class _Connection:

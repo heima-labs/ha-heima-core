@@ -21,8 +21,8 @@ answer a specific historical question, never as bootstrap.
 
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
   isolated HA V3 lab on port 18823; the developer approved I1. The full V3
-  suite passed after consolidation 1: 4,498 tests (seed 3145). Ruff lint/format,
-  mypy on 277 sources and the before/after restart lab phases passed. Both lab users'
+  suite passed after consolidation 2: 4,498 tests (seed 3145). Ruff lint/format,
+  mypy on 278 sources and the before/after restart lab phases passed. Both lab users'
   test tokens were revoked. Evidence: `testing/I1_LAB_ACCEPTANCE.md`.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
@@ -43,7 +43,7 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound. From
   2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — I1 consolidation 1/3 completed; I2 follows
+## Current slice — I1 consolidation 2/3 completed; I2 follows
 
 The developer approved I1. Before I2, consolidate it in three separate commits:
 
@@ -51,12 +51,13 @@ The developer approved I1. Before I2, consolidate it in three separate commits:
    admin command wrappers and the base/impact review comparisons, with focused
    regressions for an SQL base mismatch and the admin apply/retry path. Evidence:
    `testing/I1_CONSOLIDATION_MUTMUT.md`. Test-only-reachable modules: 115 → 115.
-2. **I1 consolidation 2 — runtime change-set path:** next. Move decoding and
-   staging from `adapters/ha/first_start_change_set.py` and
-   `first_start_preview.py` into `runtime/`; HA adapters keep only HA snapshot
-   extraction. Preserve first-install behavior and tests; no replace/remove or
-   non-null base support yet. One commit.
-3. **I1 consolidation 3 — core channel bindings:** inspect Layer 2 §6. If its
+2. **I1 consolidation 2 — runtime change-set path:** completed. Decoding and
+   staging moved to `runtime/change_set_staging.py` and
+   `runtime/change_set_preview.py`; HA adapters retain snapshot extraction.
+   First-install behavior and tests are unchanged; no replace/remove or
+   non-null base support. Evidence: `testing/I1_CONSOLIDATION_RUNTIME_CHANGE_SET.md`.
+   Test-only-reachable modules: 115 → 115.
+3. **I1 consolidation 3 — core channel bindings:** next. Inspect Layer 2 §6. If its
    core catalog is closed, consume it in place of
    `FIRST_START_CORE_CHANNEL_BINDINGS`; otherwise keep the constant and record
    why in the commit. One commit.
@@ -66,11 +67,10 @@ Then write the I2 slice breakdown here before I2 code. Follow I2 in
 
 ## Next action
 
-Perform consolidation 2. Read only the needed Layer 0 §4.7, Layer 8 §6 and
-Layer 2 §2.5 sections and direct dependencies, then move the one change-set
-path to `runtime/`. Run same-behavior tests, Ruff and mypy, commit with DCO
-sign-off and test-only-reachable count before/after. Do not start I2 before
-consolidation 3 is committed and its slice breakdown is written here.
+Perform consolidation 3. Read Layer 2 §6 to determine whether the core
+Actuator-channel binding catalog is closed. Reuse it if present; otherwise
+keep the first-install constant and state why in the commit. Then write the
+I2 slice breakdown here before I2 code.
 
 ## Known open work and limitations (not decisions)
 
@@ -98,6 +98,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I1 consolidation 2: one runtime change-set staging path and HA-only snapshot (115 → 115).
 - I1 consolidation 1: mutmut review of admin wrappers and apply base/impact checks (115 → 115).
 - I1f isolated HA V3 lab acceptance and active Sensor query fix (115 → 115).
 - I1e restart restaging and active object queries (127 → 115).
@@ -107,4 +108,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - I1c2a first-start Layer-2 candidate (139 → 133).
 - I1c1 Room validate_edit (139 → 139).
 - I1b first-start object queries and admin gate (139 → 139).
-- CA4-167 first-install base reconciliation and stale empty-impact SQL regression.

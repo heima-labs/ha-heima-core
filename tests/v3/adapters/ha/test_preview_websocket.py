@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from custom_components.heima.v3.adapters.ha import preview_websocket
+from custom_components.heima.v3.adapters.ha import change_set_snapshot, preview_websocket
 
 
 class _Connection:
@@ -72,6 +72,7 @@ def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(monkeyp
         return area_registry
 
     monkeypatch.setattr(preview_websocket, "import_module", imported)
+    monkeypatch.setattr(change_set_snapshot, "import_module", imported)
     hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: None))
     runtime = SimpleNamespace(stored_composition=None, active_composition=None)
     preview_websocket.register_preview_websocket(hass, runtime)

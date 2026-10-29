@@ -1,13 +1,34 @@
 """One first-install edit set stages cross-referenced Layer-2 declarations."""
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
-from custom_components.heima.v3.adapters.ha.first_start_change_set import (
-    stage_first_start_change_set,
+from custom_components.heima.v3.adapters.ha import change_set_snapshot
+from custom_components.heima.v3.runtime.change_set_preview import (
+    stage_change_set_preview as stage_first_start_preview,
 )
-from custom_components.heima.v3.adapters.ha.first_start_preview import stage_first_start_preview
+from custom_components.heima.v3.runtime.change_set_staging import (
+    decode_change_set,
+    stage_change_set,
+)
+
+
+def stage_first_start_change_set(change_set, *, area_names, states):
+    decoded = decode_change_set(change_set)
+    area_registry = SimpleNamespace(
+        async_get=lambda _hass: SimpleNamespace(
+            areas={key: SimpleNamespace(name=name) for key, name in area_names.items()}
+        )
+    )
+    with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
+        snapshot = change_set_snapshot.snapshot_registry_ha(
+            SimpleNamespace(states=states),
+            sensors=decoded.definitions.sensors,
+            actuators=decoded.definitions.actuators,
+        )
+    return stage_change_set(decoded, snapshot)
 
 
 def _edit(kind, object_id, payload):

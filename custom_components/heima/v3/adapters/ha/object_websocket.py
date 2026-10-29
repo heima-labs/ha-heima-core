@@ -4,8 +4,8 @@ from collections.abc import Mapping
 from importlib import import_module
 from typing import Protocol, TypedDict
 
+from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.registry_definition_fingerprint import project_registry_definition
-from .first_start_preview import FirstStartPreview
 from .startup import HAStartupRuntime
 
 _OBJECT_KINDS = frozenset(
@@ -54,7 +54,7 @@ class _GetMessage(_ListMessage):
     object_id: str
 
 
-def _objects(active: FirstStartPreview, kind: str) -> list[dict[str, object]]:
+def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
     registry = active.registry
     definitions: Mapping[str, object]
     if kind == "room":

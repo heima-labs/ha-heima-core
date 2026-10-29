@@ -7,17 +7,20 @@ from types import SimpleNamespace
 
 import pytest
 
-from custom_components.heima.v3.adapters.ha import restart_composition
-from custom_components.heima.v3.adapters.ha.first_start_change_set import (
-    stage_first_start_change_set,
-)
-from custom_components.heima.v3.adapters.ha.first_start_preview import stage_first_start_preview
+from custom_components.heima.v3.adapters.ha import change_set_snapshot, restart_composition
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
+from custom_components.heima.v3.runtime.change_set_preview import (
+    stage_change_set_preview as stage_first_start_preview,
+)
 from custom_components.heima.v3.storage.read_composed_generation import (
     read_latest_composed_generation,
 )
-from tests.v3.adapters.ha.test_first_start_change_set import _change_set, _states
+from tests.v3.adapters.ha.test_first_start_change_set import (
+    _change_set,
+    _states,
+    stage_first_start_change_set,
+)
 
 
 def _preview():
@@ -200,7 +203,7 @@ async def test_restart_restages_manifest_before_exposing_active_generation(tmp_p
         assert restarted.stored_composition is not None
         assert restarted.active_composition is None
         area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
-        monkeypatch.setattr(restart_composition, "import_module", lambda _name: area_registry)
+        monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
         hass = SimpleNamespace(states=_states())
         restart_composition.restage_first_start_composition(hass, restarted)
         assert restarted.active_composition is not None

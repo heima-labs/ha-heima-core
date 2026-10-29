@@ -3,8 +3,9 @@
 from importlib import import_module
 from typing import Protocol, TypedDict
 
+from ...runtime.change_set_staging import decode_change_set, stage_change_set
 from .binding_reader import HAStateRegistry
-from .first_start_change_set import stage_first_start_change_set
+from .change_set_snapshot import snapshot_registry_ha
 from .startup import HAStartupRuntime
 
 
@@ -43,17 +44,14 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
             connection.send_error(message["id"], "conflict", "First-start base is no longer active")
             return
         try:
-            change_set = message["change_set"]
-            if type(change_set) is not dict or type(change_set.get("edits")) is not list:
-                raise ValueError("Edit validation needs the session change set")
-            if message["edit"] not in change_set["edits"]:
-                raise ValueError("Edited object is absent from the session change set")
-            area_registry = import_module("homeassistant.helpers.area_registry")
-            areas = area_registry.async_get(hass).areas
-            stage_first_start_change_set(
-                change_set,
-                area_names={area_id: area.name for area_id, area in areas.items()},
-                states=hass.states,
+            decoded = decode_change_set(message["change_set"], target_edit=message["edit"])
+            stage_change_set(
+                decoded,
+                snapshot_registry_ha(
+                    hass,
+                    sensors=decoded.definitions.sensors,
+                    actuators=decoded.definitions.actuators,
+                ),
             )
         except (TypeError, ValueError) as error:
             edit = message["edit"]

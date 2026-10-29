@@ -13,6 +13,7 @@ from ...contracts.cycle_commit import CycleCommitMarker
 from ...contracts.generations import ComposedGenerationManifest
 from ...contracts.instants import EvidenceInstant, format_instant
 from ...contracts.recovery_view import RecoveryTargetSnapshot
+from ...runtime.change_set_preview import ChangeSetPreview, stage_change_set_preview
 from ...runtime.clock import CycleClock
 from ...runtime.composed_impact import validate_composed_impact_confirmation
 from ...runtime.intake_evidence import CompleteIntakeEvidence
@@ -62,7 +63,6 @@ from ...storage.sqlite_transactions import SQLiteTransactionWriter
 from ...storage.startup_interruption_gate import StartupInterruptionGate
 from ...storage.writer_host import SQLiteWriterHost, TransactionResult
 from .clock_recurrence import ProducerAccountingState
-from .first_start_preview import FirstStartPreview, stage_first_start_preview
 from .orderly_stop import HAOrderlyStop
 
 _REQUIRED_TABLES = frozenset(
@@ -163,7 +163,7 @@ class HAStartupRuntime:
         self._closure_failed = False
         self._composition_writer = ComposedGenerationWriter(host)
         self._composition_lock = asyncio.Lock()
-        self._active_composition: FirstStartPreview | None = None
+        self._active_composition: ChangeSetPreview | None = None
         self._first_start_operation: (
             tuple[str, str, str, str | None, ComposedGenerationManifest] | None
         ) = None
@@ -174,11 +174,11 @@ class HAStartupRuntime:
         return self._stored_composition
 
     @property
-    def active_composition(self) -> FirstStartPreview | None:
+    def active_composition(self) -> ChangeSetPreview | None:
         """Only the fully staged and durably committed in-memory pointer."""
         return self._active_composition
 
-    def install_restaged_composition(self, preview: FirstStartPreview) -> None:
+    def install_restaged_composition(self, preview: ChangeSetPreview) -> None:
         """Publish one verified stored image before websocket commands open."""
         stored = self._stored_composition
         if (
@@ -208,7 +208,7 @@ class HAStartupRuntime:
 
     async def commit_first_start(
         self,
-        preview: FirstStartPreview,
+        preview: ChangeSetPreview,
         *,
         actor_ref: str,
         operation_id: str,
@@ -245,7 +245,7 @@ class HAStartupRuntime:
                 actor_ref,
                 format_instant(datetime.now(UTC)),
             )
-            committed = stage_first_start_preview(preview.registry, manifest=manifest)
+            committed = stage_change_set_preview(preview.registry, manifest=manifest)
             operation = ConfirmedComposedGenerationWrite(
                 ComposedGenerationWrite(manifest, committed.records, ()),
                 committed.impact,

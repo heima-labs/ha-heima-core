@@ -1,41 +1,41 @@
-"""Stage one complete first-install composition for websocket preview."""
+"""Stage one complete composition candidate for change-set preview."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 
-from ...contracts.canonical_json import canonical_json_bytes
-from ...contracts.fact_sources import FactSourceFingerprint
-from ...contracts.generations import ComposedGenerationManifest
-from ...contracts.instants import format_instant
-from ...runtime.composed_impact import ComposedImpactRecord, stage_composed_impact
-from ...runtime.composed_semantic_state_generation import (
-    assemble_composed_semantic_state_generation,
-)
-from ...runtime.layer2_actuator_registrations import layer2_actuator_channel_registrations
-from ...runtime.layer2_fusion_registrations import layer2_fusion_registrations
-from ...runtime.layer2_sensor_registrations import layer2_sensor_registrations
-from ...runtime.producer_staging import StaticStateClaim
-from ...runtime.registry_candidate import RegistryCandidate
-from ...runtime.semantic_state_generation_staging import stage_semantic_state_generation
-from ...runtime.semantic_static_candidate import (
-    StagedSemanticStaticCandidate,
-    stage_semantic_static_candidate,
-)
-from ...runtime.state_producers import (
-    FixedStateProducerRegistration,
-    PreparedStateProducerGeneration,
-)
-from ...storage.empty_layer_generation import stage_empty_layer_generation
-from ...storage.sqlite_composed_generation import (
+from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.fact_sources import FactSourceFingerprint
+from ..contracts.generations import ComposedGenerationManifest
+from ..contracts.instants import format_instant
+from ..storage.empty_layer_generation import stage_empty_layer_generation
+from ..storage.sqlite_composed_generation import (
     StagedLayerRecord,
     stage_layer2_registry_record,
     stage_layer4_semantic_record,
 )
+from .composed_impact import ComposedImpactRecord, stage_composed_impact
+from .composed_semantic_state_generation import (
+    assemble_composed_semantic_state_generation,
+)
+from .layer2_actuator_registrations import layer2_actuator_channel_registrations
+from .layer2_fusion_registrations import layer2_fusion_registrations
+from .layer2_sensor_registrations import layer2_sensor_registrations
+from .producer_staging import StaticStateClaim
+from .registry_candidate import RegistryCandidate
+from .semantic_state_generation_staging import stage_semantic_state_generation
+from .semantic_static_candidate import (
+    StagedSemanticStaticCandidate,
+    stage_semantic_static_candidate,
+)
+from .state_producers import (
+    FixedStateProducerRegistration,
+    PreparedStateProducerGeneration,
+)
 
 
 @dataclass(frozen=True, slots=True)
-class FirstStartPreview:
+class ChangeSetPreview:
     registry: RegistryCandidate
     semantic: StagedSemanticStaticCandidate
     records: tuple[StagedLayerRecord, ...]
@@ -43,9 +43,9 @@ class FirstStartPreview:
     producers: PreparedStateProducerGeneration
 
 
-def stage_first_start_preview(
+def stage_change_set_preview(
     registry: RegistryCandidate, *, manifest: ComposedGenerationManifest | None = None
-) -> FirstStartPreview:
+) -> ChangeSetPreview:
     """Complete five-layer empty-owner staging without installing a pointer."""
     semantic = stage_semantic_static_candidate(
         registry, (), core_versions={}, indirect_contracts=()
@@ -98,4 +98,4 @@ def stage_first_start_preview(
     producers = assemble_composed_semantic_state_generation(
         staged_semantic, fixed, layer2_variable=layer2_fusion_registrations(registry)
     )
-    return FirstStartPreview(registry, semantic, records, impact, producers)
+    return ChangeSetPreview(registry, semantic, records, impact, producers)

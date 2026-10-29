@@ -55,7 +55,7 @@ async def test_non_admin_apply_is_rejected_before_layer0(monkeypatch):
     monkeypatch.setattr(apply_websocket, "import_module", lambda _name: api)
     monkeypatch.setattr(
         apply_websocket,
-        "stage_first_start_change_set",
+        "decode_change_set",
         lambda *_args, **_kwargs: pytest.fail("non-admin reached Layer 0"),
     )
     hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: None))
@@ -77,16 +77,14 @@ async def test_non_admin_apply_is_rejected_before_layer0(monkeypatch):
 @pytest.mark.asyncio
 async def test_admin_apply_reaches_commit_with_reviewed_fingerprint(monkeypatch):
     api = _WebsocketAPI()
-    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
-    monkeypatch.setattr(
-        apply_websocket,
-        "import_module",
-        lambda name: api if name == "homeassistant.components.websocket_api" else area_registry,
-    )
+    monkeypatch.setattr(apply_websocket, "import_module", lambda _name: api)
     registry = object()
     preview = object()
-    monkeypatch.setattr(apply_websocket, "stage_first_start_change_set", lambda *_a, **_k: registry)
-    monkeypatch.setattr(apply_websocket, "stage_first_start_preview", lambda candidate: preview)
+    decoded = SimpleNamespace(definitions=SimpleNamespace(sensors=(), actuators=()))
+    monkeypatch.setattr(apply_websocket, "decode_change_set", lambda _change_set: decoded)
+    monkeypatch.setattr(apply_websocket, "snapshot_registry_ha", lambda *_a, **_k: object())
+    monkeypatch.setattr(apply_websocket, "stage_change_set", lambda *_a: registry)
+    monkeypatch.setattr(apply_websocket, "stage_change_set_preview", lambda candidate: preview)
     manifest = SimpleNamespace(
         composed_generation_id="generation-1",
         impact_fingerprint="reviewed-1",
@@ -143,7 +141,7 @@ async def test_admin_apply_rejects_nontext_impact_fingerprint_before_staging(mon
     monkeypatch.setattr(apply_websocket, "import_module", lambda _name: api)
     monkeypatch.setattr(
         apply_websocket,
-        "stage_first_start_change_set",
+        "decode_change_set",
         lambda *_args, **_kwargs: pytest.fail("invalid review reached staging"),
     )
     runtime = SimpleNamespace(
@@ -173,7 +171,7 @@ async def test_exact_retry_returns_first_result_before_restaging(monkeypatch):
     monkeypatch.setattr(apply_websocket, "import_module", lambda _name: api)
     monkeypatch.setattr(
         apply_websocket,
-        "stage_first_start_change_set",
+        "decode_change_set",
         lambda *_args, **_kwargs: pytest.fail("exact retry restaged"),
     )
     manifest = SimpleNamespace(
