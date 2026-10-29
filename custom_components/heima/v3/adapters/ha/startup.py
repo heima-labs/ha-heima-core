@@ -113,10 +113,16 @@ class RecoveryBootstrapSnapshot:
 
 def _prepare_startup_schema(connection: Connection) -> TransactionResult[None]:
     present = frozenset(
-        row[0] for row in connection.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_schema WHERE type = 'table'"
+        )
     )
     present_indexes = frozenset(
-        row[0] for row in connection.execute("SELECT name FROM sqlite_schema WHERE type = 'index'")
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_schema WHERE type = 'index'"
+        )
     )
     prepare_continuity_watermark_schema(connection)
     prepare_process_interruption_schema(connection)
@@ -134,7 +140,8 @@ def _prepare_startup_schema(connection: Connection) -> TransactionResult[None]:
     prepare_recovery_checkpoint_schema(connection)
     return TransactionResult(
         None,
-        not _REQUIRED_TABLES.issubset(present) or not _REQUIRED_INDEXES.issubset(present_indexes),
+        not _REQUIRED_TABLES.issubset(present)
+        or not _REQUIRED_INDEXES.issubset(present_indexes),
     )
 
 
@@ -167,6 +174,25 @@ class HAStartupRuntime:
         self._first_start_operation: (
             tuple[str, str, str, str | None, ComposedGenerationManifest] | None
         ) = None
+        self._active_listener: Callable[[ChangeSetPreview], None] | None = None
+
+    @property
+    def writer_host(self) -> SQLiteWriterHost:
+        """The sole serialized writer shared with the active cycle owner."""
+        return self._host
+
+    def listen_active_composition(
+        self, listener: Callable[[ChangeSetPreview], None]
+    ) -> None:
+        """Deliver the installed pointer to the HA cycle owner on this loop."""
+        self._active_listener = listener
+        if self._active_composition is not None:
+            listener(self._active_composition)
+
+    def _publish_active(self, preview: ChangeSetPreview) -> None:
+        self._active_composition = preview
+        if self._active_listener is not None:
+            self._active_listener(preview)
 
     @property
     def stored_composition(self) -> UnvalidatedComposition | None:
@@ -187,7 +213,7 @@ class HAStartupRuntime:
             or preview.producers.manifest != stored.manifest
         ):
             raise ValueError("Restaged composition does not match startup manifest")
-        self._active_composition = preview
+        self._publish_active(preview)
 
     def replay_first_start(
         self,
@@ -202,7 +228,12 @@ class HAStartupRuntime:
             return None
         if previous[0] != operation_id:
             return None
-        if previous[:4] != (operation_id, change_set_fingerprint, actor_ref, reviewed_fingerprint):
+        if previous[:4] != (
+            operation_id,
+            change_set_fingerprint,
+            actor_ref,
+            reviewed_fingerprint,
+        ):
             raise ValueError("Operation id was already used for another request")
         return previous[4]
 
@@ -233,9 +264,14 @@ class HAStartupRuntime:
                 return previous[4]
             if previous is not None and previous[0] == operation_id:
                 raise ValueError("Operation id was already used for another request")
-            if self._stored_composition is not None or self._active_composition is not None:
+            if (
+                self._stored_composition is not None
+                or self._active_composition is not None
+            ):
                 raise ValueError("First-start change set base is no longer active")
-            validate_composed_impact_confirmation(None, preview.impact, reviewed_fingerprint)
+            validate_composed_impact_confirmation(
+                None, preview.impact, reviewed_fingerprint
+            )
             manifest = ComposedGenerationManifest(
                 "composed-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
                 None,
@@ -258,7 +294,7 @@ class HAStartupRuntime:
                 completion = await self._host.wait(attempt)
                 self._composition_writer.settle(attempt, completion)
                 if completion.error is None:
-                    self._active_composition = committed
+                    self._publish_active(committed)
                     self._first_start_operation = (
                         operation_id,
                         change_set_fingerprint,
@@ -269,8 +305,10 @@ class HAStartupRuntime:
                 raise
             self._composition_writer.settle(attempt, completion)
             if completion.error is not None:
-                raise RuntimeError("V3 composed generation commit failed") from completion.error
-            self._active_composition = committed
+                raise RuntimeError(
+                    "V3 composed generation commit failed"
+                ) from completion.error
+            self._publish_active(committed)
             self._first_start_operation = (
                 operation_id,
                 change_set_fingerprint,
@@ -329,7 +367,9 @@ class HAStartupRuntime:
         if self._closing_intake is not None and intake is not self._closing_intake:
             raise RuntimeError("Process gap retry changed its intake barrier")
         self._closing_intake = intake
-        attempt = self._gate.dispatch_close(self._host, intake, retry_failed=self._closure_failed)
+        attempt = self._gate.dispatch_close(
+            self._host, intake, retry_failed=self._closure_failed
+        )
         try:
             completion = await self._host.wait(attempt)
         except BaseException:
@@ -340,7 +380,9 @@ class HAStartupRuntime:
         self._gate.settle_close(self._host, attempt, completion)
         if completion.error is not None:
             self._closure_failed = True
-            raise RuntimeError("Process interruption closure failed") from completion.error
+            raise RuntimeError(
+                "Process interruption closure failed"
+            ) from completion.error
         self._closure_failed = False
 
     def orderly_stop(
@@ -394,7 +436,9 @@ class HAStartupRuntime:
             raise
         self._host.settle(attempt, completion, retained=False)
         if completion.error is not None:
-            raise RuntimeError("V3 Recovery bootstrap could not be read") from completion.error
+            raise RuntimeError(
+                "V3 Recovery bootstrap could not be read"
+            ) from completion.error
         if type(completion.value) is not RecoveryBootstrapSnapshot:
             raise RuntimeError("V3 Recovery bootstrap lost its result")
         return completion.value
@@ -468,7 +512,9 @@ class HAStartupRuntime:
             completion = await self._host.wait(attempt)
         except BaseException:
             completion = await self._host.wait(attempt)
-            self._host.settle(attempt, completion, retained=completion.error is not None)
+            self._host.settle(
+                attempt, completion, retained=completion.error is not None
+            )
             raise
         self._host.settle(attempt, completion, retained=completion.error is not None)
         if completion.error is not None:
@@ -481,11 +527,15 @@ class HAStartupRuntime:
         await self._host.aclose()
 
 
-async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStartupRuntime:
+async def start_ha_runtime(
+    path: Path, *, busy_timeout_ms: int = 5000
+) -> HAStartupRuntime:
     """Prepare continuity schema and durably open the current process gap."""
     if not isinstance(path, Path):
         raise TypeError("V3 database path must be a Path")
-    host = SQLiteWriterHost(lambda: SQLiteTransactionWriter(path, busy_timeout_ms=busy_timeout_ms))
+    host = SQLiteWriterHost(
+        lambda: SQLiteTransactionWriter(path, busy_timeout_ms=busy_timeout_ms)
+    )
     try:
         schema_attempt = host.dispatch(
             "process_interruption", _prepare_startup_schema, write_pending=True
@@ -523,7 +573,9 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
         read_completion = await host.wait(read_attempt)
         host.settle(read_attempt, read_completion, retained=False)
         if read_completion.error is not None:
-            raise RuntimeError("V3 startup state could not be read") from read_completion.error
+            raise RuntimeError(
+                "V3 startup state could not be read"
+            ) from read_completion.error
         if read_completion.value is None:
             raise RuntimeError("V3 startup read lost its result")
         stored_composition, durable_clock_floor = read_completion.value

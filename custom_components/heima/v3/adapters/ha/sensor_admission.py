@@ -1,6 +1,7 @@
 """Bind one HA Sensor read to its pinned state producer and inline forwarding."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from ...runtime.sensor_assessment import SensorDiagnostic
 from ...runtime.sensor_staging import SensorDefinition
@@ -11,6 +12,12 @@ from ...runtime.state_acceptance import (
 )
 from ...runtime.state_producers import FixedSourceStateProducer
 from .sensor_reader import HASensorReader
+
+
+@dataclass(frozen=True, slots=True)
+class SensorAdmissionResult:
+    available: bool
+    transition: AcceptedStateTransition | None
 
 
 class HASensorAdmission:
@@ -50,6 +57,10 @@ class HASensorAdmission:
 
     def accept(self, cycle: StateCycleContext) -> AcceptedStateTransition | None:
         """Read, assess, build and forward synchronously under one cycle pin."""
+        return self.accept_reading(cycle).transition
+
+    def accept_reading(self, cycle: StateCycleContext) -> SensorAdmissionResult:
+        """Return source availability for the enclosing complete-intake proof."""
         if self._blocked:
             raise RuntimeError("Sensor admission is blocked")
         try:
@@ -66,7 +77,7 @@ class HASensorAdmission:
             )
             if transition is not None:
                 self._forward_state(transition)
-            return transition
+            return SensorAdmissionResult(reading.available, transition)
         except Exception:
             self._blocked = True
             raise

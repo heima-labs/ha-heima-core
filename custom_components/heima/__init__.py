@@ -1,10 +1,12 @@
 """Home Assistant bootstrap for the Heima V3 process continuity owner."""
 
 import logging
+from asyncio import AbstractEventLoop
 from importlib import import_module
 from pathlib import Path
 from typing import Protocol
 
+from .v3.adapters.ha.active_sensor_cycle import HAActiveSensorCycle
 from .v3.adapters.ha.apply_websocket import register_apply_websocket
 from .v3.adapters.ha.binding_reader import HAStateRegistry
 from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocket
@@ -31,6 +33,7 @@ class _Hass(Protocol):
     bus: _HABus
     data: dict[str, object]
     states: HAStateRegistry
+    loop: AbstractEventLoop
 
 
 async def async_setup(hass: _Hass, config: object) -> bool:
@@ -56,6 +59,25 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         return False
     hass.data[DOMAIN] = runtime
 
+    active_sensor_cycle: HAActiveSensorCycle | None = None
+    stopping = False
+
+    def on_active_composition(preview) -> None:
+        def install_on_loop() -> None:
+            nonlocal active_sensor_cycle
+            if stopping:
+                return
+            try:
+                owner = HAActiveSensorCycle(hass, runtime, preview)
+                owner.start()
+                active_sensor_cycle = owner
+            except Exception:
+                _LOGGER.exception("Heima V3 active Sensor cycle installation failed")
+
+        hass.loop.call_soon_threadsafe(install_on_loop)
+
+    runtime.listen_active_composition(on_active_composition)
+
     if runtime.stored_composition is not None:
         if getattr(hass, "is_running", False):
             try:
@@ -73,6 +95,10 @@ async def async_setup(hass: _Hass, config: object) -> bool:
             hass.bus.async_listen_once(started_event, restage_when_started)
 
     async def stop(_event: object) -> None:
+        nonlocal stopping
+        stopping = True
+        if active_sensor_cycle is not None:
+            await active_sensor_cycle.aclose()
         await runtime.aclose()
 
     hass.bus.async_listen_once(stop_event, stop)

@@ -1,0 +1,316 @@
+"""The I1 motion binding reaches the production cycle and durable batch."""
+
+import asyncio
+from datetime import UTC, datetime
+from sqlite3 import connect
+from types import SimpleNamespace
+
+import pytest
+
+from custom_components.heima.v3.adapters.ha import active_sensor_cycle
+from custom_components.heima.v3.adapters.ha.active_sensor_cycle import (
+    HAActiveSensorCycle,
+)
+from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.runtime.change_set_preview import (
+    stage_change_set_preview,
+)
+from custom_components.heima.v3.runtime.sensor_assessment import AssessedSensorReading
+from tests.v3.adapters.ha.test_first_start_change_set import (
+    _change_set,
+    _states,
+    stage_first_start_change_set,
+)
+
+
+@pytest.mark.asyncio
+async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="motion-install",
+        change_set_fingerprint="motion-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states,
+        loop=asyncio.get_running_loop(),
+        is_running=True,
+    )
+    owner = HAActiveSensorCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        await owner.run_once()
+        states.get("binary_sensor.motion").state = "on"
+        states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+        await owner.run_once()
+        with connect(path) as connection:
+            records = connection.execute(
+                "SELECT kind, fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+            markers = connection.execute(
+                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+            ).fetchall()
+        assert [kind for kind, _ in records] == ["state", "state"]
+        assert len(markers) == 3
+        assert b'"source_id":"motion"' in records[0][1]
+        assert b'"correlation_id":"ha-sensor-' in records[0][1]
+        assert b'"value":false' in records[0][1]
+        assert b'"value":true' in records[1][1]
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_active_sensor_diagnostic_reaches_ha_log(tmp_path, monkeypatch, caplog):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="diagnostic-install",
+        change_set_fingerprint="diagnostic-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveSensorCycle(hass, runtime, runtime.active_composition)
+    monkeypatch.setattr(
+        owner._reader,
+        "assess",
+        lambda _sensor, _when: AssessedSensorReading(
+            False, None, None, ("device_class_drift",)
+        ),
+    )
+    try:
+        await owner.run_once()
+        assert any(
+            "device_class_drift" in record.getMessage() for record in caplog.records
+        )
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_failed_ha_read_aborts_cycle_and_blocks_reentry(tmp_path, monkeypatch):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="read-fault-install",
+        change_set_fingerprint="read-fault-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveSensorCycle(hass, runtime, runtime.active_composition)
+
+    def failed_read(_sensor, _when):
+        raise ValueError("HA read failed")
+
+    monkeypatch.setattr(owner._reader, "assess", failed_read)
+    try:
+        with pytest.raises(ValueError, match="HA read failed"):
+            await owner.run_once()
+        with pytest.raises(RuntimeError, match="closed or blocked"):
+            await owner.run_once()
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_facts_v1"
+            ).fetchone() == (0,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="listener-install",
+        change_set_fingerprint="listener-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    captured = {}
+
+    def track(_hass, entity_ids, callback):
+        captured["entities"] = entity_ids
+        captured["callback"] = callback
+        return lambda: captured.setdefault("unsubscribed", True)
+
+    monkeypatch.setattr(
+        active_sensor_cycle,
+        "import_module",
+        lambda name: (
+            SimpleNamespace(async_track_state_change_event=track)
+            if name == "homeassistant.helpers.event"
+            else SimpleNamespace(callback=lambda handler: handler)
+        ),
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveSensorCycle(hass, runtime, runtime.active_composition)
+    try:
+        owner.start()
+        assert captured["entities"] == ("binary_sensor.motion",)
+        await owner._task
+        states.get("binary_sensor.motion").state = "on"
+        states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+        captured["callback"](object())
+        await owner._task
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_facts_v1"
+            ).fetchone() == (2,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+    assert captured["unsubscribed"]
+
+
+@pytest.mark.asyncio
+async def test_closed_cycle_cannot_write_again(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="closed-install",
+        change_set_fingerprint="closed-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveSensorCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.aclose()
+        with pytest.raises(RuntimeError, match="closed or blocked"):
+            await owner.run_once()
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_facts_v1"
+            ).fetchone() == (0,)
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_clock_gap_blocks_sensor_cycle_until_durable_gap_owner_exists(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="clock-install",
+        change_set_fingerprint="clock-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveSensorCycle(hass, runtime, runtime.active_composition)
+    try:
+        owner._observe_clock(SimpleNamespace(gap=object()))
+        with pytest.raises(RuntimeError, match="Clock gap"):
+            await owner.run_once()
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_facts_v1"
+            ).fetchone() == (0,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="cancel-install",
+        change_set_fingerprint="cancel-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveSensorCycle(hass, runtime, runtime.active_composition)
+    original_wait = runtime.writer_host.wait
+    calls = 0
+
+    async def interrupted_wait(attempt):
+        nonlocal calls
+        calls += 1
+        completion = await original_wait(attempt)
+        if calls == 1:
+            raise asyncio.CancelledError
+        return completion
+
+    monkeypatch.setattr(runtime.writer_host, "wait", interrupted_wait)
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await owner.run_once()
+        assert calls == 2
+        assert runtime.writer_host.active is None
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_facts_v1"
+            ).fetchone() == (1,)
+        with pytest.raises(RuntimeError, match="closed or blocked"):
+            await owner.run_once()
+    finally:
+        await owner.aclose()
+        await runtime.aclose()

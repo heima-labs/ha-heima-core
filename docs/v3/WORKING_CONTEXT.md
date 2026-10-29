@@ -21,9 +21,10 @@ answer a specific historical question, never as bootstrap.
 
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
   isolated HA V3 lab on port 18823; the developer approved I1. The full V3
-  suite passed after consolidation 2: 4,498 tests (seed 3145). Ruff lint/format,
-  mypy on 278 sources and the before/after restart lab phases passed. Both lab users'
-  test tokens were revoked. Evidence: `testing/I1_LAB_ACCEPTANCE.md`.
+  suite passed after I2a: 4,505 tests. Ruff on changed files and mypy on 280
+  sources passed. The isolated HA V3 lab persisted a motion Sensor fact after
+  restart. Both I1 lab users' test tokens remain revoked. Evidence:
+  `testing/I1_LAB_ACCEPTANCE.md`, `testing/I2A_ACTIVE_SENSOR_CYCLE.md`.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
   supported Layer-4 semantic state generation, a staged Layer-2/4 source union,
@@ -50,10 +51,12 @@ generation from I1 and the existing Layer-0/2 mechanisms. Follow this order,
 one complete vertical slice per commit; report test-only-reachable modules
 before and after in every commit message:
 
-1. **I2a — active Sensor cycle:** own one HA state-event/initial-snapshot intake
+1. **I2a — active Sensor cycle:** completed. One HA state-event/initial-snapshot intake
    against the active generation; use the shared cycle clock, staged Sensor
-   reader/assessment, runner and durable batch. Persist a motion Sensor fact
-   through the production entry point. Keep read membership pinned per cycle.
+   reader/assessment, runner and durable batch. A motion fact persisted through
+   the production entry point in the isolated HA V3 lab. Read membership stays
+   pinned per cycle. Evidence: `testing/I2A_ACTIVE_SENSOR_CYCLE.md`.
+   Test-only-reachable modules: 115 → 92.
 2. **I2b — Actuator channel cycle:** feed the same cycle from frozen Actuator
    bindings, normalize light edges, emit and persist
    `actuator.channel_state.*` with CA4-166 source provenance. Handle unavailable
@@ -76,13 +79,14 @@ dependencies before implementation; do not add an unused generic mechanism.
 
 ## Next action
 
-Begin I2a: trace the existing production entry point, staged Sensor inventory,
-HA reader, cycle runner and durable writer; wire a motion fact end to end.
+Begin I2b: connect frozen Actuator channel bindings and light observations to
+the same active cycle and durable batch, preserving CA4-166 provenance.
 
 ## Known open work and limitations (not decisions)
 
-- Trusted HA freshness proof and exhaustive gap reporters (process interruption,
-  source age, queue overflow) are not wired; hot history cannot be certified complete.
+- The active Sensor cycle does not yet close the process interruption; Actuator,
+  source-age, clock and queue-overflow accounting await I2b/I2d. Hot history
+  cannot yet be certified complete.
 - Layer-3–7 validated consumer-binding exports do not exist yet; Layer-3
   source-use extraction is only a prerequisite
   (`testing/C1_CONSUMER_BINDING_READINESS.md`).
@@ -105,6 +109,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I2a: active HA Sensor intake and durable motion fact (115 → 92).
 - I1 consolidation 3: Layer 2 §6 has no concrete channel-binding catalog (115 → 115).
 - I1 consolidation 2: one runtime change-set staging path and HA-only snapshot (115 → 115).
 - I1 consolidation 1: mutmut review of admin wrappers and apply base/impact checks (115 → 115).
@@ -114,4 +119,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - I1c3 five-layer preview (133 → 128).
 - I1c2b complete candidate validate_edit (133 → 133).
 - I1c2a first-start Layer-2 candidate (139 → 133).
-- I1c1 Room validate_edit (139 → 139).
