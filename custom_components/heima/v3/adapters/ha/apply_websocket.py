@@ -56,7 +56,7 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
             if replay is not None:
                 connection.send_result(message["id"], _result(replay))
                 return
-            if runtime.stored_composition is not None:
+            if runtime.stored_composition is not None and runtime.active_composition is None:
                 connection.send_error(
                     message["id"], "not_ready", "Committed configuration has not been restaged"
                 )

@@ -30,7 +30,7 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
     websocket_api = import_module("homeassistant.components.websocket_api")
 
     def preview(_hass: object, connection: _Connection, message: _Message) -> None:
-        if runtime.stored_composition is not None:
+        if runtime.stored_composition is not None and runtime.active_composition is None:
             connection.send_error(
                 message["id"], "not_ready", "Committed configuration has not been restaged"
             )

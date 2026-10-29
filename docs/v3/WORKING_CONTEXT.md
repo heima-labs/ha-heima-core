@@ -41,7 +41,7 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound. From
   2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — I1d first-start apply (P-16)
+## Current slice — I1e restart restaging and active object queries (P-16)
 
 I1 is split into the following commits. The count starts at 139 test-only-reachable
 V3 modules (`scripts/v3_code_economy.py`); every commit records before and after.
@@ -76,17 +76,20 @@ new modules are introduced only where that path uses them:
    the Layer-2 fixed/variable producer registrations, Layer-4 empty semantic
    staging, and canonical empty Layer-3/5/6 staging. The impact record and
    field-level add diffs are returned to the caller.
-7. **I1d — `apply`:** the admin websocket restages the candidate against a fresh
+7. **I1d — completed locally:** the admin websocket restages the candidate against a fresh
    HA snapshot, verifies the reviewed fingerprint, and commits the five records
    through `storage/composed_generation_writer.py` and the serialized startup
    writer. SQL checks the base inside the transaction. In I1 there is no active
    evaluation cycle; the committed pointer installs at the idle event-loop
    boundary after durable completion. An exact in-process operation retry
    returns its first result.
-8. **I1e — restart reload:** startup consumes
-   `storage/restage_layer2_layer4_pair.py` and the Layer-2 archive restagers,
-   rebuilding the active generation from the committed manifest. The object
-   queries then read that validated active generation, never raw stored bytes.
+8. **I1e — restart reload and active queries:** after HA starts, startup
+   consumes `storage/restage_layer2_layer4_pair.py` and the Layer-2 archive
+   restagers with fresh HA snapshots. Empty Layer-3/5/6 archives must match
+   their canonical staged records. The five regenerated layer records and
+   prepared producer manifest must match the stored composition before the
+   pointer installs. `objects/list|get` read that active pointer, never raw
+   stored bytes.
 9. **I1f — isolated HA V3 lab:** a websocket lab script exercises admin and
    non-admin calls, room/motion Sensor/light Actuator preview and apply,
    stale base and fingerprint rejection, and restart `objects/get` identity.

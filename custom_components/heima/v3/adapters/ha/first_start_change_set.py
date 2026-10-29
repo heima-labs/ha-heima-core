@@ -50,7 +50,7 @@ _CHANNEL_FIELDS = frozenset(
         "hold_scope",
     }
 )
-_CORE_CHANNELS = (
+FIRST_START_CORE_CHANNEL_BINDINGS = (
     CoreChannelBinding("binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True),
 )
 
@@ -273,6 +273,6 @@ def stage_first_start_change_set(
         f"layer2-{digest}",
         definitions,
         snapshot,
-        core_channel_bindings=_CORE_CHANNELS,
+        core_channel_bindings=FIRST_START_CORE_CHANNEL_BINDINGS,
         core_unit_registry=build_core_unit_conversion_registry(frozenset(), ()),
     )

@@ -39,7 +39,7 @@ def _handler(monkeypatch, stored_composition=None):
     monkeypatch.setattr(session_websocket, "import_module", lambda _: api)
     hass = object()
     session_websocket.register_session_websocket(
-        hass, SimpleNamespace(stored_composition=stored_composition)
+        hass, SimpleNamespace(stored_composition=stored_composition, active_composition=None)
     )
     assert len(api.commands) == 1
     assert api.commands[0][0] is hass
@@ -87,12 +87,14 @@ def test_session_rejects_missing_authentication_or_unrestaged_manifest(monkeypat
 async def test_ha_setup_registers_session_and_closes_failed_registration(monkeypatch, tmp_path):
     const = ModuleType("homeassistant.const")
     const.EVENT_HOMEASSISTANT_STOP = "stop"
+    const.EVENT_HOMEASSISTANT_STARTED = "started"
     monkeypatch.setitem(sys.modules, "homeassistant", ModuleType("homeassistant"))
     monkeypatch.setitem(sys.modules, "homeassistant.const", const)
 
     class Runtime:
         def __init__(self):
             self.closed = False
+            self.stored_composition = None
 
         async def aclose(self):
             self.closed = True
@@ -103,6 +105,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
         return runtime
 
     monkeypatch.setattr(heima, "start_ha_runtime", start)
+    monkeypatch.setattr(heima, "restage_first_start_composition", lambda hass, owner: None)
     registered = []
     monkeypatch.setattr(
         heima, "register_session_websocket", lambda hass, owner: registered.append(owner)
@@ -137,3 +140,44 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     assert not await heima.async_setup(hass, {})
     assert runtime.closed
     assert "heima" not in hass.data
+
+
+@pytest.mark.asyncio
+async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_path):
+    const = ModuleType("homeassistant.const")
+    const.EVENT_HOMEASSISTANT_STOP = "stop"
+    const.EVENT_HOMEASSISTANT_STARTED = "started"
+    monkeypatch.setitem(sys.modules, "homeassistant", ModuleType("homeassistant"))
+    monkeypatch.setitem(sys.modules, "homeassistant.const", const)
+    runtime = SimpleNamespace(stored_composition=object(), aclose=lambda: None)
+
+    async def start(_path):
+        return runtime
+
+    monkeypatch.setattr(heima, "start_ha_runtime", start)
+    restaged = []
+    monkeypatch.setattr(
+        heima, "restage_first_start_composition", lambda hass, owner: restaged.append(owner)
+    )
+    for name in (
+        "register_session_websocket",
+        "register_object_websocket",
+        "register_validate_edit_websocket",
+        "register_preview_websocket",
+        "register_apply_websocket",
+    ):
+        monkeypatch.setattr(heima, name, lambda hass, owner: None)
+    listeners = {}
+    hass = SimpleNamespace(
+        config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
+        bus=SimpleNamespace(
+            async_listen_once=lambda event, callback: listeners.setdefault(event, callback)
+        ),
+        data={},
+        states=SimpleNamespace(get=lambda _entity_id: None),
+        is_running=False,
+    )
+    assert await heima.async_setup(hass, {})
+    assert restaged == []
+    listeners["started"](None)
+    assert restaged == [runtime]

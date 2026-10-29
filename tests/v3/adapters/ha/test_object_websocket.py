@@ -3,6 +3,10 @@
 from types import SimpleNamespace
 
 from custom_components.heima.v3.adapters.ha import object_websocket
+from custom_components.heima.v3.adapters.ha.first_start_change_set import (
+    stage_first_start_change_set,
+)
+from custom_components.heima.v3.adapters.ha.first_start_preview import stage_first_start_preview
 
 
 class _Connection:
@@ -42,12 +46,15 @@ class _WebsocketAPI:
         self.commands[handler.command_schema["type"]] = (hass, handler)
 
 
-def _commands(monkeypatch, stored_composition=None):
+def _commands(monkeypatch, stored_composition=None, active_composition=None):
     api = _WebsocketAPI()
     monkeypatch.setattr(object_websocket, "import_module", lambda _: api)
     hass = object()
     object_websocket.register_object_websocket(
-        hass, SimpleNamespace(stored_composition=stored_composition)
+        hass,
+        SimpleNamespace(
+            stored_composition=stored_composition, active_composition=active_composition
+        ),
     )
     assert set(api.commands) == {"heima/v3/objects/list", "heima/v3/objects/get"}
     return {name: handler for name, (_, handler) in api.commands.items()}, hass
@@ -87,3 +94,40 @@ def test_non_admin_rejects_before_runtime_and_unknown_kind_rejects(monkeypatch):
         (5, "invalid_format"),
         (6, "not_ready"),
     ]
+
+
+def test_active_object_queries_read_staged_room_and_manifest_id(monkeypatch):
+    change_set = {
+        "base_composed_generation_id": None,
+        "edits": [
+            {
+                "owner_layer": "layer2",
+                "object_kind": "room",
+                "object_id": "living",
+                "operation": "add",
+                "expected_fingerprint": None,
+                "payload": {
+                    "room_id": "living",
+                    "ha_area_id": None,
+                    "display_name": "Living",
+                    "floor": 0,
+                    "enclosure": "interior",
+                },
+            }
+        ],
+    }
+    registry = stage_first_start_change_set(
+        change_set, area_names={}, states=SimpleNamespace(get=lambda _entity_id: None)
+    )
+    active = stage_first_start_preview(registry)
+    commands, hass = _commands(monkeypatch, active_composition=active)
+    admin = _Connection()
+    commands["heima/v3/objects/list"](hass, admin, {"id": 7, "object_kind": "room"})
+    commands["heima/v3/objects/get"](
+        hass, admin, {"id": 8, "object_kind": "room", "object_id": "living"}
+    )
+    generation_id = active.producers.manifest.composed_generation_id
+    assert admin.results[0][1]["composed_generation_id"] == generation_id
+    assert admin.results[0][1]["objects"][0]["object_id"] == "living"
+    assert admin.results[1][1]["composed_generation_id"] == generation_id
+    assert admin.results[1][1]["object"] == admin.results[0][1]["objects"][0]

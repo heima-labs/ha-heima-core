@@ -10,6 +10,7 @@ from .v3.adapters.ha.binding_reader import HAStateRegistry
 from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocket
 from .v3.adapters.ha.object_websocket import register_object_websocket
 from .v3.adapters.ha.preview_websocket import register_preview_websocket
+from .v3.adapters.ha.restart_composition import restage_first_start_composition
 from .v3.adapters.ha.session_websocket import register_session_websocket
 from .v3.adapters.ha.startup import start_ha_runtime
 
@@ -34,7 +35,9 @@ class _Hass(Protocol):
 
 async def async_setup(hass: _Hass, config: object) -> bool:
     """Open the historical process gap before exposing V3 runtime state."""
-    stop_event = import_module("homeassistant.const").EVENT_HOMEASSISTANT_STOP
+    ha_const = import_module("homeassistant.const")
+    stop_event = ha_const.EVENT_HOMEASSISTANT_STOP
+    started_event = ha_const.EVENT_HOMEASSISTANT_STARTED
     path = Path(hass.config.path("heima_v3.sqlite3"))
     try:
         runtime = await start_ha_runtime(path)
@@ -52,6 +55,22 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         _LOGGER.exception("Heima V3 websocket registration failed")
         return False
     hass.data[DOMAIN] = runtime
+
+    if runtime.stored_composition is not None:
+        if getattr(hass, "is_running", False):
+            try:
+                restage_first_start_composition(hass, runtime)
+            except Exception:
+                _LOGGER.exception("Heima V3 stored composition restage failed")
+        else:
+
+            def restage_when_started(_event: object) -> None:
+                try:
+                    restage_first_start_composition(hass, runtime)
+                except Exception:
+                    _LOGGER.exception("Heima V3 stored composition restage failed")
+
+            hass.bus.async_listen_once(started_event, restage_when_started)
 
     async def stop(_event: object) -> None:
         await runtime.aclose()

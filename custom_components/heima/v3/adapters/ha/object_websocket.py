@@ -1,8 +1,12 @@
 """Layer-8 object queries over the currently installed composition."""
 
+import json
+from collections.abc import Mapping
 from importlib import import_module
 from typing import Protocol, TypedDict
 
+from ...contracts.canonical_json import canonical_json_bytes
+from .first_start_preview import FirstStartPreview
 from .startup import HAStartupRuntime
 
 _OBJECT_KINDS = frozenset(
@@ -51,31 +55,83 @@ class _GetMessage(_ListMessage):
     object_id: str
 
 
+def _objects(active: FirstStartPreview, kind: str) -> list[dict[str, object]]:
+    registry = active.registry
+    definitions: Mapping[str, object]
+    if kind == "room":
+        definitions = registry.rooms.by_id
+    elif kind == "opening":
+        definitions = registry.topology.by_opening_id
+    elif kind == "sensor":
+        definitions = registry.sensors.by_id
+    elif kind == "actuator":
+        definitions = registry.actuators.by_id
+    else:
+        return []
+    return [
+        {
+            "object_kind": kind,
+            "object_id": object_id,
+            "definition": json.loads(canonical_json_bytes(definition)),
+        }
+        for object_id, definition in sorted(definitions.items())
+    ]
+
+
 def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
-    """Expose first-start queries without treating durable bytes as active state."""
+    """Expose only staged active objects, never raw stored bytes."""
     websocket_api = import_module("homeassistant.components.websocket_api")
 
     def list_objects(_hass: object, connection: _Connection, message: _ListMessage) -> None:
         if message["object_kind"] not in _OBJECT_KINDS:
             connection.send_error(message["id"], "invalid_format", "Unknown object kind")
             return
-        if runtime.stored_composition is not None:
+        active = runtime.active_composition
+        if runtime.stored_composition is not None and active is None:
             connection.send_error(
                 message["id"], "not_ready", "Committed configuration has not been restaged"
             )
             return
-        connection.send_result(message["id"], {"composed_generation_id": None, "objects": []})
+        connection.send_result(
+            message["id"],
+            {
+                "composed_generation_id": (
+                    None if active is None else active.producers.manifest.composed_generation_id
+                ),
+                "objects": [] if active is None else _objects(active, message["object_kind"]),
+            },
+        )
 
     def get_object(_hass: object, connection: _Connection, message: _GetMessage) -> None:
         if message["object_kind"] not in _OBJECT_KINDS:
             connection.send_error(message["id"], "invalid_format", "Unknown object kind")
             return
-        if runtime.stored_composition is not None:
+        active = runtime.active_composition
+        if runtime.stored_composition is not None and active is None:
             connection.send_error(
                 message["id"], "not_ready", "Committed configuration has not been restaged"
             )
             return
-        connection.send_result(message["id"], {"composed_generation_id": None, "object": None})
+        connection.send_result(
+            message["id"],
+            {
+                "composed_generation_id": (
+                    None if active is None else active.producers.manifest.composed_generation_id
+                ),
+                "object": (
+                    None
+                    if active is None
+                    else next(
+                        (
+                            item
+                            for item in _objects(active, message["object_kind"])
+                            if item["object_id"] == message["object_id"]
+                        ),
+                        None,
+                    )
+                ),
+            },
+        )
 
     websocket_api.async_register_command(
         hass,

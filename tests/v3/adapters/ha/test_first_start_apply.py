@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from custom_components.heima.v3.adapters.ha import restart_composition
 from custom_components.heima.v3.adapters.ha.first_start_change_set import (
     stage_first_start_change_set,
 )
@@ -13,6 +14,7 @@ from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.storage.read_composed_generation import (
     read_latest_composed_generation,
 )
+from tests.v3.adapters.ha.test_first_start_change_set import _change_set, _states
 
 
 def _preview():
@@ -86,3 +88,40 @@ async def test_apply_checks_reviewed_fingerprint_before_sql_and_installs_after_c
             )
     finally:
         await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_restart_restages_manifest_before_exposing_active_generation(tmp_path, monkeypatch):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    preview = stage_first_start_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=_states())
+    )
+    try:
+        manifest = await runtime.commit_first_start(
+            preview,
+            actor_ref="admin-1",
+            operation_id="op-restart",
+            change_set_fingerprint="edit-set-1",
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+    finally:
+        await runtime.aclose()
+    restarted = await start_ha_runtime(path)
+    try:
+        assert restarted.stored_composition is not None
+        assert restarted.active_composition is None
+        area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+        monkeypatch.setattr(restart_composition, "import_module", lambda _name: area_registry)
+        hass = SimpleNamespace(states=_states())
+        restart_composition.restage_first_start_composition(hass, restarted)
+        assert restarted.active_composition is not None
+        assert restarted.active_composition.producers.manifest == manifest
+        assert restarted.active_composition.registry.sensors.by_id["motion"].fact_type == (
+            "occupancy.evidence.motion.motion"
+        )
+        assert restarted.active_composition.registry.actuators.by_id["lamp"].entity_id == (
+            "light.lamp"
+        )
+    finally:
+        await restarted.aclose()

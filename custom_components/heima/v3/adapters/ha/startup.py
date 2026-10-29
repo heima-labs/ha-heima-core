@@ -178,6 +178,17 @@ class HAStartupRuntime:
         """Only the fully staged and durably committed in-memory pointer."""
         return self._active_composition
 
+    def install_restaged_composition(self, preview: FirstStartPreview) -> None:
+        """Publish one verified stored image before websocket commands open."""
+        stored = self._stored_composition
+        if (
+            stored is None
+            or self._active_composition is not None
+            or preview.producers.manifest != stored.manifest
+        ):
+            raise ValueError("Restaged composition does not match startup manifest")
+        self._active_composition = preview
+
     def replay_first_start(
         self,
         operation_id: str,

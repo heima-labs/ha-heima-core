@@ -33,7 +33,7 @@ def register_session_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         if user is None:
             connection.send_error(message_id, "unauthorized", "HA authentication is required")
             return
-        if runtime.stored_composition is not None:
+        if runtime.stored_composition is not None and runtime.active_composition is None:
             connection.send_error(
                 message_id,
                 "not_ready",
