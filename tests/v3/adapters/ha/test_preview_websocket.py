@@ -1,0 +1,90 @@
+"""Preview websocket uses staged candidates and HA's admin gate."""
+
+from types import SimpleNamespace
+
+from custom_components.heima.v3.adapters.ha import preview_websocket
+
+
+class _Connection:
+    def __init__(self, admin=True):
+        self.user = SimpleNamespace(is_admin=admin)
+        self.results = []
+        self.errors = []
+
+    def send_result(self, message_id, result):
+        self.results.append((message_id, result))
+
+    def send_error(self, message_id, code, message):
+        self.errors.append((message_id, code, message))
+
+
+class _WebsocketAPI:
+    def __init__(self):
+        self.handler = None
+
+    def websocket_command(self, schema):
+        assert schema == {"type": "heima/v3/change_set/preview", "change_set": dict}
+        return lambda handler: handler
+
+    def require_admin(self, handler):
+        def guarded(hass, connection, message):
+            if not connection.user.is_admin:
+                connection.send_error(message["id"], "unauthorized", "Admin required")
+                return
+            handler(hass, connection, message)
+
+        return guarded
+
+    def async_register_command(self, hass, handler):
+        self.handler = handler
+
+
+def _room_change_set():
+    return {
+        "base_composed_generation_id": None,
+        "edits": [
+            {
+                "owner_layer": "layer2",
+                "object_kind": "room",
+                "object_id": "living",
+                "operation": "add",
+                "expected_fingerprint": None,
+                "payload": {
+                    "room_id": "living",
+                    "ha_area_id": None,
+                    "display_name": "Living",
+                    "floor": 0,
+                    "enclosure": "interior",
+                },
+            }
+        ],
+    }
+
+
+def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(monkeypatch):
+    api = _WebsocketAPI()
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+
+    def imported(name):
+        if name == "homeassistant.components.websocket_api":
+            return api
+        assert name == "homeassistant.helpers.area_registry"
+        return area_registry
+
+    monkeypatch.setattr(preview_websocket, "import_module", imported)
+    hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: None))
+    runtime = SimpleNamespace(stored_composition=None)
+    preview_websocket.register_preview_websocket(hass, runtime)
+    admin = _Connection()
+    api.handler(hass, admin, {"id": 1, "change_set": _room_change_set()})
+    result = admin.results[0][1]
+    assert result["errors"] == []
+    assert result["base_composed_generation_id"] is None
+    assert len(result["impact"]["candidate_layers"]) == 5
+    assert len(result["impact_fingerprint"]) == 64
+    assert result["changes"][0]["fields"]["floor"] == {"old": None, "new": 0}
+
+    user = _Connection(admin=False)
+    api.handler(hass, user, {"id": 2, "change_set": _room_change_set()})
+    assert user.errors[0][:2] == (2, "unauthorized")
+    assert user.results == []

@@ -113,6 +113,9 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     monkeypatch.setattr(
         heima, "register_validate_edit_websocket", lambda hass, owner: registered.append(owner)
     )
+    monkeypatch.setattr(
+        heima, "register_preview_websocket", lambda hass, owner: registered.append(owner)
+    )
     hass = SimpleNamespace(
         config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
         bus=SimpleNamespace(async_listen_once=lambda event, callback: None),
@@ -120,7 +123,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
         states=SimpleNamespace(get=lambda _entity_id: None),
     )
     assert await heima.async_setup(hass, {})
-    assert registered == [runtime, runtime, runtime]
+    assert registered == [runtime, runtime, runtime, runtime]
     assert hass.data["heima"] is runtime
 
     def fail(_hass, _runtime):

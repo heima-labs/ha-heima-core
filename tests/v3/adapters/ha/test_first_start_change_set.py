@@ -7,6 +7,7 @@ import pytest
 from custom_components.heima.v3.adapters.ha.first_start_change_set import (
     stage_first_start_change_set,
 )
+from custom_components.heima.v3.adapters.ha.first_start_preview import stage_first_start_preview
 
 
 def _edit(kind, object_id, payload):
@@ -109,3 +110,19 @@ def test_missing_light_and_stale_first_start_base_reject():
     change_set["base_composed_generation_id"] = "old"
     with pytest.raises(ValueError, match="base must be null"):
         stage_first_start_change_set(change_set, area_names={}, states=_states())
+
+
+def test_complete_preview_stages_five_layers_and_exact_producer_claims():
+    registry = stage_first_start_change_set(_change_set(), area_names={}, states=_states())
+    preview = stage_first_start_preview(registry)
+    assert tuple(record.ref.layer for record in preview.records) == (
+        "layer2",
+        "layer3",
+        "layer4",
+        "layer5",
+        "layer6",
+    )
+    assert preview.impact.base_composed_generation_id is None
+    assert preview.impact.entries == ()
+    assert preview.producers.manifest.layers == tuple(record.ref for record in preview.records)
+    assert len(preview.producers.composition.state_claims) == 5
