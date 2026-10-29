@@ -4,7 +4,7 @@ from importlib import import_module
 from typing import Protocol, TypedDict
 
 from .binding_reader import HAStateRegistry
-from .first_start_change_set import room_from_edit, stage_first_start_change_set
+from .first_start_change_set import stage_first_start_change_set
 from .startup import HAStartupRuntime
 
 
@@ -26,10 +26,11 @@ class _Connection(Protocol):
 class _Message(TypedDict):
     id: int
     edit: object
+    change_set: object
 
 
 def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
-    """Register the Room edit admission path; preview composes accepted edits later."""
+    """Validate an edit in its session change set against one candidate."""
     websocket_api = import_module("homeassistant.components.websocket_api")
 
     def validate_edit(_hass: object, connection: _Connection, message: _Message) -> None:
@@ -39,22 +40,34 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
             )
             return
         try:
-            room_from_edit(message["edit"])
+            change_set = message["change_set"]
+            if type(change_set) is not dict or type(change_set.get("edits")) is not list:
+                raise ValueError("Edit validation needs the session change set")
+            if message["edit"] not in change_set["edits"]:
+                raise ValueError("Edited object is absent from the session change set")
             area_registry = import_module("homeassistant.helpers.area_registry")
             areas = area_registry.async_get(hass).areas
             stage_first_start_change_set(
-                {"base_composed_generation_id": None, "edits": [message["edit"]]},
+                change_set,
                 area_names={area_id: area.name for area_id, area in areas.items()},
                 states=hass.states,
             )
         except (TypeError, ValueError) as error:
-            connection.send_result(message["id"], {"errors": [{"message": str(error)}]})
+            edit = message["edit"]
+            reference = (
+                {"object_kind": edit.get("object_kind"), "object_id": edit.get("object_id")}
+                if type(edit) is dict
+                else {}
+            )
+            connection.send_result(
+                message["id"], {"errors": [{**reference, "message": str(error)}]}
+            )
             return
         connection.send_result(message["id"], {"errors": []})
 
     websocket_api.async_register_command(
         hass,
         websocket_api.websocket_command(
-            {"type": "heima/v3/change_set/validate_edit", "edit": dict}
+            {"type": "heima/v3/change_set/validate_edit", "edit": dict, "change_set": dict}
         )(websocket_api.require_admin(validate_edit)),
     )

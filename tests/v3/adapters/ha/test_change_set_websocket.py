@@ -24,6 +24,7 @@ class _WebsocketAPI:
 
     def websocket_command(self, schema):
         assert schema["type"] == "heima/v3/change_set/validate_edit"
+        assert schema["change_set"] is dict
         return lambda handler: handler
 
     def require_admin(self, handler):
@@ -76,24 +77,37 @@ def _room_edit(**changes):
     }
 
 
+def _request(message_id, edit, *, edits=None):
+    return {
+        "id": message_id,
+        "edit": edit,
+        "change_set": {
+            "base_composed_generation_id": None,
+            "edits": [edit] if edits is None else edits,
+        },
+    }
+
+
 def test_room_add_uses_real_stager_and_ha_area_snapshot(monkeypatch):
     handler, hass = _registered(monkeypatch, areas={"area-living": SimpleNamespace(name="Living")})
     connection = _Connection()
     handler(
-        hass, connection, {"id": 1, "edit": _room_edit(ha_area_id="area-living", display_name=None)}
+        hass,
+        connection,
+        _request(1, _room_edit(ha_area_id="area-living", display_name=None)),
     )
     assert connection.results == [(1, {"errors": []})]
-    handler(hass, connection, {"id": 2, "edit": _room_edit(ha_area_id="missing")})
+    handler(hass, connection, _request(2, _room_edit(ha_area_id="missing")))
     assert "absent" in connection.results[1][1]["errors"][0]["message"]
 
 
 def test_invalid_room_shape_and_non_admin_reject_before_staging(monkeypatch):
     handler, hass = _registered(monkeypatch)
     admin = _Connection()
-    handler(hass, admin, {"id": 3, "edit": _room_edit(floor=True)})
+    handler(hass, admin, _request(3, _room_edit(floor=True)))
     assert "field type" in admin.results[0][1]["errors"][0]["message"]
     user = _Connection(admin=False)
-    handler(hass, user, {"id": 4, "edit": _room_edit()})
+    handler(hass, user, _request(4, _room_edit()))
     assert user.errors[0][:2] == (4, "unauthorized")
     assert user.results == []
 
@@ -101,5 +115,33 @@ def test_invalid_room_shape_and_non_admin_reject_before_staging(monkeypatch):
 def test_stored_manifest_cannot_be_validated_before_restage(monkeypatch):
     handler, hass = _registered(monkeypatch, stored=object())
     admin = _Connection()
-    handler(hass, admin, {"id": 5, "edit": _room_edit()})
+    handler(hass, admin, _request(5, _room_edit()))
     assert admin.errors[0][:2] == (5, "not_ready")
+
+
+def test_sensor_edit_is_validated_with_room_added_in_same_session(monkeypatch):
+    handler, hass = _registered(monkeypatch)
+    room = _room_edit()
+    sensor = {
+        "owner_layer": "layer2",
+        "object_kind": "sensor",
+        "object_id": "motion",
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": {
+            "sensor_id": "motion",
+            "entity_id": "binary_sensor.motion",
+            "where": {"scope": "room", "room_id": "living"},
+            "fact_type": "occupancy.evidence.motion.motion",
+            "mapping": {"on": True, "off": False},
+            "default": False,
+            "physical_evidence_admission": "immediate",
+            "correlation_group": "pir-living",
+            "recovery_observation": "observed",
+        },
+    }
+    connection = _Connection()
+    handler(hass, connection, _request(6, sensor, edits=[room, sensor]))
+    assert connection.results == [(6, {"errors": []})]
+    handler(hass, connection, _request(7, sensor, edits=[sensor]))
+    assert "room is not registered" in connection.results[1][1]["errors"][0]["message"]
