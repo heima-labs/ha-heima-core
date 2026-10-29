@@ -34,6 +34,7 @@ from ...runtime.fusion_stability import FusionDeadline
 from ...runtime.fusion_step import InputProducer
 from ...runtime.history_view_requirement_staging import EventBufferStream
 from ...runtime.in_process_continuity import InProcessContinuity
+from ...runtime.intake_evidence import CompleteIntakeEvidence
 from ...runtime.previous_cycle import PreviousCycleOwner
 from ...runtime.producer_staging import StaticStateClaim
 from ...runtime.queue_loss import LossStreamBinding
@@ -43,6 +44,7 @@ from ...runtime.state_buffer import StateTransitionBuffer
 from ...runtime.timing import AtJobScheduler
 from ...runtime.timing_clock import TimingClock
 from ...storage.accounting_inventory import AccountingInventory
+from ...storage.clock_gap_owner import ClockGapOwner
 from ...storage.loss_free_cycle_owner import LossFreeCycleOwner
 from .actuator_reader import (
     CoreObservedFacet,
@@ -75,6 +77,11 @@ class HAActiveCycle:
         sensors = preview.registry.sensors.sensors
         actuators = preview.registry.actuators.actuators
         channel_claims = actuator_channel_state_claims(preview.registry.actuators)
+        self._channel_binding_ids = tuple(
+            "actuator:" + actuator.actuator_id + ":" + channel.controlled_channel
+            for actuator in actuators
+            for channel in actuator.channels
+        )
         fusion_rules = preview.registry.fusions.rules
         manual_streams = tuple(
             sorted(
@@ -162,7 +169,7 @@ class HAActiveCycle:
         self._normalizer = ActuatorObservationEdgeNormalizer()
         self._accounting = AccountingInventory()
         self._run_id = uuid4().hex
-        self._clock_bad = False
+        self._gaps = ClockGapOwner(self._run_id, self._accounting, runtime.writer_host)
         self._scheduler = AtJobScheduler(AsyncioMonotonicTimer(hass.loop))
         self._clock = TimingClock(
             runtime.cycle_clock,
@@ -229,6 +236,8 @@ class HAActiveCycle:
         self._unsubscribe: Callable[[], None] | None = None
         self._blocked = False
         self._closed = False
+        self._closing_intake: CompleteIntakeEvidence | None = None
+        self._interruption_closed = False
 
     def _read_active(self):
         active = self._runtime.active_composition
@@ -240,12 +249,10 @@ class HAActiveCycle:
         return self._inventory
 
     def _observe_clock(self, comparison) -> None:
-        if comparison.gap is not None:
-            self._clock_bad = True
+        self._gaps.observe(comparison)
 
-    def _finish_clock(self, _tick) -> None:
-        if self._clock_bad:
-            raise RuntimeError("Clock gap requires durable continuity integration")
+    def _finish_clock(self, tick) -> None:
+        self._gaps.finish_at_cycle(tick)
 
     def start(self) -> None:
         """Subscribe only to the staged HA entities, then read the initial state."""
@@ -340,7 +347,11 @@ class HAActiveCycle:
             )
             for sensor in self._preview.registry.sensors.sensors
         }
+        intake: CompleteIntakeEvidence | None = None
         try:
+            channel_results: list[tuple[str, bool]] = []
+            if deadline is None and not self._hass.is_running:
+                raise ValueError("HA source health is invalid before intake")
             if deadline is None and any(
                 actuator.channels
                 for actuator in self._preview.registry.actuators.actuators
@@ -362,7 +373,7 @@ class HAActiveCycle:
                 )
                 for actuator in self._preview.registry.actuators.actuators:
                     for channel in actuator.channels:
-                        HAActuatorChannelReader(
+                        reader = HAActuatorChannelReader(
                             self._preview.registry.actuators,
                             actuator.actuator_id,
                             channel.controlled_channel,
@@ -372,9 +383,19 @@ class HAActiveCycle:
                             extract=extract_binary_light_state,
                             states=self._hass.states,
                             ingress=ingress,
-                        ).read(lease.tick.when)
+                        )
+                        reader.read(lease.tick.when)
+                        channel_results.append(
+                            (
+                                "actuator:"
+                                + actuator.actuator_id
+                                + ":"
+                                + channel.controlled_channel,
+                                reader.available,
+                            )
+                        )
             if deadline is None:
-                collect_active_intake(
+                intake = collect_active_intake(
                     cycle_id=lease.state.cycle_id,
                     capture_barrier=lambda: self._runner.capture_after_intake(lease),
                     current_inventory=self._current_inventory,
@@ -384,6 +405,8 @@ class HAActiveCycle:
                         .available
                     ),
                     source_health=lambda: self._hass.is_running,
+                    other_binding_ids=self._channel_binding_ids,
+                    other_results=tuple(channel_results),
                 )
             else:
                 self._runner.capture_after_intake(lease)
@@ -411,6 +434,13 @@ class HAActiveCycle:
         finally:
             self._cycle_batch = None
         try:
+            while (gap_attempt := self._gaps.dispatch()) is not None:
+                gap_completion = await self._runtime.writer_host.wait(gap_attempt)
+                self._gaps.settle(gap_attempt, gap_completion)
+                if gap_completion.error is not None:
+                    raise RuntimeError(
+                        "Clock gap boundary was not committed"
+                    ) from gap_completion.error
             batch.seal(
                 completed, completed_at=self._clock.read_execution().cycle_instant
             )
@@ -426,6 +456,15 @@ class HAActiveCycle:
                 raise RuntimeError(
                     "Active Sensor batch was not committed"
                 ) from completion.error
+            if intake is not None and not self._interruption_closed:
+                if self._closing_intake is None:
+                    self._closing_intake = intake
+                try:
+                    await self._runtime.close_interruption(self._closing_intake)
+                except Exception:
+                    _LOGGER.exception("Heima V3 process interruption closure pending")
+                else:
+                    self._interruption_closed = True
         except BaseException:
             self._blocked = True
             raise

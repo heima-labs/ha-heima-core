@@ -3,7 +3,7 @@
 import asyncio
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from sqlite3 import connect
 from types import SimpleNamespace
 
@@ -14,6 +14,7 @@ from custom_components.heima.v3.adapters.ha.active_cycle import (
     HAActiveCycle,
 )
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.change_set_preview import (
@@ -30,6 +31,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
 )
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.sensor_assessment import AssessedSensorReading
+from custom_components.heima.v3.runtime.timing_clock import ClockSample
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
     _states,
@@ -72,8 +74,16 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
             markers = connection.execute(
                 "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
             ).fetchall()
+            closure = connection.execute(
+                "SELECT closed_cycle_id, open_slot FROM process_interruptions_v1"
+            ).fetchone()
+            intake = connection.execute(
+                "SELECT binding_count, cycle_id FROM process_interruption_closures_v1"
+            ).fetchone()
         assert [kind for kind, _ in records] == ["state", "state", "state"]
         assert len(markers) == 3
+        assert closure == (markers[0][0], None)
+        assert intake == (2, markers[0][0])
         motion = [
             record["fact"]
             for _, data in records
@@ -349,6 +359,118 @@ async def test_observation_only_actuator_without_channel_does_not_need_manual_st
 
 
 @pytest.mark.asyncio
+async def test_unreadable_channel_is_counted_and_does_not_hold_process_gap_open(
+    tmp_path,
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    states.get("light.lamp").state = "unavailable"
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="unavailable-install",
+        change_set_fingerprint="unavailable-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        with connect(path) as connection:
+            gap = connection.execute(
+                "SELECT closed_cycle_id, open_slot FROM process_interruptions_v1"
+            ).fetchone()
+            bindings = connection.execute(
+                "SELECT binding_count FROM process_interruption_closures_v1"
+            ).fetchone()
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1"
+            ).fetchall()
+        assert gap == (1, None)
+        assert bindings == (2,)
+        channel = next(
+            fact
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"].startswith(
+                "actuator.channel_state."
+            )
+        )
+        assert channel["how"]["available"] is False
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    candidate = stage_first_start_change_set(
+        _change_set(), area_names={}, states=states
+    )
+    runtime = await start_ha_runtime(path)
+    preview = stage_change_set_preview(candidate)
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="restart-install",
+        change_set_fingerprint="restart-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    first = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await first.run_once()
+    finally:
+        await first.aclose()
+        await runtime.aclose()
+
+    restarted = await start_ha_runtime(path)
+    try:
+        with connect(path) as connection:
+            before = connection.execute(
+                "SELECT open_slot FROM process_interruptions_v1 ORDER BY interruption_id"
+            ).fetchall()
+        assert before == [(None,), (1,)]
+        assert restarted.stored_composition is not None
+        restored = stage_change_set_preview(
+            candidate, manifest=restarted.stored_composition.manifest
+        )
+        restarted.install_restaged_composition(restored)
+        second = HAActiveCycle(hass, restarted, restarted.active_composition)
+        try:
+            await second.run_once()
+        finally:
+            await second.aclose()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT closed_at, open_slot FROM process_interruptions_v1 "
+                "ORDER BY interruption_id"
+            ).fetchall()
+            closures = connection.execute(
+                "SELECT binding_count FROM process_interruption_closures_v1 "
+                "ORDER BY interruption_id"
+            ).fetchall()
+        assert len(rows) == 2
+        assert all(
+            closed_at is not None and open_slot is None for closed_at, open_slot in rows
+        )
+        assert closures == [(2,), (2,)]
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
 async def test_active_sensor_diagnostic_reaches_ha_log(tmp_path, monkeypatch, caplog):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
@@ -513,7 +635,9 @@ async def test_closed_cycle_cannot_write_again(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_clock_gap_blocks_sensor_cycle_until_durable_gap_owner_exists(tmp_path):
+async def test_clock_gap_boundaries_are_durable_before_changed_cycle_batch(
+    tmp_path, monkeypatch
+):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -532,14 +656,33 @@ async def test_clock_gap_blocks_sensor_cycle_until_durable_gap_owner_exists(tmp_
         states=states, loop=asyncio.get_running_loop(), is_running=True
     )
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    first = datetime.now(UTC)
+    shifted = first + timedelta(seconds=10)
+    samples = iter(
+        (
+            ClockSample(format_instant(first), 0),
+            ClockSample(format_instant(first), 0),
+            ClockSample(format_instant(shifted), 1_000_000_000),
+            ClockSample(format_instant(shifted), 1_000_000_000),
+        )
+    )
+    monkeypatch.setattr(owner._clock._source, "sample", lambda: next(samples))
     try:
-        owner._observe_clock(SimpleNamespace(gap=object()))
-        with pytest.raises(RuntimeError, match="Clock gap"):
-            await owner.run_once()
+        await owner.run_once()
+        await owner.run_once()
         with connect(path) as connection:
-            assert connection.execute(
-                "SELECT count(*) FROM cycle_facts_v1"
-            ).fetchone() == (0,)
+            boundaries = connection.execute(
+                "SELECT boundary, when_utc FROM clock_gap_boundaries_v1 "
+                "ORDER BY boundary DESC"
+            ).fetchall()
+            markers = connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone()
+        assert boundaries == [
+            ("opening", format_instant(first)),
+            ("closing", format_instant(shifted)),
+        ]
+        assert markers == (2,)
     finally:
         await owner.aclose()
         await runtime.aclose()

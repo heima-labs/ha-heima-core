@@ -14,6 +14,8 @@ def collect_active_intake(
     current_inventory: Callable[[], StagedReadBindingInventory],
     read_sensor: Callable[[StagedSensorRead], bool],
     source_health: Callable[[], bool],
+    other_binding_ids: tuple[str, ...] = (),
+    other_results: tuple[tuple[str, bool], ...] = (),
 ) -> CompleteIntakeEvidence:
     """Collect exact membership while the composed owner holds one cycle view.
 
@@ -42,11 +44,15 @@ def collect_active_intake(
     collector = HAIntakeCollector(
         cycle_id=cycle_id,
         generation_id=inventory.generation_id,
-        staged_binding_ids=inventory.binding_ids,
+        staged_binding_ids=inventory.binding_ids + other_binding_ids,
     )
     for sensor in inventory.sensors:
         available = read_sensor(sensor)
-        collector.record(cycle_id=cycle_id, binding_id=sensor.sensor_id, available=available)
+        collector.record(
+            cycle_id=cycle_id, binding_id=sensor.sensor_id, available=available
+        )
+    for binding_id, available in other_results:
+        collector.record(cycle_id=cycle_id, binding_id=binding_id, available=available)
     healthy_after = source_health()
     if type(healthy_after) is not bool:
         raise TypeError("HA source health must be boolean")

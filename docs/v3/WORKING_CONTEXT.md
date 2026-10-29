@@ -21,12 +21,13 @@ answer a specific historical question, never as bootstrap.
 
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
   isolated HA V3 lab on port 18823; the developer approved I1. The full V3
-  suite passed after I2c: 4,511 tests. Ruff on changed files and mypy on 279
+  suite passed after I2d1: 4,514 tests. Ruff on changed files and mypy on 279
   sources passed. The isolated HA V3 lab persisted initial motion Sensor and
   Actuator channel-state facts after restart. Both I1 lab users' test tokens
   remain revoked. Evidence: `testing/I1_LAB_ACCEPTANCE.md`,
   `testing/I2A_ACTIVE_SENSOR_CYCLE.md`, `testing/I2B_ACTUATOR_CHANNEL_CYCLE.md`,
-  `testing/I2C_FUSION_ACTIVE_CYCLE.md`.
+  `testing/I2C_FUSION_ACTIVE_CYCLE.md`,
+  `testing/I2D1_PROCESS_AND_CLOCK_GAPS.md`.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
   supported Layer-4 semantic state generation, a staged Layer-2/4 source union,
@@ -70,10 +71,14 @@ before and after in every commit message:
    durable cycle. An elapsed deadline runs a targeted cycle without an HA
    read. The I1 lab manifest's empty Fusion DAG remains valid. Evidence:
    `testing/I2C_FUSION_ACTIVE_CYCLE.md`. Test-only-reachable modules: 84 → 73.
-4. **I2d — continuity, retry and restart:** connect the active cycle receipt to
-   process-gap closure only after a complete intake; bind clock/source gaps and
-   bounded durable queue overflow to the same writer. Rehydrate/restage on
-   restart without claiming continuity across the interruption.
+4. **I2d — continuity, retry and restart:** split at the durable accounting
+   boundaries, one commit per part. **I2d1 complete:** exact Sensor/Actuator
+   intake closes the process interruption after the matched cycle receipt;
+   clock boundaries are durably settled, and a restart opens a new gap.
+   Evidence: `testing/I2D1_PROCESS_AND_CLOCK_GAPS.md` (73 → 73).
+   **I2d2:** integrate queue overflow/loss metadata with the active writer.
+   **I2d3:** install periodic clock/watermark accounting and source-age expiry
+   for any staged consumer with that rule; verify restart and retry behavior.
 5. **I2e — isolated HA V3 acceptance:** exercise movement, light edge and
    restart on port 18823; inspect persisted facts, CA4-166 provenance and
    process-gap opening/closure. Run focused tests, full V3 suite, Ruff and mypy;
@@ -84,15 +89,16 @@ dependencies before implementation; do not add an unused generic mechanism.
 
 ## Next action
 
-Begin I2d: close the process interruption only after a complete, durably
-acknowledged active intake. Connect clock/source gaps and queue overflow to
-their durable accounting, then verify restart behavior without claiming
-continuity through the interruption.
+Begin I2d2: replace the active cycle's loss-free-only writer path with a
+bounded owner that commits stream/global overflow markers with retained facts.
+Do not close a global overflow epoch or assert recovered baselines without the
+fresh intake and durable accounting proof required by Layer 0 §4.6.
 
 ## Known open work and limitations (not decisions)
 
-- The active HA cycle does not yet close the process interruption; source-age,
-  clock and queue-overflow accounting await I2d. Hot history
+- The active HA cycle closes the process interruption after complete durable
+  intake and writes clock corrections; periodic watermark, source-age and
+  queue-overflow accounting remain in I2d. Hot history
   cannot yet be certified complete.
 - Layer-3–7 validated consumer-binding exports do not exist yet; Layer-3
   source-use extraction is only a prerequisite
@@ -116,6 +122,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I2d1: exact intake, durable process closure, clock boundaries (73 → 73).
 - I2c: staged Fusion and elapsed callback use the active cycle and writer (84 → 73).
 - I2b: Actuator channel fact shares active HA cycle and durable batch (92 → 84).
 - I2a: active HA Sensor intake and durable motion fact (115 → 92).
@@ -125,4 +132,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - I1f isolated HA V3 lab acceptance and active Sensor query fix (115 → 115).
 - I1e restart restaging and active object queries (127 → 115).
 - I1d atomic first-install apply and active pointer (128 → 127).
-- I1c3 five-layer preview (133 → 128).

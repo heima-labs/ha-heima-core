@@ -136,6 +136,12 @@ class HAActuatorChannelReader:
         self._states = states
         self._ingress = ingress
         self._blocked = False
+        self._available = False
+
+    @property
+    def available(self) -> bool:
+        """Availability of this reader's latest explicit current-cycle result."""
+        return self._available
 
     def read(self, when: EvidenceInstant) -> AcceptedStateTransition | None:
         """Admit one current HA report; no raw State or attributes are retained."""
@@ -176,9 +182,11 @@ class HAActuatorChannelReader:
             observation = CanonicalChannelObservation(
                 self._actuator_id, self._controlled_channel, tuple(canonical), when
             )
-            return self._ingress.observe(
+            result = self._ingress.observe(
                 observation, VerifiedObservationOrigin("unknown", "none")
             )
+            self._available = True
+            return result
         except Exception:
             self._blocked = True
             raise
