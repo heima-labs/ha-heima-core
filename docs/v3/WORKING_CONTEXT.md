@@ -43,7 +43,7 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound. From
   2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — I1 consolidation 2/3 completed; I2 follows
+## Current slice — I1 consolidation complete; I2 follows
 
 The developer approved I1. Before I2, consolidate it in three separate commits:
 
@@ -57,20 +57,20 @@ The developer approved I1. Before I2, consolidate it in three separate commits:
    First-install behavior and tests are unchanged; no replace/remove or
    non-null base support. Evidence: `testing/I1_CONSOLIDATION_RUNTIME_CHANGE_SET.md`.
    Test-only-reachable modules: 115 → 115.
-3. **I1 consolidation 3 — core channel bindings:** next. Inspect Layer 2 §6. If its
-   core catalog is closed, consume it in place of
-   `FIRST_START_CORE_CHANNEL_BINDINGS`; otherwise keep the constant and record
-   why in the commit. One commit.
+3. **I1 consolidation 3 — core channel bindings:** completed. Layer 2 §6.1
+   requires closed core registries but does not enumerate a concrete binding
+   catalog. Retained `FIRST_START_CORE_CHANNEL_BINDINGS`. Evidence:
+   `testing/I1_CONSOLIDATION_CHANNEL_BINDINGS.md`. Test-only-reachable modules:
+   115 → 115.
 
 Then write the I2 slice breakdown here before I2 code. Follow I2 in
 `DEVELOPMENT_PLAN.md`; stop after isolated HA V3 laboratory acceptance.
 
 ## Next action
 
-Perform consolidation 3. Read Layer 2 §6 to determine whether the core
-Actuator-channel binding catalog is closed. Reuse it if present; otherwise
-keep the first-install constant and state why in the commit. Then write the
-I2 slice breakdown here before I2 code.
+Write the I2 slice breakdown here before I2 code. Then implement one slice per
+commit, reporting test-only-reachable modules before and after in each commit.
+Stop after isolated HA V3 laboratory acceptance.
 
 ## Known open work and limitations (not decisions)
 
@@ -98,6 +98,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I1 consolidation 3: Layer 2 §6 has no concrete channel-binding catalog (115 → 115).
 - I1 consolidation 2: one runtime change-set staging path and HA-only snapshot (115 → 115).
 - I1 consolidation 1: mutmut review of admin wrappers and apply base/impact checks (115 → 115).
 - I1f isolated HA V3 lab acceptance and active Sensor query fix (115 → 115).
@@ -107,4 +108,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - I1c2b complete candidate validate_edit (133 → 133).
 - I1c2a first-start Layer-2 candidate (139 → 133).
 - I1c1 Room validate_edit (139 → 139).
-- I1b first-start object queries and admin gate (139 → 139).
