@@ -1,18 +1,25 @@
-"""HA lifecycle boundary for the durable V3 process interruption opening."""
+"""HA lifecycle boundary for durable V3 startup and composition commits."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from sqlite3 import Connection
 
+from ...contracts.canonical_json import canonical_json_bytes
 from ...contracts.cycle_commit import CycleCommitMarker
-from ...contracts.instants import EvidenceInstant
+from ...contracts.generations import ComposedGenerationManifest
+from ...contracts.instants import EvidenceInstant, format_instant
 from ...contracts.recovery_view import RecoveryTargetSnapshot
 from ...runtime.clock import CycleClock
+from ...runtime.composed_impact import validate_composed_impact_confirmation
 from ...runtime.intake_evidence import CompleteIntakeEvidence
 from ...runtime.previous_cycle import PreviousCycleOwner
 from ...runtime.recovery_confirmation import PendingRecoveryTransition
 from ...storage.accounting_inventory import AccountingInventory
+from ...storage.composed_generation_writer import ComposedGenerationWriter
 from ...storage.historical_result import HistoricalReadResult
 from ...storage.history_maintenance import HistoryMaintenanceResult, MaintainHistory
 from ...storage.history_record_selection import prepare_history_query_index
@@ -30,7 +37,11 @@ from ...storage.sqlite_clean_shutdown import (
     restore_clean_cycle_snapshot,
 )
 from ...storage.sqlite_clock_gaps import prepare_clock_gap_schema
-from ...storage.sqlite_composed_generation import prepare_composed_generation_schema
+from ...storage.sqlite_composed_generation import (
+    ComposedGenerationWrite,
+    ConfirmedComposedGenerationWrite,
+    prepare_composed_generation_schema,
+)
 from ...storage.sqlite_continuity_watermark import prepare_continuity_watermark_schema
 from ...storage.sqlite_cycle_batch import prepare_cycle_batch_schema
 from ...storage.sqlite_global_queue_closure import prepare_global_queue_closure_schema
@@ -51,6 +62,7 @@ from ...storage.sqlite_transactions import SQLiteTransactionWriter
 from ...storage.startup_interruption_gate import StartupInterruptionGate
 from ...storage.writer_host import SQLiteWriterHost, TransactionResult
 from .clock_recurrence import ProducerAccountingState
+from .first_start_preview import FirstStartPreview, stage_first_start_preview
 from .orderly_stop import HAOrderlyStop
 
 _REQUIRED_TABLES = frozenset(
@@ -149,11 +161,113 @@ class HAStartupRuntime:
         self._prehydration_attempted = False
         self._closing_intake: CompleteIntakeEvidence | None = None
         self._closure_failed = False
+        self._composition_writer = ComposedGenerationWriter(host)
+        self._composition_lock = asyncio.Lock()
+        self._active_composition: FirstStartPreview | None = None
+        self._first_start_operation: (
+            tuple[str, str, str, str | None, ComposedGenerationManifest] | None
+        ) = None
 
     @property
     def stored_composition(self) -> UnvalidatedComposition | None:
         """Persistence snapshot only; callers must stage all layers before activation."""
         return self._stored_composition
+
+    @property
+    def active_composition(self) -> FirstStartPreview | None:
+        """Only the fully staged and durably committed in-memory pointer."""
+        return self._active_composition
+
+    def replay_first_start(
+        self,
+        operation_id: str,
+        change_set_fingerprint: str,
+        actor_ref: str,
+        reviewed_fingerprint: str | None,
+    ) -> ComposedGenerationManifest | None:
+        """Return an exact in-process retry before reading changed HA snapshots."""
+        previous = self._first_start_operation
+        if previous is None:
+            return None
+        if previous[0] != operation_id:
+            return None
+        if previous[:4] != (operation_id, change_set_fingerprint, actor_ref, reviewed_fingerprint):
+            raise ValueError("Operation id was already used for another request")
+        return previous[4]
+
+    async def commit_first_start(
+        self,
+        preview: FirstStartPreview,
+        *,
+        actor_ref: str,
+        operation_id: str,
+        change_set_fingerprint: str,
+        reviewed_fingerprint: str | None,
+    ) -> ComposedGenerationManifest:
+        """Commit once through the serialized writer, then install at the idle boundary.
+
+        I1 has no running evaluation cycle yet. The event-loop turn after the
+        durable completion is its quiescent configuration boundary.
+        """
+        if not actor_ref or not operation_id:
+            raise ValueError("Apply needs an authenticated actor and operation id")
+        async with self._composition_lock:
+            previous = self._first_start_operation
+            if previous is not None and previous[:4] == (
+                operation_id,
+                change_set_fingerprint,
+                actor_ref,
+                reviewed_fingerprint,
+            ):
+                return previous[4]
+            if previous is not None and previous[0] == operation_id:
+                raise ValueError("Operation id was already used for another request")
+            if self._stored_composition is not None or self._active_composition is not None:
+                raise ValueError("First-start change set base is no longer active")
+            validate_composed_impact_confirmation(None, preview.impact, reviewed_fingerprint)
+            manifest = ComposedGenerationManifest(
+                "composed-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
+                None,
+                tuple(record.ref for record in preview.records),
+                preview.impact.fingerprint,
+                (),
+                actor_ref,
+                format_instant(datetime.now(UTC)),
+            )
+            committed = stage_first_start_preview(preview.registry, manifest=manifest)
+            operation = ConfirmedComposedGenerationWrite(
+                ComposedGenerationWrite(manifest, committed.records, ()),
+                committed.impact,
+                reviewed_fingerprint,
+            )
+            attempt = self._composition_writer.dispatch(operation)
+            try:
+                completion = await self._host.wait(attempt)
+            except BaseException:
+                completion = await self._host.wait(attempt)
+                self._composition_writer.settle(attempt, completion)
+                if completion.error is None:
+                    self._active_composition = committed
+                    self._first_start_operation = (
+                        operation_id,
+                        change_set_fingerprint,
+                        actor_ref,
+                        reviewed_fingerprint,
+                        manifest,
+                    )
+                raise
+            self._composition_writer.settle(attempt, completion)
+            if completion.error is not None:
+                raise RuntimeError("V3 composed generation commit failed") from completion.error
+            self._active_composition = committed
+            self._first_start_operation = (
+                operation_id,
+                change_set_fingerprint,
+                actor_ref,
+                reviewed_fingerprint,
+                manifest,
+            )
+            return manifest
 
     @property
     def durable_clock_floor(self) -> EvidenceInstant | None:

@@ -73,7 +73,7 @@ def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(monkeyp
 
     monkeypatch.setattr(preview_websocket, "import_module", imported)
     hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: None))
-    runtime = SimpleNamespace(stored_composition=None)
+    runtime = SimpleNamespace(stored_composition=None, active_composition=None)
     preview_websocket.register_preview_websocket(hass, runtime)
     admin = _Connection()
     api.handler(hass, admin, {"id": 1, "change_set": _room_change_set()})

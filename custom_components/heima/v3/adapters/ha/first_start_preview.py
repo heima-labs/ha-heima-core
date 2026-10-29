@@ -43,7 +43,9 @@ class FirstStartPreview:
     producers: PreparedStateProducerGeneration
 
 
-def stage_first_start_preview(registry: RegistryCandidate) -> FirstStartPreview:
+def stage_first_start_preview(
+    registry: RegistryCandidate, *, manifest: ComposedGenerationManifest | None = None
+) -> FirstStartPreview:
     """Complete five-layer empty-owner staging without installing a pointer."""
     semantic = stage_semantic_static_candidate(
         registry, (), core_versions={}, indirect_contracts=()
@@ -57,15 +59,22 @@ def stage_first_start_preview(registry: RegistryCandidate) -> FirstStartPreview:
     refs = tuple(record.ref for record in records)
     impact = stage_composed_impact(None, refs, ())
     composed_id = "composed-" + sha256(canonical_json_bytes(refs)).hexdigest()
-    manifest = ComposedGenerationManifest(
-        composed_id,
-        None,
-        refs,
-        impact.fingerprint,
-        (),
-        "heima.preview",
-        format_instant(datetime.now(UTC)),
-    )
+    if manifest is None:
+        manifest = ComposedGenerationManifest(
+            composed_id,
+            None,
+            refs,
+            impact.fingerprint,
+            (),
+            "heima.preview",
+            format_instant(datetime.now(UTC)),
+        )
+    elif (
+        manifest.previous_composed_generation_id is not None
+        or manifest.layers != refs
+        or manifest.impact_fingerprint != impact.fingerprint
+    ):
+        raise ValueError("Commit manifest differs from first-start preview")
     staged_semantic = stage_semantic_state_generation(registry, semantic, manifest)
     core = tuple(
         FixedStateProducerRegistration(

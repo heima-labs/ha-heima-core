@@ -41,7 +41,7 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound. From
   2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — I1c3 composed first-start preview (P-16)
+## Current slice — I1d first-start apply (P-16)
 
 I1 is split into the following commits. The count starts at 139 test-only-reachable
 V3 modules (`scripts/v3_code_economy.py`); every commit records before and after.
@@ -71,15 +71,18 @@ new modules are introduced only where that path uses them:
    the target edit and the complete first-start change set, then stages the
    candidate so Room, Opening, Sensor and Actuator references resolve together.
    Validation errors carry the requested object's reference.
-6. **I1c3 — `preview`:** the admin websocket stages the five-layer composition
+6. **I1c3 — completed locally:** the admin websocket stages the five-layer composition
    without a write. It consumes `runtime/composed_semantic_state_generation.py`,
    the Layer-2 fixed/variable producer registrations, Layer-4 empty semantic
    staging, and canonical empty Layer-3/5/6 staging. The impact record and
    field-level add diffs are returned to the caller.
-7. **I1d — `apply`:** preview consumes `runtime/composed_impact.py`; apply
-   consumes `storage/composed_generation_writer.py` and the existing serialized
-   writer through startup. CAS, impact confirmation and the cycle-boundary
-   pointer swap are tested together.
+7. **I1d — `apply`:** the admin websocket restages the candidate against a fresh
+   HA snapshot, verifies the reviewed fingerprint, and commits the five records
+   through `storage/composed_generation_writer.py` and the serialized startup
+   writer. SQL checks the base inside the transaction. In I1 there is no active
+   evaluation cycle; the committed pointer installs at the idle event-loop
+   boundary after durable completion. An exact in-process operation retry
+   returns its first result.
 8. **I1e — restart reload:** startup consumes
    `storage/restage_layer2_layer4_pair.py` and the Layer-2 archive restagers,
    rebuilding the active generation from the committed manifest. The object

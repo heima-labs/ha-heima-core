@@ -35,6 +35,9 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                 message["id"], "not_ready", "Committed configuration has not been restaged"
             )
             return
+        if runtime.active_composition is not None:
+            connection.send_error(message["id"], "conflict", "First-start base is no longer active")
+            return
         try:
             area_registry = import_module("homeassistant.helpers.area_registry")
             areas = area_registry.async_get(hass).areas

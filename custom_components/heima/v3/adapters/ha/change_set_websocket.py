@@ -39,6 +39,9 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                 message["id"], "not_ready", "Committed configuration has not been restaged"
             )
             return
+        if runtime.active_composition is not None:
+            connection.send_error(message["id"], "conflict", "First-start base is no longer active")
+            return
         try:
             change_set = message["change_set"]
             if type(change_set) is not dict or type(change_set.get("edits")) is not list:

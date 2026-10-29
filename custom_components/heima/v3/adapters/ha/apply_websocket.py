@@ -1,0 +1,105 @@
+"""Authenticated first-install composed apply through the HA websocket API."""
+
+from hashlib import sha256
+from importlib import import_module
+from typing import Protocol, TypedDict
+
+from ...contracts.canonical_json import canonical_json_bytes
+from ...contracts.generations import ComposedGenerationManifest
+from .binding_reader import HAStateRegistry
+from .first_start_change_set import stage_first_start_change_set
+from .first_start_preview import stage_first_start_preview
+from .startup import HAStartupRuntime
+
+
+class _HAUser(Protocol):
+    id: str
+    is_admin: bool
+
+
+class _Hass(Protocol):
+    states: HAStateRegistry
+
+
+class _Connection(Protocol):
+    user: _HAUser | None
+
+    def send_result(self, message_id: int, result: object) -> None: ...
+    def send_error(self, message_id: int, code: str, message: str) -> None: ...
+
+
+class _Message(TypedDict):
+    id: int
+    change_set: dict[str, object]
+    impact_fingerprint: object
+    operation_id: str
+
+
+def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
+    """Register admin apply; HA's role gate runs before scheduling the coroutine."""
+    websocket_api = import_module("homeassistant.components.websocket_api")
+
+    async def apply(_hass: object, connection: _Connection, message: _Message) -> None:
+        user = connection.user
+        if user is None:
+            connection.send_error(message["id"], "unauthorized", "HA authentication is required")
+            return
+        reviewed = message["impact_fingerprint"]
+        if reviewed is not None and type(reviewed) is not str:
+            connection.send_error(message["id"], "invalid_format", "Invalid impact fingerprint")
+            return
+        change_set = message["change_set"]
+        operation_id = message["operation_id"]
+        try:
+            fingerprint = sha256(canonical_json_bytes(change_set)).hexdigest()
+            replay = runtime.replay_first_start(operation_id, fingerprint, user.id, reviewed)
+            if replay is not None:
+                connection.send_result(message["id"], _result(replay))
+                return
+            if runtime.stored_composition is not None:
+                connection.send_error(
+                    message["id"], "not_ready", "Committed configuration has not been restaged"
+                )
+                return
+            area_registry = import_module("homeassistant.helpers.area_registry")
+            areas = area_registry.async_get(hass).areas
+            registry = stage_first_start_change_set(
+                change_set,
+                area_names={area_id: area.name for area_id, area in areas.items()},
+                states=hass.states,
+            )
+            preview = stage_first_start_preview(registry)
+            manifest = await runtime.commit_first_start(
+                preview,
+                actor_ref=user.id,
+                operation_id=operation_id,
+                change_set_fingerprint=fingerprint,
+                reviewed_fingerprint=reviewed,
+            )
+        except ValueError as error:
+            connection.send_error(message["id"], "conflict", str(error))
+            return
+        except RuntimeError:
+            connection.send_error(message["id"], "commit_failed", "Configuration commit failed")
+            return
+        connection.send_result(message["id"], _result(manifest))
+
+    websocket_api.async_register_command(
+        hass,
+        websocket_api.websocket_command(
+            {
+                "type": "heima/v3/change_set/apply",
+                "change_set": dict,
+                "impact_fingerprint": object,
+                "operation_id": str,
+            }
+        )(websocket_api.require_admin(websocket_api.async_response(apply))),
+    )
+
+
+def _result(manifest: ComposedGenerationManifest) -> dict[str, str]:
+    return {
+        "composed_generation_id": manifest.composed_generation_id,
+        "impact_fingerprint": manifest.impact_fingerprint,
+        "effective_at": manifest.effective_at,
+    }

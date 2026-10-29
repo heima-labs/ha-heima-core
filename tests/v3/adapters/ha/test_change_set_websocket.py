@@ -53,7 +53,7 @@ def _registered(monkeypatch, *, stored=None, areas=None):
     monkeypatch.setattr(change_set_websocket, "import_module", imported)
     hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: None))
     change_set_websocket.register_validate_edit_websocket(
-        hass, SimpleNamespace(stored_composition=stored)
+        hass, SimpleNamespace(stored_composition=stored, active_composition=None)
     )
     return api.handler, hass
 
