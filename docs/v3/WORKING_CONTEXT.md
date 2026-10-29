@@ -43,34 +43,41 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound. From
   2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — I1 consolidation complete; I2 follows
+## Current slice — I2 active HA cycle
 
-The developer approved I1. Before I2, consolidate it in three separate commits:
+I1 and its three consolidation commits are complete. I2 uses the staged active
+generation from I1 and the existing Layer-0/2 mechanisms. Follow this order,
+one complete vertical slice per commit; report test-only-reachable modules
+before and after in every commit message:
 
-1. **I1 consolidation 1 — mutation review:** completed. Mutmut covered the HA
-   admin command wrappers and the base/impact review comparisons, with focused
-   regressions for an SQL base mismatch and the admin apply/retry path. Evidence:
-   `testing/I1_CONSOLIDATION_MUTMUT.md`. Test-only-reachable modules: 115 → 115.
-2. **I1 consolidation 2 — runtime change-set path:** completed. Decoding and
-   staging moved to `runtime/change_set_staging.py` and
-   `runtime/change_set_preview.py`; HA adapters retain snapshot extraction.
-   First-install behavior and tests are unchanged; no replace/remove or
-   non-null base support. Evidence: `testing/I1_CONSOLIDATION_RUNTIME_CHANGE_SET.md`.
-   Test-only-reachable modules: 115 → 115.
-3. **I1 consolidation 3 — core channel bindings:** completed. Layer 2 §6.1
-   requires closed core registries but does not enumerate a concrete binding
-   catalog. Retained `FIRST_START_CORE_CHANNEL_BINDINGS`. Evidence:
-   `testing/I1_CONSOLIDATION_CHANNEL_BINDINGS.md`. Test-only-reachable modules:
-   115 → 115.
+1. **I2a — active Sensor cycle:** own one HA state-event/initial-snapshot intake
+   against the active generation; use the shared cycle clock, staged Sensor
+   reader/assessment, runner and durable batch. Persist a motion Sensor fact
+   through the production entry point. Keep read membership pinned per cycle.
+2. **I2b — Actuator channel cycle:** feed the same cycle from frozen Actuator
+   bindings, normalize light edges, emit and persist
+   `actuator.channel_state.*` with CA4-166 source provenance. Handle unavailable
+   and unchanged observations according to the staged contract.
+3. **I2c — Fusion and cycle scheduling:** execute staged Fusion DAG after Sensor
+   facts in that same active cycle; connect clock/elapsed jobs and persistence
+   where the active generation has real consumers. Empty Fusion generation is
+   valid for the I1 lab manifest.
+4. **I2d — continuity, retry and restart:** connect the active cycle receipt to
+   process-gap closure only after a complete intake; bind clock/source gaps and
+   bounded durable queue overflow to the same writer. Rehydrate/restage on
+   restart without claiming continuity across the interruption.
+5. **I2e — isolated HA V3 acceptance:** exercise movement, light edge and
+   restart on port 18823; inspect persisted facts, CA4-166 provenance and
+   process-gap opening/closure. Run focused tests, full V3 suite, Ruff and mypy;
+   record evidence and stop before I3.
 
-Then write the I2 slice breakdown here before I2 code. Follow I2 in
-`DEVELOPMENT_PLAN.md`; stop after isolated HA V3 laboratory acceptance.
+At each slice, read the owning planning contract sections and direct consumed
+dependencies before implementation; do not add an unused generic mechanism.
 
 ## Next action
 
-Write the I2 slice breakdown here before I2 code. Then implement one slice per
-commit, reporting test-only-reachable modules before and after in each commit.
-Stop after isolated HA V3 laboratory acceptance.
+Begin I2a: trace the existing production entry point, staged Sensor inventory,
+HA reader, cycle runner and durable writer; wire a motion fact end to end.
 
 ## Known open work and limitations (not decisions)
 
