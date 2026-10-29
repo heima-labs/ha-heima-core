@@ -35,6 +35,29 @@ def prepare_global_queue_loss_schema(connection: Connection) -> None:
     ).close()
 
 
+def read_open_global_epoch(
+    connection: Connection,
+) -> tuple[str, GlobalQueueLoss] | None:
+    """Read and validate the sole durable open epoch for active queue recovery."""
+    _transaction(connection)
+    cursor = connection.execute(
+        """SELECT epoch_id, first_lost_at, last_lost_at, invalidated_at,
+                  invalidation_cycle_id, invalidation_ordinal
+           FROM global_queue_loss_epochs_v1 WHERE open_slot = 1"""
+    )
+    try:
+        row = cursor.fetchone()
+    finally:
+        cursor.close()
+    if row is None:
+        return None
+    epoch_id = row[0]
+    _epoch_id(epoch_id)
+    return epoch_id, GlobalQueueLoss(
+        row[1], row[2], row[3], AppendOrder(row[4], row[5])
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class GlobalEpochWrite:
     """Write the current snapshot under a stable owner-assigned epoch id.
@@ -84,7 +107,9 @@ class GlobalEpochWrite:
             finally:
                 cursor.close()
             if previous is not None and (expected[4], expected[5]) <= previous:
-                raise ValueError("New global epoch must follow every earlier invalidation")
+                raise ValueError(
+                    "New global epoch must follow every earlier invalidation"
+                )
             connection.execute(
                 """INSERT INTO global_queue_loss_epochs_v1
                    (epoch_id, first_lost_at, last_lost_at, invalidated_at,
@@ -98,26 +123,43 @@ class GlobalEpochWrite:
         stored = rows[0]
         # A stored row is evidence, not a trusted in-memory marker. Corrupt
         # metadata must not become the base for an apparently valid extension.
-        GlobalQueueLoss(stored[1], stored[2], stored[3], AppendOrder(stored[4], stored[5]))
+        GlobalQueueLoss(
+            stored[1], stored[2], stored[3], AppendOrder(stored[4], stored[5])
+        )
         if stored == expected:
             return False
         old_position = (stored[4], stored[5])
         new_position = (expected[4], expected[5])
-        if expected[1] > stored[1] or expected[2] < stored[2] or new_position < old_position:
+        if (
+            expected[1] > stored[1]
+            or expected[2] < stored[2]
+            or new_position < old_position
+        ):
             raise ValueError("Global loss extent or invalidation cannot regress")
         if new_position == old_position and expected[3] != stored[3]:
             raise ValueError("One global invalidation position has one instant")
         if new_position > old_position:
             if new_position[0] == old_position[0] and expected[3] < stored[3]:
-                raise ValueError("One cycle's global invalidation instant cannot regress")
+                raise ValueError(
+                    "One cycle's global invalidation instant cannot regress"
+                )
             if new_position[0] > old_position[0] and expected[3] <= stored[3]:
-                raise ValueError("Later global invalidation cycle requires a later instant")
+                raise ValueError(
+                    "Later global invalidation cycle requires a later instant"
+                )
             if expected[3] < expected[2]:
                 raise ValueError("New invalidation cannot predate known losses")
         connection.execute(
             """UPDATE global_queue_loss_epochs_v1 SET first_lost_at = ?,
                last_lost_at = ?, invalidated_at = ?, invalidation_cycle_id = ?,
                invalidation_ordinal = ? WHERE epoch_id = ? AND open_slot = 1""",
-            (expected[1], expected[2], expected[3], expected[4], expected[5], self.epoch_id),
+            (
+                expected[1],
+                expected[2],
+                expected[3],
+                expected[4],
+                expected[5],
+                self.epoch_id,
+            ),
         ).close()
         return True

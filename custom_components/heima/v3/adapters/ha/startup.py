@@ -18,6 +18,7 @@ from ...runtime.clock import CycleClock
 from ...runtime.composed_impact import validate_composed_impact_confirmation
 from ...runtime.intake_evidence import CompleteIntakeEvidence
 from ...runtime.previous_cycle import PreviousCycleOwner
+from ...runtime.queue_loss import GlobalQueueLoss
 from ...runtime.recovery_confirmation import PendingRecoveryTransition
 from ...storage.accounting_inventory import AccountingInventory
 from ...storage.composed_generation_writer import ComposedGenerationWriter
@@ -29,7 +30,10 @@ from ...storage.read_composed_generation import (
     UnvalidatedComposition,
     read_latest_composed_generation,
 )
-from ...storage.read_durable_clock_floor import read_durable_clock_floor
+from ...storage.read_durable_clock_floor import (
+    read_durable_clock_floor,
+    read_durable_cycle_id_floor,
+)
 from ...storage.read_historical_result import ReadHistoricalResult
 from ...storage.sqlite_baseline_validity import prepare_baseline_validity_schema
 from ...storage.sqlite_clean_shutdown import (
@@ -46,7 +50,10 @@ from ...storage.sqlite_composed_generation import (
 from ...storage.sqlite_continuity_watermark import prepare_continuity_watermark_schema
 from ...storage.sqlite_cycle_batch import prepare_cycle_batch_schema
 from ...storage.sqlite_global_queue_closure import prepare_global_queue_closure_schema
-from ...storage.sqlite_global_queue_loss import prepare_global_queue_loss_schema
+from ...storage.sqlite_global_queue_loss import (
+    prepare_global_queue_loss_schema,
+    read_open_global_epoch,
+)
 from ...storage.sqlite_process_interruption import prepare_process_interruption_schema
 from ...storage.sqlite_queue_loss import prepare_queue_loss_schema
 from ...storage.sqlite_recovery_checkpoint import (
@@ -159,11 +166,15 @@ class HAStartupRuntime:
         gate: StartupInterruptionGate,
         stored_composition: UnvalidatedComposition | None,
         durable_clock_floor: EvidenceInstant | None,
+        durable_cycle_id_floor: int,
+        open_global_epoch: tuple[str, GlobalQueueLoss] | None,
     ) -> None:
         self._host = host
         self._gate = gate
         self._stored_composition = stored_composition
         self._durable_clock_floor = durable_clock_floor
+        self._durable_cycle_id_floor = durable_cycle_id_floor
+        self._open_global_epoch = open_global_epoch
         self._cycle_clock = CycleClock(durable_clock_floor)
         self._prehydration_attempted = False
         self._closing_intake: CompleteIntakeEvidence | None = None
@@ -321,6 +332,14 @@ class HAStartupRuntime:
     @property
     def durable_clock_floor(self) -> EvidenceInstant | None:
         return self._durable_clock_floor
+
+    @property
+    def durable_cycle_id_floor(self) -> int:
+        return self._durable_cycle_id_floor
+
+    @property
+    def open_global_epoch(self) -> tuple[str, GlobalQueueLoss] | None:
+        return self._open_global_epoch
 
     @property
     def cycle_clock(self) -> CycleClock:
@@ -565,6 +584,8 @@ async def start_ha_runtime(
                 (
                     read_latest_composed_generation(connection),
                     read_durable_clock_floor(connection),
+                    read_durable_cycle_id_floor(connection),
+                    read_open_global_epoch(connection),
                 ),
                 False,
             ),
@@ -578,8 +599,17 @@ async def start_ha_runtime(
             ) from read_completion.error
         if read_completion.value is None:
             raise RuntimeError("V3 startup read lost its result")
-        stored_composition, durable_clock_floor = read_completion.value
-        return HAStartupRuntime(host, gate, stored_composition, durable_clock_floor)
+        stored_composition, durable_clock_floor, cycle_id_floor, open_epoch = (
+            read_completion.value
+        )
+        return HAStartupRuntime(
+            host,
+            gate,
+            stored_composition,
+            durable_clock_floor,
+            cycle_id_floor,
+            open_epoch,
+        )
     except BaseException:
         active = host.active
         if active is not None:

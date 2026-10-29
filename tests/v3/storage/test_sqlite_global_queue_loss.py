@@ -22,8 +22,11 @@ from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
 from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
     GlobalEpochWrite,
     prepare_global_queue_loss_schema,
+    read_open_global_epoch,
 )
-from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from custom_components.heima.v3.storage.sqlite_transactions import (
+    SQLiteTransactionWriter,
+)
 
 START = datetime(2026, 10, 16, tzinfo=UTC)
 
@@ -45,7 +48,9 @@ def writer(path):
 def rows(path):
     with closing(sqlite3.connect(path, autocommit=True)) as connection:
         return tuple(
-            connection.execute("SELECT * FROM global_queue_loss_epochs_v1 ORDER BY epoch_id")
+            connection.execute(
+                "SELECT * FROM global_queue_loss_epochs_v1 ORDER BY epoch_id"
+            )
         )
 
 
@@ -62,6 +67,16 @@ def test_open_replay_and_restart_keep_one_durable_epoch(tmp_path):
     again.close()
 
 
+def test_open_epoch_reader_preserves_distinct_loss_and_invalidation_instants(tmp_path):
+    path = tmp_path / "v3.db"
+    owner = writer(path)
+    owner.run(GlobalEpochWrite("epoch", marker()))
+    owner.close()
+    with sqlite3.connect(path) as connection:
+        connection.execute("BEGIN")
+        assert read_open_global_epoch(connection) == ("epoch", marker())
+
+
 def test_extent_extension_does_not_advance_invalidation(tmp_path):
     path = tmp_path / "v3.db"
     owner = writer(path)
@@ -74,9 +89,18 @@ def test_extent_extension_does_not_advance_invalidation(tmp_path):
 @pytest.mark.parametrize(
     "updated,expected",
     [
-        (lambda value: advance_global_invalidation(value, at(5), AppendOrder(5, 4)), (5, 4, at(5))),
-        (lambda value: advance_global_invalidation(value, at(6), AppendOrder(5, 4)), (5, 4, at(6))),
-        (lambda value: advance_global_invalidation(value, at(9), AppendOrder(6, 1)), (6, 1, at(9))),
+        (
+            lambda value: advance_global_invalidation(value, at(5), AppendOrder(5, 4)),
+            (5, 4, at(5)),
+        ),
+        (
+            lambda value: advance_global_invalidation(value, at(6), AppendOrder(5, 4)),
+            (5, 4, at(6)),
+        ),
+        (
+            lambda value: advance_global_invalidation(value, at(9), AppendOrder(6, 1)),
+            (6, 1, at(9)),
+        ),
     ],
 )
 def test_invalidation_advances_with_append_position(tmp_path, updated, expected):
@@ -111,14 +135,21 @@ def test_new_invalidation_may_equal_last_known_lost_instant(tmp_path):
             ),
             "One cycle",
         ),
-        (lambda value: replace(value, invalidation_order=AppendOrder(6, 1)), "later instant"),
         (
-            lambda value: replace(value, last_lost_at=at(7), invalidation_order=AppendOrder(5, 4)),
+            lambda value: replace(value, invalidation_order=AppendOrder(6, 1)),
+            "later instant",
+        ),
+        (
+            lambda value: replace(
+                value, last_lost_at=at(7), invalidation_order=AppendOrder(5, 4)
+            ),
             "predate",
         ),
     ],
 )
-def test_changed_epoch_decision_table_rejects_invalid_transition(tmp_path, candidate, error):
+def test_changed_epoch_decision_table_rejects_invalid_transition(
+    tmp_path, candidate, error
+):
     path = tmp_path / "v3.db"
     owner = writer(path)
     owner.run(GlobalEpochWrite("epoch", marker()))
@@ -191,7 +222,9 @@ def test_new_epoch_after_closed_slot_can_advance_within_same_cycle(tmp_path):
         ("last_lost_at", "0000-00-00T00:00:00.000000+00:00"),
     ],
 )
-def test_corrupted_durable_epoch_cannot_be_used_as_an_extension_base(tmp_path, column, bad_value):
+def test_corrupted_durable_epoch_cannot_be_used_as_an_extension_base(
+    tmp_path, column, bad_value
+):
     path = tmp_path / "v3.db"
     owner = writer(path)
     owner.run(GlobalEpochWrite("epoch", marker()))
@@ -213,9 +246,11 @@ def test_empty_and_oversized_epoch_ids_fail_before_sql(tmp_path):
             GlobalEpochWrite(value, marker())
     path = tmp_path / "v3.db"
     owner = writer(path)
-    with closing(sqlite3.connect(path, autocommit=True)) as connection:
-        with pytest.raises(RuntimeError, match="explicit transaction"):
-            GlobalEpochWrite("epoch", marker())(connection)
+    with (
+        closing(sqlite3.connect(path, autocommit=True)) as connection,
+        pytest.raises(RuntimeError, match="explicit transaction"),
+    ):
+        GlobalEpochWrite("epoch", marker())(connection)
     assert rows(path) == ()
     owner.close()
 

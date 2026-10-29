@@ -60,7 +60,11 @@ class FactRetryQueue:
     """
 
     def __init__(
-        self, bindings: tuple[LossStreamBinding, ...], *, capacity_bytes: int
+        self,
+        bindings: tuple[LossStreamBinding, ...],
+        *,
+        capacity_bytes: int,
+        acknowledged_global_loss: GlobalQueueLoss | None = None,
     ) -> None:
         validate_loss_stream_bindings(bindings)
         self._validate_capacity(capacity_bytes)
@@ -78,7 +82,7 @@ class FactRetryQueue:
         self._index = FactEvictionIndex()
         self._streams: dict[str, StreamQueueLoss] = {}
         self._stream_bytes = 0
-        self._global: GlobalQueueLoss | None = None
+        self._global = acknowledged_global_loss
         self._global_dirty = False
         self._active: FactQueueAttempt | None = None
         self._last: tuple[AppendOrder, EvidenceInstant] | None = None

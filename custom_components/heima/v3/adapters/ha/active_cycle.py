@@ -142,6 +142,11 @@ class HAActiveCycle:
         self._queue = FactRetryQueue(
             self._bindings,
             capacity_bytes=32 * 1024 * 1024,
+            acknowledged_global_loss=(
+                runtime.open_global_epoch[1]
+                if runtime.open_global_epoch is not None
+                else None
+            ),
         )
         self._buffer = StateTransitionBuffer(
             {
@@ -172,6 +177,11 @@ class HAActiveCycle:
         self._accounting = AccountingInventory()
         self._run_id = uuid4().hex
         self._epoch_number = 1
+        self._epoch_id = (
+            runtime.open_global_epoch[0]
+            if runtime.open_global_epoch is not None
+            else self._run_id + "-overflow-1"
+        )
         self._global_closure: GlobalClosureSequence | None = None
         self._global_closure_failed = False
         self._gaps = ClockGapOwner(self._run_id, self._accounting, runtime.writer_host)
@@ -189,6 +199,7 @@ class HAActiveCycle:
                 "Heima V3 state admission diagnostics: %s", errors
             ),
             last_cycle_when=runtime.durable_clock_floor,
+            last_cycle_id=runtime.durable_cycle_id_floor,
         )
         previous_keys = tuple(
             state_identity_key(rule.produces, rule.where)
@@ -332,6 +343,7 @@ class HAActiveCycle:
         self._global_closure_failed = False
         self._global_closure = None
         self._epoch_number += 1
+        self._epoch_id = self._run_id + "-overflow-" + str(self._epoch_number)
         return True
 
     async def _drain(self) -> None:
@@ -363,7 +375,7 @@ class HAActiveCycle:
             self._bindings,
             run_id=self._run_id,
             cycle_id=lease.state.cycle_id,
-            epoch_id=self._run_id + "-overflow-" + str(self._epoch_number),
+            epoch_id=self._epoch_id,
         )
         self._cycle_batch = batch
 
@@ -520,7 +532,7 @@ class HAActiveCycle:
                 ):
                     self._global_closure = GlobalClosureSequence(
                         self._queue,
-                        epoch_id=self._run_id + "-overflow-" + str(self._epoch_number),
+                        epoch_id=self._epoch_id,
                         expected_loss=loss,
                         intake=intake,
                         snapshot=snapshot,

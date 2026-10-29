@@ -555,6 +555,70 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
 
 
 @pytest.mark.asyncio
+async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    candidate = stage_first_start_change_set(
+        _change_set(), area_names={}, states=states
+    )
+    runtime = await start_ha_runtime(path)
+    preview = stage_change_set_preview(candidate)
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="overflow-restart-install",
+        change_set_fingerprint="overflow-restart-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    first = HAActiveCycle(hass, runtime, runtime.active_composition)
+    first._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+    try:
+        await first.run_once()
+    finally:
+        await first.aclose()
+        await runtime.aclose()
+
+    restarted = await start_ha_runtime(path)
+    try:
+        assert restarted.open_global_epoch is not None
+        original_epoch = restarted.open_global_epoch[0]
+        assert restarted.stored_composition is not None
+        restored = stage_change_set_preview(
+            candidate, manifest=restarted.stored_composition.manifest
+        )
+        restarted.install_restaged_composition(restored)
+        second = HAActiveCycle(hass, restarted, restarted.active_composition)
+        try:
+            assert second._queue.global_loss is restarted.open_global_epoch[1]
+            await second.run_once()
+            second._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+            await second.run_once()
+        finally:
+            await second.aclose()
+        with connect(path) as connection:
+            epochs = connection.execute(
+                "SELECT epoch_id, open_slot FROM global_queue_loss_epochs_v1 "
+                "ORDER BY invalidation_cycle_id"
+            ).fetchall()
+            assert epochs[0] == (original_epoch, None)
+            assert len(epochs) == 2 and epochs[1][0] != original_epoch
+            assert epochs[1][1] == 1
+            assert connection.execute(
+                "SELECT epoch_id FROM global_queue_loss_closures_v1"
+            ).fetchone() == (original_epoch,)
+            assert connection.execute(
+                "SELECT open_slot FROM process_interruptions_v1 "
+                "ORDER BY interruption_id"
+            ).fetchall() == [(None,)]
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
 async def test_active_sensor_diagnostic_reaches_ha_log(tmp_path, monkeypatch, caplog):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
