@@ -29,6 +29,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FactRef,
     FusionRule,
 )
+from custom_components.heima.v3.runtime.queue_loss import GLOBAL_LOSS_RESERVE_BYTES
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.sensor_assessment import AssessedSensorReading
 from custom_components.heima.v3.runtime.timing_clock import ClockSample
@@ -84,6 +85,7 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
         assert len(markers) == 3
         assert closure == (markers[0][0], None)
         assert intake == (2, markers[0][0])
+        assert all(entry.outcome == "accounted" for entry in owner._accounting.ranges())
         motion = [
             record["fact"]
             for _, data in records
@@ -102,7 +104,9 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path):
+async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(
+    tmp_path, monkeypatch
+):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -136,6 +140,16 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path):
         states=states, loop=asyncio.get_running_loop(), is_running=True
     )
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    original_wait = runtime.writer_host.wait
+    fact_outcomes = []
+
+    async def capture_fact_commit(attempt):
+        completion = await original_wait(attempt)
+        if attempt.kind == "facts":
+            fact_outcomes.append(completion.outcome)
+        return completion
+
+    monkeypatch.setattr(runtime.writer_host, "wait", capture_fact_commit)
     try:
         await owner.run_once()
         with connect(path) as connection:
@@ -169,6 +183,8 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path):
         ]
         assert changed_facts[0][0] == changed_facts[1][0]
         assert changed_facts[1][1]["value"] is True
+        assert all(entry.outcome == "accounted" for entry in owner._accounting.ranges())
+        assert fact_outcomes == ["committed", "committed"]
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -468,6 +484,70 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
         assert closures == [(2,), (2,)]
     finally:
         await restarted.aclose()
+
+
+@pytest.mark.asyncio
+async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="overflow-install",
+        change_set_fingerprint="overflow-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+    try:
+        await owner.run_once()
+        with connect(path) as connection:
+            loss = connection.execute(
+                "SELECT first_lost_at, last_lost_at, open_slot "
+                "FROM global_queue_loss_epochs_v1"
+            ).fetchone()
+            gap = connection.execute(
+                "SELECT open_slot FROM process_interruptions_v1"
+            ).fetchone()
+            marker_count = connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone()
+        assert loss is not None and loss[0] <= loss[1] and loss[2] == 1
+        assert gap == (1,)
+        assert marker_count == (0,)
+        assert all(entry.outcome == "accounted" for entry in owner._accounting.ranges())
+        owner._queue.publish_capacity(32 * 1024 * 1024)
+        await owner.run_once()
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (1,)
+            assert connection.execute(
+                "SELECT open_slot FROM process_interruptions_v1"
+            ).fetchone() == (None,)
+            assert connection.execute(
+                "SELECT open_slot FROM global_queue_loss_epochs_v1"
+            ).fetchone() == (1,)
+        owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+        await owner.run_once()
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM global_queue_loss_epochs_v1"
+            ).fetchone() == (1,)
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (1,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
 
 
 @pytest.mark.asyncio

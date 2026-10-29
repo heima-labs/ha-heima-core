@@ -59,16 +59,21 @@ class FactRetryQueue:
     still belongs to the owner that composes the matched writer callback.
     """
 
-    def __init__(self, bindings: tuple[LossStreamBinding, ...], *, capacity_bytes: int) -> None:
+    def __init__(
+        self, bindings: tuple[LossStreamBinding, ...], *, capacity_bytes: int
+    ) -> None:
         validate_loss_stream_bindings(bindings)
         self._validate_capacity(capacity_bytes)
         self._bindings: dict[tuple[QueueItemKind, str, Location], LossStreamBinding] = {
-            (binding.kind, binding.fact_type, binding.where): binding for binding in bindings
+            (binding.kind, binding.fact_type, binding.where): binding
+            for binding in bindings
         }
         self._pending = BoundedPendingFacts(
             capacity_bytes=capacity_bytes, reserved_bytes=GLOBAL_LOSS_RESERVE_BYTES
         )
-        self._boundaries: OrderedDict[AppendOrder, PreparedPendingCycleMarker] = OrderedDict()
+        self._boundaries: OrderedDict[AppendOrder, PreparedPendingCycleMarker] = (
+            OrderedDict()
+        )
         self._boundary_bytes = 0
         self._index = FactEvictionIndex()
         self._streams: dict[str, StreamQueueLoss] = {}
@@ -87,7 +92,9 @@ class FactRetryQueue:
 
     @property
     def pending_orders(self) -> tuple[AppendOrder, ...]:
-        return tuple(merge(self._pending.pending_orders, self._boundaries, key=self._position))
+        return tuple(
+            merge(self._pending.pending_orders, self._boundaries, key=self._position)
+        )
 
     @staticmethod
     def _position(order: AppendOrder) -> tuple[int, int]:
@@ -95,8 +102,17 @@ class FactRetryQueue:
 
     @property
     def queued_bytes(self) -> int:
-        global_bytes = 0 if self._global is None else len(self._global.projection().canonical_bytes)
-        return self._pending.queued_bytes + self._boundary_bytes + self._stream_bytes + global_bytes
+        global_bytes = (
+            0
+            if self._global is None
+            else len(self._global.projection().canonical_bytes)
+        )
+        return (
+            self._pending.queued_bytes
+            + self._boundary_bytes
+            + self._stream_bytes
+            + global_bytes
+        )
 
     @property
     def accounted_bytes(self) -> int:
@@ -135,6 +151,11 @@ class FactRetryQueue:
         return self._global
 
     @property
+    def pending_global_loss(self) -> GlobalQueueLoss | None:
+        """Return only the opening or extension awaiting durable acknowledgement."""
+        return self._global if self._global_dirty else None
+
+    @property
     def closing_global_loss(self) -> GlobalQueueLoss | None:
         return None if self._closing is None else self._closing[1]
 
@@ -163,9 +184,15 @@ class FactRetryQueue:
             expected.invalidation_order.ordinal,
         ):
             raise ValueError("Closure boundary must follow global invalidation")
-        if any((order.cycle_id, order.ordinal) <= cut for order in self._pending.pending_orders):
+        if any(
+            (order.cycle_id, order.ordinal) <= cut
+            for order in self._pending.pending_orders
+        ):
             raise ValueError("Closure prefix still has pending facts")
-        if any(order.cycle_id <= boundary.input_barrier.cycle_id for order in self._boundaries):
+        if any(
+            order.cycle_id <= boundary.input_barrier.cycle_id
+            for order in self._boundaries
+        ):
             raise ValueError("Closure prefix still has pending continuity boundaries")
         if self._streams:
             raise ValueError("Closure prefix still has loss declarations")
@@ -216,7 +243,8 @@ class FactRetryQueue:
         self._validate_next(order, item.loss_start)
         if self._closing is not None and self._position(order) <= self._position(
             AppendOrder(
-                self._closing[0].input_barrier.cycle_id, self._closing[0].max_append_ordinal + 1
+                self._closing[0].input_barrier.cycle_id,
+                self._closing[0].max_append_ordinal + 1,
             )
         ):
             raise ValueError("Cannot admit a boundary at or before the closure cut")
@@ -237,15 +265,24 @@ class FactRetryQueue:
             stream_loss_bytes=self._stream_bytes,
             global_loss=self._global,
             superseded_states=(
-                self._entry(self._pending._item(ref)) for ref in self._index.superseded_existing()
+                self._entry(self._pending._item(ref))
+                for ref in self._index.superseded_existing()
             ),
-            events=(self._entry(self._pending._item(ref)) for ref in self._index.events_existing()),
+            events=(
+                self._entry(self._pending._item(ref))
+                for ref in self._index.events_existing()
+            ),
             all_entries=self._all_entries(),
         )
-        new_epoch = self._closing is not None and self._global is None and bool(plan.discarded)
+        new_epoch = (
+            self._closing is not None and self._global is None and bool(plan.discarded)
+        )
         marker = plan.global_loss
         if new_epoch:
-            lost = tuple(item if ref == order else self._queued_item(ref) for ref in plan.discarded)
+            lost = tuple(
+                item if ref == order else self._queued_item(ref)
+                for ref in plan.discarded
+            )
             first = min(
                 entry.loss_start
                 if isinstance(entry, PreparedPendingCycleMarker)
@@ -268,11 +305,17 @@ class FactRetryQueue:
         removed_boundaries = tuple(
             self._boundaries[ref] for ref in plan.discarded if ref in self._boundaries
         )
-        boundary_bytes = self._boundary_bytes - sum(x.byte_size for x in removed_boundaries)
+        boundary_bytes = self._boundary_bytes - sum(
+            x.byte_size for x in removed_boundaries
+        )
         if plan.retained_incoming:
             boundary_bytes += item.byte_size
         removed = self._pending._apply_metadata_loss_delta(
-            tuple(ref for ref in plan.discarded if ref != order and ref not in self._boundaries),
+            tuple(
+                ref
+                for ref in plan.discarded
+                if ref != order and ref not in self._boundaries
+            ),
             payload_bytes=plan.payload_bytes - boundary_bytes,
             reserved_bytes=(
                 GLOBAL_LOSS_RESERVE_BYTES
@@ -312,7 +355,9 @@ class FactRetryQueue:
             self._closing[0].max_append_ordinal,
         ):
             raise ValueError("Cannot admit at or before a closing append boundary")
-        binding = self._bindings[(item.candidate.kind, item.fact.fact_type, item.fact.where)]
+        binding = self._bindings[
+            (item.candidate.kind, item.fact.fact_type, item.fact.where)
+        ]
         if self._pending.try_append(item):
             self._index.add(item)
             self._last = (item.candidate.order, item.fact.when)
@@ -326,13 +371,17 @@ class FactRetryQueue:
             stream_losses=self._streams,
             stream_loss_bytes=self._stream_bytes,
             global_loss=self._global,
-            superseded_states=self._entries(self._index.superseded(item, include), item),
+            superseded_states=self._entries(
+                self._index.superseded(item, include), item
+            ),
             events=self._entries(self._index.events(item, include), item),
             all_entries=self._all_entries(),
         )
         # The old epoch is held only by _closing. The first later loss must
         # become global even when ordinary stream eviction would suffice.
-        new_epoch = self._closing is not None and self._global is None and bool(plan.discarded)
+        new_epoch = (
+            self._closing is not None and self._global is None and bool(plan.discarded)
+        )
         if new_epoch:
             lost = tuple(
                 item if order == item.candidate.order else self._queued_item(order)
@@ -360,9 +409,13 @@ class FactRetryQueue:
         else:
             marker = plan.global_loss
         removed_boundaries = tuple(
-            self._boundaries[order] for order in plan.discarded if order in self._boundaries
+            self._boundaries[order]
+            for order in plan.discarded
+            if order in self._boundaries
         )
-        boundary_bytes = self._boundary_bytes - sum(x.byte_size for x in removed_boundaries)
+        boundary_bytes = self._boundary_bytes - sum(
+            x.byte_size for x in removed_boundaries
+        )
         removed = self._pending._apply_loss_delta(
             item,
             tuple(
@@ -401,10 +454,13 @@ class FactRetryQueue:
 
     def _entry(self, item: PreparedPendingFact) -> OverflowEntry:
         return _staged_fact_entry(
-            self._bindings[(item.candidate.kind, item.fact.fact_type, item.fact.where)], item
+            self._bindings[(item.candidate.kind, item.fact.fact_type, item.fact.where)],
+            item,
         )
 
-    def _queued_item(self, order: AppendOrder) -> PreparedPendingFact | PreparedPendingCycleMarker:
+    def _queued_item(
+        self, order: AppendOrder
+    ) -> PreparedPendingFact | PreparedPendingCycleMarker:
         boundary = self._boundaries.get(order)
         return boundary if boundary is not None else self._pending._item(order)
 
@@ -412,7 +468,11 @@ class FactRetryQueue:
         self, orders: Iterable[AppendOrder], incoming: PreparedPendingFact
     ) -> Iterator[OverflowEntry]:
         for order in orders:
-            item = incoming if order == incoming.candidate.order else self._pending._item(order)
+            item = (
+                incoming
+                if order == incoming.candidate.order
+                else self._pending._item(order)
+            )
             yield self._entry(item)
 
     def _all_entries(self) -> Iterator[OverflowEntry]:
@@ -438,7 +498,10 @@ class FactRetryQueue:
             raise RuntimeError("A fact queue attempt is already in flight")
         if self._last is None:
             raise KeyError(end)
-        if (end.cycle_id, end.ordinal) > (self._last[0].cycle_id, self._last[0].ordinal):
+        if (end.cycle_id, end.ordinal) > (
+            self._last[0].cycle_id,
+            self._last[0].ordinal,
+        ):
             raise ValueError("Fact queue prefix exceeds accepted high-water")
         # The boundary may itself have been discarded; lease surviving records
         # through it, never later facts that the caller did not request.
@@ -450,9 +513,16 @@ class FactRetryQueue:
             for order, boundary in self._boundaries.items()
             if self._position(order) <= self._position(end)
         )
-        if selected_end is None and not boundaries and not markers and global_loss is None:
+        if (
+            selected_end is None
+            and not boundaries
+            and not markers
+            and global_loss is None
+        ):
             raise KeyError(end)
-        lease = None if selected_end is None else self._pending.lease_through(selected_end)
+        lease = (
+            None if selected_end is None else self._pending.lease_through(selected_end)
+        )
         attempt = object.__new__(FactQueueAttempt)
         object.__setattr__(attempt, "lease", lease)
         object.__setattr__(attempt, "stream_losses", markers)
@@ -471,7 +541,9 @@ class FactRetryQueue:
             self._pending.retry(attempt.lease)
         self._active = None
 
-    def acknowledge(self, attempt: FactQueueAttempt, *, preserve_losses: bool = False) -> None:
+    def acknowledge(
+        self, attempt: FactQueueAttempt, *, preserve_losses: bool = False
+    ) -> None:
         """Trusted success bookkeeping; no baseline validity or closure receipt."""
         self._require_attempt(attempt)
         if attempt.lease is not None:

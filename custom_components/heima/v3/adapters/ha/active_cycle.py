@@ -44,8 +44,8 @@ from ...runtime.state_buffer import StateTransitionBuffer
 from ...runtime.timing import AtJobScheduler
 from ...runtime.timing_clock import TimingClock
 from ...storage.accounting_inventory import AccountingInventory
+from ...storage.active_cycle_queue_owner import ActiveCycleQueueOwner
 from ...storage.clock_gap_owner import ClockGapOwner
-from ...storage.loss_free_cycle_owner import LossFreeCycleOwner
 from .actuator_reader import (
     CoreObservedFacet,
     HAActuatorChannelReader,
@@ -97,48 +97,49 @@ class HAActiveCycle:
             preview.producers.manifest.composed_generation_id,
             tuple(sensor.sensor_input.read for sensor in sensors),
         )
-        self._queue = FactRetryQueue(
-            (
-                *(
-                    LossStreamBinding(
-                        "sensor."
-                        + sha256(canonical_json_bytes(sensor.sensor_id)).hexdigest(),
-                        "state",
-                        sensor.fact_type,
-                        sensor.where,
-                    )
-                    for sensor in sensors
-                ),
-                *(
-                    LossStreamBinding(
-                        "channel."
-                        + claim.fact_type.removeprefix("actuator.channel_state."),
-                        "state",
-                        claim.fact_type,
-                        claim.where,
-                    )
-                    for claim in channel_claims
-                ),
-                *(
-                    LossStreamBinding(
-                        "manual."
-                        + sha256(canonical_json_bytes(stream.where.key)).hexdigest(),
-                        "event",
-                        stream.fact_type,
-                        stream.where,
-                    )
-                    for stream in manual_streams
-                ),
-                *(
-                    LossStreamBinding(
-                        "fusion." + rule.fusion_id,
-                        "state",
-                        rule.produces,
-                        rule.where,
-                    )
-                    for rule in fusion_rules
-                ),
+        self._bindings = (
+            *(
+                LossStreamBinding(
+                    "sensor."
+                    + sha256(canonical_json_bytes(sensor.sensor_id)).hexdigest(),
+                    "state",
+                    sensor.fact_type,
+                    sensor.where,
+                )
+                for sensor in sensors
             ),
+            *(
+                LossStreamBinding(
+                    "channel."
+                    + claim.fact_type.removeprefix("actuator.channel_state."),
+                    "state",
+                    claim.fact_type,
+                    claim.where,
+                )
+                for claim in channel_claims
+            ),
+            *(
+                LossStreamBinding(
+                    "manual."
+                    + sha256(canonical_json_bytes(stream.where.key)).hexdigest(),
+                    "event",
+                    stream.fact_type,
+                    stream.where,
+                )
+                for stream in manual_streams
+            ),
+            *(
+                LossStreamBinding(
+                    "fusion." + rule.fusion_id,
+                    "state",
+                    rule.produces,
+                    rule.where,
+                )
+                for rule in fusion_rules
+            ),
+        )
+        self._queue = FactRetryQueue(
+            self._bindings,
             capacity_bytes=32 * 1024 * 1024,
         )
         self._buffer = StateTransitionBuffer(
@@ -196,7 +197,7 @@ class HAActiveCycle:
             PreviousCycleOwner(previous_keys),
             self._finish_clock,
         )
-        self._cycle_batch: LossFreeCycleOwner | None = None
+        self._cycle_batch: ActiveCycleQueueOwner | None = None
         self._deadlines: list[tuple[str, FusionDeadline]] = []
         self._fusion: FusionCycleOwner | None = None
         if fusion_rules:
@@ -318,12 +319,14 @@ class HAActiveCycle:
         if self._closed or self._blocked:
             raise RuntimeError("Active Sensor cycle is closed or blocked")
         lease = self._runner.begin("ha-cycle-" + uuid4().hex)
-        batch = LossFreeCycleOwner(
+        batch = ActiveCycleQueueOwner(
             self._queue,
             self._accounting,
             self._runtime.writer_host,
+            self._bindings,
             run_id=self._run_id,
             cycle_id=lease.state.cycle_id,
+            epoch_id=self._run_id + "-overflow",
         )
         self._cycle_batch = batch
 
@@ -456,7 +459,11 @@ class HAActiveCycle:
                 raise RuntimeError(
                     "Active Sensor batch was not committed"
                 ) from completion.error
-            if intake is not None and not self._interruption_closed:
+            if (
+                intake is not None
+                and batch.marker_retained
+                and not self._interruption_closed
+            ):
                 if self._closing_intake is None:
                     self._closing_intake = intake
                 try:

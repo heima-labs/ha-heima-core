@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..contracts.fact_sources import UserActor
 from ..contracts.fact_state import state_identity_key
+from ..storage.active_cycle_queue_owner import ActiveCycleQueueOwner
 from ..storage.loss_free_cycle_owner import LossFreeCycleOwner
 from .actuator_channel_state_admission import ChannelStateAdmission
 from .actuator_channel_state_claims import actuator_channel_state_claims
@@ -40,7 +41,7 @@ class ActuatorObservationCycleOwner:
         read_active: ActiveStateGeneration,
         coordinator: StateAcceptanceCoordinator,
         lease: CycleLease,
-        batch: LossFreeCycleOwner,
+        batch: LossFreeCycleOwner | ActiveCycleQueueOwner,
         state_buffer: StateTransitionBuffer,
         event_claims: EventClaimAdmission,
         event_buffer: EventOccurrenceBuffer,

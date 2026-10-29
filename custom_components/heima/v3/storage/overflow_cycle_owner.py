@@ -7,7 +7,10 @@ from ..contracts.cycle_commit import CycleCommitMarker
 from ..contracts.fact_state import FactIdentityKey, fact_identity_key
 from ..contracts.instants import EvidenceInstant
 from ..runtime.fact_retry_queue import FactQueueAttempt, FactRetryQueue
-from ..runtime.pending_cycle_marker import PreparedPendingCycleMarker, prepare_pending_cycle_marker
+from ..runtime.pending_cycle_marker import (
+    PreparedPendingCycleMarker,
+    prepare_pending_cycle_marker,
+)
 from ..runtime.pending_facts import PreparedPendingFact
 from ..runtime.persistence_health import DurableWriteOutcome
 from ..runtime.queue_loss import LossStreamBinding, validate_loss_stream_bindings
@@ -22,7 +25,12 @@ from .cycle_append_accounting import CycleAppendAccounting
 from .sqlite_baseline_validity import BaselineSeedWrite
 from .sqlite_cycle_batch import CycleFactBatchWrite
 from .sqlite_queue_attempt_batch import QueueAttemptBatchWrite
-from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
+from .writer_host import (
+    SQLiteWriterHost,
+    TransactionResult,
+    WriterAttempt,
+    WriterCompletion,
+)
 
 
 @dataclass(slots=True)
@@ -57,7 +65,7 @@ class OverflowCycleOwner:
         validate_loss_stream_bindings(bindings)
         if not run_id:
             raise ValueError("Overflow owner requires a nonempty run id")
-        if queue.pending_orders or queue.stream_losses or queue.global_loss is not None:
+        if queue.pending_orders or queue.stream_losses:
             raise RuntimeError("Overflow owner requires an empty fact queue")
         self._queue = queue
         self._inventory = inventory
@@ -80,10 +88,15 @@ class OverflowCycleOwner:
         self._marker_retained = False
         self._blocked = False
         self._committed = False
-        self._active: tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None = None
+        self._active: (
+            tuple[WriterAttempt[AccountedSQLResult], FactQueueAttempt] | None
+        ) = None
 
     def admit_prepared(
-        self, prepared: PreparedPendingFact, *, accounting_kind: Literal["fact", "audit"] = "fact"
+        self,
+        prepared: PreparedPendingFact,
+        *,
+        accounting_kind: Literal["fact", "audit"] = "fact",
     ) -> None:
         """Register the original fact before handing it to the bounded queue."""
         if self._blocked or self._marker is not None or self._committed:
@@ -99,7 +112,11 @@ class OverflowCycleOwner:
                     candidate
                     for candidate in self._bindings
                     if (candidate.kind, candidate.fact_type, candidate.where)
-                    == (prepared.candidate.kind, prepared.fact.fact_type, prepared.fact.where)
+                    == (
+                        prepared.candidate.kind,
+                        prepared.fact.fact_type,
+                        prepared.fact.where,
+                    )
                 ),
                 None,
             )
@@ -123,12 +140,17 @@ class OverflowCycleOwner:
         for order in discarded:
             record = self._facts.pop(order, None)
             if record is None:
-                if self._prepared_marker is None or order != self._prepared_marker.candidate.order:
+                if (
+                    self._prepared_marker is None
+                    or order != self._prepared_marker.candidate.order
+                ):
                     raise RuntimeError("Queue discarded an unowned append position")
                 self._marker_retained = False
                 continue
             self._inventory.forget_discarded(record.item)
-            self._forgotten_through = max(self._forgotten_through or 0, record.item.sequence)
+            self._forgotten_through = max(
+                self._forgotten_through or 0, record.item.sequence
+            )
             ref = record.binding.stream_ref
             bounds = self._lost_by_stream.get(ref)
             self._lost_by_stream[ref] = (
@@ -139,7 +161,10 @@ class OverflowCycleOwner:
             if loss_key not in self._loss_items:
                 self._loss_items[loss_key] = self._inventory.register("loss")
         global_key = ("global", "")
-        if self._queue.global_loss is not None and global_key not in self._loss_items:
+        if (
+            self._queue.pending_global_loss is not None
+            and global_key not in self._loss_items
+        ):
             self._loss_items[global_key] = self._inventory.register("loss")
         for key, seed in tuple(self._seeds.items()):
             if (
@@ -161,7 +186,9 @@ class OverflowCycleOwner:
             raise ValueError("Baseline seed requires a retained original fact")
         self._seeds[fact_identity_key(seed.item.fact)] = seed
 
-    def seal(self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant) -> None:
+    def seal(
+        self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant
+    ) -> None:
         """Account the full allocator boundary, including discarded positions."""
         if self._blocked or self._marker is not None or self._committed:
             raise RuntimeError("Overflow cycle is blocked or already sealed")
@@ -169,11 +196,18 @@ class OverflowCycleOwner:
             if self._appends is None:
                 raise RuntimeError("Use the loss-free owner for an empty cycle")
             self._appends.seal(completed)
-            if any(record.when > completed.input_barrier.when for record in self._facts.values()):
+            if any(
+                record.when > completed.input_barrier.when
+                for record in self._facts.values()
+            ):
                 raise ValueError("Accepted fact instant exceeds cycle barrier")
-            self._marker = CycleCommitMarker(completed.input_barrier.cycle_id, completed_at)
+            self._marker = CycleCommitMarker(
+                completed.input_barrier.cycle_id, completed_at
+            )
             self._marker_item = self._inventory.register("continuity")
-            self._prepared_marker = prepare_pending_cycle_marker(completed, self._marker)
+            self._prepared_marker = prepare_pending_cycle_marker(
+                completed, self._marker
+            )
             admission = self._queue.admit_boundary(self._prepared_marker)
             self._marker_retained = admission.retained
             self._apply_discarded(admission.discarded)
@@ -212,22 +246,32 @@ class OverflowCycleOwner:
                 or global_loss.first_lost_at > self._prepared_marker.loss_start
                 or global_loss.last_lost_at < self._marker.completed_at
             ):
-                raise RuntimeError("Discarded cycle boundary lacks its global loss marker")
+                raise RuntimeError(
+                    "Discarded cycle boundary lacks its global loss marker"
+                )
 
-    def dispatch(self, *, retry_failed: bool = False) -> WriterAttempt[AccountedSQLResult]:
+    def dispatch(
+        self, *, retry_failed: bool = False
+    ) -> WriterAttempt[AccountedSQLResult]:
         """Bind exact fact/loss/marker membership to one original queue lease."""
-        if self._blocked or self._marker is None or self._committed or self._active is not None:
+        if (
+            self._blocked
+            or self._marker is None
+            or self._committed
+            or self._active is not None
+        ):
             raise RuntimeError("Overflow cycle cannot dispatch")
         self._require_owned_inventory()
         if not self._loss_items:
             raise RuntimeError("Use the loss-free owner when no overflow occurred")
-        assert self._last_order is not None
         assert self._prepared_marker is not None
         end = self._prepared_marker.candidate.order
         queue_attempt = self._queue.lease_through(end)
         try:
             leased = () if queue_attempt.lease is None else queue_attempt.lease.items
-            expected_retained = tuple(record.prepared for record in self._facts.values())
+            expected_retained = tuple(
+                record.prepared for record in self._facts.values()
+            )
             if len(leased) != len(expected_retained) or any(
                 actual is not expected
                 for actual, expected in zip(leased, expected_retained, strict=True)
@@ -238,10 +282,14 @@ class OverflowCycleOwner:
             if queue_attempt.boundaries != (
                 (self._prepared_marker,) if self._marker_retained else ()
             ):
-                raise RuntimeError("Queue lease differs from the original cycle boundary")
+                raise RuntimeError(
+                    "Queue lease differs from the original cycle boundary"
+                )
             self._require_loss_coverage(queue_attempt)
             if not self._marker_retained and leased:
-                raise RuntimeError("Discarded cycle boundary cannot certify retained facts")
+                raise RuntimeError(
+                    "Discarded cycle boundary cannot certify retained facts"
+                )
             batches = (
                 (CycleFactBatchWrite(self._run_id, self._marker, leased),)
                 if self._marker_retained
@@ -251,7 +299,9 @@ class OverflowCycleOwner:
                 queue_attempt,
                 self._bindings,
                 batches,
-                epoch_id=self._epoch_id if queue_attempt.global_loss is not None else None,
+                epoch_id=self._epoch_id
+                if queue_attempt.global_loss is not None
+                else None,
                 seeds=tuple(
                     sorted(
                         self._seeds.values(),
@@ -263,19 +313,26 @@ class OverflowCycleOwner:
                 ),
             )
             resolutions = tuple(
-                AccountingResolution(record.item, "written") for record in self._facts.values()
-            ) + tuple(AccountingResolution(item, "written") for item in self._loss_items.values())
+                AccountingResolution(record.item, "written")
+                for record in self._facts.values()
+            ) + tuple(
+                AccountingResolution(item, "written")
+                for item in self._loss_items.values()
+            )
             assert self._marker_item is not None
             resolutions += (
                 AccountingResolution(
-                    self._marker_item, "written" if self._marker_retained else "loss_declared"
+                    self._marker_item,
+                    "written" if self._marker_retained else "loss_declared",
                 ),
             )
 
             def operation(connection):
                 changed = write(connection)
                 return TransactionResult(
-                    AccountedSQLResult(resolutions, forgotten_through=self._forgotten_through),
+                    AccountedSQLResult(
+                        resolutions, forgotten_through=self._forgotten_through
+                    ),
                     changed,
                 )
 
