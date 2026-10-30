@@ -1,8 +1,10 @@
 """Serialize trusted canonical channel reports through one active cycle lease."""
 
+from collections.abc import Callable
 from dataclasses import replace
 
 from ..contracts.fact_sources import UserActor
+from ..contracts.house_facts import HouseFact
 from .actuator_observation_cycle_owner import ActuatorObservationCycleOwner
 from .actuator_observation_edge import (
     ActuatorObservationEdgeNormalizer,
@@ -10,7 +12,11 @@ from .actuator_observation_edge import (
     VerifiedObservationOrigin,
 )
 from .cycle_runner import CycleLease
-from .state_acceptance import AcceptedStateTransition, StateAcceptanceCoordinator
+from .state_acceptance import (
+    AcceptedStateTransition,
+    AppendOrder,
+    StateAcceptanceCoordinator,
+)
 
 
 class ActuatorObservationCycleIngress:
@@ -50,6 +56,8 @@ class ActuatorObservationCycleIngress:
         origin: VerifiedObservationOrigin,
         *,
         user_actor: UserActor | None = None,
+        reassert_baseline: bool = False,
+        can_admit: Callable[[HouseFact, AppendOrder], bool] | None = None,
     ) -> AcceptedStateTransition | None:
         """Admit a first available state or one changed physical edge."""
         self._active()
@@ -63,13 +71,23 @@ class ActuatorObservationCycleIngress:
             if not self._normalizer.has_baseline(
                 observation.actuator_id, observation.controlled_channel
             ):
-                result = self._owner.initial(observation)
+                result = self._owner.initial(
+                    observation,
+                    force_baseline=reassert_baseline,
+                    can_admit=can_admit,
+                )
                 if self._normalizer.observe(observation, origin) is not None:
                     raise RuntimeError("First available observation was not a baseline")
                 return result
             edge = self._normalizer.observe(observation, origin)
             if edge is None:
-                return None
+                return (
+                    self._owner.initial(
+                        observation, force_baseline=True, can_admit=can_admit
+                    )
+                    if reassert_baseline
+                    else None
+                )
             assigned = self._coordinator.normalize_ingress_instant(
                 self._lease.state, observation.when
             )
@@ -79,12 +97,22 @@ class ActuatorObservationCycleIngress:
             raise
 
     def unavailable(
-        self, actuator_id: str, controlled_channel: str
+        self,
+        actuator_id: str,
+        controlled_channel: str,
+        *,
+        reassert_baseline: bool = False,
+        can_admit: Callable[[HouseFact, AppendOrder], bool] | None = None,
     ) -> AcceptedStateTransition | None:
         """Break the observation epoch only after forwarding availability loss."""
         self._active()
         try:
-            result = self._owner.unavailable(actuator_id, controlled_channel)
+            result = self._owner.unavailable(
+                actuator_id,
+                controlled_channel,
+                force_baseline=reassert_baseline,
+                can_admit=can_admit,
+            )
             self._normalizer.mark_unavailable(actuator_id, controlled_channel)
             return result
         except Exception:

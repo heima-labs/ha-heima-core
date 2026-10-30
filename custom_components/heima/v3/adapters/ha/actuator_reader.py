@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from ...contracts.canonical_json import canonical_json_bytes
+from ...contracts.house_facts import HouseFact
 from ...contracts.instants import EvidenceInstant
 from ...runtime.actuator_observation_cycle_ingress import (
     ActuatorObservationCycleIngress,
@@ -14,7 +15,7 @@ from ...runtime.actuator_observation_edge import (
     VerifiedObservationOrigin,
 )
 from ...runtime.actuator_staging import StagedActuatorInventory
-from ...runtime.state_acceptance import AcceptedStateTransition
+from ...runtime.state_acceptance import AcceptedStateTransition, AppendOrder
 
 
 class HAActuatorState(Protocol):
@@ -137,6 +138,8 @@ class HAActuatorChannelReader:
         self._ingress = ingress
         self._blocked = False
         self._available = False
+        self._read_done = False
+        self._last_observation: CanonicalChannelObservation | None = None
 
     @property
     def available(self) -> bool:
@@ -149,6 +152,8 @@ class HAActuatorChannelReader:
             raise RuntimeError("HA Actuator reader is blocked")
         try:
             state = self._states.get(self._entity_id)
+            self._read_done = True
+            self._last_observation = None
             if state is None:
                 return self._ingress.unavailable(
                     self._actuator_id, self._controlled_channel
@@ -182,11 +187,34 @@ class HAActuatorChannelReader:
             observation = CanonicalChannelObservation(
                 self._actuator_id, self._controlled_channel, tuple(canonical), when
             )
+            self._last_observation = observation
             result = self._ingress.observe(
-                observation, VerifiedObservationOrigin("unknown", "none")
+                observation,
+                VerifiedObservationOrigin("unknown", "none"),
             )
             self._available = True
             return result
         except Exception:
             self._blocked = True
             raise
+
+    def reassert_baseline(
+        self, can_admit: Callable[[HouseFact, AppendOrder], bool]
+    ) -> AcceptedStateTransition | None:
+        """Reuse the current-cycle canonical observation after ordinary edges."""
+        if self._blocked or not self._read_done:
+            raise RuntimeError("Actuator baseline needs a completed current-cycle read")
+        observation = self._last_observation
+        if observation is None:
+            return self._ingress.unavailable(
+                self._actuator_id,
+                self._controlled_channel,
+                reassert_baseline=True,
+                can_admit=can_admit,
+            )
+        return self._ingress.observe(
+            observation,
+            VerifiedObservationOrigin("unknown", "none"),
+            reassert_baseline=True,
+            can_admit=can_admit,
+        )

@@ -13,7 +13,11 @@ from ..runtime.pending_cycle_marker import (
 )
 from ..runtime.pending_facts import PreparedPendingFact
 from ..runtime.persistence_health import DurableWriteOutcome
-from ..runtime.queue_loss import LossStreamBinding, validate_loss_stream_bindings
+from ..runtime.queue_loss import (
+    GlobalQueueLoss,
+    LossStreamBinding,
+    validate_loss_stream_bindings,
+)
 from ..runtime.state_acceptance import AppendOrder, CompletedCycleBoundary
 from .accounting_inventory import (
     AccountedSQLResult,
@@ -61,6 +65,8 @@ class OverflowCycleOwner:
         *,
         run_id: str,
         epoch_id: str | None = None,
+        baseline_loss: GlobalQueueLoss | None = None,
+        baseline_epoch_id: str | None = None,
     ) -> None:
         validate_loss_stream_bindings(bindings)
         if not run_id:
@@ -73,6 +79,8 @@ class OverflowCycleOwner:
         self._bindings = bindings
         self._run_id = run_id
         self._epoch_id = epoch_id
+        self._baseline_loss = baseline_loss
+        self._baseline_epoch_id = baseline_epoch_id or epoch_id
         self._start_sequence = inventory.through_sequence
         self._appends: CycleAppendAccounting | None = None
         self._snapshot: FullCycleAppendSnapshot | None = None
@@ -170,7 +178,10 @@ class OverflowCycleOwner:
         for key, seed in tuple(self._seeds.items()):
             if (
                 seed.item.candidate.order in discarded
-                or seed.expected_loss is not self._queue.global_loss
+                or (
+                    self._queue.global_loss is not None
+                    and seed.expected_loss is not self._queue.global_loss
+                )
             ):
                 del self._seeds[key]
 
@@ -179,10 +190,16 @@ class OverflowCycleOwner:
         if self._blocked or self._marker is not None or self._committed:
             raise RuntimeError("Baseline registration is blocked or sealed")
         BaselineSeedWrite.__post_init__(seed)
-        if seed.run_id != self._run_id or seed.epoch_id != self._epoch_id:
+        if seed.run_id != self._run_id or seed.epoch_id != self._baseline_epoch_id:
             raise ValueError("Baseline seed differs from the owner namespace")
-        if seed.expected_loss is not self._queue.global_loss:
-            raise ValueError("Baseline seed requires the current global invalidation")
+        expected_loss = self._baseline_loss or self._queue.global_loss
+        if seed.expected_loss is not expected_loss:
+            raise ValueError("Baseline seed requires the owner's invalidation")
+        if (
+            self._queue.global_loss is not None
+            and seed.expected_loss is not self._queue.global_loss
+        ):
+            raise ValueError("Baseline seed differs from current global loss")
         if not any(record.prepared is seed.item for record in self._facts.values()):
             raise ValueError("Baseline seed requires a retained original fact")
         self._seeds[fact_identity_key(seed.item.fact)] = seed

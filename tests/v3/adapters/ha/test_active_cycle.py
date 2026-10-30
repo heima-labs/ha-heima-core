@@ -14,6 +14,7 @@ from custom_components.heima.v3.adapters.ha.active_cycle import (
     HAActiveCycle,
 )
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
@@ -31,8 +32,13 @@ from custom_components.heima.v3.runtime.fusion_staging import (
 )
 from custom_components.heima.v3.runtime.queue_loss import GLOBAL_LOSS_RESERVE_BYTES
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
+from custom_components.heima.v3.runtime.retry_queue_policy import queued_fact_bytes
 from custom_components.heima.v3.runtime.sensor_assessment import AssessedSensorReading
+from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
 from custom_components.heima.v3.runtime.timing_clock import ClockSample
+from custom_components.heima.v3.storage.active_cycle_queue_owner import (
+    ActiveCycleQueueOwner,
+)
 from custom_components.heima.v3.storage.sqlite_clock_gaps import ClockGapBoundaryWrite
 from custom_components.heima.v3.storage.sqlite_global_queue_closure import (
     GlobalEpochClosureWrite,
@@ -108,7 +114,6 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
     finally:
         await owner.aclose()
         await runtime.aclose()
-
 
 @pytest.mark.asyncio
 async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(
@@ -546,7 +551,7 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
             assert connection.execute(
                 "SELECT intake_cycle_id, binding_count, accounted_through "
                 "FROM global_queue_loss_closures_v1"
-            ).fetchone() == (2, 2, 6)
+            ).fetchone() == (2, 2, 7)
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await owner.run_once()
         with connect(path) as connection:
@@ -555,6 +560,188 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
             ).fetchone() == (2,)
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (1,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="seed-install",
+        change_set_fingerprint="seed-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+        await owner.run_once()
+        owner._queue.publish_capacity(32 * 1024 * 1024)
+        await owner.run_once()
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM state_baseline_seeds_v1"
+            ).fetchone() == (1,)
+        await owner.run_once()
+        with connect(path) as connection:
+            seeds = connection.execute(
+                "SELECT fact_type, seed_cycle_id FROM state_baseline_seeds_v1 "
+                "ORDER BY fact_type"
+            ).fetchall()
+            assert len(seeds) == 2
+            assert {cycle for _, cycle in seeds} == {2, 3}
+            assert connection.execute(
+                "SELECT count(*) FROM state_baseline_seed_history_v1"
+            ).fetchone() == (2,)
+            assert connection.execute(
+                "SELECT count(*) FROM state_baseline_seeds_v1 AS s "
+                "JOIN cycle_facts_v1 AS f ON f.run_id = s.seed_run_id "
+                "AND f.cycle_id = s.seed_cycle_id AND f.ordinal = s.seed_ordinal"
+            ).fetchone() == (2,)
+        assert len(owner._seeded_keys) == 2
+        assert owner._queue.global_loss is None
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+    restarted = await start_ha_runtime(path)
+    try:
+        assert len(restarted.current_baseline_identity_keys) == 2
+        assert restarted.stored_composition is not None
+        candidate = stage_first_start_change_set(
+            _change_set(), area_names={}, states=states
+        )
+        restored = stage_change_set_preview(
+            candidate, manifest=restarted.stored_composition.manifest
+        )
+        restarted.install_restaged_composition(restored)
+        recovered = HAActiveCycle(hass, restarted, restarted.active_composition)
+        try:
+            assert len(recovered._seeded_keys) == 2
+        finally:
+            await recovered.aclose()
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
+async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    decoded = decode_change_set(_change_set())
+    where = Location("room", room_id="living")
+    rule = FusionRule(
+        "motion_copy",
+        (FactRef("occupancy.evidence.motion.motion", where),),
+        DirectStrategy(),
+        "occupancy.direct.motion",
+        where,
+    )
+    candidate = stage_change_set(
+        replace(decoded, definitions=replace(decoded.definitions, fusions=(rule,))),
+        RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
+    )
+    preview = stage_change_set_preview(candidate)
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="fusion-seed-install",
+        change_set_fingerprint="fusion-seed-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+        await owner.run_once()
+        owner._queue.publish_capacity(32 * 1024 * 1024)
+        for _ in range(3):
+            await owner.run_once()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_type FROM state_baseline_seeds_v1 ORDER BY fact_type"
+            ).fetchall()
+        assert len(rows) == 3
+        assert ("occupancy.direct.motion",) in rows
+        assert len(owner._seeded_keys) == 3
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_recovery_baseline_waits_for_space_without_new_queue_loss(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="seed-budget-install",
+        change_set_fingerprint="seed-budget-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+        await owner.run_once()
+        owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES + 512)
+        await owner.run_once()
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM state_baseline_seeds_v1"
+            ).fetchone() == (0,)
+            assert connection.execute(
+                "SELECT count(*) FROM global_queue_loss_epochs_v1"
+            ).fetchone() == (1,)
+            assert connection.execute(
+                "SELECT open_slot FROM global_queue_loss_epochs_v1"
+            ).fetchone() == (None,)
+        current = owner._coordinator.current(owner._baseline_keys[0])
+        assert current is not None
+        order = AppendOrder(100, 1)
+        exact_capacity = (
+            owner._queue.accounted_bytes
+            + len(queued_fact_bytes(current.fact, order))
+            + len(
+                CycleCommitMarker(order.cycle_id, current.fact.when)
+                .projection()
+                .canonical_bytes
+            )
+        )
+        owner._queue.publish_capacity(exact_capacity)
+        batch = object.__new__(ActiveCycleQueueOwner)
+        batch._queue = owner._queue
+        assert batch.can_admit_baseline(current.fact, order)
+        owner._queue.publish_capacity(32 * 1024 * 1024)
+        await owner.run_once()
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM state_baseline_seeds_v1"
             ).fetchone() == (1,)
     finally:
         await owner.aclose()

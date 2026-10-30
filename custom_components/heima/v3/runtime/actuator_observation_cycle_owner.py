@@ -1,9 +1,10 @@
 """Synchronous handoff of Actuator observations into one loss-free cycle batch."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from ..contracts.fact_sources import UserActor
 from ..contracts.fact_state import state_identity_key
+from ..contracts.house_facts import HouseFact
 from ..storage.active_cycle_queue_owner import ActiveCycleQueueOwner
 from ..storage.loss_free_cycle_owner import LossFreeCycleOwner
 from .actuator_channel_state_admission import ChannelStateAdmission
@@ -20,7 +21,11 @@ from .history_view_requirement_staging import EventBufferStream
 from .in_process_continuity import InProcessContinuity
 from .manual_control_edge_bridge import emit_manual_control_from_observation
 from .manual_control_event import ManualControlEventProducer
-from .state_acceptance import AcceptedStateTransition, StateAcceptanceCoordinator
+from .state_acceptance import (
+    AcceptedStateTransition,
+    AppendOrder,
+    StateAcceptanceCoordinator,
+)
 from .state_buffer import StateTransitionBuffer
 from .state_producers import ActiveStateGeneration, PreparedStateProducerGeneration
 
@@ -101,25 +106,45 @@ class ActuatorObservationCycleOwner:
         return transition
 
     def initial(
-        self, observation: CanonicalChannelObservation
+        self,
+        observation: CanonicalChannelObservation,
+        *,
+        force_baseline: bool = False,
+        can_admit: Callable[[HouseFact, AppendOrder], bool] | None = None,
     ) -> AcceptedStateTransition | None:
         """Forward a first available observation at the barrier instant."""
         self._require_active()
         try:
-            return self._forward(self._admission.initial(self._lease, observation))
+            return self._forward(
+                self._admission.initial(
+                    self._lease,
+                    observation,
+                    force_baseline=force_baseline,
+                    can_admit=can_admit,
+                )
+            )
         except Exception:
             self._blocked = True
             raise
 
     def unavailable(
-        self, actuator_id: str, controlled_channel: str
+        self,
+        actuator_id: str,
+        controlled_channel: str,
+        *,
+        force_baseline: bool = False,
+        can_admit: Callable[[HouseFact, AppendOrder], bool] | None = None,
     ) -> AcceptedStateTransition | None:
         """Forward availability loss without inventing a physical edge."""
         self._require_active()
         try:
             return self._forward(
                 self._admission.unavailable(
-                    self._lease, actuator_id, controlled_channel
+                    self._lease,
+                    actuator_id,
+                    controlled_channel,
+                    force_baseline=force_baseline,
+                    can_admit=can_admit,
                 )
             )
         except Exception:

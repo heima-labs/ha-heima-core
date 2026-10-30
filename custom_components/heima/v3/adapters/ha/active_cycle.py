@@ -10,11 +10,14 @@ from typing import Any
 from uuid import uuid4
 
 from ...contracts.canonical_json import canonical_json_bytes
-from ...contracts.fact_state import state_identity_key
-from ...contracts.location import Location
+from ...contracts.fact_state import FactIdentityKey, state_identity_key
+from ...contracts.location import Location, location_key_json
 from ...contracts.timing import Window
 from ...runtime.active_intake import collect_active_intake
-from ...runtime.actuator_channel_state_claims import actuator_channel_state_claims
+from ...runtime.actuator_channel_state_claims import (
+    actuator_channel_state_claim,
+    actuator_channel_state_claims,
+)
 from ...runtime.actuator_observation_cycle_ingress import (
     ActuatorObservationCycleIngress,
 )
@@ -38,7 +41,7 @@ from ...runtime.intake_evidence import CompleteIntakeEvidence
 from ...runtime.interval_recurrences import IntervalRecurrences
 from ...runtime.previous_cycle import PreviousCycleOwner
 from ...runtime.producer_staging import StaticStateClaim
-from ...runtime.queue_loss import LossStreamBinding
+from ...runtime.queue_loss import GlobalQueueLoss, LossStreamBinding
 from ...runtime.read_binding_inventory import StagedReadBindingInventory
 from ...runtime.state_acceptance import (
     CompletedCycleBoundary,
@@ -90,6 +93,15 @@ class HAActiveCycle:
             for channel in actuator.channels
         )
         fusion_rules = preview.registry.fusions.rules
+        self._baseline_keys = tuple(
+            dict.fromkeys(
+                [
+                    *(state_identity_key(sensor.fact_type, sensor.where) for sensor in sensors),
+                    *(state_identity_key(claim.fact_type, claim.where) for claim in channel_claims),
+                    *(state_identity_key(rule.produces, rule.where) for rule in fusion_rules),
+                ]
+            )
+        )
         manual_streams = tuple(
             sorted(
                 {
@@ -188,6 +200,23 @@ class HAActiveCycle:
             if runtime.open_global_epoch is not None
             else self._run_id + "-overflow-1"
         )
+        self._baseline_epoch_id = (
+            runtime.latest_global_epoch[0]
+            if runtime.latest_global_epoch is not None
+            else None
+        )
+        self._baseline_loss: GlobalQueueLoss | None = (
+            runtime.latest_global_epoch[1]
+            if runtime.latest_global_epoch is not None
+            else None
+        )
+        self._seeded_keys: set[FactIdentityKey] = {
+            key
+            for key in self._baseline_keys
+            if (key.fact_type, location_key_json(key.where))
+            in runtime.current_baseline_identity_keys
+        }
+        self._seed_cursor = 0
         self._global_closure: GlobalClosureSequence | None = None
         self._global_closure_failed = False
         self._gaps = ClockGapOwner(self._run_id, self._accounting, runtime.writer_host)
@@ -315,6 +344,18 @@ class HAActiveCycle:
             None,
         )
 
+    def _next_baseline_target(self) -> FactIdentityKey | None:
+        if self._baseline_loss is None or self._queue.pending_global_loss is not None:
+            return None
+        count = len(self._baseline_keys)
+        for offset in range(count):
+            index = (self._seed_cursor + offset) % count
+            key = self._baseline_keys[index]
+            if key not in self._seeded_keys:
+                self._seed_cursor = (index + 1) % count
+                return key
+        return None
+
     def _schedule_retry(self) -> None:
         if not self._closed and self._retry_timer is None:
             self._retry_timer = self._hass.loop.call_later(5, self._retry_due)
@@ -431,6 +472,7 @@ class HAActiveCycle:
             return
         if not await self._try_global_close():
             return
+        baseline_target = self._next_baseline_target() if deadline is None else None
         lease = self._runner.begin("ha-cycle-" + uuid4().hex)
         batch = ActiveCycleQueueOwner(
             self._queue,
@@ -440,6 +482,11 @@ class HAActiveCycle:
             run_id=self._run_id,
             cycle_id=lease.state.cycle_id,
             epoch_id=self._epoch_id,
+            baseline_epoch_id=self._baseline_epoch_id,
+            baseline_loss=self._baseline_loss,
+            pending_baseline_keys=frozenset(
+                key for key in self._baseline_keys if key not in self._seeded_keys
+            ),
         )
         self._cycle_batch = batch
 
@@ -464,6 +511,7 @@ class HAActiveCycle:
             for sensor in self._preview.registry.sensors.sensors
         }
         intake: CompleteIntakeEvidence | None = None
+        channel_readers: dict[FactIdentityKey, HAActuatorChannelReader] = {}
         try:
             channel_results: list[tuple[str, bool]] = []
             if deadline is None and not self._hass.is_running:
@@ -501,6 +549,11 @@ class HAActiveCycle:
                             ingress=ingress,
                         )
                         reader.read(lease.tick.when)
+                        channel_key = state_identity_key(
+                            actuator_channel_state_claim(actuator, channel).fact_type,
+                            actuator.where,
+                        )
+                        channel_readers[channel_key] = reader
                         channel_results.append(
                             (
                                 "actuator:"
@@ -537,9 +590,27 @@ class HAActiveCycle:
                     clock=reading,
                     callback=None if deadline is None else deadline[1],
                     fusion_id=None if deadline is None else deadline[0],
+                    baseline_target=baseline_target if deadline is None else None,
+                    can_admit_baseline=batch.can_admit_baseline,
                 )
                 if result.unrepresentable or result.producer_contract_violations:
                     _LOGGER.warning("Heima V3 Fusion diagnostics: %s", result)
+            if baseline_target is not None and baseline_target not in batch.pending_seed_keys:
+                sensor_admission = next(
+                    (
+                        admissions[sensor.sensor_id]
+                        for sensor in self._preview.registry.sensors.sensors
+                        if state_identity_key(sensor.fact_type, sensor.where)
+                        == baseline_target
+                    ),
+                    None,
+                )
+                if sensor_admission is not None:
+                    sensor_admission.reassert_baseline(
+                        lease.state, batch.can_admit_baseline
+                    )
+                elif baseline_reader := channel_readers.get(baseline_target):
+                    baseline_reader.reassert_baseline(batch.can_admit_baseline)
             completed = self._runner.complete(
                 lease, self._runner.final_state_facts(lease)
             )
@@ -605,6 +676,13 @@ class HAActiveCycle:
     async def _after_committed_batch(
         self, batch: ActiveCycleQueueOwner, intake: CompleteIntakeEvidence | None
     ) -> None:
+        current_loss = self._queue.global_loss
+        if current_loss is not None and current_loss is not self._baseline_loss:
+            self._baseline_loss = current_loss
+            self._baseline_epoch_id = self._epoch_id
+            self._seeded_keys.clear()
+        else:
+            self._seeded_keys.update(batch.seeded_keys)
         if intake is not None and batch.marker_retained:
             self._last_complete_intake = intake
         if (

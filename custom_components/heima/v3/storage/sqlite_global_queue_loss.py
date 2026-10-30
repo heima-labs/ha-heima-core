@@ -58,6 +58,30 @@ def read_open_global_epoch(
     )
 
 
+def read_latest_global_epoch(
+    connection: Connection,
+) -> tuple[str, GlobalQueueLoss] | None:
+    """Retain the latest invalidation after closure for progressive baseline recovery."""
+    _transaction(connection)
+    cursor = connection.execute(
+        """SELECT epoch_id, first_lost_at, last_lost_at, invalidated_at,
+                  invalidation_cycle_id, invalidation_ordinal
+           FROM global_queue_loss_epochs_v1
+           ORDER BY invalidation_cycle_id DESC, invalidation_ordinal DESC LIMIT 1"""
+    )
+    try:
+        row = cursor.fetchone()
+    finally:
+        cursor.close()
+    if row is None:
+        return None
+    epoch_id = row[0]
+    _epoch_id(epoch_id)
+    return epoch_id, GlobalQueueLoss(
+        row[1], row[2], row[3], AppendOrder(row[4], row[5])
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class GlobalEpochWrite:
     """Write the current snapshot under a stable owner-assigned epoch id.

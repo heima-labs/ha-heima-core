@@ -35,7 +35,10 @@ from ...storage.read_durable_clock_floor import (
     read_durable_cycle_id_floor,
 )
 from ...storage.read_historical_result import ReadHistoricalResult
-from ...storage.sqlite_baseline_validity import prepare_baseline_validity_schema
+from ...storage.sqlite_baseline_validity import (
+    prepare_baseline_validity_schema,
+    read_current_baseline_identity_keys,
+)
 from ...storage.sqlite_clean_shutdown import (
     CleanCycleMarker,
     ConsumedCleanCycle,
@@ -52,6 +55,7 @@ from ...storage.sqlite_cycle_batch import prepare_cycle_batch_schema
 from ...storage.sqlite_global_queue_closure import prepare_global_queue_closure_schema
 from ...storage.sqlite_global_queue_loss import (
     prepare_global_queue_loss_schema,
+    read_latest_global_epoch,
     read_open_global_epoch,
 )
 from ...storage.sqlite_process_interruption import prepare_process_interruption_schema
@@ -168,6 +172,8 @@ class HAStartupRuntime:
         durable_clock_floor: EvidenceInstant | None,
         durable_cycle_id_floor: int,
         open_global_epoch: tuple[str, GlobalQueueLoss] | None,
+        latest_global_epoch: tuple[str, GlobalQueueLoss] | None,
+        current_baseline_identity_keys: frozenset[tuple[str, str]],
     ) -> None:
         self._host = host
         self._gate = gate
@@ -175,6 +181,8 @@ class HAStartupRuntime:
         self._durable_clock_floor = durable_clock_floor
         self._durable_cycle_id_floor = durable_cycle_id_floor
         self._open_global_epoch = open_global_epoch
+        self._latest_global_epoch = latest_global_epoch
+        self._current_baseline_identity_keys = current_baseline_identity_keys
         self._cycle_clock = CycleClock(durable_clock_floor)
         self._prehydration_attempted = False
         self._closing_intake: CompleteIntakeEvidence | None = None
@@ -340,6 +348,14 @@ class HAStartupRuntime:
     @property
     def open_global_epoch(self) -> tuple[str, GlobalQueueLoss] | None:
         return self._open_global_epoch
+
+    @property
+    def latest_global_epoch(self) -> tuple[str, GlobalQueueLoss] | None:
+        return self._latest_global_epoch
+
+    @property
+    def current_baseline_identity_keys(self) -> frozenset[tuple[str, str]]:
+        return self._current_baseline_identity_keys
 
     @property
     def cycle_clock(self) -> CycleClock:
@@ -586,6 +602,10 @@ async def start_ha_runtime(
                     read_durable_clock_floor(connection),
                     read_durable_cycle_id_floor(connection),
                     read_open_global_epoch(connection),
+                    read_latest_global_epoch(connection),
+                    read_current_baseline_identity_keys(
+                        connection, read_latest_global_epoch(connection)
+                    ),
                 ),
                 False,
             ),
@@ -599,9 +619,14 @@ async def start_ha_runtime(
             ) from read_completion.error
         if read_completion.value is None:
             raise RuntimeError("V3 startup read lost its result")
-        stored_composition, durable_clock_floor, cycle_id_floor, open_epoch = (
-            read_completion.value
-        )
+        (
+            stored_composition,
+            durable_clock_floor,
+            cycle_id_floor,
+            open_epoch,
+            latest_epoch,
+            current_baseline_identity_keys,
+        ) = read_completion.value
         return HAStartupRuntime(
             host,
             gate,
@@ -609,6 +634,8 @@ async def start_ha_runtime(
             durable_clock_floor,
             cycle_id_floor,
             open_epoch,
+            latest_epoch,
+            current_baseline_identity_keys,
         )
     except BaseException:
         active = host.active

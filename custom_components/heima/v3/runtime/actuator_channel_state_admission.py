@@ -1,9 +1,14 @@
 """Admit exact Actuator channel projections in an active Layer-0/1 cycle."""
 
 import json
+from collections.abc import Callable
 
+from ..contracts.house_facts import HouseFact
 from .actuator_channel_state_claims import actuator_channel_state_claims
-from .actuator_channel_state_projection import ChannelStateProjection, ChannelStateProjector
+from .actuator_channel_state_projection import (
+    ChannelStateProjection,
+    ChannelStateProjector,
+)
 from .actuator_observation_edge import (
     CanonicalChannelObservation,
     NormalizedActuatorObservationEdge,
@@ -11,7 +16,11 @@ from .actuator_observation_edge import (
 from .actuator_staging import StagedActuatorInventory
 from .cycle_runner import CycleLease
 from .producer_staging import StaticStateClaim
-from .state_acceptance import AcceptedStateTransition, StateAcceptanceCoordinator
+from .state_acceptance import (
+    AcceptedStateTransition,
+    AppendOrder,
+    StateAcceptanceCoordinator,
+)
 from .state_producers import (
     ActiveStateGeneration,
     FixedSourceStateProducer,
@@ -51,7 +60,12 @@ class ChannelStateAdmission:
             raise ValueError("Channel admission belongs to another generation")
 
     def _admit(
-        self, lease: CycleLease, projection: ChannelStateProjection
+        self,
+        lease: CycleLease,
+        projection: ChannelStateProjection,
+        *,
+        force_baseline: bool = False,
+        can_admit: Callable[[HouseFact, AppendOrder], bool] | None = None,
     ) -> AcceptedStateTransition | None:
         port = self._ports[projection.claim]
         value = None if projection.value is None else json.loads(projection.value.canonical_bytes)
@@ -62,15 +76,24 @@ class ChannelStateAdmission:
             confidence=1 if projection.available else None,
             available=projection.available,
             when=projection.when,
+            force_assertion=force_baseline,
+            can_admit_baseline=can_admit,
         )
 
     def initial(
-        self, lease: CycleLease, observation: CanonicalChannelObservation
+        self,
+        lease: CycleLease,
+        observation: CanonicalChannelObservation,
+        *,
+        force_baseline: bool = False,
+        can_admit: Callable[[HouseFact, AppendOrder], bool] | None = None,
     ) -> AcceptedStateTransition | None:
         """Admit the current-cycle initial/recovery assertion at the barrier."""
         self._active(lease)
         projection = self._projector.initial(observation, barrier_when=lease.tick.when)
-        return self._admit(lease, projection)
+        return self._admit(
+            lease, projection, force_baseline=force_baseline, can_admit=can_admit
+        )
 
     def changed(
         self, lease: CycleLease, edge: NormalizedActuatorObservationEdge
@@ -80,11 +103,19 @@ class ChannelStateAdmission:
         return self._admit(lease, self._projector.changed(edge))
 
     def unavailable(
-        self, lease: CycleLease, actuator_id: str, controlled_channel: str
+        self,
+        lease: CycleLease,
+        actuator_id: str,
+        controlled_channel: str,
+        *,
+        force_baseline: bool = False,
+        can_admit: Callable[[HouseFact, AppendOrder], bool] | None = None,
     ) -> AcceptedStateTransition | None:
         """Admit absence at the cycle barrier without fabricating an edge."""
         self._active(lease)
         return self._admit(
             lease,
             self._projector.unavailable(actuator_id, controlled_channel, when=lease.tick.when),
+            force_baseline=force_baseline,
+            can_admit=can_admit,
         )

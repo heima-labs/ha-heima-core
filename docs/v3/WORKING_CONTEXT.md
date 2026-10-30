@@ -17,11 +17,11 @@ answer a specific historical question, never as bootstrap.
    a question awaiting the developer goes under "Open decisions".
 4. Never claim a test ran when it did not; say "not run".
 
-## Verified state — 2026-10-29
+## Verified state — 2026-10-30
 
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
   isolated HA V3 lab on port 18823; the developer approved I1. The full V3
-  suite passed after I2d3c: 4,523 tests. Ruff on changed files and mypy on 280
+  suite passed after I2d3d: 4,526 tests. Ruff on changed files and mypy on 280
   sources passed. The isolated HA V3 lab persisted initial motion Sensor and
   Actuator channel-state facts after restart. Both I1 lab users' test tokens
   remain revoked. Evidence: `testing/I1_LAB_ACCEPTANCE.md`,
@@ -88,8 +88,11 @@ before and after in every commit message:
    **I2d3c complete:** failed fact and clock-gap writes retry their retained
    original before new intake; the system 60-second clock/watermark recurrence
    uses the serialized writer and complete producer accounting (70 → 70).
-   **I2d3d:** progressive baseline seeds and source-age expiry for staged
-   consumers.
+   **I2d3d complete:** one progressive Sensor, Actuator or Fusion baseline
+   reassertion per fresh cycle after global invalidation; changed facts seed
+   directly, SQLite restores committed seed progress, and capacity refusal
+   waits without eviction (70 → 70). No staged active producer declares a
+   source-age gate. Evidence: `testing/I2D3D_PROGRESSIVE_BASELINES.md`.
 5. **I2e — isolated HA V3 acceptance:** exercise movement, light edge and
    restart on port 18823; inspect persisted facts, CA4-166 provenance and
    process-gap opening/closure. Run focused tests, full V3 suite, Ruff and mypy;
@@ -100,18 +103,17 @@ dependencies before implementation; do not add an unused generic mechanism.
 
 ## Next action
 
-Begin I2d3d: integrate progressive baseline assertions after global invalidation.
-Only add source-age jobs when a
-staged active producer declares that gate. Verify interruption and overflow
-coverage after restart before I2e laboratory acceptance.
+Begin I2e: verify the committed I2 active cycle against the isolated HA V3 lab
+on port 18823. Exercise motion and light changes, then restart and inspect the
+persisted facts, provenance, and process-gap opening/closure. Record acceptance
+evidence and stop before I3.
 
 ## Known open work and limitations (not decisions)
 
-- The active HA cycle closes the process interruption after complete durable
-  intake and writes clock corrections; periodic watermark, source-age and
-  global-overflow closure, progressive seeds and source-age accounting remain
-  in I2d. Hot history
-  cannot yet be certified complete.
+- The active HA cycle closes process interruptions after complete durable
+  intake, runs the periodic clock, closes acknowledged global overflow and
+  progressively restores baselines. Source-age expiry has no staged active
+  consumer yet; hot history cannot yet be certified complete for one.
 - Layer-3–7 validated consumer-binding exports do not exist yet; Layer-3
   source-use extraction is only a prerequisite
   (`testing/C1_CONSUMER_BINDING_READINESS.md`).
@@ -134,13 +136,13 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I2d3d: progressive Sensor, Actuator, Fusion baseline recovery (70 → 70).
+- I2d3c: retry retained writes and periodic continuity clock (70 → 70).
+- I2d3b: restore open global epoch and cycle floor after restart (70 → 70).
+- I2d3a: close acknowledged global loss after fresh intake (71 → 70).
 - I2d2: active queue persists global overflow and keeps loss open (73 → 71).
 - I2d1: exact intake, durable process closure, clock boundaries (73 → 73).
 - I2c: staged Fusion and elapsed callback use the active cycle and writer (84 → 73).
 - I2b: Actuator channel fact shares active HA cycle and durable batch (92 → 84).
 - I2a: active HA Sensor intake and durable motion fact (115 → 92).
 - I1 consolidation 3: Layer 2 §6 has no concrete channel-binding catalog (115 → 115).
-- I1 consolidation 2: one runtime change-set staging path and HA-only snapshot (115 → 115).
-- I1 consolidation 1: mutmut review of admin wrappers and apply base/impact checks (115 → 115).
-- I1f isolated HA V3 lab acceptance and active Sensor query fix (115 → 115).
-- I1e restart restaging and active object queries (127 → 115).

@@ -4,6 +4,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from ..contracts.deadlines import Unrepresentable
+from ..contracts.fact_state import (
+    FactIdentityKey,
+    fact_change_fingerprint,
+    fact_identity_key,
+    state_identity_key,
+)
+from ..contracts.house_facts import HouseFact
 from ..contracts.location import Location
 from .clock import ExecutionClockReading
 from .formula_registry import CoreFormulaRegistry
@@ -15,6 +22,7 @@ from .fusion_step import InputProducer, prepare_fusion_step
 from .previous_cycle import PreviousCycleSnapshot
 from .state_acceptance import (
     AcceptedStateTransition,
+    AppendOrder,
     StateAcceptanceCoordinator,
     StateCycleContext,
 )
@@ -114,6 +122,8 @@ class FusionCycleOwner:
         clock: ExecutionClockReading,
         callback: FusionDeadline | None = None,
         fusion_id: str | None = None,
+        baseline_target: FactIdentityKey | None = None,
+        can_admit_baseline: Callable[[HouseFact, AppendOrder], bool] | None = None,
     ) -> FusionCycleResult:
         """Run all rules or one checked callback root and its dependents."""
         self._states.require_input_barrier(cycle)
@@ -121,6 +131,8 @@ class FusionCycleOwner:
             raise ValueError("Fusion cycle needs the paired clock of its active cycle")
         if (callback is None) != (fusion_id is None):
             raise ValueError("Targeted Fusion evaluation needs rule id and deadline together")
+        if baseline_target is not None and can_admit_baseline is None:
+            raise ValueError("Fusion baseline needs a non-evicting queue preflight")
         generation_id = cycle.generation.manifest.composed_generation_id
         if (
             self._installed_generation_id is not None
@@ -143,6 +155,8 @@ class FusionCycleOwner:
         transitions: list[AcceptedStateTransition] = []
         unrepresentable: list[tuple[str, Unrepresentable]] = []
         violations: list[str] = []
+        baseline_fact: HouseFact | None = None
+        baseline_rule_id: str | None = None
         for current_id in order:
             state = self._runtime.get(current_id, FusionStabilityState(generation_id))
             step = prepare_fusion_step(
@@ -178,6 +192,15 @@ class FusionCycleOwner:
                     unrepresentable.append((current_id, settlement.unrepresentable))
                 if step.candidate.producer_contract_violation:
                     violations.append(current_id)
+                rule = self._candidate.by_id[current_id]
+                if (
+                    callback is None
+                    and baseline_target
+                    == state_identity_key(rule.produces, rule.where)
+                    and not step.candidate.producer_contract_violation
+                ):
+                    baseline_fact = step.candidate.built.fact
+                    baseline_rule_id = current_id
                 committed = step.stability.commit
                 if committed is None:
                     continue
@@ -201,4 +224,35 @@ class FusionCycleOwner:
                     generation_id, step.stability.state.next_token
                 )
                 raise
+        if (
+            baseline_target is not None
+            and baseline_fact is not None
+            and baseline_rule_id is not None
+        ):
+            live_current = self._states.current(baseline_target)
+            if (
+                live_current is not None
+                and fact_change_fingerprint(live_current.fact)
+                == fact_change_fingerprint(baseline_fact)
+                and not any(
+                    fact_identity_key(item.fact) == baseline_target
+                    for item in transitions
+                )
+            ):
+                route = baseline_fact.how.source.route_fingerprint
+                if route is None:
+                    raise ValueError("Fusion baseline requires a current source route")
+                transition = self._states.accept_variable(
+                    cycle,
+                    self._output_producers[baseline_rule_id],
+                    value=baseline_fact.value,
+                    confidence=baseline_fact.how.confidence,
+                    route_fingerprint=route,
+                    available=baseline_fact.how.available,
+                    force_assertion=True,
+                    can_admit_baseline=can_admit_baseline,
+                )
+                if transition is not None:
+                    self._forward(transition)
+                    transitions.append(transition)
         return FusionCycleResult(tuple(transitions), tuple(unrepresentable), tuple(violations))

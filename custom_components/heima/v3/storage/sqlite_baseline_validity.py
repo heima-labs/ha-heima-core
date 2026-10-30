@@ -201,6 +201,35 @@ class BaselineSeedWrite:
         return True
 
 
+def read_current_baseline_identity_keys(
+    connection: Connection,
+    latest: tuple[str, GlobalQueueLoss] | None,
+) -> frozenset[tuple[str, str]]:
+    """Restore only committed keys matching the latest invalidation generation."""
+    _transaction(connection)
+    if latest is None:
+        return frozenset()
+    epoch_id, loss = latest
+    cursor = connection.execute(
+        """SELECT s.fact_type, s.where_key FROM state_baseline_seeds_v1 AS s
+           JOIN cycle_facts_v1 AS f ON f.run_id = s.seed_run_id
+             AND f.cycle_id = s.seed_cycle_id AND f.ordinal = s.seed_ordinal
+           JOIN cycle_commit_markers_v1 AS m ON m.run_id = f.run_id
+             AND m.cycle_id = f.cycle_id
+           WHERE s.epoch_id = ? AND s.invalidation_cycle_id = ?
+             AND s.invalidation_ordinal = ? AND f.kind = 'state'""",
+        (
+            epoch_id,
+            loss.invalidation_order.cycle_id,
+            loss.invalidation_order.ordinal,
+        ),
+    )
+    try:
+        return frozenset((row[0], row[1]) for row in cursor)
+    finally:
+        cursor.close()
+
+
 def baseline_seed_current(connection: Connection, key: FactIdentityKey) -> bool:
     """Check durable seed generation for one key, without claiming source coverage."""
     _transaction(connection)

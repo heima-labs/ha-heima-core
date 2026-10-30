@@ -287,12 +287,15 @@ class StateAcceptanceCoordinator:
         when: EvidenceInstant | None = None,
         available: bool = True,
         evidence: object = _OMITTED,
+        force_assertion: bool = False,
+        can_admit_baseline: Callable[[HouseFact, AppendOrder], bool] | None = None,
     ) -> AcceptedStateTransition | None:
         """Build, consume diagnostics, compare live state and hand off one change.
 
         An unchanged observation leaves the index/order untouched. No synchronous
         durable write occurs; the caller must forward returned transitions inline.
-        Forced durable baselines and event facts require separate paths.
+        A recovery owner may request one fresh producer-built assertion even
+        when its live fingerprint is unchanged. Event facts use another path.
         """
         with self._mutation():
             self._require_current(cycle)
@@ -307,7 +310,11 @@ class StateAcceptanceCoordinator:
                 available=available,
                 evidence={} if evidence is _OMITTED else evidence,
             )
-            return self._accept_built(cycle, built)
+            if force_assertion and can_admit_baseline is not None:
+                next_order = AppendOrder(cycle.cycle_id, self._ordinal + 1)
+                if not can_admit_baseline(built.fact, next_order):
+                    return None
+            return self._accept_built(cycle, built, force_assertion=force_assertion)
 
     def accept_variable(
         self,
@@ -320,6 +327,8 @@ class StateAcceptanceCoordinator:
         when: EvidenceInstant | None = None,
         available: bool = True,
         evidence: object = _OMITTED,
+        force_assertion: bool = False,
+        can_admit_baseline: Callable[[HouseFact, AppendOrder], bool] | None = None,
     ) -> AcceptedStateTransition | None:
         """Admit one active analyzer result with its evaluated source route."""
         with self._mutation():
@@ -336,10 +345,18 @@ class StateAcceptanceCoordinator:
                 available=available,
                 evidence={} if evidence is _OMITTED else evidence,
             )
-            return self._accept_built(cycle, built)
+            if force_assertion and can_admit_baseline is not None:
+                next_order = AppendOrder(cycle.cycle_id, self._ordinal + 1)
+                if not can_admit_baseline(built.fact, next_order):
+                    return None
+            return self._accept_built(cycle, built, force_assertion=force_assertion)
 
     def _accept_built(
-        self, cycle: StateCycleContext, built: FactBuildResult
+        self,
+        cycle: StateCycleContext,
+        built: FactBuildResult,
+        *,
+        force_assertion: bool,
     ) -> AcceptedStateTransition | None:
         key = fact_identity_key(built.fact)
         fingerprint = fact_change_fingerprint(built.fact)
@@ -347,7 +364,7 @@ class StateAcceptanceCoordinator:
             self._report_diagnostics(built.diagnostics)
         self._require_current(cycle)
         previous = self._current.get(key)
-        if previous is not None and previous.fingerprint == fingerprint:
+        if not force_assertion and previous is not None and previous.fingerprint == fingerprint:
             return None
         transition = AcceptedStateTransition(
             built.fact, self._allocate_order(cycle, built.fact.when)

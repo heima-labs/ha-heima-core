@@ -1,5 +1,8 @@
 """One active cycle's loss-free or overflow-bearing durable queue batch."""
 
+from ..contracts.cycle_commit import CycleCommitMarker
+from ..contracts.fact_state import FactIdentityKey, fact_identity_key
+from ..contracts.house_facts import HouseFact
 from ..contracts.instants import EvidenceInstant
 from ..runtime.event_buffer import EventOccurrenceBuffer
 from ..runtime.event_claim_admission import EventClaimAdmission
@@ -8,9 +11,11 @@ from ..runtime.fact_retry_queue import FactRetryQueue
 from ..runtime.history_view_requirement_staging import EventBufferStream
 from ..runtime.in_process_continuity import InProcessContinuity
 from ..runtime.pending_facts import PreparedPendingFact, prepare_pending_fact
-from ..runtime.queue_loss import LossStreamBinding
+from ..runtime.queue_loss import GlobalQueueLoss, LossStreamBinding
+from ..runtime.retry_queue_policy import queued_fact_bytes
 from ..runtime.state_acceptance import (
     AcceptedStateTransition,
+    AppendOrder,
     CompletedCycleBoundary,
     StateAcceptanceCoordinator,
     StateCycleContext,
@@ -22,6 +27,7 @@ from .accounting_inventory import (
 )
 from .cycle_append_accounting import CycleAppendAccounting
 from .overflow_cycle_owner import OverflowCycleOwner
+from .sqlite_baseline_validity import BaselineSeedWrite
 from .sqlite_cycle_batch import CycleFactBatchWrite
 from .sqlite_queue_attempt_batch import QueueAttemptBatchWrite
 from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt
@@ -40,11 +46,43 @@ class ActiveCycleQueueOwner(OverflowCycleOwner):
         run_id: str,
         cycle_id: int,
         epoch_id: str,
+        baseline_epoch_id: str | None = None,
+        baseline_loss: GlobalQueueLoss | None = None,
+        pending_baseline_keys: frozenset[FactIdentityKey] = frozenset(),
     ) -> None:
         super().__init__(
-            queue, inventory, host, bindings, run_id=run_id, epoch_id=epoch_id
+            queue,
+            inventory,
+            host,
+            bindings,
+            run_id=run_id,
+            epoch_id=epoch_id,
+            baseline_epoch_id=baseline_epoch_id,
+            baseline_loss=baseline_loss,
         )
         self._start_cycle_id = cycle_id
+        self._pending_baseline_keys = pending_baseline_keys
+
+    @property
+    def seeded_keys(self) -> frozenset[FactIdentityKey]:
+        """Keys whose exact seed fact and validity metadata committed together."""
+        return frozenset(self._seeds) if self._committed else frozenset()
+
+    @property
+    def pending_seed_keys(self) -> frozenset[FactIdentityKey]:
+        return frozenset(self._seeds)
+
+    def can_admit_baseline(self, fact: HouseFact, order: AppendOrder) -> bool:
+        """Reserve exact fact and future marker bytes without queue eviction."""
+        marker_bytes = len(
+            CycleCommitMarker(order.cycle_id, fact.when).projection().canonical_bytes
+        )
+        return (
+            self._queue.accounted_bytes
+            + len(queued_fact_bytes(fact, order))
+            + marker_bytes
+            <= self._queue.capacity_bytes
+        )
 
     @property
     def marker_retained(self) -> bool:
@@ -55,9 +93,19 @@ class ActiveCycleQueueOwner(OverflowCycleOwner):
         AcceptedStateTransition.__post_init__(transition)
         if transition.order.cycle_id != self._start_cycle_id:
             raise ValueError("State admission differs from the active cycle")
-        self.admit_prepared(
-            prepare_pending_fact(transition.fact, transition.order, "state")
-        )
+        prepared = prepare_pending_fact(transition.fact, transition.order, "state")
+        self.admit_prepared(prepared)
+        key = fact_identity_key(transition.fact)
+        loss = self._baseline_loss
+        epoch_id = self._baseline_epoch_id
+        if (
+            loss is not None
+            and epoch_id is not None
+            and key in self._pending_baseline_keys
+            and transition.order in self._facts
+            and (self._queue.global_loss is None or self._queue.global_loss is loss)
+        ):
+            self.register_seed(BaselineSeedWrite(epoch_id, loss, self._run_id, prepared))
 
     def admit_prepared_event(self, prepared: PreparedPendingFact) -> None:
         if prepared.candidate.kind != "event":
@@ -144,7 +192,12 @@ class ActiveCycleQueueOwner(OverflowCycleOwner):
             resolutions += (AccountingResolution(self._marker_item, "written"),)
 
             def operation(connection):
-                write = QueueAttemptBatchWrite(queue_attempt, self._bindings, (batch,))
+                write = QueueAttemptBatchWrite(
+                    queue_attempt,
+                    self._bindings,
+                    (batch,),
+                    seeds=tuple(self._seeds.values()),
+                )
                 changed = write(connection)
                 return TransactionResult(AccountedSQLResult(resolutions), changed)
 
