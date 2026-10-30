@@ -1,191 +1,149 @@
 # V3 implementation working context
 
-Current state only. This file is **overwritten**, not appended: keep it under ~200 lines.
-Per-slice detail belongs in its evidence record (`testing/` at the repository root for
-recent C1 work, `docs/v3/testing/` for earlier blocks). Approved implementation decisions
-live in `IMPLEMENTATION_DECISIONS.md`; CA4 alignment status in `CA4_RECONCILIATION.md`;
-phase plan and acceptance criteria in `DEVELOPMENT_PLAN.md`. The full history up to
-2026-10-27 is in `archive/WORKING_CONTEXT_2026-10-13_to_2026-10-27.md` — read it only to
-answer a specific historical question, never as bootstrap.
+Current state only. Overwrite this file rather than append checkpoints; keep it under
+~200 lines. Approved implementation decisions live in `IMPLEMENTATION_DECISIONS.md`,
+CA4 alignment in `CA4_RECONCILIATION.md`, and acceptance criteria in
+`DEVELOPMENT_PLAN.md`. Read archive history only for a specific question.
 
 ## How to update (end of every slice, before yielding on unfinished work)
 
-1. Rewrite "Verified state" and "Current slice" in place; do not add a new dated section.
-2. Move a finished slice to one line in "Recently completed" (drop the oldest beyond 10;
-   Git and evidence records keep the detail).
-3. A developer-approved implementation decision goes to `IMPLEMENTATION_DECISIONS.md`;
-   a question awaiting the developer goes under "Open decisions".
+1. Rewrite "Verified state" and "Current slice" in place.
+2. Move a finished slice to one line in "Recently completed" (drop oldest beyond 10).
+3. Put an approved implementation decision in `IMPLEMENTATION_DECISIONS.md`; a question
+   awaiting the developer goes under "Open decisions".
 4. Never claim a test ran when it did not; say "not run".
 
 ## Verified state — 2026-10-30
 
-- Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
-  isolated HA V3 lab on port 18823; the developer approved I1. I2a–I2e are
-  complete and I2 is accepted in the isolated lab. I3a–I3c are complete and
-  I3 is accepted in the isolated lab: independent room/casa motion produced
-  physical and semantic occupancy, then one observed casa departure after
-  the configured 120-second false dwell. Restart restaging returned both
-  scopes to absent without duplicating the episode. The full V3
-  suite passed after I3b: 4,543 tests. Ruff on changed files and mypy on 282
-  sources passed. The isolated HA V3 lab persisted initial motion Sensor and
-  Actuator channel-state facts after restart. Both I1 lab users' test tokens
-  remain revoked. Evidence: `testing/I1_LAB_ACCEPTANCE.md`,
-  `testing/I2A_ACTIVE_SENSOR_CYCLE.md`, `testing/I2B_ACTUATOR_CHANNEL_CYCLE.md`,
-  `testing/I2C_FUSION_ACTIVE_CYCLE.md`,
-  `testing/I2D1_PROCESS_AND_CLOCK_GAPS.md`,
-  `testing/I2D2_ACTIVE_QUEUE_OVERFLOW.md`,
-  `testing/I2D3D_PROGRESSIVE_BASELINES.md`, `testing/I2E_LAB_ACCEPTANCE.md`.
-- A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
-  has Layer-2 registry generation, typed impact/fingerprints, archive restage,
-  supported Layer-4 semantic state generation, a staged Layer-2/4 source union,
-  and I1 first-start composed activation. Complete consumer bindings remain open.
-- The four implemented core Formula entries include weighted physical evidence
-  and solar incidence. The solar validator uses the frozen Opening/orientation;
-  its generated Sun pair has candidate and cycle fingerprints, one HA read,
-  trusted observer-location identity, and real Sensor/Fusion registrations.
-  Latest evidence: `testing/C1_SOLAR_SOURCE_REGISTRATION_INTEROP.md`.
-- Opening composed names have stable Room collision references and effective
-  names at render time. Reaction presentation awaits its real Layer-5 catalog.
+- Implementation: `feat/v3-implementation`. I1, I2 and I3 are accepted in the
+  isolated HA V3 lab on port 18823. I3 persisted independent room/casa physical
+  and semantic occupancy, one observed casa departure after 120-second false
+  dwell, and restored absent after restart without a duplicate episode. The
+  full V3 suite passed after I3b: 4,543 tests; I3c used focused lab, Ruff,
+  mypy and code-economy checks. Both I1 lab users' test tokens remain revoked.
+- Current production path: I1 composed websocket first start, I2 active HA
+  Sensor/Actuator/Fusion cycle and durable queue, I3 Layer-4 occupancy and casa
+  transition episodes. Test-only-reachable modules: 70. Guard count: 674.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch
-  `feat/v3-planning`, HEAD `4d89c24f`. CA4-167 fixes the first-install base
-  and object-query results; reconciliation is in `CA4_RECONCILIATION.md`.
-- Plan position (`DEVELOPMENT_PLAN.md`): A1 acceptance waits for C3/D1;
-  A2 complete; A3 mechanism closed; A4 isolated mechanisms complete; B1 real
-  HA Sensor/calendar ingress lab-verified, not active-generation bound. From
-  2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
+  `feat/v3-planning`, HEAD `7d087b68`. CA4-168/169 define the Initial-V3
+  light channel, translation and sole vacancy-delay permission. Their status
+  is reconciled in `CA4_RECONCILIATION.md`.
+- P-16 order: I1 → I2 → I3 → I4, integrating existing modules before extending.
+  The I3 review accepted I3 and authorized I4 planning. I4 code has not started.
 
-## Current slice — I3 occupancy integration
+## Current slice — I4 decomposition for developer review
 
-I1 and its three consolidation commits are complete. I2 uses the staged active
-generation from I1 and the existing Layer-0/2 mechanisms. Follow this order,
-one complete vertical slice per commit; report test-only-reachable modules
-before and after in every commit message:
+Plan only; this commit changes documentation. Follow the dependency order below,
+one verified slice per later code commit, and report test-only-reachable modules
+before and after in every commit message. At each slice read the named owning
+spec sections and direct consumed dependencies in full. Stop on uncovered behavior
+and write a clarification (P-06). Every slice uses the isolated HA V3 lab only.
 
-1. **I2a — active Sensor cycle:** completed. One HA state-event/initial-snapshot intake
-   against the active generation; use the shared cycle clock, staged Sensor
-   reader/assessment, runner and durable batch. A motion fact persisted through
-   the production entry point in the isolated HA V3 lab. Read membership stays
-   pinned per cycle. Evidence: `testing/I2A_ACTIVE_SENSOR_CYCLE.md`.
-   Test-only-reachable modules: 115 → 92.
-2. **I2b — Actuator channel cycle:** completed. The same active cycle reads
-   frozen Actuator bindings, normalizes light edges, and persists
-   `actuator.channel_state.*` with CA4-166 provenance. Initial HA lab state
-   persisted; focused behavior tests cover changed, unavailable and unchanged
-   observations. Evidence: `testing/I2B_ACTUATOR_CHANNEL_CYCLE.md`.
-   Test-only-reachable modules: 92 → 84.
-3. **I2c — Fusion and cycle scheduling:** completed. A nonempty staged Direct
-   Fusion candidate produces a derived fact after Sensor intake in the same
-   durable cycle. An elapsed deadline runs a targeted cycle without an HA
-   read. The I1 lab manifest's empty Fusion DAG remains valid. Evidence:
-   `testing/I2C_FUSION_ACTIVE_CYCLE.md`. Test-only-reachable modules: 84 → 73.
-4. **I2d — continuity, retry and restart:** split at the durable accounting
-   boundaries, one commit per part. **I2d1 complete:** exact Sensor/Actuator
-   intake closes the process interruption after the matched cycle receipt;
-   clock boundaries are durably settled, and a restart opens a new gap.
-   Evidence: `testing/I2D1_PROCESS_AND_CLOCK_GAPS.md` (73 → 73).
-   **I2d2 complete:** active writer persists a global overflow opening and
-   later extension with exact accounting; a lost cycle marker cannot close
-   the process gap. Evidence: `testing/I2D2_ACTIVE_QUEUE_OVERFLOW.md`
-   (73 → 71). **I2d3a complete:** an acknowledged global loss closes only
-   after a later fresh intake and complete accounted append boundary, with
-   exact SQLite closure receipt (71 → 70). **I2d3b complete:** an open global
-   epoch and monotonic cycle ID floor survive restart; a fresh cycle closes
-   the original epoch and a later overflow opens a distinct one (70 → 70).
-   **I2d3c complete:** failed fact and clock-gap writes retry their retained
-   original before new intake; the system 60-second clock/watermark recurrence
-   uses the serialized writer and complete producer accounting (70 → 70).
-   **I2d3d complete:** one progressive Sensor, Actuator or Fusion baseline
-   reassertion per fresh cycle after global invalidation; changed facts seed
-   directly, SQLite restores committed seed progress, and capacity refusal
-   waits without eviction (70 → 70). No staged active producer declares a
-   source-age gate. Evidence: `testing/I2D3D_PROGRESSIVE_BASELINES.md`.
-5. **I2e — isolated HA V3 acceptance complete:** virtual HA movement and light
-   edges persisted `False → True → False` with CA4-166 provenance. A second
-   restart opened and closed a new process interruption after complete intake.
-   Evidence: `testing/I2E_LAB_ACCEPTANCE.md` (70 → 70). Stop before I3.
-
-The 2026-10-30 I2 review consolidation has focused persistence and cancellation
-regressions, the P-15 guard baseline at 672, and complete lab Actuator provenance.
-Test-only-reachable modules remain 70. The review accepted I2 and authorized I3.
-
-I3 follows Layer 4 §9.1–§9.2 and Layer 0 §4.7. The existing I1 composition has
-no physical Fusion rules or Layer-4 resolver definitions; both must be staged
-from the same candidate before activation. Work in this order, one vertical
-slice per commit, with the test-only-reachable module count before and after
-in every commit message:
-
-1. **I3a — room occupancy complete:** admit an explicitly configured room physical
-   evidence Fusion in the supported change set, stage its matching core
-   `room_occupancy` definition and version in the composed generation, and
-   evaluate/persist `occupancy@room` after the Layer-2 barrier in the active
-   cycle. Exercise fast-on, Layer-2 slow-off, unavailable, restart restaging,
-   and rejection of missing or incompatible lower claims. The first-install
-   decoder, composed Layer-4 candidate, active cycle, durable queue, and
-   restart restage are connected. Focused tests cover the physical-to-semantic
-   transition, delayed exit, unavailable state, missing input and restart.
-   Full V3 suite: 4,540 passed. Test-only-reachable modules: 70 → 70.
-2. **I3b — casa occupancy complete:** admit independently scoped casa physical evidence,
-   stage its matching `casa_occupancy` definition in that same path, and
-   evaluate/persist `occupancy@casa` in the active cycle. The core casa
-   transition adapter emits claimed `departure`/`return` occurrences and
-   distinguishes contiguous changes from a resolved gap. Tests verify the
-   separate room/casa states, unavailable return and restart restaging.
-   Full V3 suite: 4,543 passed. Test-only-reachable modules: 70 → 70.
-3. **I3c — isolated HA acceptance complete:** installed an I3 composition in the
-   isolated HA V3 lab, drove independent room/casa entry and exit, and verified
-   both semantic facts, the 120-second Layer-2 false dwell, provenance and one
-   observed casa departure episode in SQLite. Restart restaging produced no
-   duplicate episode. Evidence is in the I3c commit message (70 → 70).
-
-The I4 core channel catalog awaits a planning CA4; I3 must not extend
-`FIRST_START_CORE_CHANNEL_BINDINGS` or choose channel names.
-
-At each slice, read the owning planning contract sections and direct consumed
-dependencies before implementation; do not add an unused generic mechanism.
+1. **I4a — channel catalog and housekeeping.** Spec: Layer 2 §6.1 (CA4-168),
+   Layer 0 §5.1.1.1, Layer 5 §6.0. Consume `change_set_staging.py`,
+   `actuator_staging.py`, `actuator_reader.py`, `active_cycle.py` and
+   `semantic_state_generation_staging.py`. Replace
+   `FIRST_START_CORE_CHANNEL_BINDINGS` with the one light/light_state_v1/
+   ha_light_v1 row, power-only observation and channel-only hold scope; update
+   I1/I2 fixtures and lab composition. Remove
+   `semantic_casa_claim_composition.py` and its tests: it has no production
+   importer and duplicates the composed casa state/event inventory already
+   built by `semantic_state_generation_staging.py`. No new mechanism planned;
+   the active reader and change-set stager consume the changed row. Lab: stage
+   a light, observe on/off and an unavailable/unknown observation break, and
+   reject an unsupported channel/hold scope.
+2. **I4b — direct Reaction staging and light translation.** Spec: Layer 5
+   §§3.1–3.2, 4.2, 6.0, 7 `routine.actuation_bundle` (CA4-168/169);
+   Layer 0 §4.7; Layer 8 §§6.2–6.4, 13. Consume
+   `change_set_preview.py`, `change_set_staging.py`, `restart_composition.py`,
+   `actuator_staging.py`, `reaction_presentation.py`, Layer-4 claims and the
+   existing composed-generation writer. Add the minimal frozen core descriptor,
+   typed direct plan and light translation/permission modules only as invoked
+   by candidate preview, commit and restart restage. Admit the Actuator's
+   positive `hold_duration` in that same candidate for the descriptor's
+   fixed-duration hold release. The sole delay permission
+   is power-off, path `room_vacancy_return_delay`, maximum 60 minutes; reject
+   other facets/targets. Lab: websocket preview/apply one notification-only
+   direct room Reaction; reject wrong target, adapter, permission or base; verify
+   identical restage after restart and no light command yet.
+3. **I4c — authority and consent lifecycle.** Spec: Layer 5 §4.2 and §4.0,
+   Layer 8 §§4, 13; Layer 2 Person §2.8. Consume the existing HA websocket
+   admin boundary, `person_staging.py`, composed manifest/storage path and
+   I4b Reaction plan. Add exact authority/consent transitions and their
+   persistence plus typed websocket governance handlers, consumed by the HA
+   command surface and later by the active evaluation fence. Stage only the
+   Person/consent-authority bindings required for this Reaction. Lab: admin
+   promotion, authorized resident consent, disablement, stale-operation and
+   non-admin/unauthorized denials; verify no command from promotion alone.
+4. **I4d — trusted manual edge and hold admission.** Spec: Layer 0
+   §§5.1.1–5.1.1.1, 6.1–6.4; Layer 5 §6.0. Consume
+   `actuator_observation_cycle_owner.py`, `actuator_observation_cycle_ingress.py`,
+   `manual_control_edge_bridge.py`, `manual_control_event.py`,
+   `event_cycle_ingress.py` and the I4a channel reader. Add only the trusted HA
+   origin proof and hold owner/binding needed by `active_cycle.py` and later
+   ApplyStep admission. Before enabling manual ingress, kill the two deferred
+   I2b failed-forwarding mutants with behavioral tests for continuity failure.
+   Lab: a verified manual light change creates the exact event and hold; an
+   unknown-origin change does not claim manual authority; a held channel blocks
+   Heima action. Restart clears the live hold, and its first observation cannot
+   create a false manual edge or hold (§6.3).
+5. **I4e — frozen decision and guarded trigger.** Spec: Layer 4 §5.1;
+   Layer 5 §§3.2, 5.1–5.2, 6.0 and §7 routine trigger; Layer 0 §4.1.
+   Consume `active_cycle.py`, `semantic_occupancy_cycle.py`, the frozen
+   history/current-state ports, I4b plan and I4c authority. Add only the
+   immutable `DecisionSnapshot` projection and common routine evaluator
+   invoked after Layer-4 resolution in the active cycle. It records a decision
+   and proposes an ordered step, but dispatch remains fenced by I4f. Lab:
+   exactly one absent→present trigger, no command while notification-only,
+   no trigger from unavailable recovery, and guard/authority abstention.
+6. **I4f — admitted ApplyStep and physical confirmation.** Spec: Layer 5
+   §§6.0–6.1, Layer 0 §§5.1.1.1, 6, Layer 2 §6.1. Consume I4b translation,
+   I4c authority, I4d hold, I4e evaluator, `actuator_reader.py` and the active
+   queue. Add only an ApplyStep admission/confirmation owner and HA light
+   service adapter used by the active cycle. Lab: consented room entry calls
+   `light.turn_on` once and confirms `power=True`; stale generation, hold,
+   missing consent or unavailable observation prevents dispatch, with exact
+   audit/failed confirmation as specified.
+7. **I4g — vacancy delayed power-off.** Spec: Layer 5 §§6.0, 7 room-vacancy
+   path, including `elapsed_if_requalified`, Layer 0 §3.1/§6; CA4-169.
+   Consume the I4b permission and I4e/f evaluation and dispatch owners plus
+   the existing `AtJobScheduler`/HA monotonic timer. Add only the trigger-delay
+   slot and due-time requalification consumed by the active cycle. Lab:
+   present→absent waits the staged seed then calls `light.turn_off`; return
+   cancels, unavailable blocks, restart starts a fresh full wait, power-on and
+   >60-minute targets reject, and changed permission fails closed at due time.
+8. **I4h — end-to-end isolated lab acceptance.** Spec: I4 acceptance in
+   `DEVELOPMENT_PLAN.md`; Layer 5 §§4.2, 6–7; Layer 0 §6. Consume the I4a–g
+   production path; no new runtime module. Lab: one admin-direct Reaction
+   turns the room light on at entry and off after vacancy delay with physical
+   confirmation; a manual hold prevents override; no consent or enablement
+   causes no HA action. Check restart, durable audit and source provenance.
 
 ## Next action
 
-I3 is accepted in the isolated HA V3 lab. Stop before I4. Planning must define
-the I4 core channel catalog in a CA4 before implementation chooses channel
-names or extends `FIRST_START_CORE_CHANNEL_BINDINGS`.
+STOP for developer review of this I4 slice decomposition. After approval,
+implement I4a first, one slice and commit at a time. Do not start code in this
+planning turn.
 
 ## Known open work and limitations (not decisions)
 
-- The active HA cycle closes process interruptions after complete durable
-  intake, runs the periodic clock, closes acknowledged global overflow and
-  progressively restores baselines. Source-age expiry has no staged active
-  consumer yet; hot history cannot yet be certified complete for one.
-- Layer-3–7 validated consumer-binding exports do not exist yet; Layer-3
-  source-use extraction is only a prerequisite
-  (`testing/C1_CONSUMER_BINDING_READINESS.md`).
-- Full CA4-161 Layer-4 acceptance still needs explicit signal-slot definitions,
-  zone membership, a valid previous-cycle/parameter-bearing kind and bootstrap
-  upgrade impact. Current stagers reject unsupported shapes.
-- Calendar archive code-upgrade invalidation still needs composed bootstrap staging
-  and diagnostic ownership (CA4-157/158).
-- `NoOutcome` has a registered family gate, but no full learning-type registry
-  or admitted learner instance uses it yet.
-- Reaction composed-name collisions need the real Layer-5 catalog, core label
-  resources and subject effective-name renderer (CA4-163/164).
-- I4 core channel names await the planning CA4. Do not extend
-  `FIRST_START_CORE_CHANNEL_BINDINGS` or choose names in implementation.
-- Mass eviction latency: accepted limitation (`IMPLEMENTATION_DECISIONS.md` S-04).
-- CT-4 release gate: automatic comfort-trajectory action needs frozen numerical
-  calibration and reproducible evidence before release (phase D).
+- Full CA4-161 Layer-4 scope/slot acceptance, remaining Layer-3–7 consumer
+  bindings, calendar upgrade diagnostics and Layer-5 catalog beyond the I4
+  routine remain later work; see `CA4_RECONCILIATION.md` and plan.
+- Source-age expiry has no staged active consumer. Mass eviction latency is an
+  accepted limitation (`IMPLEMENTATION_DECISIONS.md` S-04). CT-4 release gate
+  remains for automatic comfort-trajectory action.
 
 ## Open decisions
 
-None. The scope discussion closed with P-16; first-install base with CA4-167.
+None identified for this decomposition. If the I4a–g contract read exposes an
+unspecified behavior, write a clarification before implementing it (P-06).
 
 ## Recently completed (newest first)
 
+- I4 planning: CA4-168/169 reconciliation and dependency-ordered slice plan; no code.
 - I3c: isolated HA V3 room/casa entry, delayed exit and restart acceptance (70 → 70).
 - I3b: casa occupancy and transition episodes share the active durable cycle (70 → 70).
 - I3a: room physical Fusion stages and runs room occupancy in the durable cycle (70 → 70).
-- I2 review consolidation: guard ratchet, persistence mutmut and full lab provenance (70 → 70).
+- I2 review consolidation: guard ratchet, persistence mutmut and lab provenance (70 → 70).
 - I2e: isolated HA V3 movement, light and restart acceptance (70 → 70).
-- I2d3d: progressive Sensor, Actuator, Fusion baseline recovery (70 → 70).
-- I2d3c: retry retained writes and periodic continuity clock (70 → 70).
-- I2d3b: restore open global epoch and cycle floor after restart (70 → 70).
-- I2d3a: close acknowledged global loss after fresh intake (71 → 70).
-- I2d2: active queue persists global overflow and keeps loss open (73 → 71).
