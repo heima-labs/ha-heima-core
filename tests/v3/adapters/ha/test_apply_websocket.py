@@ -80,11 +80,17 @@ async def test_admin_apply_reaches_commit_with_reviewed_fingerprint(monkeypatch)
     monkeypatch.setattr(apply_websocket, "import_module", lambda _name: api)
     registry = object()
     preview = object()
-    decoded = SimpleNamespace(definitions=SimpleNamespace(sensors=(), actuators=()))
+    decoded = SimpleNamespace(
+        definitions=SimpleNamespace(sensors=(), actuators=()), layer5_edits=()
+    )
     monkeypatch.setattr(apply_websocket, "decode_change_set", lambda _change_set: decoded)
     monkeypatch.setattr(apply_websocket, "snapshot_registry_ha", lambda *_a, **_k: object())
     monkeypatch.setattr(apply_websocket, "stage_change_set", lambda *_a: registry)
-    monkeypatch.setattr(apply_websocket, "stage_change_set_preview", lambda candidate: preview)
+    monkeypatch.setattr(
+        apply_websocket,
+        "stage_change_set_preview",
+        lambda candidate, *, layer5_edits: preview,
+    )
     manifest = SimpleNamespace(
         composed_generation_id="generation-1",
         impact_fingerprint="reviewed-1",

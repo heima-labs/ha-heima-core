@@ -283,3 +283,125 @@ def test_complete_preview_stages_five_layers_and_exact_producer_claims():
     assert preview.impact.entries == ()
     assert preview.producers.manifest.layers == tuple(record.ref for record in preview.records)
     assert len(preview.producers.composition.state_claims) == 5
+
+
+def _routine_change_set(*, member_count=1, power=False, maximum=None):
+    change_set = _physical_room_and_casa_change_set()
+    actuator = next(item for item in change_set["edits"] if item["object_id"] == "lamp")
+    actuator["payload"]["hold_duration"] = 1800
+    subject = {"scope": "room", "room_id": "living"}
+    change_set["edits"].extend(
+        (
+            {
+                **_edit("guard_profile", "living_occupancy", {
+                    "subject": subject,
+                    "bindings": [
+                        {
+                            "capability_id": "occupancy",
+                            "version": "1",
+                            "fact_type": "occupancy",
+                            "where": {"scope": "casa", "room_id": None},
+                            "pass_value": "present",
+                        }
+                    ],
+                }),
+                "owner_layer": "layer5",
+            },
+            {
+                **_edit("reaction", "living_lights", {
+                    "reaction_descriptor_id": "routine.actuation_bundle",
+                    "reaction_descriptor_version": "1",
+                    "subject": subject,
+                    "trigger": {
+                        "kind": "state_transition",
+                        "fact_type": "occupancy",
+                        "where": subject,
+                        "from_value": "present" if maximum is not None else "absent",
+                        "to_value": "absent" if maximum is not None else "present",
+                    },
+                    "canonical_envelope": {
+                        "axes": [],
+                        "supported_cells": [
+                            {"axis_values": [], "support": None, "calibrated": None}
+                        ],
+                    },
+                    "bundle": [
+                        {
+                            "actuator_id": "lamp",
+                            "controlled_channel": "on_off",
+                            "action_intent": "light_state",
+                            "parameters": {"power": power},
+                        }
+                        for _ in range(member_count)
+                    ],
+                    "guard_profile_id": "living_occupancy",
+                    "timing_path_id": "room_vacancy_return_delay" if maximum is not None else None,
+                    "maximum_delay_seconds": maximum,
+                }),
+                "owner_layer": "layer5",
+            },
+        )
+    )
+    change_set["edits"].sort(
+        key=lambda item: (item["owner_layer"], item["object_kind"], item["object_id"])
+    )
+    return change_set
+
+
+def _stage_routine(change_set):
+    decoded = decode_change_set(change_set)
+    registry = stage_first_start_change_set(change_set, area_names={}, states=_states())
+    return stage_first_start_preview(registry, layer5_edits=decoded.layer5_edits)
+
+
+def test_routine_bundle_eight_members_stages_and_nine_rejects():
+    preview = _stage_routine(_routine_change_set(member_count=8))
+    assert preview.records[3].ref.layer == "layer5"
+    assert preview.records[3].ref.definition_fingerprint != stage_first_start_preview(
+        preview.registry
+    ).records[3].ref.definition_fingerprint
+    with pytest.raises(ValueError, match="one and eight"):
+        _stage_routine(_routine_change_set(member_count=9))
+
+
+def test_routine_light_translation_and_delay_permission_are_exact():
+    import json
+
+    from custom_components.heima.v3.runtime.light_state_translation import translate_light_state
+    from custom_components.heima.v3.runtime.routine_reaction_staging import (
+        restage_routine_reactions,
+    )
+    from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
+
+    preview = _stage_routine(_routine_change_set(maximum=3600))
+    definition = json.loads(preview.records[3].definition_bytes)["definitions"][0]
+    member = definition["compiled_bundle"][0]
+    assert member["target"] == {"power": False}
+    assert translate_light_state("light_state", "light", "ha_light_v1", False).service == (
+        "light.turn_off"
+    )
+    assert translate_light_state("light_state", "light", "ha_light_v1", True).service == (
+        "light.turn_on"
+    )
+    assert member["delay_permission_id"] == "light_state.power_off.room_vacancy_return_delay.v1"
+    stored = StoredLayerDefinition(preview.records[3].ref, preview.records[3].definition_bytes)
+    assert restage_routine_reactions(
+        stored, preview.registry, preview.semantic
+    ).record.definition_bytes == stored.definition_bytes
+    with pytest.raises(ValueError, match="core permission"):
+        _stage_routine(_routine_change_set(maximum=3601))
+    with pytest.raises(ValueError, match="power off"):
+        _stage_routine(_routine_change_set(power=True, maximum=1200))
+
+
+def test_routine_rejects_wrong_target_and_adapter():
+    target = _routine_change_set()
+    reaction = next(item for item in target["edits"] if item["object_kind"] == "reaction")
+    reaction["payload"]["bundle"][0]["parameters"] = {"brightness": 0.5}
+    with pytest.raises(ValueError, match="Light target"):
+        _stage_routine(target)
+    adapter = _routine_change_set()
+    actuator = next(item for item in adapter["edits"] if item["object_id"] == "lamp")
+    actuator["payload"]["channels"][0]["actuation_adapter_id"] = "other"
+    with pytest.raises(ValueError, match="compatible core binding"):
+        _stage_routine(adapter)

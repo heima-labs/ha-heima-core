@@ -50,7 +50,7 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                     actuators=decoded.definitions.actuators,
                 ),
             )
-            candidate = stage_change_set_preview(registry)
+            candidate = stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
         except (TypeError, ValueError) as error:
             connection.send_result(message["id"], {"errors": [{"message": str(error)}]})
             return

@@ -300,7 +300,9 @@ class HAStartupRuntime:
                 actor_ref,
                 format_instant(datetime.now(UTC)),
             )
-            committed = stage_change_set_preview(preview.registry, manifest=manifest)
+            committed = stage_change_set_preview(
+                preview.registry, manifest=manifest, layer5_edits=preview.layer5_edits
+            )
             operation = ConfirmedComposedGenerationWrite(
                 ComposedGenerationWrite(manifest, committed.records, ()),
                 committed.impact,

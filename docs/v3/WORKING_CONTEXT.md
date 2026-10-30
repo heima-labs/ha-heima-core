@@ -25,8 +25,13 @@ CA4 alignment in `CA4_RECONCILIATION.md`, and acceptance criteria in
   Sensor/Actuator/Fusion cycle and durable queue, I3 Layer-4 occupancy and casa
   transition episodes. I4a replaced the provisional binary channel with the
   CA4-168 core light row; the isolated lab persisted on/off, availability break
-  and recovery baseline through the active cycle. Full V3 suite after I4a:
-  4,535 passed. Test-only-reachable modules: 69. Guard count: 674.
+  and recovery baseline through the active cycle. I4b stages a direct
+  `routine.actuation_bundle` with its required casa occupancy guard, compiles
+  the core power-only light translation and archives/restages the Layer-5
+  record. Its first-install websocket preview/apply and object queries passed
+  on the isolated lab before and after restart; no HA command path is enabled.
+  Full V3 suite after I4b: 4,540 passed. Test-only-reachable modules: 69.
+  Guard count: 684 (new change-set and archive boundary validation).
 - Planning (read only): `../ha-heima-component-v3-planning`, branch
   `feat/v3-planning`, HEAD `7d5dba97`. CA4-168/169/170 define the Initial-V3
   light channel, translation, sole vacancy-delay permission and eight-member
@@ -34,15 +39,15 @@ CA4 alignment in `CA4_RECONCILIATION.md`, and acceptance criteria in
   is reconciled in `CA4_RECONCILIATION.md`.
 - P-16 order: I1 → I2 → I3 → I4, integrating existing modules before extending.
   The I3 review accepted I3; the I4 decomposition was approved in `0db0931d`.
-  I4b resumes after CA4-170 closed `clarifications/I4_ROUTINE_MEMBER_BOUND.md`.
+  I4b is complete; CA4-170 closed `clarifications/I4_ROUTINE_MEMBER_BOUND.md`.
 
-## Current slice — I4 decomposition for developer review
+## Current slice — I4c authority and consent lifecycle
 
-Plan only; this commit changes documentation. Follow the dependency order below,
-one verified slice per later code commit, and report test-only-reachable modules
-before and after in every commit message. At each slice read the named owning
-spec sections and direct consumed dependencies in full. Stop on uncovered behavior
-and write a clarification (P-06). Every slice uses the isolated HA V3 lab only.
+The approved decomposition below remains the dependency order. Finish I4c as
+one verified code commit and report test-only-reachable modules before and
+after. Read the named owning spec sections and direct consumed dependencies;
+stop on uncovered behavior and write a clarification (P-06). Use the isolated
+HA V3 lab only. Stop for developer review after I4c.
 
 1. **I4a — channel catalog and housekeeping complete.** Spec: Layer 2 §6.1 (CA4-168),
    Layer 0 §5.1.1.1, Layer 5 §6.0. Consume `change_set_staging.py`,
@@ -58,7 +63,7 @@ and write a clarification (P-06). Every slice uses the isolated HA V3 lab only.
    staged light produced off→on, an unavailable break, recovered `initial`
    baseline and on→off; focused tests cover unknown and invalid HA states and
    rejection of the old row/changed-facet hold. Test-only modules: 70 → 69.
-2. **I4b — direct Reaction staging and light translation.** Spec: Layer 5
+2. **I4b — direct Reaction staging and light translation complete.** Spec: Layer 5
    §§3.1–3.2, 4.2, 6.0, 7 `routine.actuation_bundle` (CA4-168/169);
    Layer 0 §4.7; Layer 8 §§6.2–6.4, 13. Consume
    `change_set_preview.py`, `change_set_staging.py`, `restart_composition.py`,
@@ -70,8 +75,8 @@ and write a clarification (P-06). Every slice uses the isolated HA V3 lab only.
    fixed-duration hold release. The sole delay permission
    is power-off, path `room_vacancy_return_delay`, maximum 60 minutes; reject
    other facets/targets. Lab: websocket preview/apply one notification-only
-   direct room Reaction; reject wrong target, adapter, permission or base; verify
-   identical restage after restart and no light command yet.
+   direct room Reaction, then query it and the guard profile after restart;
+   wrong target, adapter, permission and base reject in focused tests or lab.
 3. **I4c — authority and consent lifecycle.** Spec: Layer 5 §4.2 and §4.0,
    Layer 8 §§4, 13; Layer 2 Person §2.8. Consume the existing HA websocket
    admin boundary, `person_staging.py`, composed manifest/storage path and
@@ -127,8 +132,8 @@ and write a clarification (P-06). Every slice uses the isolated HA V3 lab only.
 
 ## Next action
 
-Implement I4b and I4c, one verified slice and commit each. CA4-170 fixes
-`routine.actuation_bundle` version `"1"` at eight members; tests must admit
+Implement I4c as one verified slice and commit. CA4-170 fixes
+`routine.actuation_bundle` version `"1"` at eight members; I4b tests admit
 eight and reject nine.
 Stop for developer review after I4c, before the first HA command path. I4d must not infer a
 trusted manual origin from HA context alone; if §5.1.1 and HA's actual fields

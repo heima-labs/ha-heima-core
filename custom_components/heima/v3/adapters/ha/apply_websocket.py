@@ -73,7 +73,7 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                     actuators=decoded.definitions.actuators,
                 ),
             )
-            preview = stage_change_set_preview(registry)
+            preview = stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
             manifest = await runtime.commit_first_start(
                 preview,
                 actor_ref=user.id,

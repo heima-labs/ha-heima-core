@@ -75,6 +75,7 @@ class DecodedChangeSet:
     generation_id: str
     definitions: RegistryDefinitions
     changes: tuple[dict[str, object], ...]
+    layer5_edits: tuple[dict[str, object], ...] = ()
 
 
 def fingerprint_change_set(change_set: object) -> str:
@@ -208,7 +209,12 @@ def _sensor(value: object) -> SensorDefinition:
 
 
 def _actuator(value: object) -> ActuatorDefinition:
-    row = _record(value, _ACTUATOR_FIELDS, "Actuator")
+    if type(value) is not dict or value.keys() not in (
+        _ACTUATOR_FIELDS,
+        _ACTUATOR_FIELDS | {"hold_duration"},
+    ):
+        raise ValueError("Actuator needs its complete field set")
+    row = cast(dict[str, object], value)
     raw_channels = row["channels"]
     if type(raw_channels) is not list:
         raise ValueError("Actuator channels need an array")
@@ -231,6 +237,11 @@ def _actuator(value: object) -> ActuatorDefinition:
         _string(row["entity_id"], "Actuator entity id"),
         _location(row["where"]),
         channels=channels,
+        hold_duration=(
+            None
+            if row.get("hold_duration") is None
+            else Window(validate_duration(row["hold_duration"]))
+        ),
     )
 
 
@@ -294,16 +305,22 @@ def decode_change_set(
     actuators: list[ActuatorDefinition] = []
     keys: list[tuple[str, str, str]] = []
     changes: list[dict[str, object]] = []
+    layer5_edits: list[dict[str, object]] = []
     for raw_edit in raw_edits:
         edit = _record(raw_edit, _EDIT_FIELDS, "Edit")
-        if edit["owner_layer"] != "layer2" or edit["operation"] != "add":
-            raise ValueError("First-install change set accepts Layer-2 additions")
+        if edit["owner_layer"] not in ("layer2", "layer5") or edit["operation"] != "add":
+            raise ValueError("First-install change set accepts Layer-2 or Layer-5 additions")
         if edit["expected_fingerprint"] is not None:
             raise ValueError("An add has no expected fingerprint")
         kind = _string(edit["object_kind"], "Object kind")
         object_id = _string(edit["object_id"], "Object id")
-        keys.append(("layer2", kind, object_id))
-        if kind == "room":
+        layer = _string(edit["owner_layer"], "Owner layer")
+        keys.append((layer, kind, object_id))
+        if layer == "layer5":
+            if kind not in ("reaction", "guard_profile"):
+                raise ValueError("First-install Layer-5 edit kind is not supported")
+            layer5_edits.append(edit)
+        elif kind == "room":
             rooms.append(room_from_edit(raw_edit))
         elif kind == "opening":
             opening = _opening(edit["payload"])
@@ -353,7 +370,7 @@ def decode_change_set(
         (),
         GuestStayDefaults(()),
     )
-    return DecodedChangeSet(f"layer2-{digest}", definitions, tuple(changes))
+    return DecodedChangeSet(f"layer2-{digest}", definitions, tuple(changes), tuple(layer5_edits))
 
 
 def stage_change_set(

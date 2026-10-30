@@ -47,11 +47,13 @@ def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime) -> N
         unit_registry=unit_registry,
         formulas=build_core_formula_registry(),
     )
-    for index in (1, 3, 4):
+    for index in (1, 4):
         restage_empty_layer_generation(stored.layers[index])
     if pair.layer4.changed_resolver_ids:
         raise ValueError("Stored semantic implementation changed before activation")
-    preview = stage_change_set_preview(pair.layer2, manifest=stored.manifest)
+    preview = stage_change_set_preview(
+        pair.layer2, manifest=stored.manifest, stored_layer5=stored.layers[3]
+    )
     if (
         preview.semantic.generation_fingerprint
         != pair.layer4.candidate.generation_fingerprint

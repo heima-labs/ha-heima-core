@@ -3,6 +3,7 @@
 from importlib import import_module
 from typing import Protocol, TypedDict
 
+from ...runtime.change_set_preview import stage_change_set_preview
 from ...runtime.change_set_staging import decode_change_set, stage_change_set
 from .binding_reader import HAStateRegistry
 from .change_set_snapshot import snapshot_registry_ha
@@ -45,7 +46,7 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
             return
         try:
             decoded = decode_change_set(message["change_set"], target_edit=message["edit"])
-            stage_change_set(
+            registry = stage_change_set(
                 decoded,
                 snapshot_registry_ha(
                     hass,
@@ -53,6 +54,7 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                     actuators=decoded.definitions.actuators,
                 ),
             )
+            stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
         except (TypeError, ValueError) as error:
             edit = message["edit"]
             reference = (

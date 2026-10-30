@@ -7,7 +7,29 @@ from custom_components.heima.v3.adapters.ha import object_websocket
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview as stage_first_start_preview,
 )
-from tests.v3.adapters.ha.test_first_start_change_set import stage_first_start_change_set
+from tests.v3.adapters.ha.test_first_start_change_set import (
+    _routine_change_set,
+    _stage_routine,
+    stage_first_start_change_set,
+)
+
+
+def test_active_routine_and_guard_profile_are_queryable(monkeypatch):
+    active = _stage_routine(_routine_change_set())
+    commands, hass = _commands(monkeypatch, active_composition=active)
+    admin = _Connection()
+    commands["heima/v3/objects/list"](
+        hass, admin, {"id": 20, "object_kind": "reaction"}
+    )
+    commands["heima/v3/objects/get"](
+        hass, admin,
+        {"id": 21, "object_kind": "guard_profile", "object_id": "living_occupancy"},
+    )
+    assert admin.results[0][1]["objects"][0]["object_id"] == "living_lights"
+    assert admin.results[0][1]["objects"][0]["definition"]["execution_mode"] == (
+        "notification_only"
+    )
+    assert admin.results[1][1]["object"]["object_id"] == "living_occupancy"
 
 
 class _Connection:

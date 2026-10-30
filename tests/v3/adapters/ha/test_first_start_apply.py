@@ -23,9 +23,42 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
     _physical_room_and_casa_change_set,
     _physical_room_change_set,
+    _routine_change_set,
+    _stage_routine,
     _states,
     stage_first_start_change_set,
 )
+
+
+@pytest.mark.asyncio
+async def test_direct_routine_preview_commit_and_restart_are_identical(tmp_path, monkeypatch):
+    path = tmp_path / "heima.sqlite3"
+    preview = _stage_routine(_routine_change_set())
+    runtime = await start_ha_runtime(path)
+    try:
+        manifest = await runtime.commit_first_start(
+            preview,
+            actor_ref="admin-1",
+            operation_id="op-routine",
+            change_set_fingerprint="routine-edit-set",
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        assert runtime.active_composition is not None
+        assert runtime.active_composition.records[3].definition_bytes == preview.records[3].definition_bytes
+    finally:
+        await runtime.aclose()
+    restarted = await start_ha_runtime(path)
+    try:
+        area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+        monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+        restart_composition.restage_first_start_composition(
+            SimpleNamespace(states=_states()), restarted
+        )
+        assert restarted.active_composition is not None
+        assert restarted.active_composition.producers.manifest == manifest
+        assert restarted.active_composition.records[3].definition_bytes == preview.records[3].definition_bytes
+    finally:
+        await restarted.aclose()
 
 
 def _preview():

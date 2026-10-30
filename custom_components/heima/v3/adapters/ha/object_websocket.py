@@ -1,5 +1,6 @@
 """Layer-8 object queries over the currently installed composition."""
 
+import json
 from collections.abc import Mapping
 from importlib import import_module
 from typing import Protocol, TypedDict
@@ -55,6 +56,18 @@ class _GetMessage(_ListMessage):
 
 
 def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
+    if kind in ("reaction", "guard_profile"):
+        archive = json.loads(active.records[3].definition_bytes)
+        key = "definitions" if kind == "reaction" else "guard_profiles"
+        id_key = "reaction_id" if kind == "reaction" else "guard_profile_id"
+        return [
+            {
+                "object_kind": kind,
+                "object_id": item[id_key],
+                "definition": item,
+            }
+            for item in archive.get(key, ())
+        ]
     registry = active.registry
     definitions: Mapping[str, object]
     if kind == "room":

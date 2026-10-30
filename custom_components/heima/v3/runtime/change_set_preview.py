@@ -10,6 +10,7 @@ from ..contracts.generations import ComposedGenerationManifest
 from ..contracts.instants import format_instant
 from ..contracts.location import Location
 from ..storage.empty_layer_generation import stage_empty_layer_generation
+from ..storage.read_composed_generation import StoredLayerDefinition
 from ..storage.sqlite_composed_generation import (
     StagedLayerRecord,
     stage_layer2_registry_record,
@@ -24,6 +25,7 @@ from .layer2_fusion_registrations import layer2_fusion_registrations
 from .layer2_sensor_registrations import layer2_sensor_registrations
 from .producer_staging import StaticStateClaim
 from .registry_candidate import RegistryCandidate
+from .routine_reaction_staging import restage_routine_reactions, stage_routine_reactions
 from .semantic_casa_definition_staging import (
     SemanticInputBinding,
     SemanticResolverDefinition,
@@ -46,6 +48,7 @@ class ChangeSetPreview:
     records: tuple[StagedLayerRecord, ...]
     impact: ComposedImpactRecord
     producers: PreparedStateProducerGeneration
+    layer5_edits: tuple[dict[str, object], ...] = ()
 
 
 CORE_OCCUPANCY_VERSIONS = {"room_occupancy": 1, "casa_occupancy": 1}
@@ -83,7 +86,11 @@ def core_occupancy_definitions(
 
 
 def stage_change_set_preview(
-    registry: RegistryCandidate, *, manifest: ComposedGenerationManifest | None = None
+    registry: RegistryCandidate,
+    *,
+    manifest: ComposedGenerationManifest | None = None,
+    layer5_edits: tuple[dict[str, object], ...] = (),
+    stored_layer5: StoredLayerDefinition | None = None,
 ) -> ChangeSetPreview:
     """Complete five-layer empty-owner staging without installing a pointer."""
     semantic = stage_semantic_static_candidate(
@@ -97,7 +104,10 @@ def stage_change_set_preview(
     layer4 = stage_layer4_semantic_record(
         f"layer4-{semantic.generation_fingerprint}", semantic
     )
-    layer5 = stage_empty_layer_generation("layer5")
+    if stored_layer5 is None:
+        layer5 = stage_routine_reactions(layer5_edits, registry, semantic).record
+    else:
+        layer5 = restage_routine_reactions(stored_layer5, registry, semantic).record
     layer6 = stage_empty_layer_generation("layer6")
     records = (layer2, layer3, layer4, layer5, layer6)
     refs = tuple(record.ref for record in records)
@@ -142,4 +152,4 @@ def stage_change_set_preview(
     producers = assemble_composed_semantic_state_generation(
         staged_semantic, fixed, layer2_variable=layer2_fusion_registrations(registry)
     )
-    return ChangeSetPreview(registry, semantic, records, impact, producers)
+    return ChangeSetPreview(registry, semantic, records, impact, producers, layer5_edits)
