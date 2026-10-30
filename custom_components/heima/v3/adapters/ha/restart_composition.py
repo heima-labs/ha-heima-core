@@ -2,11 +2,11 @@
 
 from typing import Protocol
 
+from ...runtime.actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS
 from ...runtime.change_set_preview import (
     CORE_OCCUPANCY_VERSIONS,
     stage_change_set_preview,
 )
-from ...runtime.change_set_staging import FIRST_START_CORE_CHANNEL_BINDINGS
 from ...runtime.core_formula_bootstrap import build_core_formula_registry
 from ...runtime.numeric_interpretation import build_core_unit_conversion_registry
 from ...storage.decode_layer2_actuator import decode_layer2_actuator_definitions
@@ -41,7 +41,7 @@ def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime) -> N
         stored.layers[0],
         stored.layers[2],
         snapshot,
-        core_channel_bindings=FIRST_START_CORE_CHANNEL_BINDINGS,
+        core_channel_bindings=INITIAL_CORE_CHANNEL_BINDINGS,
         core_versions=CORE_OCCUPANCY_VERSIONS,
         indirect_contracts=(),
         unit_registry=unit_registry,

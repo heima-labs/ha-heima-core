@@ -9,6 +9,7 @@ from hypothesis import strategies as st
 from custom_components.heima.v3.adapters.ha.actuator_reader import (
     CoreObservedFacet,
     HAActuatorChannelReader,
+    extract_light_state_v1,
 )
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.runtime.actuator_observation_cycle_ingress import (
@@ -62,7 +63,7 @@ def _inventory():
                 "lamp",
                 "light.lamp",
                 ROOM,
-                channels=(ActuatorChannel("on_off", "binary", "binary_state_v1", "ha_binary_v1"),),
+                channels=(ActuatorChannel("on_off", "light", "light_state_v1", "ha_light_v1"),),
             ),
         ),
         rooms=rooms,
@@ -71,7 +72,7 @@ def _inventory():
         ha_entity_names={"light.lamp": "Lamp"},
         core_bindings=(
             CoreChannelBinding(
-                "binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True
+                "light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True
             ),
         ),
     )
@@ -89,8 +90,8 @@ def _reader(tmp_path, *, facets=(CoreObservedFacet("power", 5),), extract=None, 
         _inventory(),
         changes.get("actuator_id", "lamp"),
         changes.get("controlled_channel", "on_off"),
-        contract_id=changes.get("contract_id", "binary_state_v1"),
-        adapter_id=changes.get("adapter_id", "ha_binary_v1"),
+        contract_id=changes.get("contract_id", "light_state_v1"),
+        adapter_id=changes.get("adapter_id", "ha_light_v1"),
         facets=facets,
         extract=extract or (lambda state: {"power": state.state == "on"}),
         states=ha,
@@ -104,8 +105,8 @@ def _stage_invalid_reader(*, facets=(CoreObservedFacet("power", 5),), **changes)
         _inventory(),
         changes.get("actuator_id", "lamp"),
         changes.get("controlled_channel", "on_off"),
-        contract_id=changes.get("contract_id", "binary_state_v1"),
-        adapter_id=changes.get("adapter_id", "ha_binary_v1"),
+        contract_id=changes.get("contract_id", "light_state_v1"),
+        adapter_id=changes.get("adapter_id", "ha_light_v1"),
         facets=facets,
         extract=lambda state: {"power": state.state == "on"},
         states=_States(),
@@ -136,6 +137,25 @@ async def test_registered_ha_read_forwards_baseline_change_and_unavailability(tm
         assert recovered is not None and recovered.fact.value["origin"] == "initial"
         assert len(states.records(state_identity_key(claim.fact_type, ROOM))) == 4
         assert len(queue.pending_orders) == 4
+    finally:
+        runner.abort(lease)
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_core_light_unknown_breaks_observation_and_other_state_rejects(tmp_path):
+    reader, ha, host, runner, lease, _, _, _, _ = _reader(tmp_path, extract=extract_light_state_v1)
+    try:
+        assert reader.read(EDGE_WHEN) is not None
+        ha.current = _State("unknown", {})
+        broken = reader.read(EDGE_WHEN)
+        assert broken is not None and not broken.fact.how.available
+        ha.current = _State("on", {})
+        resumed = reader.read(EDGE_WHEN)
+        assert resumed is not None and resumed.fact.value["origin"] == "initial"
+        ha.current = _State("standby", {})
+        with pytest.raises(ValueError, match="outside light_state_v1"):
+            reader.read(EDGE_WHEN)
     finally:
         runner.abort(lease)
         await host.aclose()

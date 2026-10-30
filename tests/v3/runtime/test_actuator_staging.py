@@ -24,12 +24,12 @@ from custom_components.heima.v3.runtime.zone_staging import stage_zones
 
 
 def _channel(name="on_off", *, hold_scope="channel"):
-    return ActuatorChannel(name, "binary", "binary_state_v1", "ha_binary_v1", hold_scope)
+    return ActuatorChannel(name, "light", "light_state_v1", "ha_light_v1", hold_scope)
 
 
 def _binding(*, complete=True):
     return CoreChannelBinding(
-        "binary", "binary_state_v1", "ha_binary_v1", frozenset({"light", "switch"}), complete
+        "light", "light_state_v1", "ha_light_v1", frozenset({"light"}), complete
     )
 
 
@@ -111,29 +111,32 @@ def test_duplicate_ids_endpoints_channels_and_effective_names_rejected():
     with pytest.raises(ValueError, match="Duplicate explicit Actuator name"):
         _stage(
             _actuator(display_name="Lamp"),
-            _actuator(actuator_id="plug", entity_id="switch.plug", display_name=" lamp "),
+            _actuator(
+                actuator_id="plug", entity_id="switch.plug", display_name=" lamp ", channels=()
+            ),
         )
 
 
 def test_live_ha_fallback_name_does_not_constrain_explicit_names():
     candidate = _stage(
         _actuator(),
-        _actuator(actuator_id="plug", entity_id="switch.plug", display_name="Lamp"),
+        _actuator(actuator_id="plug", entity_id="switch.plug", display_name="Lamp", channels=()),
     )
     assert len(candidate.by_id) == 2
 
 
-def test_channel_requires_compatible_core_binding_and_complete_facet_proof():
+def test_channel_requires_compatible_core_binding_and_channel_hold_scope():
     with pytest.raises(ValueError, match="compatible core binding"):
         _stage(_actuator(), bindings=())
     with pytest.raises(ValueError, match="compatible core binding"):
         _stage(_actuator(entity_id="climate.hvac"), names={"climate.hvac": "HVAC"})
-    with pytest.raises(ValueError, match="complete adapter proof"):
+    with pytest.raises(ValueError, match="channel hold scope"):
         _stage(
             _actuator(channels=(_channel(hold_scope="changed_facets"),)),
             bindings=(_binding(complete=False),),
         )
-    assert _stage(_actuator(channels=(_channel(hold_scope="changed_facets"),))).by_id
+    with pytest.raises(ValueError, match="channel hold scope"):
+        _stage(_actuator(channels=(_channel(hold_scope="changed_facets"),)))
 
 
 def test_observation_only_actuator_can_have_no_channels():
@@ -147,7 +150,10 @@ def test_display_only_actuator_change_preserves_execution_fingerprint():
     original = _stage(_actuator()).semantic_fingerprints["lamp"]
     renamed = _stage(_actuator(display_name="Reading lamp"), names={"light.lamp": "Changed"})
     assert renamed.semantic_fingerprints["lamp"] == original
-    assert _stage(_actuator(entity_id="switch.plug")).semantic_fingerprints["lamp"] != original
+    assert (
+        _stage(_actuator(entity_id="switch.plug", channels=())).semantic_fingerprints["lamp"]
+        != original
+    )
 
 
 def test_recovery_fingerprint_changes_with_weather_and_hold_semantics():

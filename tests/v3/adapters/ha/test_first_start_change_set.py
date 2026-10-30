@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from custom_components.heima.v3.adapters.ha import change_set_snapshot
+from custom_components.heima.v3.runtime.actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview as stage_first_start_preview,
 )
@@ -56,9 +57,9 @@ def _change_set():
                     "channels": [
                         {
                             "controlled_channel": "on_off",
-                            "channel_kind": "binary",
-                            "observable_state_contract_id": "binary_state_v1",
-                            "actuation_adapter_id": "ha_binary_v1",
+                            "channel_kind": "light",
+                            "observable_state_contract_id": "light_state_v1",
+                            "actuation_adapter_id": "ha_light_v1",
                             "hold_scope": "channel",
                         }
                     ],
@@ -192,13 +193,11 @@ def test_room_and_casa_have_independent_semantic_claims():
             _physical_room_and_casa_change_set(), area_names={}, states=_states()
         )
     )
-    assert {
-        (claim.fact_type, claim.where.scope) for claim in preview.semantic.state_claims
-    } == {("occupancy", "room"), ("occupancy", "casa")}
-    assert {
-        item.definition.resolver_kind_id
-        for item in preview.semantic.resolved_definitions
-    } == {
+    assert {(claim.fact_type, claim.where.scope) for claim in preview.semantic.state_claims} == {
+        ("occupancy", "room"),
+        ("occupancy", "casa"),
+    }
+    assert {item.definition.resolver_kind_id for item in preview.semantic.resolved_definitions} == {
         "room_occupancy",
         "casa_occupancy",
     }
@@ -209,9 +208,7 @@ def test_physical_room_fusion_stages_exact_semantic_claim():
         _physical_room_change_set(), area_names={}, states=_states()
     )
     preview = stage_first_start_preview(candidate)
-    claims = {
-        (claim.fact_type, claim.where.scope) for claim in preview.semantic.state_claims
-    }
+    claims = {(claim.fact_type, claim.where.scope) for claim in preview.semantic.state_claims}
     assert claims == {("occupancy", "room")}
     assert preview.semantic.resolved_definitions[0].definition.resolver_id == (
         "room_occupancy:living"
@@ -220,9 +217,7 @@ def test_physical_room_fusion_stages_exact_semantic_claim():
 
 def test_physical_room_fusion_rejects_missing_sensor_input():
     change_set = _physical_room_change_set()
-    change_set["edits"] = [
-        item for item in change_set["edits"] if item["object_kind"] != "sensor"
-    ]
+    change_set["edits"] = [item for item in change_set["edits"] if item["object_kind"] != "sensor"]
     with pytest.raises(ValueError, match="input|Sensor"):
         stage_first_start_change_set(change_set, area_names={}, states=_states())
 
@@ -239,17 +234,28 @@ def _states():
 
 
 def test_full_first_start_set_stages_room_motion_and_light_together():
-    candidate = stage_first_start_change_set(
-        _change_set(), area_names={}, states=_states()
-    )
+    candidate = stage_first_start_change_set(_change_set(), area_names={}, states=_states())
     assert candidate.rooms.room_ids == frozenset({"living"})
     assert candidate.topology.by_opening_id["window"].room_id == "living"
-    assert (
-        candidate.sensors.by_id["motion"].fact_type
-        == "occupancy.evidence.motion.motion"
-    )
+    assert candidate.sensors.by_id["motion"].fact_type == "occupancy.evidence.motion.motion"
     assert candidate.actuators.by_id["lamp"].entity_id == "light.lamp"
     assert len(candidate.definition_fingerprint) == 64
+
+
+def test_initial_core_catalog_is_one_light_row_and_legacy_binding_rejects():
+    assert tuple(binding.key for binding in INITIAL_CORE_CHANNEL_BINDINGS) == (
+        ("light", "light_state_v1", "ha_light_v1"),
+    )
+    assert INITIAL_CORE_CHANNEL_BINDINGS[0].ha_domains == frozenset({"light"})
+    old = _change_set()
+    old_channel = old["edits"][0]["payload"]["channels"][0]
+    old_channel.update(
+        channel_kind="binary",
+        observable_state_contract_id="binary_state_v1",
+        actuation_adapter_id="ha_binary_v1",
+    )
+    with pytest.raises(ValueError, match="compatible core binding"):
+        stage_first_start_change_set(old, area_names={}, states=_states())
 
 
 def test_missing_light_and_stale_first_start_base_reject():
@@ -264,9 +270,7 @@ def test_missing_light_and_stale_first_start_base_reject():
 
 
 def test_complete_preview_stages_five_layers_and_exact_producer_claims():
-    registry = stage_first_start_change_set(
-        _change_set(), area_names={}, states=_states()
-    )
+    registry = stage_first_start_change_set(_change_set(), area_names={}, states=_states())
     preview = stage_first_start_preview(registry)
     assert tuple(record.ref.layer for record in preview.records) == (
         "layer2",
@@ -277,7 +281,5 @@ def test_complete_preview_stages_five_layers_and_exact_producer_claims():
     )
     assert preview.impact.base_composed_generation_id is None
     assert preview.impact.entries == ()
-    assert preview.producers.manifest.layers == tuple(
-        record.ref for record in preview.records
-    )
+    assert preview.producers.manifest.layers == tuple(record.ref for record in preview.records)
     assert len(preview.producers.composition.state_claims) == 5

@@ -111,7 +111,7 @@ def test_system_health_declaration_is_independent_of_room_identity(room_id):
 
 
 def test_person_sensor_actuator_and_recovery_share_one_staged_generation():
-    channel = ActuatorChannel("on_off", "binary", "binary_state_v1", "ha_binary_v1")
+    channel = ActuatorChannel("on_off", "light", "light_state_v1", "ha_light_v1")
     actuator = ActuatorDefinition(
         "lamp",
         "light.lamp",
@@ -120,7 +120,7 @@ def test_person_sensor_actuator_and_recovery_share_one_staged_generation():
         power_recovery_policy="reconcile",
     )
     core = CoreChannelBinding(
-        "binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True
+        "light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True
     )
     definitions = _definitions(
         persons=(Person("p1", "resident", None),),
@@ -305,7 +305,7 @@ def test_layer2_impact_bootstrap_and_zero_tracked_presence_handoff():
 
 def test_layer2_impact_replaced_claim_has_no_terminal_and_actuator_delta_is_separate():
     sensor = _sensor()
-    channel = ActuatorChannel("on_off", "binary", "binary_state_v1", "ha_binary_v1")
+    channel = ActuatorChannel("on_off", "light", "light_state_v1", "ha_light_v1")
     actuator = ActuatorDefinition(
         "lamp",
         "light.lamp",
@@ -314,7 +314,7 @@ def test_layer2_impact_replaced_claim_has_no_terminal_and_actuator_delta_is_sepa
         power_recovery_policy="reconcile",
     )
     core = CoreChannelBinding(
-        "binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True
+        "light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True
     )
     snapshot = _snapshot(actuator_entity_names={"light.lamp": "Lamp"})
     active = _stage(_definitions(sensors=(sensor,), actuators=(actuator,)), snapshot, (core,))

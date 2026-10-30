@@ -63,7 +63,7 @@ from ...storage.global_closure_sequence import GlobalClosureSequence
 from .actuator_reader import (
     CoreObservedFacet,
     HAActuatorChannelReader,
-    extract_binary_light_state,
+    extract_light_state_v1,
 )
 from .clock_recurrence import HAClockGapRecurrence, ProducerAccountingState
 from .clock_source import SystemClockSource
@@ -613,7 +613,7 @@ class HAActiveCycle:
                             contract_id=channel.observable_state_contract_id,
                             adapter_id=channel.actuation_adapter_id,
                             facets=(CoreObservedFacet("power", 5),),
-                            extract=extract_binary_light_state,
+                            extract=extract_light_state_v1,
                             states=self._hass.states,
                             ingress=ingress,
                         )

@@ -23,13 +23,16 @@ CA4 alignment in `CA4_RECONCILIATION.md`, and acceptance criteria in
   mypy and code-economy checks. Both I1 lab users' test tokens remain revoked.
 - Current production path: I1 composed websocket first start, I2 active HA
   Sensor/Actuator/Fusion cycle and durable queue, I3 Layer-4 occupancy and casa
-  transition episodes. Test-only-reachable modules: 70. Guard count: 674.
+  transition episodes. I4a replaced the provisional binary channel with the
+  CA4-168 core light row; the isolated lab persisted on/off, availability break
+  and recovery baseline through the active cycle. Full V3 suite after I4a:
+  4,535 passed. Test-only-reachable modules: 69. Guard count: 674.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch
   `feat/v3-planning`, HEAD `7d087b68`. CA4-168/169 define the Initial-V3
   light channel, translation and sole vacancy-delay permission. Their status
   is reconciled in `CA4_RECONCILIATION.md`.
 - P-16 order: I1 → I2 → I3 → I4, integrating existing modules before extending.
-  The I3 review accepted I3 and authorized I4 planning. I4 code has not started.
+  The I3 review accepted I3; the I4 decomposition was approved in `0db0931d`.
 
 ## Current slice — I4 decomposition for developer review
 
@@ -39,7 +42,7 @@ before and after in every commit message. At each slice read the named owning
 spec sections and direct consumed dependencies in full. Stop on uncovered behavior
 and write a clarification (P-06). Every slice uses the isolated HA V3 lab only.
 
-1. **I4a — channel catalog and housekeeping.** Spec: Layer 2 §6.1 (CA4-168),
+1. **I4a — channel catalog and housekeeping complete.** Spec: Layer 2 §6.1 (CA4-168),
    Layer 0 §5.1.1.1, Layer 5 §6.0. Consume `change_set_staging.py`,
    `actuator_staging.py`, `actuator_reader.py`, `active_cycle.py` and
    `semantic_state_generation_staging.py`. Replace
@@ -49,9 +52,10 @@ and write a clarification (P-06). Every slice uses the isolated HA V3 lab only.
    `semantic_casa_claim_composition.py` and its tests: it has no production
    importer and duplicates the composed casa state/event inventory already
    built by `semantic_state_generation_staging.py`. No new mechanism planned;
-   the active reader and change-set stager consume the changed row. Lab: stage
-   a light, observe on/off and an unavailable/unknown observation break, and
-   reject an unsupported channel/hold scope.
+   the active reader and change-set stager consume the changed row. Lab: the
+   staged light produced off→on, an unavailable break, recovered `initial`
+   baseline and on→off; focused tests cover unknown and invalid HA states and
+   rejection of the old row/changed-facet hold. Test-only modules: 70 → 69.
 2. **I4b — direct Reaction staging and light translation.** Spec: Layer 5
    §§3.1–3.2, 4.2, 6.0, 7 `routine.actuation_bundle` (CA4-168/169);
    Layer 0 §4.7; Layer 8 §§6.2–6.4, 13. Consume
@@ -121,9 +125,10 @@ and write a clarification (P-06). Every slice uses the isolated HA V3 lab only.
 
 ## Next action
 
-STOP for developer review of this I4 slice decomposition. After approval,
-implement I4a first, one slice and commit at a time. Do not start code in this
-planning turn.
+Implement I4b, then I4c, one verified slice and commit each. Stop for developer
+review after I4c, before the first HA command path. I4d must not infer a
+trusted manual origin from HA context alone; if §5.1.1 and HA's actual fields
+leave that proof unavailable, write a clarification and stop that slice.
 
 ## Known open work and limitations (not decisions)
 
@@ -141,6 +146,7 @@ unspecified behavior, write a clarification before implementing it (P-06).
 
 ## Recently completed (newest first)
 
+- I4a: CA4-168 light channel and lab observation path; casa duplicate removed (70 → 69).
 - I4 planning: CA4-168/169 reconciliation and dependency-ordered slice plan; no code.
 - I3c: isolated HA V3 room/casa entry, delayed exit and restart acceptance (70 → 70).
 - I3b: casa occupancy and transition episodes share the active durable cycle (70 → 70).

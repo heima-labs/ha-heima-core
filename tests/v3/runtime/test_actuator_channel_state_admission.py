@@ -75,7 +75,7 @@ def _inventory():
                 "lamp",
                 "light.lamp",
                 Location("room", room_id="living"),
-                channels=(ActuatorChannel("on_off", "binary", "binary_state_v1", "ha_binary_v1"),),
+                channels=(ActuatorChannel("on_off", "light", "light_state_v1", "ha_light_v1"),),
             ),
         ),
         rooms=rooms,
@@ -84,9 +84,9 @@ def _inventory():
         ha_entity_names={"light.lamp": "Lamp"},
         core_bindings=(
             CoreChannelBinding(
-                "binary",
-                "binary_state_v1",
-                "ha_binary_v1",
+                "light",
+                "light_state_v1",
+                "ha_light_v1",
                 frozenset({"light"}),
                 True,
             ),

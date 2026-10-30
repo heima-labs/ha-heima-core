@@ -40,7 +40,7 @@ from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
 
-CORE = CoreChannelBinding("binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True)
+CORE = CoreChannelBinding("light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True)
 
 
 def _archive(policy="reconcile"):
@@ -48,7 +48,7 @@ def _archive(policy="reconcile"):
         "lamp",
         "light.lamp",
         Location("room", room_id="living"),
-        channels=(ActuatorChannel("on_off", "binary", "binary_state_v1", "ha_binary_v1"),),
+        channels=(ActuatorChannel("on_off", "light", "light_state_v1", "ha_light_v1"),),
         hold_duration=Window(30),
         power_recovery_policy=policy,
     )

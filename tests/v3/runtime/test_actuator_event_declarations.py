@@ -19,7 +19,7 @@ from custom_components.heima.v3.runtime.zone_staging import stage_zones
 
 
 def _channel(name="on_off"):
-    return ActuatorChannel(name, "binary", "binary_state_v1", "ha_binary_v1")
+    return ActuatorChannel(name, "light", "light_state_v1", "ha_light_v1")
 
 
 def _actuator(actuator_id, room, *, channels=None):
@@ -39,7 +39,7 @@ def _stage(*actuators):
     zones = stage_zones((), (), rooms=rooms)
     topology = stage_topology((), rooms=rooms)
     binding = CoreChannelBinding(
-        "binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True
+        "light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True
     )
     return stage_actuators(
         tuple(actuators),

@@ -34,12 +34,12 @@ def _candidate(channels=("on_off",), *, name=None, policy="never"):
         display_name=name,
         power_recovery_policy=policy,
         channels=tuple(
-            ActuatorChannel(channel, "binary", "binary_state_v1", "ha_binary_v1")
+            ActuatorChannel(channel, "light", "light_state_v1", "ha_light_v1")
             for channel in channels
         ),
     )
     core = CoreChannelBinding(
-        "binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True
+        "light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True
     )
     return _stage(
         _definitions(actuators=(actuator,)),
@@ -99,7 +99,7 @@ def test_unregistered_channel_and_wrong_candidate_reject():
     actuator = candidate.actuators.actuators[0]
     with pytest.raises(ValueError, match="not registered"):
         actuator_channel_state_claim(
-            actuator, ActuatorChannel("dim", "binary", "binary_state_v1", "ha_binary_v1")
+            actuator, ActuatorChannel("dim", "light", "light_state_v1", "ha_light_v1")
         )
 
 

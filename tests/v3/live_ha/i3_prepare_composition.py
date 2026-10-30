@@ -69,9 +69,9 @@ def change_set() -> dict[str, Any]:
                     "channels": [
                         {
                             "controlled_channel": "on_off",
-                            "channel_kind": "binary",
-                            "observable_state_contract_id": "binary_state_v1",
-                            "actuation_adapter_id": "ha_binary_v1",
+                            "channel_kind": "light",
+                            "observable_state_contract_id": "light_state_v1",
+                            "actuation_adapter_id": "ha_light_v1",
                             "hold_scope": "channel",
                         }
                     ],

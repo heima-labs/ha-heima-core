@@ -31,7 +31,7 @@ def _actuator(actuator_id="lamp", channels=("on_off",)):
         f"light.{actuator_id}",
         ROOM,
         channels=tuple(
-            ActuatorChannel(name, "binary", "binary_state_v1", "ha_binary_v1") for name in channels
+            ActuatorChannel(name, "light", "light_state_v1", "ha_light_v1") for name in channels
         ),
     )
 
@@ -48,7 +48,7 @@ def _stage(*actuators):
         ha_entity_names={f"light.{a.actuator_id}": a.actuator_id for a in actuators},
         core_bindings=(
             CoreChannelBinding(
-                "binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True
+                "light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True
             ),
         ),
     )

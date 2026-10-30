@@ -115,6 +115,11 @@ class CoreChannelBinding:
         )
 
 
+INITIAL_CORE_CHANNEL_BINDINGS = (
+    CoreChannelBinding("light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True),
+)
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class StagedActuatorInventory:
     actuators: tuple[ActuatorDefinition, ...]
@@ -216,11 +221,11 @@ def stage_actuators(
                 or actuator.entity_id.split(".", 1)[0] not in resolved_binding.ha_domains
             ):
                 raise ValueError("Actuator channel has no compatible core binding")
-            if (
-                channel.hold_scope == "changed_facets"
-                and not resolved_binding.complete_changed_facets
-            ):
-                raise ValueError("Changed-facet hold needs a complete adapter proof")
+            if channel.hold_scope == "changed_facets":
+                if resolved_binding.key == INITIAL_CORE_CHANNEL_BINDINGS[0].key:
+                    raise ValueError("Initial core light channel requires channel hold scope")
+                if not resolved_binding.complete_changed_facets:
+                    raise ValueError("Changed-facet hold needs a complete adapter proof")
             channel_fingerprint.append(
                 (
                     *resolved_binding.key,

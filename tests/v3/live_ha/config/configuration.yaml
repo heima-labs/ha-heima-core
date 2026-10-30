@@ -16,6 +16,8 @@ input_boolean:
     name: Heima V3 casa motion source
   heima_v3_light:
     name: Heima V3 light source
+  heima_v3_light_break:
+    name: Heima V3 light availability break
 
 template:
   - binary_sensor:
@@ -30,6 +32,7 @@ template:
     light:
       - name: Heima V3 light
         unique_id: heima_v3_light
+        availability: "{{ is_state('input_boolean.heima_v3_light_break', 'off') }}"
         state: "{{ is_state('input_boolean.heima_v3_light', 'on') }}"
         turn_on:
           action: input_boolean.turn_on

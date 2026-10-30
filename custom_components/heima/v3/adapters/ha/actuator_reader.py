@@ -33,10 +33,10 @@ class HAActuatorStates(Protocol):
 type ExtractChannelFacets = Callable[[HAActuatorState], Mapping[str, object] | None]
 
 
-def extract_binary_light_state(state: HAActuatorState) -> Mapping[str, object] | None:
-    """The I1 light contract exposes one complete boolean power facet."""
+def extract_light_state_v1(state: HAActuatorState) -> Mapping[str, object]:
+    """The core light contract exposes one complete boolean power facet."""
     if state.state not in ("on", "off"):
-        return None
+        raise ValueError("Core light state is outside light_state_v1")
     return {"power": state.state == "on"}
 
 

@@ -116,7 +116,7 @@ def setup(path, *, declare_event=True, host_sink=None, extra_unbound=False):
                 ROOM,
                 channels=(
                     ActuatorChannel(
-                        "on_off", "binary", "binary_state_v1", "ha_binary_v1"
+                        "on_off", "light", "light_state_v1", "ha_light_v1"
                     ),
                 ),
             ),
@@ -127,7 +127,7 @@ def setup(path, *, declare_event=True, host_sink=None, extra_unbound=False):
         ha_entity_names={"light.lamp": "Lamp", "light.unbound": "Unbound"},
         core_bindings=(
             CoreChannelBinding(
-                "binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True
+                "light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True
             ),
         ),
     )

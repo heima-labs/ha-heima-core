@@ -44,7 +44,7 @@ def _projector():
                 "lamp",
                 "light.lamp",
                 Location("room", room_id="living"),
-                channels=(ActuatorChannel("on_off", "binary", "binary_state_v1", "ha_binary_v1"),),
+                channels=(ActuatorChannel("on_off", "light", "light_state_v1", "ha_light_v1"),),
             ),
         ),
         rooms=rooms,
@@ -53,9 +53,9 @@ def _projector():
         ha_entity_names={"light.lamp": "Lamp"},
         core_bindings=(
             CoreChannelBinding(
-                "binary",
-                "binary_state_v1",
-                "ha_binary_v1",
+                "light",
+                "light_state_v1",
+                "ha_light_v1",
                 frozenset({"light"}),
                 True,
             ),
@@ -95,7 +95,7 @@ def test_initial_edge_and_unavailable_candidates_have_exact_contract_and_times()
     assert initial.value.value == {
         "actuator_id": "lamp",
         "controlled_channel": "on_off",
-        "observable_state_contract_id": "binary_state_v1",
+        "observable_state_contract_id": "light_state_v1",
         "observed_facets": {"power": "false"},
         "changed_facets": (),
         "control_edge_id": None,

@@ -7,7 +7,7 @@ from typing import Literal, cast
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.location import Location
 from ..contracts.timing import Window, validate_duration
-from .actuator_staging import ActuatorChannel, ActuatorDefinition, CoreChannelBinding
+from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, ActuatorChannel, ActuatorDefinition
 from .core_formula_bootstrap import stage_core_registry_candidate
 from .declared_context_staging import GuestStayDefaults
 from .fusion_staging import FactRef, FormulaStrategy, FusionRule, Stability
@@ -68,11 +68,6 @@ _FUSION_FIELDS = frozenset(
 )
 _FUSION_INPUT_FIELDS = frozenset({"fact_type", "where"})
 _FUSION_STABILITY_FIELDS = frozenset({"to_true", "to_false", "unavailable_grace"})
-FIRST_START_CORE_CHANNEL_BINDINGS = (
-    CoreChannelBinding(
-        "binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True
-    ),
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -369,6 +364,6 @@ def stage_change_set(
         decoded.generation_id,
         decoded.definitions,
         snapshot,
-        core_channel_bindings=FIRST_START_CORE_CHANNEL_BINDINGS,
+        core_channel_bindings=INITIAL_CORE_CHANNEL_BINDINGS,
         core_unit_registry=build_core_unit_conversion_registry(frozenset(), ()),
     )
