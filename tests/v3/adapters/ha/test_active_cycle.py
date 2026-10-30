@@ -48,10 +48,127 @@ from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import (
 )
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
+    _physical_room_and_casa_change_set,
     _physical_room_change_set,
     _states,
     stage_first_start_change_set,
 )
+
+
+@pytest.mark.asyncio
+async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    room_motion = states.get("binary_sensor.motion")
+    casa_motion = states.get("binary_sensor.casa_motion")
+    for motion in (room_motion, casa_motion):
+        motion.state = "on"
+        motion.last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(
+            _physical_room_and_casa_change_set(), area_names={}, states=states
+        )
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="two-scope-occupancy-install",
+        change_set_fingerprint="two-scope-occupancy-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        room_motion.state = "off"
+        room_motion.last_reported = datetime.now(UTC)
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        semantic = [
+            json.loads(data)["fact"]
+            for (data,) in rows
+            if json.loads(data)["fact"]["fact_type"] == "occupancy"
+        ]
+        by_scope = {
+            scope: [
+                fact["value"] for fact in semantic if fact["where"]["scope"] == scope
+            ]
+            for scope in ("room", "casa")
+        }
+        assert by_scope == {"room": ["present", "absent"], "casa": ["present"]}
+        casa_motion.state = "off"
+        casa_motion.last_reported = datetime.now(UTC)
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        semantic = [
+            json.loads(data)["fact"]
+            for (data,) in rows
+            if json.loads(data)["fact"]["fact_type"] == "occupancy"
+            and json.loads(data)["fact"]["where"]["scope"] == "casa"
+        ]
+        assert [fact["value"] for fact in semantic] == ["present", "absent"]
+        episodes = [
+            json.loads(data)["fact"]
+            for (data,) in rows
+            if json.loads(data)["fact"]["fact_type"].startswith("occupancy.")
+            and json.loads(data)["fact"]["fact_type"]
+            in (
+                "occupancy.departure",
+                "occupancy.return",
+            )
+        ]
+        assert [fact["fact_type"] for fact in episodes] == ["occupancy.departure"]
+        assert episodes[0]["value"]["phase"] == "observed"
+        assert episodes[0]["value"]["value"]["continuity"] == "contiguous"
+        assert episodes[0]["value"]["value"]["from"] == "present"
+        assert episodes[0]["value"]["value"]["to"] == "absent"
+        casa_motion.state = "unavailable"
+        casa_motion.last_reported = datetime.now(UTC)
+        await owner.run_once()
+        casa_motion.state = "on"
+        casa_motion.last_reported = datetime.now(UTC)
+        await owner.run_once()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        episodes = [
+            json.loads(data)["fact"]
+            for (data,) in rows
+            if json.loads(data)["fact"]["fact_type"]
+            in (
+                "occupancy.departure",
+                "occupancy.return",
+            )
+        ]
+        assert [fact["fact_type"] for fact in episodes] == [
+            "occupancy.departure",
+            "occupancy.return",
+        ]
+        returned = episodes[-1]["value"]
+        assert returned["value"]["continuity"] == "reconciled_after_gap"
+        assert (
+            returned["value"]["last_available_when"] < returned["value"]["observed_at"]
+        )
+        assert len(returned["episode_key"]) == 64
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
 
 
 @pytest.mark.asyncio

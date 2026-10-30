@@ -21,6 +21,7 @@ from custom_components.heima.v3.storage.read_composed_generation import (
 )
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
+    _physical_room_and_casa_change_set,
     _physical_room_change_set,
     _states,
     stage_first_start_change_set,
@@ -197,7 +198,10 @@ async def test_cancelled_apply_installs_completed_commit_before_rethrow(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change_set", (_change_set, _physical_room_change_set))
+@pytest.mark.parametrize(
+    "change_set",
+    (_change_set, _physical_room_change_set, _physical_room_and_casa_change_set),
+)
 async def test_restart_restages_manifest_before_exposing_active_generation(
     tmp_path, monkeypatch, change_set
 ):
@@ -237,7 +241,11 @@ async def test_restart_restages_manifest_before_exposing_active_generation(
             "lamp"
         ].entity_id == ("light.lamp")
         assert len(restarted.active_composition.semantic.state_claims) == (
-            1 if change_set is _physical_room_change_set else 0
+            2
+            if change_set is _physical_room_and_casa_change_set
+            else 1
+            if change_set is _physical_room_change_set
+            else 0
         )
     finally:
         await restarted.aclose()

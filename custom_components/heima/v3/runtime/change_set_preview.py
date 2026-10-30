@@ -48,22 +48,27 @@ class ChangeSetPreview:
     producers: PreparedStateProducerGeneration
 
 
-CORE_OCCUPANCY_VERSIONS = {"room_occupancy": 1}
+CORE_OCCUPANCY_VERSIONS = {"room_occupancy": 1, "casa_occupancy": 1}
 
 
 def core_occupancy_definitions(
     registry: RegistryCandidate,
 ) -> tuple[SemanticResolverDefinition, ...]:
-    """Bind a physical room conclusion to its one core semantic claim."""
+    """Bind each staged physical conclusion to its exact core semantic claim."""
     definitions: list[SemanticResolverDefinition] = []
     for rule in registry.fusions.rules:
-        if rule.produces != "occupancy.physical" or rule.where.scope != "room":
+        if rule.produces != "occupancy.physical" or rule.where.scope not in (
+            "room",
+            "casa",
+        ):
             continue
+        kind = "room_occupancy" if rule.where.scope == "room" else "casa_occupancy"
+        suffix = str(rule.where.room_id) if rule.where.scope == "room" else "casa"
         definitions.append(
             SemanticResolverDefinition(
-                "room_occupancy:" + str(rule.where.room_id),
-                "room_occupancy",
-                Location("room", room_id=rule.where.room_id),
+                kind + ":" + suffix,
+                kind,
+                Location(rule.where.scope, room_id=rule.where.room_id),
                 (),
                 (
                     SemanticInputBinding(

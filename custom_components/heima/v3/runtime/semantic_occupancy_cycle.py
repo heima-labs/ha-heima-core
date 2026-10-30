@@ -15,7 +15,7 @@ from .state_acceptance import (
 from .state_producers import FixedSourceStateProducer
 
 
-def resolve_room_occupancy_cycle(
+def resolve_physical_occupancy_cycle(
     semantic: StagedSemanticStaticCandidate,
     states: StateAcceptanceCoordinator,
     cycle: StateCycleContext,
@@ -24,8 +24,9 @@ def resolve_room_occupancy_cycle(
     *,
     baseline_target: FactIdentityKey | None = None,
     can_admit_baseline: Callable[[HouseFact, AppendOrder], bool] | None = None,
+    on_casa_state: Callable[[str, str | None, float | None], None] | None = None,
 ) -> None:
-    """Translate exact current physical facts through the staged room DAG."""
+    """Translate exact current physical facts through the staged occupancy DAG."""
     states.require_input_barrier(cycle)
     definitions = {
         item.definition.resolver_id: item.definition
@@ -33,7 +34,7 @@ def resolve_room_occupancy_cycle(
     }
     for node in semantic.dag.ordered_nodes:
         definition = definitions[node.resolver_id]
-        if definition.resolver_kind_id != "room_occupancy":
+        if definition.resolver_kind_id not in ("room_occupancy", "casa_occupancy"):
             continue
         binding = definition.input_bindings[0]
         source = states.current(state_identity_key(binding.fact_type, binding.where))
@@ -60,3 +61,8 @@ def resolve_room_occupancy_cycle(
         )
         if transition is not None:
             forward(transition)
+        if (
+            definition.resolver_kind_id == "casa_occupancy"
+            and on_casa_state is not None
+        ):
+            on_casa_state(node.resolver_id, value, confidence)

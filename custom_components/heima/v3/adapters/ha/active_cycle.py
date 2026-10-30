@@ -43,7 +43,11 @@ from ...runtime.previous_cycle import PreviousCycleOwner
 from ...runtime.producer_staging import StaticStateClaim
 from ...runtime.queue_loss import GlobalQueueLoss, LossStreamBinding
 from ...runtime.read_binding_inventory import StagedReadBindingInventory
-from ...runtime.semantic_occupancy_cycle import resolve_room_occupancy_cycle
+from ...runtime.semantic_casa_transition_cycle import CasaTransitionEpisodeOwner
+from ...runtime.semantic_occupancy_cycle import resolve_physical_occupancy_cycle
+from ...runtime.semantic_transition_event_declarations import (
+    casa_transition_event_declarations,
+)
 from ...runtime.state_acceptance import (
     CompletedCycleBoundary,
     StateAcceptanceCoordinator,
@@ -98,7 +102,7 @@ class HAActiveCycle:
             node
             for node in preview.semantic.dag.ordered_nodes
             if node.output.fact_type == "occupancy"
-            and node.output.where.scope == "room"
+            and node.output.where.scope in ("room", "casa")
         )
         self._baseline_keys = tuple(
             dict.fromkeys(
@@ -123,11 +127,20 @@ class HAActiveCycle:
             )
         )
         manual_streams = tuple(
+            EventBufferStream("actuator.manual_control", actuator.where)
+            for actuator in actuators
+            if actuator.channels
+        )
+        event_streams = tuple(
             sorted(
                 {
-                    EventBufferStream("actuator.manual_control", actuator.where)
-                    for actuator in actuators
-                    if actuator.channels
+                    *manual_streams,
+                    *(
+                        EventBufferStream(event.fact_type, event.where)
+                        for event in casa_transition_event_declarations(
+                            preview.semantic.transition_adapters
+                        )
+                    ),
                 },
                 key=repr,
             )
@@ -185,6 +198,17 @@ class HAActiveCycle:
                 )
                 for node in semantic_nodes
             ),
+            *(
+                LossStreamBinding(
+                    "semantic_event." + event.fact_type,
+                    "event",
+                    event.fact_type,
+                    event.where,
+                )
+                for event in casa_transition_event_declarations(
+                    preview.semantic.transition_adapters
+                )
+            ),
         )
         self._queue = FactRetryQueue(
             self._bindings,
@@ -216,10 +240,10 @@ class HAActiveCycle:
             }
         )
         self._event_buffer = EventOccurrenceBuffer(
-            {stream: Window(900) for stream in manual_streams}
+            {stream: Window(900) for stream in event_streams}
         )
         self._continuity = InProcessContinuity(
-            manual_streams,
+            event_streams,
             generation_id=preview.producers.manifest.composed_generation_id,
         )
         self._event_diagnostics = ProducerDiagnosticLedger()
@@ -306,6 +330,11 @@ class HAActiveCycle:
             )
             for node in semantic_nodes
         }
+        self._casa_episodes = (
+            CasaTransitionEpisodeOwner(preview.semantic)
+            if preview.semantic.transition_adapters
+            else None
+        )
         if fusion_rules:
             input_ports: dict[tuple[str, Location], InputProducer] = {
                 (sensor.fact_type, sensor.where): preview.producers.bind(
@@ -636,7 +665,33 @@ class HAActiveCycle:
                 if result.unrepresentable or result.producer_contract_violations:
                     _LOGGER.warning("Heima V3 Fusion diagnostics: %s", result)
             if self._semantic_ports:
-                resolve_room_occupancy_cycle(
+                episode_owner = self._casa_episodes
+                on_casa_state: (
+                    Callable[[str, str | None, float | None], None] | None
+                ) = None
+                if episode_owner is not None:
+                    semantic_ingress = batch.bind_event_ingress(
+                        cycle=lease.state,
+                        coordinator=self._coordinator,
+                        claims=self._event_claims,
+                        buffer=self._event_buffer,
+                        continuity=self._continuity,
+                        producer_id="layer4.semantic_resolver",
+                    )
+
+                    def emit_casa_state(
+                        resolver_id: str, value: str | None, confidence: float | None
+                    ) -> None:
+                        episode_owner.observe(
+                            resolver_id,
+                            value,
+                            confidence,
+                            cycle=lease.state,
+                            ingress=semantic_ingress,
+                        )
+
+                    on_casa_state = emit_casa_state
+                resolve_physical_occupancy_cycle(
                     self._preview.semantic,
                     self._coordinator,
                     lease.state,
@@ -644,6 +699,7 @@ class HAActiveCycle:
                     self._forward_fusion,
                     baseline_target=baseline_target if deadline is None else None,
                     can_admit_baseline=batch.can_admit_baseline,
+                    on_casa_state=on_casa_state,
                 )
             if (
                 baseline_target is not None

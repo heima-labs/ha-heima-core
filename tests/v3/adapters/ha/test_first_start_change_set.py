@@ -145,6 +145,65 @@ def _physical_room_change_set(*, false_dwell=0.04):
     return change_set
 
 
+def _physical_room_and_casa_change_set(*, false_dwell=0.04):
+    change_set = _physical_room_change_set(false_dwell=false_dwell)
+    casa_sensor = _edit(
+        "sensor",
+        "casa_motion",
+        {
+            "sensor_id": "casa_motion",
+            "entity_id": "binary_sensor.casa_motion",
+            "where": {"scope": "casa", "room_id": None},
+            "fact_type": "occupancy.evidence.motion.casa_motion",
+            "mapping": {"on": True, "off": False},
+            "default": False,
+            "physical_evidence_admission": "immediate",
+            "correlation_group": "pir-casa",
+            "recovery_observation": "observed",
+        },
+    )
+    casa_fusion = _edit(
+        "fusion",
+        "casa_physical",
+        {
+            **next(
+                item["payload"]
+                for item in change_set["edits"]
+                if item["object_id"] == "living_physical"
+            ),
+            "fusion_id": "casa_physical",
+            "inputs": [
+                {
+                    "fact_type": "occupancy.evidence.motion.casa_motion",
+                    "where": {"scope": "casa", "room_id": None},
+                }
+            ],
+            "where": {"scope": "casa", "room_id": None},
+        },
+    )
+    change_set["edits"].extend((casa_sensor, casa_fusion))
+    change_set["edits"].sort(key=lambda item: (item["object_kind"], item["object_id"]))
+    return change_set
+
+
+def test_room_and_casa_have_independent_semantic_claims():
+    preview = stage_first_start_preview(
+        stage_first_start_change_set(
+            _physical_room_and_casa_change_set(), area_names={}, states=_states()
+        )
+    )
+    assert {
+        (claim.fact_type, claim.where.scope) for claim in preview.semantic.state_claims
+    } == {("occupancy", "room"), ("occupancy", "casa")}
+    assert {
+        item.definition.resolver_kind_id
+        for item in preview.semantic.resolved_definitions
+    } == {
+        "room_occupancy",
+        "casa_occupancy",
+    }
+
+
 def test_physical_room_fusion_stages_exact_semantic_claim():
     candidate = stage_first_start_change_set(
         _physical_room_change_set(), area_names={}, states=_states()
@@ -171,7 +230,11 @@ def test_physical_room_fusion_rejects_missing_sensor_input():
 def _states():
     lamp = SimpleNamespace(state="off", attributes={"friendly_name": "Lamp"})
     motion = SimpleNamespace(state="off", attributes={})
-    items = {"light.lamp": lamp, "binary_sensor.motion": motion}
+    items = {
+        "light.lamp": lamp,
+        "binary_sensor.motion": motion,
+        "binary_sensor.casa_motion": SimpleNamespace(state="off", attributes={}),
+    }
     return SimpleNamespace(get=items.get)
 
 

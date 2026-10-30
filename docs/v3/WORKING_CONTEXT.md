@@ -22,7 +22,7 @@ answer a specific historical question, never as bootstrap.
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
   isolated HA V3 lab on port 18823; the developer approved I1. I2a–I2e are
   complete and I2 is accepted in the isolated lab. The full V3
-  suite passed after I3a: 4,540 tests. Ruff on changed files and mypy on 281
+  suite passed after I3b: 4,543 tests. Ruff on changed files and mypy on 282
   sources passed. The isolated HA V3 lab persisted initial motion Sensor and
   Actuator channel-state facts after restart. Both I1 lab users' test tokens
   remain revoked. Evidence: `testing/I1_LAB_ACCEPTANCE.md`,
@@ -120,10 +120,13 @@ in every commit message:
    restart restage are connected. Focused tests cover the physical-to-semantic
    transition, delayed exit, unavailable state, missing input and restart.
    Full V3 suite: 4,540 passed. Test-only-reachable modules: 70 → 70.
-2. **I3b — casa occupancy:** admit independently scoped casa physical evidence,
+2. **I3b — casa occupancy complete:** admit independently scoped casa physical evidence,
    stage its matching `casa_occupancy` definition in that same path, and
-   evaluate/persist `occupancy@casa` in the active cycle. Verify the room and
-   casa claims remain separate, including unavailable input and restart.
+   evaluate/persist `occupancy@casa` in the active cycle. The core casa
+   transition adapter emits claimed `departure`/`return` occurrences and
+   distinguishes contiguous changes from a resolved gap. Tests verify the
+   separate room/casa states, unavailable return and restart restaging.
+   Full V3 suite: 4,543 passed. Test-only-reachable modules: 70 → 70.
 3. **I3c — isolated HA acceptance:** install an I3 composition in the isolated
    HA V3 lab, drive room entry and exit, and verify both semantic facts and
    Layer-2 stability in SQLite. Record any lab limitation or accepted risk only
@@ -137,10 +140,10 @@ dependencies before implementation; do not add an unused generic mechanism.
 
 ## Next action
 
-Continue I3b from the I3a production path. Extend the same composed candidate
-and active semantic cycle to casa-scoped physical evidence and
-`casa_occupancy`; then perform I3c acceptance in the isolated HA V3 lab and
-stop before I4.
+Perform I3c acceptance in the isolated HA V3 lab: install a composed candidate
+with independently scoped room and casa physical evidence, drive entry and
+exit, verify both semantic facts, Layer-2 stability, provenance and the casa
+transition episode. Then stop before I4.
 
 ## Known open work and limitations (not decisions)
 
@@ -172,6 +175,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I3b: casa occupancy and transition episodes share the active durable cycle (70 → 70).
 - I3a: room physical Fusion stages and runs room occupancy in the durable cycle (70 → 70).
 - I2 review consolidation: guard ratchet, persistence mutmut and full lab provenance (70 → 70).
 - I2e: isolated HA V3 movement, light and restart acceptance (70 → 70).
@@ -181,4 +185,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - I2d3a: close acknowledged global loss after fresh intake (71 → 70).
 - I2d2: active queue persists global overflow and keeps loss open (73 → 71).
 - I2d1: exact intake, durable process closure, clock boundaries (73 → 73).
-- I2c: staged Fusion and elapsed callback use the active cycle and writer (84 → 73).
