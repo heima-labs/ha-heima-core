@@ -20,7 +20,8 @@ answer a specific historical question, never as bootstrap.
 ## Verified state — 2026-10-30
 
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
-  isolated HA V3 lab on port 18823; the developer approved I1. The full V3
+  isolated HA V3 lab on port 18823; the developer approved I1. I2a–I2e are
+  complete and I2 is accepted in the isolated lab. The full V3
   suite passed after I2d3d: 4,526 tests. Ruff on changed files and mypy on 280
   sources passed. The isolated HA V3 lab persisted initial motion Sensor and
   Actuator channel-state facts after restart. Both I1 lab users' test tokens
@@ -28,7 +29,8 @@ answer a specific historical question, never as bootstrap.
   `testing/I2A_ACTIVE_SENSOR_CYCLE.md`, `testing/I2B_ACTUATOR_CHANNEL_CYCLE.md`,
   `testing/I2C_FUSION_ACTIVE_CYCLE.md`,
   `testing/I2D1_PROCESS_AND_CLOCK_GAPS.md`,
-  `testing/I2D2_ACTIVE_QUEUE_OVERFLOW.md`.
+  `testing/I2D2_ACTIVE_QUEUE_OVERFLOW.md`,
+  `testing/I2D3D_PROGRESSIVE_BASELINES.md`, `testing/I2E_LAB_ACCEPTANCE.md`.
 - A2 is complete to Layer 0; A4 mechanisms are verified in isolation. C1
   has Layer-2 registry generation, typed impact/fingerprints, archive restage,
   supported Layer-4 semantic state generation, a staged Layer-2/4 source union,
@@ -93,20 +95,18 @@ before and after in every commit message:
    directly, SQLite restores committed seed progress, and capacity refusal
    waits without eviction (70 → 70). No staged active producer declares a
    source-age gate. Evidence: `testing/I2D3D_PROGRESSIVE_BASELINES.md`.
-5. **I2e — isolated HA V3 acceptance:** exercise movement, light edge and
-   restart on port 18823; inspect persisted facts, CA4-166 provenance and
-   process-gap opening/closure. Run focused tests, full V3 suite, Ruff and mypy;
-   record evidence and stop before I3.
+5. **I2e — isolated HA V3 acceptance complete:** virtual HA movement and light
+   edges persisted `False → True → False` with CA4-166 provenance. A second
+   restart opened and closed a new process interruption after complete intake.
+   Evidence: `testing/I2E_LAB_ACCEPTANCE.md` (70 → 70). Stop before I3.
 
 At each slice, read the owning planning contract sections and direct consumed
 dependencies before implementation; do not add an unused generic mechanism.
 
 ## Next action
 
-Begin I2e: verify the committed I2 active cycle against the isolated HA V3 lab
-on port 18823. Exercise motion and light changes, then restart and inspect the
-persisted facts, provenance, and process-gap opening/closure. Record acceptance
-evidence and stop before I3.
+I2 is accepted in the isolated HA V3 lab. Stop before I3 as instructed. The
+next implementation work, when authorized, starts I3 under P-16.
 
 ## Known open work and limitations (not decisions)
 
@@ -136,6 +136,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I2e: isolated HA V3 movement, light and restart acceptance (70 → 70).
 - I2d3d: progressive Sensor, Actuator, Fusion baseline recovery (70 → 70).
 - I2d3c: retry retained writes and periodic continuity clock (70 → 70).
 - I2d3b: restore open global epoch and cycle floor after restart (70 → 70).
@@ -145,4 +146,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - I2c: staged Fusion and elapsed callback use the active cycle and writer (84 → 73).
 - I2b: Actuator channel fact shares active HA cycle and durable batch (92 → 84).
 - I2a: active HA Sensor intake and durable motion fact (115 → 92).
-- I1 consolidation 3: Layer 2 §6 has no concrete channel-binding catalog (115 → 115).
