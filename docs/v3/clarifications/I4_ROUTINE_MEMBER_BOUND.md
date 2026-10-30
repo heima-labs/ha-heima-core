@@ -1,6 +1,6 @@
 # I4 — `routine.actuation_bundle` member bound
 
-Status: awaiting planning decision (2026-10-30). No I4b runtime code has been written.
+Status: closed by planning CA4-170, commit `7d5dba97` (2026-10-30).
 
 ## Contract and gap
 
@@ -19,6 +19,11 @@ What is the exact `max_actuation_members` value for Initial-V3
 Layer 5 §7 (and the descriptor table if applicable). This also fixes the
 staging boundary for both direct and learner-origin bundles.
 
-I4's lab scenario uses one light, but setting the descriptor maximum to one
-would choose a general product limit from a single example. No placeholder or
-implementation-only maximum will be registered before the planning decision.
+## Resolution
+
+Layer 5 §7 fixes `routine.actuation_bundle` version `"1"` at
+`max_actuation_members=8`. Staging rejects nine or more members; changing the
+bound requires a new descriptor version. Arbitration treats the bundle as an
+all-or-nothing unit. Independent channel groups use separate Reactions, even
+when they share a trigger. Layer 3 §4.4.3 rejects an over-bound resident
+episode whole; that known limitation adds no I4 behavior.

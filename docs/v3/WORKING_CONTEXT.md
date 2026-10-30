@@ -28,13 +28,13 @@ CA4 alignment in `CA4_RECONCILIATION.md`, and acceptance criteria in
   and recovery baseline through the active cycle. Full V3 suite after I4a:
   4,535 passed. Test-only-reachable modules: 69. Guard count: 674.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch
-  `feat/v3-planning`, HEAD `7d087b68`. CA4-168/169 define the Initial-V3
-  light channel, translation and sole vacancy-delay permission. Their status
+  `feat/v3-planning`, HEAD `7d5dba97`. CA4-168/169/170 define the Initial-V3
+  light channel, translation, sole vacancy-delay permission and eight-member
+  routine bundle limit. Their status
   is reconciled in `CA4_RECONCILIATION.md`.
 - P-16 order: I1 → I2 → I3 → I4, integrating existing modules before extending.
   The I3 review accepted I3; the I4 decomposition was approved in `0db0931d`.
-  I4b has no code yet: `clarifications/I4_ROUTINE_MEMBER_BOUND.md` awaits the
-  descriptor-version member maximum missing from Layer 5 §7.
+  I4b resumes after CA4-170 closed `clarifications/I4_ROUTINE_MEMBER_BOUND.md`.
 
 ## Current slice — I4 decomposition for developer review
 
@@ -127,8 +127,9 @@ and write a clarification (P-06). Every slice uses the isolated HA V3 lab only.
 
 ## Next action
 
-Await the planning decision in `clarifications/I4_ROUTINE_MEMBER_BOUND.md`,
-reconcile it, then implement I4b and I4c, one verified slice and commit each.
+Implement I4b and I4c, one verified slice and commit each. CA4-170 fixes
+`routine.actuation_bundle` version `"1"` at eight members; tests must admit
+eight and reject nine.
 Stop for developer review after I4c, before the first HA command path. I4d must not infer a
 trusted manual origin from HA context alone; if §5.1.1 and HA's actual fields
 leave that proof unavailable, write a clarification and stop that slice.
@@ -144,9 +145,7 @@ leave that proof unavailable, write a clarification and stop that slice.
 
 ## Open decisions
 
-Layer 5 §7 does not set the Initial-V3 `routine.actuation_bundle` descriptor's
-`max_actuation_members`; see `clarifications/I4_ROUTINE_MEMBER_BOUND.md`.
-The I4b descriptor cannot be registered until planning fixes the number (P-06).
+None currently. `clarifications/I4_ROUTINE_MEMBER_BOUND.md` is closed by CA4-170.
 
 ## Recently completed (newest first)
 
