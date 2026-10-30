@@ -3014,7 +3014,11 @@ contract `light_state_target_v1` accepts exactly `values={"power": <bool>}` with
 `ApplyCall(service="light.turn_on", data={})`, `power=False` to
 `ApplyCall(service="light.turn_off", data={})`; the expected-state matcher is the same `power`
 value. Any other value, facet or intent rejects translation. The entry registers no
-`secure_for_weather` target and, until a separate decision, no `TranslationDelayPermission`.
+`secure_for_weather` target. It declares exactly one `TranslationDelayPermission` (CA4-169):
+`permission_id="light_state.power_off.room_vacancy_return_delay.v1"`,
+`timing_path_id="room_vacancy_return_delay"`, `max_delay` 60 minutes, and a `target_validator`
+that accepts only `values={"power": false}` with `targeted_facets=("power",)`. A delayed
+`power=True` target has no permission and cannot stage the delayed path.
 
 Each frozen core translation entry may declare a finite, unique
 `TranslationDelayPermission` for a descriptor timing path. This is the

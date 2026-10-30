@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-168 (planning `4d89c24f` + CA4-168).
+**Reconciled through:** CA4-169 (planning `5e19cee4` + CA4-169).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -361,7 +361,8 @@ and 8 KiB; invalid value rejects, invalid evidence is dropped with a diagnostic 
   never a command. Each logical channel binds a closed core channel kind, observable-state
   contract and actuation adapter (L2 §6–§6.1) [L2-ACTUATOR-CHANNEL, L2-ACTUATOR-EXPOSURE].
   Initial V3 registers one row, `light` / `light_state_v1` / `ha_light_v1` with a boolean `power`
-  facet, and its one Layer-5 translation `(light_state, light, ha_light_v1)` (CA4-168).
+  facet, and its one Layer-5 translation `(light_state, light, ha_light_v1)` (CA4-168), whose only
+  delay permission allows `power=False` on `room_vacancy_return_delay` up to 60 min (CA4-169).
 - Registration-time validation rejects invalid numbers and cardinalities; nothing is clamped or
   repaired later (L2 §2.4). HA metadata may only suggest ephemeral staging candidates
   (`EnvironmentalDiscoveryCandidate`), never create a Sensor or a runtime path (L2 §3.4).
