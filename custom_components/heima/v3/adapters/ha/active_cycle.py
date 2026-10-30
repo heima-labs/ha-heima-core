@@ -96,9 +96,18 @@ class HAActiveCycle:
         self._baseline_keys = tuple(
             dict.fromkeys(
                 [
-                    *(state_identity_key(sensor.fact_type, sensor.where) for sensor in sensors),
-                    *(state_identity_key(claim.fact_type, claim.where) for claim in channel_claims),
-                    *(state_identity_key(rule.produces, rule.where) for rule in fusion_rules),
+                    *(
+                        state_identity_key(sensor.fact_type, sensor.where)
+                        for sensor in sensors
+                    ),
+                    *(
+                        state_identity_key(claim.fact_type, claim.where)
+                        for claim in channel_claims
+                    ),
+                    *(
+                        state_identity_key(rule.produces, rule.where)
+                        for rule in fusion_rules
+                    ),
                 ]
             )
         )
@@ -425,7 +434,6 @@ class HAActiveCycle:
             sequence.settle_close(
                 host, attempt, completion, retained=completion.error is not None
             )
-            self._global_closure_failed = completion.error is not None
             raise
         sequence.settle_close(
             host, attempt, completion, retained=completion.error is not None
@@ -595,7 +603,10 @@ class HAActiveCycle:
                 )
                 if result.unrepresentable or result.producer_contract_violations:
                     _LOGGER.warning("Heima V3 Fusion diagnostics: %s", result)
-            if baseline_target is not None and baseline_target not in batch.pending_seed_keys:
+            if (
+                baseline_target is not None
+                and baseline_target not in batch.pending_seed_keys
+            ):
                 sensor_admission = next(
                     (
                         admissions[sensor.sensor_id]

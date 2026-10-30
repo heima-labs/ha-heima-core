@@ -115,6 +115,7 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
         await owner.aclose()
         await runtime.aclose()
 
+
 @pytest.mark.asyncio
 async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(
     tmp_path, monkeypatch
@@ -567,7 +568,9 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
 
 
 @pytest.mark.asyncio
-async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(tmp_path):
+async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
+    tmp_path,
+):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -813,6 +816,81 @@ async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="two-epochs-install",
+        change_set_fingerprint="two-epochs-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+        await owner.run_once()
+        owner._queue.publish_capacity(32 * 1024 * 1024)
+        await owner.run_once()
+        owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+        await owner.run_once()
+        with connect(path) as connection:
+            epochs = connection.execute(
+                "SELECT epoch_id, open_slot FROM global_queue_loss_epochs_v1 "
+                "ORDER BY invalidation_cycle_id"
+            ).fetchall()
+            closures = connection.execute(
+                "SELECT epoch_id FROM global_queue_loss_closures_v1"
+            ).fetchall()
+        assert epochs == [
+            (owner._run_id + "-overflow-1", None),
+            (owner._run_id + "-overflow-2", 1),
+        ]
+        assert closures == [(epochs[0][0],)]
+        original_close = owner._try_global_close
+        injected = False
+
+        async def close_after_unrelated_failure():
+            nonlocal injected
+            if owner._global_closure is not None and not injected:
+                injected = True
+
+                def unrelated_failure(_connection):
+                    raise RuntimeError("unrelated writer failure")
+
+                unrelated = runtime.writer_host.dispatch(
+                    "facts", unrelated_failure, write_pending=True
+                )
+                failed = await runtime.writer_host.wait(unrelated)
+                assert isinstance(failed.error, RuntimeError)
+                runtime.writer_host.settle(unrelated, failed, retained=False)
+            return await original_close()
+
+        monkeypatch.setattr(owner, "_try_global_close", close_after_unrelated_failure)
+        owner._queue.publish_capacity(32 * 1024 * 1024)
+        await owner.run_once()
+        assert injected
+        assert owner._global_closure is not None
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM global_queue_loss_closures_v1"
+            ).fetchone() == (1,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
 async def test_failed_active_batch_retries_same_queue_before_new_intake(
     tmp_path, monkeypatch
 ):
@@ -837,14 +915,14 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(
     original = QueueAttemptBatchWrite.__call__
     calls = 0
 
-    def fail_once(self, connection):
+    def fail_twice(self, connection):
         nonlocal calls
         calls += 1
-        if calls == 1:
+        if calls <= 2:
             raise RuntimeError("before COMMIT")
         return original(self, connection)
 
-    monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_once)
+    monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_twice)
     try:
         await owner.run_once()
         assert owner._pending_write is not None
@@ -857,9 +935,15 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone() == (0,)
         await owner.run_once()
+        assert owner._pending_write is not None
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (0,)
+        await owner.run_once()
         assert owner._pending_write is None
         assert not owner._queue.pending_orders
-        assert calls == 3
+        assert calls == 4
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
@@ -867,6 +951,23 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(
             assert connection.execute(
                 "SELECT open_slot FROM process_interruptions_v1"
             ).fetchone() == (None,)
+
+        def unrelated_failure(_connection):
+            raise RuntimeError("unrelated writer failure")
+
+        unrelated = runtime.writer_host.dispatch(
+            "facts", unrelated_failure, write_pending=True
+        )
+        failed = await runtime.writer_host.wait(unrelated)
+        assert isinstance(failed.error, RuntimeError)
+        runtime.writer_host.settle(unrelated, failed, retained=False)
+        await owner.run_once()
+        assert owner._pending_write is not None
+        assert calls == 4
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (2,)
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -897,10 +998,10 @@ async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(
     original = GlobalEpochClosureWrite.__call__
     calls = 0
 
-    def fail_once(self, connection):
+    def fail_twice(self, connection):
         nonlocal calls
         calls += 1
-        if calls == 1:
+        if calls <= 2:
             raise RuntimeError("before closure COMMIT")
         return original(self, connection)
 
@@ -908,20 +1009,95 @@ async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await owner.run_once()
         owner._queue.publish_capacity(32 * 1024 * 1024)
-        monkeypatch.setattr(GlobalEpochClosureWrite, "__call__", fail_once)
+        monkeypatch.setattr(GlobalEpochClosureWrite, "__call__", fail_twice)
         await owner.run_once()
         assert owner._global_closure is not None
         with connect(path) as connection:
+            marker_count = connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone()
+        await owner.run_once()
+        assert owner._global_closure is not None
+        with connect(path) as connection:
+            assert (
+                connection.execute(
+                    "SELECT count(*) FROM cycle_commit_markers_v1"
+                ).fetchone()
+                == marker_count
+            )
+        await owner.run_once()
+        with connect(path) as connection:
             assert connection.execute(
                 "SELECT open_slot FROM global_queue_loss_epochs_v1"
-            ).fetchone() == (1,)
-        await owner.run_once()
-        assert calls == 2
+            ).fetchone() == (None,)
+            assert (
+                connection.execute(
+                    "SELECT count(*) FROM cycle_commit_markers_v1"
+                ).fetchone()[0]
+                > marker_count[0]
+            )
+        assert calls == 3
         assert owner._global_closure is None
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT open_slot FROM global_queue_loss_epochs_v1"
             ).fetchone() == (None,)
+            assert connection.execute(
+                "SELECT count(*) FROM global_queue_loss_closures_v1"
+            ).fetchone() == (1,)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_interrupted_global_close_settles_and_blocks_reentry(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="close-cancel-install",
+        change_set_fingerprint="close-cancel-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+        await owner.run_once()
+        owner._queue.publish_capacity(32 * 1024 * 1024)
+        original_wait = runtime.writer_host.wait
+        calls = 0
+        interrupted = False
+
+        async def interrupted_wait(attempt):
+            nonlocal calls, interrupted
+            completion = await original_wait(attempt)
+            if attempt.kind == "global_closure":
+                calls += 1
+            if attempt.kind == "global_closure" and not interrupted:
+                interrupted = True
+                raise asyncio.CancelledError
+            return completion
+
+        monkeypatch.setattr(runtime.writer_host, "wait", interrupted_wait)
+        with pytest.raises(asyncio.CancelledError):
+            await owner.run_once()
+        assert calls == 2
+        assert runtime.writer_host.active is None
+        with pytest.raises(RuntimeError, match="closed or blocked"):
+            await owner.run_once()
+        with connect(path) as connection:
             assert connection.execute(
                 "SELECT count(*) FROM global_queue_loss_closures_v1"
             ).fetchone() == (1,)
@@ -1211,6 +1387,28 @@ async def test_failed_clock_boundary_retries_before_original_batch(
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone() == (2,)
+
+        def unrelated_failure(_connection):
+            raise RuntimeError("unrelated writer failure")
+
+        unrelated = runtime.writer_host.dispatch(
+            "facts", unrelated_failure, write_pending=True
+        )
+        failed = await runtime.writer_host.wait(unrelated)
+        assert isinstance(failed.error, RuntimeError)
+        runtime.writer_host.settle(unrelated, failed, retained=False)
+        later = shifted + timedelta(seconds=20)
+        monkeypatch.setattr(
+            owner._clock._source,
+            "sample",
+            lambda: ClockSample(format_instant(later), 2_000_000_000),
+        )
+        await owner.run_once()
+        assert owner._pending_write is not None
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM clock_gap_boundaries_v1"
+            ).fetchone() == (2,)
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -1347,6 +1545,72 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
             ).fetchone() == (2,)
         with pytest.raises(RuntimeError, match="closed or blocked"):
             await owner.run_once()
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_interrupted_clock_boundary_settles_before_blocking(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="clock-cancel-install",
+        change_set_fingerprint="clock-cancel-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    first = datetime.now(UTC)
+    shifted = first + timedelta(seconds=10)
+    samples = iter(
+        (
+            ClockSample(format_instant(first), 0),
+            ClockSample(format_instant(first), 0),
+            ClockSample(format_instant(shifted), 1_000_000_000),
+            ClockSample(format_instant(shifted), 1_000_000_000),
+        )
+    )
+    monkeypatch.setattr(owner._clock._source, "sample", lambda: next(samples))
+    try:
+        await owner.run_once()
+        original_wait = runtime.writer_host.wait
+        waits = 0
+
+        async def interrupted_wait(attempt):
+            nonlocal waits
+            completion = await original_wait(attempt)
+            if attempt.kind == "clock_boundary":
+                waits += 1
+                if waits == 1:
+                    raise asyncio.CancelledError
+            return completion
+
+        monkeypatch.setattr(runtime.writer_host, "wait", interrupted_wait)
+        with pytest.raises(asyncio.CancelledError):
+            await owner.run_once()
+        assert waits == 2
+        assert runtime.writer_host.active is None
+        with pytest.raises(RuntimeError, match="closed or blocked"):
+            await owner.run_once()
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT boundary FROM clock_gap_boundaries_v1"
+            ).fetchall() == [("opening",)]
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_commit_markers_v1"
+            ).fetchone() == (1,)
     finally:
         await owner.aclose()
         await runtime.aclose()

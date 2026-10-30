@@ -22,7 +22,8 @@ answer a specific historical question, never as bootstrap.
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
   isolated HA V3 lab on port 18823; the developer approved I1. I2a–I2e are
   complete and I2 is accepted in the isolated lab. The full V3
-  suite passed after I2d3d: 4,526 tests. Ruff on changed files and mypy on 280
+  suite passed after I2 review consolidation: 4,536 tests. Ruff on changed files
+  and mypy on 280
   sources passed. The isolated HA V3 lab persisted initial motion Sensor and
   Actuator channel-state facts after restart. Both I1 lab users' test tokens
   remain revoked. Evidence: `testing/I1_LAB_ACCEPTANCE.md`,
@@ -50,7 +51,7 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound. From
   2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — I2 active HA cycle
+## Current slice — I2 accepted; I3 next
 
 I1 and its three consolidation commits are complete. I2 uses the staged active
 generation from I1 and the existing Layer-0/2 mechanisms. Follow this order,
@@ -100,13 +101,18 @@ before and after in every commit message:
    restart opened and closed a new process interruption after complete intake.
    Evidence: `testing/I2E_LAB_ACCEPTANCE.md` (70 → 70). Stop before I3.
 
+The 2026-10-30 I2 review consolidation has focused persistence and cancellation
+regressions, the P-15 guard baseline at 672, and complete lab Actuator provenance.
+Test-only-reachable modules remain 70. The review accepted I2 and authorized I3.
+
 At each slice, read the owning planning contract sections and direct consumed
 dependencies before implementation; do not add an unused generic mechanism.
 
 ## Next action
 
-I2 is accepted in the isolated HA V3 lab. Stop before I3 as instructed. The
-next implementation work, when authorized, starts I3 under P-16.
+Start I3 under P-16. First decompose room and house occupancy semantics into
+vertical slices in this section, then implement one slice per commit and accept
+the result in the isolated HA V3 lab before stopping ahead of I4.
 
 ## Known open work and limitations (not decisions)
 
@@ -126,6 +132,8 @@ next implementation work, when authorized, starts I3 under P-16.
   or admitted learner instance uses it yet.
 - Reaction composed-name collisions need the real Layer-5 catalog, core label
   resources and subject effective-name renderer (CA4-163/164).
+- I4 core channel names await the planning CA4. Do not extend
+  `FIRST_START_CORE_CHANNEL_BINDINGS` or choose names in implementation.
 - Mass eviction latency: accepted limitation (`IMPLEMENTATION_DECISIONS.md` S-04).
 - CT-4 release gate: automatic comfort-trajectory action needs frozen numerical
   calibration and reproducible evidence before release (phase D).
@@ -136,6 +144,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I2 review consolidation: guard ratchet, persistence mutmut and full lab provenance (70 → 70).
 - I2e: isolated HA V3 movement, light and restart acceptance (70 → 70).
 - I2d3d: progressive Sensor, Actuator, Fusion baseline recovery (70 → 70).
 - I2d3c: retry retained writes and periodic continuity clock (70 → 70).
@@ -145,4 +154,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - I2d1: exact intake, durable process closure, clock boundaries (73 → 73).
 - I2c: staged Fusion and elapsed callback use the active cycle and writer (84 → 73).
 - I2b: Actuator channel fact shares active HA cycle and durable batch (92 → 84).
-- I2a: active HA Sensor intake and durable motion fact (115 → 92).

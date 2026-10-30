@@ -19,11 +19,17 @@ from custom_components.heima.v3.runtime.fact_retry_queue import FactRetryQueue
 from custom_components.heima.v3.runtime.pending_facts import prepare_pending_fact
 from custom_components.heima.v3.runtime.queue_loss import (
     GLOBAL_LOSS_RESERVE_BYTES,
+    GlobalQueueLoss,
     LossStreamBinding,
     StreamQueueLoss,
 )
-from custom_components.heima.v3.runtime.state_acceptance import StateAcceptanceCoordinator
-from custom_components.heima.v3.runtime.state_producers import PreparedStateProducerGeneration
+from custom_components.heima.v3.runtime.state_acceptance import (
+    AppendOrder,
+    StateAcceptanceCoordinator,
+)
+from custom_components.heima.v3.runtime.state_producers import (
+    PreparedStateProducerGeneration,
+)
 from custom_components.heima.v3.storage.accounting_inventory import AccountingInventory
 from custom_components.heima.v3.storage.overflow_cycle_owner import OverflowCycleOwner
 from custom_components.heima.v3.storage.sqlite_baseline_validity import (
@@ -31,13 +37,21 @@ from custom_components.heima.v3.storage.sqlite_baseline_validity import (
     baseline_seed_current,
     prepare_baseline_validity_schema,
 )
-from custom_components.heima.v3.storage.sqlite_cycle_batch import prepare_cycle_batch_schema
+from custom_components.heima.v3.storage.sqlite_cycle_batch import (
+    prepare_cycle_batch_schema,
+)
 from custom_components.heima.v3.storage.sqlite_global_queue_loss import (
     prepare_global_queue_loss_schema,
 )
-from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import QueueAttemptBatchWrite
-from custom_components.heima.v3.storage.sqlite_queue_loss import prepare_queue_loss_schema
-from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import (
+    QueueAttemptBatchWrite,
+)
+from custom_components.heima.v3.storage.sqlite_queue_loss import (
+    prepare_queue_loss_schema,
+)
+from custom_components.heima.v3.storage.sqlite_transactions import (
+    SQLiteTransactionWriter,
+)
 from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost
 
 WHEN = EvidenceInstant("2026-10-19T10:00:00.000000+00:00")
@@ -99,11 +113,30 @@ def _owner(path, capacity, *, epoch_id=None, bindings=BINDINGS):
     inventory = AccountingInventory()
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     return (
-        OverflowCycleOwner(queue, inventory, host, bindings, run_id="run", epoch_id=epoch_id),
+        OverflowCycleOwner(
+            queue, inventory, host, bindings, run_id="run", epoch_id=epoch_id
+        ),
         queue,
         inventory,
         host,
     )
+
+
+@pytest.mark.asyncio
+async def test_unowned_discard_cannot_be_accounted_or_persisted(tmp_path):
+    path = tmp_path / "unowned-discard.sqlite3"
+    owner, _queue, inventory, host = _owner(path, GLOBAL_LOSS_RESERVE_BYTES)
+    try:
+        with pytest.raises(RuntimeError, match="unowned append position"):
+            owner._apply_discarded((AppendOrder(1, 1),))
+        assert inventory.through_sequence == 0
+        assert host.active is None
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_facts_v1"
+            ).fetchone() == (0,)
+    finally:
+        await host.aclose()
 
 
 @pytest.mark.asyncio
@@ -113,7 +146,9 @@ async def test_global_overflow_baseline_seed_settles_with_exact_fact_receipt(tmp
     lost = _item(coordinator, cycle, "L" * 8000)
     seed_item = _item(coordinator, cycle, "fresh")
     owner, queue, inventory, host = _owner(
-        path, GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size + MARKER_BYTES, epoch_id="epoch-1"
+        path,
+        GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size + MARKER_BYTES,
+        epoch_id="epoch-1",
     )
     try:
         owner.admit_prepared(lost)
@@ -140,13 +175,19 @@ async def test_global_overflow_baseline_seed_settles_with_exact_fact_receipt(tmp
 
 
 @pytest.mark.asyncio
-async def test_long_outage_collapses_discarded_owner_records_and_loss_obligations(tmp_path):
+async def test_long_outage_collapses_discarded_owner_records_and_loss_obligations(
+    tmp_path,
+):
     path = tmp_path / "bounded-owner.sqlite3"
     coordinator, cycle = _cycle()
     first = _item(coordinator, cycle, "v")
-    marker_bytes = len(StreamQueueLoss("state.signal", WHEN, WHEN).projection().canonical_bytes)
+    marker_bytes = len(
+        StreamQueueLoss("state.signal", WHEN, WHEN).projection().canonical_bytes
+    )
     owner, queue, inventory, host = _owner(
-        path, GLOBAL_LOSS_RESERVE_BYTES + first.byte_size + marker_bytes, epoch_id="epoch-1"
+        path,
+        GLOBAL_LOSS_RESERVE_BYTES + first.byte_size + marker_bytes,
+        epoch_id="epoch-1",
     )
     try:
         owner.admit_prepared(first)
@@ -160,13 +201,15 @@ async def test_long_outage_collapses_discarded_owner_records_and_loss_obligation
         owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
         assert len(inventory._items) <= 4
         attempt = owner.dispatch()
-        assert not inventory.ranges()[0].outcome == "accounted"
+        assert inventory.ranges()[0].outcome != "accounted"
         completion = await host.wait(attempt)
         assert completion.error is None
         owner.settle(attempt, completion)
         assert inventory.ranges()[0].outcome == "accounted"
         with sqlite3.connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (1,)
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_facts_v1"
+            ).fetchone() == (1,)
             assert connection.execute(
                 "SELECT count(*) FROM global_queue_loss_epochs_v1"
             ).fetchone() == (1,)
@@ -182,15 +225,20 @@ async def test_discarded_baseline_seed_does_not_recover_key(tmp_path):
     seed_item = _item(coordinator, cycle, "fresh")
     newer = _item(coordinator, cycle, "newer")
     owner, queue, inventory, host = _owner(
-        path, GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size + MARKER_BYTES, epoch_id="epoch-1"
+        path,
+        GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size + MARKER_BYTES,
+        epoch_id="epoch-1",
     )
     try:
         owner.admit_prepared(lost)
         owner.admit_prepared(seed_item)
         assert queue.global_loss is not None
-        owner.register_seed(BaselineSeedWrite("epoch-1", queue.global_loss, "run", seed_item))
+        owner.register_seed(
+            BaselineSeedWrite("epoch-1", queue.global_loss, "run", seed_item)
+        )
         owner.admit_prepared(newer)
         assert seed_item.candidate.order not in queue.pending_orders
+        assert not owner._seeds
         coordinator.capture_input_barrier(cycle)
         owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
         attempt = owner.dispatch()
@@ -200,10 +248,187 @@ async def test_discarded_baseline_seed_does_not_recover_key(tmp_path):
         assert inventory.ranges()[0].outcome == "accounted"
         with sqlite3.connect(path) as connection:
             connection.execute("BEGIN")
-            assert not baseline_seed_current(connection, fact_identity_key(seed_item.fact))
+            assert not baseline_seed_current(
+                connection, fact_identity_key(seed_item.fact)
+            )
             assert connection.execute(
                 "SELECT count(*) FROM state_baseline_seeds_v1"
             ).fetchone() == (0,)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_discarded_stream_interval_persists_both_loss_bounds(tmp_path):
+    path = tmp_path / "stream-interval.sqlite3"
+    coordinator, cycle = _cycle()
+    earliest = EvidenceInstant("2026-10-19T09:59:58.000000+00:00")
+    middle = EvidenceInstant("2026-10-19T09:59:59.000000+00:00")
+    first = _item(coordinator, cycle, "a", when=earliest)
+    second = _item(coordinator, cycle, "b", when=middle)
+    retained = _item(coordinator, cycle, "c")
+    stream_bytes = len(
+        StreamQueueLoss("state.signal", earliest, middle).projection().canonical_bytes
+    )
+    owner, queue, inventory, host = _owner(
+        path,
+        GLOBAL_LOSS_RESERVE_BYTES + retained.byte_size + stream_bytes + MARKER_BYTES,
+    )
+    try:
+        for item in (first, second, retained):
+            owner.admit_prepared(item)
+        assert queue.pending_orders == (retained.candidate.order,)
+        coordinator.capture_input_barrier(cycle)
+        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        attempt = owner.dispatch()
+        completion = await host.wait(attempt)
+        assert completion.error is None
+        owner.settle(attempt, completion)
+        assert inventory.ranges()[0].outcome == "accounted"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT stream_ref, first_lost_at, last_lost_at FROM stream_queue_losses_v1"
+            ).fetchall() == [("state.signal", earliest, middle)]
+            assert connection.execute(
+                "SELECT ordinal FROM cycle_facts_v1"
+            ).fetchall() == [(3,)]
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrong_end", ("first", "last"))
+async def test_incomplete_loss_marker_cannot_commit_discarded_interval(
+    tmp_path, monkeypatch, wrong_end
+):
+    path = tmp_path / f"incomplete-loss-{wrong_end}.sqlite3"
+    coordinator, cycle = _cycle()
+    earliest = EvidenceInstant("2026-10-19T09:59:58.000000+00:00")
+    middle = EvidenceInstant("2026-10-19T09:59:59.000000+00:00")
+    first = _item(coordinator, cycle, "a", when=earliest)
+    second = _item(coordinator, cycle, "b", when=middle)
+    retained = _item(coordinator, cycle, "c")
+    owner, queue, inventory, host = _owner(
+        path,
+        GLOBAL_LOSS_RESERVE_BYTES
+        + retained.byte_size
+        + len(
+            StreamQueueLoss("state.signal", earliest, middle)
+            .projection()
+            .canonical_bytes
+        )
+        + MARKER_BYTES,
+    )
+    try:
+        for item in (first, second, retained):
+            owner.admit_prepared(item)
+        coordinator.capture_input_barrier(cycle)
+        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        original_lease = queue.lease_through
+
+        def incomplete_lease(end):
+            attempt = original_lease(end)
+            wrong = (
+                StreamQueueLoss("state.signal", middle, middle)
+                if wrong_end == "first"
+                else StreamQueueLoss("state.signal", earliest, earliest)
+            )
+            object.__setattr__(attempt, "stream_losses", (wrong,))
+            return attempt
+
+        monkeypatch.setattr(queue, "lease_through", incomplete_lease)
+        with pytest.raises(RuntimeError, match="durable loss marker"):
+            owner.dispatch()
+        assert host.active is None
+        assert inventory.ranges()[0].outcome == "pending"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_facts_v1"
+            ).fetchone() == (0,)
+            assert connection.execute(
+                "SELECT count(*) FROM stream_queue_losses_v1"
+            ).fetchone() == (0,)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_coverage_tracks_every_discarded_instant_before_durable_dispatch(
+    tmp_path,
+):
+    path = tmp_path / "coverage-range.sqlite3"
+    coordinator, cycle = _cycle()
+    earliest = EvidenceInstant("2026-10-19T09:59:57.000000+00:00")
+    middle = EvidenceInstant("2026-10-19T09:59:58.000000+00:00")
+    latest = EvidenceInstant("2026-10-19T09:59:59.000000+00:00")
+    discarded = (
+        _item(coordinator, cycle, "a", when=earliest),
+        _item(coordinator, cycle, "b", when=middle),
+        _item(coordinator, cycle, "c", when=latest),
+    )
+    retained = _item(coordinator, cycle, "d")
+    owner, queue, inventory, host = _owner(
+        path,
+        GLOBAL_LOSS_RESERVE_BYTES
+        + retained.byte_size
+        + len(
+            StreamQueueLoss("state.signal", earliest, latest)
+            .projection()
+            .canonical_bytes
+        )
+        + MARKER_BYTES,
+    )
+    try:
+        for item in (*discarded, retained):
+            owner.admit_prepared(item)
+        assert queue.pending_orders == (retained.candidate.order,)
+        assert owner._lost_by_stream["state.signal"] == (earliest, latest)
+        coordinator.capture_input_barrier(cycle)
+        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        attempt = owner.dispatch()
+        completion = await host.wait(attempt)
+        assert completion.error is None
+        owner.settle(attempt, completion)
+        assert inventory.ranges()[0].outcome == "accounted"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT first_lost_at, last_lost_at FROM stream_queue_losses_v1"
+            ).fetchall() == [(earliest, latest)]
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_new_global_invalidation_discards_old_pending_seed(tmp_path):
+    path = tmp_path / "new-invalidation.sqlite3"
+    coordinator, cycle = _cycle()
+    lost = _item(coordinator, cycle, "L" * 8000)
+    seed_item = _item(coordinator, cycle, "fresh")
+    owner, queue, _inventory, host = _owner(
+        path,
+        GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size + MARKER_BYTES,
+        epoch_id="epoch-1",
+    )
+    try:
+        owner.admit_prepared(lost)
+        owner.admit_prepared(seed_item)
+        old_loss = queue.global_loss
+        assert old_loss is not None
+        owner.register_seed(BaselineSeedWrite("epoch-1", old_loss, "run", seed_item))
+        assert owner._seeds
+        new_loss = GlobalQueueLoss(
+            old_loss.first_lost_at,
+            old_loss.last_lost_at,
+            old_loss.invalidated_at,
+            old_loss.invalidation_order,
+        )
+        object.__setattr__(queue, "_global", new_loss)
+        owner._apply_discarded(())
+        assert not owner._seeds
+        with pytest.raises(ValueError, match="invalidation"):
+            owner.register_seed(
+                BaselineSeedWrite("epoch-1", old_loss, "run", seed_item)
+            )
     finally:
         await host.aclose()
 
@@ -224,8 +449,50 @@ async def test_baseline_seed_requires_original_retained_reference(tmp_path):
         copy = prepare_pending_fact(seed_item.fact, seed_item.candidate.order, "state")
         assert copy == seed_item and copy is not seed_item
         with pytest.raises(ValueError, match="retained original fact"):
-            owner.register_seed(BaselineSeedWrite("epoch-1", queue.global_loss, "run", copy))
+            owner.register_seed(
+                BaselineSeedWrite("epoch-1", queue.global_loss, "run", copy)
+            )
         assert inventory.through_sequence == 4
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_baseline_seed_rejects_foreign_namespace_and_sealed_cycle(tmp_path):
+    path = tmp_path / "seed-authority.sqlite3"
+    coordinator, cycle = _cycle()
+    lost = _item(coordinator, cycle, "L" * 8000)
+    retained = _item(coordinator, cycle, "fresh")
+    owner, queue, _inventory, host = _owner(
+        path,
+        GLOBAL_LOSS_RESERVE_BYTES + retained.byte_size + MARKER_BYTES,
+        epoch_id="epoch-1",
+    )
+    try:
+        owner.admit_prepared(lost)
+        owner.admit_prepared(retained)
+        loss = queue.global_loss
+        assert loss is not None
+        with pytest.raises(ValueError, match="namespace"):
+            owner.register_seed(BaselineSeedWrite("epoch-1", loss, "foreign", retained))
+        with pytest.raises(ValueError, match="namespace"):
+            owner.register_seed(BaselineSeedWrite("foreign", loss, "run", retained))
+        assert not owner._seeds
+        owner.register_seed(BaselineSeedWrite("epoch-1", loss, "run", retained))
+        coordinator.capture_input_barrier(cycle)
+        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+        with pytest.raises(RuntimeError, match="sealed"):
+            owner.register_seed(BaselineSeedWrite("epoch-1", loss, "run", retained))
+        attempt = owner.dispatch()
+        completion = await host.wait(attempt)
+        assert completion.error is None
+        owner.settle(attempt, completion)
+        with sqlite3.connect(path) as connection:
+            connection.execute("BEGIN")
+            assert baseline_seed_current(connection, fact_identity_key(retained.fact))
+            assert connection.execute(
+                "SELECT count(*) FROM state_baseline_seeds_v1"
+            ).fetchone() == (1,)
     finally:
         await host.aclose()
 
@@ -240,20 +507,26 @@ async def test_generated_retained_baseline_seeds_are_durable_after_receipt(lengt
         lost = _item(coordinator, cycle, "L" * 8000)
         seed_item = _item(coordinator, cycle, "S" * length)
         owner, queue, inventory, host = _owner(
-            path, GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size + MARKER_BYTES, epoch_id="epoch-1"
+            path,
+            GLOBAL_LOSS_RESERVE_BYTES + seed_item.byte_size + MARKER_BYTES,
+            epoch_id="epoch-1",
         )
         try:
             owner.admit_prepared(lost)
             owner.admit_prepared(seed_item)
             assert queue.global_loss is not None
-            owner.register_seed(BaselineSeedWrite("epoch-1", queue.global_loss, "run", seed_item))
+            owner.register_seed(
+                BaselineSeedWrite("epoch-1", queue.global_loss, "run", seed_item)
+            )
             coordinator.capture_input_barrier(cycle)
             owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
             attempt = owner.dispatch()
             owner.settle(attempt, await host.wait(attempt))
             with sqlite3.connect(path) as connection:
                 connection.execute("BEGIN")
-                assert baseline_seed_current(connection, fact_identity_key(seed_item.fact))
+                assert baseline_seed_current(
+                    connection, fact_identity_key(seed_item.fact)
+                )
             assert inventory.ranges()[0].outcome == "accounted"
         finally:
             await host.aclose()
@@ -274,7 +547,9 @@ async def test_inline_audit_event_is_accounted_with_loss_and_cycle_commit(tmp_pa
     audit = prepare_pending_fact(audit_fact, coordinator.allocate_order(cycle), "event")
     state = _item(coordinator, cycle, "state")
     audit_binding = LossStreamBinding("audit.sample", "event", "audit.sample", WHERE)
-    marker_size = len(StreamQueueLoss("audit.sample", WHEN, WHEN).projection().canonical_bytes)
+    marker_size = len(
+        StreamQueueLoss("audit.sample", WHEN, WHEN).projection().canonical_bytes
+    )
     owner, queue, inventory, host = _owner(
         path,
         GLOBAL_LOSS_RESERVE_BYTES + state.byte_size + marker_size + MARKER_BYTES,
@@ -300,7 +575,9 @@ async def test_inline_audit_event_is_accounted_with_loss_and_cycle_commit(tmp_pa
         owner.settle(attempt, completion)
         assert inventory.ranges()[0].outcome == "accounted"
         with sqlite3.connect(path) as connection:
-            assert connection.execute("SELECT ordinal FROM cycle_facts_v1").fetchall() == [(2,)]
+            assert connection.execute(
+                "SELECT ordinal FROM cycle_facts_v1"
+            ).fetchall() == [(2,)]
             assert connection.execute(
                 "SELECT stream_ref FROM stream_queue_losses_v1"
             ).fetchall() == [("audit.sample",)]
@@ -313,7 +590,9 @@ async def test_audit_accounting_requires_an_event_fact(tmp_path):
     path = tmp_path / "audit-kind.sqlite3"
     coordinator, cycle = _cycle()
     state = _item(coordinator, cycle, "state")
-    owner, _queue, _inventory, host = _owner(path, GLOBAL_LOSS_RESERVE_BYTES + state.byte_size)
+    owner, _queue, _inventory, host = _owner(
+        path, GLOBAL_LOSS_RESERVE_BYTES + state.byte_size
+    )
     try:
         with pytest.raises(ValueError, match="event fact"):
             owner.admit_prepared(state, accounting_kind="audit")
@@ -322,12 +601,16 @@ async def test_audit_accounting_requires_an_event_fact(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_overflow_resolves_original_fact_and_loss_only_after_matched_commit(tmp_path):
+async def test_overflow_resolves_original_fact_and_loss_only_after_matched_commit(
+    tmp_path,
+):
     path = tmp_path / "overflow.sqlite3"
     coordinator, cycle = _cycle()
     first = _item(coordinator, cycle, "first")
     second = _item(coordinator, cycle, "second")
-    marker_size = len(StreamQueueLoss("state.signal", WHEN, WHEN).projection().canonical_bytes)
+    marker_size = len(
+        StreamQueueLoss("state.signal", WHEN, WHEN).projection().canonical_bytes
+    )
     owner, queue, inventory, host = _owner(
         path, GLOBAL_LOSS_RESERVE_BYTES + second.byte_size + marker_size + MARKER_BYTES
     )
@@ -357,12 +640,16 @@ async def test_overflow_resolves_original_fact_and_loss_only_after_matched_commi
         assert inventory.ranges()[0].outcome == "accounted"
         inventory.freeze_orderly_drain(DONE)
         with pytest.raises(RuntimeError, match="declared loss"):
-            inventory.require_written_drain(inventory_complete=True, producer_blocked_at=None)
-        with sqlite3.connect(path) as connection:
-            assert connection.execute("SELECT ordinal FROM cycle_facts_v1").fetchall() == [(2,)]
-            assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
-                1,
+            inventory.require_written_drain(
+                inventory_complete=True, producer_blocked_at=None
             )
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT ordinal FROM cycle_facts_v1"
+            ).fetchall() == [(2,)]
+            assert connection.execute(
+                "SELECT count(*) FROM stream_queue_losses_v1"
+            ).fetchone() == (1,)
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone() == (1,)
@@ -377,10 +664,18 @@ async def test_every_discarded_original_ordinal_is_settled_once(count):
     with TemporaryDirectory(prefix="heima-a2-overflow-owner-") as directory:
         path = Path(directory) / "overflow.sqlite3"
         coordinator, cycle = _cycle()
-        items = tuple(_item(coordinator, cycle, f"value-{index}") for index in range(count))
-        marker_size = len(StreamQueueLoss("state.signal", WHEN, WHEN).projection().canonical_bytes)
+        items = tuple(
+            _item(coordinator, cycle, f"value-{index}") for index in range(count)
+        )
+        marker_size = len(
+            StreamQueueLoss("state.signal", WHEN, WHEN).projection().canonical_bytes
+        )
         owner, queue, inventory, host = _owner(
-            path, GLOBAL_LOSS_RESERVE_BYTES + items[-1].byte_size + marker_size + MARKER_BYTES
+            path,
+            GLOBAL_LOSS_RESERVE_BYTES
+            + items[-1].byte_size
+            + marker_size
+            + MARKER_BYTES,
         )
         try:
             for item in items:
@@ -395,9 +690,9 @@ async def test_every_discarded_original_ordinal_is_settled_once(count):
             assert inventory.through_sequence == count + 2
             assert inventory.ranges()[0].outcome == "accounted"
             with sqlite3.connect(path) as connection:
-                assert connection.execute("SELECT ordinal FROM cycle_facts_v1").fetchall() == [
-                    (count,)
-                ]
+                assert connection.execute(
+                    "SELECT ordinal FROM cycle_facts_v1"
+                ).fetchall() == [(count,)]
         finally:
             await host.aclose()
 
@@ -407,7 +702,9 @@ async def test_global_overflow_declaration_resolves_marker_only_cycle(tmp_path):
     path = tmp_path / "global.sqlite3"
     coordinator, cycle = _cycle()
     lost = _item(coordinator, cycle, "lost")
-    owner, queue, inventory, host = _owner(path, GLOBAL_LOSS_RESERVE_BYTES, epoch_id="epoch-1")
+    owner, queue, inventory, host = _owner(
+        path, GLOBAL_LOSS_RESERVE_BYTES, epoch_id="epoch-1"
+    )
     try:
         owner.admit_prepared(lost)
         assert queue.pending_orders == ()
@@ -425,7 +722,9 @@ async def test_global_overflow_declaration_resolves_marker_only_cycle(tmp_path):
         assert queue.global_loss is not None
         assert inventory.ranges()[0].outcome == "accounted"
         with sqlite3.connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (0,)
+            assert connection.execute(
+                "SELECT count(*) FROM cycle_facts_v1"
+            ).fetchone() == (0,)
             assert connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone() == (0,)
@@ -441,7 +740,9 @@ async def test_independent_audit_obligation_refuses_partial_cycle_settlement(tmp
     path = tmp_path / "audit.sqlite3"
     coordinator, cycle = _cycle()
     lost = _item(coordinator, cycle, "lost")
-    owner, queue, inventory, host = _owner(path, GLOBAL_LOSS_RESERVE_BYTES, epoch_id="epoch-1")
+    owner, queue, inventory, host = _owner(
+        path, GLOBAL_LOSS_RESERVE_BYTES, epoch_id="epoch-1"
+    )
     try:
         owner.admit_prepared(lost)
         coordinator.capture_input_barrier(cycle)
@@ -526,7 +827,9 @@ async def test_precommit_failure_preserves_original_membership_for_exact_retry(
 
 
 @pytest.mark.asyncio
-async def test_committed_write_with_lost_receipt_settles_on_exact_replay(tmp_path, monkeypatch):
+async def test_committed_write_with_lost_receipt_settles_on_exact_replay(
+    tmp_path, monkeypatch
+):
     path = tmp_path / "lost-receipt.sqlite3"
     coordinator, cycle = _cycle()
     lost = _item(coordinator, cycle, "lost")

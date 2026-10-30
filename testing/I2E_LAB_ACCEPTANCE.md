@@ -4,6 +4,8 @@ Run on 2026-10-30 in the isolated Home Assistant 2026.6.3 container bound to
 port 18823. The active first-start generation is
 `composed-5c8de1c40aaf50896e5624356836339953670d6ad253e82c4648e35553ca0800`.
 The lab uses its existing virtual `input_boolean` motion and light sources.
+The observed HA entities were `binary_sensor.heima_v3_motion` (binary_sensor domain)
+and `light.heima_v3_light` (light domain), backed by those input booleans.
 
 A temporary HA startup automation called `input_boolean.turn_on` for both
 sources, waited five seconds, then called `input_boolean.turn_off` for both.
@@ -14,6 +16,8 @@ SQLite inspection after the first restart showed durable motion facts with
 values `False → True → False` and Actuator channel facts with observed power
 `false → true → false`. The Actuator facts carry
 `source_id=layer0.channel_observation` and `source_type=None` (CA4-166).
+SQLite `cycle_facts_v1.fact_bytes` also records `actor_type=heima` and the
+Actuator `configuration_fingerprint=1bc734140c2fb8922735d39f30439091cdbc080d2c34655450ede45eb84a1b5e`.
 The process interruption that was open before this run closed at cycle 2,
 with a complete two-binding intake receipt. The first run left nine fact
 records and five cycle markers in the existing lab database.
