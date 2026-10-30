@@ -2355,6 +2355,22 @@ the concrete service schema and whether the current endpoint supports the result
 application time. Thus channels are a bounded Heima semantic admission contract, not a duplicate HA
 capability catalog.
 
+**Initial core channel catalog (CA4-168).** The closed registries above contain exactly one row in
+Initial V3:
+
+| `channel_kind` | `observable_state_contract_id` | `actuation_adapter_id` | HA endpoint | Facets |
+|---|---|---|---|---|
+| `light` | `light_state_v1` | `ha_light_v1` | entity domain `light` | `power: bool` |
+
+`light_state_v1` maps the HA state `on` to `power=True` and `off` to `power=False`; `unavailable` and
+`unknown` are an observation break (Layer 0 §5.1.1.1), never `power=False`; any other state rejects
+the observation. A control edge is a change of `power` between two available observations. The
+facet's maximum canonical JSON length is 5 bytes. Only `hold_scope="channel"` stages. Brightness,
+colour and transition facets are not part of this row: adding a facet is a new contract and adapter
+version, never an in-place change of `light_state_v1`. An endpoint with no matching row (switch,
+cover, valve, climate…) stages as an `Actuator` with zero channels: it is inventory, has no
+channel-state stream and cannot be a Reaction member.
+
 Two concrete changes from today's model, both already decided, restated here for completeness:
 `light` is added as a role in active use (today lights bypass the registry entirely, duplicated as
 raw `entity_id`s inside every reaction's `entity_steps`); `room_id` collapses into `where: Location`

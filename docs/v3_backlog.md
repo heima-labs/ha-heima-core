@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-168 — The closed core channel registries had no rows
+
+**Status:** DONE (2026-10-30; specification readiness). **Severity:** P2. **Origin:** implementation review after I2 (`testing/I1_CONSOLIDATION_CHANNEL_BINDINGS.md`, 2026-10-29). **References:** [Layer 2 §6.1](specs/v3/layer2_registries_spec.md), [Layer 5 §6.0](specs/v3/layer5_action_reactions_spec.md), [Layer 0 §5.1.1.1](specs/v3/layer0_runtime_spec.md), [Layer 8 §9.7](specs/v3/layer8_administration_spec.md).
+
+**Problem.** Layer 2 §6.1 declares `channel_kind`, `observable_state_contract_id` and `actuation_adapter_id` as closed core registries, and Layer 5 indexes its translation table by `(action_intent, channel_kind, actuation_adapter_id)`, but neither lists a row. The implementation invented `binary` / `binary_state_v1` / `ha_binary_v1`. A generic `binary` kind cannot tell a light from an outlet, which Layer 8 §9.7 needs for map rendering, and step I4 (room-occupancy light) needs a real `light_state` translation entry.
+
+**Approved resolution (2026-10-30).** One catalog row: `light` / `light_state_v1` / `ha_light_v1`, HA domain `light`, facet `power: bool` (`on`/`off`; `unavailable`/`unknown` are an observation break; 5-byte bound; `hold_scope="channel"` only). One Layer-5 entry `(light_state, light, ha_light_v1)` with target contract `light_state_target_v1`, power only, compiled to `light.turn_on`/`light.turn_off`. New facets are a new contract version; endpoints with no row are zero-channel Actuators. No delay permission and no `secure_for_weather` target. Rejected: a generic `binary` kind (loses the light/outlet distinction); a full light row with brightness/colour now (no consumer, P-13). See the [CA4-168 review](specs/v3/reviews/CA4-168.md); no V3 runtime test ran.
+
 #### CA4-167 — First start had no change-set base or object-query result
 
 **Status:** DONE (2026-10-28; specification readiness). **Severity:** P2. **Origin:** implementation step I1 (`docs/v3/clarifications/I1_FIRST_INSTALL_BASE.md`, 2026-10-28). **References:** [Layer 8 §6.2–6.4, §11, §13, §16](specs/v3/layer8_administration_spec.md), [Layer 0 §4.7, §10.1](specs/v3/layer0_runtime_spec.md).

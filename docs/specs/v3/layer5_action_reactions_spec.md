@@ -3007,6 +3007,15 @@ target a canonical fraction; `hvac_state` may target mode, setpoint, fan-speed a
 therefore compile to several calls. An omitted facet means preserve current state, never an implicit
 default, and verification/correction attribution considers only `targeted_facets`.
 
+**Initial core translation entry (CA4-168).** The table contains one entry,
+`(light_state, light, ha_light_v1)`, over the Layer 2 §6.1 `light_state_v1` channel. Its target
+contract `light_state_target_v1` accepts exactly `values={"power": <bool>}` with
+`targeted_facets=("power",)`. `power=True` compiles to the single call
+`ApplyCall(service="light.turn_on", data={})`, `power=False` to
+`ApplyCall(service="light.turn_off", data={})`; the expected-state matcher is the same `power`
+value. Any other value, facet or intent rejects translation. The entry registers no
+`secure_for_weather` target and, until a separate decision, no `TranslationDelayPermission`.
+
 Each frozen core translation entry may declare a finite, unique
 `TranslationDelayPermission` for a descriptor timing path. This is the
 developer's versioned assertion that the entry's exact typed target may
