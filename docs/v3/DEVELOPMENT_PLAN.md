@@ -72,6 +72,30 @@ Regole per ogni passo:
   il ritardo; un comando manuale apre l'hold e Heima non lo sovrascrive; senza consenso o
   abilitazione non succede nulla.
 
+### I4i. Entità Heima visibili in HA (primo slice di Layer 8 §10)
+
+- **Spec:** Layer 8 §10.1–10.3 (L8-C6), §12 (traduzioni delle entità); Layer 0 §4.8
+  (committed-state observers), §10.1 (health); Layer 2 §2.7 (nomi effettivi).
+- **Risultato:** entità HA read-only derivate dalla generazione composta attiva:
+  `binary_sensor` di occupazione per ogni stanza con resolver, `binary_sensor` di occupazione
+  della casa, `sensor` di salute di Heima (`ok | degraded | error`) e `sensor` di stato per ogni
+  Reaction (diagnostico, disabilitato di default). Le entità di stato sono alimentate dai
+  committed-state observers di Layer 0 dopo il commit del ciclo (asincrone, coalescenti, nessun
+  polling, niente nel ciclo); salute e stato delle Reaction vengono da proiezioni in memoria
+  ricostruite all'avvio. Unique id dalle identità Heima; nomi dai nomi effettivi tramite
+  translation key; `unavailable` quando il fatto non è disponibile, mai un valore vecchio.
+  Entità create al commit e rimosse dal registry quando l'oggetto viene rimosso; sottoscrizioni
+  ridichiarate a ogni cambio di generazione. Fuori ambito: presenza, guest stay, planned absence,
+  activity, pending items (senza produttore), UI del pannello.
+- **Moduli nuovi:** il meccanismo dei committed-state observers (oggi non esiste) e la piattaforma
+  di entità HA, entrambi consumati dal percorso di produzione di questo passo (P-13).
+- **Accettazione in laboratorio:** entrare e uscire dalla stanza cambia le entità di occupazione
+  della stanza e della casa in HA (stato e storico); dopo un restart sono `unavailable` fino al
+  primo valore committato, poi quello corrente; rinominare la stanza in un change set rinomina
+  l'entità senza cambiarne l'unique id; rimuoverla rimuove l'entità; la salute è `ok`, ed `error`
+  senza manifest.
+- Approvato dallo sviluppatore il 2026-10-30. Non si implementa prima dell'accettazione di I4h.
+
 ### I5 e successivi
 
 Learning (L3), notifiche (L6), telemetria (tra cui i 4 moduli classe (iii) congelati),
