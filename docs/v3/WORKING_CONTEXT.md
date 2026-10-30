@@ -21,7 +21,11 @@ answer a specific historical question, never as bootstrap.
 
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
   isolated HA V3 lab on port 18823; the developer approved I1. I2a–I2e are
-  complete and I2 is accepted in the isolated lab. The full V3
+  complete and I2 is accepted in the isolated lab. I3a–I3c are complete and
+  I3 is accepted in the isolated lab: independent room/casa motion produced
+  physical and semantic occupancy, then one observed casa departure after
+  the configured 120-second false dwell. Restart restaging returned both
+  scopes to absent without duplicating the episode. The full V3
   suite passed after I3b: 4,543 tests. Ruff on changed files and mypy on 282
   sources passed. The isolated HA V3 lab persisted initial motion Sensor and
   Actuator channel-state facts after restart. Both I1 lab users' test tokens
@@ -127,10 +131,11 @@ in every commit message:
    distinguishes contiguous changes from a resolved gap. Tests verify the
    separate room/casa states, unavailable return and restart restaging.
    Full V3 suite: 4,543 passed. Test-only-reachable modules: 70 → 70.
-3. **I3c — isolated HA acceptance:** install an I3 composition in the isolated
-   HA V3 lab, drive room entry and exit, and verify both semantic facts and
-   Layer-2 stability in SQLite. Record any lab limitation or accepted risk only
-   if it exists; otherwise put evidence in the commit message. Stop before I4.
+3. **I3c — isolated HA acceptance complete:** installed an I3 composition in the
+   isolated HA V3 lab, drove independent room/casa entry and exit, and verified
+   both semantic facts, the 120-second Layer-2 false dwell, provenance and one
+   observed casa departure episode in SQLite. Restart restaging produced no
+   duplicate episode. Evidence is in the I3c commit message (70 → 70).
 
 The I4 core channel catalog awaits a planning CA4; I3 must not extend
 `FIRST_START_CORE_CHANNEL_BINDINGS` or choose channel names.
@@ -140,10 +145,9 @@ dependencies before implementation; do not add an unused generic mechanism.
 
 ## Next action
 
-Perform I3c acceptance in the isolated HA V3 lab: install a composed candidate
-with independently scoped room and casa physical evidence, drive entry and
-exit, verify both semantic facts, Layer-2 stability, provenance and the casa
-transition episode. Then stop before I4.
+I3 is accepted in the isolated HA V3 lab. Stop before I4. Planning must define
+the I4 core channel catalog in a CA4 before implementation chooses channel
+names or extends `FIRST_START_CORE_CHANNEL_BINDINGS`.
 
 ## Known open work and limitations (not decisions)
 
@@ -175,6 +179,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I3c: isolated HA V3 room/casa entry, delayed exit and restart acceptance (70 → 70).
 - I3b: casa occupancy and transition episodes share the active durable cycle (70 → 70).
 - I3a: room physical Fusion stages and runs room occupancy in the durable cycle (70 → 70).
 - I2 review consolidation: guard ratchet, persistence mutmut and full lab provenance (70 → 70).
@@ -184,4 +189,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - I2d3b: restore open global epoch and cycle floor after restart (70 → 70).
 - I2d3a: close acknowledged global loss after fresh intake (71 → 70).
 - I2d2: active queue persists global overflow and keeps loss open (73 → 71).
-- I2d1: exact intake, durable process closure, clock boundaries (73 → 73).

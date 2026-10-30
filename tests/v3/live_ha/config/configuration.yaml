@@ -12,6 +12,8 @@ input_boolean:
     name: Heima V3 probe
   heima_v3_motion:
     name: Heima V3 motion source
+  heima_v3_casa_motion:
+    name: Heima V3 casa motion source
   heima_v3_light:
     name: Heima V3 light source
 
@@ -21,6 +23,10 @@ template:
         unique_id: heima_v3_motion
         device_class: motion
         state: "{{ is_state('input_boolean.heima_v3_motion', 'on') }}"
+      - name: Heima V3 casa motion
+        unique_id: heima_v3_casa_motion
+        device_class: motion
+        state: "{{ is_state('input_boolean.heima_v3_casa_motion', 'on') }}"
     light:
       - name: Heima V3 light
         unique_id: heima_v3_light
