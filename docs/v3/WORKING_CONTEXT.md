@@ -33,6 +33,8 @@ CA4 alignment in `CA4_RECONCILIATION.md`, and acceptance criteria in
   is reconciled in `CA4_RECONCILIATION.md`.
 - P-16 order: I1 → I2 → I3 → I4, integrating existing modules before extending.
   The I3 review accepted I3; the I4 decomposition was approved in `0db0931d`.
+  I4b has no code yet: `clarifications/I4_ROUTINE_MEMBER_BOUND.md` awaits the
+  descriptor-version member maximum missing from Layer 5 §7.
 
 ## Current slice — I4 decomposition for developer review
 
@@ -125,8 +127,9 @@ and write a clarification (P-06). Every slice uses the isolated HA V3 lab only.
 
 ## Next action
 
-Implement I4b, then I4c, one verified slice and commit each. Stop for developer
-review after I4c, before the first HA command path. I4d must not infer a
+Await the planning decision in `clarifications/I4_ROUTINE_MEMBER_BOUND.md`,
+reconcile it, then implement I4b and I4c, one verified slice and commit each.
+Stop for developer review after I4c, before the first HA command path. I4d must not infer a
 trusted manual origin from HA context alone; if §5.1.1 and HA's actual fields
 leave that proof unavailable, write a clarification and stop that slice.
 
@@ -141,8 +144,9 @@ leave that proof unavailable, write a clarification and stop that slice.
 
 ## Open decisions
 
-None identified for this decomposition. If the I4a–g contract read exposes an
-unspecified behavior, write a clarification before implementing it (P-06).
+Layer 5 §7 does not set the Initial-V3 `routine.actuation_bundle` descriptor's
+`max_actuation_members`; see `clarifications/I4_ROUTINE_MEMBER_BOUND.md`.
+The I4b descriptor cannot be registered until planning fixes the number (P-06).
 
 ## Recently completed (newest first)
 
