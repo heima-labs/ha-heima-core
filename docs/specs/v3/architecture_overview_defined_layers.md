@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-169 (planning `5e19cee4` + CA4-169).
+**Reconciled through:** CA4-170 (planning `7d087b68` + CA4-170).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -517,6 +517,8 @@ guard (L5 §7).
 Actuator endpoint and retains its configuration generation; the whole bundle passes admissibility
 before execution; a learned result never expands its approved scope; Layer 7 has no action
 authority.
+`routine.actuation_bundle` v"1" bounds a bundle to 8 members; a large room uses several Reactions
+on disjoint channels (CA4-170).
 
 ### Layer 6 — Notification
 

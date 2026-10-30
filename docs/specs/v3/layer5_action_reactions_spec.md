@@ -3619,6 +3619,13 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   safety/privacy/security guard before the complete bundle is admitted. This descriptor is generic:
   lighting is an expected first use, not a namespace-specific execution mechanism.
 
+  Its Initial-V3 version `"1"` fixes `max_actuation_members=8` (CA4-170); staging rejects a larger
+  bundle, and a different bound is a new descriptor version. A bundle is one cohesive
+  all-or-nothing group: one member failing hold, consent, physical-state or guard checks blocks the
+  whole bundle (§6.0 arbitration). A room with several independent groups (for example seating,
+  dining and outlets) therefore uses several Reactions on disjoint channels, which may share the
+  same trigger; a manual hold then blocks only its own group.
+
   Its Initial-V3 `authoring_modes` are `admin_direct` and `learner_proposal`. Its sole
   `supported_profile_refs` entry is `routine_actuation_bundle` version `"1"` (§3.1), with the single
   objective `reproduce_resident_routine` paired with every member intent the descriptor version

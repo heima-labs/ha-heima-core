@@ -1270,7 +1270,10 @@ eligible for a given candidate only when its required channels were observable a
 confounding control throughout the window. A positive episode
 has `resident_bundle` and a non-empty canonical bundle. It is rejected if that bundle
 is over the descriptor's bound, repeats an `(actuator_id, controlled_channel)`, has a missing/invalid
-member target, or cannot be mapped to the descriptor's permitted member vocabulary. A member attributed
+member target, or cannot be mapped to the descriptor's permitted member vocabulary. For
+`routine.actuation_bundle` v"1" the bound is 8 members (Layer 5 §7, CA4-170). Known limitation: an
+episode with more resident-controlled members is rejected whole, never split into groups; splitting
+would be a new learner version. A member attributed
 to Heima, another automation, an external/unknown source, or an unavailable observation never becomes
 resident outcome evidence. A manual control by a `guest`, `device` or `administrator` is a
 confounding control like an external one: it never becomes a member, and on a channel a candidate

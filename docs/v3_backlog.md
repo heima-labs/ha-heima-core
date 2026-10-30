@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-170 — `routine.actuation_bundle` had no member bound value
+
+**Status:** DONE (2026-10-30; specification readiness). **Severity:** P2. **Origin:** implementation step I4b (`docs/v3/clarifications/I4_ROUTINE_MEMBER_BOUND.md`, 2026-10-30). **References:** [Layer 5 §3, §6.0, §7](specs/v3/layer5_action_reactions_spec.md), [Layer 3 §4.4.3](specs/v3/layer3_learning_spec.md).
+
+**Problem.** `RegisteredReactionDescriptor.max_actuation_members` is required and §7 says the routine bound is fixed by the descriptor version, but no value was given; Layer 3 rejects episodes "over the descriptor's bound" without a number, so the descriptor could not register.
+
+**Approved resolution (2026-10-30).** `max_actuation_members=8` for v"1"; a different bound is a new descriptor version. Layer 5 §7 states that a bundle is an all-or-nothing group and that a room with several independent groups uses several Reactions on disjoint channels with the same trigger. Layer 3 §4.4.3 records the known limitation: an over-bound resident episode is rejected whole, not split. Rejected: bound 1 (a bundle in name only, and every multi-light routine lost to learning); no bound (unbounded learner candidate space); a larger bound such as 16 (no product need, and a larger all-or-nothing bundle is blocked more often). See the [CA4-170 review](specs/v3/reviews/CA4-170.md); no V3 runtime test ran.
+
 #### CA4-169 — The Initial-V3 vacancy delay path had no eligible translation permission
 
 **Status:** DONE (2026-10-30; specification readiness). **Severity:** P2. **Origin:** CA4-168 review, before step I4. **References:** [Layer 5 §6.0, §7](specs/v3/layer5_action_reactions_spec.md).
