@@ -2,7 +2,10 @@
 
 from typing import Protocol
 
-from ...runtime.change_set_preview import stage_change_set_preview
+from ...runtime.change_set_preview import (
+    CORE_OCCUPANCY_VERSIONS,
+    stage_change_set_preview,
+)
 from ...runtime.change_set_staging import FIRST_START_CORE_CHANNEL_BINDINGS
 from ...runtime.core_formula_bootstrap import build_core_formula_registry
 from ...runtime.numeric_interpretation import build_core_unit_conversion_registry
@@ -39,7 +42,7 @@ def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime) -> N
         stored.layers[2],
         snapshot,
         core_channel_bindings=FIRST_START_CORE_CHANNEL_BINDINGS,
-        core_versions={},
+        core_versions=CORE_OCCUPANCY_VERSIONS,
         indirect_contracts=(),
         unit_registry=unit_registry,
         formulas=build_core_formula_registry(),
@@ -49,7 +52,10 @@ def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime) -> N
     if pair.layer4.changed_resolver_ids:
         raise ValueError("Stored semantic implementation changed before activation")
     preview = stage_change_set_preview(pair.layer2, manifest=stored.manifest)
-    if preview.semantic.generation_fingerprint != pair.layer4.candidate.generation_fingerprint:
+    if (
+        preview.semantic.generation_fingerprint
+        != pair.layer4.candidate.generation_fingerprint
+    ):
         raise ValueError("Restaged semantic candidate differs from stored generation")
     if any(
         record.ref != layer.ref or record.definition_bytes != layer.definition_bytes

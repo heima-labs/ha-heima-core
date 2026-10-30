@@ -22,8 +22,7 @@ answer a specific historical question, never as bootstrap.
 - Implementation: `feat/v3-implementation`, I1a–I1f complete and accepted in the
   isolated HA V3 lab on port 18823; the developer approved I1. I2a–I2e are
   complete and I2 is accepted in the isolated lab. The full V3
-  suite passed after I2 review consolidation: 4,536 tests. Ruff on changed files
-  and mypy on 280
+  suite passed after I3a: 4,540 tests. Ruff on changed files and mypy on 281
   sources passed. The isolated HA V3 lab persisted initial motion Sensor and
   Actuator channel-state facts after restart. Both I1 lab users' test tokens
   remain revoked. Evidence: `testing/I1_LAB_ACCEPTANCE.md`,
@@ -51,7 +50,7 @@ answer a specific historical question, never as bootstrap.
   HA Sensor/calendar ingress lab-verified, not active-generation bound. From
   2026-10-28 the order is P-16: I1 → I2 → I3 → I4 (C2 dissolved into these steps).
 
-## Current slice — I2 accepted; I3 next
+## Current slice — I3 occupancy integration
 
 I1 and its three consolidation commits are complete. I2 uses the staged active
 generation from I1 and the existing Layer-0/2 mechanisms. Follow this order,
@@ -105,14 +104,43 @@ The 2026-10-30 I2 review consolidation has focused persistence and cancellation
 regressions, the P-15 guard baseline at 672, and complete lab Actuator provenance.
 Test-only-reachable modules remain 70. The review accepted I2 and authorized I3.
 
+I3 follows Layer 4 §9.1–§9.2 and Layer 0 §4.7. The existing I1 composition has
+no physical Fusion rules or Layer-4 resolver definitions; both must be staged
+from the same candidate before activation. Work in this order, one vertical
+slice per commit, with the test-only-reachable module count before and after
+in every commit message:
+
+1. **I3a — room occupancy complete:** admit an explicitly configured room physical
+   evidence Fusion in the supported change set, stage its matching core
+   `room_occupancy` definition and version in the composed generation, and
+   evaluate/persist `occupancy@room` after the Layer-2 barrier in the active
+   cycle. Exercise fast-on, Layer-2 slow-off, unavailable, restart restaging,
+   and rejection of missing or incompatible lower claims. The first-install
+   decoder, composed Layer-4 candidate, active cycle, durable queue, and
+   restart restage are connected. Focused tests cover the physical-to-semantic
+   transition, delayed exit, unavailable state, missing input and restart.
+   Full V3 suite: 4,540 passed. Test-only-reachable modules: 70 → 70.
+2. **I3b — casa occupancy:** admit independently scoped casa physical evidence,
+   stage its matching `casa_occupancy` definition in that same path, and
+   evaluate/persist `occupancy@casa` in the active cycle. Verify the room and
+   casa claims remain separate, including unavailable input and restart.
+3. **I3c — isolated HA acceptance:** install an I3 composition in the isolated
+   HA V3 lab, drive room entry and exit, and verify both semantic facts and
+   Layer-2 stability in SQLite. Record any lab limitation or accepted risk only
+   if it exists; otherwise put evidence in the commit message. Stop before I4.
+
+The I4 core channel catalog awaits a planning CA4; I3 must not extend
+`FIRST_START_CORE_CHANNEL_BINDINGS` or choose channel names.
+
 At each slice, read the owning planning contract sections and direct consumed
 dependencies before implementation; do not add an unused generic mechanism.
 
 ## Next action
 
-Start I3 under P-16. First decompose room and house occupancy semantics into
-vertical slices in this section, then implement one slice per commit and accept
-the result in the isolated HA V3 lab before stopping ahead of I4.
+Continue I3b from the I3a production path. Extend the same composed candidate
+and active semantic cycle to casa-scoped physical evidence and
+`casa_occupancy`; then perform I3c acceptance in the isolated HA V3 lab and
+stop before I4.
 
 ## Known open work and limitations (not decisions)
 
@@ -144,6 +172,7 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 
 ## Recently completed (newest first)
 
+- I3a: room physical Fusion stages and runs room occupancy in the durable cycle (70 → 70).
 - I2 review consolidation: guard ratchet, persistence mutmut and full lab provenance (70 → 70).
 - I2e: isolated HA V3 movement, light and restart acceptance (70 → 70).
 - I2d3d: progressive Sensor, Actuator, Fusion baseline recovery (70 → 70).
@@ -153,4 +182,3 @@ None. The scope discussion closed with P-16; first-install base with CA4-167.
 - I2d2: active queue persists global overflow and keeps loss open (73 → 71).
 - I2d1: exact intake, durable process closure, clock boundaries (73 → 73).
 - I2c: staged Fusion and elapsed callback use the active cycle and writer (84 → 73).
-- I2b: Actuator channel fact shares active HA cycle and durable batch (92 → 84).

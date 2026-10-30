@@ -6,22 +6,37 @@ from typing import Literal, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.location import Location
+from ..contracts.timing import Window, validate_duration
 from .actuator_staging import ActuatorChannel, ActuatorDefinition, CoreChannelBinding
 from .core_formula_bootstrap import stage_core_registry_candidate
 from .declared_context_staging import GuestStayDefaults
+from .fusion_staging import FactRef, FormulaStrategy, FusionRule, Stability
 from .mapping_interpretation import stage_mapping_interpretation
 from .numeric_interpretation import build_core_unit_conversion_registry
 from .read_binding_inventory import StagedSensorRead, StateReadBinding
-from .registry_candidate import RegistryCandidate, RegistryDefinitions, RegistryHASnapshot
+from .registry_candidate import (
+    RegistryCandidate,
+    RegistryDefinitions,
+    RegistryHASnapshot,
+)
 from .room_staging import Room
 from .sensor_input_staging import stage_sensor_input
 from .sensor_staging import SensorDefinition
 from .topology_staging import Opening
 
 _EDIT_FIELDS = frozenset(
-    {"owner_layer", "object_kind", "object_id", "operation", "expected_fingerprint", "payload"}
+    {
+        "owner_layer",
+        "object_kind",
+        "object_id",
+        "operation",
+        "expected_fingerprint",
+        "payload",
+    }
 )
-_ROOM_FIELDS = frozenset({"room_id", "ha_area_id", "display_name", "floor", "enclosure"})
+_ROOM_FIELDS = frozenset(
+    {"room_id", "ha_area_id", "display_name", "floor", "enclosure"}
+)
 _OPENING_FIELDS = frozenset(
     {"opening_id", "room_id", "type", "orientation", "other_side", "display_name"}
 )
@@ -48,8 +63,15 @@ _CHANNEL_FIELDS = frozenset(
         "hold_scope",
     }
 )
+_FUSION_FIELDS = frozenset(
+    {"fusion_id", "inputs", "configuration", "where", "stability"}
+)
+_FUSION_INPUT_FIELDS = frozenset({"fact_type", "where"})
+_FUSION_STABILITY_FIELDS = frozenset({"to_true", "to_false", "unavailable_grace"})
 FIRST_START_CORE_CHANNEL_BINDINGS = (
-    CoreChannelBinding("binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True),
+    CoreChannelBinding(
+        "binary", "binary_state_v1", "ha_binary_v1", frozenset({"light"}), True
+    ),
 )
 
 
@@ -96,7 +118,11 @@ def _location(value: object) -> Location:
 
 def room_from_edit(raw: object) -> Room:
     edit = _record(raw, _EDIT_FIELDS, "Edit")
-    if (edit["owner_layer"], edit["object_kind"], edit["operation"]) != ("layer2", "room", "add"):
+    if (edit["owner_layer"], edit["object_kind"], edit["operation"]) != (
+        "layer2",
+        "room",
+        "add",
+    ):
         raise ValueError("This validator currently accepts a Layer-2 Room add")
     if edit["expected_fingerprint"] is not None:
         raise ValueError("A Room add has no expected fingerprint")
@@ -128,7 +154,14 @@ def _opening(value: object) -> Opening:
         ),
         cast(
             Literal[
-                "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"
+                "north",
+                "northeast",
+                "east",
+                "southeast",
+                "south",
+                "southwest",
+                "west",
+                "northwest",
             ]
             | None,
             _optional_string(row["orientation"], "Opening orientation"),
@@ -142,9 +175,12 @@ def _sensor(value: object) -> SensorDefinition:
     row = _record(value, _SENSOR_FIELDS, "Sensor")
     mapping = row["mapping"]
     if type(mapping) is not dict or any(
-        type(key) is not str or type(item) not in (bool, str) for key, item in mapping.items()
+        type(key) is not str or type(item) not in (bool, str)
+        for key, item in mapping.items()
     ):
-        raise ValueError("Sensor mapping needs string keys and boolean or string values")
+        raise ValueError(
+            "Sensor mapping needs string keys and boolean or string values"
+        )
     default = row["default"]
     if type(default) not in (bool, str):
         raise ValueError("Sensor mapping needs a boolean or string default")
@@ -169,7 +205,9 @@ def _sensor(value: object) -> SensorDefinition:
         _location(row["where"]),
         _string(row["fact_type"], "Sensor fact type"),
         physical_evidence_admission=admission,
-        correlation_group=_optional_string(row["correlation_group"], "Sensor correlation group"),
+        correlation_group=_optional_string(
+            row["correlation_group"], "Sensor correlation group"
+        ),
         recovery_observation=recovery,
     )
 
@@ -186,7 +224,8 @@ def _actuator(value: object) -> ActuatorDefinition:
             _string(channel["observable_state_contract_id"], "Observable contract"),
             _string(channel["actuation_adapter_id"], "Actuation adapter"),
             cast(
-                Literal["channel", "changed_facets"], _string(channel["hold_scope"], "Hold scope")
+                Literal["channel", "changed_facets"],
+                _string(channel["hold_scope"], "Hold scope"),
             ),
         )
         for raw_channel in raw_channels
@@ -200,7 +239,44 @@ def _actuator(value: object) -> ActuatorDefinition:
     )
 
 
-def decode_change_set(change_set: object, *, target_edit: object | None = None) -> DecodedChangeSet:
+def _physical_fusion(value: object) -> FusionRule:
+    """Decode the one currently consumed physical-evidence Fusion shape."""
+    row = _record(value, _FUSION_FIELDS, "Physical Fusion")
+    raw_inputs = row["inputs"]
+    if type(raw_inputs) is not list or not raw_inputs:
+        raise ValueError("Physical Fusion needs nonempty inputs")
+    inputs = tuple(
+        FactRef(
+            _string(item["fact_type"], "Physical input fact type"),
+            _location(item["where"]),
+        )
+        for raw in raw_inputs
+        for item in (_record(raw, _FUSION_INPUT_FIELDS, "Physical input"),)
+    )
+    raw_stability = _record(
+        row["stability"], _FUSION_STABILITY_FIELDS, "Fusion stability"
+    )
+
+    def window(name: str) -> Window | None:
+        seconds = raw_stability[name]
+        return None if seconds is None else Window(validate_duration(seconds))
+
+    configuration = row["configuration"]
+    if type(configuration) is not dict:
+        raise ValueError("Physical Fusion needs a formula configuration")
+    return FusionRule(
+        _string(row["fusion_id"], "Fusion id"),
+        inputs,
+        FormulaStrategy("physical_evidence.weighted_evidence", configuration),
+        "occupancy.physical",
+        _location(row["where"]),
+        Stability(window("to_true"), window("to_false"), window("unavailable_grace")),
+    )
+
+
+def decode_change_set(
+    change_set: object, *, target_edit: object | None = None
+) -> DecodedChangeSet:
     """Decode the supported Layer-2 additions once before HA snapshot staging."""
     if target_edit is not None and (
         type(change_set) is not dict or type(change_set.get("edits")) is not list
@@ -219,6 +295,7 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
     rooms: list[Room] = []
     openings: list[Opening] = []
     sensors: list[SensorDefinition] = []
+    fusions: list[FusionRule] = []
     actuators: list[ActuatorDefinition] = []
     keys: list[tuple[str, str, str]] = []
     changes: list[dict[str, object]] = []
@@ -243,6 +320,11 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
             if sensor.sensor_id != object_id:
                 raise ValueError("Sensor edit id differs from its definition")
             sensors.append(sensor)
+        elif kind == "fusion":
+            fusion = _physical_fusion(edit["payload"])
+            if fusion.fusion_id != object_id:
+                raise ValueError("Fusion edit id differs from its definition")
+            fusions.append(fusion)
         elif kind == "actuator":
             actuator = _actuator(edit["payload"])
             if actuator.actuator_id != object_id:
@@ -271,7 +353,7 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
         tuple(openings),
         (),
         tuple(sensors),
-        (),
+        tuple(fusions),
         tuple(actuators),
         (),
         GuestStayDefaults(()),
@@ -279,7 +361,9 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
     return DecodedChangeSet(f"layer2-{digest}", definitions, tuple(changes))
 
 
-def stage_change_set(decoded: DecodedChangeSet, snapshot: RegistryHASnapshot) -> RegistryCandidate:
+def stage_change_set(
+    decoded: DecodedChangeSet, snapshot: RegistryHASnapshot
+) -> RegistryCandidate:
     """Stage the decoded candidate against one frozen HA snapshot."""
     return stage_core_registry_candidate(
         decoded.generation_id,

@@ -48,9 +48,94 @@ from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import (
 )
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
+    _physical_room_change_set,
     _states,
     stage_first_start_change_set,
 )
+
+
+@pytest.mark.asyncio
+async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    motion = states.get("binary_sensor.motion")
+    motion.state = "on"
+    motion.last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(
+            _physical_room_change_set(), area_names={}, states=states
+        )
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="room-occupancy-install",
+        change_set_fingerprint="room-occupancy-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(
+        states=states, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        motion.state = "off"
+        motion.last_reported = datetime.now(UTC)
+        await owner.run_once()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT cycle_id, fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        facts = [(cycle, json.loads(data)["fact"]) for cycle, data in rows]
+        physical = [
+            (cycle, fact)
+            for cycle, fact in facts
+            if fact["fact_type"] == "occupancy.physical"
+        ]
+        semantic = [
+            (cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy"
+        ]
+        assert [fact["value"] for _, fact in physical] == [True]
+        assert [fact["value"] for _, fact in semantic] == ["present"]
+        assert semantic[0][0] == physical[0][0]
+        assert semantic[0][1]["how"]["source"]["kind"] == "semantic_resolver"
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT cycle_id, fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        facts = [(cycle, json.loads(data)["fact"]) for cycle, data in rows]
+        physical = [
+            (cycle, fact)
+            for cycle, fact in facts
+            if fact["fact_type"] == "occupancy.physical"
+        ]
+        semantic = [
+            (cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy"
+        ]
+        assert [fact["value"] for _, fact in physical] == [True, False]
+        assert [fact["value"] for _, fact in semantic] == ["present", "absent"]
+        assert semantic[1][0] == physical[1][0]
+        motion.state = "unavailable"
+        motion.last_reported = datetime.now(UTC)
+        await owner.run_once()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        semantic = [
+            fact
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "occupancy"
+        ]
+        assert [fact["how"]["available"] for fact in semantic] == [True, True, False]
+        assert semantic[-1]["value"] is None
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
 
 
 @pytest.mark.asyncio

@@ -8,6 +8,7 @@ from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_sources import FactSourceFingerprint
 from ..contracts.generations import ComposedGenerationManifest
 from ..contracts.instants import format_instant
+from ..contracts.location import Location
 from ..storage.empty_layer_generation import stage_empty_layer_generation
 from ..storage.sqlite_composed_generation import (
     StagedLayerRecord,
@@ -23,6 +24,10 @@ from .layer2_fusion_registrations import layer2_fusion_registrations
 from .layer2_sensor_registrations import layer2_sensor_registrations
 from .producer_staging import StaticStateClaim
 from .registry_candidate import RegistryCandidate
+from .semantic_casa_definition_staging import (
+    SemanticInputBinding,
+    SemanticResolverDefinition,
+)
 from .semantic_state_generation_staging import stage_semantic_state_generation
 from .semantic_static_candidate import (
     StagedSemanticStaticCandidate,
@@ -43,16 +48,50 @@ class ChangeSetPreview:
     producers: PreparedStateProducerGeneration
 
 
+CORE_OCCUPANCY_VERSIONS = {"room_occupancy": 1}
+
+
+def core_occupancy_definitions(
+    registry: RegistryCandidate,
+) -> tuple[SemanticResolverDefinition, ...]:
+    """Bind a physical room conclusion to its one core semantic claim."""
+    definitions: list[SemanticResolverDefinition] = []
+    for rule in registry.fusions.rules:
+        if rule.produces != "occupancy.physical" or rule.where.scope != "room":
+            continue
+        definitions.append(
+            SemanticResolverDefinition(
+                "room_occupancy:" + str(rule.where.room_id),
+                "room_occupancy",
+                Location("room", room_id=rule.where.room_id),
+                (),
+                (
+                    SemanticInputBinding(
+                        "physical", "layer2", rule.produces, rule.where
+                    ),
+                ),
+                (),
+                True,
+            )
+        )
+    return tuple(definitions)
+
+
 def stage_change_set_preview(
     registry: RegistryCandidate, *, manifest: ComposedGenerationManifest | None = None
 ) -> ChangeSetPreview:
     """Complete five-layer empty-owner staging without installing a pointer."""
     semantic = stage_semantic_static_candidate(
-        registry, (), core_versions={}, indirect_contracts=()
+        registry,
+        core_occupancy_definitions(registry),
+        core_versions=CORE_OCCUPANCY_VERSIONS,
+        indirect_contracts=(),
     )
     layer2 = stage_layer2_registry_record(registry)
     layer3 = stage_empty_layer_generation("layer3")
-    layer4 = stage_layer4_semantic_record(f"layer4-{semantic.generation_fingerprint}", semantic)
+    layer4 = stage_layer4_semantic_record(
+        f"layer4-{semantic.generation_fingerprint}", semantic
+    )
     layer5 = stage_empty_layer_generation("layer5")
     layer6 = stage_empty_layer_generation("layer6")
     records = (layer2, layer3, layer4, layer5, layer6)

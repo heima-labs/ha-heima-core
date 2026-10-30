@@ -43,6 +43,7 @@ from ...runtime.previous_cycle import PreviousCycleOwner
 from ...runtime.producer_staging import StaticStateClaim
 from ...runtime.queue_loss import GlobalQueueLoss, LossStreamBinding
 from ...runtime.read_binding_inventory import StagedReadBindingInventory
+from ...runtime.semantic_occupancy_cycle import resolve_room_occupancy_cycle
 from ...runtime.state_acceptance import (
     CompletedCycleBoundary,
     StateAcceptanceCoordinator,
@@ -93,6 +94,12 @@ class HAActiveCycle:
             for channel in actuator.channels
         )
         fusion_rules = preview.registry.fusions.rules
+        semantic_nodes = tuple(
+            node
+            for node in preview.semantic.dag.ordered_nodes
+            if node.output.fact_type == "occupancy"
+            and node.output.where.scope == "room"
+        )
         self._baseline_keys = tuple(
             dict.fromkeys(
                 [
@@ -107,6 +114,10 @@ class HAActiveCycle:
                     *(
                         state_identity_key(rule.produces, rule.where)
                         for rule in fusion_rules
+                    ),
+                    *(
+                        state_identity_key(node.output.fact_type, node.output.where)
+                        for node in semantic_nodes
                     ),
                 ]
             )
@@ -165,6 +176,15 @@ class HAActiveCycle:
                 )
                 for rule in fusion_rules
             ),
+            *(
+                LossStreamBinding(
+                    "semantic." + node.resolver_id,
+                    "state",
+                    node.output.fact_type,
+                    node.output.where,
+                )
+                for node in semantic_nodes
+            ),
         )
         self._queue = FactRetryQueue(
             self._bindings,
@@ -187,6 +207,12 @@ class HAActiveCycle:
             | {
                 state_identity_key(rule.produces, rule.where): Window(900)
                 for rule in fusion_rules
+            }
+            | {
+                state_identity_key(node.output.fact_type, node.output.where): Window(
+                    900
+                )
+                for node in semantic_nodes
             }
         )
         self._event_buffer = EventOccurrenceBuffer(
@@ -274,6 +300,12 @@ class HAActiveCycle:
         self._cycle_batch: ActiveCycleQueueOwner | None = None
         self._deadlines: list[tuple[str, FusionDeadline]] = []
         self._fusion: FusionCycleOwner | None = None
+        self._semantic_ports = {
+            (node.output.fact_type, node.output.where): preview.producers.bind(
+                node.output, self._read_active
+            )
+            for node in semantic_nodes
+        }
         if fusion_rules:
             input_ports: dict[tuple[str, Location], InputProducer] = {
                 (sensor.fact_type, sensor.where): preview.producers.bind(
@@ -603,6 +635,16 @@ class HAActiveCycle:
                 )
                 if result.unrepresentable or result.producer_contract_violations:
                     _LOGGER.warning("Heima V3 Fusion diagnostics: %s", result)
+            if self._semantic_ports:
+                resolve_room_occupancy_cycle(
+                    self._preview.semantic,
+                    self._coordinator,
+                    lease.state,
+                    self._semantic_ports,
+                    self._forward_fusion,
+                    baseline_target=baseline_target if deadline is None else None,
+                    can_admit_baseline=batch.can_admit_baseline,
+                )
             if (
                 baseline_target is not None
                 and baseline_target not in batch.pending_seed_keys

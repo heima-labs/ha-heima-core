@@ -7,7 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from custom_components.heima.v3.adapters.ha import change_set_snapshot, restart_composition
+from custom_components.heima.v3.adapters.ha import (
+    change_set_snapshot,
+    restart_composition,
+)
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.runtime.change_set_preview import (
@@ -18,6 +21,7 @@ from custom_components.heima.v3.storage.read_composed_generation import (
 )
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
+    _physical_room_change_set,
     _states,
     stage_first_start_change_set,
 )
@@ -47,7 +51,9 @@ def _preview():
 
 
 @pytest.mark.asyncio
-async def test_apply_checks_reviewed_fingerprint_before_sql_and_installs_after_commit(tmp_path):
+async def test_apply_checks_reviewed_fingerprint_before_sql_and_installs_after_commit(
+    tmp_path,
+):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     try:
@@ -86,7 +92,9 @@ async def test_apply_checks_reviewed_fingerprint_before_sql_and_installs_after_c
             assert stored.manifest == manifest
 
         assert (
-            runtime.replay_first_start("op-1", "edit-set-1", "admin-1", preview.impact.fingerprint)
+            runtime.replay_first_start(
+                "op-1", "edit-set-1", "admin-1", preview.impact.fingerprint
+            )
             == manifest
         )
         assert (
@@ -121,7 +129,9 @@ async def test_apply_checks_reviewed_fingerprint_before_sql_and_installs_after_c
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("actor, operation", [("", "op-1"), ("admin-1", "")])
-async def test_apply_requires_actor_and_operation_before_write(tmp_path, actor, operation):
+async def test_apply_requires_actor_and_operation_before_write(
+    tmp_path, actor, operation
+):
     runtime = await start_ha_runtime(tmp_path / "heima.sqlite3")
     try:
         with pytest.raises(ValueError, match="authenticated actor and operation id"):
@@ -138,7 +148,9 @@ async def test_apply_requires_actor_and_operation_before_write(tmp_path, actor, 
 
 
 @pytest.mark.asyncio
-async def test_cancelled_apply_installs_completed_commit_before_rethrow(tmp_path, monkeypatch):
+async def test_cancelled_apply_installs_completed_commit_before_rethrow(
+    tmp_path, monkeypatch
+):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     preview = _preview()
@@ -173,7 +185,10 @@ async def test_cancelled_apply_installs_completed_commit_before_rethrow(tmp_path
             assert stored.manifest == manifest
         assert (
             runtime.replay_first_start(
-                "op-cancelled", "edit-set-cancelled", "admin-1", preview.impact.fingerprint
+                "op-cancelled",
+                "edit-set-cancelled",
+                "admin-1",
+                preview.impact.fingerprint,
             )
             == manifest
         )
@@ -182,11 +197,14 @@ async def test_cancelled_apply_installs_completed_commit_before_rethrow(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_restart_restages_manifest_before_exposing_active_generation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("change_set", (_change_set, _physical_room_change_set))
+async def test_restart_restages_manifest_before_exposing_active_generation(
+    tmp_path, monkeypatch, change_set
+):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     preview = stage_first_start_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=_states())
+        stage_first_start_change_set(change_set(), area_names={}, states=_states())
     )
     try:
         manifest = await runtime.commit_first_start(
@@ -202,17 +220,24 @@ async def test_restart_restages_manifest_before_exposing_active_generation(tmp_p
     try:
         assert restarted.stored_composition is not None
         assert restarted.active_composition is None
-        area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
-        monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+        area_registry = SimpleNamespace(
+            async_get=lambda _hass: SimpleNamespace(areas={})
+        )
+        monkeypatch.setattr(
+            change_set_snapshot, "import_module", lambda _name: area_registry
+        )
         hass = SimpleNamespace(states=_states())
         restart_composition.restage_first_start_composition(hass, restarted)
         assert restarted.active_composition is not None
         assert restarted.active_composition.producers.manifest == manifest
-        assert restarted.active_composition.registry.sensors.by_id["motion"].fact_type == (
-            "occupancy.evidence.motion.motion"
-        )
-        assert restarted.active_composition.registry.actuators.by_id["lamp"].entity_id == (
-            "light.lamp"
+        assert restarted.active_composition.registry.sensors.by_id[
+            "motion"
+        ].fact_type == ("occupancy.evidence.motion.motion")
+        assert restarted.active_composition.registry.actuators.by_id[
+            "lamp"
+        ].entity_id == ("light.lamp")
+        assert len(restarted.active_composition.semantic.state_claims) == (
+            1 if change_set is _physical_room_change_set else 0
         )
     finally:
         await restarted.aclose()
