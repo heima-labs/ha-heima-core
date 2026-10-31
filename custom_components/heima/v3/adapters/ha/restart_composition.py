@@ -10,12 +10,13 @@ from ...runtime.change_set_preview import (
 from ...runtime.core_formula_bootstrap import build_core_formula_registry
 from ...runtime.numeric_interpretation import build_core_unit_conversion_registry
 from ...storage.decode_layer2_actuator import decode_layer2_actuator_definitions
+from ...storage.decode_layer2_context import decode_layer2_context_definitions
 from ...storage.decode_layer2_sensor_inventory import decode_layer2_sensor_inventory
 from ...storage.empty_layer_generation import restage_empty_layer_generation
 from ...storage.layer2_definition_archive import read_layer2_definition_archive
 from ...storage.restage_layer2_layer4_pair import restage_layer2_layer4_pair
 from .binding_reader import HAStateRegistry
-from .change_set_snapshot import snapshot_registry_ha
+from .change_set_snapshot import snapshot_registry_ha, snapshot_registry_ha_with_persons
 from .startup import HAStartupRuntime
 
 
@@ -23,7 +24,7 @@ class _Hass(Protocol):
     states: HAStateRegistry
 
 
-def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime) -> None:
+async def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime) -> None:
     """Install only after every archived layer matches a freshly staged image."""
     stored = runtime.stored_composition
     if stored is None:
@@ -36,7 +37,14 @@ def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime) -> N
         archive, unit_registry=unit_registry, staged_source_units={}
     ).sensors
     actuators = decode_layer2_actuator_definitions(archive).actuators
-    snapshot = snapshot_registry_ha(hass, sensors=sensors, actuators=actuators)
+    persons = decode_layer2_context_definitions(archive).persons
+    snapshot = (
+        await snapshot_registry_ha_with_persons(
+            hass, sensors=sensors, actuators=actuators, persons=persons
+        )
+        if persons
+        else snapshot_registry_ha(hass, sensors=sensors, actuators=actuators)
+    )
     pair = restage_layer2_layer4_pair(
         stored.layers[0],
         stored.layers[2],

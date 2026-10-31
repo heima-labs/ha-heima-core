@@ -81,7 +81,7 @@ async def test_admin_apply_reaches_commit_with_reviewed_fingerprint(monkeypatch)
     registry = object()
     preview = object()
     decoded = SimpleNamespace(
-        definitions=SimpleNamespace(sensors=(), actuators=()), layer5_edits=()
+        definitions=SimpleNamespace(sensors=(), actuators=(), persons=()), layer5_edits=()
     )
     monkeypatch.setattr(apply_websocket, "decode_change_set", lambda _change_set: decoded)
     monkeypatch.setattr(apply_websocket, "snapshot_registry_ha", lambda *_a, **_k: object())

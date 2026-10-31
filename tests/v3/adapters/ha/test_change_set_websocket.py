@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from custom_components.heima.v3.adapters.ha import change_set_snapshot, change_set_websocket
 
 
@@ -27,12 +29,15 @@ class _WebsocketAPI:
         assert schema["change_set"] is dict
         return lambda handler: handler
 
+    def async_response(self, handler):
+        return handler
+
     def require_admin(self, handler):
-        def guarded(hass, connection, message):
+        async def guarded(hass, connection, message):
             if not connection.user.is_admin:
                 connection.send_error(message["id"], "unauthorized", "Admin required")
                 return
-            handler(hass, connection, message)
+            await handler(hass, connection, message)
 
         return guarded
 
@@ -89,38 +94,42 @@ def _request(message_id, edit, *, edits=None):
     }
 
 
-def test_room_add_uses_real_stager_and_ha_area_snapshot(monkeypatch):
+@pytest.mark.asyncio
+async def test_room_add_uses_real_stager_and_ha_area_snapshot(monkeypatch):
     handler, hass = _registered(monkeypatch, areas={"area-living": SimpleNamespace(name="Living")})
     connection = _Connection()
-    handler(
+    await handler(
         hass,
         connection,
         _request(1, _room_edit(ha_area_id="area-living", display_name=None)),
     )
     assert connection.results == [(1, {"errors": []})]
-    handler(hass, connection, _request(2, _room_edit(ha_area_id="missing")))
+    await handler(hass, connection, _request(2, _room_edit(ha_area_id="missing")))
     assert "absent" in connection.results[1][1]["errors"][0]["message"]
 
 
-def test_invalid_room_shape_and_non_admin_reject_before_staging(monkeypatch):
+@pytest.mark.asyncio
+async def test_invalid_room_shape_and_non_admin_reject_before_staging(monkeypatch):
     handler, hass = _registered(monkeypatch)
     admin = _Connection()
-    handler(hass, admin, _request(3, _room_edit(floor=True)))
+    await handler(hass, admin, _request(3, _room_edit(floor=True)))
     assert "field type" in admin.results[0][1]["errors"][0]["message"]
     user = _Connection(admin=False)
-    handler(hass, user, _request(4, _room_edit()))
+    await handler(hass, user, _request(4, _room_edit()))
     assert user.errors[0][:2] == (4, "unauthorized")
     assert user.results == []
 
 
-def test_stored_manifest_cannot_be_validated_before_restage(monkeypatch):
+@pytest.mark.asyncio
+async def test_stored_manifest_cannot_be_validated_before_restage(monkeypatch):
     handler, hass = _registered(monkeypatch, stored=object())
     admin = _Connection()
-    handler(hass, admin, _request(5, _room_edit()))
+    await handler(hass, admin, _request(5, _room_edit()))
     assert admin.errors[0][:2] == (5, "not_ready")
 
 
-def test_sensor_edit_is_validated_with_room_added_in_same_session(monkeypatch):
+@pytest.mark.asyncio
+async def test_sensor_edit_is_validated_with_room_added_in_same_session(monkeypatch):
     handler, hass = _registered(monkeypatch)
     room = _room_edit()
     sensor = {
@@ -142,7 +151,7 @@ def test_sensor_edit_is_validated_with_room_added_in_same_session(monkeypatch):
         },
     }
     connection = _Connection()
-    handler(hass, connection, _request(6, sensor, edits=[room, sensor]))
+    await handler(hass, connection, _request(6, sensor, edits=[room, sensor]))
     assert connection.results == [(6, {"errors": []})]
-    handler(hass, connection, _request(7, sensor, edits=[sensor]))
+    await handler(hass, connection, _request(7, sensor, edits=[sensor]))
     assert "room is not registered" in connection.results[1][1]["errors"][0]["message"]

@@ -19,6 +19,11 @@ from ...runtime.composed_impact import validate_composed_impact_confirmation
 from ...runtime.intake_evidence import CompleteIntakeEvidence
 from ...runtime.previous_cycle import PreviousCycleOwner
 from ...runtime.queue_loss import GlobalQueueLoss
+from ...runtime.reaction_authority import (
+    ConsentAuthorityRequest,
+    GovernanceCommandResult,
+    ReactionAuthorityRequest,
+)
 from ...runtime.recovery_confirmation import PendingRecoveryTransition
 from ...storage.accounting_inventory import AccountingInventory
 from ...storage.composed_generation_writer import ComposedGenerationWriter
@@ -60,6 +65,13 @@ from ...storage.sqlite_global_queue_loss import (
 )
 from ...storage.sqlite_process_interruption import prepare_process_interruption_schema
 from ...storage.sqlite_queue_loss import prepare_queue_loss_schema
+from ...storage.sqlite_reaction_governance import (
+    WriteConsentAuthority,
+    WriteReactionAuthority,
+    append_initial_reactions,
+    prepare_reaction_governance_schema,
+    read_consent_authority,
+)
 from ...storage.sqlite_recovery_checkpoint import (
     StoredCriticalCheckpointEntries,
     prepare_recovery_checkpoint_schema,
@@ -103,6 +115,13 @@ _REQUIRED_TABLES = frozenset(
         "recovery_checkpoint_entities_v2",
         "recovery_checkpoint_targets_v1",
         "recovery_confirmation_requests_v1",
+        "reaction_roots_v1",
+        "reaction_configurations_v1",
+        "reaction_guard_profiles_v1",
+        "reaction_authority_transitions_v1",
+        "household_consent_authority_v1",
+        "reaction_governance_operations_v1",
+        "household_consent_dispositions_v1",
     }
 )
 _REQUIRED_INDEXES = frozenset(
@@ -149,6 +168,7 @@ def _prepare_startup_schema(connection: Connection) -> TransactionResult[None]:
     prepare_retention_time_floor_schema(connection)
     prepare_retention_marker_schema(connection)
     prepare_recovery_checkpoint_schema(connection)
+    prepare_reaction_governance_schema(connection)
     return TransactionResult(
         None,
         not _REQUIRED_TABLES.issubset(present)
@@ -174,6 +194,7 @@ class HAStartupRuntime:
         open_global_epoch: tuple[str, GlobalQueueLoss] | None,
         latest_global_epoch: tuple[str, GlobalQueueLoss] | None,
         current_baseline_identity_keys: frozenset[tuple[str, str]],
+        consent_authority_person_ids: tuple[str, ...],
     ) -> None:
         self._host = host
         self._gate = gate
@@ -183,6 +204,7 @@ class HAStartupRuntime:
         self._open_global_epoch = open_global_epoch
         self._latest_global_epoch = latest_global_epoch
         self._current_baseline_identity_keys = current_baseline_identity_keys
+        self._consent_authority_person_ids = consent_authority_person_ids
         self._cycle_clock = CycleClock(durable_clock_floor)
         self._prehydration_attempted = False
         self._closing_intake: CompleteIntakeEvidence | None = None
@@ -304,7 +326,15 @@ class HAStartupRuntime:
                 preview.registry, manifest=manifest, layer5_edits=preview.layer5_edits
             )
             operation = ConfirmedComposedGenerationWrite(
-                ComposedGenerationWrite(manifest, committed.records, ()),
+                ComposedGenerationWrite(
+                    manifest,
+                    committed.records,
+                    (
+                        lambda connection: append_initial_reactions(
+                            connection, manifest, committed.records[3]
+                        ),
+                    ),
+                ),
                 committed.impact,
                 reviewed_fingerprint,
             )
@@ -338,6 +368,73 @@ class HAStartupRuntime:
                 manifest,
             )
             return manifest
+
+    def _resident_links(self) -> tuple[tuple[str, str], ...]:
+        active = self._active_composition
+        if active is None:
+            return ()
+        return tuple(
+            sorted(
+                (person.ha_person_id, person.ha_user_id)
+                for person in active.registry.persons.persons
+                if person.household_role == "resident" and person.ha_user_id is not None
+            )
+        )
+
+    async def _governance_write(
+        self, operation: Callable[[Connection], tuple[GovernanceCommandResult, bool]]
+    ) -> GovernanceCommandResult:
+        async with self._composition_lock:
+            attempt = self._host.dispatch(
+                "reaction_governance",
+                lambda connection: TransactionResult(*operation(connection)),
+                write_pending=True,
+                retry_failed=True,
+            )
+            try:
+                completion = await self._host.wait(attempt)
+            except BaseException:
+                completion = await self._host.wait(attempt)
+                self._host.settle(attempt, completion, retained=False)
+                raise
+            self._host.settle(attempt, completion, retained=False)
+            if completion.error is not None or completion.value is None:
+                raise RuntimeError(
+                    "Reaction governance transaction failed"
+                ) from completion.error
+            return completion.value
+
+    async def command_reaction_authority(
+        self, request: ReactionAuthorityRequest, *, is_admin: bool
+    ) -> GovernanceCommandResult:
+        if self._active_composition is None:
+            raise ValueError("Committed configuration has not been restaged")
+        operation = WriteReactionAuthority(
+            request, is_admin, self._resident_links(), format_instant(datetime.now(UTC))
+        )
+        return await self._governance_write(operation)
+
+    async def command_consent_authority(
+        self, request: ConsentAuthorityRequest, *, is_admin: bool
+    ) -> GovernanceCommandResult:
+        if self._active_composition is None:
+            raise ValueError("Committed configuration has not been restaged")
+        links = self._resident_links()
+        operation = WriteConsentAuthority(
+            request,
+            is_admin,
+            frozenset(person_id for person_id, _ in links),
+            links,
+            format_instant(datetime.now(UTC)),
+        )
+        result = await self._governance_write(operation)
+        if result.outcome in ("applied", "idempotent_replay"):
+            self._consent_authority_person_ids = request.person_ids
+        return result
+
+    async def consent_authority_person_ids(self) -> tuple[str, ...]:
+        """Serve the committed current projection without SQLite on a panel query."""
+        return self._consent_authority_person_ids
 
     @property
     def durable_clock_floor(self) -> EvidenceInstant | None:
@@ -608,6 +705,7 @@ async def start_ha_runtime(
                     read_current_baseline_identity_keys(
                         connection, read_latest_global_epoch(connection)
                     ),
+                    read_consent_authority(connection)[1],
                 ),
                 False,
             ),
@@ -628,6 +726,7 @@ async def start_ha_runtime(
             open_epoch,
             latest_epoch,
             current_baseline_identity_keys,
+            consent_authority_person_ids,
         ) = read_completion.value
         return HAStartupRuntime(
             host,
@@ -638,6 +737,7 @@ async def start_ha_runtime(
             open_epoch,
             latest_epoch,
             current_baseline_identity_keys,
+            consent_authority_person_ids,
         )
     except BaseException:
         active = host.active

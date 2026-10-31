@@ -30,6 +30,9 @@ class _WebsocketAPI:
         assert schema == {"type": "heima/v3/session"}
         return lambda handler: handler
 
+    def async_response(self, handler):
+        return handler
+
     def async_register_command(self, hass, handler):
         self.commands.append((hass, handler))
 
@@ -47,10 +50,11 @@ def _handler(monkeypatch, stored_composition=None):
     return api.commands[0][1], hass
 
 
-def test_session_uses_authenticated_ha_admin_and_no_client_role(monkeypatch):
+@pytest.mark.asyncio
+async def test_session_uses_authenticated_ha_admin_and_no_client_role(monkeypatch):
     handler, hass = _handler(monkeypatch)
     admin = _Connection(SimpleNamespace(id="ha-admin", is_admin=True))
-    handler(hass, admin, {"id": 7, "role": "resident"})
+    await handler(hass, admin, {"id": 7, "role": "resident"})
     assert admin.results == [
         (
             7,
@@ -65,7 +69,7 @@ def test_session_uses_authenticated_ha_admin_and_no_client_role(monkeypatch):
         )
     ]
     non_admin = _Connection(SimpleNamespace(id="ha-guest", is_admin=False))
-    handler(hass, non_admin, {"id": 8, "role": "administrator"})
+    await handler(hass, non_admin, {"id": 8, "role": "administrator"})
     assert non_admin.results[0][1]["roles"] == []
     assert non_admin.results[0][1]["actor"] == {
         "household_role": "none",
@@ -73,18 +77,52 @@ def test_session_uses_authenticated_ha_admin_and_no_client_role(monkeypatch):
     }
 
 
-def test_session_rejects_missing_authentication_or_unrestaged_manifest(monkeypatch):
+@pytest.mark.asyncio
+async def test_session_rejects_missing_authentication_or_unrestaged_manifest(
+    monkeypatch,
+):
     handler, hass = _handler(monkeypatch)
     anonymous = _Connection(None)
-    handler(hass, anonymous, {"id": 3})
+    await handler(hass, anonymous, {"id": 3})
     assert anonymous.errors[0][:2] == (3, "unauthorized")
     assert anonymous.results == []
 
     handler, hass = _handler(monkeypatch, stored_composition=object())
     admin = _Connection(SimpleNamespace(id="ha-admin", is_admin=True))
-    handler(hass, admin, {"id": 4})
+    await handler(hass, admin, {"id": 4})
     assert admin.errors[0][:2] == (4, "not_ready")
     assert admin.results == []
+
+
+@pytest.mark.asyncio
+async def test_session_resolves_staged_resident_and_explicit_consent_authority(
+    monkeypatch,
+):
+    api = _WebsocketAPI()
+    monkeypatch.setattr(session_websocket, "import_module", lambda _: api)
+    person = SimpleNamespace(ha_person_id="person-1", household_role="resident")
+
+    async def authority_ids():
+        return ("person-1",)
+
+    active = SimpleNamespace(
+        registry=SimpleNamespace(
+            persons=SimpleNamespace(by_user_id={"resident-1": person})
+        )
+    )
+    runtime = SimpleNamespace(
+        stored_composition=object(),
+        active_composition=active,
+        consent_authority_person_ids=authority_ids,
+    )
+    session_websocket.register_session_websocket(object(), runtime)
+    connection = _Connection(SimpleNamespace(id="resident-1", is_admin=False))
+    await api.commands[0][1](object(), connection, {"id": 5})
+    result = connection.results[0][1]
+    assert result["roles"] == ["resident"]
+    assert result["actor"] == {"household_role": "resident", "ha_admin": False}
+    assert result["person_id"] == "person-1"
+    assert result["consent_authority"] is True
 
 
 @pytest.mark.asyncio
@@ -140,6 +178,11 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(
     monkeypatch.setattr(
         heima, "register_apply_websocket", lambda hass, owner: registered.append(owner)
     )
+    monkeypatch.setattr(
+        heima,
+        "register_reaction_governance_websocket",
+        lambda hass, owner: registered.append(owner),
+    )
     scheduled = []
     started = []
 
@@ -162,7 +205,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(
         loop=SimpleNamespace(call_soon_threadsafe=scheduled.append),
     )
     assert await heima.async_setup(hass, {})
-    assert registered == [runtime, runtime, runtime, runtime, runtime]
+    assert registered == [runtime] * 6
     assert hass.data["heima"] is runtime
     preview = object()
     runtime.active_listener(preview)
@@ -198,17 +241,18 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
 
     monkeypatch.setattr(heima, "start_ha_runtime", start)
     restaged = []
-    monkeypatch.setattr(
-        heima,
-        "restage_first_start_composition",
-        lambda hass, owner: restaged.append(owner),
-    )
+
+    async def restage(_hass, owner):
+        restaged.append(owner)
+
+    monkeypatch.setattr(heima, "restage_first_start_composition", restage)
     for name in (
         "register_session_websocket",
         "register_object_websocket",
         "register_validate_edit_websocket",
         "register_preview_websocket",
         "register_apply_websocket",
+        "register_reaction_governance_websocket",
     ):
         monkeypatch.setattr(heima, name, lambda hass, owner: None)
     listeners = {}
@@ -225,5 +269,5 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
     )
     assert await heima.async_setup(hass, {})
     assert restaged == []
-    listeners["started"](None)
+    await listeners["started"](None)
     assert restaged == [runtime]

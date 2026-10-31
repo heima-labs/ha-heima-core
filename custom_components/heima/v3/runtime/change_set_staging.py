@@ -13,6 +13,7 @@ from .declared_context_staging import GuestStayDefaults
 from .fusion_staging import FactRef, FormulaStrategy, FusionRule, Stability
 from .mapping_interpretation import stage_mapping_interpretation
 from .numeric_interpretation import build_core_unit_conversion_registry
+from .person_staging import Person
 from .read_binding_inventory import StagedSensorRead, StateReadBinding
 from .registry_candidate import (
     RegistryCandidate,
@@ -54,6 +55,7 @@ _SENSOR_FIELDS = frozenset(
     }
 )
 _ACTUATOR_FIELDS = frozenset({"actuator_id", "entity_id", "where", "channels"})
+_PERSON_FIELDS = frozenset({"ha_person_id", "household_role", "ha_user_id"})
 _CHANNEL_FIELDS = frozenset(
     {
         "controlled_channel",
@@ -245,6 +247,18 @@ def _actuator(value: object) -> ActuatorDefinition:
     )
 
 
+def _person(value: object) -> Person:
+    row = _record(value, _PERSON_FIELDS, "Person")
+    role = _string(row["household_role"], "Person household role")
+    if role not in ("resident", "guest"):
+        raise ValueError("Person household role must be resident or guest")
+    return Person(
+        _string(row["ha_person_id"], "HA person id"),
+        cast(Literal["resident", "guest"], role),
+        _optional_string(row["ha_user_id"], "Person HA user id"),
+    )
+
+
 def _physical_fusion(value: object) -> FusionRule:
     """Decode the one currently consumed physical-evidence Fusion shape."""
     row = _record(value, _FUSION_FIELDS, "Physical Fusion")
@@ -303,6 +317,7 @@ def decode_change_set(
     sensors: list[SensorDefinition] = []
     fusions: list[FusionRule] = []
     actuators: list[ActuatorDefinition] = []
+    persons: list[Person] = []
     keys: list[tuple[str, str, str]] = []
     changes: list[dict[str, object]] = []
     layer5_edits: list[dict[str, object]] = []
@@ -342,6 +357,11 @@ def decode_change_set(
             if actuator.actuator_id != object_id:
                 raise ValueError("Actuator edit id differs from its definition")
             actuators.append(actuator)
+        elif kind == "person":
+            person = _person(edit["payload"])
+            if person.ha_person_id != object_id:
+                raise ValueError("Person edit id differs from its definition")
+            persons.append(person)
         else:
             raise ValueError("First-install edit kind is not yet supported")
         changes.append(
@@ -363,7 +383,7 @@ def decode_change_set(
         (),
         (),
         tuple(openings),
-        (),
+        tuple(persons),
         tuple(sensors),
         tuple(fusions),
         tuple(actuators),

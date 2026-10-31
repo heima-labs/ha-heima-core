@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from custom_components.heima.v3.adapters.ha import change_set_snapshot, preview_websocket
 
 
@@ -26,12 +28,15 @@ class _WebsocketAPI:
         assert schema == {"type": "heima/v3/change_set/preview", "change_set": dict}
         return lambda handler: handler
 
+    def async_response(self, handler):
+        return handler
+
     def require_admin(self, handler):
-        def guarded(hass, connection, message):
+        async def guarded(hass, connection, message):
             if not connection.user.is_admin:
                 connection.send_error(message["id"], "unauthorized", "Admin required")
                 return
-            handler(hass, connection, message)
+            await handler(hass, connection, message)
 
         return guarded
 
@@ -61,7 +66,8 @@ def _room_change_set():
     }
 
 
-def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(monkeypatch):
+@pytest.mark.asyncio
+async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(monkeypatch):
     api = _WebsocketAPI()
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
 
@@ -77,7 +83,7 @@ def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(monkeyp
     runtime = SimpleNamespace(stored_composition=None, active_composition=None)
     preview_websocket.register_preview_websocket(hass, runtime)
     admin = _Connection()
-    api.handler(hass, admin, {"id": 1, "change_set": _room_change_set()})
+    await api.handler(hass, admin, {"id": 1, "change_set": _room_change_set()})
     result = admin.results[0][1]
     assert result["errors"] == []
     assert result["base_composed_generation_id"] is None
@@ -86,6 +92,6 @@ def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(monkeyp
     assert result["changes"][0]["fields"]["floor"] == {"old": None, "new": 0}
 
     user = _Connection(admin=False)
-    api.handler(hass, user, {"id": 2, "change_set": _room_change_set()})
+    await api.handler(hass, user, {"id": 2, "change_set": _room_change_set()})
     assert user.errors[0][:2] == (2, "unauthorized")
     assert user.results == []

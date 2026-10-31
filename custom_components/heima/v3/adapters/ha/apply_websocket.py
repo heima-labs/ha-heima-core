@@ -11,7 +11,10 @@ from ...runtime.change_set_staging import (
     stage_change_set,
 )
 from .binding_reader import HAStateRegistry
-from .change_set_snapshot import snapshot_registry_ha
+from .change_set_snapshot import (
+    snapshot_registry_ha,
+    snapshot_registry_ha_with_persons,
+)
 from .startup import HAStartupRuntime
 
 
@@ -65,14 +68,21 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                 )
                 return
             decoded = decode_change_set(change_set)
-            registry = stage_change_set(
-                decoded,
-                snapshot_registry_ha(
+            snapshot = (
+                await snapshot_registry_ha_with_persons(
                     hass,
                     sensors=decoded.definitions.sensors,
                     actuators=decoded.definitions.actuators,
-                ),
+                    persons=decoded.definitions.persons,
+                )
+                if decoded.definitions.persons
+                else snapshot_registry_ha(
+                    hass,
+                    sensors=decoded.definitions.sensors,
+                    actuators=decoded.definitions.actuators,
+                )
             )
+            registry = stage_change_set(decoded, snapshot)
             preview = stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
             manifest = await runtime.commit_first_start(
                 preview,

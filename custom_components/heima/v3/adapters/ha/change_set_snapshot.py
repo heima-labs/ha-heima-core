@@ -1,9 +1,11 @@
 """Freeze the HA inputs needed by Layer-2 change-set staging."""
 
 from importlib import import_module
-from typing import Protocol
+from typing import Protocol, cast
 
 from ...runtime.actuator_staging import ActuatorDefinition
+from ...runtime.person_producers import HAPersonSource
+from ...runtime.person_staging import Person
 from ...runtime.registry_candidate import RegistryHASnapshot
 from ...runtime.sensor_staging import SensorDefinition
 from .binding_reader import HAStateRegistry
@@ -12,6 +14,23 @@ from .sensor_unit_snapshot import snapshot_quantitative_state_units
 
 class _Hass(Protocol):
     states: HAStateRegistry
+
+
+class _HAUser(Protocol):
+    id: str
+
+
+class _HAAuth(Protocol):
+    async def async_get_users(self) -> list[_HAUser]: ...
+
+
+class _PersonCollection(Protocol):
+    def async_items(self) -> list[dict[str, object]]: ...
+
+
+class _HassWithPersons(_Hass, Protocol):
+    auth: _HAAuth
+    data: dict[str, tuple[_PersonCollection, _PersonCollection, object]]
 
 
 def snapshot_registry_ha(
@@ -37,4 +56,56 @@ def snapshot_registry_ha(
         frozenset(),
         entity_names,
         snapshot_quantitative_state_units(hass.states, sensors),
+    )
+
+
+async def snapshot_registry_ha_with_persons(
+    hass: _Hass,
+    *,
+    sensors: tuple[SensorDefinition, ...],
+    actuators: tuple[ActuatorDefinition, ...],
+    persons: tuple[Person, ...],
+) -> RegistryHASnapshot:
+    """Read HA's Person/entity registries and authenticated user ids once."""
+    base = snapshot_registry_ha(hass, sensors=sensors, actuators=actuators)
+    if not persons:
+        return base
+    person_hass = cast(_HassWithPersons, hass)
+    collections = person_hass.data.get("person")
+    if collections is None:
+        raise ValueError("HA Person registry is unavailable")
+    items = {
+        cast(str, item["id"]): item
+        for collection in collections[:2]
+        for item in collection.async_items()
+    }
+    entity_registry = import_module("homeassistant.helpers.entity_registry")
+    registered = entity_registry.async_get(person_hass).entities.values()
+    entities = {
+        entry.unique_id: entry.entity_id
+        for entry in registered
+        if entry.domain == "person" and entry.platform == "person"
+    }
+    if any(
+        person.ha_person_id not in items or person.ha_person_id not in entities
+        for person in persons
+    ):
+        raise ValueError("Classified Person is absent from HA Person/entity registry")
+    sources = tuple(
+        HAPersonSource(
+            person.ha_person_id,
+            entities[person.ha_person_id],
+            len(cast(list[str], items[person.ha_person_id]["device_trackers"])),
+        )
+        for person in persons
+    )
+    users = await person_hass.auth.async_get_users()
+    return RegistryHASnapshot(
+        base.area_names,
+        sources,
+        frozenset(user.id for user in users),
+        base.calendar_ids,
+        base.actuator_entity_names,
+        base.sensor_state_units,
+        base.solar_observer_location_fingerprint,
     )

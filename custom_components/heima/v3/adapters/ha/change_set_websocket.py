@@ -6,7 +6,10 @@ from typing import Protocol, TypedDict
 from ...runtime.change_set_preview import stage_change_set_preview
 from ...runtime.change_set_staging import decode_change_set, stage_change_set
 from .binding_reader import HAStateRegistry
-from .change_set_snapshot import snapshot_registry_ha
+from .change_set_snapshot import (
+    snapshot_registry_ha,
+    snapshot_registry_ha_with_persons,
+)
 from .startup import HAStartupRuntime
 
 
@@ -35,7 +38,7 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
     """Validate an edit in its session change set against one candidate."""
     websocket_api = import_module("homeassistant.components.websocket_api")
 
-    def validate_edit(_hass: object, connection: _Connection, message: _Message) -> None:
+    async def validate_edit(_hass: object, connection: _Connection, message: _Message) -> None:
         if runtime.stored_composition is not None and runtime.active_composition is None:
             connection.send_error(
                 message["id"], "not_ready", "Committed configuration has not been restaged"
@@ -46,14 +49,21 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
             return
         try:
             decoded = decode_change_set(message["change_set"], target_edit=message["edit"])
-            registry = stage_change_set(
-                decoded,
-                snapshot_registry_ha(
+            snapshot = (
+                await snapshot_registry_ha_with_persons(
                     hass,
                     sensors=decoded.definitions.sensors,
                     actuators=decoded.definitions.actuators,
-                ),
+                    persons=decoded.definitions.persons,
+                )
+                if decoded.definitions.persons
+                else snapshot_registry_ha(
+                    hass,
+                    sensors=decoded.definitions.sensors,
+                    actuators=decoded.definitions.actuators,
+                )
             )
+            registry = stage_change_set(decoded, snapshot)
             stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
         except (TypeError, ValueError) as error:
             edit = message["edit"]
@@ -72,5 +82,5 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
         hass,
         websocket_api.websocket_command(
             {"type": "heima/v3/change_set/validate_edit", "edit": dict, "change_set": dict}
-        )(websocket_api.require_admin(validate_edit)),
+        )(websocket_api.require_admin(websocket_api.async_response(validate_edit))),
     )

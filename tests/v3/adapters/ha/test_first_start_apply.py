@@ -51,7 +51,7 @@ async def test_direct_routine_preview_commit_and_restart_are_identical(tmp_path,
     try:
         area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
         monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
-        restart_composition.restage_first_start_composition(
+        await restart_composition.restage_first_start_composition(
             SimpleNamespace(states=_states()), restarted
         )
         assert restarted.active_composition is not None
@@ -264,7 +264,7 @@ async def test_restart_restages_manifest_before_exposing_active_generation(
             change_set_snapshot, "import_module", lambda _name: area_registry
         )
         hass = SimpleNamespace(states=_states())
-        restart_composition.restage_first_start_composition(hass, restarted)
+        await restart_composition.restage_first_start_composition(hass, restarted)
         assert restarted.active_composition is not None
         assert restarted.active_composition.producers.manifest == manifest
         assert restarted.active_composition.registry.sensors.by_id[

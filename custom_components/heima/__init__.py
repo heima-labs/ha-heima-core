@@ -12,6 +12,9 @@ from .v3.adapters.ha.binding_reader import HAStateRegistry
 from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocket
 from .v3.adapters.ha.object_websocket import register_object_websocket
 from .v3.adapters.ha.preview_websocket import register_preview_websocket
+from .v3.adapters.ha.reaction_governance_websocket import (
+    register_reaction_governance_websocket,
+)
 from .v3.adapters.ha.restart_composition import restage_first_start_composition
 from .v3.adapters.ha.session_websocket import register_session_websocket
 from .v3.adapters.ha.startup import start_ha_runtime
@@ -53,6 +56,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         register_validate_edit_websocket(hass, runtime)
         register_preview_websocket(hass, runtime)
         register_apply_websocket(hass, runtime)
+        register_reaction_governance_websocket(hass, runtime)
     except Exception:
         await runtime.aclose()
         _LOGGER.exception("Heima V3 websocket registration failed")
@@ -81,14 +85,14 @@ async def async_setup(hass: _Hass, config: object) -> bool:
     if runtime.stored_composition is not None:
         if getattr(hass, "is_running", False):
             try:
-                restage_first_start_composition(hass, runtime)
+                await restage_first_start_composition(hass, runtime)
             except Exception:
                 _LOGGER.exception("Heima V3 stored composition restage failed")
         else:
 
-            def restage_when_started(_event: object) -> None:
+            async def restage_when_started(_event: object) -> None:
                 try:
-                    restage_first_start_composition(hass, runtime)
+                    await restage_first_start_composition(hass, runtime)
                 except Exception:
                     _LOGGER.exception("Heima V3 stored composition restage failed")
 
