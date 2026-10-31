@@ -41,23 +41,25 @@ CA4 alignment in `CA4_RECONCILIATION.md`, and acceptance criteria in
   is reconciled in `CA4_RECONCILIATION.md`.
 - P-16 order: I1 → I2 → I3 → I4, integrating existing modules before extending.
   The I3 review accepted I3; the I4 decomposition was approved in `0db0931d`.
-  I4b and I4c are complete; CA4-170 closed
+  I4b and I4c are accepted; I4c's isolated HA lab gate passed. CA4-170 closed
   `clarifications/I4_ROUTINE_MEMBER_BOUND.md`. The approved I4i HA-entity plan
   was committed separately as `bdabfea5`.
 
-## Current slice — I4c authority and consent lifecycle, awaiting review
+## Current slice — I4d trusted manual edge and hold admission
 
-The approved decomposition below remains the dependency order. I4c implements
-authority and consent lifecycle in the existing writer/manifest path and keeps
-session role lookup on a committed in-memory projection. Focused tests,
-Ruff, mypy and code-economy checks passed. P-14 coverage includes a decision
-table, boundary cases, MC/DC, a Hypothesis property and fresh mutmut on the
-authority/consent transitions: 654 generated, 628 killed, 26 reviewed
-equivalent survivors (`testing/I4C_MUTATION_EQUIVALENCES.md`). Final full V3
-suite: 4,574 passed. The isolated HA V3 lab acceptance has not run because
-no lab admin/resident tokens are available in the environment; its promotion,
-resident consent, disablement and denial checks remain for review. No HA
-command path is enabled by I4c. Stop for developer review before I4d.
+The approved decomposition below remains the dependency order. I4c lab
+acceptance passed on a fresh, isolated port-18823 generation: admin promotion,
+authorized resident consent, disablement, stale precondition, non-admin and
+unauthorized denials, idempotent replay, and zero light service calls from
+promotion alone. The prior lab database was preserved and restored because
+first-start apply cannot add a Person to an existing generation. Both temporary
+tokens were revoked and rejected, the temporary Person and users were deleted,
+and the private credential files were removed. I4c code verification remains
+4,574 V3 tests, Ruff/mypy/code-economy checks, and mutmut 654 generated / 628
+killed / 26 reviewed equivalent (`testing/I4C_MUTATION_EQUIVALENCES.md`).
+Next implement I4d, I4e and I4f in order; stop for review. If HA does not
+expose proof sufficient for Layer 0 §5.1.1 trusted manual origin, write a
+clarification and stop I4d.
 
 1. **I4a — channel catalog and housekeeping complete.** Spec: Layer 2 §6.1 (CA4-168),
    Layer 0 §5.1.1.1, Layer 5 §6.0. Consume `change_set_staging.py`,
@@ -87,7 +89,10 @@ command path is enabled by I4c. Stop for developer review before I4d.
    other facets/targets. Lab: websocket preview/apply one notification-only
    direct room Reaction, then query it and the guard profile after restart;
    wrong target, adapter, permission and base reject in focused tests or lab.
-3. **I4c — authority and consent lifecycle complete, lab check pending.** Spec: Layer 5 §4.2 and §4.0,
+   `reaction_presentation.py` and `reaction_descriptor_labels.py` have no
+   production importer. Consume them in I4i automation-state entity names or
+   remove them during I4i.
+3. **I4c — authority and consent lifecycle complete and lab accepted.** Spec: Layer 5 §4.2 and §4.0,
    Layer 8 §§4, 13; Layer 2 Person §2.8. Consume the existing HA websocket
    admin boundary, `person_staging.py`, composed manifest/storage path and
    I4b Reaction plan. Add exact authority/consent transitions and their
@@ -142,10 +147,9 @@ command path is enabled by I4c. Stop for developer review before I4d.
 
 ## Next action
 
-Stop for developer review after I4c, before the first HA command path. If lab
-credentials become available, run the I4c lab checks listed above. I4d must not infer a
-trusted manual origin from HA context alone; if §5.1.1 and HA's actual fields
-leave that proof unavailable, write a clarification and stop that slice.
+Implement I4d–I4f. Stop for developer review after I4f. I4d must not infer trusted manual origin from HA context alone; if
+§5.1.1 and HA's actual fields leave proof unavailable, write a clarification
+and stop that slice.
 
 ## Known open work and limitations (not decisions)
 
@@ -163,7 +167,7 @@ None currently. `clarifications/I4_ROUTINE_MEMBER_BOUND.md` is closed by CA4-170
 ## Recently completed (newest first)
 
 - I4c: Reaction authority/consent persistence and HA governance commands;
-  full suite 4,574 passed, lab check pending (69 → 69).
+  full suite 4,574 passed and isolated lab accepted (69 → 69).
 - I4b: direct Reaction staging and core light translation; first-install lab passed.
 - I4a: CA4-168 light channel and lab observation path; casa duplicate removed (70 → 69).
 - I4 planning: CA4-168/169 reconciliation and dependency-ordered slice plan; no code.
