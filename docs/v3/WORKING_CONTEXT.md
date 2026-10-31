@@ -35,9 +35,9 @@ CA4 alignment in `CA4_RECONCILIATION.md`, and acceptance criteria in
   final full V3 suite passed: 4,574 tests. Test-only-reachable modules:
   69 → 69. Guard count: 684.
 - Planning (read only): `../ha-heima-component-v3-planning`, branch
-  `feat/v3-planning`, HEAD `7d5dba97`. CA4-168/169/170 define the Initial-V3
+  `feat/v3-planning`, HEAD `1ed62adc`. CA4-168/169/170 define the Initial-V3
   light channel, translation, sole vacancy-delay permission and eight-member
-  routine bundle limit. Their status
+  routine bundle limit; CA4-171 tracks trusted HA manual origin before I5. Their status
   is reconciled in `CA4_RECONCILIATION.md`.
 - P-16 order: I1 → I2 → I3 → I4, integrating existing modules before extending.
   The I3 review accepted I3; the I4 decomposition was approved in `0db0931d`.
@@ -45,7 +45,7 @@ CA4 alignment in `CA4_RECONCILIATION.md`, and acceptance criteria in
   `clarifications/I4_ROUTINE_MEMBER_BOUND.md`. The approved I4i HA-entity plan
   was committed separately as `bdabfea5`.
 
-## Current slice — I4d trusted manual-origin clarification
+## Current slice — I4d origin-independent divergence hold
 
 The approved decomposition below remains the dependency order. I4c lab
 acceptance passed on a fresh, isolated port-18823 generation: admin promotion,
@@ -57,13 +57,15 @@ tokens were revoked and rejected, the temporary Person and users were deleted,
 and the private credential files were removed. I4c code verification remains
 4,574 V3 tests, Ruff/mypy/code-economy checks, and mutmut 654 generated / 628
 killed / 26 reviewed equivalent (`testing/I4C_MUTATION_EQUIVALENCES.md`).
-I4d stopped before code changes. Installed HA 2026.6.3 `Context`, service
-events and `State` expose no non-forgeable marker for a direct authenticated
-device command; `ServiceRegistry.async_call` accepts a caller-supplied
-`Context(user_id=..., parent_id=None)`. A matched service/state event therefore
-does not meet Layer 0 §5.1.1's trusted manual-origin rule. The concrete gap and
-resolution question are in `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md`.
-I4e/I4f have not started because the approved order depends on I4d.
+The developer approved I4d's origin-independent hold path. After a confirmed
+Heima target, a qualifying differing non-Heima edge opens a fixed-duration
+hold with origin `unknown` and proof `none`; it still blocks admission.
+Implement detection, expiry, observation-break/restart behavior and a frozen
+view. Manual attribution and `actuator.manual_control` stay disabled; no HA
+context heuristic. `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` closes I4
+and refers trusted manual origin to CA4-171 before I5. The two I2b
+manual-forwarding mutants remain deferred until a manual ingress exists.
+I4e/I4f follow I4d; stop for review after I4f.
 
 1. **I4a — channel catalog and housekeeping complete.** Spec: Layer 2 §6.1 (CA4-168),
    Layer 0 §5.1.1.1, Layer 5 §6.0. Consume `change_set_staging.py`,
@@ -105,18 +107,17 @@ I4e/I4f have not started because the approved order depends on I4d.
    Person/consent-authority bindings required for this Reaction. Lab: admin
    promotion, authorized resident consent, disablement, stale-operation and
    non-admin/unauthorized denials; verify no command from promotion alone.
-4. **I4d — trusted manual edge and hold admission (blocked on origin proof).** Spec: Layer 0
+4. **I4d — divergence hold with unknown origin.** Spec: Layer 0
    §§5.1.1–5.1.1.1, 6.1–6.4; Layer 5 §6.0. Consume
    `actuator_observation_cycle_owner.py`, `actuator_observation_cycle_ingress.py`,
    `manual_control_edge_bridge.py`, `manual_control_event.py`,
-   `event_cycle_ingress.py` and the I4a channel reader. Add only the trusted HA
-   origin proof and hold owner/binding needed by `active_cycle.py` and later
-   ApplyStep admission. Before enabling manual ingress, kill the two deferred
-   I2b failed-forwarding mutants with behavioral tests for continuity failure.
-   Lab: a verified manual light change creates the exact event and hold; an
-   unknown-origin change does not claim manual authority; a held channel blocks
-   Heima action. Restart clears the live hold, and its first observation cannot
-   create a false manual edge or hold (§6.3).
+   `event_cycle_ingress.py` and the I4a channel reader. Add the origin-independent
+   hold owner/binding needed by `active_cycle.py` and later ApplyStep admission.
+   Manual ingress and its two I2b forwarding mutants remain deferred to CA4-171.
+   Lab: after a confirmed Heima target, an external light change opens an
+   unknown/none hold that blocks Heima override, then expires after
+   `hold_duration`; restart clears it and first observation creates no false
+   hold (§6.3).
 5. **I4e — frozen decision and guarded trigger.** Spec: Layer 4 §5.1;
    Layer 5 §§3.2, 5.1–5.2, 6.0 and §7 routine trigger; Layer 0 §4.1.
    Consume `active_cycle.py`, `semantic_occupancy_cycle.py`, the frozen
@@ -151,8 +152,8 @@ I4e/I4f have not started because the approved order depends on I4d.
 
 ## Next action
 
-Resolve `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` with the developer/Claude.
-Then implement I4d–I4f in order and stop for developer review after I4f.
+Implement I4d–I4f in order and stop for developer review after I4f. Apply
+P-14 to I4d safety/temporal logic. Do not add manual attribution in I4.
 
 ## Known open work and limitations (not decisions)
 
@@ -165,8 +166,7 @@ Then implement I4d–I4f in order and stop for developer review after I4f.
 
 ## Open decisions
 
-I4d trusted manual origin: generic HA event/state contexts do not prove a
-direct authenticated device command. See `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md`.
+No I4 decision remains open. CA4-171 tracks trusted HA manual origin for I5.
 `clarifications/I4_ROUTINE_MEMBER_BOUND.md` is closed by CA4-170.
 
 ## Recently completed (newest first)

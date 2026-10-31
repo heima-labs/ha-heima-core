@@ -1,4 +1,4 @@
-# I4d: trusted manual origin from Home Assistant
+# I4d: trusted manual origin from Home Assistant — closed for I4
 
 ## Contract and observed boundary
 
@@ -31,11 +31,16 @@ authenticated-command proof. Heima's existing websocket connection does know
 its authenticated user, but it sees only Heima commands, not generic HA device
 commands. No core-approved physical-control adapter is staged.
 
-## Decision needed
+## Approved resolution for I4 (2026-10-31)
 
-Which trusted ingress should cover ordinary HA manual device control? A
-dedicated Heima authenticated command would prove only calls routed through
-that new command; covering HA's generic controls needs a supported HA hook that
-exposes authenticated entry provenance, or a spec-approved narrower trust rule.
-Until the boundary is defined, I4d must keep manual attribution disabled.
-I4e and I4f remain unstarted because the approved slice order depends on I4d.
+Layer 0 §6/§6.2 activates a divergence hold after a qualifying differing edge
+from a confirmed Heima target **independent of origin**. I4d uses
+`HoldOrigin="unknown"` and `HoldOriginProof="none"` for every non-Heima change.
+It implements detection, fixed-duration release, restart/observation-break
+rules and the frozen admission view without inferring manual origin from HA
+context. It emits no `actuator.manual_control` event. The two deferred I2b
+manual-forwarding mutants remain deferred until a manual ingress exists.
+
+The trusted HA manual-origin rule remains open for learning and correction
+evidence before I5; planning CA4-171 (`1ed62adc`) owns that decision. This
+clarification closes only the I4 hold path and makes no Layer 0 spec change.
