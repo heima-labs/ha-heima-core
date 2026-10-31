@@ -45,7 +45,7 @@ CA4 alignment in `CA4_RECONCILIATION.md`, and acceptance criteria in
   `clarifications/I4_ROUTINE_MEMBER_BOUND.md`. The approved I4i HA-entity plan
   was committed separately as `bdabfea5`.
 
-## Current slice — I4d trusted manual edge and hold admission
+## Current slice — I4d trusted manual-origin clarification
 
 The approved decomposition below remains the dependency order. I4c lab
 acceptance passed on a fresh, isolated port-18823 generation: admin promotion,
@@ -57,9 +57,13 @@ tokens were revoked and rejected, the temporary Person and users were deleted,
 and the private credential files were removed. I4c code verification remains
 4,574 V3 tests, Ruff/mypy/code-economy checks, and mutmut 654 generated / 628
 killed / 26 reviewed equivalent (`testing/I4C_MUTATION_EQUIVALENCES.md`).
-Next implement I4d, I4e and I4f in order; stop for review. If HA does not
-expose proof sufficient for Layer 0 §5.1.1 trusted manual origin, write a
-clarification and stop I4d.
+I4d stopped before code changes. Installed HA 2026.6.3 `Context`, service
+events and `State` expose no non-forgeable marker for a direct authenticated
+device command; `ServiceRegistry.async_call` accepts a caller-supplied
+`Context(user_id=..., parent_id=None)`. A matched service/state event therefore
+does not meet Layer 0 §5.1.1's trusted manual-origin rule. The concrete gap and
+resolution question are in `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md`.
+I4e/I4f have not started because the approved order depends on I4d.
 
 1. **I4a — channel catalog and housekeeping complete.** Spec: Layer 2 §6.1 (CA4-168),
    Layer 0 §5.1.1.1, Layer 5 §6.0. Consume `change_set_staging.py`,
@@ -101,7 +105,7 @@ clarification and stop I4d.
    Person/consent-authority bindings required for this Reaction. Lab: admin
    promotion, authorized resident consent, disablement, stale-operation and
    non-admin/unauthorized denials; verify no command from promotion alone.
-4. **I4d — trusted manual edge and hold admission.** Spec: Layer 0
+4. **I4d — trusted manual edge and hold admission (blocked on origin proof).** Spec: Layer 0
    §§5.1.1–5.1.1.1, 6.1–6.4; Layer 5 §6.0. Consume
    `actuator_observation_cycle_owner.py`, `actuator_observation_cycle_ingress.py`,
    `manual_control_edge_bridge.py`, `manual_control_event.py`,
@@ -147,9 +151,8 @@ clarification and stop I4d.
 
 ## Next action
 
-Implement I4d–I4f. Stop for developer review after I4f. I4d must not infer trusted manual origin from HA context alone; if
-§5.1.1 and HA's actual fields leave proof unavailable, write a clarification
-and stop that slice.
+Resolve `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` with the developer/Claude.
+Then implement I4d–I4f in order and stop for developer review after I4f.
 
 ## Known open work and limitations (not decisions)
 
@@ -162,7 +165,9 @@ and stop that slice.
 
 ## Open decisions
 
-None currently. `clarifications/I4_ROUTINE_MEMBER_BOUND.md` is closed by CA4-170.
+I4d trusted manual origin: generic HA event/state contexts do not prove a
+direct authenticated device command. See `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md`.
+`clarifications/I4_ROUTINE_MEMBER_BOUND.md` is closed by CA4-170.
 
 ## Recently completed (newest first)
 
