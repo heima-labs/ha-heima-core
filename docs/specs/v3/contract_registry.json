@@ -165,13 +165,13 @@
     {
       "id": "L5-REACTION-GUARDS",
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
-      "heading": "3.2 Reaction guard capabilities and profiles",
+      "heading": "Guard capabilities and descriptor guard contracts",
       "depends_on": []
     },
     {
       "id": "L5-PROGRAM-EVALUATOR",
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
-      "heading": "3.2 Reaction guard capabilities and profiles",
+      "heading": "Step-programmed evaluation",
       "depends_on": ["L5-DESCRIPTOR-PLAN", "L4-DECISION-SNAPSHOT"]
     },
     {
@@ -219,7 +219,7 @@
     {
       "id": "L5-REACTION-AUTHORITY",
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
-      "heading": "4.2 `ConfiguredReaction` configuration and authority lifecycle",
+      "heading": "Authority modes and resident consent",
       "depends_on": ["L5-REACTION-GUARDS", "L2-PERSONS"]
     },
     {
@@ -321,7 +321,7 @@
     {
       "id": "L5-SOLAR-SHADING",
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
-      "heading": "7. Initial V3 descriptors",
+      "heading": "7.0.1 `environment.solar_shading`",
       "depends_on": ["L0-TIMING", "L2-NUMERIC-HYSTERESIS", "L2-ACTUATOR-EXPOSURE"]
     },
     {
@@ -369,19 +369,19 @@
     {
       "id": "L5-TRANSLATION-DELAY-PERMISSION",
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
-      "heading": "6. Action admissibility and execution",
+      "heading": "`ApplyStep` and core translation table",
       "depends_on": ["L5-ROOM-RETURN-DELAY", "L5-REACTION-AUTHORITY"]
     },
     {
       "id": "L5-ROOM-VACANCY-ROUTINE",
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
-      "heading": "7. Initial V3 descriptors",
+      "heading": "7.0.4 `routine.actuation_bundle`",
       "depends_on": ["L5-ROOM-RETURN-DELAY", "L5-TIMING-MODEL-BINDING", "L5-TRIGGER-DELAY-SLOT", "L5-TRANSLATION-DELAY-PERMISSION"]
     },
     {
       "id": "L5-TIMING-MODEL-BINDING",
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
-      "heading": "4.2 `ConfiguredReaction` configuration and authority lifecycle",
+      "heading": "Timing-model binding",
       "depends_on": ["L3-FUTURE-STATE-FRACTION", "L5-FRACTION-DELAY-SELECTOR", "L5-REACTION-AUTHORITY"]
     },
     {
@@ -393,13 +393,13 @@
     {
       "id": "L5-PROPOSAL-CANDIDATE-KINDS",
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
-      "heading": "3. One Reaction-descriptor mechanism",
+      "heading": "Proposal candidate kinds",
       "depends_on": ["L5-PROPOSAL-SUPPORTING-EVIDENCE"]
     },
     {
       "id": "L5-REACTION-ARTIFACT-ADOPTION",
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
-      "heading": "4.2 `ConfiguredReaction` configuration and authority lifecycle",
+      "heading": "Serving-artifact adoption",
       "depends_on": ["L5-PROPOSAL-CANDIDATE-KINDS", "L5-TIMING-MODEL-BINDING", "L5-REACTION-AUTHORITY"]
     },
     {
@@ -453,7 +453,7 @@
     {
       "id": "L5-AIR-EXTRACTION",
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
-      "heading": "7. Initial V3 descriptors",
+      "heading": "7.0.3 `environment.air_extraction`",
       "depends_on": ["L5-DESCRIPTOR-PLAN", "L5-PROGRAM-EVALUATOR", "L5-STEP-SLOT", "L2-ACTUATOR-CHANNEL", "L0-CHANNEL-STATE", "L0-WINDOW"]
     },
     {
@@ -693,7 +693,7 @@
     {
       "id": "L5-MANAGED-RESUMPTION",
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
-      "heading": "3.2 Reaction guard capabilities and profiles",
+      "heading": "Normal exit and managed-episode resumption",
       "depends_on": ["L0-MANAGED-EPISODE", "L0-RETRY-QUEUE", "L5-REACTION-AUTHORITY"]
     },
     {

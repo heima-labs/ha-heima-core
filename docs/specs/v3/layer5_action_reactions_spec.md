@@ -71,6 +71,8 @@ A new descriptor is justified only when the common contract cannot express its p
 relation profile, guard set, action capability, effect contract or safety limits without weakening
 meaning, safety or hot-path performance. Otherwise it extends the existing typed vocabulary.
 
+#### Proposal candidate kinds
+
 Before a Reaction-descriptor-specific payload is considered, the frozen core `ProposalCandidateKindRegistry`
 validates the outer candidate contract. It is the sole owner of a candidate kind and its semantic
 schema version; it is bootstrap-frozen, not administrator-configurable or open to extensions, and is
@@ -237,6 +239,8 @@ follows the composed-generation impact rule (Layer 0 §4.7, §4.2) and is never 
 profile.
 
 ### 3.2 Reaction guard capabilities and profiles
+
+#### Guard capabilities and descriptor guard contracts
 
 `ReactionGuard*` is the sole common guard mechanism for every Reaction descriptor,
 including environmental, security and routine descriptors. A capability describes
@@ -594,6 +598,8 @@ generation with no relation profile, the descriptor supplies the whole
 non-guard plan grammar and its exact `direct_guard_contract` supplies guard
 capabilities. The same compiler and evaluator validate both origins.
 
+#### Step-programmed evaluation
+
 For a step-programmed descriptor, `program_evaluator` is required and is the
 developer-implemented, core-registered pure `evaluate_program` specialization
 for that exact descriptor version. Its `evaluation_plan_compiler` persists
@@ -710,6 +716,8 @@ class ReactionNormalExitResult:
     evidence_fingerprint: str | None
 ```
 
+#### Normal exit and managed-episode resumption
+
 `normal_exit_contract` is the versioned, core-owned terminal rule used by
 the descriptor's `evaluate_program` implementation. Layer 5 never invokes it as
 a second action evaluator. It examines one active Reaction activation, its
@@ -822,6 +830,8 @@ accepts the compiled evaluator's terminal result and submits an authorized
 terminal result to Layer 0; the
 result closes only that activation, not the configured Reaction's future
 eligibility. It is not a separate trigger, `HouseFact`, or admin command.
+
+#### Persisted descriptor generation and admission applicability
 
 The persisted descriptor generation contains only descriptor/version references and canonical data.
 Compiled callables exist only in the frozen in-memory generation. A persisted pending
@@ -1425,6 +1435,8 @@ to the separate configured-Reaction lifecycle and never rewrite its proposal or 
 
 ### 4.2 `ConfiguredReaction` configuration and authority lifecycle
 
+#### Configuration aggregate and evaluation plan
+
 `ConfiguredReaction` is the persisted Layer-5 policy aggregate, never a `HouseFact` and never a
 descriptor-specific runtime object. It gives both `admin_direct` and `learner_proposal` authoring one
 common identity, immutable configuration history, evaluation plan and action protocol. The only
@@ -1566,6 +1578,8 @@ semantic episode only request another evaluation of that same plan. The
 current activation id prevents repeated qualifying cycles from starting
 another program.
 
+#### Timing-model binding
+
 `timing_model_binding` is present only for a descriptor-version-declared
 model-backed delay path. The descriptor registry fixes each legal
 `timing_path_id`, its trigger/intent applicability and one-binding limit;
@@ -1615,6 +1629,8 @@ Completion of Layer-3 shadow alone never populates that adoption state or
 grants automatic action. Initial model-backed use follows the existing
 candidate/review or admin-direct staging, notification-only, admin promotion
 and descriptor-required consent gates.
+
+#### Serving-artifact adoption
 
 For each descriptor-declared serving artifact role, the current adopted revision is the last
 committed `ReactionArtifactAdoptionTransition` for the current Reaction
@@ -1683,6 +1699,8 @@ revision or auto-adopts an unrecorded newer one. A change between an adopted
 forecast and the seed, or between adopted revisions, recalculates only
 pending work from its original trigger anchor under §6.0; no completed step
 is replayed.
+
+#### Generations, catalog, revalidation and removal
 
 For a descriptor that declares Reaction guards, the plan additionally retains one exact
 guard-profile generation/fingerprint and canonical required capability refs. Both guard-profile fields
@@ -1788,6 +1806,8 @@ explainable. A `reaction_id` is never assigned to another root. Restoring a remo
 configuration and a catalog entry, in `notification_only` with no inherited authority, consent or
 adoption; for a learner-origin Reaction the configuration must equal a committed one, so restore is
 never a semantic edit.
+
+#### Authority modes and resident consent
 
 Every new configuration generation starts `notification_only`, with administrative action authorization
 disabled and household consent unset/disabled. Authority changes are immutable append-only
@@ -2871,6 +2891,8 @@ an earlier value still holds. Event-fact retry is idempotent by Layer 0 §4.5, w
 if HA accepted a notification just before a crash but its acknowledgement was not recorded,
 Layer 6 may repeat it. No generic actuator hazard class or `critical` severity is inferred here.
 
+#### Whole-cycle arbitration and member admissibility
+
 Arbitration is a bounded, whole-cycle pass, independent of registration or evaluation order:
 
 1. Evaluate every enabled Reaction against one frozen `DecisionSnapshot`. For each `eligible`
@@ -2950,6 +2972,8 @@ sends every typed occurrence to that tracker and never selects user-visible bind
 Before it executes any command, Layer 5 performs the complete member-by-member admissibility pass
 against the same immutable snapshot. Thus a known hold, capability, physical-state, dwell or safety
 failure on one member prevents the entire bundle: no known-invalid partial execution is permitted.
+
+#### `ApplyStep` and core translation table
 
 An admitted bundle yields one ordered `ApplyStep` per member, each addressing exactly one Layer-2
 `actuator_id` and registered `controlled_channel`; the runtime resolves that member's sole HA endpoint.
@@ -3409,6 +3433,10 @@ a descriptor with a declared timing path whose fallback is a staged seed also de
 descriptor with a `safe_direction_intents` entry (`environment.external_exchange`,
 `environment.air_extraction`, `safety.weather_protection`) also declares `coalesced_identical_target`:
 
+### 7.0 Trigger-driven and step-programmed descriptors
+
+#### 7.0.1 `environment.solar_shading`
+
 - `environment.solar_shading`: one compatible cover endpoint associated with the subject opening;
   intents `increase_shading`/`decrease_shading`; objectives `limit_solar_gain`,
   `admit_solar_gain`, and `admit_daylight` only with indoor illuminance; mandatory hysteresis and
@@ -3468,6 +3496,9 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   `precipitation` binding is rejected at staging; for an interior blind (`is_external=False`) the
   variant is `default` and neither is required. If the awning is also protected by a
   `safety.weather_protection` Reaction, those two bindings must reference its hazard states (§7.4).
+
+#### 7.0.2 `environment.external_exchange`
+
 - `environment.external_exchange`: one compatible opening endpoint; intents
   `open_for_exchange`/`close_to_retain`; purposes `thermal`, `air_quality`, or `hygrometric`;
   automatic opening requires the purpose's applicable opening-security, precipitation, wind,
@@ -3519,6 +3550,9 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   `thermal_bounds`. Its required capabilities are exactly those four. A companion Reaction with
   trigger `True -> False`, objective `limit_thermal_exchange` and `close_to_retain` stages with no
   required guard binding.
+
+#### 7.0.3 `environment.air_extraction`
+
 - `environment.air_extraction`: one room-owned extraction-fan endpoint in any registered room and no
   `opening_id`; intents `activate_extraction`, `adjust_extraction` and `stop_extraction`. Its
   `humidity_extraction` profile selects exactly one
@@ -3609,6 +3643,9 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   level 1 while the resident is present, steps to level 2 after 10 minutes if humidity keeps rising,
   keeps running after the resident leaves and stops once humidity stays at or below 65 % for 5
   minutes, or after 60 minutes at the latest.
+
+#### 7.0.4 `routine.actuation_bundle`
+
 - `routine.actuation_bundle`: one room-scoped, finite ordered `ActuationBundle` triggered by one
   declared typed state transition or occurrence and guarded by a closed current-context profile. Its
   Reaction-descriptor-version-fixed member bound, member capability vocabulary, canonical target schemas and
@@ -3687,6 +3724,8 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   current bundle target and the common authority, hold, guard and physical
   confirmation admission. This path does not change the descriptor's
   `normal_exit_contract=None` or `hold_release_mode="fixed_duration"`.
+
+#### 7.0.5 Common command surface and program kinds
 
 All eight Initial-V3 descriptors use the common §4.2 Layer-8 command surface
 for configuration creation or proposal review, promotion, consent and
