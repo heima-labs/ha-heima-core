@@ -72,6 +72,26 @@ Regole per ogni passo:
   il ritardo; un comando manuale apre l'hold e Heima non lo sovrascrive; senza consenso o
   abilitazione non succede nulla.
 
+### I4r. Refactor di `active_cycle.py` (dopo I4f, prima di I4g)
+
+- **Motivo:** `adapters/ha/active_cycle.py` (1.277 righe al 2026-10-31) e il suo test (2.015 righe)
+  concentrano logica che non dipende da HA: proprietà della coda e del batch, overflow e baseline
+  progressivi, retry dello writer, orchestrazione di Fusion e semantica, e da I4e/I4f valutazione
+  e admission. Ogni slice I4 li tocca e li rilegge; l'adapter sta diventando un god object.
+- **Risultato:** refactor senza cambi di comportamento. La logica non-HA passa in moduli
+  `runtime/` con interfacce tipizzate; `active_cycle.py` resta un adapter sottile: sottoscrizione
+  agli eventi HA, letture di stato, chiamate di servizio, scheduling sul loop HA e traduzione
+  verso i tipi runtime. Nessun nuovo meccanismo e nessun adattatore di compatibilità (P-13): i
+  moduli nuovi sono consumati dall'adapter nello stesso commit. Se un modulo `runtime/` esistente
+  copre già una responsabilità, si usa quello invece di crearne uno nuovo.
+- **Test:** i test di logica si spostano sui moduli `runtime/` senza HA; `test_active_cycle.py`
+  conserva solo i test di integrazione dell'adapter. Esenzione mutmut C-05 per rilocazione senza
+  nuove regole decisionali, dichiarata nel messaggio di commit.
+- **Accettazione:** suite completa, Ruff e mypy verdi; nessun test cancellato senza un equivalente
+  spostato; guard count e moduli raggiungibili solo dai test non salgono; `active_cycle.py` sotto
+  circa 400 righe; smoke nel laboratorio isolato (restart, movimento e luce persistiti).
+- Approvato dallo sviluppatore il 2026-10-31.
+
 ### I4i. Entità Heima visibili in HA (primo slice di Layer 8 §10)
 
 - **Spec:** Layer 8 §10.1–10.3 (L8-C6), §12 (traduzioni delle entità); Layer 0 §4.8
