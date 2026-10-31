@@ -41,13 +41,16 @@ that release target belongs to the adapter phase.
 ## Commands once V3 modules/tests exist
 
 ```bash
-.venv-v3/bin/python -m pytest -c pytest-v3.ini tests/v3 --cov=custom_components.heima.v3 --cov-branch --cov-report=term-missing
+.venv-v3/bin/python -m pytest -c pytest-v3.ini -q tests/v3
 .venv-v3/bin/ruff check --config ruff-v3.toml custom_components/heima/v3 tests/v3
 .venv-v3/bin/ruff format --check --config ruff-v3.toml custom_components/heima/v3 tests/v3
 .venv-v3/bin/python -m mypy --config-file mypy-v3.ini custom_components/heima/v3
 ```
 
 The first payload/codec modules and tests now exist and use real qualified imports.
+Iterate with focused tests. Run the full V3 suite once before each commit with
+`-q`, no coverage report, and retain only its last ~30 output lines. Run coverage
+only when it answers a specific question, using `--cov-report=term:skip-covered`.
 Runtime dependencies are pinned in requirements-v3-runtime.in/txt separately from
 the tooling lock. Root pyproject.toml contains only mutmut configuration; use the
 dedicated lint/type/test configs. Mutation and behavioral evidence, limitations
@@ -66,8 +69,8 @@ lock deliberately pins the verified universal wheel artifact for rfc8785 0.1.4.
   a compound decision. coverage.py line/branch data does not certify MC/DC.
 - Property-Based Testing: Hypothesis properties, reproducible failing examples,
   explicit seeds when replaying a run, and shrinking.
-- Mutation Testing: mutmut only, scoped to the changed decision/safety functions
-  by mutant-name pattern (`mutmut run "<module path>.x_<function>*"`); rules in
+- Mutation Testing: mutmut only on changed decision, safety, authority or temporal
+  functions, scoped by mutant-name pattern. Print only survivors; rules in
   `DEVELOPMENT_POLICY.md` (C-05). No hand-made mutation scripts.
 
 Ruff provides lint/format checks and mypy provides type checks. No coverage or
