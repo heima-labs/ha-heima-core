@@ -62,11 +62,13 @@ Regole per ogni passo:
   `elapsed_if_requalified`, §4.2 comandi di governance, gate di abilitazione
   amministrativa e consenso; Layer 0 §6 hold; Layer 8 §13 comandi `reactions/*` e
   `consent_authority/stage`.
-- **Risultato:** una Reaction diretta sulla stanza con trigger
-  `state_transition` dell'occupazione da libera a occupata, un membro `light_state` sulla
-  luce registrata e la guard `occupancy`. Lo spegnimento usa il percorso di stanza vuota
-  già registrato nel descriptor. Se la spec non basta, Codex scrive una clarification
-  invece di scegliere. Staging del Layer 5 solo per quanto serve a questa Reaction;
+- **Risultato:** due Reaction dirette sulla stanza e sullo stesso canale luce, perché
+  Layer 5 §7.0.4 ammette un solo trigger per Reaction (correzione 2026-11-01): (A) trigger
+  `state_transition` dell'occupazione da libera a occupata, membro `light_state`
+  `power=True`, immediata; (B) trigger da occupata a libera, membro `light_state`
+  `power=False`, percorso `room_vacancy_return_delay` con il seed. Entrambe con la guard
+  `occupancy`. Se la spec non basta, Codex scrive una clarification
+  invece di scegliere. Staging del Layer 5 solo per quanto serve a queste Reaction;
   apply verso HA con conferma fisica.
 - **Accettazione in laboratorio:** si entra e la luce si accende; si esce e si spegne dopo
   il ritardo; un comando manuale apre l'hold e Heima non lo sovrascrive; senza consenso o
