@@ -61,25 +61,34 @@ async def test_forward_gap_needs_both_boundaries_and_matched_receipts(tmp_path):
     owner.finish_at_cycle(tick)
     request = HistoryInterval(T11, T20, True, True)
     try:
-        assert inventory.through_sequence == 2
-        assert not owner.pending_boundaries_acknowledged
-        assert clock_gap_observation_coverage(request, owner.durabilities[0]).status == "incomplete"
-        first = owner.dispatch()
-        assert first is not None
-        with pytest.raises(RuntimeError, match="already active"):
-            owner.dispatch()
-        owner.settle(first, await worker.wait(first))
-        assert not owner.pending_boundaries_acknowledged
-        assert clock_gap_observation_coverage(request, owner.durabilities[0]).status == "incomplete"
-        second = owner.dispatch()
-        assert second is not None
-        owner.settle(second, await worker.wait(second))
-        assert owner.pending_boundaries_acknowledged
-        assert clock_gap_observation_coverage(request, owner.durabilities[0]).status == "complete"
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT boundary, when_utc FROM clock_gap_boundaries_v1 ORDER BY boundary DESC"
-            ).fetchall() == [("opening", T0), ("closing", T10)]
+        async with worker.exclusive():
+            assert inventory.through_sequence == 2
+            assert not owner.pending_boundaries_acknowledged
+            assert (
+                clock_gap_observation_coverage(request, owner.durabilities[0]).status
+                == "incomplete"
+            )
+            first = owner.dispatch()
+            assert first is not None
+            with pytest.raises(RuntimeError, match="already active"):
+                owner.dispatch()
+            owner.settle(first, await worker.wait(first))
+            assert not owner.pending_boundaries_acknowledged
+            assert (
+                clock_gap_observation_coverage(request, owner.durabilities[0]).status
+                == "incomplete"
+            )
+            second = owner.dispatch()
+            assert second is not None
+            owner.settle(second, await worker.wait(second))
+            assert owner.pending_boundaries_acknowledged
+            assert (
+                clock_gap_observation_coverage(request, owner.durabilities[0]).status == "complete"
+            )
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT boundary, when_utc FROM clock_gap_boundaries_v1 ORDER BY boundary DESC"
+                ).fetchall() == [("opening", T0), ("closing", T10)]
     finally:
         await worker.aclose()
 
@@ -101,7 +110,8 @@ async def test_periodic_check_ends_on_next_cycle_and_independent_ids(tmp_path):
         owner.finish_at_cycle(next_tick)
         assert inventory.through_sequence == 4
         assert all(gap.gap.end == T11 for gap in owner.durabilities)
-        await settle_all(owner, worker)
+        async with worker.exclusive():
+            await settle_all(owner, worker)
         assert owner.pending_boundaries_acknowledged
     finally:
         await worker.aclose()
@@ -127,23 +137,24 @@ async def test_failed_boundary_keeps_accounting_pending_until_explicit_retry(tmp
 
     monkeypatch.setattr(ClockGapBoundaryWrite, "__call__", fail_once)
     try:
-        first = owner.dispatch()
-        assert first is not None
-        completion = await worker.wait(first)
-        assert isinstance(completion.error, ValueError)
-        owner.settle(first, completion)
-        assert not owner.pending_boundaries_acknowledged
-        assert inventory.ranges()[0].outcome == "pending"
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT count(*) FROM clock_gap_boundaries_v1"
-            ).fetchone() == (0,)
-        retry = owner.dispatch(retry_failed=True)
-        assert retry is not None
-        owner.settle(retry, await worker.wait(retry))
-        assert inventory.ranges()[0].outcome == "accounted"
-        with pytest.raises(RuntimeError, match="not current"):
+        async with worker.exclusive():
+            first = owner.dispatch()
+            assert first is not None
+            completion = await worker.wait(first)
+            assert isinstance(completion.error, ValueError)
             owner.settle(first, completion)
+            assert not owner.pending_boundaries_acknowledged
+            assert inventory.ranges()[0].outcome == "pending"
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT count(*) FROM clock_gap_boundaries_v1"
+                ).fetchone() == (0,)
+            retry = owner.dispatch(retry_failed=True)
+            assert retry is not None
+            owner.settle(retry, await worker.wait(retry))
+            assert inventory.ranges()[0].outcome == "accounted"
+            with pytest.raises(RuntimeError, match="not current"):
+                owner.settle(first, completion)
     finally:
         await worker.aclose()
 
@@ -162,7 +173,8 @@ async def test_generated_corrections_keep_distinct_boundary_membership(count):
             for _ in range(count):
                 owner.observe(tick.comparison)
             assert len(owner.durabilities) == count
-            await settle_all(owner, worker)
+            async with worker.exclusive():
+                await settle_all(owner, worker)
             with sqlite3.connect(path) as connection:
                 assert connection.execute(
                     "SELECT count(*) FROM clock_gap_boundaries_v1"

@@ -494,8 +494,9 @@ class InFlightEvictionOwner:
             try:
                 completion = await self._host.wait(probe)
             except asyncio.CancelledError:
-                # The shielded worker still owns this attempt; the next call
-                # resumes its exact completion before dispatching new SQL.
+                # The host lease joins and settles the abandoned read-only
+                # probe before the next owner may dispatch another attempt.
+                self._probe_active = None
                 raise
             self._host.settle(probe, completion, retained=True)
             self._probe_active = None

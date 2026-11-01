@@ -36,19 +36,20 @@ async def test_writer_delivers_confirmed_result_only_after_matched_settlement(tm
     write, impact = _write()
     operation = ConfirmedComposedGenerationWrite(write, impact, None)
     try:
-        attempt = owner.dispatch(operation)
-        with pytest.raises(RuntimeError, match="already active"):
-            owner.dispatch(operation)
-        completion = await host.wait(attempt)
-        assert host.active is attempt
-        outcome, result = owner.settle(attempt, completion)
-        assert outcome is not None and outcome.outcome == "committed"
-        assert result is not None and result.inserted
-        assert result.manifest == write.manifest
-        retry = owner.dispatch(operation)
-        retry_outcome, retry_result = owner.settle(retry, await host.wait(retry))
-        assert retry_outcome is None
-        assert retry_result is not None and not retry_result.inserted
+        async with host.exclusive():
+            attempt = owner.dispatch(operation)
+            with pytest.raises(RuntimeError, match="already active"):
+                owner.dispatch(operation)
+            completion = await host.wait(attempt)
+            assert host.active is attempt
+            outcome, result = owner.settle(attempt, completion)
+            assert outcome is not None and outcome.outcome == "committed"
+            assert result is not None and result.inserted
+            assert result.manifest == write.manifest
+            retry = owner.dispatch(operation)
+            retry_outcome, retry_result = owner.settle(retry, await host.wait(retry))
+            assert retry_outcome is None
+            assert retry_result is not None and not retry_result.inserted
     finally:
         await host.aclose()
 
@@ -61,21 +62,22 @@ async def test_failed_review_is_retained_until_explicit_abandonment(tmp_path):
     refused = ConfirmedComposedGenerationWrite(write, impact, None)
     accepted = ConfirmedComposedGenerationWrite(write, impact, impact.fingerprint)
     try:
-        attempt = owner.dispatch(refused)
-        outcome, result = owner.settle(attempt, await host.wait(attempt))
-        assert outcome is not None and outcome.outcome == "uncertain" and outcome.retained
-        assert result is None
-        with pytest.raises(RuntimeError, match="retained"):
-            owner.dispatch(accepted)
-        with pytest.raises(RuntimeError, match="retained"):
-            owner.dispatch(accepted, retry_failed=True)
-        with pytest.raises(RuntimeError, match="explicitly"):
-            owner.dispatch(refused)
-        assert owner.abandon_failed() == refused
-        retry = owner.dispatch(accepted, retry_failed=True)
-        committed, result = owner.settle(retry, await host.wait(retry))
-        assert committed is not None and committed.outcome == "committed"
-        assert result is not None and result.inserted
+        async with host.exclusive():
+            attempt = owner.dispatch(refused)
+            outcome, result = owner.settle(attempt, await host.wait(attempt))
+            assert outcome is not None and outcome.outcome == "uncertain" and outcome.retained
+            assert result is None
+            with pytest.raises(RuntimeError, match="retained"):
+                owner.dispatch(accepted)
+            with pytest.raises(RuntimeError, match="retained"):
+                owner.dispatch(accepted, retry_failed=True)
+            with pytest.raises(RuntimeError, match="explicitly"):
+                owner.dispatch(refused)
+            assert owner.abandon_failed() == refused
+            retry = owner.dispatch(accepted, retry_failed=True)
+            committed, result = owner.settle(retry, await host.wait(retry))
+            assert committed is not None and committed.outcome == "committed"
+            assert result is not None and result.inserted
     finally:
         await host.aclose()
 
@@ -89,11 +91,12 @@ def test_property_exact_retries_create_one_composed_manifest(count):
         write, impact = _write()
         operation = ConfirmedComposedGenerationWrite(write, impact, None)
         try:
-            for index in range(count):
-                attempt = owner.dispatch(operation)
-                outcome, result = owner.settle(attempt, await host.wait(attempt))
-                assert result is not None and result.inserted is (index == 0)
-                assert (outcome is not None) is (index == 0)
+            async with host.exclusive():
+                for index in range(count):
+                    attempt = owner.dispatch(operation)
+                    outcome, result = owner.settle(attempt, await host.wait(attempt))
+                    assert result is not None and result.inserted is (index == 0)
+                    assert (outcome is not None) is (index == 0)
         finally:
             await host.aclose()
 

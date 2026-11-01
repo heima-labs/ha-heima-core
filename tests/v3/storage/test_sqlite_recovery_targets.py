@@ -138,24 +138,25 @@ async def test_target_only_change_coalesces_until_next_checkpoint_tick(tmp_path)
     path = tmp_path / "checkpoint.db"
     host = await prepared_host(path)
     try:
-        observation_set = make_prepared((), {}).observation_set
-        owner = RecoveryCheckpointOwner(host, observation_set)
-        owner.stage_targets((target(),))
-        owner.stage_targets((target("false"),))
-        assert owner.dirty
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT COUNT(*) FROM recovery_checkpoint_targets_v1"
-            ).fetchone() == (0,)
-        attempt = owner.dispatch_tick(WHEN)
-        assert attempt is not None
-        owner.settle(attempt, await host.wait(attempt))
-        assert not owner.dirty
-        assert owner.dispatch_tick(LATER) is None
-        with sqlite3.connect(path) as connection:
-            connection.execute("BEGIN")
-            assert read_recovery_target_snapshots(connection) == (target("false"),)
-            connection.commit()
+        async with host.exclusive():
+            observation_set = make_prepared((), {}).observation_set
+            owner = RecoveryCheckpointOwner(host, observation_set)
+            owner.stage_targets((target(),))
+            owner.stage_targets((target("false"),))
+            assert owner.dirty
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT COUNT(*) FROM recovery_checkpoint_targets_v1"
+                ).fetchone() == (0,)
+            attempt = owner.dispatch_tick(WHEN)
+            assert attempt is not None
+            owner.settle(attempt, await host.wait(attempt))
+            assert not owner.dirty
+            assert owner.dispatch_tick(LATER) is None
+            with sqlite3.connect(path) as connection:
+                connection.execute("BEGIN")
+                assert read_recovery_target_snapshots(connection) == (target("false"),)
+                connection.commit()
     finally:
         await host.aclose()
 
@@ -167,38 +168,39 @@ async def test_failed_target_checkpoint_retries_original_then_accepts_newer_stag
     path = tmp_path / "checkpoint.db"
     host = await prepared_host(path)
     try:
-        owner = RecoveryCheckpointOwner(host, make_prepared((), {}).observation_set)
-        owner.stage_targets((target(),))
-        original = ReplaceCriticalCheckpointEntries.__call__
-        attempts = 0
+        async with host.exclusive():
+            owner = RecoveryCheckpointOwner(host, make_prepared((), {}).observation_set)
+            owner.stage_targets((target(),))
+            original = ReplaceCriticalCheckpointEntries.__call__
+            attempts = 0
 
-        def fail_once(operation, connection):
-            nonlocal attempts
-            attempts += 1
-            if attempts == 1:
-                raise OSError("simulated target write failure")
-            return original(operation, connection)
+            def fail_once(operation, connection):
+                nonlocal attempts
+                attempts += 1
+                if attempts == 1:
+                    raise OSError("simulated target write failure")
+                return original(operation, connection)
 
-        monkeypatch.setattr(ReplaceCriticalCheckpointEntries, "__call__", fail_once)
-        first = owner.dispatch_tick(WHEN)
-        assert first is not None
-        owner.stage_targets((target("false"),))
-        failed = await host.wait(first)
-        owner.settle(first, failed)
-        assert owner.failed_pending
-        retry = owner.retry()
-        owner.settle(retry, await host.wait(retry))
-        with sqlite3.connect(path) as connection:
-            connection.execute("BEGIN")
-            assert read_recovery_target_snapshots(connection) == (target(),)
-            connection.commit()
-        assert owner.dirty
-        next_tick = owner.dispatch_tick(LATER)
-        assert next_tick is not None
-        owner.settle(next_tick, await host.wait(next_tick))
-        with sqlite3.connect(path) as connection:
-            connection.execute("BEGIN")
-            assert read_recovery_target_snapshots(connection) == (target("false"),)
-            connection.commit()
+            monkeypatch.setattr(ReplaceCriticalCheckpointEntries, "__call__", fail_once)
+            first = owner.dispatch_tick(WHEN)
+            assert first is not None
+            owner.stage_targets((target("false"),))
+            failed = await host.wait(first)
+            owner.settle(first, failed)
+            assert owner.failed_pending
+            retry = owner.retry()
+            owner.settle(retry, await host.wait(retry))
+            with sqlite3.connect(path) as connection:
+                connection.execute("BEGIN")
+                assert read_recovery_target_snapshots(connection) == (target(),)
+                connection.commit()
+            assert owner.dirty
+            next_tick = owner.dispatch_tick(LATER)
+            assert next_tick is not None
+            owner.settle(next_tick, await host.wait(next_tick))
+            with sqlite3.connect(path) as connection:
+                connection.execute("BEGIN")
+                assert read_recovery_target_snapshots(connection) == (target("false"),)
+                connection.commit()
     finally:
         await host.aclose()

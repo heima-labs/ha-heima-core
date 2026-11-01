@@ -48,9 +48,10 @@ async def host_for(path):
         prepare_recovery_checkpoint_schema(connection)
         return TransactionResult(None, True)
 
-    attempt = host.dispatch("recovery_checkpoint", prepare, write_pending=True)
-    completion = await host.wait(attempt)
-    host.settle(attempt, completion, retained=False)
+    async with host.exclusive():
+        attempt = host.dispatch("recovery_checkpoint", prepare, write_pending=True)
+        completion = await host.wait(attempt)
+        host.settle(attempt, completion, retained=False)
     assert completion.error is None
     return host
 
@@ -89,76 +90,78 @@ def ingress():
 async def test_failure_blocks_open_and_retries_same_request(tmp_path, monkeypatch):
     host = await host_for(tmp_path / "confirmation.db")
     try:
-        owner = RecoveryConfirmationOwner(run_id="run-a")
-        responses = ingress()
-        checkpoint = RecoveryConfirmationCheckpointOwner(
-            recovery_checkpoint(host, "on"), owner, responses
-        )
-        pending = owner.begin_outcome(
-            proposal(),
-            generation_fingerprint="gen-a",
-            now=WHEN,
-            monotonic_ns=0,
-        )
-        assert pending is not None
-        original = WriteRecoveryConfirmationTransition.__call__
-        count = 0
-
-        def fail_once(operation, connection):
-            nonlocal count
-            count += 1
-            if count == 1:
-                raise OSError("simulated failure")
-            return original(operation, connection)
-
-        monkeypatch.setattr(WriteRecoveryConfirmationTransition, "__call__", fail_once)
-        first = checkpoint.dispatch()
-        failed = await host.wait(first)
-        outcome, occurrence, dispatch = checkpoint.settle(first, failed)
-        assert outcome is not None and outcome.outcome == "uncertain"
-        assert occurrence is None and dispatch is None and owner.open_requests() == ()
-        assert (
-            responses.receive(
-                request_id=pending.request.request_id,
-                action="approve",
-                ha_user_id="ha-user",
-                report_id="report-a",
-                received_at=WHEN,
+        async with host.exclusive():
+            owner = RecoveryConfirmationOwner(run_id="run-a")
+            responses = ingress()
+            checkpoint = RecoveryConfirmationCheckpointOwner(
+                recovery_checkpoint(host, "on"), owner, responses
+            )
+            pending = owner.begin_outcome(
+                proposal(),
+                generation_fingerprint="gen-a",
+                now=WHEN,
                 monotonic_ns=0,
             )
-            == "unknown_request"
-        )
-        assert owner.retry_pending() is pending
-        with sqlite3.connect(tmp_path / "confirmation.db") as connection:
-            assert connection.execute("SELECT COUNT(*) FROM recovery_checkpoint_v2").fetchone() == (
-                0,
+            assert pending is not None
+            original = WriteRecoveryConfirmationTransition.__call__
+            count = 0
+
+            def fail_once(operation, connection):
+                nonlocal count
+                count += 1
+                if count == 1:
+                    raise OSError("simulated failure")
+                return original(operation, connection)
+
+            monkeypatch.setattr(WriteRecoveryConfirmationTransition, "__call__", fail_once)
+            first = checkpoint.dispatch()
+            failed = await host.wait(first)
+            outcome, occurrence, dispatch = checkpoint.settle(first, failed)
+            assert outcome is not None and outcome.outcome == "uncertain"
+            assert occurrence is None and dispatch is None and owner.open_requests() == ()
+            assert (
+                responses.receive(
+                    request_id=pending.request.request_id,
+                    action="approve",
+                    ha_user_id="ha-user",
+                    report_id="report-a",
+                    received_at=WHEN,
+                    monotonic_ns=0,
+                )
+                == "unknown_request"
             )
-        retry = checkpoint.dispatch(retry_failed=True)
-        committed = await host.wait(retry)
-        outcome, occurrence, dispatch = checkpoint.settle(retry, committed)
-        assert outcome is not None and outcome.outcome == "committed"
-        assert occurrence is not None and occurrence.phase == "opened"
-        assert (
-            dispatch is None and owner.open_requests()[0].request_id == pending.request.request_id
-        )
-        assert isinstance(
-            responses.receive(
-                request_id=pending.request.request_id,
-                action="approve",
-                ha_user_id="ha-user",
-                report_id="report-a",
-                received_at=WHEN,
-                monotonic_ns=0,
-            ),
-            VerifiedResponse,
-        )
-        with sqlite3.connect(tmp_path / "confirmation.db") as connection:
-            assert connection.execute("SELECT COUNT(*) FROM recovery_checkpoint_v2").fetchone() == (
-                1,
+            assert owner.retry_pending() is pending
+            with sqlite3.connect(tmp_path / "confirmation.db") as connection:
+                assert connection.execute(
+                    "SELECT COUNT(*) FROM recovery_checkpoint_v2"
+                ).fetchone() == (0,)
+            retry = checkpoint.dispatch(retry_failed=True)
+            committed = await host.wait(retry)
+            outcome, occurrence, dispatch = checkpoint.settle(retry, committed)
+            assert outcome is not None and outcome.outcome == "committed"
+            assert occurrence is not None and occurrence.phase == "opened"
+            assert (
+                dispatch is None
+                and owner.open_requests()[0].request_id == pending.request.request_id
             )
-            assert connection.execute(
-                "SELECT COUNT(*) FROM recovery_checkpoint_entities_v2"
-            ).fetchone() == (1,)
+            assert isinstance(
+                responses.receive(
+                    request_id=pending.request.request_id,
+                    action="approve",
+                    ha_user_id="ha-user",
+                    report_id="report-a",
+                    received_at=WHEN,
+                    monotonic_ns=0,
+                ),
+                VerifiedResponse,
+            )
+            with sqlite3.connect(tmp_path / "confirmation.db") as connection:
+                assert connection.execute(
+                    "SELECT COUNT(*) FROM recovery_checkpoint_v2"
+                ).fetchone() == (1,)
+                assert connection.execute(
+                    "SELECT COUNT(*) FROM recovery_checkpoint_entities_v2"
+                ).fetchone() == (1,)
     finally:
         await host.aclose()
 
@@ -167,66 +170,67 @@ async def test_failure_blocks_open_and_retries_same_request(tmp_path, monkeypatc
 async def test_approval_dispatch_only_after_matched_commit(tmp_path):
     host = await host_for(tmp_path / "confirmation.db")
     try:
-        owner = RecoveryConfirmationOwner(run_id="run-a")
-        responses = ingress()
-        checkpoint = RecoveryConfirmationCheckpointOwner(
-            recovery_checkpoint(host, "on"), owner, responses
-        )
-        opened = owner.begin_outcome(
-            proposal(),
-            generation_fingerprint="gen-a",
-            now=WHEN,
-            monotonic_ns=0,
-        )
-        assert opened is not None
-        attempt = checkpoint.dispatch()
-        checkpoint.settle(attempt, await host.wait(attempt))
-        response = responses.receive(
-            request_id=opened.request.request_id,
-            action="approve",
-            ha_user_id="ha-user",
-            report_id="report-a",
-            received_at=LATER,
-            monotonic_ns=1_000_000_000,
-        )
-        assert isinstance(response, VerifiedResponse)
-        approved = owner.begin_response(
-            response,
-            proposal(),
-            generation_fingerprint="gen-a",
-            now=LATER,
-            monotonic_ns=1_000_000_000,
-            resident_recipient_exists=True,
-        )
-        assert approved is not None and approved != "awaiting_resident_answer"
-        attempt = checkpoint.dispatch()
-        assert owner.open_requests() and owner.retry_pending() is approved
-        completion = await host.wait(attempt)
-        _, occurrence, dispatch = checkpoint.settle(attempt, completion)
-        assert occurrence is not None and occurrence.terminal_state == "approved"
-        assert dispatch is not None and dispatch.request_id == response.request_id
-        assert owner.open_requests() == ()
-        assert (
-            responses.receive(
-                request_id=response.request_id,
+        async with host.exclusive():
+            owner = RecoveryConfirmationOwner(run_id="run-a")
+            responses = ingress()
+            checkpoint = RecoveryConfirmationCheckpointOwner(
+                recovery_checkpoint(host, "on"), owner, responses
+            )
+            opened = owner.begin_outcome(
+                proposal(),
+                generation_fingerprint="gen-a",
+                now=WHEN,
+                monotonic_ns=0,
+            )
+            assert opened is not None
+            attempt = checkpoint.dispatch()
+            checkpoint.settle(attempt, await host.wait(attempt))
+            response = responses.receive(
+                request_id=opened.request.request_id,
                 action="approve",
                 ha_user_id="ha-user",
-                report_id="report-b",
+                report_id="report-a",
                 received_at=LATER,
                 monotonic_ns=1_000_000_000,
             )
-            == "unknown_request"
-        )
-        read_attempt = host.dispatch(
-            "recovery_checkpoint",
-            lambda connection: TransactionResult(
-                read_recovery_confirmation_requests(connection), False
-            ),
-            write_pending=False,
-        )
-        read_completion = await host.wait(read_attempt)
-        host.settle(read_attempt, read_completion, retained=False)
-        assert read_completion.value is not None
-        assert read_completion.value[0].actor_ref == "ha-user"
+            assert isinstance(response, VerifiedResponse)
+            approved = owner.begin_response(
+                response,
+                proposal(),
+                generation_fingerprint="gen-a",
+                now=LATER,
+                monotonic_ns=1_000_000_000,
+                resident_recipient_exists=True,
+            )
+            assert approved is not None and approved != "awaiting_resident_answer"
+            attempt = checkpoint.dispatch()
+            assert owner.open_requests() and owner.retry_pending() is approved
+            completion = await host.wait(attempt)
+            _, occurrence, dispatch = checkpoint.settle(attempt, completion)
+            assert occurrence is not None and occurrence.terminal_state == "approved"
+            assert dispatch is not None and dispatch.request_id == response.request_id
+            assert owner.open_requests() == ()
+            assert (
+                responses.receive(
+                    request_id=response.request_id,
+                    action="approve",
+                    ha_user_id="ha-user",
+                    report_id="report-b",
+                    received_at=LATER,
+                    monotonic_ns=1_000_000_000,
+                )
+                == "unknown_request"
+            )
+            read_attempt = host.dispatch(
+                "recovery_checkpoint",
+                lambda connection: TransactionResult(
+                    read_recovery_confirmation_requests(connection), False
+                ),
+                write_pending=False,
+            )
+            read_completion = await host.wait(read_attempt)
+            host.settle(read_attempt, read_completion, retained=False)
+            assert read_completion.value is not None
+            assert read_completion.value[0].actor_ref == "ha-user"
     finally:
         await host.aclose()

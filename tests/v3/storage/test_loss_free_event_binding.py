@@ -116,27 +116,28 @@ async def test_claimed_repeated_events_reach_one_ordered_sqlite_cycle(tmp_path):
     path = tmp_path / "events.sqlite3"
     owner, port, queue, inventory, host, coordinator, cycle, buffer, _, continuity = _setup(path)
     try:
-        assert port.admit(_fact())
-        assert port.admit(_fact())
-        assert tuple(item.candidate.order for item in buffer.records(STREAM)) == (
-            AppendOrder(1, 1),
-            AppendOrder(1, 2),
-        )
-        assert continuity.snapshot(
-            CycleInputBarrier(cycle.cycle_id, NOW, 2), (STREAM,)
-        ).stream_metadata_trustworthy[STREAM]
-        coordinator.capture_input_barrier(cycle)
-        owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
-        attempt = owner.dispatch()
-        completion = await host.wait(attempt)
-        assert completion.error is None
-        owner.settle(attempt, completion)
-        assert queue.pending_orders == ()
-        assert inventory.through_sequence == 3
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT ordinal, kind FROM cycle_facts_v1 ORDER BY ordinal"
-            ).fetchall() == [(1, "event"), (2, "event")]
+        async with host.exclusive():
+            assert port.admit(_fact())
+            assert port.admit(_fact())
+            assert tuple(item.candidate.order for item in buffer.records(STREAM)) == (
+                AppendOrder(1, 1),
+                AppendOrder(1, 2),
+            )
+            assert continuity.snapshot(
+                CycleInputBarrier(cycle.cycle_id, NOW, 2), (STREAM,)
+            ).stream_metadata_trustworthy[STREAM]
+            coordinator.capture_input_barrier(cycle)
+            owner.seal(coordinator.complete_cycle(cycle), completed_at=DONE)
+            attempt = owner.dispatch()
+            completion = await host.wait(attempt)
+            assert completion.error is None
+            owner.settle(attempt, completion)
+            assert queue.pending_orders == ()
+            assert inventory.through_sequence == 3
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT ordinal, kind FROM cycle_facts_v1 ORDER BY ordinal"
+                ).fetchall() == [(1, "event"), (2, "event")]
     finally:
         await host.aclose()
 

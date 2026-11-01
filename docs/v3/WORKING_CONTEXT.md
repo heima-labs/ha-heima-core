@@ -47,15 +47,16 @@ test-only/no-production-importer and guard counts before/after; no increase.
 Focused → full V3 once → scoped mutmut → commit. Pure relocation uses C-05
 exemption. After final commit, one isolated lab smoke and full cleanup.
 
-Current uncommitted work: `_WriterExclusive.__aexit__` records cancellation
-during cleanup and re-raises after settlement; `require_exclusive` removed so
-every dispatch requires the lease. New regression test passes (3 focused
-tests). The full writer-host file has 28 failures because older direct host
-tests still need explicit leases. Active-cycle refactor has not started.
-No full suite, mutmut, or lab has run for I4r. Baseline and current economy:
-684 guards, 26 no-production-importer modules, 69 test-only reachable.
-Production files changed: `storage/writer_host.py`, `adapters/ha/startup.py`;
-test changed: `storage/test_writer_host.py`. Resume from git diff.
+WIP commit `73684be7` records the first writer lease change and names unrun
+gates. Since that commit, direct storage tests now hold host.exclusive() across
+dispatch→wait→settle. `InFlightEvictionOwner.dispatch_next()` clears its
+read-only probe handle when cancelled; the host lease joins and settles the
+abandoned probe before retry. All 1,001 storage tests pass with seed 3145;
+Ruff passes. Active-cycle refactor has not started. Full V3 suite, mypy,
+scoped mutmut, final commit and lab have not run. Economy remains 684 guards,
+26 no-production-importer modules, 69 test-only reachable. Current changes
+are committed in the second I4r WIP (one storage owner and 17 storage test
+files). Worktree is clean at this checkpoint; resume from the two WIP commits.
 
 ## Next slices
 

@@ -273,37 +273,38 @@ async def test_sequence_binds_accounted_cut_to_exact_close_then_open(tmp_path):
     await asyncio.to_thread(setup)
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     try:
-        close = sequence.dispatch_close(host)
-        queue.admit(fact(11))
-        assert sequence.opening_required
-        with pytest.raises(RuntimeError, match="settled close"):
-            sequence.dispatch_new_opening(host, "next")
-        completion = await host.wait(close)
-        assert completion.error is None
-        sequence.settle_close(host, close, completion, retained=True)
-        assert (await asyncio.to_thread(rows, path))[0] == (
-            ("epoch", at(5), at(5), at(5), 5, 1, None),
-        )
-        with pytest.raises(RuntimeError, match="opening"):
-            queue.lease_through(AppendOrder(11, 1))
-        with pytest.raises(ValueError, match="distinct ID"):
-            sequence.dispatch_new_opening(host, "epoch")
-        opening = sequence.dispatch_new_opening(host, "next")
-        with pytest.raises(ValueError, match="cannot change"):
-            sequence.dispatch_new_opening(host, "different")
-        opened = await host.wait(opening)
-        assert opened.error is None
-        sequence.settle_new_opening(host, opening, opened, retained=False)
-        assert not sequence.opening_required
-        assert (await asyncio.to_thread(rows, path))[0][1] == (
-            "next",
-            at(11),
-            at(11),
-            at(11),
-            11,
-            1,
-            1,
-        )
+        async with host.exclusive():
+            close = sequence.dispatch_close(host)
+            queue.admit(fact(11))
+            assert sequence.opening_required
+            with pytest.raises(RuntimeError, match="settled close"):
+                sequence.dispatch_new_opening(host, "next")
+            completion = await host.wait(close)
+            assert completion.error is None
+            sequence.settle_close(host, close, completion, retained=True)
+            assert (await asyncio.to_thread(rows, path))[0] == (
+                ("epoch", at(5), at(5), at(5), 5, 1, None),
+            )
+            with pytest.raises(RuntimeError, match="opening"):
+                queue.lease_through(AppendOrder(11, 1))
+            with pytest.raises(ValueError, match="distinct ID"):
+                sequence.dispatch_new_opening(host, "epoch")
+            opening = sequence.dispatch_new_opening(host, "next")
+            with pytest.raises(ValueError, match="cannot change"):
+                sequence.dispatch_new_opening(host, "different")
+            opened = await host.wait(opening)
+            assert opened.error is None
+            sequence.settle_new_opening(host, opening, opened, retained=False)
+            assert not sequence.opening_required
+            assert (await asyncio.to_thread(rows, path))[0][1] == (
+                "next",
+                at(11),
+                at(11),
+                at(11),
+                11,
+                1,
+                1,
+            )
     finally:
         await host.aclose()
 
@@ -346,23 +347,24 @@ async def test_sequence_retries_uncertain_close_before_new_epoch(tmp_path):
 
     host = SQLiteWriterHost(partial(FailingCloseWriter, path, busy_timeout_ms=0))
     try:
-        first = sequence.dispatch_close(host)
-        queue.admit(fact(11))
-        failed = await host.wait(first)
-        assert isinstance(failed.error, RuntimeError)
-        sequence.settle_close(host, first, failed, retained=True)
-        assert queue.closing_global_loss is old
-        with pytest.raises(RuntimeError, match="settled close"):
-            sequence.dispatch_new_opening(host, "next")
-        retry = sequence.dispatch_close(host, retry_failed=True)
-        committed = await host.wait(retry)
-        assert committed.error is None
-        sequence.settle_close(host, retry, committed, retained=True)
-        opening = sequence.dispatch_new_opening(host, "next")
-        opened = await host.wait(opening)
-        assert opened.error is None
-        sequence.settle_new_opening(host, opening, opened, retained=False)
-        assert not sequence.opening_required
+        async with host.exclusive():
+            first = sequence.dispatch_close(host)
+            queue.admit(fact(11))
+            failed = await host.wait(first)
+            assert isinstance(failed.error, RuntimeError)
+            sequence.settle_close(host, first, failed, retained=True)
+            assert queue.closing_global_loss is old
+            with pytest.raises(RuntimeError, match="settled close"):
+                sequence.dispatch_new_opening(host, "next")
+            retry = sequence.dispatch_close(host, retry_failed=True)
+            committed = await host.wait(retry)
+            assert committed.error is None
+            sequence.settle_close(host, retry, committed, retained=True)
+            opening = sequence.dispatch_new_opening(host, "next")
+            opened = await host.wait(opening)
+            assert opened.error is None
+            sequence.settle_new_opening(host, opening, opened, retained=False)
+            assert not sequence.opening_required
     finally:
         await host.aclose()
     epochs, receipts = await asyncio.to_thread(rows, path)
@@ -405,23 +407,24 @@ async def test_sequence_replays_close_after_lost_postcommit_ack(tmp_path):
 
     host = SQLiteWriterHost(partial(LostAckWriter, path, busy_timeout_ms=0))
     try:
-        first = sequence.dispatch_close(host)
-        queue.admit(fact(11))
-        uncertain = await host.wait(first)
-        assert isinstance(uncertain.error, RuntimeError)
-        sequence.settle_close(host, first, uncertain, retained=True)
-        epochs, receipts = await asyncio.to_thread(rows, path)
-        assert epochs == (("epoch", at(5), at(5), at(5), 5, 1, None),)
-        assert len(receipts) == 1
-        assert queue.closing_global_loss is old
-        retry = sequence.dispatch_close(host, retry_failed=True)
-        replayed = await host.wait(retry)
-        assert replayed.error is None and replayed.value is False
-        sequence.settle_close(host, retry, replayed, retained=True)
-        opening = sequence.dispatch_new_opening(host, "next")
-        opened = await host.wait(opening)
-        sequence.settle_new_opening(host, opening, opened, retained=False)
-        assert not sequence.opening_required
+        async with host.exclusive():
+            first = sequence.dispatch_close(host)
+            queue.admit(fact(11))
+            uncertain = await host.wait(first)
+            assert isinstance(uncertain.error, RuntimeError)
+            sequence.settle_close(host, first, uncertain, retained=True)
+            epochs, receipts = await asyncio.to_thread(rows, path)
+            assert epochs == (("epoch", at(5), at(5), at(5), 5, 1, None),)
+            assert len(receipts) == 1
+            assert queue.closing_global_loss is old
+            retry = sequence.dispatch_close(host, retry_failed=True)
+            replayed = await host.wait(retry)
+            assert replayed.error is None and replayed.value is False
+            sequence.settle_close(host, retry, replayed, retained=True)
+            opening = sequence.dispatch_new_opening(host, "next")
+            opened = await host.wait(opening)
+            sequence.settle_new_opening(host, opening, opened, retained=False)
+            assert not sequence.opening_required
     finally:
         await host.aclose()
 
@@ -452,11 +455,12 @@ async def test_reopened_database_keeps_watermark_behind_unopened_later_loss(tmp_
     await asyncio.to_thread(setup)
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     try:
-        close = sequence.dispatch_close(host)
-        queue.admit(fact(11))
-        committed = await host.wait(close)
-        sequence.settle_close(host, close, committed, retained=True)
-        assert sequence.opening_required
+        async with host.exclusive():
+            close = sequence.dispatch_close(host)
+            queue.admit(fact(11))
+            committed = await host.wait(close)
+            sequence.settle_close(host, close, committed, retained=True)
+            assert sequence.opening_required
     finally:
         await host.aclose()
 
@@ -532,26 +536,27 @@ async def test_sequence_reopens_same_epoch_when_loss_grows_during_opening(tmp_pa
 
     host = SQLiteWriterHost(partial(HoldingOpeningWriter, path, busy_timeout_ms=0))
     try:
-        close = sequence.dispatch_close(host)
-        queue.admit(fact(11))
-        committed = await host.wait(close)
-        sequence.settle_close(host, close, committed, retained=True)
-        first_opening = sequence.dispatch_new_opening(host, "next")
-        assert await asyncio.to_thread(entered.wait, 5)
-        queue.admit(fact(12))
-        assert sequence.opening_required
-        release.set()
-        first_completion = await host.wait(first_opening)
-        assert first_completion.error is None
-        sequence.settle_new_opening(host, first_opening, first_completion, retained=True)
-        assert sequence.opening_required
-        with pytest.raises(RuntimeError, match="opening"):
-            queue.lease_through(AppendOrder(12, 1))
-        second_opening = sequence.dispatch_new_opening(host, "next")
-        second_completion = await host.wait(second_opening)
-        assert second_completion.error is None
-        sequence.settle_new_opening(host, second_opening, second_completion, retained=False)
-        assert not sequence.opening_required
+        async with host.exclusive():
+            close = sequence.dispatch_close(host)
+            queue.admit(fact(11))
+            committed = await host.wait(close)
+            sequence.settle_close(host, close, committed, retained=True)
+            first_opening = sequence.dispatch_new_opening(host, "next")
+            assert await asyncio.to_thread(entered.wait, 5)
+            queue.admit(fact(12))
+            assert sequence.opening_required
+            release.set()
+            first_completion = await host.wait(first_opening)
+            assert first_completion.error is None
+            sequence.settle_new_opening(host, first_opening, first_completion, retained=True)
+            assert sequence.opening_required
+            with pytest.raises(RuntimeError, match="opening"):
+                queue.lease_through(AppendOrder(12, 1))
+            second_opening = sequence.dispatch_new_opening(host, "next")
+            second_completion = await host.wait(second_opening)
+            assert second_completion.error is None
+            sequence.settle_new_opening(host, second_opening, second_completion, retained=False)
+            assert not sequence.opening_required
     finally:
         release.set()
         await host.aclose()
@@ -587,9 +592,10 @@ async def test_later_dag_append_needs_matched_receipt_before_closure(tmp_path):
         return TransactionResult(AccountedSQLResult(resolution), True)
 
     try:
-        attempt = inventory.dispatch(host, "fact", resolution, write)
-        completion = await host.wait(attempt)
-        inventory.settle(host, attempt, completion, retained=True)
+        async with host.exclusive():
+            attempt = inventory.dispatch(host, "fact", resolution, write)
+            completion = await host.wait(attempt)
+            inventory.settle(host, attempt, completion, retained=True)
     finally:
         await host.aclose()
     assert candidate(intake=intake, snapshot=snapshot).receipt[4] == 1
@@ -751,43 +757,44 @@ async def test_held_close_commit_forks_later_loss_and_opens_before_fact_leases(
         return TransactionResult(changed, changed)
 
     try:
-        close_attempt = host.dispatch("closure", held_close, write_pending=True)
-        assert await asyncio.to_thread(entered.wait, 5)
-        queue.admit(fact(11))
-        assert queue.closing_global_loss is old
-        assert queue.global_loss.first_lost_at == at(11)
-        with pytest.raises(RuntimeError, match="Closure"):
-            queue.lease_through(AppendOrder(11, 1))
-        release.set()
-        close_completion = await host.wait(close_attempt)
-        assert (close_completion.error is not None) is fail_close
-        host.settle(close_attempt, close_completion, retained=True)
-        if fail_close:
+        async with host.exclusive():
+            close_attempt = host.dispatch("closure", held_close, write_pending=True)
+            assert await asyncio.to_thread(entered.wait, 5)
+            queue.admit(fact(11))
+            assert queue.closing_global_loss is old
+            assert queue.global_loss.first_lost_at == at(11)
             with pytest.raises(RuntimeError, match="Closure"):
                 queue.lease_through(AppendOrder(11, 1))
-            retry = host.dispatch(
-                "closure",
-                lambda connection: TransactionResult(operation(connection), True),
+            release.set()
+            close_completion = await host.wait(close_attempt)
+            assert (close_completion.error is not None) is fail_close
+            host.settle(close_attempt, close_completion, retained=True)
+            if fail_close:
+                with pytest.raises(RuntimeError, match="Closure"):
+                    queue.lease_through(AppendOrder(11, 1))
+                retry = host.dispatch(
+                    "closure",
+                    lambda connection: TransactionResult(operation(connection), True),
+                    write_pending=True,
+                    retry_failed=True,
+                )
+                retry_completion = await host.wait(retry)
+                assert retry_completion.error is None
+                host.settle(retry, retry_completion, retained=True)
+            queue.complete_global_closure()
+            with pytest.raises(RuntimeError, match="opening"):
+                queue.lease_through(AppendOrder(11, 1))
+            opening = queue.lease_new_epoch_opening()
+            next_epoch = GlobalEpochWrite("next", opening.global_loss)
+            open_attempt = host.dispatch(
+                "opening",
+                lambda connection: TransactionResult(next_epoch(connection), True),
                 write_pending=True,
-                retry_failed=True,
             )
-            retry_completion = await host.wait(retry)
-            assert retry_completion.error is None
-            host.settle(retry, retry_completion, retained=True)
-        queue.complete_global_closure()
-        with pytest.raises(RuntimeError, match="opening"):
-            queue.lease_through(AppendOrder(11, 1))
-        opening = queue.lease_new_epoch_opening()
-        next_epoch = GlobalEpochWrite("next", opening.global_loss)
-        open_attempt = host.dispatch(
-            "opening",
-            lambda connection: TransactionResult(next_epoch(connection), True),
-            write_pending=True,
-        )
-        open_completion = await host.wait(open_attempt)
-        assert open_completion.error is None
-        host.settle(open_attempt, open_completion, retained=False)
-        queue.acknowledge(opening)
+            open_completion = await host.wait(open_attempt)
+            assert open_completion.error is None
+            host.settle(open_attempt, open_completion, retained=False)
+            queue.acknowledge(opening)
     finally:
         release.set()
         await host.aclose()

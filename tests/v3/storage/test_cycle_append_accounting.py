@@ -75,30 +75,31 @@ async def test_later_dag_append_and_independent_obligations_need_matched_receipt
 
     writer = host(tmp_path / "accounting.db")
     try:
-        first_resolution = (AccountingResolution(first, "written"),)
-        attempt = inventory.dispatch(writer, "facts", first_resolution, write(first_resolution))
-        completion = await writer.wait(attempt)
-        inventory.settle(writer, attempt, completion, retained=True)
-        assert not snapshot.is_accounted(
-            previously_accounted_through=0, inventory_complete=True, producer_blocked_at=None
-        )
-        rest = (
-            AccountingResolution(audit, "written"),
-            AccountingResolution(second, "loss_declared"),
-            AccountingResolution(loss, "written"),
-        )
-        attempt = inventory.dispatch(writer, "metadata", rest, write(rest))
-        completion = await writer.wait(attempt)
-        inventory.settle(writer, attempt, completion, retained=True)
-        assert snapshot.is_accounted(
-            previously_accounted_through=0, inventory_complete=True, producer_blocked_at=None
-        )
-        assert not snapshot.is_accounted(
-            previously_accounted_through=0, inventory_complete=False, producer_blocked_at=None
-        )
-        assert not snapshot.is_accounted(
-            previously_accounted_through=0, inventory_complete=True, producer_blocked_at=WHEN
-        )
+        async with writer.exclusive():
+            first_resolution = (AccountingResolution(first, "written"),)
+            attempt = inventory.dispatch(writer, "facts", first_resolution, write(first_resolution))
+            completion = await writer.wait(attempt)
+            inventory.settle(writer, attempt, completion, retained=True)
+            assert not snapshot.is_accounted(
+                previously_accounted_through=0, inventory_complete=True, producer_blocked_at=None
+            )
+            rest = (
+                AccountingResolution(audit, "written"),
+                AccountingResolution(second, "loss_declared"),
+                AccountingResolution(loss, "written"),
+            )
+            attempt = inventory.dispatch(writer, "metadata", rest, write(rest))
+            completion = await writer.wait(attempt)
+            inventory.settle(writer, attempt, completion, retained=True)
+            assert snapshot.is_accounted(
+                previously_accounted_through=0, inventory_complete=True, producer_blocked_at=None
+            )
+            assert not snapshot.is_accounted(
+                previously_accounted_through=0, inventory_complete=False, producer_blocked_at=None
+            )
+            assert not snapshot.is_accounted(
+                previously_accounted_through=0, inventory_complete=True, producer_blocked_at=WHEN
+            )
     finally:
         await writer.aclose()
 

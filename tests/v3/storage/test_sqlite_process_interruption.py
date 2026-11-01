@@ -342,29 +342,30 @@ async def test_gate_waits_for_matched_commit_and_retries_after_failure(tmp_path)
     host = SQLiteWriterHost(partial(HeldFailingWriter, path, busy_timeout_ms=0))
     gate = StartupInterruptionGate()
     try:
-        with pytest.raises(RuntimeError, match="not durable"):
-            gate.require_durable_opening()
-        first = gate.dispatch(host)
-        assert await asyncio.to_thread(entered.wait, 5)
-        assert not gate.ready
-        with pytest.raises(RuntimeError, match="already dispatched"):
-            gate.dispatch(host)
-        with pytest.raises(RuntimeError, match="not durable"):
-            gate.require_durable_opening()
-        release.set()
-        failed = await host.wait(first)
-        assert isinstance(failed.error, RuntimeError)
-        gate.settle(host, first, failed)
-        assert not gate.ready
-        assert await asyncio.to_thread(rows, path) == ()
-        retry = gate.dispatch(host, retry_failed=True)
-        committed = await host.wait(retry)
-        assert committed.error is None
-        gate.settle(host, retry, committed)
-        assert gate.ready
-        assert gate.require_durable_opening().start_at == instant(4)
-        with pytest.raises(RuntimeError, match="ready"):
-            gate.dispatch(host)
+        async with host.exclusive():
+            with pytest.raises(RuntimeError, match="not durable"):
+                gate.require_durable_opening()
+            first = gate.dispatch(host)
+            assert await asyncio.to_thread(entered.wait, 5)
+            assert not gate.ready
+            with pytest.raises(RuntimeError, match="already dispatched"):
+                gate.dispatch(host)
+            with pytest.raises(RuntimeError, match="not durable"):
+                gate.require_durable_opening()
+            release.set()
+            failed = await host.wait(first)
+            assert isinstance(failed.error, RuntimeError)
+            gate.settle(host, first, failed)
+            assert not gate.ready
+            assert await asyncio.to_thread(rows, path) == ()
+            retry = gate.dispatch(host, retry_failed=True)
+            committed = await host.wait(retry)
+            assert committed.error is None
+            gate.settle(host, retry, committed)
+            assert gate.ready
+            assert gate.require_durable_opening().start_at == instant(4)
+            with pytest.raises(RuntimeError, match="ready"):
+                gate.dispatch(host)
     finally:
         release.set()
         await host.aclose()
@@ -393,19 +394,20 @@ async def test_gate_reconciles_postcommit_lost_ack_with_same_opening(tmp_path):
     host = SQLiteWriterHost(partial(LostAckWriter, path, busy_timeout_ms=0))
     gate = StartupInterruptionGate()
     try:
-        first = gate.dispatch(host)
-        uncertain = await host.wait(first)
-        assert isinstance(uncertain.error, RuntimeError)
-        gate.settle(host, first, uncertain)
-        assert not gate.ready
-        existing = await asyncio.to_thread(rows, path)
-        assert existing == ((1, instant(4), 1),)
-        retry = gate.dispatch(host, retry_failed=True)
-        replayed = await host.wait(retry)
-        assert replayed.error is None and replayed.value.opened is False
-        gate.settle(host, retry, replayed)
-        assert gate.require_durable_opening().interruption_id == 1
-        assert await asyncio.to_thread(rows, path) == existing
+        async with host.exclusive():
+            first = gate.dispatch(host)
+            uncertain = await host.wait(first)
+            assert isinstance(uncertain.error, RuntimeError)
+            gate.settle(host, first, uncertain)
+            assert not gate.ready
+            existing = await asyncio.to_thread(rows, path)
+            assert existing == ((1, instant(4), 1),)
+            retry = gate.dispatch(host, retry_failed=True)
+            replayed = await host.wait(retry)
+            assert replayed.error is None and replayed.value.opened is False
+            gate.settle(host, retry, replayed)
+            assert gate.require_durable_opening().interruption_id == 1
+            assert await asyncio.to_thread(rows, path) == existing
     finally:
         await host.aclose()
 
@@ -436,36 +438,37 @@ async def test_closure_gate_waits_for_commit_and_replays_after_lost_ack(tmp_path
     gate = StartupInterruptionGate()
     snapshot = intake(6, 7)
     try:
-        with pytest.raises(RuntimeError, match="not durable"):
-            gate.require_durable_closure()
-        opening_attempt = gate.dispatch(host)
-        opening_done = await host.wait(opening_attempt)
-        gate.settle(host, opening_attempt, opening_done)
-        first = gate.dispatch_close(host, snapshot)
-        uncertain = await host.wait(first)
-        assert isinstance(uncertain.error, RuntimeError)
-        gate.settle_close(host, first, uncertain)
-        with pytest.raises(RuntimeError, match="not durable"):
-            gate.require_durable_closure()
-        after = HistoryInterval(instant(7), instant(8), True, True)
-        read = gate.history_read(after, metadata_trustworthy=True)
-        read_attempt = host.dispatch(
-            "process_interruption",
-            lambda connection: TransactionResult(read(connection), False),
-            write_pending=False,
-            retry_failed=True,
-        )
-        read_done = await host.wait(read_attempt)
-        assert read_done.error is None
-        host.settle(read_attempt, read_done, retained=False)
-        assert read_done.value.reasons == ("process_interruption",)
-        retry = gate.dispatch_close(host, snapshot, retry_failed=True)
-        done = await host.wait(retry)
-        assert done.error is None and not done.value.closed
-        gate.settle_close(host, retry, done)
-        assert gate.require_durable_closure().closed_at == instant(7)
-        with pytest.raises(RuntimeError, match="ready"):
-            gate.dispatch_close(host, snapshot)
+        async with host.exclusive():
+            with pytest.raises(RuntimeError, match="not durable"):
+                gate.require_durable_closure()
+            opening_attempt = gate.dispatch(host)
+            opening_done = await host.wait(opening_attempt)
+            gate.settle(host, opening_attempt, opening_done)
+            first = gate.dispatch_close(host, snapshot)
+            uncertain = await host.wait(first)
+            assert isinstance(uncertain.error, RuntimeError)
+            gate.settle_close(host, first, uncertain)
+            with pytest.raises(RuntimeError, match="not durable"):
+                gate.require_durable_closure()
+            after = HistoryInterval(instant(7), instant(8), True, True)
+            read = gate.history_read(after, metadata_trustworthy=True)
+            read_attempt = host.dispatch(
+                "process_interruption",
+                lambda connection: TransactionResult(read(connection), False),
+                write_pending=False,
+                retry_failed=True,
+            )
+            read_done = await host.wait(read_attempt)
+            assert read_done.error is None
+            host.settle(read_attempt, read_done, retained=False)
+            assert read_done.value.reasons == ("process_interruption",)
+            retry = gate.dispatch_close(host, snapshot, retry_failed=True)
+            done = await host.wait(retry)
+            assert done.error is None and not done.value.closed
+            gate.settle_close(host, retry, done)
+            assert gate.require_durable_closure().closed_at == instant(7)
+            with pytest.raises(RuntimeError, match="ready"):
+                gate.dispatch_close(host, snapshot)
     finally:
         await host.aclose()
 
@@ -484,25 +487,32 @@ async def test_process_coverage_stays_incomplete_until_matched_closure(tmp_path)
     before = HistoryInterval(instant(4), instant(6), True, True)
     after = HistoryInterval(instant(7), instant(8), True, True)
     try:
-        with pytest.raises(RuntimeError, match="not durable"):
-            gate.assess_process_coverage(before, metadata_trustworthy=True)
-        opening_attempt = gate.dispatch(host)
-        opening_done = await host.wait(opening_attempt)
-        gate.settle(host, opening_attempt, opening_done)
-        assert (
-            gate.assess_process_coverage(before, metadata_trustworthy=True).status == "incomplete"
-        )
-        assert gate.assess_process_coverage(after, metadata_trustworthy=True).status == "incomplete"
-        close_attempt = gate.dispatch_close(host, intake(6, 7))
-        close_done = await host.wait(close_attempt)
-        gate.settle_close(host, close_attempt, close_done)
-        assert gate.assess_process_coverage(before, metadata_trustworthy=True).reasons == (
-            "process_interruption",
-        )
-        assert gate.assess_process_coverage(after, metadata_trustworthy=True).status == "complete"
-        assert gate.assess_process_coverage(after, metadata_trustworthy=False).reasons == (
-            "continuity_metadata_unknown",
-        )
+        async with host.exclusive():
+            with pytest.raises(RuntimeError, match="not durable"):
+                gate.assess_process_coverage(before, metadata_trustworthy=True)
+            opening_attempt = gate.dispatch(host)
+            opening_done = await host.wait(opening_attempt)
+            gate.settle(host, opening_attempt, opening_done)
+            assert (
+                gate.assess_process_coverage(before, metadata_trustworthy=True).status
+                == "incomplete"
+            )
+            assert (
+                gate.assess_process_coverage(after, metadata_trustworthy=True).status
+                == "incomplete"
+            )
+            close_attempt = gate.dispatch_close(host, intake(6, 7))
+            close_done = await host.wait(close_attempt)
+            gate.settle_close(host, close_attempt, close_done)
+            assert gate.assess_process_coverage(before, metadata_trustworthy=True).reasons == (
+                "process_interruption",
+            )
+            assert (
+                gate.assess_process_coverage(after, metadata_trustworthy=True).status == "complete"
+            )
+            assert gate.assess_process_coverage(after, metadata_trustworthy=False).reasons == (
+                "continuity_metadata_unknown",
+            )
     finally:
         await host.aclose()
 
@@ -515,19 +525,22 @@ async def test_unknown_opening_boundary_remains_unknown_before_closure(tmp_path)
     before = HistoryInterval(instant(4), instant(6), True, True)
     after = HistoryInterval(instant(7), instant(8), True, True)
     try:
-        opening_attempt = gate.dispatch(host)
-        opening_done = await host.wait(opening_attempt)
-        gate.settle(host, opening_attempt, opening_done)
-        assert gate.assess_process_coverage(before, metadata_trustworthy=True).reasons == (
-            "continuity_metadata_unknown",
-        )
-        close_attempt = gate.dispatch_close(host, intake(6, 7))
-        close_done = await host.wait(close_attempt)
-        gate.settle_close(host, close_attempt, close_done)
-        assert gate.assess_process_coverage(before, metadata_trustworthy=True).reasons == (
-            "continuity_metadata_unknown",
-        )
-        assert gate.assess_process_coverage(after, metadata_trustworthy=True).status == "complete"
+        async with host.exclusive():
+            opening_attempt = gate.dispatch(host)
+            opening_done = await host.wait(opening_attempt)
+            gate.settle(host, opening_attempt, opening_done)
+            assert gate.assess_process_coverage(before, metadata_trustworthy=True).reasons == (
+                "continuity_metadata_unknown",
+            )
+            close_attempt = gate.dispatch_close(host, intake(6, 7))
+            close_done = await host.wait(close_attempt)
+            gate.settle_close(host, close_attempt, close_done)
+            assert gate.assess_process_coverage(before, metadata_trustworthy=True).reasons == (
+                "continuity_metadata_unknown",
+            )
+            assert (
+                gate.assess_process_coverage(after, metadata_trustworthy=True).status == "complete"
+            )
     finally:
         await host.aclose()
 
@@ -550,34 +563,35 @@ async def test_history_read_keeps_gaps_from_prior_restarts(tmp_path):
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     gate = StartupInterruptionGate()
     try:
-        with pytest.raises(RuntimeError, match="not durable"):
-            gate.history_read(
-                HistoryInterval(instant(5), instant(6), True, True),
-                metadata_trustworthy=True,
-            )
-        opening_attempt = gate.dispatch(host)
-        opening_done = await host.wait(opening_attempt)
-        gate.settle(host, opening_attempt, opening_done)
+        async with host.exclusive():
+            with pytest.raises(RuntimeError, match="not durable"):
+                gate.history_read(
+                    HistoryInterval(instant(5), instant(6), True, True),
+                    metadata_trustworthy=True,
+                )
+            opening_attempt = gate.dispatch(host)
+            opening_done = await host.wait(opening_attempt)
+            gate.settle(host, opening_attempt, opening_done)
 
-        async def coverage(start, end):
-            operation = gate.history_read(
-                HistoryInterval(instant(start), instant(end), True, True),
-                metadata_trustworthy=True,
-            )
-            attempt = host.dispatch(
-                "process_interruption",
-                lambda connection: TransactionResult(operation(connection), False),
-                write_pending=False,
-            )
-            completion = await host.wait(attempt)
-            assert completion.error is None
-            host.settle(attempt, completion, retained=False)
-            return completion.value
+            async def coverage(start, end):
+                operation = gate.history_read(
+                    HistoryInterval(instant(start), instant(end), True, True),
+                    metadata_trustworthy=True,
+                )
+                attempt = host.dispatch(
+                    "process_interruption",
+                    lambda connection: TransactionResult(operation(connection), False),
+                    write_pending=False,
+                )
+                completion = await host.wait(attempt)
+                assert completion.error is None
+                host.settle(attempt, completion, retained=False)
+                return completion.value
 
-        assert (await coverage(5, 6)).reasons == ("process_interruption",)
-        assert (await coverage(9, 10)).reasons == ("process_interruption",)
-        assert (await coverage(7, 7)).status == "complete"
-        assert (await coverage(12, 13)).reasons == ("process_interruption",)
+            assert (await coverage(5, 6)).reasons == ("process_interruption",)
+            assert (await coverage(9, 10)).reasons == ("process_interruption",)
+            assert (await coverage(7, 7)).status == "complete"
+            assert (await coverage(12, 13)).reasons == ("process_interruption",)
     finally:
         await host.aclose()
 
@@ -596,34 +610,38 @@ async def test_gate_orders_open_close_drain_and_stop(tmp_path):
     inventory = AccountingInventory()
     request = HistoryInterval(instant(8), instant(9), True, True)
     try:
-        with pytest.raises(RuntimeError, match="closure"):
-            gate.begin_orderly_drain(inventory, "run-one", instant(8))
-        first = gate.dispatch(host)
-        gate.settle(host, first, await host.wait(first))
-        with pytest.raises(RuntimeError, match="closure"):
-            gate.begin_orderly_drain(inventory, "run-one", instant(8))
-        close = gate.dispatch_close(host, intake(6, 7))
-        gate.settle_close(host, close, await host.wait(close))
-        assert gate.assess_process_coverage(request, metadata_trustworthy=True).status == "complete"
-        with pytest.raises(ValueError, match="before durable closure"):
-            gate.begin_orderly_drain(inventory, "run-one", instant(6))
-        with pytest.raises(ValueError, match="Instant must"):
-            gate.begin_orderly_drain(inventory, "run-one", "0")
-        barrier = gate.begin_orderly_drain(inventory, "run-one", instant(8))
-        assert barrier.observed_at == instant(8)
-        with pytest.raises(RuntimeError, match="drain"):
-            gate.history_read(request, metadata_trustworthy=True)
-        with pytest.raises(RuntimeError, match="not durable"):
-            gate.require_durable_stop()
-        attempt = gate.dispatch_stop(host, inventory_complete=True, producer_blocked_at=None)
-        done = await host.wait(attempt)
-        assert done.error is None and done.value.recorded
-        gate.settle_stop(host, attempt, done)
-        assert gate.require_durable_stop().stopped_at == instant(8)
-        with pytest.raises(RuntimeError, match="ready"):
-            gate.dispatch_stop(host, inventory_complete=True, producer_blocked_at=None)
-        with pytest.raises(RuntimeError, match="frozen"):
-            inventory.register("fact")
+        async with host.exclusive():
+            with pytest.raises(RuntimeError, match="closure"):
+                gate.begin_orderly_drain(inventory, "run-one", instant(8))
+            first = gate.dispatch(host)
+            gate.settle(host, first, await host.wait(first))
+            with pytest.raises(RuntimeError, match="closure"):
+                gate.begin_orderly_drain(inventory, "run-one", instant(8))
+            close = gate.dispatch_close(host, intake(6, 7))
+            gate.settle_close(host, close, await host.wait(close))
+            assert (
+                gate.assess_process_coverage(request, metadata_trustworthy=True).status
+                == "complete"
+            )
+            with pytest.raises(ValueError, match="before durable closure"):
+                gate.begin_orderly_drain(inventory, "run-one", instant(6))
+            with pytest.raises(ValueError, match="Instant must"):
+                gate.begin_orderly_drain(inventory, "run-one", "0")
+            barrier = gate.begin_orderly_drain(inventory, "run-one", instant(8))
+            assert barrier.observed_at == instant(8)
+            with pytest.raises(RuntimeError, match="drain"):
+                gate.history_read(request, metadata_trustworthy=True)
+            with pytest.raises(RuntimeError, match="not durable"):
+                gate.require_durable_stop()
+            attempt = gate.dispatch_stop(host, inventory_complete=True, producer_blocked_at=None)
+            done = await host.wait(attempt)
+            assert done.error is None and done.value.recorded
+            gate.settle_stop(host, attempt, done)
+            assert gate.require_durable_stop().stopped_at == instant(8)
+            with pytest.raises(RuntimeError, match="ready"):
+                gate.dispatch_stop(host, inventory_complete=True, producer_blocked_at=None)
+            with pytest.raises(RuntimeError, match="frozen"):
+                inventory.register("fact")
     finally:
         await host.aclose()
 
@@ -662,40 +680,41 @@ async def test_gate_stop_reconciles_lost_commit_ack(tmp_path):
     gate = StartupInterruptionGate()
     inventory = AccountingInventory()
     try:
-        opening = gate.dispatch(host)
-        gate.settle(host, opening, await host.wait(opening))
-        closure = gate.dispatch_close(host, intake(6, 7))
-        gate.settle_close(host, closure, await host.wait(closure))
-        gate.begin_orderly_drain(inventory, "run-one", instant(8))
-        first = gate.dispatch_stop(host, inventory_complete=True, producer_blocked_at=None)
-        uncertain = await host.wait(first)
-        assert isinstance(uncertain.error, RuntimeError)
-        gate.settle_stop(host, first, uncertain)
-        with pytest.raises(RuntimeError, match="not durable"):
-            gate.require_durable_stop()
+        async with host.exclusive():
+            opening = gate.dispatch(host)
+            gate.settle(host, opening, await host.wait(opening))
+            closure = gate.dispatch_close(host, intake(6, 7))
+            gate.settle_close(host, closure, await host.wait(closure))
+            gate.begin_orderly_drain(inventory, "run-one", instant(8))
+            first = gate.dispatch_stop(host, inventory_complete=True, producer_blocked_at=None)
+            uncertain = await host.wait(first)
+            assert isinstance(uncertain.error, RuntimeError)
+            gate.settle_stop(host, first, uncertain)
+            with pytest.raises(RuntimeError, match="not durable"):
+                gate.require_durable_stop()
 
-        def stored_stop():
-            with closing(connect(path, autocommit=True)) as connection:
-                return tuple(
-                    connection.execute("SELECT stopped_at FROM orderly_observation_stops_v1")
+            def stored_stop():
+                with closing(connect(path, autocommit=True)) as connection:
+                    return tuple(
+                        connection.execute("SELECT stopped_at FROM orderly_observation_stops_v1")
+                    )
+
+            assert await asyncio.to_thread(stored_stop) == ((instant(8),),)
+            with pytest.raises(RuntimeError, match="not complete"):
+                gate.dispatch_stop(
+                    host,
+                    inventory_complete=False,
+                    producer_blocked_at=None,
+                    retry_failed=True,
                 )
-
-        assert await asyncio.to_thread(stored_stop) == ((instant(8),),)
-        with pytest.raises(RuntimeError, match="not complete"):
-            gate.dispatch_stop(
-                host,
-                inventory_complete=False,
-                producer_blocked_at=None,
-                retry_failed=True,
+            retry = gate.dispatch_stop(
+                host, inventory_complete=True, producer_blocked_at=None, retry_failed=True
             )
-        retry = gate.dispatch_stop(
-            host, inventory_complete=True, producer_blocked_at=None, retry_failed=True
-        )
-        replayed = await host.wait(retry)
-        assert replayed.error is None and not replayed.value.recorded
-        gate.settle_stop(host, retry, replayed)
-        assert gate.require_durable_stop().stopped_at == instant(8)
-        assert await asyncio.to_thread(stored_stop) == ((instant(8),),)
+            replayed = await host.wait(retry)
+            assert replayed.error is None and not replayed.value.recorded
+            gate.settle_stop(host, retry, replayed)
+            assert gate.require_durable_stop().stopped_at == instant(8)
+            assert await asyncio.to_thread(stored_stop) == ((instant(8),),)
     finally:
         await host.aclose()
 
@@ -718,16 +737,17 @@ def test_orderly_drain_closes_all_historical_intervals(first, second):
         host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
         gate = StartupInterruptionGate()
         try:
-            opening = gate.dispatch(host)
-            gate.settle(host, opening, await host.wait(opening))
-            closure = gate.dispatch_close(host, intake(6, 7))
-            gate.settle_close(host, closure, await host.wait(closure))
-            gate.begin_orderly_drain(AccountingInventory(), "run-one", instant(8))
-            request = HistoryInterval(
-                instant(min(first, second)), instant(max(first, second)), True, True
-            )
-            with pytest.raises(RuntimeError, match="during orderly drain"):
-                gate.history_read(request, metadata_trustworthy=True)
+            async with host.exclusive():
+                opening = gate.dispatch(host)
+                gate.settle(host, opening, await host.wait(opening))
+                closure = gate.dispatch_close(host, intake(6, 7))
+                gate.settle_close(host, closure, await host.wait(closure))
+                gate.begin_orderly_drain(AccountingInventory(), "run-one", instant(8))
+                request = HistoryInterval(
+                    instant(min(first, second)), instant(max(first, second)), True, True
+                )
+                with pytest.raises(RuntimeError, match="during orderly drain"):
+                    gate.history_read(request, metadata_trustworthy=True)
         finally:
             await host.aclose()
 

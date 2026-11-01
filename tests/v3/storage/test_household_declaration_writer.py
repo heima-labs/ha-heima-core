@@ -48,20 +48,21 @@ async def test_writer_settles_durable_create_and_exact_retry_before_returning_re
     owner = HouseholdDeclarationWriter(host)
     operation = _operation()
     try:
-        attempt = owner.dispatch(operation)
-        with pytest.raises(RuntimeError, match="already active"):
-            owner.dispatch(operation)
-        completion = await host.wait(attempt)
-        assert host.active is attempt
-        outcome, result = owner.settle(attempt, completion)
-        assert outcome is not None and outcome.outcome == "committed"
-        assert result is not None and result.inserted is True
-        assert result.declaration == operation.declaration
-        replay = owner.dispatch(operation)
-        replay_completion = await host.wait(replay)
-        replay_outcome, replay_result = owner.settle(replay, replay_completion)
-        assert replay_outcome is None
-        assert replay_result is not None and replay_result.inserted is False
+        async with host.exclusive():
+            attempt = owner.dispatch(operation)
+            with pytest.raises(RuntimeError, match="already active"):
+                owner.dispatch(operation)
+            completion = await host.wait(attempt)
+            assert host.active is attempt
+            outcome, result = owner.settle(attempt, completion)
+            assert outcome is not None and outcome.outcome == "committed"
+            assert result is not None and result.inserted is True
+            assert result.declaration == operation.declaration
+            replay = owner.dispatch(operation)
+            replay_completion = await host.wait(replay)
+            replay_outcome, replay_result = owner.settle(replay, replay_completion)
+            assert replay_outcome is None
+            assert replay_result is not None and replay_result.inserted is False
     finally:
         await host.aclose()
 
@@ -71,29 +72,30 @@ async def test_failed_command_retains_exact_attempt_until_explicit_disposition(t
     owner = HouseholdDeclarationWriter(host)
     first = _operation()
     try:
-        attempt = owner.dispatch(first)
-        owner.settle(attempt, await host.wait(attempt))
-        conflict = _operation("op2", "d1")
-        attempt = owner.dispatch(conflict)
-        completion = await host.wait(attempt)
-        outcome, result = owner.settle(attempt, completion)
-        assert (
-            outcome is not None
-            and outcome.outcome == "uncertain"
-            and outcome.retained is True
-            and result is None
-        )
-        with pytest.raises(RuntimeError, match="retained"):
-            owner.dispatch(_operation("op3", "d3"))
-        with pytest.raises(RuntimeError, match="explicitly"):
-            owner.dispatch(conflict)
-        assert owner.abandon_failed() == conflict
-        with pytest.raises(RuntimeError, match="No settled"):
-            owner.abandon_failed()
-        next_attempt = owner.dispatch(_operation("op3", "d3"), retry_failed=True)
-        next_outcome, next_result = owner.settle(next_attempt, await host.wait(next_attempt))
-        assert next_outcome is not None and next_outcome.outcome == "committed"
-        assert next_result is not None and next_result.declaration.declaration_id == "d3"
+        async with host.exclusive():
+            attempt = owner.dispatch(first)
+            owner.settle(attempt, await host.wait(attempt))
+            conflict = _operation("op2", "d1")
+            attempt = owner.dispatch(conflict)
+            completion = await host.wait(attempt)
+            outcome, result = owner.settle(attempt, completion)
+            assert (
+                outcome is not None
+                and outcome.outcome == "uncertain"
+                and outcome.retained is True
+                and result is None
+            )
+            with pytest.raises(RuntimeError, match="retained"):
+                owner.dispatch(_operation("op3", "d3"))
+            with pytest.raises(RuntimeError, match="explicitly"):
+                owner.dispatch(conflict)
+            assert owner.abandon_failed() == conflict
+            with pytest.raises(RuntimeError, match="No settled"):
+                owner.abandon_failed()
+            next_attempt = owner.dispatch(_operation("op3", "d3"), retry_failed=True)
+            next_outcome, next_result = owner.settle(next_attempt, await host.wait(next_attempt))
+            assert next_outcome is not None and next_outcome.outcome == "committed"
+            assert next_result is not None and next_result.declaration.declaration_id == "d3"
     finally:
         await host.aclose()
 
@@ -106,11 +108,12 @@ def test_exact_retry_count_never_creates_a_second_durable_revision(count):
         owner = HouseholdDeclarationWriter(host)
         operation = _operation()
         try:
-            for index in range(count):
-                attempt = owner.dispatch(operation)
-                outcome, result = owner.settle(attempt, await host.wait(attempt))
-                assert result is not None and result.inserted is (index == 0)
-                assert (outcome is not None) is (index == 0)
+            async with host.exclusive():
+                for index in range(count):
+                    attempt = owner.dispatch(operation)
+                    outcome, result = owner.settle(attempt, await host.wait(attempt))
+                    assert result is not None and result.inserted is (index == 0)
+                    assert (outcome is not None) is (index == 0)
         finally:
             await host.aclose()
 

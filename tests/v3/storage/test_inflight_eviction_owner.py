@@ -220,37 +220,38 @@ async def test_long_inflight_outage_drops_unattempted_evicted_fact_records(tmp_p
         return original_write(self, connection)
 
     try:
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_old)
-        owner.admit_old(old)
-        owner.seal_old(
-            _complete(coordinator, first),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        old_attempt = owner.dispatch_old()
-        assert await asyncio.to_thread(started.wait, 5)
-        second = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        for _ in range(1_000):
-            owner.admit_next(_item(coordinator, second, "new"))
-        assert len(owner._next_facts) == 1
-        assert len(inventory._items) <= 5
-        owner.seal_next(
-            _complete(coordinator, second),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        release.set()
-        owner.settle_old(old_attempt, await host.wait(old_attempt))
-        next_attempt = await owner.dispatch_next()
-        completion = await host.wait(next_attempt)
-        assert completion.error is None
-        owner.settle_next(next_attempt, completion)
-        assert inventory.ranges()[0].outcome == "accounted"
-        with sqlite3.connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (2,)
-            assert connection.execute(
-                "SELECT count(*) FROM global_queue_loss_epochs_v1"
-            ).fetchone() == (1,)
+        async with host.exclusive():
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_old)
+            owner.admit_old(old)
+            owner.seal_old(
+                _complete(coordinator, first),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+            )
+            old_attempt = owner.dispatch_old()
+            assert await asyncio.to_thread(started.wait, 5)
+            second = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            for _ in range(1_000):
+                owner.admit_next(_item(coordinator, second, "new"))
+            assert len(owner._next_facts) == 1
+            assert len(inventory._items) <= 5
+            owner.seal_next(
+                _complete(coordinator, second),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            release.set()
+            owner.settle_old(old_attempt, await host.wait(old_attempt))
+            next_attempt = await owner.dispatch_next()
+            completion = await host.wait(next_attempt)
+            assert completion.error is None
+            owner.settle_next(next_attempt, completion)
+            assert inventory.ranges()[0].outcome == "accounted"
+            with sqlite3.connect(path) as connection:
+                assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (2,)
+                assert connection.execute(
+                    "SELECT count(*) FROM global_queue_loss_epochs_v1"
+                ).fetchone() == (1,)
     finally:
         release.set()
         if host.active is not None:
@@ -312,42 +313,43 @@ async def test_inflight_audit_event_has_its_own_written_or_loss_obligation(
         return result
 
     try:
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_old)
-        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_old_receipt)
-        owner.admit_old(audit, accounting_kind="audit")
-        owner.seal_old(
-            _complete(coordinator, first),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        old_attempt = owner.dispatch_old()
-        assert await asyncio.to_thread(started.wait, 5)
-        second = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        owner.admit_next(_item(coordinator, second, "new"))
-        owner.seal_next(
-            _complete(coordinator, second),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        release.set()
-        owner.settle_old(old_attempt, await host.wait(old_attempt))
-        followup = await owner.dispatch_next()
-        completion = await host.wait(followup)
-        assert completion.error is None
-        assert completion.value is not None
-        assert completion.value.resolutions[0].item.kind == "audit"
-        assert completion.value.resolutions[0].outcome == (
-            "written" if old_durable else "loss_declared"
-        )
-        owner.settle_next(followup, completion)
-        assert all(entry.outcome == "accounted" for entry in inventory.ranges())
-        with sqlite3.connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
-                1,
+        async with host.exclusive():
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_old)
+            monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_old_receipt)
+            owner.admit_old(audit, accounting_kind="audit")
+            owner.seal_old(
+                _complete(coordinator, first),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
             )
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (
-                2 if old_durable else 1,
+            old_attempt = owner.dispatch_old()
+            assert await asyncio.to_thread(started.wait, 5)
+            second = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
             )
+            owner.admit_next(_item(coordinator, second, "new"))
+            owner.seal_next(
+                _complete(coordinator, second),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            release.set()
+            owner.settle_old(old_attempt, await host.wait(old_attempt))
+            followup = await owner.dispatch_next()
+            completion = await host.wait(followup)
+            assert completion.error is None
+            assert completion.value is not None
+            assert completion.value.resolutions[0].item.kind == "audit"
+            assert completion.value.resolutions[0].outcome == (
+                "written" if old_durable else "loss_declared"
+            )
+            owner.settle_next(followup, completion)
+            assert all(entry.outcome == "accounted" for entry in inventory.ranges())
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT count(*) FROM stream_queue_losses_v1"
+                ).fetchone() == (1,)
+                assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (
+                    2 if old_durable else 1,
+                )
     finally:
         release.set()
         if host.active is not None:
@@ -367,33 +369,34 @@ async def test_later_audit_event_is_accounted_independently_of_old_fact(tmp_path
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     owner = InFlightEvictionOwner(queue, inventory, host, AUDIT_BINDINGS, run_id="run")
     try:
-        first = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
-        )
-        owner.admit_old(_item(coordinator, first, "first"))
-        owner.seal_old(
-            _complete(coordinator, first),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        old_attempt = owner.dispatch_old()
-        owner.settle_old(old_attempt, await host.wait(old_attempt))
-        second = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        owner.admit_next(_audit_item(coordinator, second, "decision"), accounting_kind="audit")
-        owner.seal_next(
-            _complete(coordinator, second),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        attempt = await owner.dispatch_next()
-        completion = await host.wait(attempt)
-        assert completion.value is not None
-        assert [(entry.item.kind, entry.outcome) for entry in completion.value.resolutions] == [
-            ("audit", "written"),
-            ("continuity", "written"),
-        ]
-        owner.settle_next(attempt, completion)
-        assert queue.pending_orders == ()
+        async with host.exclusive():
+            first = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+            )
+            owner.admit_old(_item(coordinator, first, "first"))
+            owner.seal_old(
+                _complete(coordinator, first),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+            )
+            old_attempt = owner.dispatch_old()
+            owner.settle_old(old_attempt, await host.wait(old_attempt))
+            second = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            owner.admit_next(_audit_item(coordinator, second, "decision"), accounting_kind="audit")
+            owner.seal_next(
+                _complete(coordinator, second),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            attempt = await owner.dispatch_next()
+            completion = await host.wait(attempt)
+            assert completion.value is not None
+            assert [(entry.item.kind, entry.outcome) for entry in completion.value.resolutions] == [
+                ("audit", "written"),
+                ("continuity", "written"),
+            ]
+            owner.settle_next(attempt, completion)
+            assert queue.pending_orders == ()
     finally:
         await host.aclose()
 
@@ -412,31 +415,32 @@ async def test_generated_old_cycle_audit_events_keep_all_append_obligations(coun
         host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
         owner = InFlightEvictionOwner(queue, inventory, host, AUDIT_BINDINGS, run_id="run")
         try:
-            cycle = coordinator.begin_cycle(
-                EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
-            )
-            for ordinal in range(count):
-                owner.admit_old(
-                    _audit_item(coordinator, cycle, {"event": ordinal}),
-                    accounting_kind="audit",
+            async with host.exclusive():
+                cycle = coordinator.begin_cycle(
+                    EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
                 )
-            owner.seal_old(
-                _complete(coordinator, cycle),
-                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-            )
-            attempt = owner.dispatch_old()
-            completion = await host.wait(attempt)
-            assert completion.value is not None
-            assert [entry.item.kind for entry in completion.value.resolutions] == [
-                *(["audit"] * count),
-                "continuity",
-            ]
-            owner.settle_old(attempt, completion)
-            assert queue.pending_orders == ()
-            with sqlite3.connect(path) as connection:
-                assert connection.execute(
-                    "SELECT ordinal, kind FROM cycle_facts_v1 ORDER BY ordinal"
-                ).fetchall() == [(ordinal, "event") for ordinal in range(1, count + 1)]
+                for ordinal in range(count):
+                    owner.admit_old(
+                        _audit_item(coordinator, cycle, {"event": ordinal}),
+                        accounting_kind="audit",
+                    )
+                owner.seal_old(
+                    _complete(coordinator, cycle),
+                    completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+                )
+                attempt = owner.dispatch_old()
+                completion = await host.wait(attempt)
+                assert completion.value is not None
+                assert [entry.item.kind for entry in completion.value.resolutions] == [
+                    *(["audit"] * count),
+                    "continuity",
+                ]
+                owner.settle_old(attempt, completion)
+                assert queue.pending_orders == ()
+                with sqlite3.connect(path) as connection:
+                    assert connection.execute(
+                        "SELECT ordinal, kind FROM cycle_facts_v1 ORDER BY ordinal"
+                    ).fetchall() == [(ordinal, "event") for ordinal in range(1, count + 1)]
         finally:
             await host.aclose()
 
@@ -486,43 +490,44 @@ async def test_owner_reuses_after_clean_cycle_success_without_overflow(
         return result
 
     try:
-        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_second_receipt)
-        first = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
-        )
-        owner.admit_old(_item(coordinator, first, "first"))
-        owner.seal_old(
-            _complete(coordinator, first),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        attempt = owner.dispatch_old()
-        owner.settle_old(attempt, await host.wait(attempt))
-        for cycle_id in (2, 3):
-            cycle = coordinator.begin_cycle(
-                EvidenceInstant(f"2026-10-19T10:00:{cycle_id:02d}.000000+00:00"),
-                "origin",
+        async with host.exclusive():
+            monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_second_receipt)
+            first = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
             )
-            owner.admit_next(_item(coordinator, cycle, str(cycle_id)))
-            owner.seal_next(
-                _complete(coordinator, cycle),
-                completed_at=EvidenceInstant(f"2026-10-19T10:00:{cycle_id:02d}.000001+00:00"),
+            owner.admit_old(_item(coordinator, first, "first"))
+            owner.seal_old(
+                _complete(coordinator, first),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
             )
-            attempt = await owner.dispatch_next()
-            completion = await host.wait(attempt)
-            owner.settle_next(attempt, completion)
-            if cycle_id == 2 and lost_receipt:
-                assert completion.error is not None
-                retry = await owner.dispatch_next()
-                owner.settle_next(retry, await host.wait(retry))
-            else:
-                assert completion.error is None
-            assert queue.pending_orders == ()
-        assert all(entry.outcome == "accounted" for entry in inventory.ranges())
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == [(1,), (2,), (3,)]
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (3,)
+            attempt = owner.dispatch_old()
+            owner.settle_old(attempt, await host.wait(attempt))
+            for cycle_id in (2, 3):
+                cycle = coordinator.begin_cycle(
+                    EvidenceInstant(f"2026-10-19T10:00:{cycle_id:02d}.000000+00:00"),
+                    "origin",
+                )
+                owner.admit_next(_item(coordinator, cycle, str(cycle_id)))
+                owner.seal_next(
+                    _complete(coordinator, cycle),
+                    completed_at=EvidenceInstant(f"2026-10-19T10:00:{cycle_id:02d}.000001+00:00"),
+                )
+                attempt = await owner.dispatch_next()
+                completion = await host.wait(attempt)
+                owner.settle_next(attempt, completion)
+                if cycle_id == 2 and lost_receipt:
+                    assert completion.error is not None
+                    retry = await owner.dispatch_next()
+                    owner.settle_next(retry, await host.wait(retry))
+                else:
+                    assert completion.error is None
+                assert queue.pending_orders == ()
+            assert all(entry.outcome == "accounted" for entry in inventory.ranges())
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                ).fetchall() == [(1,), (2,), (3,)]
+                assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (3,)
     finally:
         if host.active is not None:
             active = host.active
@@ -567,60 +572,61 @@ async def test_late_loss_free_cycle_does_not_require_acknowledged_prior_loss(
         return original_write(self, connection)
 
     try:
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_followup)
-        owner.admit_old(old)
-        owner.seal_old(
-            _complete(coordinator, first),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        old_attempt = owner.dispatch_old()
-        owner.settle_old(old_attempt, await host.wait(old_attempt))
-        second = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        owner.admit_next(_item(coordinator, second, "2"))
-        owner.seal_next(
-            _complete(coordinator, second),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        followup = await owner.dispatch_next()
-        assert await asyncio.to_thread(started.wait, 5)
-        third = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:03.000000+00:00"), "origin"
-        )
-        for value in ("Y" * 800, "Z" * 800) if late_loss else ("3",):
-            owner.admit_next(_item(coordinator, third, value))
-        owner.seal_next(
-            _complete(coordinator, third),
-            completed_at=EvidenceInstant("2026-10-19T10:00:03.000001+00:00"),
-        )
-        assert queue.global_loss is None
-        release.set()
-        first_completion = await host.wait(followup)
-        assert first_completion.error is None
-        assert first_completion.value is not None
-        assert first_completion.value.forgotten_through is None
-        owner.settle_next(followup, first_completion)
-        assert owner._next_facts
-        assert owner._next_write is None
-        assert all(order.cycle_id == third.cycle_id for order in owner._next_facts)
-        assert bool(owner._lost_by_stream) is late_loss
-        assert bool(queue.stream_losses) is late_loss
-        later = await owner.dispatch_next()
-        later_completion = await host.wait(later)
-        assert later_completion.error is None
-        assert later_completion.value is not None
-        assert (later_completion.value.forgotten_through is not None) is late_loss
-        owner.settle_next(later, later_completion)
-        assert queue.pending_orders == ()
-        assert all(entry.outcome == "accounted" for entry in inventory.ranges())
-        with sqlite3.connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
-                2 if late_loss else 1,
+        async with host.exclusive():
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_followup)
+            owner.admit_old(old)
+            owner.seal_old(
+                _complete(coordinator, first),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
             )
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == [(1,), (2,), (3,)]
+            old_attempt = owner.dispatch_old()
+            owner.settle_old(old_attempt, await host.wait(old_attempt))
+            second = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            owner.admit_next(_item(coordinator, second, "2"))
+            owner.seal_next(
+                _complete(coordinator, second),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            followup = await owner.dispatch_next()
+            assert await asyncio.to_thread(started.wait, 5)
+            third = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:03.000000+00:00"), "origin"
+            )
+            for value in ("Y" * 800, "Z" * 800) if late_loss else ("3",):
+                owner.admit_next(_item(coordinator, third, value))
+            owner.seal_next(
+                _complete(coordinator, third),
+                completed_at=EvidenceInstant("2026-10-19T10:00:03.000001+00:00"),
+            )
+            assert queue.global_loss is None
+            release.set()
+            first_completion = await host.wait(followup)
+            assert first_completion.error is None
+            assert first_completion.value is not None
+            assert first_completion.value.forgotten_through is None
+            owner.settle_next(followup, first_completion)
+            assert owner._next_facts
+            assert owner._next_write is None
+            assert all(order.cycle_id == third.cycle_id for order in owner._next_facts)
+            assert bool(owner._lost_by_stream) is late_loss
+            assert bool(queue.stream_losses) is late_loss
+            later = await owner.dispatch_next()
+            later_completion = await host.wait(later)
+            assert later_completion.error is None
+            assert later_completion.value is not None
+            assert (later_completion.value.forgotten_through is not None) is late_loss
+            owner.settle_next(later, later_completion)
+            assert queue.pending_orders == ()
+            assert all(entry.outcome == "accounted" for entry in inventory.ranges())
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT count(*) FROM stream_queue_losses_v1"
+                ).fetchone() == (2 if late_loss else 1,)
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                ).fetchall() == [(1,), (2,), (3,)]
     finally:
         release.set()
         if host.active is not None:
@@ -687,56 +693,59 @@ async def test_evicted_old_fact_uses_probed_durability_for_exact_accounting(
         return result
 
     try:
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_first_write)
-        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_old_receipt)
-        owner.admit_old(old_fact)
-        owner.seal_old(old_done, completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"))
-        old_attempt = owner.dispatch_old()
-        assert await asyncio.to_thread(started.wait, 5)
-        next_cycle = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        new_fact = _item(coordinator, next_cycle, "new")
-        owner.admit_next(new_fact)
-        owner.seal_next(
-            _complete(coordinator, next_cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        assert _pending_fact_orders(queue) == (new_fact.candidate.order,)
-        release.set()
-        old_completion = await host.wait(old_attempt)
-        assert (old_completion.error is None) == (old_result == "success")
-        owner.settle_old(old_attempt, old_completion)
-        assert inventory.ranges()[-1].outcome == "pending"
-        next_attempt = await owner.dispatch_next()
-        next_completion = await host.wait(next_attempt)
-        assert next_completion.error is None
-        assert next_completion.value is not None
-        old_result_value = (
-            old_completion.value if old_result == "success" else next_completion.value
-        )
-        assert old_result_value is not None
-        assert old_result_value.resolutions[0].outcome == (
-            "loss_declared" if old_result == "absent" else "written"
-        )
-        assert _pending_fact_orders(queue) == (new_fact.candidate.order,)
-        owner.settle_next(next_attempt, next_completion)
-        assert queue.pending_orders == ()
-        assert queue.stream_losses == ()
-        assert inventory.ranges()[0].outcome == "accounted"
-        assert owner._old_batch is None
-        assert owner._old_facts == []
-        assert owner._next_facts == {}
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_facts_v1 ORDER BY cycle_id"
-            ).fetchall() == ([(2,)] if old_result == "absent" else [(1,), (2,)])
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == [(1,), (2,)]
-            assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
-                1,
+        async with host.exclusive():
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", held_first_write)
+            monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_old_receipt)
+            owner.admit_old(old_fact)
+            owner.seal_old(
+                old_done, completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00")
             )
+            old_attempt = owner.dispatch_old()
+            assert await asyncio.to_thread(started.wait, 5)
+            next_cycle = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            new_fact = _item(coordinator, next_cycle, "new")
+            owner.admit_next(new_fact)
+            owner.seal_next(
+                _complete(coordinator, next_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            assert _pending_fact_orders(queue) == (new_fact.candidate.order,)
+            release.set()
+            old_completion = await host.wait(old_attempt)
+            assert (old_completion.error is None) == (old_result == "success")
+            owner.settle_old(old_attempt, old_completion)
+            assert inventory.ranges()[-1].outcome == "pending"
+            next_attempt = await owner.dispatch_next()
+            next_completion = await host.wait(next_attempt)
+            assert next_completion.error is None
+            assert next_completion.value is not None
+            old_result_value = (
+                old_completion.value if old_result == "success" else next_completion.value
+            )
+            assert old_result_value is not None
+            assert old_result_value.resolutions[0].outcome == (
+                "loss_declared" if old_result == "absent" else "written"
+            )
+            assert _pending_fact_orders(queue) == (new_fact.candidate.order,)
+            owner.settle_next(next_attempt, next_completion)
+            assert queue.pending_orders == ()
+            assert queue.stream_losses == ()
+            assert inventory.ranges()[0].outcome == "accounted"
+            assert owner._old_batch is None
+            assert owner._old_facts == []
+            assert owner._next_facts == {}
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_facts_v1 ORDER BY cycle_id"
+                ).fetchall() == ([(2,)] if old_result == "absent" else [(1,), (2,)])
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                ).fetchall() == [(1,), (2,)]
+                assert connection.execute(
+                    "SELECT count(*) FROM stream_queue_losses_v1"
+                ).fetchone() == (1,)
     finally:
         release.set()
         if host.active is not None:
@@ -804,49 +813,50 @@ async def test_failed_old_write_reconciles_a_partially_evicted_original_cycle(
         return result
 
     try:
-        owner.admit_old(first)
-        owner.admit_old(second)
-        owner.seal_old(
-            _complete(coordinator, old_cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", old_write)
-        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_old_receipt)
-        old_attempt = owner.dispatch_old()
-        next_cycle = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        newer = _item(coordinator, next_cycle, "new")
-        owner.admit_next(newer)
-        assert _pending_fact_orders(queue) == (second.candidate.order, newer.candidate.order)
-        owner.seal_next(
-            _complete(coordinator, next_cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        old_completion = await host.wait(old_attempt)
-        owner.settle_old(old_attempt, old_completion)
-        next_attempt = await owner.dispatch_next()
-        completion = await host.wait(next_attempt)
-        if followup_result != "success":
-            assert completion.error is not None
-            owner.settle_next(next_attempt, completion)
+        async with host.exclusive():
+            owner.admit_old(first)
+            owner.admit_old(second)
+            owner.seal_old(
+                _complete(coordinator, old_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+            )
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", old_write)
+            monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_old_receipt)
+            old_attempt = owner.dispatch_old()
+            next_cycle = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            newer = _item(coordinator, next_cycle, "new")
+            owner.admit_next(newer)
+            assert _pending_fact_orders(queue) == (second.candidate.order, newer.candidate.order)
+            owner.seal_next(
+                _complete(coordinator, next_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            old_completion = await host.wait(old_attempt)
+            owner.settle_old(old_attempt, old_completion)
             next_attempt = await owner.dispatch_next()
             completion = await host.wait(next_attempt)
-        assert completion.error is None
-        assert completion.value is not None
-        assert [resolution.outcome for resolution in completion.value.resolutions[:2]] == (
-            ["written", "written"] if old_durable else ["loss_declared", "written"]
-        )
-        owner.settle_next(next_attempt, completion)
-        assert inventory.ranges()[0].outcome == "accounted"
-        assert queue.pending_orders == ()
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT cycle_id, ordinal FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
-            ).fetchall() == ([(1, 1), (1, 2), (2, 1)] if old_durable else [(1, 2), (2, 1)])
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == [(1,), (2,)]
+            if followup_result != "success":
+                assert completion.error is not None
+                owner.settle_next(next_attempt, completion)
+                next_attempt = await owner.dispatch_next()
+                completion = await host.wait(next_attempt)
+            assert completion.error is None
+            assert completion.value is not None
+            assert [resolution.outcome for resolution in completion.value.resolutions[:2]] == (
+                ["written", "written"] if old_durable else ["loss_declared", "written"]
+            )
+            owner.settle_next(next_attempt, completion)
+            assert inventory.ranges()[0].outcome == "accounted"
+            assert queue.pending_orders == ()
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT cycle_id, ordinal FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+                ).fetchall() == ([(1, 1), (1, 2), (2, 1)] if old_durable else [(1, 2), (2, 1)])
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                ).fetchall() == [(1,), (2,)]
     finally:
         await host.aclose()
 
@@ -881,29 +891,30 @@ async def test_independent_audit_blocks_inflight_reconciliation(tmp_path, monkey
         raise RuntimeError("old write failed before COMMIT")
 
     try:
-        owner.admit_old(old_fact)
-        owner.seal_old(
-            _complete(coordinator, old_cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_old_write)
-        old_attempt = owner.dispatch_old()
-        next_cycle = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        newer = _item(coordinator, next_cycle, "new")
-        owner.admit_next(newer)
-        owner.seal_next(
-            _complete(coordinator, next_cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        old_completion = await host.wait(old_attempt)
-        owner.settle_old(old_attempt, old_completion)
-        inventory.register("audit")
-        with pytest.raises(RuntimeError, match="independent obligation"):
-            await owner.dispatch_next()
-        assert host.active is None
-        assert queue.stream_losses
+        async with host.exclusive():
+            owner.admit_old(old_fact)
+            owner.seal_old(
+                _complete(coordinator, old_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+            )
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_old_write)
+            old_attempt = owner.dispatch_old()
+            next_cycle = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            newer = _item(coordinator, next_cycle, "new")
+            owner.admit_next(newer)
+            owner.seal_next(
+                _complete(coordinator, next_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            old_completion = await host.wait(old_attempt)
+            owner.settle_old(old_attempt, old_completion)
+            inventory.register("audit")
+            with pytest.raises(RuntimeError, match="independent obligation"):
+                await owner.dispatch_next()
+            assert host.active is None
+            assert queue.stream_losses
     finally:
         await host.aclose()
 
@@ -945,52 +956,53 @@ async def test_failed_old_batch_and_any_next_cycle_length_resolve_each_original_
             raise RuntimeError("before COMMIT")
 
         try:
-            owner.admit_old(old_fact)
-            owner.seal_old(
-                _complete(coordinator, old_cycle),
-                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-            )
-            with patch.object(QueueAttemptBatchWrite, "__call__", held_fail):
-                old_attempt = owner.dispatch_old()
-                assert await asyncio.to_thread(started.wait, 5)
-                next_cycle = coordinator.begin_cycle(
-                    EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            async with host.exclusive():
+                owner.admit_old(old_fact)
+                owner.seal_old(
+                    _complete(coordinator, old_cycle),
+                    completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
                 )
-                next_facts = tuple(
-                    _item(coordinator, next_cycle, f"n{i:02d}") for i in range(count)
-                )
-                for fact in next_facts:
-                    owner.admit_next(fact)
-                owner.seal_next(
-                    _complete(coordinator, next_cycle),
-                    completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-                )
-                assert _pending_fact_orders(queue) == (next_facts[-1].candidate.order,)
-                release.set()
-                old_completion = await host.wait(old_attempt)
-                owner.settle_old(old_attempt, old_completion)
-            next_attempt = await owner.dispatch_next()
-            completion = await host.wait(next_attempt)
-            assert completion.error is None
-            assert completion.value is not None
-            assert [resolution.outcome for resolution in completion.value.resolutions] == [
-                "loss_declared",
-                "written",
-                "written",
-                "written",
-                "written",
-            ]
-            assert (completion.value.forgotten_through is not None) == (count > 1)
-            owner.settle_next(next_attempt, completion)
-            assert inventory.through_sequence == count + 4
-            assert inventory.ranges()[0].outcome == "accounted"
-            with sqlite3.connect(path) as connection:
-                assert connection.execute(
-                    "SELECT cycle_id, ordinal FROM cycle_facts_v1"
-                ).fetchall() == [(2, count)]
-                assert connection.execute(
-                    "SELECT count(*) FROM stream_queue_losses_v1"
-                ).fetchone() == (1,)
+                with patch.object(QueueAttemptBatchWrite, "__call__", held_fail):
+                    old_attempt = owner.dispatch_old()
+                    assert await asyncio.to_thread(started.wait, 5)
+                    next_cycle = coordinator.begin_cycle(
+                        EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+                    )
+                    next_facts = tuple(
+                        _item(coordinator, next_cycle, f"n{i:02d}") for i in range(count)
+                    )
+                    for fact in next_facts:
+                        owner.admit_next(fact)
+                    owner.seal_next(
+                        _complete(coordinator, next_cycle),
+                        completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+                    )
+                    assert _pending_fact_orders(queue) == (next_facts[-1].candidate.order,)
+                    release.set()
+                    old_completion = await host.wait(old_attempt)
+                    owner.settle_old(old_attempt, old_completion)
+                next_attempt = await owner.dispatch_next()
+                completion = await host.wait(next_attempt)
+                assert completion.error is None
+                assert completion.value is not None
+                assert [resolution.outcome for resolution in completion.value.resolutions] == [
+                    "loss_declared",
+                    "written",
+                    "written",
+                    "written",
+                    "written",
+                ]
+                assert (completion.value.forgotten_through is not None) == (count > 1)
+                owner.settle_next(next_attempt, completion)
+                assert inventory.through_sequence == count + 4
+                assert inventory.ranges()[0].outcome == "accounted"
+                with sqlite3.connect(path) as connection:
+                    assert connection.execute(
+                        "SELECT cycle_id, ordinal FROM cycle_facts_v1"
+                    ).fetchall() == [(2, count)]
+                    assert connection.execute(
+                        "SELECT count(*) FROM stream_queue_losses_v1"
+                    ).fetchone() == (1,)
         finally:
             release.set()
             await host.aclose()
@@ -1034,41 +1046,47 @@ async def test_cancelled_probe_wait_resumes_same_worker_completion(tmp_path, mon
         return original_probe(connection, batch)
 
     try:
-        owner.admit_old(old_fact)
-        owner.seal_old(
-            _complete(coordinator, old_cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        with patch.object(QueueAttemptBatchWrite, "__call__", fail_old):
-            old_attempt = owner.dispatch_old()
-            next_cycle = coordinator.begin_cycle(
-                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+        async with host.exclusive():
+            owner.admit_old(old_fact)
+            owner.seal_old(
+                _complete(coordinator, old_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
             )
-            new_fact = _item(coordinator, next_cycle, "new")
-            owner.admit_next(new_fact)
-            owner.seal_next(
-                _complete(coordinator, next_cycle),
-                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-            )
-            old_completion = await host.wait(old_attempt)
-            owner.settle_old(old_attempt, old_completion)
+            with patch.object(QueueAttemptBatchWrite, "__call__", fail_old):
+                old_attempt = owner.dispatch_old()
+                next_cycle = coordinator.begin_cycle(
+                    EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+                )
+                new_fact = _item(coordinator, next_cycle, "new")
+                owner.admit_next(new_fact)
+                owner.seal_next(
+                    _complete(coordinator, next_cycle),
+                    completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+                )
+                old_completion = await host.wait(old_attempt)
+                owner.settle_old(old_attempt, old_completion)
         monkeypatch.setattr(owner_module, "probe_cycle_batch", held_probe)
-        first_waiter = asyncio.create_task(owner.dispatch_next())
+
+        async def cancelled_probe():
+            async with host.exclusive():
+                await owner.dispatch_next()
+
+        first_waiter = asyncio.create_task(cancelled_probe())
         assert await asyncio.to_thread(probe_started.wait, 5)
-        original_attempt = owner._probe_active
         first_waiter.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await first_waiter
-        assert host.active is original_attempt
         assert _pending_fact_orders(queue) == (new_fact.candidate.order,)
         assert inventory.ranges()[0].outcome == "pending"
         release_probe.set()
-        followup = await owner.dispatch_next()
-        completion = await host.wait(followup)
-        assert completion.error is None
-        owner.settle_next(followup, completion)
-        assert owner._probe_active is None
-        assert inventory.ranges()[0].outcome == "accounted"
+        with pytest.raises(asyncio.CancelledError):
+            await first_waiter
+        assert host.active is None and owner._probe_active is None
+        async with host.exclusive():
+            followup = await owner.dispatch_next()
+            completion = await host.wait(followup)
+            assert completion.error is None
+            owner.settle_next(followup, completion)
+            assert owner._probe_active is None
+            assert inventory.ranges()[0].outcome == "accounted"
     finally:
         release_probe.set()
         await host.aclose()
@@ -1099,50 +1117,51 @@ async def test_inflight_global_baseline_seed_retries_absent_batch_atomically(tmp
         return original_write(self, connection)
 
     try:
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_first_followup)
-        first = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
-        )
-        owner.admit_old(_item(coordinator, first, "old"))
-        owner.seal_old(
-            _complete(coordinator, first),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        old_attempt = owner.dispatch_old()
-        owner.settle_old(old_attempt, await host.wait(old_attempt))
+        async with host.exclusive():
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_first_followup)
+            first = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+            )
+            owner.admit_old(_item(coordinator, first, "old"))
+            owner.seal_old(
+                _complete(coordinator, first),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+            )
+            old_attempt = owner.dispatch_old()
+            owner.settle_old(old_attempt, await host.wait(old_attempt))
 
-        cycle = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        owner.admit_next(_item(coordinator, cycle, "X" * 8000))
-        seed_item = _item(coordinator, cycle, "new")
-        owner.admit_next(seed_item)
-        assert queue.global_loss is not None
-        assert _pending_fact_orders(queue) == (seed_item.candidate.order,)
-        owner.register_seed(BaselineSeedWrite("epoch-1", queue.global_loss, "run", seed_item))
-        owner.seal_next(
-            _complete(coordinator, cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        failed = await owner.dispatch_next()
-        failed_completion = await host.wait(failed)
-        assert failed_completion.error is not None
-        owner.settle_next(failed, failed_completion)
-        with sqlite3.connect(path) as connection:
-            connection.execute("BEGIN")
-            assert not baseline_seed_current(connection, fact_identity_key(seed_item.fact))
+            cycle = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            owner.admit_next(_item(coordinator, cycle, "X" * 8000))
+            seed_item = _item(coordinator, cycle, "new")
+            owner.admit_next(seed_item)
+            assert queue.global_loss is not None
+            assert _pending_fact_orders(queue) == (seed_item.candidate.order,)
+            owner.register_seed(BaselineSeedWrite("epoch-1", queue.global_loss, "run", seed_item))
+            owner.seal_next(
+                _complete(coordinator, cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            failed = await owner.dispatch_next()
+            failed_completion = await host.wait(failed)
+            assert failed_completion.error is not None
+            owner.settle_next(failed, failed_completion)
+            with sqlite3.connect(path) as connection:
+                connection.execute("BEGIN")
+                assert not baseline_seed_current(connection, fact_identity_key(seed_item.fact))
 
-        retry = await owner.dispatch_next()
-        completion = await host.wait(retry)
-        assert completion.error is None
-        owner.settle_next(retry, completion)
-        with sqlite3.connect(path) as connection:
-            connection.execute("BEGIN")
-            assert baseline_seed_current(connection, fact_identity_key(seed_item.fact))
-            assert connection.execute(
-                "SELECT count(*) FROM state_baseline_seeds_v1"
-            ).fetchone() == (1,)
-        assert all(item.outcome == "accounted" for item in inventory.ranges())
+            retry = await owner.dispatch_next()
+            completion = await host.wait(retry)
+            assert completion.error is None
+            owner.settle_next(retry, completion)
+            with sqlite3.connect(path) as connection:
+                connection.execute("BEGIN")
+                assert baseline_seed_current(connection, fact_identity_key(seed_item.fact))
+                assert connection.execute(
+                    "SELECT count(*) FROM state_baseline_seeds_v1"
+                ).fetchone() == (1,)
+            assert all(item.outcome == "accounted" for item in inventory.ranges())
     finally:
         await host.aclose()
 
@@ -1177,83 +1196,84 @@ async def test_exact_seeded_followup_accepts_later_seed_without_rewriting_prior(
         return result
 
     try:
-        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_seeded_followup_receipt)
-        first = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
-        )
-        owner.admit_old(_item(coordinator, first, "old"))
-        owner.seal_old(
-            _complete(coordinator, first),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        old_attempt = owner.dispatch_old()
-        owner.settle_old(old_attempt, await host.wait(old_attempt))
+        async with host.exclusive():
+            monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_seeded_followup_receipt)
+            first = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+            )
+            owner.admit_old(_item(coordinator, first, "old"))
+            owner.seal_old(
+                _complete(coordinator, first),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+            )
+            old_attempt = owner.dispatch_old()
+            owner.settle_old(old_attempt, await host.wait(old_attempt))
 
-        second = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        owner.admit_next(_item(coordinator, second, "X" * 8000))
-        first_seed_item = _item(coordinator, second, "first seed")
-        owner.admit_next(first_seed_item)
-        marker = queue.global_loss
-        assert marker is not None
-        owner.register_seed(BaselineSeedWrite("epoch-1", marker, "run", first_seed_item))
-        owner.seal_next(
-            _complete(coordinator, second),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        failed = await owner.dispatch_next()
-        failed_completion = await host.wait(failed)
-        assert failed_completion.error is not None
-        assert failed_completion.outcome == "uncertain"
-        owner.settle_next(failed, failed_completion)
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT seed_cycle_id FROM state_baseline_seeds_v1"
-            ).fetchone() == (2,)
+            second = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            owner.admit_next(_item(coordinator, second, "X" * 8000))
+            first_seed_item = _item(coordinator, second, "first seed")
+            owner.admit_next(first_seed_item)
+            marker = queue.global_loss
+            assert marker is not None
+            owner.register_seed(BaselineSeedWrite("epoch-1", marker, "run", first_seed_item))
+            owner.seal_next(
+                _complete(coordinator, second),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            failed = await owner.dispatch_next()
+            failed_completion = await host.wait(failed)
+            assert failed_completion.error is not None
+            assert failed_completion.outcome == "uncertain"
+            owner.settle_next(failed, failed_completion)
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT seed_cycle_id FROM state_baseline_seeds_v1"
+                ).fetchone() == (2,)
 
-        queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES + 100_000)
-        third = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:03.000000+00:00"), "origin"
-        )
-        other_fact = build_house_fact(
-            fact_type="other",
-            value="second seed",
-            where=WHERE,
-            when=third.when,
-            source=FactSource("sensor", "sensor.b", correlation_id="origin"),
-            confidence=1,
-        ).fact
-        second_seed_item = prepare_pending_fact(
-            other_fact, coordinator.allocate_order(third), "state"
-        )
-        owner.admit_next(second_seed_item)
-        assert queue.global_loss is marker
-        owner.register_seed(BaselineSeedWrite("epoch-1", marker, "run", second_seed_item))
-        owner.seal_next(
-            _complete(coordinator, third),
-            completed_at=EvidenceInstant("2026-10-19T10:00:03.000001+00:00"),
-        )
-        retry = await owner.dispatch_next()
-        completion = await host.wait(retry)
-        assert completion.error is None
-        owner.settle_next(retry, completion)
-        assert owner._next_write is None
-        assert len(owner._next_markers) == 1
-        late = await owner.dispatch_next()
-        late_completion = await host.wait(late)
-        assert late_completion.error is None
-        owner.settle_next(late, late_completion)
-        with sqlite3.connect(path) as connection:
-            connection.execute("BEGIN")
-            assert baseline_seed_current(connection, fact_identity_key(second_seed_item.fact))
-            assert connection.execute(
-                "SELECT seed_cycle_id FROM state_baseline_seeds_v1 ORDER BY seed_cycle_id"
-            ).fetchall() == [(2,), (3,)]
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == [(1,), (2,), (3,)]
-        assert all(item.outcome == "accounted" for item in inventory.ranges())
+            queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES + 100_000)
+            third = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:03.000000+00:00"), "origin"
+            )
+            other_fact = build_house_fact(
+                fact_type="other",
+                value="second seed",
+                where=WHERE,
+                when=third.when,
+                source=FactSource("sensor", "sensor.b", correlation_id="origin"),
+                confidence=1,
+            ).fact
+            second_seed_item = prepare_pending_fact(
+                other_fact, coordinator.allocate_order(third), "state"
+            )
+            owner.admit_next(second_seed_item)
+            assert queue.global_loss is marker
+            owner.register_seed(BaselineSeedWrite("epoch-1", marker, "run", second_seed_item))
+            owner.seal_next(
+                _complete(coordinator, third),
+                completed_at=EvidenceInstant("2026-10-19T10:00:03.000001+00:00"),
+            )
+            retry = await owner.dispatch_next()
+            completion = await host.wait(retry)
+            assert completion.error is None
+            owner.settle_next(retry, completion)
+            assert owner._next_write is None
+            assert len(owner._next_markers) == 1
+            late = await owner.dispatch_next()
+            late_completion = await host.wait(late)
+            assert late_completion.error is None
+            owner.settle_next(late, late_completion)
+            with sqlite3.connect(path) as connection:
+                connection.execute("BEGIN")
+                assert baseline_seed_current(connection, fact_identity_key(second_seed_item.fact))
+                assert connection.execute(
+                    "SELECT seed_cycle_id FROM state_baseline_seeds_v1 ORDER BY seed_cycle_id"
+                ).fetchall() == [(2,), (3,)]
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                ).fetchall() == [(1,), (2,), (3,)]
+            assert all(item.outcome == "accounted" for item in inventory.ranges())
     finally:
         await host.aclose()
 
@@ -1294,38 +1314,39 @@ async def test_many_matched_followups_release_exact_predecessor_chains(tmp_path,
         )
 
     try:
-        first = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
-        )
-        owner.admit_old(_item(coordinator, first, "old"))
-        owner.seal_old(
-            _complete(coordinator, first),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        old_attempt = owner.dispatch_old()
-        owner.settle_old(old_attempt, await host.wait(old_attempt))
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", hold_each_followup)
-        admit_cycle(2)
-        for index, (started, release) in enumerate(gates):
-            attempt = await owner.dispatch_next()
-            assert await asyncio.to_thread(started.wait, 5)
-            admit_cycle(index + 3)
-            release.set()
-            completion = await host.wait(attempt)
+        async with host.exclusive():
+            first = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+            )
+            owner.admit_old(_item(coordinator, first, "old"))
+            owner.seal_old(
+                _complete(coordinator, first),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+            )
+            old_attempt = owner.dispatch_old()
+            owner.settle_old(old_attempt, await host.wait(old_attempt))
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", hold_each_followup)
+            admit_cycle(2)
+            for index, (started, release) in enumerate(gates):
+                attempt = await owner.dispatch_next()
+                assert await asyncio.to_thread(started.wait, 5)
+                admit_cycle(index + 3)
+                release.set()
+                completion = await host.wait(attempt)
+                assert completion.error is None
+                owner.settle_next(attempt, completion)
+                assert owner._next_write is None
+                assert len(owner._next_markers) == 1
+                assert len(owner._next_facts) == 1
+            last = await owner.dispatch_next()
+            completion = await host.wait(last)
             assert completion.error is None
-            owner.settle_next(attempt, completion)
-            assert owner._next_write is None
-            assert len(owner._next_markers) == 1
-            assert len(owner._next_facts) == 1
-        last = await owner.dispatch_next()
-        completion = await host.wait(last)
-        assert completion.error is None
-        owner.settle_next(last, completion)
-        assert all(item.outcome == "accounted" for item in inventory.ranges())
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT count(*) FROM cycle_commit_markers_v1"
-            ).fetchone() == (12,)
+            owner.settle_next(last, completion)
+            assert all(item.outcome == "accounted" for item in inventory.ranges())
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT count(*) FROM cycle_commit_markers_v1"
+                ).fetchone() == (12,)
     finally:
         for _started, release in gates:
             release.set()
@@ -1349,8 +1370,9 @@ async def test_repeated_lost_receipts_settle_exact_prefix_before_later_cycle(tmp
         _complete(coordinator, first),
         completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
     )
-    old_attempt = owner.dispatch_old()
-    owner.settle_old(old_attempt, await host.wait(old_attempt))
+    async with host.exclusive():
+        old_attempt = owner.dispatch_old()
+        owner.settle_old(old_attempt, await host.wait(old_attempt))
 
     original_write = QueueAttemptBatchWrite.__call__
     original_run = SQLiteTransactionWriter.run
@@ -1388,30 +1410,31 @@ async def test_repeated_lost_receipts_settle_exact_prefix_before_later_cycle(tmp
         )
 
     try:
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", hold_cycle_write)
-        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_cycle_receipt)
-        admit_cycle(2)
-        for index, (started, release) in enumerate(gates):
-            attempt = await owner.dispatch_next()
-            assert await asyncio.to_thread(started.wait, 5)
-            if index < len(gates) - 1:
-                admit_cycle(index + 3)
-            release.set()
-            completion = await host.wait(attempt)
-            assert completion.error is not None
-            owner.settle_next(attempt, completion)
-            exact = await owner.dispatch_next()
-            exact_completion = await host.wait(exact)
-            assert exact_completion.error is None
-            owner.settle_next(exact, exact_completion)
-            assert owner._next_write is None
-            assert len(owner._next_markers) == (1 if index < len(gates) - 1 else 0)
-        assert all(item.outcome == "accounted" for item in inventory.ranges())
-        assert queue.pending_orders == ()
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == [(cycle_id,) for cycle_id in range(1, 7)]
+        async with host.exclusive():
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", hold_cycle_write)
+            monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_cycle_receipt)
+            admit_cycle(2)
+            for index, (started, release) in enumerate(gates):
+                attempt = await owner.dispatch_next()
+                assert await asyncio.to_thread(started.wait, 5)
+                if index < len(gates) - 1:
+                    admit_cycle(index + 3)
+                release.set()
+                completion = await host.wait(attempt)
+                assert completion.error is not None
+                owner.settle_next(attempt, completion)
+                exact = await owner.dispatch_next()
+                exact_completion = await host.wait(exact)
+                assert exact_completion.error is None
+                owner.settle_next(exact, exact_completion)
+                assert owner._next_write is None
+                assert len(owner._next_markers) == (1 if index < len(gates) - 1 else 0)
+            assert all(item.outcome == "accounted" for item in inventory.ranges())
+            assert queue.pending_orders == ()
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                ).fetchall() == [(cycle_id,) for cycle_id in range(1, 7)]
     finally:
         for _started, release in gates:
             release.set()
@@ -1442,8 +1465,9 @@ async def test_exact_prefix_keeps_late_global_loss_pending_until_its_write(tmp_p
         _complete(coordinator, old_cycle),
         completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
     )
-    old_attempt = owner.dispatch_old()
-    owner.settle_old(old_attempt, await host.wait(old_attempt))
+    async with host.exclusive():
+        old_attempt = owner.dispatch_old()
+        owner.settle_old(old_attempt, await host.wait(old_attempt))
 
     original_write = QueueAttemptBatchWrite.__call__
     original_run = SQLiteTransactionWriter.run
@@ -1470,48 +1494,49 @@ async def test_exact_prefix_keeps_late_global_loss_pending_until_its_write(tmp_p
         return result
 
     try:
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", hold_first_followup)
-        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_first_followup_receipt)
-        second = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        owner.admit_next(_item(coordinator, second, "second"))
-        owner.seal_next(
-            _complete(coordinator, second),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        first = await owner.dispatch_next()
-        assert await asyncio.to_thread(started.wait, 5)
-        third = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:03.000000+00:00"), "origin"
-        )
-        owner.admit_next(_item(coordinator, third, "X" * 8000))
-        owner.admit_next(_item(coordinator, third, "third"))
-        owner.seal_next(
-            _complete(coordinator, third),
-            completed_at=EvidenceInstant("2026-10-19T10:00:03.000001+00:00"),
-        )
-        assert queue.global_loss is not None
-        release.set()
-        first_completion = await host.wait(first)
-        assert first_completion.error is not None
-        owner.settle_next(first, first_completion)
-        exact = await owner.dispatch_next()
-        exact_completion = await host.wait(exact)
-        assert exact_completion.error is None
-        owner.settle_next(exact, exact_completion)
-        assert len(owner._next_markers) == 1
-        late = await owner.dispatch_next()
-        assert owner._next_write is not None
-        assert owner._next_write.attempt.global_loss is queue.global_loss
-        late_completion = await host.wait(late)
-        assert late_completion.error is None
-        owner.settle_next(late, late_completion)
-        assert all(item.outcome == "accounted" for item in inventory.ranges())
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT last_lost_at FROM global_queue_loss_epochs_v1"
-            ).fetchone() == (queue.global_loss.last_lost_at,)
+        async with host.exclusive():
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", hold_first_followup)
+            monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_first_followup_receipt)
+            second = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            owner.admit_next(_item(coordinator, second, "second"))
+            owner.seal_next(
+                _complete(coordinator, second),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            first = await owner.dispatch_next()
+            assert await asyncio.to_thread(started.wait, 5)
+            third = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:03.000000+00:00"), "origin"
+            )
+            owner.admit_next(_item(coordinator, third, "X" * 8000))
+            owner.admit_next(_item(coordinator, third, "third"))
+            owner.seal_next(
+                _complete(coordinator, third),
+                completed_at=EvidenceInstant("2026-10-19T10:00:03.000001+00:00"),
+            )
+            assert queue.global_loss is not None
+            release.set()
+            first_completion = await host.wait(first)
+            assert first_completion.error is not None
+            owner.settle_next(first, first_completion)
+            exact = await owner.dispatch_next()
+            exact_completion = await host.wait(exact)
+            assert exact_completion.error is None
+            owner.settle_next(exact, exact_completion)
+            assert len(owner._next_markers) == 1
+            late = await owner.dispatch_next()
+            assert owner._next_write is not None
+            assert owner._next_write.attempt.global_loss is queue.global_loss
+            late_completion = await host.wait(late)
+            assert late_completion.error is None
+            owner.settle_next(late, late_completion)
+            assert all(item.outcome == "accounted" for item in inventory.ranges())
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT last_lost_at FROM global_queue_loss_epochs_v1"
+                ).fetchone() == (queue.global_loss.last_lost_at,)
     finally:
         release.set()
         await host.aclose()
@@ -1566,44 +1591,45 @@ async def test_repeated_absent_followups_release_evicted_attempted_facts(tmp_pat
         )
 
     try:
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_two_followups)
-        owner.admit_old(old)
-        owner.seal_old(
-            _complete(coordinator, first),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        old_attempt = owner.dispatch_old()
-        owner.settle_old(old_attempt, await host.wait(old_attempt))
+        async with host.exclusive():
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_two_followups)
+            owner.admit_old(old)
+            owner.seal_old(
+                _complete(coordinator, first),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+            )
+            old_attempt = owner.dispatch_old()
+            owner.settle_old(old_attempt, await host.wait(old_attempt))
 
-        later_cycle(2, "X" * 800)
-        first_followup = await owner.dispatch_next()
-        assert await asyncio.to_thread(started[0].wait, 5)
-        later_cycle(3, "Y" * 800)
-        release[0].set()
-        owner.settle_next(first_followup, await host.wait(first_followup))
+            later_cycle(2, "X" * 800)
+            first_followup = await owner.dispatch_next()
+            assert await asyncio.to_thread(started[0].wait, 5)
+            later_cycle(3, "Y" * 800)
+            release[0].set()
+            owner.settle_next(first_followup, await host.wait(first_followup))
 
-        second_followup = await owner.dispatch_next()
-        after_first_absent = len(owner._next_facts)
-        assert await asyncio.to_thread(started[1].wait, 5)
-        later_cycle(4, "Z" * 800)
-        release[1].set()
-        owner.settle_next(second_followup, await host.wait(second_followup))
+            second_followup = await owner.dispatch_next()
+            after_first_absent = len(owner._next_facts)
+            assert await asyncio.to_thread(started[1].wait, 5)
+            later_cycle(4, "Z" * 800)
+            release[1].set()
+            owner.settle_next(second_followup, await host.wait(second_followup))
 
-        final_followup = await owner.dispatch_next()
-        after_second_absent = len(owner._next_facts)
-        completion = await host.wait(final_followup)
-        assert completion.error is None
-        owner.settle_next(final_followup, completion)
-        assert (after_first_absent, after_second_absent) == (1, 1)
-        assert queue.pending_orders == ()
-        assert all(entry.outcome == "accounted" for entry in inventory.ranges())
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == [(1,), (2,), (3,), (4,)]
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_facts_v1 ORDER BY cycle_id"
-            ).fetchall() == [(1,), (4,)]
+            final_followup = await owner.dispatch_next()
+            after_second_absent = len(owner._next_facts)
+            completion = await host.wait(final_followup)
+            assert completion.error is None
+            owner.settle_next(final_followup, completion)
+            assert (after_first_absent, after_second_absent) == (1, 1)
+            assert queue.pending_orders == ()
+            assert all(entry.outcome == "accounted" for entry in inventory.ranges())
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                ).fetchall() == [(1,), (2,), (3,), (4,)]
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_facts_v1 ORDER BY cycle_id"
+                ).fetchall() == [(1,), (4,)]
     finally:
         for event in release:
             event.set()
@@ -1666,51 +1692,52 @@ async def test_uncertain_followup_replays_or_proves_exact_commit(
         return result
 
     try:
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_selected_write)
-        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_followup_receipt)
-        owner.admit_old(old_fact)
-        owner.seal_old(
-            _complete(coordinator, old_cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        old_attempt = owner.dispatch_old()
-        assert await asyncio.to_thread(started.wait, 5)
-        next_cycle = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        newer = _item(coordinator, next_cycle, "new")
-        owner.admit_next(newer)
-        owner.seal_next(
-            _complete(coordinator, next_cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        release.set()
-        old_completion = await host.wait(old_attempt)
-        owner.settle_old(old_attempt, old_completion)
-        first_followup = await owner.dispatch_next()
-        uncertain = await host.wait(first_followup)
-        assert uncertain.error is not None
-        assert uncertain.outcome == "uncertain"
-        owner.settle_next(first_followup, uncertain)
-        assert inventory.ranges()[0].outcome == "pending"
-        assert _pending_fact_orders(queue) == (newer.candidate.order,)
-        retry = await owner.dispatch_next()
-        completion = await host.wait(retry)
-        assert completion.error is None
-        assert completion.outcome == (None if followup_committed else "committed")
-        owner.settle_next(retry, completion)
-        assert all(item.outcome == "accounted" for item in inventory.ranges())
-        assert queue.pending_orders == ()
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT cycle_id, ordinal FROM cycle_facts_v1"
-            ).fetchall() == [(2, 1)]
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == [(1,), (2,)]
-            assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
-                1,
+        async with host.exclusive():
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", fail_selected_write)
+            monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_followup_receipt)
+            owner.admit_old(old_fact)
+            owner.seal_old(
+                _complete(coordinator, old_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
             )
+            old_attempt = owner.dispatch_old()
+            assert await asyncio.to_thread(started.wait, 5)
+            next_cycle = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            newer = _item(coordinator, next_cycle, "new")
+            owner.admit_next(newer)
+            owner.seal_next(
+                _complete(coordinator, next_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            release.set()
+            old_completion = await host.wait(old_attempt)
+            owner.settle_old(old_attempt, old_completion)
+            first_followup = await owner.dispatch_next()
+            uncertain = await host.wait(first_followup)
+            assert uncertain.error is not None
+            assert uncertain.outcome == "uncertain"
+            owner.settle_next(first_followup, uncertain)
+            assert inventory.ranges()[0].outcome == "pending"
+            assert _pending_fact_orders(queue) == (newer.candidate.order,)
+            retry = await owner.dispatch_next()
+            completion = await host.wait(retry)
+            assert completion.error is None
+            assert completion.outcome == (None if followup_committed else "committed")
+            owner.settle_next(retry, completion)
+            assert all(item.outcome == "accounted" for item in inventory.ranges())
+            assert queue.pending_orders == ()
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT cycle_id, ordinal FROM cycle_facts_v1"
+                ).fetchall() == [(2, 1)]
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                ).fetchall() == [(1,), (2,)]
+                assert connection.execute(
+                    "SELECT count(*) FROM stream_queue_losses_v1"
+                ).fetchone() == (1,)
     finally:
         release.set()
         await host.aclose()
@@ -1767,63 +1794,64 @@ async def test_global_overflow_reconciles_inflight_old_and_uncertain_followup(
         return result
 
     try:
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", selected_write)
-        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_selected_receipt)
-        owner.admit_old(old_fact)
-        owner.seal_old(
-            _complete(coordinator, old_cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        old_attempt = owner.dispatch_old()
-        assert await asyncio.to_thread(started.wait, 5)
-        next_cycle = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        oversized = _item(coordinator, next_cycle, "N" * 8000)
-        owner.admit_next(oversized)
-        retained = _item(coordinator, next_cycle, "new")
-        owner.admit_next(retained)
-        assert queue.global_loss is not None
-        assert old_fact.candidate.order not in queue.pending_orders
-        owner.seal_next(
-            _complete(coordinator, next_cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        assert owner._old_boundary is not None
-        assert owner._old_boundary.marker.cycle_id in owner._lost_boundaries
-        assert all(boundary.marker.cycle_id != 1 for boundary in queue.pending_boundaries)
-        release.set()
-        old_completion = await host.wait(old_attempt)
-        assert old_completion.error is not None
-        owner.settle_old(old_attempt, old_completion)
-        next_attempt = await owner.dispatch_next()
-        completion = await host.wait(next_attempt)
-        assert completion.error is not None
-        owner.settle_next(next_attempt, completion)
-        retry = await owner.dispatch_next()
-        completion = await host.wait(retry)
-        assert completion.error is None
-        assert completion.value is not None
-        assert [entry.outcome for entry in completion.value.resolutions[:2]] == [
-            "written" if old_durable else "loss_declared",
-            "written" if old_durable else "loss_declared",
-        ]
-        assert completion.value.forgotten_through == 3
-        assert completion.value.resolutions[2].outcome == "written"
-        assert completion.value.resolutions[3].outcome == "written"
-        owner.settle_next(retry, completion)
-        assert queue.global_loss is not None
-        assert inventory.ranges()[0].outcome == "accounted"
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT count(*) FROM global_queue_loss_epochs_v1"
-            ).fetchone() == (1,)
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (
-                2 if old_durable else 1,
+        async with host.exclusive():
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", selected_write)
+            monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_selected_receipt)
+            owner.admit_old(old_fact)
+            owner.seal_old(
+                _complete(coordinator, old_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
             )
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == ([(1,), (2,)] if old_durable else [(2,)])
+            old_attempt = owner.dispatch_old()
+            assert await asyncio.to_thread(started.wait, 5)
+            next_cycle = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            oversized = _item(coordinator, next_cycle, "N" * 8000)
+            owner.admit_next(oversized)
+            retained = _item(coordinator, next_cycle, "new")
+            owner.admit_next(retained)
+            assert queue.global_loss is not None
+            assert old_fact.candidate.order not in queue.pending_orders
+            owner.seal_next(
+                _complete(coordinator, next_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            assert owner._old_boundary is not None
+            assert owner._old_boundary.marker.cycle_id in owner._lost_boundaries
+            assert all(boundary.marker.cycle_id != 1 for boundary in queue.pending_boundaries)
+            release.set()
+            old_completion = await host.wait(old_attempt)
+            assert old_completion.error is not None
+            owner.settle_old(old_attempt, old_completion)
+            next_attempt = await owner.dispatch_next()
+            completion = await host.wait(next_attempt)
+            assert completion.error is not None
+            owner.settle_next(next_attempt, completion)
+            retry = await owner.dispatch_next()
+            completion = await host.wait(retry)
+            assert completion.error is None
+            assert completion.value is not None
+            assert [entry.outcome for entry in completion.value.resolutions[:2]] == [
+                "written" if old_durable else "loss_declared",
+                "written" if old_durable else "loss_declared",
+            ]
+            assert completion.value.forgotten_through == 3
+            assert completion.value.resolutions[2].outcome == "written"
+            assert completion.value.resolutions[3].outcome == "written"
+            owner.settle_next(retry, completion)
+            assert queue.global_loss is not None
+            assert inventory.ranges()[0].outcome == "accounted"
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT count(*) FROM global_queue_loss_epochs_v1"
+                ).fetchone() == (1,)
+                assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (
+                    2 if old_durable else 1,
+                )
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                ).fetchall() == ([(1,), (2,)] if old_durable else [(2,)])
     finally:
         release.set()
         if host.active is not None:
@@ -1856,32 +1884,33 @@ async def test_many_completed_cycles_persist_each_retained_fact_and_marker(tmp_p
         return EvidenceInstant(f"2026-10-19T10:{minute:02d}:{second:02d}.{micros:06d}+00:00")
 
     try:
-        first = coordinator.begin_cycle(instant(1, 0), "origin")
-        owner.admit_old(_item(coordinator, first, "v1"))
-        owner.seal_old(_complete(coordinator, first), completed_at=instant(1, 1))
-        old_attempt = owner.dispatch_old()
-        owner.settle_old(old_attempt, await host.wait(old_attempt))
-        owner._next_facts = CountedFacts()
+        async with host.exclusive():
+            first = coordinator.begin_cycle(instant(1, 0), "origin")
+            owner.admit_old(_item(coordinator, first, "v1"))
+            owner.seal_old(_complete(coordinator, first), completed_at=instant(1, 1))
+            old_attempt = owner.dispatch_old()
+            owner.settle_old(old_attempt, await host.wait(old_attempt))
+            owner._next_facts = CountedFacts()
 
-        for cycle_id in range(2, 102):
-            cycle = coordinator.begin_cycle(instant(cycle_id, 0), "origin")
-            owner.admit_next(_item(coordinator, cycle, f"v{cycle_id}"))
-            owner.seal_next(_complete(coordinator, cycle), completed_at=instant(cycle_id, 1))
-        assert owner._next_facts.value_scans == 0
+            for cycle_id in range(2, 102):
+                cycle = coordinator.begin_cycle(instant(cycle_id, 0), "origin")
+                owner.admit_next(_item(coordinator, cycle, f"v{cycle_id}"))
+                owner.seal_next(_complete(coordinator, cycle), completed_at=instant(cycle_id, 1))
+            assert owner._next_facts.value_scans == 0
 
-        attempt = await owner.dispatch_next()
-        completion = await host.wait(attempt)
-        assert completion.error is None
-        owner.settle_next(attempt, completion)
-        assert queue.pending_orders == ()
-        assert all(item.outcome == "accounted" for item in inventory.ranges())
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT cycle_id, ordinal FROM cycle_facts_v1 ORDER BY cycle_id"
-            ).fetchall() == [(cycle_id, 1) for cycle_id in range(1, 102)]
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == [(cycle_id,) for cycle_id in range(1, 102)]
+            attempt = await owner.dispatch_next()
+            completion = await host.wait(attempt)
+            assert completion.error is None
+            owner.settle_next(attempt, completion)
+            assert queue.pending_orders == ()
+            assert all(item.outcome == "accounted" for item in inventory.ranges())
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT cycle_id, ordinal FROM cycle_facts_v1 ORDER BY cycle_id"
+                ).fetchall() == [(cycle_id, 1) for cycle_id in range(1, 102)]
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                ).fetchall() == [(cycle_id,) for cycle_id in range(1, 102)]
     finally:
         await host.aclose()
 
@@ -1898,41 +1927,42 @@ async def test_next_cycle_rejects_wrong_fact_instant(tmp_path, wrong_position):
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
     try:
-        first = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
-        )
-        owner.admit_old(_item(coordinator, first, "old"))
-        owner.seal_old(
-            _complete(coordinator, first),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        attempt = owner.dispatch_old()
-        owner.settle_old(attempt, await host.wait(attempt))
+        async with host.exclusive():
+            first = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+            )
+            owner.admit_old(_item(coordinator, first, "old"))
+            owner.seal_old(
+                _complete(coordinator, first),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+            )
+            attempt = owner.dispatch_old()
+            owner.settle_old(attempt, await host.wait(attempt))
 
-        cycle = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        for index in range(wrong_position + 1):
-            when = (
-                EvidenceInstant("2026-10-19T10:00:03.000000+00:00")
-                if index == wrong_position
-                else cycle.when
+            cycle = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
             )
-            fact = build_house_fact(
-                fact_type="signal",
-                value=f"v{index}",
-                where=WHERE,
-                when=when,
-                source=FactSource("sensor", "sensor.a", correlation_id="origin"),
-                confidence=1,
-            ).fact
-            prepared = prepare_pending_fact(fact, coordinator.allocate_order(cycle), "state")
-            owner.admit_next(prepared)
-        with pytest.raises(ValueError, match="fact instant follows"):
-            owner.seal_next(
-                _complete(coordinator, cycle),
-                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-            )
+            for index in range(wrong_position + 1):
+                when = (
+                    EvidenceInstant("2026-10-19T10:00:03.000000+00:00")
+                    if index == wrong_position
+                    else cycle.when
+                )
+                fact = build_house_fact(
+                    fact_type="signal",
+                    value=f"v{index}",
+                    where=WHERE,
+                    when=when,
+                    source=FactSource("sensor", "sensor.a", correlation_id="origin"),
+                    confidence=1,
+                ).fact
+                prepared = prepare_pending_fact(fact, coordinator.allocate_order(cycle), "state")
+                owner.admit_next(prepared)
+            with pytest.raises(ValueError, match="fact instant follows"):
+                owner.seal_next(
+                    _complete(coordinator, cycle),
+                    completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+                )
     finally:
         await host.aclose()
 
@@ -1948,39 +1978,42 @@ async def test_next_cycle_accepts_only_interior_fact_before_barrier(tmp_path):
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     owner = InFlightEvictionOwner(queue, inventory, host, BINDINGS, run_id="run")
     try:
-        first = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
-        )
-        owner.admit_old(_item(coordinator, first, "old"))
-        owner.seal_old(
-            _complete(coordinator, first),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        attempt = owner.dispatch_old()
-        owner.settle_old(attempt, await host.wait(attempt))
+        async with host.exclusive():
+            first = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:01.000000+00:00"), "origin"
+            )
+            owner.admit_old(_item(coordinator, first, "old"))
+            owner.seal_old(
+                _complete(coordinator, first),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
+            )
+            attempt = owner.dispatch_old()
+            owner.settle_old(attempt, await host.wait(attempt))
 
-        cycle = coordinator.begin_cycle(
-            EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
-        )
-        interior = EvidenceInstant("2026-10-19T10:00:01.500000+00:00")
-        fact = build_house_fact(
-            fact_type="signal",
-            value="interior",
-            where=WHERE,
-            when=interior,
-            source=FactSource("sensor", "sensor.a", correlation_id="origin"),
-            confidence=1,
-        ).fact
-        prepared = prepare_pending_fact(fact, coordinator.allocate_order(cycle, interior), "state")
-        owner.admit_next(prepared)
-        owner.seal_next(
-            _complete(coordinator, cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
-        )
-        assert queue.pending_orders[-2:] == (
-            prepared.candidate.order,
-            AppendOrder(cycle.cycle_id, 2),
-        )
+            cycle = coordinator.begin_cycle(
+                EvidenceInstant("2026-10-19T10:00:02.000000+00:00"), "origin"
+            )
+            interior = EvidenceInstant("2026-10-19T10:00:01.500000+00:00")
+            fact = build_house_fact(
+                fact_type="signal",
+                value="interior",
+                where=WHERE,
+                when=interior,
+                source=FactSource("sensor", "sensor.a", correlation_id="origin"),
+                confidence=1,
+            ).fact
+            prepared = prepare_pending_fact(
+                fact, coordinator.allocate_order(cycle, interior), "state"
+            )
+            owner.admit_next(prepared)
+            owner.seal_next(
+                _complete(coordinator, cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:02.000001+00:00"),
+            )
+            assert queue.pending_orders[-2:] == (
+                prepared.candidate.order,
+                AppendOrder(cycle.cycle_id, 2),
+            )
     finally:
         await host.aclose()
 
@@ -2051,130 +2084,135 @@ async def test_multiple_completed_cycles_reconcile_one_old_inflight_write(
         return result
 
     try:
-        monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", selected_write)
-        monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_followup_receipt)
-        owner.admit_old(old_fact)
-        owner.seal_old(
-            _complete(coordinator, old_cycle),
-            completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
-        )
-        old_attempt = owner.dispatch_old()
-        assert await asyncio.to_thread(started.wait, 5)
-        for cycle_id in range(2, last_cycle + 1):
-            cycle = coordinator.begin_cycle(
-                EvidenceInstant(f"2026-10-19T10:00:{cycle_id:02d}.000000+00:00"), "origin"
+        async with host.exclusive():
+            monkeypatch.setattr(QueueAttemptBatchWrite, "__call__", selected_write)
+            monkeypatch.setattr(SQLiteTransactionWriter, "run", lose_followup_receipt)
+            owner.admit_old(old_fact)
+            owner.seal_old(
+                _complete(coordinator, old_cycle),
+                completed_at=EvidenceInstant("2026-10-19T10:00:01.000001+00:00"),
             )
-            owner.admit_next(_item(coordinator, cycle, f"v{cycle_id:02d}"))
-            owner.seal_next(
-                _complete(coordinator, cycle),
-                completed_at=EvidenceInstant(f"2026-10-19T10:00:{cycle_id:02d}.000001+00:00"),
+            old_attempt = owner.dispatch_old()
+            assert await asyncio.to_thread(started.wait, 5)
+            for cycle_id in range(2, last_cycle + 1):
+                cycle = coordinator.begin_cycle(
+                    EvidenceInstant(f"2026-10-19T10:00:{cycle_id:02d}.000000+00:00"), "origin"
+                )
+                owner.admit_next(_item(coordinator, cycle, f"v{cycle_id:02d}"))
+                owner.seal_next(
+                    _complete(coordinator, cycle),
+                    completed_at=EvidenceInstant(f"2026-10-19T10:00:{cycle_id:02d}.000001+00:00"),
+                )
+            release.set()
+            old_completion = await host.wait(old_attempt)
+            owner.settle_old(old_attempt, old_completion)
+            first = await owner.dispatch_next()
+            later = coordinator.begin_cycle(
+                EvidenceInstant(f"2026-10-19T10:00:{last_cycle + 1:02d}.000000+00:00"),
+                "origin",
             )
-        release.set()
-        old_completion = await host.wait(old_attempt)
-        owner.settle_old(old_attempt, old_completion)
-        first = await owner.dispatch_next()
-        later = coordinator.begin_cycle(
-            EvidenceInstant(f"2026-10-19T10:00:{last_cycle + 1:02d}.000000+00:00"),
-            "origin",
-        )
-        if late_during_write:
-            assert await asyncio.to_thread(followup_started.wait, 5)
-            owner.admit_next(_item(coordinator, later, "late"))
-            owner.seal_next(
-                _complete(coordinator, later),
-                completed_at=EvidenceInstant(f"2026-10-19T10:00:{last_cycle + 1:02d}.000001+00:00"),
+            if late_during_write:
+                assert await asyncio.to_thread(followup_started.wait, 5)
+                owner.admit_next(_item(coordinator, later, "late"))
+                owner.seal_next(
+                    _complete(coordinator, later),
+                    completed_at=EvidenceInstant(
+                        f"2026-10-19T10:00:{last_cycle + 1:02d}.000001+00:00"
+                    ),
+                )
+            followup_release.set()
+            completion = await host.wait(first)
+            assert (completion.error is None) == (followup_committed and not receipt_lost)
+            first_stream_written = (
+                followup_committed
+                and owner._next_write is not None
+                and bool(owner._next_write.attempt.stream_losses)
             )
-        followup_release.set()
-        completion = await host.wait(first)
-        assert (completion.error is None) == (followup_committed and not receipt_lost)
-        first_stream_written = (
-            followup_committed
-            and owner._next_write is not None
-            and bool(owner._next_write.attempt.stream_losses)
-        )
-        first_marker_items = list(owner._next_markers)
-        if owner._old_batch is not None and owner._old_marker_item is not None:
-            first_marker_items.insert(0, (owner._old_batch.marker, owner._old_marker_item))
-        first_written_markers = (
-            {
+            first_marker_items = list(owner._next_markers)
+            if owner._old_batch is not None and owner._old_marker_item is not None:
+                first_marker_items.insert(0, (owner._old_batch.marker, owner._old_marker_item))
+            first_written_markers = (
+                {
+                    marker.cycle_id
+                    for marker, item in first_marker_items
+                    if completion.value is not None
+                    and any(
+                        resolution.item is item and resolution.outcome == "written"
+                        for resolution in completion.value.resolutions
+                    )
+                }
+                if completion.error is None
+                else set()
+            )
+            owner.settle_next(first, completion)
+            if not late_during_write:
+                if completion.error is None:
+                    assert queue.pending_orders == ()
+                    with sqlite3.connect(path) as connection:
+                        assert connection.execute(
+                            "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                        ).fetchall() == [(cycle_id,) for cycle_id in sorted(first_written_markers)]
+                    return
+                owner.admit_next(_item(coordinator, later, "late"))
+                owner.seal_next(
+                    _complete(coordinator, later),
+                    completed_at=EvidenceInstant(
+                        f"2026-10-19T10:00:{last_cycle + 1:02d}.000001+00:00"
+                    ),
+                )
+            retry = await owner.dispatch_next()
+            completion = await host.wait(retry)
+            assert completion.error is None
+            assert completion.value is not None
+            retry_marker_items = list(owner._next_markers)
+            if owner._old_batch is not None and owner._old_marker_item is not None:
+                retry_marker_items.insert(0, (owner._old_batch.marker, owner._old_marker_item))
+            written_markers = {
                 marker.cycle_id
-                for marker, item in first_marker_items
-                if completion.value is not None
-                and any(
+                for marker, item in retry_marker_items
+                if any(
                     resolution.item is item and resolution.outcome == "written"
                     for resolution in completion.value.resolutions
                 )
             }
-            if completion.error is None
-            else set()
-        )
-        owner.settle_next(first, completion)
-        if not late_during_write:
-            if completion.error is None:
-                assert queue.pending_orders == ()
-                with sqlite3.connect(path) as connection:
-                    assert connection.execute(
-                        "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-                    ).fetchall() == [(cycle_id,) for cycle_id in sorted(first_written_markers)]
-                return
-            owner.admit_next(_item(coordinator, later, "late"))
-            owner.seal_next(
-                _complete(coordinator, later),
-                completed_at=EvidenceInstant(f"2026-10-19T10:00:{last_cycle + 1:02d}.000001+00:00"),
-            )
-        retry = await owner.dispatch_next()
-        completion = await host.wait(retry)
-        assert completion.error is None
-        assert completion.value is not None
-        retry_marker_items = list(owner._next_markers)
-        if owner._old_batch is not None and owner._old_marker_item is not None:
-            retry_marker_items.insert(0, (owner._old_batch.marker, owner._old_marker_item))
-        written_markers = {
-            marker.cycle_id
-            for marker, item in retry_marker_items
-            if any(
-                resolution.item is item and resolution.outcome == "written"
-                for resolution in completion.value.resolutions
-            )
-        }
-        owner.settle_next(retry, completion)
-        if owner._next_markers:
-            assert owner._next_write is None
-            late_attempt = await owner.dispatch_next()
-            late_completion = await host.wait(late_attempt)
-            assert late_completion.error is None
-            assert late_completion.value is not None
-            late_marker_items = list(owner._next_markers)
-            written_markers.update(
-                marker.cycle_id
-                for marker, item in late_marker_items
-                if any(
-                    resolution.item is item and resolution.outcome == "written"
-                    for resolution in late_completion.value.resolutions
+            owner.settle_next(retry, completion)
+            if owner._next_markers:
+                assert owner._next_write is None
+                late_attempt = await owner.dispatch_next()
+                late_completion = await host.wait(late_attempt)
+                assert late_completion.error is None
+                assert late_completion.value is not None
+                late_marker_items = list(owner._next_markers)
+                written_markers.update(
+                    marker.cycle_id
+                    for marker, item in late_marker_items
+                    if any(
+                        resolution.item is item and resolution.outcome == "written"
+                        for resolution in late_completion.value.resolutions
+                    )
                 )
-            )
-            owner.settle_next(late_attempt, late_completion)
-        assert all(item.outcome == "accounted" for item in inventory.ranges())
-        assert queue.pending_orders == ()
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT cycle_id, ordinal FROM cycle_facts_v1"
-            ).fetchall() == (
-                [(last_cycle, 1), (last_cycle + 1, 1)]
-                if followup_committed
-                else [(last_cycle + 1, 1)]
-            )
-            assert connection.execute(
-                "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
-            ).fetchall() == [
-                (cycle_id,) for cycle_id in sorted(first_written_markers | written_markers)
-            ]
-            assert connection.execute("SELECT count(*) FROM stream_queue_losses_v1").fetchone() == (
-                1 if first_stream_written else 0,
-            )
-            assert connection.execute(
-                "SELECT count(*) FROM global_queue_loss_epochs_v1"
-            ).fetchone() == (1,)
+                owner.settle_next(late_attempt, late_completion)
+            assert all(item.outcome == "accounted" for item in inventory.ranges())
+            assert queue.pending_orders == ()
+            with sqlite3.connect(path) as connection:
+                assert connection.execute(
+                    "SELECT cycle_id, ordinal FROM cycle_facts_v1"
+                ).fetchall() == (
+                    [(last_cycle, 1), (last_cycle + 1, 1)]
+                    if followup_committed
+                    else [(last_cycle + 1, 1)]
+                )
+                assert connection.execute(
+                    "SELECT cycle_id FROM cycle_commit_markers_v1 ORDER BY cycle_id"
+                ).fetchall() == [
+                    (cycle_id,) for cycle_id in sorted(first_written_markers | written_markers)
+                ]
+                assert connection.execute(
+                    "SELECT count(*) FROM stream_queue_losses_v1"
+                ).fetchone() == (1 if first_stream_written else 0,)
+                assert connection.execute(
+                    "SELECT count(*) FROM global_queue_loss_epochs_v1"
+                ).fetchone() == (1,)
     finally:
         release.set()
         followup_release.set()

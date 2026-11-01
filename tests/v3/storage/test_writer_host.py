@@ -204,14 +204,18 @@ async def test_exclusive_rejects_an_unsettled_raw_attempt_with_original_error(tm
     database(path)
     h = host(path)
     try:
-        attempt = h.dispatch("facts", insert(1), write_pending=True)
-        completion = await h.wait(attempt)
-        with pytest.raises(RuntimeError) as rejected:
-            async with h.exclusive():
-                pass
-        assert str(rejected.value) == "Writer host already has an unsettled attempt"
-        assert h.active is attempt
-        h.settle(attempt, completion, retained=False)
+        async with h.exclusive():
+            attempt = h.dispatch("facts", insert(1), write_pending=True)
+            completion = await h.wait(attempt)
+
+            async def outside_lease():
+                with pytest.raises(RuntimeError) as rejected:
+                    h.dispatch("facts", insert(2), write_pending=True)
+                assert str(rejected.value) == "Writer host already has an unsettled attempt"
+
+            await asyncio.create_task(outside_lease())
+            assert h.active is attempt
+            h.settle(attempt, completion, retained=False)
     finally:
         await h.aclose()
 
@@ -245,25 +249,28 @@ async def test_worker_owns_connection_and_commit_publishes_original_result(tmp_p
 
     h = SQLiteWriterHost(factory)
     try:
+        async with h.exclusive():
 
-        def operation(c):
-            threads.append(get_ident())
-            c.execute("INSERT INTO facts VALUES (1)").close()
-            assert read(path) == ()
-            return TransactionResult((1,), True)
+            def operation(c):
+                threads.append(get_ident())
+                c.execute("INSERT INTO facts VALUES (1)").close()
+                assert read(path) == ()
+                return TransactionResult((1,), True)
 
-        a = h.dispatch("facts", operation, write_pending=True)
-        assert h.active is a
-        result = await h.wait(a)
-        assert result.value == (1,) and result.error is None
-        assert read(path) == ((1,),)
-        assert threads[0] == threads[1] != owner_thread
-        assert threads[0] in {thread.ident for thread in h._executor._threads}
-        outcome = h.settle(a, result, retained=True)
-        assert (
-            outcome.kind == "facts" and outcome.outcome == "committed" and outcome.retained is True
-        )
-        assert h.active is None
+            a = h.dispatch("facts", operation, write_pending=True)
+            assert h.active is a
+            result = await h.wait(a)
+            assert result.value == (1,) and result.error is None
+            assert read(path) == ((1,),)
+            assert threads[0] == threads[1] != owner_thread
+            assert threads[0] in {thread.ident for thread in h._executor._threads}
+            outcome = h.settle(a, result, retained=True)
+            assert (
+                outcome.kind == "facts"
+                and outcome.outcome == "committed"
+                and outcome.retained is True
+            )
+            assert h.active is None
     finally:
         await h.aclose()
 
@@ -273,19 +280,18 @@ async def test_busy_is_unsettled_attempt_not_only_running_transaction(tmp_path):
     database(path)
     h = host(path)
     try:
-        a = h.dispatch("facts", insert(1), write_pending=True)
-        result = await h.wait(a)
-        with pytest.raises(RuntimeError, match="Writer host already has an unsettled attempt"):
-            h.dispatch("facts", insert(2), write_pending=True)
-        with pytest.raises(RuntimeError, match="Writer host already has an unsettled attempt"):
-            async with h.exclusive():
-                pass
-        with pytest.raises(RuntimeError):
-            await h.aclose()
-        assert read(path) == ((1,),)
-        h.settle(a, result, retained=False)
-        b = h.dispatch("facts", insert(2), write_pending=True)
-        await finish(h, b)
+        async with h.exclusive():
+            a = h.dispatch("facts", insert(1), write_pending=True)
+            result = await h.wait(a)
+            with pytest.raises(RuntimeError, match="Writer host already has an unsettled attempt"):
+                h.dispatch("facts", insert(2), write_pending=True)
+            with pytest.raises(RuntimeError):
+                await h.aclose()
+            assert read(path) == ((1,),)
+            h.settle(a, result, retained=False)
+        async with h.exclusive():
+            b = h.dispatch("facts", insert(2), write_pending=True)
+            await finish(h, b)
         assert read(path) == ((1,), (2,))
     finally:
         await h.aclose()
@@ -305,26 +311,29 @@ async def test_cancelled_waiter_does_not_cancel_worker_or_lose_attempt(tmp_path)
         c.execute("INSERT INTO facts VALUES (1)").close()
         return TransactionResult(1, True)
 
-    a = h.dispatch("facts", operation, write_pending=True)
-    waiter = asyncio.create_task(h.wait(a))
     try:
-        # Loop remains responsive while its one SQLite worker is blocked.
-        await wait_started(started)
-        waiter.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await waiter
-        assert h.active is a
-        assert not a._future.cancelled()
-        assert read(path) == ()
-        release.set()
-        result = await asyncio.wait_for(h.wait(a), 3)
-        assert result.error is None and result.value == 1
-        assert read(path) == ((1,),)
-        assert h.settle(a, result, retained=False).outcome == "committed"
+        async with h.exclusive():
+            a = h.dispatch("facts", operation, write_pending=True)
+            waiter = asyncio.create_task(h.wait(a))
+            try:
+                # Loop remains responsive while its one SQLite worker is blocked.
+                await wait_started(started)
+                waiter.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await waiter
+                assert h.active is a
+                assert not a._future.cancelled()
+                assert read(path) == ()
+                release.set()
+                result = await asyncio.wait_for(h.wait(a), 3)
+                assert result.error is None and result.value == 1
+                assert read(path) == ((1,),)
+                assert h.settle(a, result, retained=False).outcome == "committed"
+            finally:
+                release.set()
+                if h.active is not None:
+                    await finish(h, a)
     finally:
-        release.set()
-        if h.active is not None:
-            await finish(h, a)
         await h.aclose()
 
 
@@ -338,20 +347,21 @@ async def test_setup_failure_is_outcome_only_for_pending_durable_write(tmp_path,
 
     h = SQLiteWriterHost(factory)
     try:
-        a = h.dispatch("facts", insert(1), write_pending=write_pending)
-        result, outcome = await finish(h, a, retained=True)
-        assert isinstance(result.error, OperationalError)
-        assert result.value is None
-        if write_pending:
-            assert outcome.outcome == "failed" and outcome.retained is True
-        else:
-            assert outcome is None
-        # Already-failed refusals never invoke setup or count as a new failure.
-        for _ in range(3):
-            a = h.dispatch("facts", insert(1), write_pending=True)
+        async with h.exclusive():
+            a = h.dispatch("facts", insert(1), write_pending=write_pending)
             result, outcome = await finish(h, a, retained=True)
-            assert result.error is not None and outcome is None
-        assert calls == [1]
+            assert isinstance(result.error, OperationalError)
+            assert result.value is None
+            if write_pending:
+                assert outcome.outcome == "failed" and outcome.retained is True
+            else:
+                assert outcome is None
+            # Already-failed refusals never invoke setup or count as a new failure.
+            for _ in range(3):
+                a = h.dispatch("facts", insert(1), write_pending=True)
+                result, outcome = await finish(h, a, retained=True)
+                assert result.error is not None and outcome is None
+            assert calls == [1]
     finally:
         await h.aclose()
 
@@ -364,26 +374,27 @@ async def test_failed_transaction_rolls_back_and_counts_uncertain_conservatively
     database(path)
     h = host(path)
     try:
+        async with h.exclusive():
 
-        def failing(c):
+            def failing(c):
+                if write_pending:
+                    c.execute("INSERT INTO facts VALUES (1)").close()
+                else:
+                    c.execute("SELECT COUNT(*) FROM facts").close()
+                raise OperationalError("write fault")
+
+            a = h.dispatch("facts", failing, write_pending=write_pending)
+            result, outcome = await finish(h, a, retained=False)
+            assert result.value is None and isinstance(result.error, OperationalError)
+            assert read(path) == ()
             if write_pending:
-                c.execute("INSERT INTO facts VALUES (1)").close()
+                assert outcome.outcome == "uncertain" and outcome.retained is False
             else:
-                c.execute("SELECT COUNT(*) FROM facts").close()
-            raise OperationalError("write fault")
-
-        a = h.dispatch("facts", failing, write_pending=write_pending)
-        result, outcome = await finish(h, a, retained=False)
-        assert result.value is None and isinstance(result.error, OperationalError)
-        assert read(path) == ()
-        if write_pending:
-            assert outcome.outcome == "uncertain" and outcome.retained is False
-        else:
-            assert outcome is None
-        a = h.dispatch("facts", insert(2), write_pending=True, retry_failed=True)
-        result, outcome = await finish(h, a)
-        assert result.error is None and outcome.outcome == "committed"
-        assert read(path) == ((2,),)
+                assert outcome is None
+            a = h.dispatch("facts", insert(2), write_pending=True, retry_failed=True)
+            result, outcome = await finish(h, a)
+            assert result.error is None and outcome.outcome == "committed"
+            assert read(path) == ((2,),)
     finally:
         await h.aclose()
 
@@ -395,24 +406,25 @@ async def test_mutating_commit_vs_successful_noop_decision_table(tmp_path, mutat
     database(path)
     h = host(path)
     try:
+        async with h.exclusive():
 
-        def operation(c):
-            if mutated:
-                c.execute("INSERT INTO facts VALUES (1)").close()
+            def operation(c):
+                if mutated:
+                    c.execute("INSERT INTO facts VALUES (1)").close()
+                else:
+                    assert c.execute("SELECT COUNT(*) FROM facts").fetchone() == (0,)
+                return TransactionResult(1, mutated)
+
+            a = h.dispatch("facts", operation, write_pending=write_pending)
+            result, outcome = await finish(h, a)
+            if mutated and not write_pending:
+                assert isinstance(result.error, ValueError) and outcome is None
+                assert read(path) == ()
             else:
-                assert c.execute("SELECT COUNT(*) FROM facts").fetchone() == (0,)
-            return TransactionResult(1, mutated)
-
-        a = h.dispatch("facts", operation, write_pending=write_pending)
-        result, outcome = await finish(h, a)
-        if mutated and not write_pending:
-            assert isinstance(result.error, ValueError) and outcome is None
-            assert read(path) == ()
-        else:
-            assert result.error is None
-            assert (outcome is not None) is mutated
-            if mutated:
-                assert outcome.outcome == "committed"
+                assert result.error is None
+                assert (outcome is not None) is mutated
+                if mutated:
+                    assert outcome.outcome == "committed"
     finally:
         await h.aclose()
 
@@ -427,16 +439,17 @@ async def test_uncertain_actual_commit_reconciles_without_clearing_health_by_noo
     h = host(path)
     health = PersistenceHealth(("facts",))
     try:
+        async with h.exclusive():
 
-        def stage(c):
-            prepare_cycle_batch_schema(c)
-            return TransactionResult(None, True)
+            def stage(c):
+                prepare_cycle_batch_schema(c)
+                return TransactionResult(None, True)
 
-        a = h.dispatch("facts", stage, write_pending=True)
-        await finish(h, a)
-        faults = {"commit_after"}
-        faulty_connection(monkeypatch, faults)
-    # Use a fresh host so the injected connect owns the next real transaction.
+            a = h.dispatch("facts", stage, write_pending=True)
+            await finish(h, a)
+            faults = {"commit_after"}
+            faulty_connection(monkeypatch, faults)
+        # Use a fresh host so the injected connect owns the next real transaction.
     finally:
         await h.aclose()
     h = host(path)
@@ -447,32 +460,33 @@ async def test_uncertain_actual_commit_reconciles_without_clearing_health_by_noo
         return TransactionResult(result, result.inserted)
 
     try:
-        a = h.dispatch("facts", operation, write_pending=True)
-        result, outcome = await finish(h, a, retained=True)
-        assert result.error is not None and result.outcome == "uncertain"
-        assert len(read_cycle(path)[0]) == 1
-        health.record(outcome)
-        assert health.write_failing
-        faults.clear()
-        a = h.dispatch("facts", operation, write_pending=True, retry_failed=True)
-        result, outcome = await finish(h, a)
-        assert result.error is None and result.value.inserted is False and outcome is None
-        health.record(outcome)
-        assert health.write_failing
-        # Losing/releasing work alone cannot invent a subsequent committed write.
-        health.release_failed_work("facts")
-        assert health.write_failing
-        a = h.dispatch(
-            "facts",
-            lambda c: (
-                c.execute("INSERT INTO dummy VALUES (1)").close(),
-                TransactionResult(None, True),
-            )[1],
-            write_pending=True,
-        )
-        _, outcome = await finish(h, a)
-        health.record(outcome)
-        assert not health.write_failing
+        async with h.exclusive():
+            a = h.dispatch("facts", operation, write_pending=True)
+            result, outcome = await finish(h, a, retained=True)
+            assert result.error is not None and result.outcome == "uncertain"
+            assert len(read_cycle(path)[0]) == 1
+            health.record(outcome)
+            assert health.write_failing
+            faults.clear()
+            a = h.dispatch("facts", operation, write_pending=True, retry_failed=True)
+            result, outcome = await finish(h, a)
+            assert result.error is None and result.value.inserted is False and outcome is None
+            health.record(outcome)
+            assert health.write_failing
+            # Losing/releasing work alone cannot invent a subsequent committed write.
+            health.release_failed_work("facts")
+            assert health.write_failing
+            a = h.dispatch(
+                "facts",
+                lambda c: (
+                    c.execute("INSERT INTO dummy VALUES (1)").close(),
+                    TransactionResult(None, True),
+                )[1],
+                write_pending=True,
+            )
+            _, outcome = await finish(h, a)
+            health.record(outcome)
+            assert not health.write_failing
     finally:
         await h.aclose()
 
@@ -484,32 +498,35 @@ async def test_queue_ack_happens_after_matched_committed_completion(tmp_path):
     path = tmp_path / "host.db"
     h = host(path)
     try:
+        async with h.exclusive():
 
-        def stage(c):
-            prepare_cycle_batch_schema(c)
-            return TransactionResult(None, True)
+            def stage(c):
+                prepare_cycle_batch_schema(c)
+                return TransactionResult(None, True)
 
-        a = h.dispatch("schema", stage, write_pending=True)
-        await finish(h, a)
-        q = queue()
-        record = item(1)
-        q.admit(record)
-        lease = q.lease_through(record.candidate.order)
-        op = CycleFactBatchWrite("run-A", CycleCommitMarker(1, record.fact.when), lease.lease.items)
+            a = h.dispatch("schema", stage, write_pending=True)
+            await finish(h, a)
+            q = queue()
+            record = item(1)
+            q.admit(record)
+            lease = q.lease_through(record.candidate.order)
+            op = CycleFactBatchWrite(
+                "run-A", CycleCommitMarker(1, record.fact.when), lease.lease.items
+            )
 
-        def operation(c):
-            result = op(c)
-            return TransactionResult(result, result.inserted)
+            def operation(c):
+                result = op(c)
+                return TransactionResult(result, result.inserted)
 
-        a = h.dispatch("facts", operation, write_pending=True)
-        result = await h.wait(a)
-        assert result.error is None and result.value.marker == op.marker
-        assert q.pending_orders == (record.candidate.order,)
-        assert read_cycle(path)[0][0][4] == record.encoded
-        outcome = h.settle(a, result, retained=True)
-        assert outcome.outcome == "committed"
-        q.acknowledge(lease)
-        assert q.pending_orders == ()
+            a = h.dispatch("facts", operation, write_pending=True)
+            result = await h.wait(a)
+            assert result.error is None and result.value.marker == op.marker
+            assert q.pending_orders == (record.candidate.order,)
+            assert read_cycle(path)[0][0][4] == record.encoded
+            outcome = h.settle(a, result, retained=True)
+            assert outcome.outcome == "committed"
+            q.acknowledge(lease)
+            assert q.pending_orders == ()
     finally:
         await h.aclose()
 
@@ -520,25 +537,28 @@ async def test_foreign_duplicate_early_and_fabricated_completions_reject(tmp_pat
     h = host(path)
     other = host(path)
     try:
-        a = h.dispatch("facts", insert(1), write_pending=True)
-        first = await h.wait(a)
-        b = other.dispatch("facts", lambda c: TransactionResult(None, False), write_pending=False)
-        second = await other.wait(b)
-        with pytest.raises(RuntimeError):
-            h.settle(a, second, retained=False)
-        with pytest.raises(RuntimeError):
-            await h.wait(b)
-        fake = object.__new__(WriterCompletion)
-        for name in ("value", "error", "outcome", "_token"):
-            object.__setattr__(fake, name, getattr(first, name))
-        with pytest.raises(RuntimeError):
-            h.settle(a, fake, retained=False)
-        h.settle(a, first, retained=False)
-        with pytest.raises(RuntimeError):
+        async with h.exclusive(), other.exclusive():
+            a = h.dispatch("facts", insert(1), write_pending=True)
+            first = await h.wait(a)
+            b = other.dispatch(
+                "facts", lambda c: TransactionResult(None, False), write_pending=False
+            )
+            second = await other.wait(b)
+            with pytest.raises(RuntimeError):
+                h.settle(a, second, retained=False)
+            with pytest.raises(RuntimeError):
+                await h.wait(b)
+            fake = object.__new__(WriterCompletion)
+            for name in ("value", "error", "outcome", "_token"):
+                object.__setattr__(fake, name, getattr(first, name))
+            with pytest.raises(RuntimeError):
+                h.settle(a, fake, retained=False)
             h.settle(a, first, retained=False)
-        with pytest.raises(RuntimeError):
-            await h.wait(a)
-        other.settle(b, second, retained=False)
+            with pytest.raises(RuntimeError):
+                h.settle(a, first, retained=False)
+            with pytest.raises(RuntimeError):
+                await h.wait(a)
+            other.settle(b, second, retained=False)
     finally:
         await h.aclose()
         await other.aclose()
@@ -558,9 +578,10 @@ async def test_bad_dispatch_rejects_before_creating_active_work(tmp_path, field,
     options = dict(kind="facts", operation=insert(1), write_pending=True, retry_failed=False)
     options[field] = bad
     try:
-        with pytest.raises((TypeError, ValueError)):
-            h.dispatch(**options)
-        assert h.active is None and read(path) == ()
+        async with h.exclusive():
+            with pytest.raises((TypeError, ValueError)):
+                h.dispatch(**options)
+            assert h.active is None and read(path) == ()
     finally:
         await h.aclose()
 
@@ -570,15 +591,16 @@ async def test_malformed_operation_result_rolls_back_before_commit(tmp_path):
     database(path)
     h = host(path)
     try:
+        async with h.exclusive():
 
-        def operation(c):
-            c.execute("INSERT INTO facts VALUES (1)").close()
-            return None
+            def operation(c):
+                c.execute("INSERT INTO facts VALUES (1)").close()
+                return None
 
-        a = h.dispatch("facts", operation, write_pending=True)
-        result, outcome = await finish(h, a)
-        assert isinstance(result.error, AttributeError) and outcome.outcome == "uncertain"
-        assert read(path) == ()
+            a = h.dispatch("facts", operation, write_pending=True)
+            result, outcome = await finish(h, a)
+            assert isinstance(result.error, AttributeError) and outcome.outcome == "uncertain"
+            assert read(path) == ()
     finally:
         await h.aclose()
 
@@ -597,13 +619,14 @@ async def test_handles_are_frozen_slotted_close_is_idempotent_and_blocks_dispatc
     path = tmp_path / "host.db"
     database(path)
     h = host(path)
-    a = h.dispatch("facts", insert(1), write_pending=True)
-    result = await h.wait(a)
-    for value, field in ((a, "kind"), (result, "value")):
-        assert not hasattr(value, "__dict__")
-        with pytest.raises(FrozenInstanceError):
-            setattr(value, field, None)
-    h.settle(a, result, retained=False)
+    async with h.exclusive():
+        a = h.dispatch("facts", insert(1), write_pending=True)
+        result = await h.wait(a)
+        for value, field in ((a, "kind"), (result, "value")):
+            assert not hasattr(value, "__dict__")
+            with pytest.raises(FrozenInstanceError):
+                setattr(value, field, None)
+        h.settle(a, result, retained=False)
     await h.aclose()
     await h.aclose()
     with pytest.raises(RuntimeError):
@@ -627,17 +650,18 @@ def test_generated_exact_settlements_publish_once_and_keep_one_active_slot(
         try:
             for n, mutated in enumerate(sequence, 1):
                 operation = insert(n) if mutated else lambda c: TransactionResult(None, False)
-                a = h.dispatch("facts", operation, write_pending=True)
-                first = await h.wait(a)
-                second = await h.wait(a)
-                assert first is second and h.active is a
-                outcome = h.settle(a, first, retained=False)
-                assert (outcome is not None) is mutated
-                with pytest.raises(RuntimeError):
-                    h.settle(a, second, retained=False)
-                if mutated:
-                    expected.append((n,))
-                assert read(path) == tuple(expected)
+                async with h.exclusive():
+                    a = h.dispatch("facts", operation, write_pending=True)
+                    first = await h.wait(a)
+                    second = await h.wait(a)
+                    assert first is second and h.active is a
+                    outcome = h.settle(a, first, retained=False)
+                    assert (outcome is not None) is mutated
+                    with pytest.raises(RuntimeError):
+                        h.settle(a, second, retained=False)
+                    if mutated:
+                        expected.append((n,))
+                    assert read(path) == tuple(expected)
         finally:
             await h.aclose()
 
@@ -658,17 +682,21 @@ async def test_early_completion_cannot_settle_while_worker_is_running(tmp_path):
             raise TimeoutError("test worker release")
         return TransactionResult(None, False)
 
-    a = h.dispatch("facts", operation, write_pending=False)
     try:
-        await wait_started(started)
-        fake = object.__new__(WriterCompletion)
-        object.__setattr__(fake, "_token", a._token)
-        with pytest.raises(RuntimeError):
-            h.settle(a, fake, retained=False)
-        assert h.active is a
+        async with h.exclusive():
+            a = h.dispatch("facts", operation, write_pending=False)
+            try:
+                await wait_started(started)
+                fake = object.__new__(WriterCompletion)
+                object.__setattr__(fake, "_token", a._token)
+                with pytest.raises(RuntimeError):
+                    h.settle(a, fake, retained=False)
+                assert h.active is a
+            finally:
+                release.set()
+                await finish(h, a)
     finally:
         release.set()
-        await finish(h, a)
         await h.aclose()
 
 
@@ -711,8 +739,9 @@ async def test_cancelled_close_waiter_can_rejoin_same_worker_close(tmp_path):
             super().close()
 
     h = SQLiteWriterHost(partial(SlowClose, path, busy_timeout_ms=0))
-    a = h.dispatch("facts", insert(1), write_pending=True)
-    await finish(h, a)
+    async with h.exclusive():
+        a = h.dispatch("facts", insert(1), write_pending=True)
+        await finish(h, a)
     waiter = asyncio.create_task(h.aclose())
     try:
         await wait_started(started)
@@ -739,8 +768,9 @@ async def test_close_failure_is_reported_and_does_not_accept_new_work(tmp_path):
             raise OperationalError("close failed")
 
     h = SQLiteWriterHost(partial(BadClose, path, busy_timeout_ms=0))
-    a = h.dispatch("facts", insert(1), write_pending=True)
-    await finish(h, a)
+    async with h.exclusive():
+        a = h.dispatch("facts", insert(1), write_pending=True)
+        await finish(h, a)
     with pytest.raises(OperationalError):
         await h.aclose()
     with pytest.raises(RuntimeError):
@@ -761,10 +791,11 @@ async def test_base_exception_from_operation_is_contained_and_rolls_back(tmp_pat
         raise WorkerAbort()
 
     try:
-        a = h.dispatch("facts", operation, write_pending=True)
-        result, outcome = await finish(h, a)
-        assert isinstance(result.error, WorkerAbort) and outcome.outcome == "uncertain"
-        assert read(path) == ()
+        async with h.exclusive():
+            a = h.dispatch("facts", operation, write_pending=True)
+            result, outcome = await finish(h, a)
+            assert isinstance(result.error, WorkerAbort) and outcome.outcome == "uncertain"
+            assert read(path) == ()
     finally:
         await h.aclose()
 
@@ -786,8 +817,9 @@ async def test_worker_capacity_is_one_and_shutdown_never_joins_on_coordinator(
         return original(wait=False)
 
     monkeypatch.setattr(h._executor, "shutdown", shutdown)
-    a = h.dispatch("facts", insert(1), write_pending=True)
-    await finish(h, a)
+    async with h.exclusive():
+        a = h.dispatch("facts", insert(1), write_pending=True)
+        await finish(h, a)
     await h.aclose()
     assert waits and not any(waits)
 
@@ -806,20 +838,21 @@ async def test_retained_work_state_is_taken_at_settlement_after_overflow(tmp_pat
         raise OperationalError("write failed")
 
     try:
-        a = h.dispatch("facts", failing, write_pending=True)
-        result = await h.wait(a)
-        q.publish_capacity(RESERVE)
-        q.admit(item(2))
-        assert q.pending_orders == ()
-        outcome = h.settle(a, result, retained=bool(q.pending_orders))
-        assert outcome.retained is False
-        q.retry(lease)
-        health.record(outcome)
-        assert health.write_failing  # No committed durable write since failure.
-        a = h.dispatch("facts", insert(1), write_pending=True, retry_failed=True)
-        result, outcome = await finish(h, a)
-        health.record(outcome)
-        assert not health.write_failing
+        async with h.exclusive():
+            a = h.dispatch("facts", failing, write_pending=True)
+            result = await h.wait(a)
+            q.publish_capacity(RESERVE)
+            q.admit(item(2))
+            assert q.pending_orders == ()
+            outcome = h.settle(a, result, retained=bool(q.pending_orders))
+            assert outcome.retained is False
+            q.retry(lease)
+            health.record(outcome)
+            assert health.write_failing  # No committed durable write since failure.
+            a = h.dispatch("facts", insert(1), write_pending=True, retry_failed=True)
+            result, outcome = await finish(h, a)
+            health.record(outcome)
+            assert not health.write_failing
     finally:
         await h.aclose()
 
@@ -841,30 +874,31 @@ async def test_failed_thread_start_cannot_leave_orphaned_write_for_later_dispatc
         raise RuntimeError("cannot start worker")
 
     try:
-        with monkeypatch.context() as scoped:
-            scoped.setattr(Thread, "start", unavailable)
-            if entry == "dispatch":
-                attempt = h.dispatch("facts", insert(1), write_pending=pending)
-                completion = await h.wait(attempt)
-                assert isinstance(completion.error, RuntimeError)
-                outcome = h.settle(attempt, completion, retained=True)
-                if pending:
-                    assert outcome.outcome == "failed" and outcome.retained is True
+        async with h.exclusive():
+            with monkeypatch.context() as scoped:
+                scoped.setattr(Thread, "start", unavailable)
+                if entry == "dispatch":
+                    attempt = h.dispatch("facts", insert(1), write_pending=pending)
+                    completion = await h.wait(attempt)
+                    assert isinstance(completion.error, RuntimeError)
+                    outcome = h.settle(attempt, completion, retained=True)
+                    if pending:
+                        assert outcome.outcome == "failed" and outcome.retained is True
+                    else:
+                        assert outcome is None
                 else:
-                    assert outcome is None
-            else:
-                with pytest.raises(RuntimeError):
-                    await h.aclose()
-        assert Thread.start is original
-        # ThreadPoolExecutor queues before starting its first thread. The failed
-        # submission must be cancelled and this host must stop accepting work.
-        with pytest.raises(RuntimeError):
-            h.dispatch("facts", insert(2), write_pending=True)
-        assert read(path) == () and h.active is None
-        # Only the executor stop sentinel may remain, not a WorkItem retaining
-        # the rejected write's payload/callback after failed worker startup.
-        queued = h._executor._work_queue.get_nowait()
-        h._executor._work_queue.put(queued)
-        assert queued is None
+                    with pytest.raises(RuntimeError):
+                        await h.aclose()
+            assert Thread.start is original
+            # ThreadPoolExecutor queues before starting its first thread. The failed
+            # submission must be cancelled and this host must stop accepting work.
+            with pytest.raises(RuntimeError):
+                h.dispatch("facts", insert(2), write_pending=True)
+            assert read(path) == () and h.active is None
+            # Only the executor stop sentinel may remain, not a WorkItem retaining
+            # the rejected write's payload/callback after failed worker startup.
+            queued = h._executor._work_queue.get_nowait()
+            h._executor._work_queue.put(queued)
+            assert queued is None
     finally:
         await h.aclose()

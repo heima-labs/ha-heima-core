@@ -65,33 +65,34 @@ async def test_empty_period_and_accounted_hold_loss_advance_only_after_receipt(t
     inventory = AccountingInventory()
     owner = ContinuityWatermarkOwner(inventory, host)
     try:
-        empty = owner.dispatch(FIRST, inventory_complete=True, producer_blocked_at=None)
-        assert empty is not None
-        assert inventory.retired_through == 0
-        completion = await host.wait(empty)
-        owner.settle(empty, completion)
-        assert durable_watermark(path) == ((FIRST,),)
+        async with host.exclusive():
+            empty = owner.dispatch(FIRST, inventory_complete=True, producer_blocked_at=None)
+            assert empty is not None
+            assert inventory.retired_through == 0
+            completion = await host.wait(empty)
+            owner.settle(empty, completion)
+            assert durable_watermark(path) == ((FIRST,),)
 
-        audit = inventory.register("audit")
-        loss = inventory.register("loss")
-        assert owner.dispatch(SECOND, inventory_complete=True, producer_blocked_at=None) is None
-        assert durable_watermark(path) == ((FIRST,),)
-        await account(
-            inventory,
-            host,
-            (
-                AccountingResolution(audit, "loss_declared"),
-                AccountingResolution(loss, "written"),
-            ),
-        )
-        attempt = owner.dispatch(SECOND, inventory_complete=True, producer_blocked_at=None)
-        assert attempt is not None
-        assert inventory.retired_through == 0
-        completion = await host.wait(attempt)
-        assert completion.error is None
-        owner.settle(attempt, completion)
-        assert inventory.retired_through == 2
-        assert durable_watermark(path) == ((SECOND,),)
+            audit = inventory.register("audit")
+            loss = inventory.register("loss")
+            assert owner.dispatch(SECOND, inventory_complete=True, producer_blocked_at=None) is None
+            assert durable_watermark(path) == ((FIRST,),)
+            await account(
+                inventory,
+                host,
+                (
+                    AccountingResolution(audit, "loss_declared"),
+                    AccountingResolution(loss, "written"),
+                ),
+            )
+            attempt = owner.dispatch(SECOND, inventory_complete=True, producer_blocked_at=None)
+            assert attempt is not None
+            assert inventory.retired_through == 0
+            completion = await host.wait(attempt)
+            assert completion.error is None
+            owner.settle(attempt, completion)
+            assert inventory.retired_through == 2
+            assert durable_watermark(path) == ((SECOND,),)
     finally:
         await host.aclose()
 
@@ -107,14 +108,15 @@ async def test_inventory_and_producer_blocker_decision_table(
     host = make_host(path)
     owner = ContinuityWatermarkOwner(AccountingInventory(), host)
     try:
-        attempt = owner.dispatch(
-            FIRST, inventory_complete=inventory_complete, producer_blocked_at=blocked
-        )
-        assert (attempt is not None) is allowed
-        if attempt is not None:
-            completion = await host.wait(attempt)
-            owner.settle(attempt, completion)
-        assert bool(durable_watermark(path)) is allowed
+        async with host.exclusive():
+            attempt = owner.dispatch(
+                FIRST, inventory_complete=inventory_complete, producer_blocked_at=blocked
+            )
+            assert (attempt is not None) is allowed
+            if attempt is not None:
+                completion = await host.wait(attempt)
+                owner.settle(attempt, completion)
+            assert bool(durable_watermark(path)) is allowed
     finally:
         await host.aclose()
 
@@ -129,34 +131,36 @@ async def test_uncertain_write_retries_same_boundary_before_new_tick(
     first_host = make_host(path)
     inventory = AccountingInventory()
     item = inventory.register("audit")
-    await account(inventory, first_host, (AccountingResolution(item, "written"),))
+    async with first_host.exclusive():
+        await account(inventory, first_host, (AccountingResolution(item, "written"),))
     await first_host.aclose()
     faults = {stage}
     faulty_connection(monkeypatch, faults)
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     owner = ContinuityWatermarkOwner(inventory, host)
     try:
-        attempt = owner.dispatch(FIRST, inventory_complete=True, producer_blocked_at=None)
-        assert attempt is not None
-        completion = await host.wait(attempt)
-        assert completion.error is not None
-        owner.settle(attempt, completion)
-        assert bool(durable_watermark(path)) is already_durable
-        assert inventory.retired_through == 0
-        with pytest.raises(RuntimeError, match="Retry"):
-            owner.dispatch(SECOND, inventory_complete=True, producer_blocked_at=None)
-        faults.clear()
-        retry = owner.retry()
-        completion = await host.wait(retry)
-        assert completion.error is None and completion.value.advanced is not already_durable
-        outcome = owner.settle(retry, completion)
-        assert (outcome is None) is already_durable
-        assert inventory.retired_through == 1
-        assert durable_watermark(path) == ((FIRST,),)
-        later = owner.dispatch(SECOND, inventory_complete=True, producer_blocked_at=None)
-        assert later is not None
-        owner.settle(later, await host.wait(later))
-        assert durable_watermark(path) == ((SECOND,),)
+        async with host.exclusive():
+            attempt = owner.dispatch(FIRST, inventory_complete=True, producer_blocked_at=None)
+            assert attempt is not None
+            completion = await host.wait(attempt)
+            assert completion.error is not None
+            owner.settle(attempt, completion)
+            assert bool(durable_watermark(path)) is already_durable
+            assert inventory.retired_through == 0
+            with pytest.raises(RuntimeError, match="Retry"):
+                owner.dispatch(SECOND, inventory_complete=True, producer_blocked_at=None)
+            faults.clear()
+            retry = owner.retry()
+            completion = await host.wait(retry)
+            assert completion.error is None and completion.value.advanced is not already_durable
+            outcome = owner.settle(retry, completion)
+            assert (outcome is None) is already_durable
+            assert inventory.retired_through == 1
+            assert durable_watermark(path) == ((FIRST,),)
+            later = owner.dispatch(SECOND, inventory_complete=True, producer_blocked_at=None)
+            assert later is not None
+            owner.settle(later, await host.wait(later))
+            assert durable_watermark(path) == ((SECOND,),)
     finally:
         await host.aclose()
 
@@ -169,13 +173,14 @@ async def test_receipt_instant_rejects(tmp_path, monkeypatch):
     false_receipt = ContinuityWatermarkResult(SECOND, False)
     monkeypatch.setattr(ContinuityWatermarkWrite, "__call__", lambda _self, _c: false_receipt)
     try:
-        attempt = owner.dispatch(FIRST, inventory_complete=True, producer_blocked_at=None)
-        assert attempt is not None
-        completion = await host.wait(attempt)
-        assert completion.error is None
-        with pytest.raises(RuntimeError, match="receipt differs"):
-            owner.settle(attempt, completion)
-        assert inventory.retired_through == 0
+        async with host.exclusive():
+            attempt = owner.dispatch(FIRST, inventory_complete=True, producer_blocked_at=None)
+            assert attempt is not None
+            completion = await host.wait(attempt)
+            assert completion.error is None
+            with pytest.raises(RuntimeError, match="receipt differs"):
+                owner.settle(attempt, completion)
+            assert inventory.retired_through == 0
     finally:
         await host.aclose()
 
@@ -195,22 +200,25 @@ async def test_generated_pending_hole_never_advances_past_it(count, hole):
         items = [inventory.register("audit") for _ in range(count)]
         missing = hole % count
         try:
-            if count > 1:
-                await account(
-                    inventory,
-                    host,
-                    tuple(
-                        AccountingResolution(item, "written")
-                        for position, item in enumerate(items)
-                        if position != missing
-                    ),
+            async with host.exclusive():
+                if count > 1:
+                    await account(
+                        inventory,
+                        host,
+                        tuple(
+                            AccountingResolution(item, "written")
+                            for position, item in enumerate(items)
+                            if position != missing
+                        ),
+                    )
+                assert (
+                    owner.dispatch(FIRST, inventory_complete=True, producer_blocked_at=None) is None
                 )
-            assert owner.dispatch(FIRST, inventory_complete=True, producer_blocked_at=None) is None
-            assert durable_watermark(path) == ()
-            await account(inventory, host, (AccountingResolution(items[missing], "written"),))
-            attempt = owner.dispatch(FIRST, inventory_complete=True, producer_blocked_at=None)
-            assert attempt is not None
-            owner.settle(attempt, await host.wait(attempt))
-            assert inventory.retired_through == count
+                assert durable_watermark(path) == ()
+                await account(inventory, host, (AccountingResolution(items[missing], "written"),))
+                attempt = owner.dispatch(FIRST, inventory_complete=True, producer_blocked_at=None)
+                assert attempt is not None
+                owner.settle(attempt, await host.wait(attempt))
+                assert inventory.retired_through == count
         finally:
             await host.aclose()
