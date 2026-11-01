@@ -90,7 +90,12 @@ Regole per ogni passo:
 - **Accettazione:** suite completa, Ruff e mypy verdi; nessun test cancellato senza un equivalente
   spostato; guard count e moduli raggiungibili solo dai test non salgono; `active_cycle.py` sotto
   circa 400 righe; smoke nel laboratorio isolato (restart, movimento e luce persistiti).
-- Approvato dallo sviluppatore il 2026-10-31.
+- **Estensione (2026-11-01):** I4r include anche `adapters/ha/startup.py` (791 righe: first start,
+  composizione, governance, authority), con lo stesso criterio — wiring HA nell'adapter, il resto in
+  `runtime/` — in un commit separato da quello di `active_cycle.py`. Include inoltre: rilancio della
+  `CancelledError` assorbita in `_WriterExclusive.__aexit__` dopo il settle, con test; rimozione del
+  flag `require_exclusive` (lease sempre obbligatorio, i test usano `exclusive()`).
+- Approvato dallo sviluppatore il 2026-10-31; estensione approvata il 2026-11-01.
 
 ### I4i. Entità Heima visibili in HA (primo slice di Layer 8 §10)
 
