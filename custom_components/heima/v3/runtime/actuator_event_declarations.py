@@ -24,6 +24,10 @@ def actuator_event_declarations(
                     "actuator.manual_control", where, "layer0.manual_control_ingress"
                 ),
                 EventProducerDeclaration("manual_hold.lifecycle", where, "layer0.divergence_hold"),
+                EventProducerDeclaration(
+                    "actuator.target_lifecycle", where, "layer5.target_evidence"
+                ),
+                EventProducerDeclaration("actuator.apply_outcome", where, "layer5.apply_outcome"),
             )
         )
     return tuple(sorted(declarations, key=lambda event: (event.fact_type, event.where.key)))

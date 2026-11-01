@@ -119,9 +119,7 @@ def test_person_sensor_actuator_and_recovery_share_one_staged_generation():
         channels=(channel,),
         power_recovery_policy="reconcile",
     )
-    core = CoreChannelBinding(
-        "light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True
-    )
+    core = CoreChannelBinding("light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True)
     definitions = _definitions(
         persons=(Person("p1", "resident", None),),
         sensors=(_sensor(observation="observed"),),
@@ -144,6 +142,8 @@ def test_person_sensor_actuator_and_recovery_share_one_staged_generation():
         for declaration in candidate.producers.event_claims
     } == {
         ("actuator.manual_control", Location("room", room_id="living")),
+        ("actuator.target_lifecycle", Location("room", room_id="living")),
+        ("actuator.apply_outcome", Location("room", room_id="living")),
         ("manual_hold.lifecycle", Location("room", room_id="living")),
         ("system.health", Location("casa")),
     }
@@ -313,9 +313,7 @@ def test_layer2_impact_replaced_claim_has_no_terminal_and_actuator_delta_is_sepa
         channels=(channel,),
         power_recovery_policy="reconcile",
     )
-    core = CoreChannelBinding(
-        "light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True
-    )
+    core = CoreChannelBinding("light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True)
     snapshot = _snapshot(actuator_entity_names={"light.lamp": "Lamp"})
     active = _stage(_definitions(sensors=(sensor,), actuators=(actuator,)), snapshot, (core,))
     replacement_input = stage_sensor_input(

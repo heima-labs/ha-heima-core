@@ -21,8 +21,12 @@ from ...runtime.previous_cycle import PreviousCycleOwner
 from ...runtime.queue_loss import GlobalQueueLoss
 from ...runtime.reaction_authority import (
     ConsentAuthorityRequest,
+    FrozenReactionAuthorityView,
     GovernanceCommandResult,
     ReactionAuthorityRequest,
+    ReactionAuthorityState,
+    ReactionIdentity,
+    freeze_reaction_authority,
 )
 from ...runtime.recovery_confirmation import PendingRecoveryTransition
 from ...storage.accounting_inventory import AccountingInventory
@@ -71,6 +75,7 @@ from ...storage.sqlite_reaction_governance import (
     append_initial_reactions,
     prepare_reaction_governance_schema,
     read_consent_authority,
+    read_current_reaction_authorities,
 )
 from ...storage.sqlite_recovery_checkpoint import (
     StoredCriticalCheckpointEntries,
@@ -99,6 +104,7 @@ _REQUIRED_TABLES = frozenset(
         "layer_generations_v1",
         "composed_generations_v1",
         "cycle_facts_v1",
+        "cycle_event_operations_v1",
         "cycle_commit_markers_v1",
         "clock_gap_boundaries_v1",
         "loss_stream_bindings_v1",
@@ -143,16 +149,10 @@ class RecoveryBootstrapSnapshot:
 
 def _prepare_startup_schema(connection: Connection) -> TransactionResult[None]:
     present = frozenset(
-        row[0]
-        for row in connection.execute(
-            "SELECT name FROM sqlite_schema WHERE type = 'table'"
-        )
+        row[0] for row in connection.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")
     )
     present_indexes = frozenset(
-        row[0]
-        for row in connection.execute(
-            "SELECT name FROM sqlite_schema WHERE type = 'index'"
-        )
+        row[0] for row in connection.execute("SELECT name FROM sqlite_schema WHERE type = 'index'")
     )
     prepare_continuity_watermark_schema(connection)
     prepare_process_interruption_schema(connection)
@@ -171,8 +171,7 @@ def _prepare_startup_schema(connection: Connection) -> TransactionResult[None]:
     prepare_reaction_governance_schema(connection)
     return TransactionResult(
         None,
-        not _REQUIRED_TABLES.issubset(present)
-        or not _REQUIRED_INDEXES.issubset(present_indexes),
+        not _REQUIRED_TABLES.issubset(present) or not _REQUIRED_INDEXES.issubset(present_indexes),
     )
 
 
@@ -205,6 +204,11 @@ class HAStartupRuntime:
         self._latest_global_epoch = latest_global_epoch
         self._current_baseline_identity_keys = current_baseline_identity_keys
         self._consent_authority_person_ids = consent_authority_person_ids
+        self._reaction_authorities: (
+            tuple[tuple[ReactionIdentity, ReactionAuthorityState], ...] | None
+        ) = None
+        self._reaction_authorities_dirty = True
+        self._reaction_authority_revision = 0
         self._cycle_clock = CycleClock(durable_clock_floor)
         self._prehydration_attempted = False
         self._closing_intake: CompleteIntakeEvidence | None = None
@@ -216,22 +220,27 @@ class HAStartupRuntime:
             tuple[str, str, str, str | None, ComposedGenerationManifest] | None
         ) = None
         self._active_listener: Callable[[ChangeSetPreview], None] | None = None
+        self._authority_listeners: set[Callable[[], None]] = set()
 
     @property
     def writer_host(self) -> SQLiteWriterHost:
         """The sole serialized writer shared with the active cycle owner."""
         return self._host
 
-    def listen_active_composition(
-        self, listener: Callable[[ChangeSetPreview], None]
-    ) -> None:
+    def listen_active_composition(self, listener: Callable[[ChangeSetPreview], None]) -> None:
         """Deliver the installed pointer to the HA cycle owner on this loop."""
         self._active_listener = listener
         if self._active_composition is not None:
             listener(self._active_composition)
 
+    def listen_reaction_authority(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Wake active owners after a committed authority transition."""
+        self._authority_listeners.add(listener)
+        return lambda: self._authority_listeners.discard(listener)
+
     def _publish_active(self, preview: ChangeSetPreview) -> None:
         self._active_composition = preview
+        self._reaction_authorities_dirty = True
         if self._active_listener is not None:
             self._active_listener(preview)
 
@@ -305,14 +314,9 @@ class HAStartupRuntime:
                 return previous[4]
             if previous is not None and previous[0] == operation_id:
                 raise ValueError("Operation id was already used for another request")
-            if (
-                self._stored_composition is not None
-                or self._active_composition is not None
-            ):
+            if self._stored_composition is not None or self._active_composition is not None:
                 raise ValueError("First-start change set base is no longer active")
-            validate_composed_impact_confirmation(
-                None, preview.impact, reviewed_fingerprint
-            )
+            validate_composed_impact_confirmation(None, preview.impact, reviewed_fingerprint)
             manifest = ComposedGenerationManifest(
                 "composed-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
                 None,
@@ -356,9 +360,7 @@ class HAStartupRuntime:
                 raise
             self._composition_writer.settle(attempt, completion)
             if completion.error is not None:
-                raise RuntimeError(
-                    "V3 composed generation commit failed"
-                ) from completion.error
+                raise RuntimeError("V3 composed generation commit failed") from completion.error
             self._publish_active(committed)
             self._first_start_operation = (
                 operation_id,
@@ -399,10 +401,48 @@ class HAStartupRuntime:
                 raise
             self._host.settle(attempt, completion, retained=False)
             if completion.error is not None or completion.value is None:
-                raise RuntimeError(
-                    "Reaction governance transaction failed"
-                ) from completion.error
+                raise RuntimeError("Reaction governance transaction failed") from completion.error
+            if completion.value.outcome == "applied":
+                self._reaction_authorities_dirty = True
+                self._reaction_authority_revision += 1
+                for listener in tuple(self._authority_listeners):
+                    listener()
             return completion.value
+
+    @property
+    def reaction_authority_revision(self) -> int:
+        return self._reaction_authority_revision
+
+    async def frozen_reaction_authority(self) -> FrozenReactionAuthorityView:
+        """Load committed heads on a dirty boundary, then freeze without hot-path SQL."""
+        async with self._composition_lock:
+            active = self._active_composition
+            if active is None:
+                raise RuntimeError("No active Reaction configuration")
+            if self._reaction_authorities_dirty:
+                attempt = self._host.dispatch(
+                    "reaction_authority_projection",
+                    lambda connection: TransactionResult(
+                        read_current_reaction_authorities(connection), False
+                    ),
+                    write_pending=False,
+                )
+                try:
+                    completion = await self._host.wait(attempt)
+                except BaseException:
+                    completion = await self._host.wait(attempt)
+                    self._host.settle(attempt, completion, retained=False)
+                    raise
+                self._host.settle(attempt, completion, retained=False)
+                if completion.error is not None or completion.value is None:
+                    raise RuntimeError("Reaction authority projection failed") from completion.error
+                self._reaction_authorities = completion.value
+                self._reaction_authorities_dirty = False
+            assert self._reaction_authorities is not None
+            return freeze_reaction_authority(
+                self._reaction_authorities,
+                active.records[3].ref.definition_fingerprint,
+            )
 
     async def command_reaction_authority(
         self, request: ReactionAuthorityRequest, *, is_admin: bool
@@ -501,9 +541,7 @@ class HAStartupRuntime:
         if self._closing_intake is not None and intake is not self._closing_intake:
             raise RuntimeError("Process gap retry changed its intake barrier")
         self._closing_intake = intake
-        attempt = self._gate.dispatch_close(
-            self._host, intake, retry_failed=self._closure_failed
-        )
+        attempt = self._gate.dispatch_close(self._host, intake, retry_failed=self._closure_failed)
         try:
             completion = await self._host.wait(attempt)
         except BaseException:
@@ -514,9 +552,7 @@ class HAStartupRuntime:
         self._gate.settle_close(self._host, attempt, completion)
         if completion.error is not None:
             self._closure_failed = True
-            raise RuntimeError(
-                "Process interruption closure failed"
-            ) from completion.error
+            raise RuntimeError("Process interruption closure failed") from completion.error
         self._closure_failed = False
 
     def orderly_stop(
@@ -570,9 +606,7 @@ class HAStartupRuntime:
             raise
         self._host.settle(attempt, completion, retained=False)
         if completion.error is not None:
-            raise RuntimeError(
-                "V3 Recovery bootstrap could not be read"
-            ) from completion.error
+            raise RuntimeError("V3 Recovery bootstrap could not be read") from completion.error
         if type(completion.value) is not RecoveryBootstrapSnapshot:
             raise RuntimeError("V3 Recovery bootstrap lost its result")
         return completion.value
@@ -646,9 +680,7 @@ class HAStartupRuntime:
             completion = await self._host.wait(attempt)
         except BaseException:
             completion = await self._host.wait(attempt)
-            self._host.settle(
-                attempt, completion, retained=completion.error is not None
-            )
+            self._host.settle(attempt, completion, retained=completion.error is not None)
             raise
         self._host.settle(attempt, completion, retained=completion.error is not None)
         if completion.error is not None:
@@ -661,15 +693,11 @@ class HAStartupRuntime:
         await self._host.aclose()
 
 
-async def start_ha_runtime(
-    path: Path, *, busy_timeout_ms: int = 5000
-) -> HAStartupRuntime:
+async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStartupRuntime:
     """Prepare continuity schema and durably open the current process gap."""
     if not isinstance(path, Path):
         raise TypeError("V3 database path must be a Path")
-    host = SQLiteWriterHost(
-        lambda: SQLiteTransactionWriter(path, busy_timeout_ms=busy_timeout_ms)
-    )
+    host = SQLiteWriterHost(lambda: SQLiteTransactionWriter(path, busy_timeout_ms=busy_timeout_ms))
     try:
         schema_attempt = host.dispatch(
             "process_interruption", _prepare_startup_schema, write_pending=True
@@ -714,9 +742,7 @@ async def start_ha_runtime(
         read_completion = await host.wait(read_attempt)
         host.settle(read_attempt, read_completion, retained=False)
         if read_completion.error is not None:
-            raise RuntimeError(
-                "V3 startup state could not be read"
-            ) from read_completion.error
+            raise RuntimeError("V3 startup state could not be read") from read_completion.error
         if read_completion.value is None:
             raise RuntimeError("V3 startup read lost its result")
         (

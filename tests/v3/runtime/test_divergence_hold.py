@@ -1,0 +1,286 @@
+"""Origin-independent hold safety and temporal transition checks."""
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from re import fullmatch
+from types import SimpleNamespace
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from custom_components.heima.v3.contracts.instants import format_instant
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.actuator_observation_edge import (
+    NormalizedActuatorObservationEdge,
+)
+from custom_components.heima.v3.runtime.divergence_hold import (
+    ConfirmedChannelTarget,
+    DivergenceHoldManager,
+)
+from custom_components.heima.v3.runtime.divergence_hold_event import (
+    emit_hold_transition,
+)
+
+WHEN = format_instant(datetime(2026, 10, 31, 10, tzinfo=UTC))
+KEY = ("light-1", "on_off")
+
+
+def manager() -> DivergenceHoldManager:
+    return DivergenceHoldManager(frozenset({KEY}), "actuator-generation")
+
+
+def target(*, revision: int = 2, duration: float = 30) -> ConfirmedChannelTarget:
+    return ConfirmedChannelTarget(
+        *KEY,
+        "reaction-1",
+        "reaction-generation",
+        "activation-1",
+        "target-fingerprint",
+        (("power", "true"),),
+        "epoch-1",
+        revision,
+        Window(duration),
+    )
+
+
+def edge(
+    *,
+    revision: int = 3,
+    value: str = "false",
+    epoch: str = "epoch-1",
+    origin: str = "unknown",
+    when: str = WHEN,
+) -> NormalizedActuatorObservationEdge:
+    return NormalizedActuatorObservationEdge(
+        *KEY,
+        "edge-" + str(revision),
+        epoch,
+        revision,
+        (("power", value),),
+        ("power",),
+        when,
+        origin,
+        "none",
+    )
+
+
+@pytest.mark.parametrize(
+    ("confirmed", "epoch", "revision", "origin", "value", "opens"),
+    [
+        (False, "epoch-1", 3, "unknown", "false", False),
+        (True, "older-epoch", 3, "unknown", "false", False),
+        (True, "epoch-1", 2, "unknown", "false", False),
+        (True, "epoch-1", 3, "heima", "false", False),
+        (True, "epoch-1", 3, "unknown", "true", False),
+        (True, "epoch-1", 3, "unknown", "false", True),
+    ],
+)
+def test_divergence_decision_table(
+    confirmed: bool,
+    epoch: str,
+    revision: int,
+    origin: str,
+    value: str,
+    opens: bool,
+) -> None:
+    holds = manager()
+    if confirmed:
+        holds.confirm(target())
+    transition = holds.observe(edge(epoch=epoch, revision=revision, origin=origin, value=value))
+    assert (transition is not None) is opens
+    assert bool(holds.view().entries) is opens
+    if transition is not None:
+        assert transition.event == "activated"
+        assert transition.entry.divergent_facets == ("power",)
+        assert transition.entry.scope == "channel"
+
+
+def test_fixed_deadline_stale_expiry_and_convergence() -> None:
+    holds = manager()
+    holds.confirm(target(duration=30))
+    opened = holds.observe(edge())
+    assert opened is not None
+    assert fullmatch(r"[0-9a-f]{32}", opened.operation_id)
+    assert fullmatch(r"[0-9a-f]{32}", opened.entry.hold_id)
+    assert opened.entry.release_owner_activation_id == "activation-1"
+    assert opened.target == target(duration=30)
+    assert opened.observed_facets == (("power", "false"),)
+    assert opened.observed_revision == 3 and opened.observed_at == WHEN
+    assert opened.entry.expires_at == format_instant(
+        datetime(2026, 10, 31, 10, tzinfo=UTC) + timedelta(seconds=30)
+    )
+    assert holds.expire(KEY, "stale-hold", WHEN) is None
+    assert holds.view().entries == (opened.entry,)
+    converged = holds.observe(edge(revision=4, value="true"))
+    assert converged is not None and converged.event == "converged"
+    assert fullmatch(r"[0-9a-f]{32}", converged.operation_id)
+    assert converged.entry == opened.entry and converged.target == opened.target
+    assert converged.observed_facets == (("power", "true"),)
+    assert converged.observed_revision == 4 and converged.observed_at == WHEN
+    assert holds.view().entries == ()
+    assert holds.expire(KEY, opened.entry.hold_id, WHEN) is None
+
+
+def test_later_distinct_edge_updates_without_extending_boundary() -> None:
+    holds = manager()
+    holds.confirm(
+        replace(target(), expected_facets=(("power", "true"), ("vendor_mode", '"bright"')))
+    )
+    first = holds.observe(
+        replace(edge(), observed_facets=(("power", "false"), ("vendor_mode", '"bright"')))
+    )
+    assert first is not None
+    frozen = holds.view()
+    # The generic manager must retain one deadline when another registered
+    # facet later diverges; current core-light staging has only power.
+    changed = NormalizedActuatorObservationEdge(
+        *KEY,
+        "edge-4",
+        "epoch-1",
+        4,
+        (("power", "false"), ("vendor_mode", '"dim"')),
+        ("vendor_mode",),
+        WHEN,
+        "unknown",
+        "none",
+    )
+    updated = holds.observe(changed)
+    assert updated is not None and updated.event == "updated"
+    assert fullmatch(r"[0-9a-f]{32}", updated.operation_id)
+    assert updated.entry == holds.view().entries[0]
+    assert updated.target == first.target
+    assert updated.observed_facets == changed.observed_facets
+    assert updated.observed_revision == 4 and updated.observed_at == WHEN
+    assert updated.entry.hold_id == first.entry.hold_id
+    assert updated.entry.expires_at == first.entry.expires_at
+    assert updated.entry.divergent_facets == ("power", "vendor_mode")
+    assert holds.view().fingerprint != frozen.fingerprint
+    assert frozen.entries == (first.entry,)
+    assert holds.observe(replace(changed, revision=4)) is None
+    assert holds.observe(replace(changed, revision=4, observed_facets=(("power", "true"),))) is None
+    invalidated = holds.observation_lost(KEY, WHEN)
+    assert invalidated is not None
+    assert invalidated.observed_facets == changed.observed_facets
+    assert invalidated.observed_revision == 4
+
+
+def test_new_revision_with_same_divergent_facets_updates_only_on_value_change() -> None:
+    holds = manager()
+    holds.confirm(replace(target(), expected_facets=(("vendor_mode", '"bright"'),)))
+    first = holds.observe(replace(edge(), observed_facets=(("vendor_mode", '"dim"'),)))
+    assert first is not None
+    assert (
+        holds.observe(replace(edge(revision=4), observed_facets=(("vendor_mode", '"dim"'),)))
+        is None
+    )
+    changed = holds.observe(
+        replace(edge(revision=5), observed_facets=(("vendor_mode", '"medium"'),))
+    )
+    assert changed is not None and changed.event == "updated"
+    assert changed.entry.hold_id == first.entry.hold_id
+    assert changed.entry.expires_at == first.entry.expires_at
+    assert changed.observed_facets == (("vendor_mode", '"medium"'),)
+
+
+def test_observation_break_invalidates_and_recovery_baseline_does_not_hold() -> None:
+    holds = manager()
+    holds.confirm(target())
+    opened = holds.observe(edge())
+    assert opened is not None
+    invalidated = holds.observation_lost(KEY, WHEN)
+    assert invalidated is not None
+    assert invalidated.event == "invalidated"
+    assert invalidated.invalidation_reason == "observation_lost"
+    assert fullmatch(r"[0-9a-f]{32}", invalidated.operation_id)
+    assert invalidated.entry == opened.entry
+    assert invalidated.target == opened.target
+    assert invalidated.observed_facets == opened.observed_facets
+    assert invalidated.observed_revision == opened.observed_revision
+    assert invalidated.observed_at == WHEN
+    assert holds.view().entries == ()
+    assert holds.observe(edge(revision=4)) is None
+    assert manager().view().entries == ()  # process restart has no live hold
+
+
+def test_hold_lifecycle_fact_has_unknown_origin_and_exact_target_maps() -> None:
+    holds = manager()
+    holds.confirm(target())
+    opened = holds.observe(edge())
+    assert opened is not None
+
+    class Ingress:
+        fact = None
+
+        def admit(self, fact):
+            self.fact = fact
+            return True
+
+    ingress = Ingress()
+    emit_hold_transition(
+        opened,
+        actuators=SimpleNamespace(
+            by_id={KEY[0]: SimpleNamespace(where=Location("room", room_id="lab"))}
+        ),
+        ingress=ingress,
+        correlation_id="cycle-1",
+        actuator_generation_fingerprint="actuator-generation",
+    )
+    fact = ingress.fact
+    assert fact is not None
+    assert fact.fact_type == "manual_hold.lifecycle"
+    assert fact.how.source.kind == "analyzer"
+    assert fact.value["origin"] == "unknown"
+    assert fact.value["origin_evidence"] == "none"
+    assert fact.value["expected_values"]["power"] == "true"
+    assert fact.value["observed_values"]["power"] == "false"
+    assert fact.value["expectation_reaction_ids"]["power"] == "reaction-1"
+
+
+def test_confirmed_target_needs_registered_channel_and_canonical_facets() -> None:
+    with pytest.raises(ValueError, match="canonical expected facets"):
+        ConfirmedChannelTarget(
+            *KEY,
+            "reaction-1",
+            "generation",
+            "activation",
+            "fingerprint",
+            (("power", "true"), ("power", "false")),
+            "epoch",
+            0,
+            Window(1),
+        )
+    with pytest.raises(ValueError, match="registered channel"):
+        manager().confirm(
+            ConfirmedChannelTarget(
+                "other",
+                "on_off",
+                "reaction-1",
+                "generation",
+                "activation",
+                "fingerprint",
+                (("power", "true"),),
+                "epoch",
+                0,
+                Window(1),
+            )
+        )
+
+
+@settings(max_examples=25, deadline=None)
+@given(st.floats(min_value=0.001, max_value=3600, allow_nan=False))
+def test_expiry_never_uses_an_obsolete_hold_id(duration: float) -> None:
+    holds = manager()
+    holds.confirm(target(duration=duration))
+    first = holds.observe(edge())
+    assert first is not None
+    expired = holds.expire(KEY, first.entry.hold_id, first.entry.expires_at)
+    assert expired is not None and expired.event == "expired"
+    assert fullmatch(r"[0-9a-f]{32}", expired.operation_id)
+    assert expired.entry == first.entry and expired.target == first.target
+    assert expired.observed_facets == first.observed_facets
+    assert expired.observed_revision == first.observed_revision
+    assert expired.observed_at == first.entry.expires_at
+    assert holds.expire(KEY, first.entry.hold_id, first.entry.expires_at) is None
+    assert holds.view().entries == ()

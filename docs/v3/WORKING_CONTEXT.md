@@ -1,183 +1,98 @@
 # V3 implementation working context
 
-Current state only. Overwrite this file rather than append checkpoints; keep it under
-~200 lines. Approved implementation decisions live in `IMPLEMENTATION_DECISIONS.md`,
-CA4 alignment in `CA4_RECONCILIATION.md`, and acceptance criteria in
-`DEVELOPMENT_PLAN.md`. Read archive history only for a specific question.
+Current state only. Update this file before a long step or handoff; preserve accurate
+verified gates. Planning is read only at `../ha-heima-component-v3-planning`,
+`feat/v3-planning` HEAD `6726a51d`. Read the map, decisions and code/policy rules once
+per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
-## How to update (end of every slice, before yielding on unfinished work)
+## Verified state — 2026-11-01
 
-1. Rewrite "Verified state" and "Current slice" in place.
-2. Move a finished slice to one line in "Recently completed" (drop oldest beyond 10).
-3. Put an approved implementation decision in `IMPLEMENTATION_DECISIONS.md`; a question
-   awaiting the developer goes under "Open decisions".
-4. Never claim a test ran when it did not; say "not run".
+- Branch `feat/v3-implementation`: I1–I3 accepted in the isolated HA V3 lab on
+  port 18823. I4a–I4c accepted. I4r plan docs commit `3747ff27`; token-economy
+  rules docs commit `9074c8ce`.
+- I4a: CA4-168 light channel and lab observation path; duplicate casa composer
+  removed (test-only modules 70 → 69).
+- I4b: direct routine Reaction staging and core light translation; first-install
+  preview/apply, query and restart lab passed. `reaction_presentation.py` and
+  `reaction_descriptor_labels.py` are still unconsumed: use them for I4i entity
+  names or remove them during I4i.
+- I4c: Reaction authority, resident consent, Person binding and typed HA
+  governance; full suite 4,574 passed, isolated lab accepted (69 → 69).
+- Trusted HA manual-origin proof remains open for I5 at CA4-171. I4d uses
+  unknown/none for every non-Heima change and emits no manual-control event.
+  Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
+  `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Verified state — 2026-10-31
+## Current slice — combined I4d–I4f WIP
 
-- Implementation: `feat/v3-implementation`. I1, I2 and I3 are accepted in the
-  isolated HA V3 lab on port 18823. I3 persisted independent room/casa physical
-  and semantic occupancy, one observed casa departure after 120-second false
-  dwell, and restored absent after restart without a duplicate episode. The
-  full V3 suite passed after I3b: 4,543 tests; I3c used focused lab, Ruff,
-  mypy and code-economy checks. Both I1 lab users' test tokens remain revoked.
-- Current production path: I1 composed websocket first start, I2 active HA
-  Sensor/Actuator/Fusion cycle and durable queue, I3 Layer-4 occupancy and casa
-  transition episodes. I4a replaced the provisional binary channel with the
-  CA4-168 core light row; the isolated lab persisted on/off, availability break
-  and recovery baseline through the active cycle. I4b stages a direct
-  `routine.actuation_bundle` with its required casa occupancy guard, compiles
-  the core power-only light translation and archives/restages the Layer-5
-  record. Its first-install websocket preview/apply and object queries passed
-  on the isolated lab before and after restart; no HA command path is enabled.
-  I4c adds persisted Reaction authority and resident consent transitions,
-  consent-authority Person bindings, and typed HA governance commands. The
-  final full V3 suite passed: 4,574 tests. Test-only-reachable modules:
-  69 → 69. Guard count: 684.
-- Planning (read only): `../ha-heima-component-v3-planning`, branch
-  `feat/v3-planning`, HEAD `1ed62adc`. CA4-168/169/170 define the Initial-V3
-  light channel, translation, sole vacancy-delay permission and eight-member
-  routine bundle limit; CA4-171 tracks trusted HA manual origin before I5. Their status
-  is reconciled in `CA4_RECONCILIATION.md`.
-- P-16 order: I1 → I2 → I3 → I4, integrating existing modules before extending.
-  The I3 review accepted I3; the I4 decomposition was approved in `0db0931d`.
-  I4b and I4c are accepted; I4c's isolated HA lab gate passed. CA4-170 closed
-  `clarifications/I4_ROUTINE_MEMBER_BOUND.md`. The approved I4i HA-entity plan
-  was committed separately as `bdabfea5`.
+Spec digest (planning `6726a51d`; use these anchors on resume):
+- L0 §6.1/§6.1.1: one hold per channel, immutable admission view; unknown/none origin is valid.
+- L0 §6.2: only a new differing edge after physical target confirmation opens a hold; deadline stays fixed; convergence, expiry and supersession release it.
+- L0 §6.3/§6.4: observation break and restart clear live hold; audit transition uses one operation id and ordered durable event.
+- L5 §6.0: consent/authority, hold, ownership and current observation gate the whole routine bundle.
+- L5 §6.0.1: service completion is not physical confirmation; newer coherent match before deadline confirms; timeout/unavailable is terminal unconfirmed; later match may anchor a new expectation.
+- L5 §7.0.4: Initial-V3 routine bundle is room scoped, finite, ordered and all-or-nothing; fixed-duration hold.
+- L5 §4.2 authority modes/consent and L4 §5.1 snapshot: use committed authority and frozen inputs at decision, then recheck dispatch fence.
 
-## Current slice — I4d origin-independent divergence hold
+Preserve all uncommitted I4d–I4f files. `divergence_hold.py` and its event emitter
+own fixed-duration holds, expiry, observation breaks and frozen views.
+`routine_decision.py` freezes current inputs and evaluates room entry/casa guard;
+`reaction_decision_claims.py` persists decisions. `routine_apply.py`,
+`light_apply_service.py`, `target_lifecycle_event.py`, `apply_outcome_event.py`
+and `active_cycle.py` admit one core-light step, send one HA call, wait for a
+newer physical match and anchor later divergence. The recent edits add due
+ordering, terminal apply outcomes, append-once lifecycle keys and dispatch
+fences. A temporary diagnostic was removed from source. Configured focused
+tests passed 121; the full V3 suite passed **4,618** with `pytest-v3.ini` and
+Hypothesis seed 3145. An earlier invocation omitted the required config and
+rejected unmarked async tests; it was a command error, not a code failure.
+Ruff lint and changed-file format passed; mypy passed 294 modules. Code-economy
+passed at 684 guards and 26 modules without a production importer. The final
+named mutmut scope generated 355 mutants: 355 killed, zero survivors/no-tests.
+Only the post-commit isolated lab acceptance remains.
 
-The approved decomposition below remains the dependency order. I4c lab
-acceptance passed on a fresh, isolated port-18823 generation: admin promotion,
-authorized resident consent, disablement, stale precondition, non-admin and
-unauthorized denials, idempotent replay, and zero light service calls from
-promotion alone. The prior lab database was preserved and restored because
-first-start apply cannot add a Person to an existing generation. Both temporary
-tokens were revoked and rejected, the temporary Person and users were deleted,
-and the private credential files were removed. I4c code verification remains
-4,574 V3 tests, Ruff/mypy/code-economy checks, and mutmut 654 generated / 628
-killed / 26 reviewed equivalent (`testing/I4C_MUTATION_EQUIVALENCES.md`).
-The developer approved I4d's origin-independent hold path. After a confirmed
-Heima target, a qualifying differing non-Heima edge opens a fixed-duration
-hold with origin `unknown` and proof `none`; it still blocks admission.
-Implement detection, expiry, observation-break/restart behavior and a frozen
-view. Manual attribution and `actuator.manual_control` stay disabled; no HA
-context heuristic. `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` closes I4
-and refers trusted manual origin to CA4-171 before I5. The two I2b
-manual-forwarding mutants remain deferred until a manual ingress exists.
-I4e/I4f follow I4d; stop for review after I4f.
+The exploratory I4d–I4f live lab was closed **before further code work**:
+both temporary tokens returned `auth_invalid`; V3 was stopped, the original
+33-file config was restored byte-for-byte, then V3 restarted on port 18823.
+The restored auth and Person stores contain no temporary users or Person.
+`/private/tmp/heima-i4df-lab-backup` (credentials and debug DBs) is deleted.
+There are no live temporary lab credentials. The exploratory run supplied no
+I4d–I4f acceptance result; run one fresh lab acceptance only after commit.
 
-1. **I4a — channel catalog and housekeeping complete.** Spec: Layer 2 §6.1 (CA4-168),
-   Layer 0 §5.1.1.1, Layer 5 §6.0. Consume `change_set_staging.py`,
-   `actuator_staging.py`, `actuator_reader.py`, `active_cycle.py` and
-   `semantic_state_generation_staging.py`. Replace
-   `FIRST_START_CORE_CHANNEL_BINDINGS` with the one light/light_state_v1/
-   ha_light_v1 row, power-only observation and channel-only hold scope; update
-   I1/I2 fixtures and lab composition. Remove
-   `semantic_casa_claim_composition.py` and its tests: it has no production
-   importer and duplicates the composed casa state/event inventory already
-   built by `semantic_state_generation_staging.py`. No new mechanism planned;
-   the active reader and change-set stager consume the changed row. Lab: the
-   staged light produced off→on, an unavailable break, recovered `initial`
-   baseline and on→off; focused tests cover unknown and invalid HA states and
-   rejection of the old row/changed-facet hold. Test-only modules: 70 → 69.
-2. **I4b — direct Reaction staging and light translation complete.** Spec: Layer 5
-   §§3.1–3.2, 4.2, 6.0, 7 `routine.actuation_bundle` (CA4-168/169);
-   Layer 0 §4.7; Layer 8 §§6.2–6.4, 13. Consume
-   `change_set_preview.py`, `change_set_staging.py`, `restart_composition.py`,
-   `actuator_staging.py`, `reaction_presentation.py`, Layer-4 claims and the
-   existing composed-generation writer. Add the minimal frozen core descriptor,
-   typed direct plan and light translation/permission modules only as invoked
-   by candidate preview, commit and restart restage. Admit the Actuator's
-   positive `hold_duration` in that same candidate for the descriptor's
-   fixed-duration hold release. The sole delay permission
-   is power-off, path `room_vacancy_return_delay`, maximum 60 minutes; reject
-   other facets/targets. Lab: websocket preview/apply one notification-only
-   direct room Reaction, then query it and the guard profile after restart;
-   wrong target, adapter, permission and base reject in focused tests or lab.
-   `reaction_presentation.py` and `reaction_descriptor_labels.py` have no
-   production importer. Consume them in I4i automation-state entity names or
-   remove them during I4i.
-3. **I4c — authority and consent lifecycle complete and lab accepted.** Spec: Layer 5 §4.2 and §4.0,
-   Layer 8 §§4, 13; Layer 2 Person §2.8. Consume the existing HA websocket
-   admin boundary, `person_staging.py`, composed manifest/storage path and
-   I4b Reaction plan. Add exact authority/consent transitions and their
-   persistence plus typed websocket governance handlers, consumed by the HA
-   command surface and later by the active evaluation fence. Stage only the
-   Person/consent-authority bindings required for this Reaction. Lab: admin
-   promotion, authorized resident consent, disablement, stale-operation and
-   non-admin/unauthorized denials; verify no command from promotion alone.
-4. **I4d — divergence hold with unknown origin.** Spec: Layer 0
-   §§5.1.1–5.1.1.1, 6.1–6.4; Layer 5 §6.0. Consume
-   `actuator_observation_cycle_owner.py`, `actuator_observation_cycle_ingress.py`,
-   `manual_control_edge_bridge.py`, `manual_control_event.py`,
-   `event_cycle_ingress.py` and the I4a channel reader. Add the origin-independent
-   hold owner/binding needed by `active_cycle.py` and later ApplyStep admission.
-   Manual ingress and its two I2b forwarding mutants remain deferred to CA4-171.
-   Lab: after a confirmed Heima target, an external light change opens an
-   unknown/none hold that blocks Heima override, then expires after
-   `hold_duration`; restart clears it and first observation creates no false
-   hold (§6.3).
-5. **I4e — frozen decision and guarded trigger.** Spec: Layer 4 §5.1;
-   Layer 5 §§3.2, 5.1–5.2, 6.0 and §7 routine trigger; Layer 0 §4.1.
-   Consume `active_cycle.py`, `semantic_occupancy_cycle.py`, the frozen
-   history/current-state ports, I4b plan and I4c authority. Add only the
-   immutable `DecisionSnapshot` projection and common routine evaluator
-   invoked after Layer-4 resolution in the active cycle. It records a decision
-   and proposes an ordered step, but dispatch remains fenced by I4f. Lab:
-   exactly one absent→present trigger, no command while notification-only,
-   no trigger from unavailable recovery, and guard/authority abstention.
-6. **I4f — admitted ApplyStep and physical confirmation.** Spec: Layer 5
-   §§6.0–6.1, Layer 0 §§5.1.1.1, 6, Layer 2 §6.1. Consume I4b translation,
-   I4c authority, I4d hold, I4e evaluator, `actuator_reader.py` and the active
-   queue. Add only an ApplyStep admission/confirmation owner and HA light
-   service adapter used by the active cycle. Lab: consented room entry calls
-   `light.turn_on` once and confirms `power=True`; stale generation, hold,
-   missing consent or unavailable observation prevents dispatch, with exact
-   audit/failed confirmation as specified.
-7. **I4g — vacancy delayed power-off.** Spec: Layer 5 §§6.0, 7 room-vacancy
-   path, including `elapsed_if_requalified`, Layer 0 §3.1/§6; CA4-169.
-   Consume the I4b permission and I4e/f evaluation and dispatch owners plus
-   the existing `AtJobScheduler`/HA monotonic timer. Add only the trigger-delay
-   slot and due-time requalification consumed by the active cycle. Lab:
-   present→absent waits the staged seed then calls `light.turn_off`; return
-   cancels, unavailable blocks, restart starts a fresh full wait, power-on and
-   >60-minute targets reject, and changed permission fails closed at due time.
-8. **I4h — end-to-end isolated lab acceptance.** Spec: I4 acceptance in
-   `DEVELOPMENT_PLAN.md`; Layer 5 §§4.2, 6–7; Layer 0 §6. Consume the I4a–g
-   production path; no new runtime module. Lab: one admin-direct Reaction
-   turns the room light on at entry and off after vacancy delay with physical
-   confirmation; a manual hold prevents override; no consent or enablement
-   causes no HA action. Check restart, durable audit and source provenance.
+Approved one-time exception: commit this combined I4d–I4f WIP as one commit.
+From the next slice, one slice = one commit. Fixed gate order: focused tests,
+full V3 suite once (`-q`, no coverage report, last ~30 lines), named scoped
+mutmut for changed hold/decision/apply/authority-fence functions (survivors
+only), commit, then one lab run. A live failure first gets a deterministic
+reproducing test; do not debug against HA. If a test flakes under mutmut,
+make it deterministic rather than rerun. If progress must pause before green,
+make a `wip(v3):` commit listing exact gates not run. Never carry live lab
+credentials across a pause. Stop after I4f for developer code-economy review;
+then I4r before I4g.
 
-## Next action
+I4d acceptance: confirmed target → external differing light edge opens
+unknown/none hold, blocks override, expires after fixed duration; restart clears
+it and first observation creates no false hold. I4e: exactly one absent→present
+trigger; notification-only, unavailable recovery, guard/authority failures
+abstain. I4f: consented entry calls `light.turn_on` once and confirms physical
+power=True; stale generation, hold, missing consent and unavailable observation
+prevent dispatch, with terminal audit/failed confirmation.
 
-Implement I4d–I4f in order and stop for developer review after I4f. Apply
-P-14 to I4d safety/temporal logic. Do not add manual attribution in I4.
+## Next slices
 
-## Known open work and limitations (not decisions)
+- I4r: behavior-preserving refactor of `adapters/ha/active_cycle.py` after I4f
+  review and before I4g.
+- I4g: vacancy delayed power-off using the sole approved permission and
+  due-time requalification; lab checks cancellation, unavailable, restart and
+  permission changes.
+- I4h: isolated end-to-end entry, vacancy, hold, consent, restart and audit.
+- I4i: HA automation-state entities; consume or remove the two presentation
+  modules named above.
 
-- Full CA4-161 Layer-4 scope/slot acceptance, remaining Layer-3–7 consumer
-  bindings, calendar upgrade diagnostics and Layer-5 catalog beyond the I4
-  routine remain later work; see `CA4_RECONCILIATION.md` and plan.
-- Source-age expiry has no staged active consumer. Mass eviction latency is an
-  accepted limitation (`IMPLEMENTATION_DECISIONS.md` S-04). CT-4 release gate
-  remains for automatic comfort-trajectory action.
+## Open decisions and limitations
 
-## Open decisions
-
-No I4 decision remains open. CA4-171 tracks trusted HA manual origin for I5.
-`clarifications/I4_ROUTINE_MEMBER_BOUND.md` is closed by CA4-170.
-
-## Recently completed (newest first)
-
-- I4c: Reaction authority/consent persistence and HA governance commands;
-  full suite 4,574 passed and isolated lab accepted (69 → 69).
-- I4b: direct Reaction staging and core light translation; first-install lab passed.
-- I4a: CA4-168 light channel and lab observation path; casa duplicate removed (70 → 69).
-- I4 planning: CA4-168/169 reconciliation and dependency-ordered slice plan; no code.
-- I3c: isolated HA V3 room/casa entry, delayed exit and restart acceptance (70 → 70).
-- I3b: casa occupancy and transition episodes share the active durable cycle (70 → 70).
-- I3a: room physical Fusion stages and runs room occupancy in the durable cycle (70 → 70).
-- I2 review consolidation: guard ratchet, persistence mutmut and lab provenance (70 → 70).
-- I2e: isolated HA V3 movement, light and restart acceptance (70 → 70).
+CA4-171 owns trusted HA manual origin before I5. Full CA4-161 Layer-4 scope/
+slot acceptance, remaining Layer-3–7 consumers, calendar diagnostics and the
+Layer-5 catalog beyond this routine remain later work. Source-age expiry has
+no staged active consumer; mass eviction latency is accepted (decision S-04).
+CT-4 remains a release gate for automatic comfort-trajectory action.

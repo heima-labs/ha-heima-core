@@ -29,6 +29,7 @@ class StagedSemanticStateGeneration:
     composition: ComposedFactProducers
     semantic_claims: tuple[StaticStateClaim, ...]
     semantic_registrations: tuple[FixedStateProducerRegistration, ...]
+    reaction_registrations: tuple[FixedStateProducerRegistration, ...]
     producers: PreparedStateProducerGeneration
 
 
@@ -36,6 +37,7 @@ def stage_semantic_state_generation(
     layer2: RegistryCandidate,
     semantic: StagedSemanticStaticCandidate,
     manifest: ComposedGenerationManifest,
+    decision_claims: tuple[StaticStateClaim, ...] = (),
 ) -> StagedSemanticStateGeneration:
     """Compose exact claims and prepare fenced ports without installing them.
 
@@ -79,12 +81,17 @@ def stage_semantic_state_generation(
         )
         for fact_type in sorted(fact_types)
     )
+    reaction_types = tuple(
+        FactTypeClaim(claim.fact_type, "layer5.reaction_decision", "state")
+        for claim in decision_claims
+    )
     composition = compose_fact_producers(
         type_claims=tuple(
             claim for claim in layer2.producers.type_claims if claim not in CORE_FACT_TYPE_CLAIMS
         )
-        + semantic_types,
-        state_claims=layer2.producers.state_claims + claims,
+        + semantic_types
+        + reaction_types,
+        state_claims=layer2.producers.state_claims + claims + decision_claims,
         event_declarations=layer2.producers.event_claims + events,
         room_ids=layer2.rooms.room_ids,
         zone_ids=layer2.zones.zone_ids,
@@ -103,5 +110,23 @@ def stage_semantic_state_generation(
         )
         for node in nodes
     )
-    producers = prepare_state_producer_generation(manifest, composition, registrations)
-    return StagedSemanticStateGeneration(composition, claims, registrations, producers)
+    reaction_registrations = tuple(
+        FixedStateProducerRegistration(
+            claim,
+            FactSourceFingerprint(
+                "system",
+                "layer5.reaction_decision",
+                None,
+                "heima",
+                manifest.layers[3].definition_fingerprint,
+                None,
+            ),
+        )
+        for claim in decision_claims
+    )
+    producers = prepare_state_producer_generation(
+        manifest, composition, registrations + reaction_registrations
+    )
+    return StagedSemanticStateGeneration(
+        composition, claims, registrations, reaction_registrations, producers
+    )

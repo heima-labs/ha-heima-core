@@ -23,6 +23,7 @@ RESERVATIONS = (
     ("actuator.channel_state.*", "layer0.channel_observation", "state"),
     ("actuator.correction", "layer5.correction_attribution", "event"),
     ("actuator.target_lifecycle", "layer5.target_evidence", "event"),
+    ("actuator.apply_outcome", "layer5.apply_outcome", "event"),
     ("reaction.decision.*", "layer5.reaction_decision", "state"),
     ("reaction.managed_episode.*", "layer5.managed_episode", "state"),
     ("reaction.follow_up", "layer6.reaction_follow_up", "event"),

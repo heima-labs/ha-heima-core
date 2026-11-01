@@ -116,8 +116,7 @@ def append_initial_reactions(
         fingerprint = sha256(definition_bytes).hexdigest()
         profile_id = profile["guard_profile_id"]
         generation_id = (
-            "guard-profile-"
-            + sha256(canonical_json_bytes((profile_id, fingerprint))).hexdigest()
+            "guard-profile-" + sha256(canonical_json_bytes((profile_id, fingerprint))).hexdigest()
         )
         connection.execute(
             """INSERT INTO reaction_guard_profiles_v1 VALUES (?, ?, 0, ?, ?, ?)""",
@@ -168,9 +167,7 @@ def append_initial_reactions(
         ).close()
 
 
-def read_reaction_identity(
-    connection: Connection, reaction_id: str
-) -> ReactionIdentity | None:
+def read_reaction_identity(connection: Connection, reaction_id: str) -> ReactionIdentity | None:
     row = connection.execute(
         """SELECT c.configuration_generation_id, c.reaction_descriptor_id
            FROM reaction_configurations_v1 AS c
@@ -182,9 +179,7 @@ def read_reaction_identity(
     return ReactionIdentity(reaction_id, row[0], row[1] == "routine.actuation_bundle")
 
 
-def read_reaction_authority(
-    connection: Connection, reaction_id: str
-) -> ReactionAuthorityState:
+def read_reaction_authority(connection: Connection, reaction_id: str) -> ReactionAuthorityState:
     identity = read_reaction_identity(connection, reaction_id)
     if identity is None:
         return INITIAL_AUTHORITY
@@ -205,6 +200,25 @@ def read_reaction_authority(
     )
 
 
+def read_current_reaction_authorities(
+    connection: Connection,
+) -> tuple[tuple[ReactionIdentity, ReactionAuthorityState], ...]:
+    """Read the committed heads once at startup or after a governance change."""
+    ids = (
+        row[0]
+        for row in connection.execute(
+            "SELECT reaction_id FROM reaction_roots_v1 ORDER BY reaction_id"
+        )
+    )
+    current = []
+    for reaction_id in ids:
+        identity = read_reaction_identity(connection, reaction_id)
+        if identity is None:
+            raise ValueError("Reaction root has no current configuration")
+        current.append((identity, read_reaction_authority(connection, reaction_id)))
+    return tuple(current)
+
+
 def read_consent_authority(
     connection: Connection,
 ) -> tuple[str | None, tuple[str, ...]]:
@@ -223,8 +237,7 @@ def read_consent_authority_for_user(
     """Resolve committed authority through the current staged resident links."""
     _, person_ids = read_consent_authority(connection)
     return any(
-        person_id in person_ids and user_id == actor_ref
-        for person_id, user_id in resident_links
+        person_id in person_ids and user_id == actor_ref for person_id, user_id in resident_links
     )
 
 
@@ -278,9 +291,7 @@ def _record_operation(
     ).close()
 
 
-def _append_transition(
-    connection: Connection, transition: ReactionAuthorityTransition
-) -> None:
+def _append_transition(connection: Connection, transition: ReactionAuthorityTransition) -> None:
     connection.execute(
         """INSERT INTO reaction_authority_transitions_v1
            (authority_transition_id, reaction_id, configuration_generation_id,
@@ -291,9 +302,7 @@ def _append_transition(
             transition.reaction_id,
             transition.configuration_generation_id,
             int(transition.administrative_action_authorized),
-            None
-            if transition.household_consent is None
-            else int(transition.household_consent),
+            None if transition.household_consent is None else int(transition.household_consent),
             transition.consent_granted_by,
             transition.actor_ref,
             transition.recorded_when,
@@ -400,8 +409,7 @@ class WriteConsentAuthority:
             )
         }
         supplied = {
-            (reaction_id, granted_by)
-            for reaction_id, granted_by, _ in request.dispositions
+            (reaction_id, granted_by) for reaction_id, granted_by, _ in request.dispositions
         }
         if len(supplied) != len(request.dispositions) or supplied != affected:
             return reject("consent_disposition_incomplete")
@@ -432,9 +440,7 @@ class WriteConsentAuthority:
                 current = read_reaction_authority(connection, reaction_id)
                 transition = ReactionAuthorityTransition(
                     "reaction-authority-"
-                    + sha256(
-                        canonical_json_bytes((generation_id, reaction_id))
-                    ).hexdigest(),
+                    + sha256(canonical_json_bytes((generation_id, reaction_id))).hexdigest(),
                     reaction_id,
                     identity.configuration_generation_id,
                     current.administrative_action_authorized,

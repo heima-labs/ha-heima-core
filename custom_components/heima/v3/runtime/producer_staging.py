@@ -23,6 +23,7 @@ CORE_FACT_TYPE_CLAIMS: Final = (
     FactTypeClaim("actuator.channel_state.*", "layer0.channel_observation", "state"),
     FactTypeClaim("actuator.correction", "layer5.correction_attribution", "event"),
     FactTypeClaim("actuator.target_lifecycle", "layer5.target_evidence", "event"),
+    FactTypeClaim("actuator.apply_outcome", "layer5.apply_outcome", "event"),
     FactTypeClaim("reaction.decision.*", "layer5.reaction_decision", "state"),
     FactTypeClaim("reaction.managed_episode.*", "layer5.managed_episode", "state"),
     FactTypeClaim("reaction.follow_up", "layer6.reaction_follow_up", "event"),

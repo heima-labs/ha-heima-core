@@ -1,0 +1,160 @@
+"""Frozen room-entry decisions require a coherent transition and casa guard."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.routine_decision import (
+    RoutineMember,
+    RoutinePlan,
+    StateTransitionInput,
+    evaluate_routine,
+)
+
+ROOM = Location("room", room_id="lab")
+CASA = Location("casa")
+PLAN = RoutinePlan(
+    "routine",
+    "routine.actuation_bundle",
+    "1",
+    ROOM,
+    "absent",
+    "present",
+    CASA,
+    (RoutineMember("lamp", "on_off", True),),
+    "plan-fingerprint",
+)
+
+
+def fact(value, *, available=True, configuration="same", route="route"):
+    return SimpleNamespace(
+        value=value,
+        how=SimpleNamespace(
+            available=available,
+            source=SimpleNamespace(
+                configuration_fingerprint=configuration,
+                route_fingerprint=route,
+            ),
+        ),
+    )
+
+
+def snapshot(previous, current, guard, *, authority=True):
+    return SimpleNamespace(
+        snapshot_id="frozen-snapshot",
+        reaction_authority_view=SimpleNamespace(
+            active_modes=(("routine", "configuration-generation", "automatic"),)
+            if authority
+            else (),
+        ),
+        state_transition_inputs=(StateTransitionInput(PLAN.trigger_key, previous, current),),
+        semantic_claims={} if guard is None else {PLAN.guard_key: guard},
+    )
+
+
+@pytest.mark.parametrize(
+    ("previous", "current", "guard", "outcome", "reasons", "suppressions", "failed"),
+    [
+        (fact("absent"), fact("present"), fact("present"), "eligible", (), (), ()),
+        (None, fact("present"), fact("present"), "abstained", (), ("missing_required_input",), ()),
+        (
+            fact("absent", available=False),
+            fact("present"),
+            fact("present"),
+            "abstained",
+            (),
+            ("missing_required_input",),
+            (),
+        ),
+        (
+            fact("absent"),
+            fact("present", available=False),
+            fact("present"),
+            "abstained",
+            (),
+            ("missing_required_input",),
+            (),
+        ),
+        (
+            fact("absent", configuration="old"),
+            fact("present"),
+            fact("present"),
+            "abstained",
+            (),
+            ("missing_required_input",),
+            (),
+        ),
+        (
+            fact("absent", route="old"),
+            fact("present"),
+            fact("present"),
+            "abstained",
+            (),
+            ("missing_required_input",),
+            (),
+        ),
+        (
+            fact("present"),
+            fact("present"),
+            fact("present"),
+            "not_triggered",
+            ("trigger_not_matched",),
+            (),
+            (),
+        ),
+        (fact("absent"), fact("present"), None, "abstained", (), ("missing_required_input",), ()),
+        (
+            fact("absent"),
+            fact("present"),
+            fact("present", available=False),
+            "abstained",
+            (),
+            ("missing_required_input",),
+            (),
+        ),
+        (
+            fact("absent"),
+            fact("present"),
+            fact("absent"),
+            "guards_unsatisfied",
+            ("semantic_guard_unsatisfied",),
+            (),
+            ("occupancy",),
+        ),
+    ],
+)
+def test_frozen_routine_decision_table(
+    previous, current, guard, outcome, reasons, suppressions, failed
+):
+    result = evaluate_routine(PLAN, snapshot(previous, current, guard))
+    assert result.plan is PLAN
+    assert result.configuration_generation_id == "configuration-generation"
+    assert result.mode == "automatic"
+    assert result.snapshot_id == "frozen-snapshot"
+    assert (
+        result.outcome,
+        result.evaluation_reason_codes,
+        result.suppression_reason_codes,
+        result.failed_guard_capabilities,
+    ) == (
+        outcome,
+        reasons,
+        suppressions,
+        failed,
+    )
+
+
+def test_missing_authority_projection_rejects_instead_of_inventing_a_mode():
+    with pytest.raises(ValueError, match="^Configured Reaction has no authority projection$"):
+        evaluate_routine(
+            PLAN, snapshot(fact("absent"), fact("present"), fact("present"), authority=False)
+        )
+
+
+def test_missing_declared_transition_abstains():
+    frozen = snapshot(fact("absent"), fact("present"), fact("present"))
+    frozen.state_transition_inputs = ()
+    result = evaluate_routine(PLAN, frozen)
+    assert result.outcome == "abstained"
+    assert result.suppression_reason_codes == ("missing_required_input",)

@@ -92,9 +92,40 @@ class ReactionAuthorityTransition:
     recorded_when: EvidenceInstant
 
 
-def projected_mode(
-    identity: ReactionIdentity, authority: ReactionAuthorityState
-) -> ReactionMode:
+@dataclass(frozen=True, slots=True)
+class FrozenReactionAuthorityView:
+    active_modes: tuple[tuple[str, str, ReactionMode], ...]
+    layer5_generation_fingerprint: str
+    fingerprint: str
+
+
+def freeze_reaction_authority(
+    current: tuple[tuple[ReactionIdentity, ReactionAuthorityState], ...],
+    layer5_generation_fingerprint: str,
+) -> FrozenReactionAuthorityView:
+    """Project current committed configuration and authority into one immutable view."""
+    if not layer5_generation_fingerprint:
+        raise ValueError("Authority view needs a Layer-5 generation")
+    entries = tuple(
+        sorted(
+            (
+                identity.reaction_id,
+                identity.configuration_generation_id,
+                projected_mode(identity, state),
+            )
+            for identity, state in current
+        )
+    )
+    if len({entry[0] for entry in entries}) != len(entries):
+        raise ValueError("Authority view has duplicate Reaction ids")
+    return FrozenReactionAuthorityView(
+        entries,
+        layer5_generation_fingerprint,
+        sha256(canonical_json_bytes((entries, layer5_generation_fingerprint))).hexdigest(),
+    )
+
+
+def projected_mode(identity: ReactionIdentity, authority: ReactionAuthorityState) -> ReactionMode:
     """Require both frozen descriptor consent and current authority gates."""
     if not authority.administrative_action_authorized:
         return "notification_only"
@@ -137,8 +168,7 @@ def decide_reaction_authority(
         return _rejected(request, "validation_failed"), None
     if (
         request.reaction_id != identity.reaction_id
-        or request.expected_configuration_generation_id
-        != identity.configuration_generation_id
+        or request.expected_configuration_generation_id != identity.configuration_generation_id
         or request.expected_authority_transition_id != current.authority_transition_id
     ):
         return _rejected(request, "stale_precondition"), None
@@ -157,11 +187,7 @@ def decide_reaction_authority(
         authorized = False
     else:
         requested = request.household_consent
-        if (
-            not identity.requires_household_consent
-            or requested is None
-            or requested == consent
-        ):
+        if not identity.requires_household_consent or requested is None or requested == consent:
             return _rejected(request, "validation_failed"), None
         if requested and not authorized:
             return _rejected(request, "validation_failed"), None

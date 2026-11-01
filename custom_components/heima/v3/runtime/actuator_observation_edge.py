@@ -104,6 +104,13 @@ class _ChannelObservationState:
     facets: tuple[tuple[str, str], ...] | None
 
 
+@dataclass(frozen=True, slots=True)
+class ChannelObservationSnapshot:
+    epoch_id: str
+    revision: int
+    facets: tuple[tuple[str, str], ...]
+
+
 class ActuatorObservationEdgeNormalizer:
     """Suppress identical reports and mint one identity per valid physical edge.
 
@@ -117,6 +124,14 @@ class ActuatorObservationEdgeNormalizer:
     def has_baseline(self, actuator_id: str, controlled_channel: str) -> bool:
         """Report whether this process epoch has an available channel snapshot."""
         return (actuator_id, controlled_channel) in self._channels
+
+    def snapshot(
+        self, actuator_id: str, controlled_channel: str
+    ) -> ChannelObservationSnapshot | None:
+        current = self._channels.get((actuator_id, controlled_channel))
+        if current is None or current.facets is None:
+            return None
+        return ChannelObservationSnapshot(current.epoch_id, current.revision, current.facets)
 
     def mark_unavailable(self, actuator_id: str, controlled_channel: str) -> None:
         """Break the observation epoch; recovery's first reading is a baseline."""

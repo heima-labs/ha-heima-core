@@ -47,6 +47,23 @@ def item(ordinal=1, *, cycle=1, when=0, kind="state", value="on"):
     return prepare_pending_fact(fact, AppendOrder(cycle, ordinal), kind)
 
 
+def target_event(*, cycle=1, event_id="e" * 64, phase="decision"):
+    fact = build_house_fact(
+        fact_type="actuator.target_lifecycle",
+        value={"event_id": event_id, "phase": phase},
+        where=Location("room", room_id="living"),
+        when=at(),
+        source=FactSource(
+            "reaction",
+            "layer5.target_evidence",
+            actor_type="heima",
+            correlation_id="stable-target-cause",
+        ),
+        confidence=1,
+    ).fact
+    return prepare_pending_fact(fact, AppendOrder(cycle, 1), "event")
+
+
 def batch(items=None, *, cycle=1, run="run-A"):
     return CycleFactBatchWrite(
         run, CycleCommitMarker(cycle, at()), (item(cycle=cycle),) if items is None else items
@@ -89,6 +106,24 @@ def test_new_cycle_and_exact_retry_have_explicit_mutation_status(tmp_path, count
         retry = db.run(op)
         assert retry.inserted is False and retry.marker == op.marker
         assert read(path) == before
+    finally:
+        db.close()
+
+
+def test_target_lifecycle_event_id_appends_once_across_cycles_and_rejects_conflict(tmp_path):
+    path = tmp_path / "target-once.db"
+    db = writer(path)
+    try:
+        first = batch((target_event(),))
+        repeated = batch((target_event(cycle=2),), cycle=2)
+        db.run(first)
+        db.run(repeated)
+        assert db.run(repeated).inserted is False
+        facts, markers = read(path)
+        assert len(facts) == 1 and len(markers) == 2
+        with pytest.raises(ValueError, match="conflicting content"):
+            db.run(batch((target_event(cycle=3, phase="closed"),), cycle=3))
+        assert read(path) == (facts, markers)
     finally:
         db.close()
 

@@ -25,12 +25,18 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
     stage_change_set,
 )
+from custom_components.heima.v3.runtime.divergence_hold import ConfirmedChannelTarget
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
     FusionRule,
 )
 from custom_components.heima.v3.runtime.queue_loss import GLOBAL_LOSS_RESERVE_BYTES
+from custom_components.heima.v3.runtime.reaction_authority import (
+    ReactionAuthorityState,
+    ReactionIdentity,
+    freeze_reaction_authority,
+)
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.retry_queue_policy import queued_fact_bytes
 from custom_components.heima.v3.runtime.sensor_assessment import AssessedSensorReading
@@ -50,9 +56,378 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
     _physical_room_and_casa_change_set,
     _physical_room_change_set,
+    _routine_change_set,
     _states,
     stage_first_start_change_set,
 )
+
+
+@pytest.mark.asyncio
+async def test_routine_decision_uses_room_transition_and_casa_guard(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = _routine_change_set(power=True)
+    registry = stage_first_start_change_set(change_set, area_names={}, states=states)
+    preview = stage_change_set_preview(
+        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="routine-decision-install",
+        change_set_fingerprint="routine-decision-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await owner.run_once()
+        await owner.run_once()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        decisions = [
+            fact["value"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"].startswith("reaction.decision.")
+        ]
+        assert [item["outcome"] for item in decisions][-2:] == ["eligible", "not_triggered"]
+        assert all(item["execution_mode"] == "notification_only" for item in decisions)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_consented_entry_calls_light_once_and_later_divergence_holds(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = _routine_change_set(power=True)
+    registry = stage_first_start_change_set(change_set, area_names={}, states=states)
+    preview = stage_change_set_preview(
+        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="routine-apply-install",
+        change_set_fingerprint="routine-apply-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    initial = await runtime.frozen_reaction_authority()
+    reaction_id, generation_id, _ = initial.active_modes[0]
+    automatic = freeze_reaction_authority(
+        (
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            ),
+        ),
+        initial.layer5_generation_fingerprint,
+    )
+    authority_state = {"view": automatic}
+
+    async def authority_view():
+        return authority_state["view"]
+
+    runtime.frozen_reaction_authority = authority_view
+
+    class Services:
+        calls = []
+
+        async def async_call(self, domain, service, data, *, blocking, return_response):
+            self.calls.append((domain, service, data))
+            states.get("light.lamp").state = "on"
+
+    services = Services()
+    hass = SimpleNamespace(
+        states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await owner.run_once()
+        if owner._task is not None:
+            await owner._task
+        assert services.calls == [("light", "turn_on", {"entity_id": "light.lamp"})]
+        assert not owner._apply.has_pending(("lamp", "on_off"))
+        states.get("light.lamp").state = "off"
+        await owner.run_once()
+        assert len(owner.hold_admission_view().entries) == 1
+        assert len(services.calls) == 1
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "off"
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+        await owner.run_once()
+        assert len(services.calls) == 1
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        phases = [
+            fact["value"]["phase"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "actuator.target_lifecycle"
+        ]
+        assert phases == ["decision", "complete_observation"]
+        outcomes = [
+            fact["value"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "actuator.apply_outcome"
+        ]
+        assert [(item["physical_outcome"], item["call_outcome"]) for item in outcomes] == [
+            ("fully_confirmed", "completed")
+        ]
+        authority_state["view"] = freeze_reaction_authority(
+            (
+                (
+                    ReactionIdentity(reaction_id, generation_id, True),
+                    ReactionAuthorityState("disabled", False, True, "resident"),
+                ),
+            ),
+            initial.layer5_generation_fingerprint,
+        )
+        await owner.run_once()
+        assert owner.hold_admission_view().entries == ()
+        assert len(services.calls) == 1
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        facts = [json.loads(data)["fact"] for (data,) in rows]
+        assert [
+            fact["value"]["event"] for fact in facts if fact["fact_type"] == "manual_hold.lifecycle"
+        ][-1] == "invalidated"
+        assert [
+            fact["value"]["phase"]
+            for fact in facts
+            if fact["fact_type"] == "actuator.target_lifecycle"
+        ][-1] == "closed"
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("consented", "light_state", "stale_authority", "expected_admission"),
+    [
+        (False, "off", False, "not_reached"),
+        (True, "unavailable", False, "blocked"),
+        (True, "off", True, "admitted"),
+    ],
+)
+async def test_entry_fences_consent_observation_and_stale_authority(
+    tmp_path, consented, light_state, stale_authority, expected_admission
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("light.lamp").state = light_state
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = _routine_change_set(power=True)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="blocked-install",
+        change_set_fingerprint="blocked-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    initial = await runtime.frozen_reaction_authority()
+    reaction_id, generation_id, _ = initial.active_modes[0]
+    authority = freeze_reaction_authority(
+        (
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, consented, "resident"),
+            ),
+        ),
+        initial.layer5_generation_fingerprint,
+    )
+
+    async def authority_view():
+        return authority
+
+    runtime.frozen_reaction_authority = authority_view
+
+    class Services:
+        calls = 0
+
+        async def async_call(self, domain, service, data, *, blocking, return_response):
+            self.calls += 1
+
+    services = Services()
+    hass = SimpleNamespace(
+        states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        if stale_authority:
+            flush = owner._flush_pending_write
+
+            async def revoke_during_durable_commit():
+                retained = await flush()
+                runtime._reaction_authority_revision += 1
+                return retained
+
+            owner._flush_pending_write = revoke_during_durable_commit
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await owner.run_once()
+        assert services.calls == 0
+        with connect(path) as connection:
+            values = [
+                fact["value"]
+                for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
+                if (fact := json.loads(data)["fact"])["fact_type"].startswith("reaction.decision.")
+            ]
+        assert values[-1]["admission"] == expected_admission
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_service_completion_without_physical_match_times_out_then_late_match_anchors(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(active_cycle, "LIGHT_CONFIRMATION_WINDOW", Window(0.05))
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = _routine_change_set(power=True)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="timeout-install",
+        change_set_fingerprint="timeout-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    initial = await runtime.frozen_reaction_authority()
+    reaction_id, generation_id, _ = initial.active_modes[0]
+    automatic = freeze_reaction_authority(
+        (
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            ),
+        ),
+        initial.layer5_generation_fingerprint,
+    )
+
+    async def authority_view():
+        return automatic
+
+    runtime.frozen_reaction_authority = authority_view
+
+    class Services:
+        calls = 0
+
+        async def async_call(self, domain, service, data, *, blocking, return_response):
+            self.calls += 1
+
+    services = Services()
+    hass = SimpleNamespace(
+        states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await owner.run_once()
+        await asyncio.sleep(0.08)
+        if owner._task is not None:
+            await owner._task
+        assert services.calls == 1
+        assert not owner._apply.has_pending(("lamp", "on_off"))
+        assert owner.hold_admission_view().entries == ()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        phases = [
+            fact["value"]["phase"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "actuator.target_lifecycle"
+        ]
+        assert phases == ["decision"]
+        outcomes = [
+            fact["value"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "actuator.apply_outcome"
+        ]
+        assert [(item["physical_outcome"], item["reason"]) for item in outcomes] == [
+            ("unconfirmed", "observation_timeout")
+        ]
+        states.get("light.lamp").state = "on"
+        await owner.run_once()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        phases = [
+            fact["value"]["phase"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "actuator.target_lifecycle"
+        ]
+        assert phases == ["decision", "complete_observation"]
+        assert services.calls == 1
+        with connect(path) as connection:
+            outcomes = [
+                json.loads(data)["fact"]["value"]
+                for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
+                if json.loads(data)["fact"]["fact_type"] == "actuator.apply_outcome"
+            ]
+        assert len(outcomes) == 1
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
 
 
 @pytest.mark.asyncio
@@ -77,9 +452,7 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
         change_set_fingerprint="two-scope-occupancy-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         await owner.run_once()
@@ -99,9 +472,7 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
             if json.loads(data)["fact"]["fact_type"] == "occupancy"
         ]
         by_scope = {
-            scope: [
-                fact["value"] for fact in semantic if fact["where"]["scope"] == scope
-            ]
+            scope: [fact["value"] for fact in semantic if fact["where"]["scope"] == scope]
             for scope in ("room", "casa")
         }
         assert by_scope == {"room": ["present", "absent"], "casa": ["present"]}
@@ -162,9 +533,7 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
         ]
         returned = episodes[-1]["value"]
         assert returned["value"]["continuity"] == "reconciled_after_gap"
-        assert (
-            returned["value"]["last_available_when"] < returned["value"]["observed_at"]
-        )
+        assert returned["value"]["last_available_when"] < returned["value"]["observed_at"]
         assert len(returned["episode_key"]) == 64
     finally:
         await owner.aclose()
@@ -180,9 +549,7 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
     motion.state = "on"
     motion.last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(
-            _physical_room_change_set(), area_names={}, states=states
-        )
+        stage_first_start_change_set(_physical_room_change_set(), area_names={}, states=states)
     )
     await runtime.commit_first_start(
         preview,
@@ -191,9 +558,7 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
         change_set_fingerprint="room-occupancy-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         await owner.run_once()
@@ -206,13 +571,9 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
             ).fetchall()
         facts = [(cycle, json.loads(data)["fact"]) for cycle, data in rows]
         physical = [
-            (cycle, fact)
-            for cycle, fact in facts
-            if fact["fact_type"] == "occupancy.physical"
+            (cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy.physical"
         ]
-        semantic = [
-            (cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy"
-        ]
+        semantic = [(cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy"]
         assert [fact["value"] for _, fact in physical] == [True]
         assert [fact["value"] for _, fact in semantic] == ["present"]
         assert semantic[0][0] == physical[0][0]
@@ -226,13 +587,9 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
             ).fetchall()
         facts = [(cycle, json.loads(data)["fact"]) for cycle, data in rows]
         physical = [
-            (cycle, fact)
-            for cycle, fact in facts
-            if fact["fact_type"] == "occupancy.physical"
+            (cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy.physical"
         ]
-        semantic = [
-            (cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy"
-        ]
+        semantic = [(cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy"]
         assert [fact["value"] for _, fact in physical] == [True, False]
         assert [fact["value"] for _, fact in semantic] == ["present", "absent"]
         assert semantic[1][0] == physical[1][0]
@@ -310,8 +667,7 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
         assert [fact["value"] for fact in motion] == [False, True]
         assert all(fact["how"]["source"]["source_id"] == "motion" for fact in motion)
         assert all(
-            fact["how"]["source"]["correlation_id"].startswith("ha-cycle-")
-            for fact in motion
+            fact["how"]["source"]["correlation_id"].startswith("ha-cycle-") for fact in motion
         )
     finally:
         await owner.aclose()
@@ -319,9 +675,7 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(
-    tmp_path, monkeypatch
-):
+async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -351,9 +705,7 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(
         change_set_fingerprint="fusion-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     original_wait = runtime.writer_host.wait
     fact_outcomes = []
@@ -406,9 +758,7 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(
 
 
 @pytest.mark.asyncio
-async def test_fusion_elapsed_deadline_recomputes_without_ha_read(
-    tmp_path, monkeypatch
-):
+async def test_fusion_elapsed_deadline_recomputes_without_ha_read(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -423,9 +773,7 @@ async def test_fusion_elapsed_deadline_recomputes_without_ha_read(
         where,
         Window(0.04),
     )
-    decoded = replace(
-        decoded, definitions=replace(decoded.definitions, fusions=(rule,))
-    )
+    decoded = replace(decoded, definitions=replace(decoded.definitions, fusions=(rule,)))
     candidate = stage_change_set(
         decoded,
         RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
@@ -438,9 +786,7 @@ async def test_fusion_elapsed_deadline_recomputes_without_ha_read(
         change_set_fingerprint="dwell-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         await owner.run_once()
@@ -458,9 +804,7 @@ async def test_fusion_elapsed_deadline_recomputes_without_ha_read(
             ).fetchall()
         facts = [(cycle, json.loads(data)["fact"]) for cycle, data in rows]
         derived = [
-            (cycle, fact)
-            for cycle, fact in facts
-            if fact["fact_type"] == "occupancy.dwell.motion"
+            (cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy.dwell.motion"
         ]
         assert len(derived) == 1
         assert derived[0][0] != facts[0][0]
@@ -486,9 +830,7 @@ async def test_light_channel_edges_are_persisted_with_ca4_166_provenance(tmp_pat
         change_set_fingerprint="light-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         await owner.run_once()
@@ -506,9 +848,7 @@ async def test_light_channel_edges_are_persisted_with_ca4_166_provenance(tmp_pat
         channel = [
             fact
             for (data,) in rows
-            if (fact := json.loads(data)["fact"])["fact_type"].startswith(
-                "actuator.channel_state."
-            )
+            if (fact := json.loads(data)["fact"])["fact_type"].startswith("actuator.channel_state.")
         ]
         assert len(channel) == 4
         assert [fact["how"]["available"] for fact in channel] == [
@@ -517,9 +857,11 @@ async def test_light_channel_edges_are_persisted_with_ca4_166_provenance(tmp_pat
             False,
             True,
         ]
-        assert [
-            fact["value"]["origin"] for fact in (channel[0], channel[1], channel[3])
-        ] == ["initial", "unknown", "initial"]
+        assert [fact["value"]["origin"] for fact in (channel[0], channel[1], channel[3])] == [
+            "initial",
+            "unknown",
+            "initial",
+        ]
         assert channel[0]["value"]["changed_facets"] == []
         assert channel[1]["value"]["changed_facets"] == ["power"]
         assert channel[1]["value"]["observed_facets"] == {"power": "true"}
@@ -533,18 +875,140 @@ async def test_light_channel_edges_are_persisted_with_ca4_166_provenance(tmp_pat
             and fact["how"]["source"]["source_type"] is None
             for fact in channel
         )
-        assert (
-            len(
-                {fact["how"]["source"]["configuration_fingerprint"] for fact in channel}
-            )
-            == 1
-        )
+        assert len({fact["how"]["source"]["configuration_fingerprint"] for fact in channel}) == 1
         assert all(
-            json.loads(data)["fact"]["fact_type"] != "actuator.manual_control"
-            for (data,) in rows
+            json.loads(data)["fact"]["fact_type"] != "actuator.manual_control" for (data,) in rows
         )
     finally:
         await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_confirmed_light_divergence_holds_then_expires_without_manual_claim(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    change_set = _change_set()
+    actuator_edit = next(item for item in change_set["edits"] if item["object_kind"] == "actuator")
+    actuator_edit["payload"]["hold_duration"] = 0.05
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="hold-install",
+        change_set_fingerprint="hold-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        channel = owner._normalizer._channels[("lamp", "on_off")]
+        owner.confirm_reaction_target(
+            ConfirmedChannelTarget(
+                "lamp",
+                "on_off",
+                "reaction-1",
+                "reaction-generation-1",
+                "activation-1",
+                "target-1",
+                (("power", "false"),),
+                channel.epoch_id,
+                channel.revision,
+                Window(0.05),
+            )
+        )
+        states.get("light.lamp").state = "on"
+        await owner.run_once()
+        assert len(owner.hold_admission_view().entries) == 1
+        await asyncio.sleep(0.08)
+        if owner._task is not None:
+            await owner._task
+        assert owner.hold_admission_view().entries == ()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        events = [
+            fact
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "manual_hold.lifecycle"
+        ]
+        assert [event["value"]["event"] for event in events] == ["activated", "expired"]
+        assert events[0]["value"]["origin"] == "unknown"
+        assert events[0]["value"]["origin_evidence"] == "none"
+        assert not any(
+            json.loads(data)["fact"]["fact_type"] == "actuator.manual_control" for (data,) in rows
+        )
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_restart_drops_live_hold_and_first_light_observation_is_only_baseline(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    change_set = _change_set()
+    actuator = next(item for item in change_set["edits"] if item["object_kind"] == "actuator")
+    actuator["payload"]["hold_duration"] = 30
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="restart-hold-install",
+        change_set_fingerprint="restart-hold-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    first = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await first.run_once()
+        observed = first._normalizer.snapshot("lamp", "on_off")
+        assert observed is not None
+        first.confirm_reaction_target(
+            ConfirmedChannelTarget(
+                "lamp",
+                "on_off",
+                "routine",
+                "gen",
+                "activation",
+                "target",
+                (("power", "false"),),
+                observed.epoch_id,
+                observed.revision,
+                Window(30),
+            )
+        )
+        states.get("light.lamp").state = "on"
+        await first.run_once()
+        assert len(first.hold_admission_view().entries) == 1
+    finally:
+        await first.aclose()
+    second = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await second.run_once()
+        assert second.hold_admission_view().entries == ()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        hold_events = [
+            json.loads(data)["fact"]["value"]["event"]
+            for (data,) in rows
+            if json.loads(data)["fact"]["fact_type"] == "manual_hold.lifecycle"
+        ]
+        assert hold_events == ["activated"]
+    finally:
+        await second.aclose()
         await runtime.aclose()
 
 
@@ -557,9 +1021,9 @@ async def test_observation_only_actuator_without_channel_does_not_need_manual_st
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     edits = _change_set()
-    next(edit for edit in edits["edits"] if edit["object_kind"] == "actuator")[
-        "payload"
-    ]["channels"] = []
+    next(edit for edit in edits["edits"] if edit["object_kind"] == "actuator")["payload"][
+        "channels"
+    ] = []
     preview = stage_change_set_preview(
         stage_first_start_change_set(edits, area_names={}, states=states)
     )
@@ -570,18 +1034,14 @@ async def test_observation_only_actuator_without_channel_does_not_need_manual_st
         change_set_fingerprint="unbound-actuator-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         await owner.run_once()
         with connect(path) as connection:
             facts = [
                 json.loads(data)["fact"]["fact_type"]
-                for (data,) in connection.execute(
-                    "SELECT fact_bytes FROM cycle_facts_v1"
-                )
+                for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
             ]
         assert facts == ["occupancy.evidence.motion.motion"]
     finally:
@@ -608,9 +1068,7 @@ async def test_unreadable_channel_is_counted_and_does_not_hold_process_gap_open(
         change_set_fingerprint="unavailable-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         await owner.run_once()
@@ -621,17 +1079,13 @@ async def test_unreadable_channel_is_counted_and_does_not_hold_process_gap_open(
             bindings = connection.execute(
                 "SELECT binding_count FROM process_interruption_closures_v1"
             ).fetchone()
-            rows = connection.execute(
-                "SELECT fact_bytes FROM cycle_facts_v1"
-            ).fetchall()
+            rows = connection.execute("SELECT fact_bytes FROM cycle_facts_v1").fetchall()
         assert gap == (1, None)
         assert bindings == (2,)
         channel = next(
             fact
             for (data,) in rows
-            if (fact := json.loads(data)["fact"])["fact_type"].startswith(
-                "actuator.channel_state."
-            )
+            if (fact := json.loads(data)["fact"])["fact_type"].startswith("actuator.channel_state.")
         )
         assert channel["how"]["available"] is False
     finally:
@@ -644,9 +1098,7 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
     path = tmp_path / "heima.sqlite3"
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    candidate = stage_first_start_change_set(
-        _change_set(), area_names={}, states=states
-    )
+    candidate = stage_first_start_change_set(_change_set(), area_names={}, states=states)
     runtime = await start_ha_runtime(path)
     preview = stage_change_set_preview(candidate)
     await runtime.commit_first_start(
@@ -656,9 +1108,7 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
         change_set_fingerprint="restart-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     first = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         await first.run_once()
@@ -685,17 +1135,14 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
             await second.aclose()
         with connect(path) as connection:
             rows = connection.execute(
-                "SELECT closed_at, open_slot FROM process_interruptions_v1 "
-                "ORDER BY interruption_id"
+                "SELECT closed_at, open_slot FROM process_interruptions_v1 ORDER BY interruption_id"
             ).fetchall()
             closures = connection.execute(
                 "SELECT binding_count FROM process_interruption_closures_v1 "
                 "ORDER BY interruption_id"
             ).fetchall()
         assert len(rows) == 2
-        assert all(
-            closed_at is not None and open_slot is None for closed_at, open_slot in rows
-        )
+        assert all(closed_at is not None and open_slot is None for closed_at, open_slot in rows)
         assert closures == [(2,), (2,)]
     finally:
         await restarted.aclose()
@@ -717,21 +1164,16 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
         change_set_fingerprint="overflow-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
     try:
         await owner.run_once()
         with connect(path) as connection:
             loss = connection.execute(
-                "SELECT first_lost_at, last_lost_at, open_slot "
-                "FROM global_queue_loss_epochs_v1"
+                "SELECT first_lost_at, last_lost_at, open_slot FROM global_queue_loss_epochs_v1"
             ).fetchone()
-            gap = connection.execute(
-                "SELECT open_slot FROM process_interruptions_v1"
-            ).fetchone()
+            gap = connection.execute("SELECT open_slot FROM process_interruptions_v1").fetchone()
             marker_count = connection.execute(
                 "SELECT count(*) FROM cycle_commit_markers_v1"
             ).fetchone()
@@ -787,9 +1229,7 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
         change_set_fingerprint="seed-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
@@ -803,8 +1243,7 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
         await owner.run_once()
         with connect(path) as connection:
             seeds = connection.execute(
-                "SELECT fact_type, seed_cycle_id FROM state_baseline_seeds_v1 "
-                "ORDER BY fact_type"
+                "SELECT fact_type, seed_cycle_id FROM state_baseline_seeds_v1 ORDER BY fact_type"
             ).fetchall()
             assert len(seeds) == 2
             assert {cycle for _, cycle in seeds} == {2, 3}
@@ -826,9 +1265,7 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
     try:
         assert len(restarted.current_baseline_identity_keys) == 2
         assert restarted.stored_composition is not None
-        candidate = stage_first_start_change_set(
-            _change_set(), area_names={}, states=states
-        )
+        candidate = stage_first_start_change_set(_change_set(), area_names={}, states=states)
         restored = stage_change_set_preview(
             candidate, manifest=restarted.stored_composition.manifest
         )
@@ -869,9 +1306,7 @@ async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path
         change_set_fingerprint="fusion-seed-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
@@ -907,9 +1342,7 @@ async def test_recovery_baseline_waits_for_space_without_new_queue_loss(tmp_path
         change_set_fingerprint="seed-budget-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
@@ -932,11 +1365,7 @@ async def test_recovery_baseline_waits_for_space_without_new_queue_loss(tmp_path
         exact_capacity = (
             owner._queue.accounted_bytes
             + len(queued_fact_bytes(current.fact, order))
-            + len(
-                CycleCommitMarker(order.cycle_id, current.fact.when)
-                .projection()
-                .canonical_bytes
-            )
+            + len(CycleCommitMarker(order.cycle_id, current.fact.when).projection().canonical_bytes)
         )
         owner._queue.publish_capacity(exact_capacity)
         batch = object.__new__(ActiveCycleQueueOwner)
@@ -958,9 +1387,7 @@ async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
     path = tmp_path / "heima.sqlite3"
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    candidate = stage_first_start_change_set(
-        _change_set(), area_names={}, states=states
-    )
+    candidate = stage_first_start_change_set(_change_set(), area_names={}, states=states)
     runtime = await start_ha_runtime(path)
     preview = stage_change_set_preview(candidate)
     await runtime.commit_first_start(
@@ -970,9 +1397,7 @@ async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
         change_set_fingerprint="overflow-restart-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     first = HAActiveCycle(hass, runtime, runtime.active_composition)
     first._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
     try:
@@ -1010,17 +1435,14 @@ async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
                 "SELECT epoch_id FROM global_queue_loss_closures_v1"
             ).fetchone() == (original_epoch,)
             assert connection.execute(
-                "SELECT open_slot FROM process_interruptions_v1 "
-                "ORDER BY interruption_id"
+                "SELECT open_slot FROM process_interruptions_v1 ORDER BY interruption_id"
             ).fetchall() == [(None,)]
     finally:
         await restarted.aclose()
 
 
 @pytest.mark.asyncio
-async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(
-    tmp_path, monkeypatch
-):
+async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -1035,9 +1457,7 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(
         change_set_fingerprint="two-epochs-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
@@ -1093,9 +1513,7 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(
 
 
 @pytest.mark.asyncio
-async def test_failed_active_batch_retries_same_queue_before_new_intake(
-    tmp_path, monkeypatch
-):
+async def test_failed_active_batch_retries_same_queue_before_new_intake(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -1110,9 +1528,7 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(
         change_set_fingerprint="retry-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     original = QueueAttemptBatchWrite.__call__
     calls = 0
@@ -1157,9 +1573,7 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(
         def unrelated_failure(_connection):
             raise RuntimeError("unrelated writer failure")
 
-        unrelated = runtime.writer_host.dispatch(
-            "facts", unrelated_failure, write_pending=True
-        )
+        unrelated = runtime.writer_host.dispatch("facts", unrelated_failure, write_pending=True)
         failed = await runtime.writer_host.wait(unrelated)
         assert isinstance(failed.error, RuntimeError)
         runtime.writer_host.settle(unrelated, failed, retained=False)
@@ -1176,9 +1590,7 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(
 
 
 @pytest.mark.asyncio
-async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(
-    tmp_path, monkeypatch
-):
+async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -1193,9 +1605,7 @@ async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(
         change_set_fingerprint="closure-retry-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     original = GlobalEpochClosureWrite.__call__
     calls = 0
@@ -1222,9 +1632,7 @@ async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(
         assert owner._global_closure is not None
         with connect(path) as connection:
             assert (
-                connection.execute(
-                    "SELECT count(*) FROM cycle_commit_markers_v1"
-                ).fetchone()
+                connection.execute("SELECT count(*) FROM cycle_commit_markers_v1").fetchone()
                 == marker_count
             )
         await owner.run_once()
@@ -1233,9 +1641,7 @@ async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(
                 "SELECT open_slot FROM global_queue_loss_epochs_v1"
             ).fetchone() == (None,)
             assert (
-                connection.execute(
-                    "SELECT count(*) FROM cycle_commit_markers_v1"
-                ).fetchone()[0]
+                connection.execute("SELECT count(*) FROM cycle_commit_markers_v1").fetchone()[0]
                 > marker_count[0]
             )
         assert calls == 3
@@ -1253,9 +1659,7 @@ async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(
 
 
 @pytest.mark.asyncio
-async def test_interrupted_global_close_settles_and_blocks_reentry(
-    tmp_path, monkeypatch
-):
+async def test_interrupted_global_close_settles_and_blocks_reentry(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -1270,9 +1674,7 @@ async def test_interrupted_global_close_settles_and_blocks_reentry(
         change_set_fingerprint="close-cancel-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
@@ -1324,22 +1726,16 @@ async def test_active_sensor_diagnostic_reaches_ha_log(tmp_path, monkeypatch, ca
         change_set_fingerprint="diagnostic-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     monkeypatch.setattr(
         owner._reader,
         "assess",
-        lambda _sensor, _when: AssessedSensorReading(
-            False, None, None, ("device_class_drift",)
-        ),
+        lambda _sensor, _when: AssessedSensorReading(False, None, None, ("device_class_drift",)),
     )
     try:
         await owner.run_once()
-        assert any(
-            "device_class_drift" in record.getMessage() for record in caplog.records
-        )
+        assert any("device_class_drift" in record.getMessage() for record in caplog.records)
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -1361,9 +1757,7 @@ async def test_failed_ha_read_aborts_cycle_and_blocks_reentry(tmp_path, monkeypa
         change_set_fingerprint="read-fault-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
 
     def failed_read(_sensor, _when):
@@ -1376,18 +1770,14 @@ async def test_failed_ha_read_aborts_cycle_and_blocks_reentry(tmp_path, monkeypa
         with pytest.raises(RuntimeError, match="closed or blocked"):
             await owner.run_once()
         with connect(path) as connection:
-            assert connection.execute(
-                "SELECT count(*) FROM cycle_facts_v1"
-            ).fetchone() == (0,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (0,)
     finally:
         await owner.aclose()
         await runtime.aclose()
 
 
 @pytest.mark.asyncio
-async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(
-    tmp_path, monkeypatch
-):
+async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -1418,9 +1808,7 @@ async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(
             else SimpleNamespace(callback=lambda handler: handler)
         ),
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         owner.start()
@@ -1431,9 +1819,7 @@ async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(
         captured["callback"](object())
         await owner._task
         with connect(path) as connection:
-            assert connection.execute(
-                "SELECT count(*) FROM cycle_facts_v1"
-            ).fetchone() == (3,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (3,)
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -1456,26 +1842,20 @@ async def test_closed_cycle_cannot_write_again(tmp_path):
         change_set_fingerprint="closed-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     try:
         await owner.aclose()
         with pytest.raises(RuntimeError, match="closed or blocked"):
             await owner.run_once()
         with connect(path) as connection:
-            assert connection.execute(
-                "SELECT count(*) FROM cycle_facts_v1"
-            ).fetchone() == (0,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (0,)
     finally:
         await runtime.aclose()
 
 
 @pytest.mark.asyncio
-async def test_clock_gap_boundaries_are_durable_before_changed_cycle_batch(
-    tmp_path, monkeypatch
-):
+async def test_clock_gap_boundaries_are_durable_before_changed_cycle_batch(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -1490,9 +1870,7 @@ async def test_clock_gap_boundaries_are_durable_before_changed_cycle_batch(
         change_set_fingerprint="clock-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     first = datetime.now(UTC)
     shifted = first + timedelta(seconds=10)
@@ -1510,12 +1888,9 @@ async def test_clock_gap_boundaries_are_durable_before_changed_cycle_batch(
         await owner.run_once()
         with connect(path) as connection:
             boundaries = connection.execute(
-                "SELECT boundary, when_utc FROM clock_gap_boundaries_v1 "
-                "ORDER BY boundary DESC"
+                "SELECT boundary, when_utc FROM clock_gap_boundaries_v1 ORDER BY boundary DESC"
             ).fetchall()
-            markers = connection.execute(
-                "SELECT count(*) FROM cycle_commit_markers_v1"
-            ).fetchone()
+            markers = connection.execute("SELECT count(*) FROM cycle_commit_markers_v1").fetchone()
         assert boundaries == [
             ("opening", format_instant(first)),
             ("closing", format_instant(shifted)),
@@ -1527,9 +1902,7 @@ async def test_clock_gap_boundaries_are_durable_before_changed_cycle_batch(
 
 
 @pytest.mark.asyncio
-async def test_failed_clock_boundary_retries_before_original_batch(
-    tmp_path, monkeypatch
-):
+async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -1544,9 +1917,7 @@ async def test_failed_clock_boundary_retries_before_original_batch(
         change_set_fingerprint="clock-retry-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     first = datetime.now(UTC)
     shifted = first + timedelta(seconds=10)
@@ -1593,9 +1964,7 @@ async def test_failed_clock_boundary_retries_before_original_batch(
         def unrelated_failure(_connection):
             raise RuntimeError("unrelated writer failure")
 
-        unrelated = runtime.writer_host.dispatch(
-            "facts", unrelated_failure, write_pending=True
-        )
+        unrelated = runtime.writer_host.dispatch("facts", unrelated_failure, write_pending=True)
         failed = await runtime.writer_host.wait(unrelated)
         assert isinstance(failed.error, RuntimeError)
         runtime.writer_host.settle(unrelated, failed, retained=False)
@@ -1617,9 +1986,7 @@ async def test_failed_clock_boundary_retries_before_original_batch(
 
 
 @pytest.mark.asyncio
-async def test_active_periodic_clock_advances_accounted_watermark(
-    tmp_path, monkeypatch
-):
+async def test_active_periodic_clock_advances_accounted_watermark(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -1634,9 +2001,7 @@ async def test_active_periodic_clock_advances_accounted_watermark(
         change_set_fingerprint="periodic-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     wall = datetime.now(UTC)
     sample = [ClockSample(format_instant(wall), 0)]
@@ -1644,9 +2009,7 @@ async def test_active_periodic_clock_advances_accounted_watermark(
     try:
         await owner.run_once()
         assert owner._clock_recurrence.start() is None
-        sample[0] = ClockSample(
-            format_instant(wall + timedelta(seconds=60)), 60_000_000_000
-        )
+        sample[0] = ClockSample(format_instant(wall + timedelta(seconds=60)), 60_000_000_000)
         owner._clock_recurrence._on_due(None)
         await owner._clock_recurrence.wait_idle()
         with connect(path) as connection:
@@ -1677,9 +2040,7 @@ async def test_periodic_watermark_inventory_fails_closed_for_inactive_owner(tmp_
         change_set_fingerprint="periodic-health-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     observed_at = format_instant(datetime.now(UTC))
     try:
@@ -1720,9 +2081,7 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
         change_set_fingerprint="cancel-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     original_wait = runtime.writer_host.wait
     calls = 0
@@ -1742,9 +2101,7 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
         assert calls == 2
         assert runtime.writer_host.active is None
         with connect(path) as connection:
-            assert connection.execute(
-                "SELECT count(*) FROM cycle_facts_v1"
-            ).fetchone() == (2,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (2,)
         with pytest.raises(RuntimeError, match="closed or blocked"):
             await owner.run_once()
     finally:
@@ -1753,9 +2110,7 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
 
 
 @pytest.mark.asyncio
-async def test_interrupted_clock_boundary_settles_before_blocking(
-    tmp_path, monkeypatch
-):
+async def test_interrupted_clock_boundary_settles_before_blocking(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -1770,9 +2125,7 @@ async def test_interrupted_clock_boundary_settles_before_blocking(
         change_set_fingerprint="clock-cancel-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
-    hass = SimpleNamespace(
-        states=states, loop=asyncio.get_running_loop(), is_running=True
-    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition)
     first = datetime.now(UTC)
     shifted = first + timedelta(seconds=10)

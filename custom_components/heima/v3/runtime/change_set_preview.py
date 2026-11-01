@@ -24,6 +24,7 @@ from .layer2_actuator_registrations import layer2_actuator_channel_registrations
 from .layer2_fusion_registrations import layer2_fusion_registrations
 from .layer2_sensor_registrations import layer2_sensor_registrations
 from .producer_staging import StaticStateClaim
+from .reaction_decision_claims import reaction_decision_claims
 from .registry_candidate import RegistryCandidate
 from .routine_reaction_staging import restage_routine_reactions, stage_routine_reactions
 from .semantic_casa_definition_staging import (
@@ -73,11 +74,7 @@ def core_occupancy_definitions(
                 kind,
                 Location(rule.where.scope, room_id=rule.where.room_id),
                 (),
-                (
-                    SemanticInputBinding(
-                        "physical", "layer2", rule.produces, rule.where
-                    ),
-                ),
+                (SemanticInputBinding("physical", "layer2", rule.produces, rule.where),),
                 (),
                 True,
             )
@@ -101,9 +98,7 @@ def stage_change_set_preview(
     )
     layer2 = stage_layer2_registry_record(registry)
     layer3 = stage_empty_layer_generation("layer3")
-    layer4 = stage_layer4_semantic_record(
-        f"layer4-{semantic.generation_fingerprint}", semantic
-    )
+    layer4 = stage_layer4_semantic_record(f"layer4-{semantic.generation_fingerprint}", semantic)
     if stored_layer5 is None:
         layer5 = stage_routine_reactions(layer5_edits, registry, semantic).record
     else:
@@ -129,7 +124,9 @@ def stage_change_set_preview(
         or manifest.impact_fingerprint != impact.fingerprint
     ):
         raise ValueError("Commit manifest differs from first-start preview")
-    staged_semantic = stage_semantic_state_generation(registry, semantic, manifest)
+    staged_semantic = stage_semantic_state_generation(
+        registry, semantic, manifest, reaction_decision_claims(layer5)
+    )
     core = tuple(
         FixedStateProducerRegistration(
             StaticStateClaim(record.claim[0], record.claim[1], "layer2.registry"),

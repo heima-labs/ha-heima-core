@@ -55,10 +55,12 @@ def _projection(records):
     return tuple((record.fact_type, record.where.key, record.owner_id) for record in records)
 
 
-def test_channel_room_declares_both_exact_events():
+def test_channel_room_declares_exact_manual_hold_and_target_events():
     records = actuator_event_declarations(_stage(_actuator("lamp", "living")))
     assert _projection(records) == (
+        ("actuator.apply_outcome", ("room", "living"), "layer5.apply_outcome"),
         ("actuator.manual_control", ("room", "living"), "layer0.manual_control_ingress"),
+        ("actuator.target_lifecycle", ("room", "living"), "layer5.target_evidence"),
         ("manual_hold.lifecycle", ("room", "living"), "layer0.divergence_hold"),
     )
 
@@ -67,7 +69,7 @@ def test_same_room_deduplicates_while_two_rooms_remain_distinct():
     records = actuator_event_declarations(
         _stage(_actuator("lamp", "living"), _actuator("plug", "living"), _actuator("bed", "bed"))
     )
-    assert len(records) == 4
+    assert len(records) == 8
     assert {record.where.room_id for record in records} == {"living", "bed"}
 
 
@@ -83,4 +85,4 @@ def test_property_order_and_duplicate_actuators_do_not_change_room_inventory(roo
     forward = actuator_event_declarations(_stage(*actuators))
     backward = actuator_event_declarations(_stage(*reversed(actuators)))
     assert forward == backward
-    assert len(forward) == 2 * len(set(rooms))
+    assert len(forward) == 4 * len(set(rooms))

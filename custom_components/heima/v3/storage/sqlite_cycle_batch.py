@@ -1,11 +1,13 @@
 """Atomic cycle facts/marker SQL; host owns sealing, losses and receipt publication."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from sqlite3 import Connection
 from typing import Literal
 
 from ..contracts.cycle_barrier import CycleInputBarrier
 from ..contracts.cycle_commit import CycleCommitMarker
+from ..contracts.house_facts import house_fact_canonical_bytes
 from ..contracts.instants import EvidenceInstant
 from ..contracts.payloads import freeze_persisted_projection
 from ..runtime.pending_facts import PreparedPendingFact
@@ -47,6 +49,63 @@ def prepare_cycle_batch_schema(connection: Connection) -> None:
             PRIMARY KEY (run_id, cycle_id, ordinal)
         ) STRICT"""
     ).close()
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS cycle_event_operations_v1 (
+            fact_type TEXT NOT NULL,
+            operation_id TEXT NOT NULL,
+            fact_bytes BLOB NOT NULL,
+            run_id TEXT NOT NULL,
+            cycle_id INTEGER NOT NULL,
+            PRIMARY KEY (fact_type, operation_id)
+        ) STRICT"""
+    ).close()
+
+
+def _append_once_key(item: PreparedPendingFact) -> tuple[str, str] | None:
+    fact_type = item.fact.fact_type
+    if fact_type not in ("actuator.target_lifecycle", "actuator.apply_outcome"):
+        return None
+    value = item.fact.value
+    if not isinstance(value, Mapping):
+        raise ValueError("Append-once event needs an object value")
+    key = value.get("event_id" if fact_type == "actuator.target_lifecycle" else "operation_id")
+    if not isinstance(key, str) or not key:
+        raise ValueError("Append-once event needs a stable operation id")
+    return fact_type, key
+
+
+def _effective_items(
+    connection: Connection,
+    run_id: str,
+    cycle_id: int,
+    items: tuple[PreparedPendingFact, ...],
+) -> tuple[tuple[PreparedPendingFact, ...], tuple[tuple[str, str, bytes], ...]]:
+    included: list[PreparedPendingFact] = []
+    new_operations: list[tuple[str, str, bytes]] = []
+    local: dict[tuple[str, str], bytes] = {}
+    for item in items:
+        key = _append_once_key(item)
+        if key is None:
+            included.append(item)
+            continue
+        encoded_fact = house_fact_canonical_bytes(item.fact)
+        if key in local:
+            if local[key] != encoded_fact:
+                raise ValueError("Append-once operation id has conflicting content")
+            continue
+        local[key] = encoded_fact
+        row = connection.execute(
+            "SELECT fact_bytes, run_id, cycle_id FROM cycle_event_operations_v1 WHERE fact_type = ? AND operation_id = ?",
+            key,
+        ).fetchone()
+        if row is None:
+            new_operations.append((*key, encoded_fact))
+            included.append(item)
+        elif row[0] != encoded_fact:
+            raise ValueError("Append-once operation id has conflicting content")
+        elif row[1:] == (run_id, cycle_id):
+            included.append(item)
+    return tuple(included), tuple(new_operations)
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,8 +169,11 @@ class CycleFactBatchWrite:
             stored_facts = tuple(cursor)
         finally:
             cursor.close()
+        effective, new_operations = _effective_items(
+            connection, self.run_id, self.marker.cycle_id, self.items
+        )
         expected = tuple(
-            (item.candidate.order.ordinal, item.candidate.kind, item.encoded) for item in self.items
+            (item.candidate.order.ordinal, item.candidate.kind, item.encoded) for item in effective
         )
         if stored_marker is not None:
             if stored_marker != (self.marker.completed_at,):
@@ -121,6 +183,10 @@ class CycleFactBatchWrite:
             return CycleBatchResult(self.run_id, self.marker, False)
         if stored_facts:
             raise ValueError("Unmarked cycle already contains facts")
+        connection.executemany(
+            "INSERT INTO cycle_event_operations_v1 VALUES (?, ?, ?, ?, ?)",
+            ((*key, self.run_id, self.marker.cycle_id) for key in new_operations),
+        ).close()
         connection.executemany(
             """INSERT INTO cycle_facts_v1
                (run_id, cycle_id, ordinal, kind, fact_bytes) VALUES (?, ?, ?, ?, ?)""",
@@ -169,9 +235,11 @@ def probe_cycle_batch(
         cursor.close()
     if stored_marker is None and not stored_facts:
         return "absent"
+    effective, _ = _effective_items(
+        connection, operation.run_id, operation.marker.cycle_id, operation.items
+    )
     expected = tuple(
-        (item.candidate.order.ordinal, item.candidate.kind, item.encoded)
-        for item in operation.items
+        (item.candidate.order.ordinal, item.candidate.kind, item.encoded) for item in effective
     )
     if stored_marker == (operation.marker.completed_at,) and stored_facts == expected:
         return "exact"

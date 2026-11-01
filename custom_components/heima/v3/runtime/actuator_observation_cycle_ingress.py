@@ -9,6 +9,7 @@ from .actuator_observation_cycle_owner import ActuatorObservationCycleOwner
 from .actuator_observation_edge import (
     ActuatorObservationEdgeNormalizer,
     CanonicalChannelObservation,
+    NormalizedActuatorObservationEdge,
     VerifiedObservationOrigin,
 )
 from .cycle_runner import CycleLease
@@ -33,12 +34,16 @@ class ActuatorObservationCycleIngress:
         owner: ActuatorObservationCycleOwner,
         coordinator: StateAcceptanceCoordinator,
         lease: CycleLease,
+        on_changed_edge: Callable[[NormalizedActuatorObservationEdge], None] | None = None,
+        on_observation_lost: Callable[[str, str], None] | None = None,
     ) -> None:
         coordinator.require_current_cycle(lease.state)
         self._normalizer = normalizer
         self._owner = owner
         self._coordinator = coordinator
         self._lease = lease
+        self._on_changed_edge = on_changed_edge
+        self._on_observation_lost = on_observation_lost
         self._blocked = False
 
     @property
@@ -82,16 +87,18 @@ class ActuatorObservationCycleIngress:
             edge = self._normalizer.observe(observation, origin)
             if edge is None:
                 return (
-                    self._owner.initial(
-                        observation, force_baseline=True, can_admit=can_admit
-                    )
+                    self._owner.initial(observation, force_baseline=True, can_admit=can_admit)
                     if reassert_baseline
                     else None
                 )
             assigned = self._coordinator.normalize_ingress_instant(
                 self._lease.state, observation.when
             )
-            return self._owner.changed(replace(edge, when=assigned), user_actor=user_actor)
+            assigned_edge = replace(edge, when=assigned)
+            result = self._owner.changed(assigned_edge, user_actor=user_actor)
+            if self._on_changed_edge is not None:
+                self._on_changed_edge(assigned_edge)
+            return result
         except Exception:
             self._blocked = True
             raise
@@ -114,6 +121,8 @@ class ActuatorObservationCycleIngress:
                 can_admit=can_admit,
             )
             self._normalizer.mark_unavailable(actuator_id, controlled_channel)
+            if self._on_observation_lost is not None:
+                self._on_observation_lost(actuator_id, controlled_channel)
             return result
         except Exception:
             self._blocked = True

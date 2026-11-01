@@ -37,7 +37,7 @@ def assemble_composed_semantic_state_generation(
     )
     registrations: tuple[
         FixedStateProducerRegistration | VariableRouteStateProducerRegistration, ...
-    ] = (*layer2_fixed, *layer2_variable)
+    ] = (*layer2_fixed, *layer2_variable, *semantic.reaction_registrations)
     for registration in layer2_fixed:
         FixedStateProducerRegistration.__post_init__(registration)
     for variable_registration in layer2_variable:
@@ -51,6 +51,6 @@ def assemble_composed_semantic_state_generation(
     return prepare_state_producer_generation(
         semantic.producers.manifest,
         semantic.composition,
-        layer2_fixed + semantic.semantic_registrations,
+        layer2_fixed + semantic.semantic_registrations + semantic.reaction_registrations,
         variable_registrations=layer2_variable,
     )
