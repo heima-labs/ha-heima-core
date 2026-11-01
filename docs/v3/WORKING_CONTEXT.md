@@ -23,7 +23,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I4d–I4f accepted; writer fix awaiting review
+## Current slice — I4r in progress
 
 Spec digest (planning `6726a51d`; use these anchors on resume):
 - L0 §6.1/§6.1.1: one hold per channel, immutable admission view; unknown/none origin is valid.
@@ -34,61 +34,33 @@ Spec digest (planning `6726a51d`; use these anchors on resume):
 - L5 §7.0.4: Initial-V3 routine bundle is room scoped, finite, ordered and all-or-nothing; fixed-duration hold.
 - L5 §4.2 authority modes/consent and L4 §5.1 snapshot: use committed authority and frozen inputs at decision, then recheck dispatch fence.
 
-I4d–I4f code is committed as `08a17fee` (121 focused; 4,618 full V3;
-355/355 scoped mutants killed; Ruff/mypy/code-economy green). Post-commit
-isolated lab phase 1 failed on admin promotion with `commit_failed`. The failure
-was reproduced by a deterministic writer-contention test. The failed lab was
-closed: both temporary tokens returned `auth_invalid`, temporary users and
-Person were removed, the original 33-file config was restored byte-for-byte,
-V3 restarted on 18823, and both lab backup directories were deleted. There
-are no live temporary credentials.
+I4d–I4f and the separate writer-contention fix `29b965f4` were accepted with
+the isolated lab run. The lab was closed: temporary tokens/users/Person removed,
+original 33-file config restored byte-for-byte, V3 restarted on port 18823,
+and private backup deleted. No temporary credentials remain.
 
-Current follow-up is a **separate** writer-contention fix. The shared HA
-`SQLiteWriterHost` requires its exclusive lease for every dispatch. The lease
-covers dispatch→wait→settle, rejoins a cancelled owner and releases only after
-settlement. Startup, governance, active cycle, clock, Recovery checkpoint,
-orderly stop and history use it. Storage-only eviction has no production
-importer; a future HA caller cannot dispatch through the shared host without
-the lease. Composition lock protects active configuration/authority; active
-cycle lock protects cycle/gap state shared with clock; Recovery lock protects
-checkpoint/confirmation state. These owner-state locks remain. The old writer
-`wait_idle()` mechanism is removed.
+Developer-approved extended I4r plan was committed alone as `37bdbd4a`.
+I4r order: writer lease cancellation fix and mandatory lease, then active-cycle
+adapter below about 400 lines with non-HA logic in runtime (one commit with
+writer), then startup adapter refactor (separate commit). Each commit records
+test-only/no-production-importer and guard counts before/after; no increase.
+Focused → full V3 once → scoped mutmut → commit. Pure relocation uses C-05
+exemption. After final commit, one isolated lab smoke and full cleanup.
 
-Gate results: focused HA/writer tests 313; final full V3 4,626 passed with
-`pytest-v3.ini` and seed 3145; Ruff lint/changed format, mypy 294, code-economy
-684 guards/26 no-production-importer modules, diff check passed. One unrelated
-Hypothesis disk timing flake was fixed with `deadline=None` and the full suite
-then passed. Mutmut on the changed host lease: 22/23 killed, one equivalent
-private-field value mutant (`None`→`""`); host dispatch 72/83 killed, 11
-survivors on existing code/equivalent casts. The earlier exploratory broad
-owner-function scope found 151 killed and 100 surviving mutants, mostly on
-unchanged branches.
-
-C-06 isolated V3 lab acceptance PASSED after the fix commit: notification-only,
-promotion alone and awaiting consent made no command; authorized resident
-consent made one light call with physical confirmation; external divergence
-opened an unknown/none hold, blocked override and expired at fixed duration;
-restart cleared the hold without a false first-observation hold; post-restart
-call confirmed; stale, non-admin and unauthorized requests were denied;
-disablement blocked a new call. Cleanup revoked both tokens (`auth_invalid`),
-deleted the temporary Person and resident user, removed the admin user by
-restoring the original 33-file config byte-for-byte, restarted V3 on 18823
-and deleted the private
-backup. No temporary lab credentials remain. Stop for developer code-economy
-review now; I4r follows before I4g.
-
-I4d acceptance: confirmed target → external differing light edge opens
-unknown/none hold, blocks override, expires after fixed duration; restart clears
-it and first observation creates no false hold. I4e: exactly one absent→present
-trigger; notification-only, unavailable recovery, guard/authority failures
-abstain. I4f: consented entry calls `light.turn_on` once and confirms physical
-power=True; stale generation, hold, missing consent and unavailable observation
-prevent dispatch, with terminal audit/failed confirmation.
+Current uncommitted work: `_WriterExclusive.__aexit__` records cancellation
+during cleanup and re-raises after settlement; `require_exclusive` removed so
+every dispatch requires the lease. New regression test passes (3 focused
+tests). The full writer-host file has 28 failures because older direct host
+tests still need explicit leases. Active-cycle refactor has not started.
+No full suite, mutmut, or lab has run for I4r. Baseline and current economy:
+684 guards, 26 no-production-importer modules, 69 test-only reachable.
+Production files changed: `storage/writer_host.py`, `adapters/ha/startup.py`;
+test changed: `storage/test_writer_host.py`. Resume from git diff.
 
 ## Next slices
 
-- I4r: behavior-preserving refactor of `adapters/ha/active_cycle.py` after I4f
-  review and before I4g.
+- I4r: finish writer-host test migration and active-cycle refactor, then
+  startup refactor; complete gates and lab smoke before review.
 - I4g: vacancy delayed power-off using the sole approved permission and
   due-time requalification; lab checks cancellation, unavailable, restart and
   permission changes.

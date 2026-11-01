@@ -712,7 +712,6 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
         raise TypeError("V3 database path must be a Path")
     host = SQLiteWriterHost(
         lambda: SQLiteTransactionWriter(path, busy_timeout_ms=busy_timeout_ms),
-        require_exclusive=True,
     )
     try:
         async with host.exclusive():

@@ -111,6 +111,52 @@ async def test_exclusive_cancelled_owner_settles_before_next_owner(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_exclusive_rethrows_cancellation_during_normal_exit_after_settlement(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "exclusive-exit-cancel.db"
+    database(path)
+    h = host(path)
+    entered, release = Event(), Event()
+    waiting = asyncio.Event()
+    original_wait = h.wait
+
+    async def observed_wait(attempt):
+        waiting.set()
+        return await original_wait(attempt)
+
+    monkeypatch.setattr(h, "wait", observed_wait)
+
+    def held(connection):
+        entered.set()
+        assert release.wait(5)
+        return insert(1)(connection)
+
+    async def owner():
+        async with h.exclusive():
+            h.dispatch("facts", held, write_pending=True)
+
+    try:
+        task = asyncio.create_task(owner())
+        await asyncio.wait_for(waiting.wait(), 3)
+        await wait_started(entered)
+        task.cancel()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 5)
+        assert h.active is None
+        assert read(path) == ((1,),)
+        async with h.exclusive():
+            attempt = h.dispatch("facts", insert(2), write_pending=True)
+            completion = await h.wait(attempt)
+            h.settle(attempt, completion, retained=False)
+        assert read(path) == ((1,), (2,))
+    finally:
+        release.set()
+        await h.aclose()
+
+
+@pytest.mark.asyncio
 async def test_exclusive_abandoned_failed_write_is_retained(tmp_path, monkeypatch):
     path = tmp_path / "exclusive-failed.db"
     database(path)
@@ -174,10 +220,7 @@ async def test_exclusive_rejects_an_unsettled_raw_attempt_with_original_error(tm
 async def test_shared_writer_requires_lease_for_every_dispatch(tmp_path):
     path = tmp_path / "shared-writer.db"
     database(path)
-    h = SQLiteWriterHost(
-        partial(SQLiteTransactionWriter, path, busy_timeout_ms=0),
-        require_exclusive=True,
-    )
+    h = host(path)
     try:
         with pytest.raises(RuntimeError, match="requires the host exclusive section"):
             h.dispatch("facts", insert(1), write_pending=True)

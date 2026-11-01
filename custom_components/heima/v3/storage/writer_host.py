@@ -81,6 +81,7 @@ class _WriterExclusive:
 
     async def __aexit__(self, _type: object, _value: object, _traceback: object) -> None:
         host = self._host
+        cancelled = False
         try:
             active = host._active
             if active is not None:
@@ -91,11 +92,14 @@ class _WriterExclusive:
                     except asyncio.CancelledError:
                         # A second cancellation cannot release admission while
                         # the shielded worker still owns the attempt.
+                        cancelled = True
                         continue
                 host.settle(active, completion, retained=True)
         finally:
             host._lease_owner = None
             host._exclusive_lock.release()
+        if cancelled:
+            raise asyncio.CancelledError
 
 
 class SQLiteWriterHost:
@@ -107,15 +111,12 @@ class SQLiteWriterHost:
     callback publication, queue acknowledgement, health transition or watermark proof.
     """
 
-    def __init__(
-        self, open_writer: Callable[[], SQLiteTransactionWriter], *, require_exclusive: bool = False
-    ) -> None:
+    def __init__(self, open_writer: Callable[[], SQLiteTransactionWriter]) -> None:
         self._loop = asyncio.get_running_loop()
         self._open_writer = open_writer
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="heima-v3-sqlite")
         self._active: WriterAttempt[object] | None = None
         self._exclusive_lock = asyncio.Lock()
-        self._require_exclusive = require_exclusive
         self._lease_owner: asyncio.Task[object] | None = None
         self._close_future: asyncio.Future[None] | None = None
         # These two fields are accessed only by the dedicated worker.
@@ -154,7 +155,7 @@ class SQLiteWriterHost:
             raise RuntimeError("Writer host is closing or closed")
         if self._active is not None:
             raise RuntimeError("Writer host already has an unsettled attempt")
-        if self._require_exclusive and self._lease_owner is not asyncio.current_task():
+        if self._lease_owner is not asyncio.current_task():
             raise RuntimeError("Writer dispatch requires the host exclusive section")
         # write_pending must be true for any operation that may mutate, including
         # uncertain-commit retries that can resolve to an exact no-op.
