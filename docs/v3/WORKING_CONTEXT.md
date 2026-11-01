@@ -23,7 +23,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I4r in progress
+## Current slice — I4r2 in progress
 
 Spec digest (planning `6726a51d`; use these anchors on resume):
 - L0 §6.1/§6.1.1: one hold per channel, immutable admission view; unknown/none origin is valid.
@@ -80,11 +80,28 @@ confirmed, and restart preserved operation. The acceptance also passed
 hold/expiry, stale and unauthorized denials, and disablement. Both temporary
 tokens were revoked and verified `auth_invalid`; temporary users/Person were
 deleted, original config restored byte-for-byte, V3 restarted, and private
-backup deleted. No temporary credentials remain. I4r is ready for review.
+backup deleted. No temporary credentials remain. I4r was accepted on
+2026-11-01.
+
+I4r2 is developer-approved before I4g: split the 520-line runtime
+`_run_once_locked` into named intake, Fusion, semantic, decision, apply and
+persistence phases under about 80 lines each, with typed inputs/outputs.
+Move only decision/apply-confirmation/hold tests that I4g will touch into
+`tests/v3/runtime/`. C-05 relocation exemption; full suite, Ruff, mypy and
+economy before/after with no rise. One behavior-preserving commit, then I4g
+and its lab acceptance before developer review. Baseline economy is 684
+guards, 26 no-production-importer modules, 69 test-only reachable. The cycle
+orchestrator is 41 lines; named phases/helpers are at most 75 lines, with typed
+cycle context and intake result. Six decision/apply/hold tests moved into
+`tests/v3/runtime/`; focused group passes (38). Full suite passed (4,630),
+Ruff and mypy (298 source files) pass, and economy remains 684/26/69.
+C-05 relocation exemption applies; no behavior-adjacent rule changed, so no
+I4r2 lab run is required. Commit I4r2, then implement and lab-check I4g.
+No temporary lab credentials exist.
 
 ## Next slices
 
-- I4r: complete; await developer review before I4g.
+- I4r2: split phases and move targeted tests, then complete gates.
 - I4g: vacancy delayed power-off using the sole approved permission and
   due-time requalification; lab checks cancellation, unavailable, restart and
   permission changes.

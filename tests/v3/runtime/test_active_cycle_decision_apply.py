@@ -1,0 +1,610 @@
+"""Decision, apply, confirmation and hold phases through the HA read ports."""
+
+import asyncio
+import json
+from datetime import UTC, datetime
+from sqlite3 import connect
+from types import SimpleNamespace
+
+import pytest
+
+from custom_components.heima.v3.adapters.ha.active_cycle import (
+    HAActiveCycle,
+)
+from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime import active_cycle_execution
+from custom_components.heima.v3.runtime.change_set_preview import (
+    stage_change_set_preview,
+)
+from custom_components.heima.v3.runtime.change_set_staging import (
+    decode_change_set,
+)
+from custom_components.heima.v3.runtime.divergence_hold import ConfirmedChannelTarget
+from custom_components.heima.v3.runtime.reaction_authority import (
+    ReactionAuthorityRequest,
+    ReactionAuthorityState,
+    ReactionIdentity,
+    freeze_reaction_authority,
+)
+from tests.v3.adapters.ha.test_first_start_change_set import (
+    _change_set,
+    _routine_change_set,
+    _states,
+    stage_first_start_change_set,
+)
+
+
+@pytest.mark.asyncio
+async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, monkeypatch):
+    path = tmp_path / "shared-writer.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="shared-writer-install",
+        change_set_fingerprint="shared-writer-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    host = runtime.writer_host
+    with connect(path) as connection:
+        connection.execute(
+            "INSERT INTO reaction_roots_v1 VALUES (?, ?, ?, ?)",
+            ("routine", "generation-1", "admin-1", "2026-10-31T10:00:00+00:00"),
+        )
+        connection.execute(
+            "INSERT INTO reaction_configurations_v1 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "generation-1",
+                "routine",
+                0,
+                "routine.actuation_bundle",
+                "1",
+                "fingerprint",
+                "plan",
+                "admin-1",
+                "2026-10-31T10:00:00+00:00",
+            ),
+        )
+    entered, release = asyncio.Event(), asyncio.Event()
+    original_wait = host.wait
+
+    async def held_wait(attempt):
+        if attempt.kind == "reaction_governance":
+            entered.set()
+            await release.wait()
+        return await original_wait(attempt)
+
+    monkeypatch.setattr(host, "wait", held_wait)
+    try:
+        promotion = asyncio.create_task(
+            runtime.command_reaction_authority(
+                ReactionAuthorityRequest(
+                    "promote",
+                    "promotion-concurrent",
+                    "correlation-1",
+                    "admin-1",
+                    "routine",
+                    "generation-1",
+                    None,
+                ),
+                is_admin=True,
+            )
+        )
+        await asyncio.wait_for(entered.wait(), 5)
+        cycle = asyncio.create_task(owner.run_once())
+        await asyncio.sleep(0)
+        release.set()
+        assert (await promotion).outcome == "applied"
+        await cycle
+        with connect(path) as connection:
+            assert (
+                connection.execute("SELECT COUNT(*) FROM cycle_commit_markers_v1").fetchone()[0] > 0
+            )
+    finally:
+        release.set()
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_routine_decision_uses_room_transition_and_casa_guard(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = _routine_change_set(power=True)
+    registry = stage_first_start_change_set(change_set, area_names={}, states=states)
+    preview = stage_change_set_preview(
+        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="routine-decision-install",
+        change_set_fingerprint="routine-decision-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await owner.run_once()
+        await owner.run_once()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        decisions = [
+            fact["value"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"].startswith("reaction.decision.")
+        ]
+        assert [item["outcome"] for item in decisions][-2:] == ["eligible", "not_triggered"]
+        assert all(item["execution_mode"] == "notification_only" for item in decisions)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_consented_entry_calls_light_once_and_later_divergence_holds(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = _routine_change_set(power=True)
+    registry = stage_first_start_change_set(change_set, area_names={}, states=states)
+    preview = stage_change_set_preview(
+        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="routine-apply-install",
+        change_set_fingerprint="routine-apply-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    initial = await runtime.frozen_reaction_authority()
+    reaction_id, generation_id, _ = initial.active_modes[0]
+    automatic = freeze_reaction_authority(
+        (
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            ),
+        ),
+        initial.layer5_generation_fingerprint,
+    )
+    authority_state = {"view": automatic}
+
+    async def authority_view():
+        return authority_state["view"]
+
+    runtime.frozen_reaction_authority = authority_view
+
+    class Services:
+        calls = []
+
+        async def async_call(self, domain, service, data, *, blocking, return_response):
+            self.calls.append((domain, service, data))
+            states.get("light.lamp").state = "on"
+
+    services = Services()
+    hass = SimpleNamespace(
+        states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await owner.run_once()
+        if owner._task is not None:
+            await owner._task
+        assert services.calls == [("light", "turn_on", {"entity_id": "light.lamp"})]
+        assert not owner._apply.has_pending(("lamp", "on_off"))
+        states.get("light.lamp").state = "off"
+        await owner.run_once()
+        assert len(owner.hold_admission_view().entries) == 1
+        assert len(services.calls) == 1
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "off"
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+        await owner.run_once()
+        assert len(services.calls) == 1
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        phases = [
+            fact["value"]["phase"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "actuator.target_lifecycle"
+        ]
+        assert phases == ["decision", "complete_observation"]
+        outcomes = [
+            fact["value"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "actuator.apply_outcome"
+        ]
+        assert [(item["physical_outcome"], item["call_outcome"]) for item in outcomes] == [
+            ("fully_confirmed", "completed")
+        ]
+        authority_state["view"] = freeze_reaction_authority(
+            (
+                (
+                    ReactionIdentity(reaction_id, generation_id, True),
+                    ReactionAuthorityState("disabled", False, True, "resident"),
+                ),
+            ),
+            initial.layer5_generation_fingerprint,
+        )
+        await owner.run_once()
+        assert owner.hold_admission_view().entries == ()
+        assert len(services.calls) == 1
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        facts = [json.loads(data)["fact"] for (data,) in rows]
+        assert [
+            fact["value"]["event"] for fact in facts if fact["fact_type"] == "manual_hold.lifecycle"
+        ][-1] == "invalidated"
+        assert [
+            fact["value"]["phase"]
+            for fact in facts
+            if fact["fact_type"] == "actuator.target_lifecycle"
+        ][-1] == "closed"
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("consented", "light_state", "stale_authority", "expected_admission"),
+    [
+        (False, "off", False, "not_reached"),
+        (True, "unavailable", False, "blocked"),
+        (True, "off", True, "admitted"),
+    ],
+)
+async def test_entry_fences_consent_observation_and_stale_authority(
+    tmp_path, consented, light_state, stale_authority, expected_admission
+):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("light.lamp").state = light_state
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = _routine_change_set(power=True)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="blocked-install",
+        change_set_fingerprint="blocked-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    initial = await runtime.frozen_reaction_authority()
+    reaction_id, generation_id, _ = initial.active_modes[0]
+    authority = freeze_reaction_authority(
+        (
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, consented, "resident"),
+            ),
+        ),
+        initial.layer5_generation_fingerprint,
+    )
+
+    async def authority_view():
+        return authority
+
+    runtime.frozen_reaction_authority = authority_view
+
+    class Services:
+        calls = 0
+
+        async def async_call(self, domain, service, data, *, blocking, return_response):
+            self.calls += 1
+
+    services = Services()
+    hass = SimpleNamespace(
+        states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        if stale_authority:
+            flush = owner._flush_pending_write
+
+            async def revoke_during_durable_commit():
+                retained = await flush()
+                runtime._reaction_authority_revision += 1
+                return retained
+
+            owner._flush_pending_write = revoke_during_durable_commit
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await owner.run_once()
+        assert services.calls == 0
+        with connect(path) as connection:
+            values = [
+                fact["value"]
+                for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
+                if (fact := json.loads(data)["fact"])["fact_type"].startswith("reaction.decision.")
+            ]
+        assert values[-1]["admission"] == expected_admission
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_service_completion_without_physical_match_times_out_then_late_match_anchors(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(active_cycle_execution, "LIGHT_CONFIRMATION_WINDOW", Window(0.05))
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = _routine_change_set(power=True)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="timeout-install",
+        change_set_fingerprint="timeout-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    initial = await runtime.frozen_reaction_authority()
+    reaction_id, generation_id, _ = initial.active_modes[0]
+    automatic = freeze_reaction_authority(
+        (
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            ),
+        ),
+        initial.layer5_generation_fingerprint,
+    )
+
+    async def authority_view():
+        return automatic
+
+    runtime.frozen_reaction_authority = authority_view
+
+    class Services:
+        calls = 0
+
+        async def async_call(self, domain, service, data, *, blocking, return_response):
+            self.calls += 1
+
+    services = Services()
+    hass = SimpleNamespace(
+        states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await owner.run_once()
+        await asyncio.sleep(0.08)
+        if owner._task is not None:
+            await owner._task
+        assert services.calls == 1
+        assert not owner._apply.has_pending(("lamp", "on_off"))
+        assert owner.hold_admission_view().entries == ()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        phases = [
+            fact["value"]["phase"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "actuator.target_lifecycle"
+        ]
+        assert phases == ["decision"]
+        outcomes = [
+            fact["value"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "actuator.apply_outcome"
+        ]
+        assert [(item["physical_outcome"], item["reason"]) for item in outcomes] == [
+            ("unconfirmed", "observation_timeout")
+        ]
+        states.get("light.lamp").state = "on"
+        await owner.run_once()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        phases = [
+            fact["value"]["phase"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "actuator.target_lifecycle"
+        ]
+        assert phases == ["decision", "complete_observation"]
+        assert services.calls == 1
+        with connect(path) as connection:
+            outcomes = [
+                json.loads(data)["fact"]["value"]
+                for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
+                if json.loads(data)["fact"]["fact_type"] == "actuator.apply_outcome"
+            ]
+        assert len(outcomes) == 1
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_confirmed_light_divergence_holds_then_expires_without_manual_claim(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    change_set = _change_set()
+    actuator_edit = next(item for item in change_set["edits"] if item["object_kind"] == "actuator")
+    actuator_edit["payload"]["hold_duration"] = 0.05
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="hold-install",
+        change_set_fingerprint="hold-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await owner.run_once()
+        channel = owner._normalizer._channels[("lamp", "on_off")]
+        owner.confirm_reaction_target(
+            ConfirmedChannelTarget(
+                "lamp",
+                "on_off",
+                "reaction-1",
+                "reaction-generation-1",
+                "activation-1",
+                "target-1",
+                (("power", "false"),),
+                channel.epoch_id,
+                channel.revision,
+                Window(0.05),
+            )
+        )
+        states.get("light.lamp").state = "on"
+        await owner.run_once()
+        assert len(owner.hold_admission_view().entries) == 1
+        await asyncio.sleep(0.08)
+        if owner._task is not None:
+            await owner._task
+        assert owner.hold_admission_view().entries == ()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        events = [
+            fact
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"] == "manual_hold.lifecycle"
+        ]
+        assert [event["value"]["event"] for event in events] == ["activated", "expired"]
+        assert events[0]["value"]["origin"] == "unknown"
+        assert events[0]["value"]["origin_evidence"] == "none"
+        assert not any(
+            json.loads(data)["fact"]["fact_type"] == "actuator.manual_control" for (data,) in rows
+        )
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_restart_drops_live_hold_and_first_light_observation_is_only_baseline(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    change_set = _change_set()
+    actuator = next(item for item in change_set["edits"] if item["object_kind"] == "actuator")
+    actuator["payload"]["hold_duration"] = 30
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="restart-hold-install",
+        change_set_fingerprint="restart-hold-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    first = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await first.run_once()
+        observed = first._normalizer.snapshot("lamp", "on_off")
+        assert observed is not None
+        first.confirm_reaction_target(
+            ConfirmedChannelTarget(
+                "lamp",
+                "on_off",
+                "routine",
+                "gen",
+                "activation",
+                "target",
+                (("power", "false"),),
+                observed.epoch_id,
+                observed.revision,
+                Window(30),
+            )
+        )
+        states.get("light.lamp").state = "on"
+        await first.run_once()
+        assert len(first.hold_admission_view().entries) == 1
+    finally:
+        await first.aclose()
+    second = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await second.run_once()
+        assert second.hold_admission_view().entries == ()
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        hold_events = [
+            json.loads(data)["fact"]["value"]["event"]
+            for (data,) in rows
+            if json.loads(data)["fact"]["fact_type"] == "manual_hold.lifecycle"
+        ]
+        assert hold_events == ["activated"]
+    finally:
+        await second.aclose()
+        await runtime.aclose()
