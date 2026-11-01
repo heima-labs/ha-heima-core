@@ -68,17 +68,19 @@ async def test_cutover_pushes_same_set_and_filters_targets_by_fingerprint(same):
             old_entry = prepare_critical_checkpoint_entries(old.observation_set, {})
             checkpoint.stage(old_entry)
             checkpoint.stage_targets(targets.snapshot())
-            first = checkpoint.dispatch_immediate(WHEN)
-            checkpoint.settle(first, await host.wait(first))
+            async with host.exclusive():
+                first = checkpoint.dispatch_immediate(WHEN)
+                checkpoint.settle(first, await host.wait(first))
             new = handoff("new", "fp-old" if same else "fp-new")
             new_entry = prepare_critical_checkpoint_entries(new.observation_set, {})
             RecoveryGenerationCutover(cycle, targets, checkpoint).apply(new, new_entry, None)
             assert cycle.observation_set is new.observation_set
             assert checkpoint.observation_set is new.observation_set
             assert len(targets.snapshot()) == int(same)
-            second = checkpoint.dispatch_tick(LATER)
-            assert second is not None
-            checkpoint.settle(second, await host.wait(second))
+            async with host.exclusive():
+                second = checkpoint.dispatch_tick(LATER)
+                assert second is not None
+                checkpoint.settle(second, await host.wait(second))
             with sqlite3.connect(path) as connection:
                 count = connection.execute(
                     "SELECT COUNT(*) FROM recovery_checkpoint_targets_v1"
@@ -97,16 +99,17 @@ async def test_unsettled_write_rejects_cutover_without_changing_any_owner(tmp_pa
         targets = RecoveryTargets((target(),))
         checkpoint = RecoveryCheckpointOwner(host, old.observation_set)
         checkpoint.stage(prepare_critical_checkpoint_entries(old.observation_set, {}))
-        attempt = checkpoint.dispatch_immediate(WHEN)
-        new = handoff("new", "fp-new")
-        with pytest.raises(RuntimeError, match="Settle the prior checkpoint"):
-            RecoveryGenerationCutover(cycle, targets, checkpoint).apply(
-                new, prepare_critical_checkpoint_entries(new.observation_set, {}), None
-            )
-        assert cycle.observation_set is old.observation_set
-        assert checkpoint.observation_set is old.observation_set
-        assert targets.snapshot() == (target(),)
-        checkpoint.settle(attempt, await host.wait(attempt))
+        async with host.exclusive():
+            attempt = checkpoint.dispatch_immediate(WHEN)
+            new = handoff("new", "fp-new")
+            with pytest.raises(RuntimeError, match="Settle the prior checkpoint"):
+                RecoveryGenerationCutover(cycle, targets, checkpoint).apply(
+                    new, prepare_critical_checkpoint_entries(new.observation_set, {}), None
+                )
+            assert cycle.observation_set is old.observation_set
+            assert checkpoint.observation_set is old.observation_set
+            assert targets.snapshot() == (target(),)
+            checkpoint.settle(attempt, await host.wait(attempt))
     finally:
         await host.aclose()
 

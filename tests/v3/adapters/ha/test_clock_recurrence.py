@@ -285,10 +285,11 @@ async def test_pending_audit_blocks_watermark_until_matched_sql_receipt(tmp_path
             connection.execute("CREATE TABLE accounted_audit (id INTEGER)").close()
             return TransactionResult(AccountedSQLResult((resolution,)), True)
 
-        attempt = inventory.dispatch(worker, "audit", (resolution,), write)
-        completion = await worker.wait(attempt)
-        assert completion.error is None
-        inventory.settle(worker, attempt, completion, retained=False)
+        async with worker.exclusive():
+            attempt = inventory.dispatch(worker, "audit", (resolution,), write)
+            completion = await worker.wait(attempt)
+            assert completion.error is None
+            inventory.settle(worker, attempt, completion, retained=False)
         source.wall, source.monotonic_ns = T131, 131_000_000_000
         timer.handles[-1].callback()
         await recurrence.wait_idle()

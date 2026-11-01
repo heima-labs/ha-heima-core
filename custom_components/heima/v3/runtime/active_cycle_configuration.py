@@ -1,0 +1,248 @@
+"""Pure registration and queue membership for one staged active cycle."""
+
+from dataclasses import dataclass
+from hashlib import sha256
+
+from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.fact_state import FactIdentityKey, state_identity_key
+from .actuator_channel_state_claims import actuator_channel_state_claims
+from .actuator_staging import ActuatorDefinition
+from .change_set_preview import ChangeSetPreview
+from .fusion_staging import FusionRule
+from .history_view_requirement_staging import EventBufferStream
+from .producer_staging import StaticStateClaim
+from .queue_loss import LossStreamBinding
+from .reaction_decision_claims import reaction_decision_claims
+from .read_binding_inventory import StagedReadBindingInventory
+from .routine_decision import RoutinePlan, load_routine_plans
+from .semantic_dag_staging import SemanticDAGNode
+from .semantic_transition_event_declarations import casa_transition_event_declarations
+from .sensor_staging import SensorDefinition
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveCycleConfiguration:
+    sensors: tuple[SensorDefinition, ...]
+    actuators: tuple[ActuatorDefinition, ...]
+    fusion_rules: tuple[FusionRule, ...]
+    semantic_nodes: tuple[SemanticDAGNode, ...]
+    channel_claims: tuple[StaticStateClaim, ...]
+    event_streams: tuple[EventBufferStream, ...]
+    routine_plans: tuple[RoutinePlan, ...]
+    decision_claims: dict[str, StaticStateClaim]
+    decision_keys: tuple[FactIdentityKey, ...]
+    semantic_keys: tuple[FactIdentityKey, ...]
+    layer2_keys: tuple[FactIdentityKey, ...]
+    channel_binding_ids: tuple[str, ...]
+    baseline_keys: tuple[FactIdentityKey, ...]
+    inventory: StagedReadBindingInventory
+    bindings: tuple[LossStreamBinding, ...]
+
+
+def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleConfiguration:
+    """Freeze exact state/event streams and baseline identities before HA activation."""
+    sensors = preview.registry.sensors.sensors
+    actuators = preview.registry.actuators.actuators
+    routine_plans = load_routine_plans(preview.records[3])
+    staged_decision_claims = reaction_decision_claims(preview.records[3])
+    decision_claims = {
+        plan.reaction_id: next(
+            claim
+            for claim in staged_decision_claims
+            if claim.fact_type
+            == "reaction.decision." + sha256(canonical_json_bytes([plan.reaction_id])).hexdigest()
+        )
+        for plan in routine_plans
+    }
+    decision_keys = tuple(
+        state_identity_key(claim.fact_type, claim.where) for claim in staged_decision_claims
+    )
+    semantic_keys = tuple(
+        state_identity_key(claim.fact_type, claim.where) for claim in preview.semantic.state_claims
+    )
+    layer2_keys = tuple(
+        state_identity_key(claim.fact_type, claim.where)
+        for claim in preview.registry.producers.state_claims
+    )
+    channel_claims = actuator_channel_state_claims(preview.registry.actuators)
+    channel_binding_ids = tuple(
+        "actuator:" + actuator.actuator_id + ":" + channel.controlled_channel
+        for actuator in actuators
+        for channel in actuator.channels
+    )
+    fusion_rules = preview.registry.fusions.rules
+    semantic_nodes = tuple(
+        node
+        for node in preview.semantic.dag.ordered_nodes
+        if node.output.fact_type == "occupancy" and node.output.where.scope in ("room", "casa")
+    )
+    baseline_keys = tuple(
+        dict.fromkeys(
+            [
+                *(state_identity_key(sensor.fact_type, sensor.where) for sensor in sensors),
+                *(state_identity_key(claim.fact_type, claim.where) for claim in channel_claims),
+                *(state_identity_key(rule.produces, rule.where) for rule in fusion_rules),
+                *(
+                    state_identity_key(node.output.fact_type, node.output.where)
+                    for node in semantic_nodes
+                ),
+                *decision_keys,
+            ]
+        )
+    )
+    manual_streams = tuple(
+        EventBufferStream("actuator.manual_control", actuator.where)
+        for actuator in actuators
+        if actuator.channels
+    )
+    hold_streams = tuple(
+        EventBufferStream("manual_hold.lifecycle", where)
+        for where in sorted(
+            {actuator.where for actuator in actuators if actuator.channels},
+            key=lambda location: location.key,
+        )
+    )
+    target_streams = tuple(
+        EventBufferStream("actuator.target_lifecycle", where)
+        for where in sorted(
+            {actuator.where for actuator in actuators if actuator.channels},
+            key=lambda location: location.key,
+        )
+    )
+    apply_streams = tuple(
+        EventBufferStream("actuator.apply_outcome", where)
+        for where in sorted(
+            {actuator.where for actuator in actuators if actuator.channels},
+            key=lambda location: location.key,
+        )
+    )
+    event_streams = tuple(
+        sorted(
+            {
+                *manual_streams,
+                *hold_streams,
+                *target_streams,
+                *apply_streams,
+                *(
+                    EventBufferStream(event.fact_type, event.where)
+                    for event in casa_transition_event_declarations(
+                        preview.semantic.transition_adapters
+                    )
+                ),
+            },
+            key=repr,
+        )
+    )
+    inventory = StagedReadBindingInventory(
+        preview.producers.manifest.composed_generation_id,
+        tuple(sensor.sensor_input.read for sensor in sensors),
+    )
+    bindings = (
+        *(
+            LossStreamBinding(
+                "sensor." + sha256(canonical_json_bytes(sensor.sensor_id)).hexdigest(),
+                "state",
+                sensor.fact_type,
+                sensor.where,
+            )
+            for sensor in sensors
+        ),
+        *(
+            LossStreamBinding(
+                "channel." + claim.fact_type.removeprefix("actuator.channel_state."),
+                "state",
+                claim.fact_type,
+                claim.where,
+            )
+            for claim in channel_claims
+        ),
+        *(
+            LossStreamBinding(
+                "manual." + sha256(canonical_json_bytes(stream.where.key)).hexdigest(),
+                "event",
+                stream.fact_type,
+                stream.where,
+            )
+            for stream in manual_streams
+        ),
+        *(
+            LossStreamBinding(
+                "hold." + sha256(canonical_json_bytes(stream.where.key)).hexdigest(),
+                "event",
+                stream.fact_type,
+                stream.where,
+            )
+            for stream in hold_streams
+        ),
+        *(
+            LossStreamBinding(
+                "target." + sha256(canonical_json_bytes(stream.where.key)).hexdigest(),
+                "event",
+                stream.fact_type,
+                stream.where,
+            )
+            for stream in target_streams
+        ),
+        *(
+            LossStreamBinding(
+                "apply." + sha256(canonical_json_bytes(stream.where.key)).hexdigest(),
+                "event",
+                stream.fact_type,
+                stream.where,
+            )
+            for stream in apply_streams
+        ),
+        *(
+            LossStreamBinding(
+                "fusion." + rule.fusion_id,
+                "state",
+                rule.produces,
+                rule.where,
+            )
+            for rule in fusion_rules
+        ),
+        *(
+            LossStreamBinding(
+                "semantic." + node.resolver_id,
+                "state",
+                node.output.fact_type,
+                node.output.where,
+            )
+            for node in semantic_nodes
+        ),
+        *(
+            LossStreamBinding(
+                "reaction_decision." + plan.reaction_id,
+                "state",
+                decision_claims[plan.reaction_id].fact_type,
+                plan.subject,
+            )
+            for plan in routine_plans
+        ),
+        *(
+            LossStreamBinding(
+                "semantic_event." + event.fact_type,
+                "event",
+                event.fact_type,
+                event.where,
+            )
+            for event in casa_transition_event_declarations(preview.semantic.transition_adapters)
+        ),
+    )
+    return ActiveCycleConfiguration(
+        sensors,
+        actuators,
+        fusion_rules,
+        semantic_nodes,
+        channel_claims,
+        event_streams,
+        routine_plans,
+        decision_claims,
+        decision_keys,
+        semantic_keys,
+        layer2_keys,
+        channel_binding_ids,
+        baseline_keys,
+        inventory,
+        bindings,
+    )

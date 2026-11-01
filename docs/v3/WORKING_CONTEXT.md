@@ -47,16 +47,27 @@ test-only/no-production-importer and guard counts before/after; no increase.
 Focused → full V3 once → scoped mutmut → commit. Pure relocation uses C-05
 exemption. After final commit, one isolated lab smoke and full cleanup.
 
-WIP commit `73684be7` records the first writer lease change and names unrun
-gates. Since that commit, direct storage tests now hold host.exclusive() across
-dispatch→wait→settle. `InFlightEvictionOwner.dispatch_next()` clears its
-read-only probe handle when cancelled; the host lease joins and settles the
-abandoned probe before retry. All 1,001 storage tests pass with seed 3145;
-Ruff passes. Active-cycle refactor has not started. Full V3 suite, mypy,
-scoped mutmut, final commit and lab have not run. Economy remains 684 guards,
-26 no-production-importer modules, 69 test-only reachable. Current changes
-are committed in the second I4r WIP (one storage owner and 17 storage test
-files). Worktree is clean at this checkpoint; resume from the two WIP commits.
+Writer lease work is saved in WIP commits `73684be7` and `22e19482`.
+Storage tests use `host.exclusive()` across dispatch→wait→settle; cancelled
+read-only eviction probes clear their owner handle after host settlement.
+The 1,001 focused storage tests pass with seed 3145.
+
+Current uncommitted active-cycle refactor: `active_cycle.py` is 345 lines.
+Runtime configuration, persistence, and execution modules now own the non-HA
+registration/queue/baseline, durable retry, Fusion/semantic, decision and
+admission paths. The adapter owns HA reads, subscription, timers and calls.
+One runtime baseline test was added; the existing 37 active-cycle tests remain
+HA integration tests. Focused active/clock/Recovery tests: 58 passed; runtime
+baseline: 1 passed. Mypy (297 V3 source files), Ruff and code-economy pass.
+Economy before/after: 684 guards, 26 no-production-importer modules, 69
+test-only reachable. First full suite found seven old tests dispatching without
+the now-mandatory writer lease (4,621 passed); those tests were migrated and
+their focused group is green (29 passed). Repeat full suite passed (4,628).
+Scoped mutmut: writer lease exit/dispatch 90 killed, 12 equivalent or unchanged
+survivors; eviction dispatch_next 230 killed, 58 survivors on unchanged lines,
+none on the changed cancellation cleanup. Relocated active-cycle logic has
+C-05 exemption. Then active-cycle commit, startup
+refactor and lab smoke. No lab credentials are active.
 
 ## Next slices
 

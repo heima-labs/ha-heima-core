@@ -1,0 +1,899 @@
+"""Run one staged generation through intake, decision, commit, and apply."""
+
+import logging
+from abc import ABC, abstractmethod
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import timedelta
+from hashlib import sha256
+from time import monotonic
+from typing import Protocol
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.fact_state import FactIdentityKey, state_identity_key
+from ..contracts.house_facts import HouseFact
+from ..contracts.instants import EvidenceInstant, format_instant, parse_instant
+from ..contracts.location import Location, location_key_json
+from ..contracts.recovery_view import RecoveryCycleClassification, freeze_recovery_view
+from ..contracts.timing import AtJob, Window
+from ..storage.accounting_inventory import AccountingInventory
+from ..storage.active_cycle_queue_owner import ActiveCycleQueueOwner
+from ..storage.clock_gap_owner import ClockGapOwner
+from ..storage.global_closure_sequence import GlobalClosureSequence
+from .active_cycle_configuration import ActiveCycleConfiguration
+from .active_cycle_persistence import ActiveCyclePersistenceOwner
+from .active_intake import collect_active_intake
+from .actuator_observation_edge import (
+    ActuatorObservationEdgeNormalizer,
+    NormalizedActuatorObservationEdge,
+)
+from .apply_outcome_event import emit_apply_outcome
+from .calendar_timeline import CalendarTimeline
+from .change_set_preview import ChangeSetPreview
+from .core_formula_bootstrap import build_core_formula_registry
+from .cycle_runner import CycleLease, Layer01CycleRunner
+from .divergence_hold import (
+    ChannelKey,
+    ConfirmedChannelTarget,
+    DivergenceHoldManager,
+    HoldAdmissionView,
+)
+from .divergence_hold_event import emit_hold_transition
+from .event_buffer import EventOccurrenceBuffer
+from .event_claim_admission import (
+    EventClaimAdmission,
+    ProducerDiagnosticLedger,
+)
+from .fact_retry_queue import FactRetryQueue
+from .frozen_calendar_view import freeze_calendar_view
+from .frozen_history_view import freeze_history_view
+from .fusion_cycle import FusionCycleOwner
+from .fusion_stability import FusionDeadline
+from .fusion_step import InputProducer
+from .in_process_continuity import InProcessContinuity
+from .intake_evidence import CompleteIntakeEvidence
+from .previous_cycle import PreviousCycleOwner
+from .producer_staging import StaticStateClaim
+from .queue_loss import GlobalQueueLoss, LossStreamBinding
+from .reaction_authority import FrozenReactionAuthorityView
+from .read_binding_inventory import StagedReadBindingInventory, StagedSensorRead
+from .routine_apply import (
+    LIGHT_CONFIRMATION_WINDOW,
+    RoutineApplyOwner,
+    RoutineApplyStep,
+    confirmed_target,
+    prepare_routine_step,
+)
+from .routine_decision import (
+    CommandLease,
+    RoutinePlan,
+    StateTransitionInput,
+    evaluate_routine,
+    freeze_command_ownership_view,
+    freeze_decision_snapshot,
+)
+from .semantic_casa_transition_cycle import CasaTransitionEpisodeOwner
+from .semantic_occupancy_cycle import resolve_physical_occupancy_cycle
+from .state_acceptance import (
+    AcceptedStateTransition,
+    AppendOrder,
+    CompletedCycleBoundary,
+    StateAcceptanceCoordinator,
+    StateCycleContext,
+)
+from .state_buffer import StateTransitionBuffer
+from .state_producers import FixedSourceStateProducer, PreparedStateProducerGeneration
+from .target_lifecycle_event import emit_target_lifecycle
+from .timing import AtJobScheduler
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class ActiveCycleAuthorityPort(Protocol):
+    @property
+    def active_composition(self) -> ChangeSetPreview | None: ...
+
+    @property
+    def reaction_authority_revision(self) -> int: ...
+
+    async def frozen_reaction_authority(self) -> FrozenReactionAuthorityView: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveCycleReadBindings:
+    read_sensor: Callable[[StagedSensorRead], bool]
+    channel_results: tuple[tuple[str, bool], ...]
+    reassert_baseline: Callable[
+        [FactIdentityKey, StateCycleContext, Callable[[HouseFact, AppendOrder], bool]], None
+    ]
+
+
+class LightApplyPort(Protocol):
+    async def apply(self, step: RoutineApplyStep) -> None: ...
+
+
+class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
+    """Own non-HA cycle ordering and admission using explicit read/apply ports."""
+
+    _authority_source: ActiveCycleAuthorityPort
+    _preview: ChangeSetPreview
+    _routine_plans: tuple[RoutinePlan, ...]
+    _runner: Layer01CycleRunner
+    _bindings: tuple[LossStreamBinding, ...]
+    _event_claims: EventClaimAdmission
+    _event_buffer: EventOccurrenceBuffer
+    _continuity: InProcessContinuity
+    _coordinator: StateAcceptanceCoordinator
+    _actuator_generation_fingerprint: str
+    _holds: DivergenceHoldManager
+    _target_anchors: dict[ChannelKey, RoutineApplyStep]
+    _scheduler: AtJobScheduler
+    _apply: RoutineApplyOwner
+    _apply_deadlines: dict[ChannelKey, str]
+    _apply_due: list[tuple[ChannelKey, str]]
+    _hold_due: list[tuple[ChannelKey, str]]
+    _normalizer: ActuatorObservationEdgeNormalizer
+    _channel_binding_ids: tuple[str, ...]
+    _fusion: FusionCycleOwner | None
+    _semantic_ports: dict[tuple[str, Location], FixedSourceStateProducer]
+    _decision_ports: dict[str, FixedSourceStateProducer]
+    _casa_episodes: CasaTransitionEpisodeOwner | None
+    _light_service: LightApplyPort | None
+    _decision_claims: dict[str, StaticStateClaim]
+    _layer2_keys: tuple[FactIdentityKey, ...]
+    _semantic_keys: tuple[FactIdentityKey, ...]
+    _closed: bool
+
+    @abstractmethod
+    def _finish_clock(self, tick) -> None: ...
+
+    @abstractmethod
+    def _request_deadline(self, fusion_id: str, deadline: FusionDeadline) -> None: ...
+
+    @abstractmethod
+    def _source_healthy(self) -> bool: ...
+    @abstractmethod
+    def _live_power(self, step: RoutineApplyStep) -> bool | None: ...
+    @abstractmethod
+    def _read_active(self) -> PreparedStateProducerGeneration | None: ...
+    @abstractmethod
+    def _current_inventory(self) -> StagedReadBindingInventory: ...
+    @abstractmethod
+    def _hold_deadline(self, key: ChannelKey, hold_id: str) -> None: ...
+    @abstractmethod
+    def _apply_deadline(self, key: ChannelKey, apply_step_id: str) -> None: ...
+    @abstractmethod
+    def request_cycle(self) -> None: ...
+    @abstractmethod
+    def _read_cycle_inputs(
+        self,
+        lease: CycleLease,
+        batch: ActiveCycleQueueOwner,
+        on_changed_edge: Callable[[NormalizedActuatorObservationEdge], None],
+        on_observation_lost: Callable[[str, str], None],
+        forward: Callable[[AcceptedStateTransition], None],
+        *,
+        read_actuators: bool,
+    ) -> ActiveCycleReadBindings: ...
+
+    def _initialize_cycle_state(
+        self,
+        config: ActiveCycleConfiguration,
+        open_global_epoch: tuple[str, GlobalQueueLoss] | None,
+        latest_global_epoch: tuple[str, GlobalQueueLoss] | None,
+        current_baseline_identity_keys: frozenset[tuple[str, str]],
+    ) -> None:
+        sensors = config.sensors
+        actuators = config.actuators
+        fusion_rules = config.fusion_rules
+        semantic_nodes = config.semantic_nodes
+        channel_claims = config.channel_claims
+        event_streams = config.event_streams
+        self._routine_plans = config.routine_plans
+        self._decision_claims = config.decision_claims
+        self._decision_keys = config.decision_keys
+        self._semantic_keys = config.semantic_keys
+        self._layer2_keys = config.layer2_keys
+        self._channel_binding_ids = config.channel_binding_ids
+        self._baseline_keys = config.baseline_keys
+        self._inventory = config.inventory
+        self._bindings = config.bindings
+        self._queue = FactRetryQueue(
+            self._bindings,
+            capacity_bytes=32 * 1024 * 1024,
+            acknowledged_global_loss=(
+                open_global_epoch[1] if open_global_epoch is not None else None
+            ),
+        )
+        self._buffer = StateTransitionBuffer(
+            {state_identity_key(sensor.fact_type, sensor.where): Window(900) for sensor in sensors}
+            | {
+                state_identity_key(claim.fact_type, claim.where): Window(900)
+                for claim in channel_claims
+            }
+            | {state_identity_key(rule.produces, rule.where): Window(900) for rule in fusion_rules}
+            | {
+                state_identity_key(node.output.fact_type, node.output.where): Window(900)
+                for node in semantic_nodes
+            }
+            | {key: Window(900) for key in self._decision_keys}
+        )
+        self._event_buffer = EventOccurrenceBuffer(
+            {stream: Window(900) for stream in event_streams}
+        )
+        self._continuity = InProcessContinuity(
+            event_streams,
+            generation_id=self._preview.producers.manifest.composed_generation_id,
+        )
+        self._event_diagnostics = ProducerDiagnosticLedger()
+        self._event_claims = EventClaimAdmission(
+            self._preview.producers.composition, self._event_diagnostics
+        )
+        self._normalizer = ActuatorObservationEdgeNormalizer()
+        self._actuator_generation_fingerprint = sha256(
+            canonical_json_bytes(
+                tuple(sorted(self._preview.registry.actuators.semantic_fingerprints.items()))
+            )
+        ).hexdigest()
+        self._holds = DivergenceHoldManager(
+            frozenset(
+                (actuator.actuator_id, channel.controlled_channel)
+                for actuator in actuators
+                for channel in actuator.channels
+            ),
+            self._actuator_generation_fingerprint,
+        )
+        self._hold_due: list[tuple[ChannelKey, str]] = []
+        self._apply = RoutineApplyOwner()
+        self._apply_due: list[tuple[ChannelKey, str]] = []
+        self._apply_deadlines: dict[ChannelKey, str] = {}
+        self._target_anchors: dict[ChannelKey, RoutineApplyStep] = {}
+        self._accounting = AccountingInventory()
+        self._run_id = uuid4().hex
+        self._epoch_number = 1
+        self._epoch_id = (
+            open_global_epoch[0] if open_global_epoch is not None else self._run_id + "-overflow-1"
+        )
+        self._baseline_epoch_id = (
+            latest_global_epoch[0] if latest_global_epoch is not None else None
+        )
+        self._baseline_loss: GlobalQueueLoss | None = (
+            latest_global_epoch[1] if latest_global_epoch is not None else None
+        )
+        self._seeded_keys: set[FactIdentityKey] = {
+            key
+            for key in self._baseline_keys
+            if (key.fact_type, location_key_json(key.where)) in current_baseline_identity_keys
+        }
+        self._seed_cursor = 0
+        self._global_closure: GlobalClosureSequence | None = None
+        self._global_closure_failed = False
+        self._gaps = ClockGapOwner(self._run_id, self._accounting, self._writer_host)
+        self._pending = False
+        self._blocked = False
+        self._closed = False
+        self._closing_intake: CompleteIntakeEvidence | None = None
+        self._interruption_closed = False
+        self._last_complete_intake: CompleteIntakeEvidence | None = None
+        self._pending_write: (
+            tuple[
+                ActiveCycleQueueOwner,
+                CompletedCycleBoundary,
+                CompleteIntakeEvidence | None,
+                bool,
+            ]
+            | None
+        ) = None
+        self._gap_retry_failed = False
+        self._batch_retry_failed = False
+
+    def _initialize_cycle_execution(
+        self,
+        config: ActiveCycleConfiguration,
+        durable_clock_floor: EvidenceInstant | None,
+        durable_cycle_id_floor: int,
+    ) -> None:
+        sensors = config.sensors
+        fusion_rules = config.fusion_rules
+        semantic_nodes = config.semantic_nodes
+        self._coordinator = StateAcceptanceCoordinator(
+            self._read_active,
+            lambda errors: _LOGGER.warning("Heima V3 state admission diagnostics: %s", errors),
+            last_cycle_when=durable_clock_floor,
+            last_cycle_id=durable_cycle_id_floor,
+        )
+        previous_keys = tuple(
+            dict.fromkeys(
+                [
+                    *(
+                        state_identity_key(rule.produces, rule.where)
+                        for rule in fusion_rules
+                        if any(ref.previous_cycle for ref in rule.inputs)
+                    ),
+                    *(plan.trigger_key for plan in self._routine_plans),
+                ]
+            )
+        )
+        self._runner = Layer01CycleRunner(
+            self._clock,
+            self._coordinator,
+            PreviousCycleOwner(previous_keys),
+            self._finish_clock,
+        )
+        self._cycle_batch: ActiveCycleQueueOwner | None = None
+        self._deadlines: list[tuple[str, FusionDeadline]] = []
+        self._fusion: FusionCycleOwner | None = None
+        self._semantic_ports = {
+            (node.output.fact_type, node.output.where): self._preview.producers.bind(
+                node.output, self._read_active
+            )
+            for node in semantic_nodes
+        }
+        self._decision_ports = {
+            reaction_id: self._preview.producers.bind(claim, self._read_active)
+            for reaction_id, claim in self._decision_claims.items()
+        }
+        self._casa_episodes = (
+            CasaTransitionEpisodeOwner(self._preview.semantic)
+            if self._preview.semantic.transition_adapters
+            else None
+        )
+        if fusion_rules:
+            input_ports: dict[tuple[str, Location], InputProducer] = {
+                (sensor.fact_type, sensor.where): self._preview.producers.bind(
+                    StaticStateClaim(sensor.fact_type, sensor.where, "layer2.registry"),
+                    self._read_active,
+                )
+                for sensor in sensors
+            }
+            output_ports = {
+                rule.fusion_id: self._preview.producers.bind_variable(
+                    StaticStateClaim(rule.produces, rule.where, "layer2.registry"),
+                    self._read_active,
+                )
+                for rule in fusion_rules
+            }
+            input_ports.update(
+                {(rule.produces, rule.where): output_ports[rule.fusion_id] for rule in fusion_rules}
+            )
+            self._fusion = FusionCycleOwner(
+                self._preview.registry.fusions,
+                states=self._coordinator,
+                scheduler=self._scheduler,
+                input_producers=input_ports,
+                output_producers=output_ports,
+                formulas=build_core_formula_registry(),
+                forward=self._forward_fusion,
+                on_deadline=self._request_deadline,
+            )
+
+    def hold_admission_view(self) -> HoldAdmissionView:
+        """Freeze live hold admission before the decision barrier."""
+        return self._holds.view()
+
+    def confirm_reaction_target(self, target: ConfirmedChannelTarget) -> None:
+        """Install an I4f physically confirmed current-generation target."""
+        self._holds.confirm(target)
+
+    async def _run_once_locked(self, *, deadline: tuple[str, FusionDeadline] | None = None) -> None:
+        if self._closed or self._blocked:
+            raise RuntimeError("Active Sensor cycle is closed or blocked")
+        if self._pending_write is not None and not await self._flush_pending_write():
+            return
+        if not await self._try_global_close():
+            return
+        authority_view = (
+            await self._authority_source.frozen_reaction_authority()
+            if self._routine_plans
+            else None
+        )
+        baseline_target = self._next_baseline_target() if deadline is None else None
+        lease = self._runner.begin("ha-cycle-" + uuid4().hex)
+        batch = ActiveCycleQueueOwner(
+            self._queue,
+            self._accounting,
+            self._writer_host,
+            self._bindings,
+            run_id=self._run_id,
+            cycle_id=lease.state.cycle_id,
+            epoch_id=self._epoch_id,
+            baseline_epoch_id=self._baseline_epoch_id,
+            baseline_loss=self._baseline_loss,
+            pending_baseline_keys=frozenset(
+                key for key in self._baseline_keys if key not in self._seeded_keys
+            ),
+        )
+        self._cycle_batch = batch
+
+        try:
+            hold_ingress = batch.bind_event_ingress(
+                cycle=lease.state,
+                coordinator=self._coordinator,
+                claims=self._event_claims,
+                buffer=self._event_buffer,
+                continuity=self._continuity,
+                producer_id="layer0.divergence_hold",
+            )
+            target_ingress = batch.bind_event_ingress(
+                cycle=lease.state,
+                coordinator=self._coordinator,
+                claims=self._event_claims,
+                buffer=self._event_buffer,
+                continuity=self._continuity,
+                producer_id="layer5.target_evidence",
+            )
+            apply_ingress = batch.bind_event_ingress(
+                cycle=lease.state,
+                coordinator=self._coordinator,
+                claims=self._event_claims,
+                buffer=self._event_buffer,
+                continuity=self._continuity,
+                producer_id="layer5.apply_outcome",
+            )
+
+            def emit_target(step, phase, *, observed_when=None, **kwargs) -> None:
+                emit_target_lifecycle(
+                    step,
+                    phase,
+                    actuators=self._preview.registry.actuators,
+                    ingress=target_ingress,
+                    correlation_id=lease.state.correlation_id,
+                    when=lease.tick.when if observed_when is None else observed_when,
+                    **kwargs,
+                )
+
+            def emit_hold(change) -> None:
+                emit_hold_transition(
+                    change,
+                    actuators=self._preview.registry.actuators,
+                    ingress=hold_ingress,
+                    correlation_id=lease.state.correlation_id,
+                    actuator_generation_fingerprint=self._actuator_generation_fingerprint,
+                )
+
+            if authority_view is not None:
+                modes = {
+                    reaction_id: (generation_id, mode)
+                    for reaction_id, generation_id, mode in authority_view.active_modes
+                }
+                for key, anchor in tuple(sorted(self._target_anchors.items())):
+                    if modes.get(anchor.reaction_id) == (
+                        anchor.configuration_generation_id,
+                        "automatic",
+                    ):
+                        continue
+                    change = self._holds.invalidate(key, lease.tick.when, "authority_revoked")
+                    if change is not None:
+                        emit_hold(change)
+                        self._scheduler.cancel("layer0.divergence_hold", change.entry.hold_id)
+                    emit_target(anchor, "closed", close_reason="authority_revoked")
+                    del self._target_anchors[key]
+                for step in (*self._apply.pending_steps(), *self._apply.timed_out_steps()):
+                    if modes.get(step.reaction_id) == (
+                        step.configuration_generation_id,
+                        "automatic",
+                    ):
+                        continue
+                    self._apply.revoke(step.key)
+                    self._apply_deadlines.pop(step.key, None)
+                    self._scheduler.cancel("layer5.pending_apply", step.apply_step_id)
+                    emit_target(step, "closed", close_reason="authority_revoked")
+
+            due_holds = dict(self._hold_due)
+            self._hold_due.clear()
+            due_applies = dict(self._apply_due)
+            self._apply_due.clear()
+
+            def expire_hold(key: ChannelKey, hold_id: str) -> None:
+                change = self._holds.expire(key, hold_id, lease.tick.when)
+                if change is not None:
+                    emit_hold(change)
+                due_holds.pop(key, None)
+
+            def expire_apply(key: ChannelKey, apply_step_id: str) -> None:
+                self._apply.expire(key, apply_step_id)
+                self._apply_deadlines.pop(key, None)
+                due_applies.pop(key, None)
+
+            def on_changed_edge(edge) -> None:
+                key = (edge.actuator_id, edge.controlled_channel)
+                hold_id = due_holds.get(key)
+                if hold_id is not None:
+                    active = next(
+                        (item for item in self._holds.view().entries if item.key == key), None
+                    )
+                    if active is not None and edge.when >= active.expires_at:
+                        expire_hold(key, hold_id)
+                apply_id = due_applies.get(key)
+                if apply_id is not None and edge.when > self._apply_deadlines.get(key, ""):
+                    expire_apply(key, apply_id)
+                consumed, confirmed_step, terminal_id = self._apply.observe(edge)
+                if terminal_id is not None:
+                    self._scheduler.cancel("layer5.pending_apply", terminal_id)
+                    self._apply_deadlines.pop(key, None)
+                    due_applies.pop(key, None)
+                if confirmed_step is not None:
+                    self._holds.confirm(confirmed_target(confirmed_step, edge.revision))
+                    self._target_anchors[confirmed_step.key] = confirmed_step
+                    emit_target(
+                        confirmed_step,
+                        "complete_observation",
+                        observed_when=edge.when,
+                        linked_edge_id=edge.edge_id,
+                    )
+                if consumed:
+                    return
+                change = self._holds.observe(edge)
+                if change is None:
+                    return
+                emit_hold(change)
+                if change.event == "activated":
+                    reading = self._clock.read_execution()
+                    self._scheduler.register(
+                        AtJob(
+                            change.entry.hold_id,
+                            "layer0.divergence_hold",
+                            change.entry.expires_at,
+                            "hold_expiry",
+                            "elapsed",
+                        ),
+                        reading,
+                        lambda _job: self._hold_deadline(change.entry.key, change.entry.hold_id),
+                    )
+                else:
+                    self._scheduler.cancel("layer0.divergence_hold", change.entry.hold_id)
+
+            def on_observation_lost(actuator_id: str, controlled_channel: str) -> None:
+                pending = self._apply.observation_lost((actuator_id, controlled_channel))
+                self._apply_deadlines.pop((actuator_id, controlled_channel), None)
+                due_applies.pop((actuator_id, controlled_channel), None)
+                if pending is not None:
+                    self._scheduler.cancel("layer5.pending_apply", pending.step.apply_step_id)
+                    emit_target(pending.step, "closed", close_reason="observation_break")
+                anchor = self._target_anchors.pop((actuator_id, controlled_channel), None)
+                if anchor is not None:
+                    emit_target(anchor, "closed", close_reason="observation_break")
+                change = self._holds.observation_lost(
+                    (actuator_id, controlled_channel), lease.tick.when
+                )
+                if change is not None:
+                    self._scheduler.cancel("layer0.divergence_hold", change.entry.hold_id)
+                    emit_hold(change)
+
+            def forward(transition) -> None:
+                self._buffer.append(transition)
+                batch.admit_state(transition)
+
+            intake: CompleteIntakeEvidence | None = None
+            dispatch_steps: list[RoutineApplyStep] = []
+            authority_revision = self._authority_source.reaction_authority_revision
+            if deadline is None and not self._source_healthy():
+                raise ValueError("HA source health is invalid before intake")
+            reads = self._read_cycle_inputs(
+                lease,
+                batch,
+                on_changed_edge,
+                on_observation_lost,
+                forward,
+                read_actuators=deadline is None,
+            )
+            for key, hold_id in tuple(due_holds.items()):
+                expire_hold(key, hold_id)
+            for key, apply_step_id in tuple(due_applies.items()):
+                expire_apply(key, apply_step_id)
+            for outcome in self._apply.take_outcomes():
+                emit_apply_outcome(
+                    outcome,
+                    actuators=self._preview.registry.actuators,
+                    ingress=apply_ingress,
+                    correlation_id=lease.state.correlation_id,
+                    when=lease.tick.when,
+                )
+            if deadline is None:
+                hold_view = self._holds.view()
+                intake = collect_active_intake(
+                    cycle_id=lease.state.cycle_id,
+                    capture_barrier=lambda: self._runner.capture_after_intake(lease),
+                    current_inventory=self._current_inventory,
+                    read_sensor=reads.read_sensor,
+                    source_health=self._source_healthy,
+                    other_binding_ids=self._channel_binding_ids,
+                    other_results=reads.channel_results,
+                )
+            else:
+                hold_view = self._holds.view()
+                self._runner.capture_after_intake(lease)
+            fusion = self._fusion
+            if fusion is not None:
+                reading = lease.tick.comparison.execution_clock
+                assert reading is not None
+                result = fusion.run(
+                    lease.state,
+                    lease.previous,
+                    now_seconds=monotonic(),
+                    clock=reading,
+                    callback=None if deadline is None else deadline[1],
+                    fusion_id=None if deadline is None else deadline[0],
+                    baseline_target=baseline_target if deadline is None else None,
+                    can_admit_baseline=batch.can_admit_baseline,
+                )
+                if result.unrepresentable or result.producer_contract_violations:
+                    _LOGGER.warning("Heima V3 Fusion diagnostics: %s", result)
+            if self._semantic_ports:
+                episode_owner = self._casa_episodes
+                on_casa_state: Callable[[str, str | None, float | None], None] | None = None
+                if episode_owner is not None:
+                    semantic_ingress = batch.bind_event_ingress(
+                        cycle=lease.state,
+                        coordinator=self._coordinator,
+                        claims=self._event_claims,
+                        buffer=self._event_buffer,
+                        continuity=self._continuity,
+                        producer_id="layer4.semantic_resolver",
+                    )
+
+                    def emit_casa_state(
+                        resolver_id: str, value: str | None, confidence: float | None
+                    ) -> None:
+                        episode_owner.observe(
+                            resolver_id,
+                            value,
+                            confidence,
+                            cycle=lease.state,
+                            ingress=semantic_ingress,
+                        )
+
+                    on_casa_state = emit_casa_state
+                resolve_physical_occupancy_cycle(
+                    self._preview.semantic,
+                    self._coordinator,
+                    lease.state,
+                    self._semantic_ports,
+                    self._forward_fusion,
+                    baseline_target=baseline_target if deadline is None else None,
+                    can_admit_baseline=batch.can_admit_baseline,
+                    on_casa_state=on_casa_state,
+                )
+            if self._routine_plans:
+                assert authority_view is not None
+                barrier = self._runner.require_input_barrier(lease)
+                lower = {
+                    key: current.fact
+                    for key in self._layer2_keys
+                    if (current := self._coordinator.current(key)) is not None
+                }
+                semantic = {
+                    key: current.fact
+                    for key in self._semantic_keys
+                    if (current := self._coordinator.current(key)) is not None
+                }
+                intake_current = []
+                for state_key in self._layer2_keys:
+                    current = self._coordinator.current(state_key)
+                    if (
+                        current is not None
+                        and current.order.cycle_id == lease.state.cycle_id
+                        and current.order.ordinal <= barrier.max_append_ordinal
+                    ):
+                        intake_current.append(current)
+                input_group = tuple(
+                    current.fact
+                    for current in sorted(intake_current, key=lambda item: item.order.ordinal)
+                )
+                pairs = tuple(
+                    StateTransitionInput(
+                        plan.trigger_key,
+                        lease.previous.read(plan.trigger_key),
+                        semantic[plan.trigger_key],
+                    )
+                    for plan in self._routine_plans
+                    if plan.trigger_key in semantic
+                )
+                snapshot = freeze_decision_snapshot(
+                    barrier=barrier,
+                    layer2_fingerprint=self._preview.records[0].ref.definition_fingerprint,
+                    semantic_fingerprint=self._preview.semantic.generation_fingerprint,
+                    input_fact_group=input_group,
+                    current_layer2_facts=lower,
+                    semantic_claims=semantic,
+                    semantic_episodes=(),
+                    state_transition_inputs=pairs,
+                    history_view=freeze_history_view(barrier, {}, ()),
+                    calendar_view=freeze_calendar_view(
+                        barrier, (), CalendarTimeline((), ZoneInfo("UTC"))
+                    ),
+                    hold_admission_view=hold_view,
+                    command_ownership_view=freeze_command_ownership_view(
+                        self._preview.records[0].ref.definition_fingerprint,
+                        tuple(
+                            CommandLease(
+                                step.actuator_id,
+                                step.controlled_channel,
+                                step.reaction_id,
+                                step.configuration_generation_id,
+                                step.reaction_activation_id,
+                                step.snapshot_id,
+                            )
+                            for step in self._apply.pending_steps()
+                        ),
+                    ),
+                    recovery_view=freeze_recovery_view(
+                        RecoveryCycleClassification(
+                            "normal" if self._interruption_closed else "startup_recovery",
+                            None,
+                            False,
+                        ),
+                        (),
+                    ),
+                    reaction_authority_view=authority_view,
+                )
+                evaluations = tuple(
+                    evaluate_routine(plan, snapshot) for plan in self._routine_plans
+                )
+                claims: dict[ChannelKey, int] = {}
+                for evaluation in evaluations:
+                    if evaluation.outcome == "eligible" and evaluation.mode == "automatic":
+                        for member in evaluation.plan.members:
+                            key = member.actuator_id, member.controlled_channel
+                            claims[key] = claims.get(key, 0) + 1
+                conflicts = {key for key, count in claims.items() if count > 1}
+                held_keys = {entry.key for entry in snapshot.hold_admission_view.entries}
+                for evaluation in evaluations:
+                    plan = evaluation.plan
+                    activation_id = (
+                        sha256(
+                            canonical_json_bytes((plan.reaction_id, snapshot.snapshot_id))
+                        ).hexdigest()
+                        if evaluation.outcome == "eligible"
+                        else None
+                    )
+                    admission = "not_reached"
+                    admission_codes: set[str] = set()
+                    prepared: list[RoutineApplyStep] = []
+                    if evaluation.outcome == "eligible" and evaluation.mode == "automatic":
+                        if not self._interruption_closed:
+                            admission_codes.add("actuator_state_unconfirmed")
+                        if self._light_service is None:
+                            admission_codes.add("actuator_capability_unavailable")
+                        for member in plan.members:
+                            member_key = member.actuator_id, member.controlled_channel
+                            actuator = self._preview.registry.actuators.by_id[member.actuator_id]
+                            observation = self._normalizer.snapshot(*member_key)
+                            if member_key in conflicts:
+                                admission_codes.add("command_ownership_unavailable")
+                            if member_key in held_keys:
+                                admission_codes.add("manual_hold_active")
+                            if self._apply.has_pending(member_key):
+                                admission_codes.add("command_ownership_unavailable")
+                            if observation is None or actuator.hold_duration is None:
+                                admission_codes.add("actuator_state_unconfirmed")
+                            elif activation_id is not None:
+                                prepared.append(
+                                    prepare_routine_step(
+                                        actuator_id=member.actuator_id,
+                                        controlled_channel=member.controlled_channel,
+                                        entity_id=actuator.entity_id,
+                                        expected_power=member.power,
+                                        reaction_id=plan.reaction_id,
+                                        configuration_generation_id=evaluation.configuration_generation_id,
+                                        reaction_activation_id=activation_id,
+                                        snapshot_id=snapshot.snapshot_id,
+                                        hold_duration=actuator.hold_duration,
+                                        observation=observation,
+                                    )
+                                )
+                        admission = "blocked" if admission_codes else "admitted"
+                        if not admission_codes:
+                            for step in prepared:
+                                previous_anchor = self._target_anchors.pop(step.key, None)
+                                if previous_anchor is not None:
+                                    emit_target(
+                                        previous_anchor,
+                                        "closed",
+                                        close_reason="superseded_apply",
+                                    )
+                                self._holds.invalidate(
+                                    step.key, lease.tick.when, "expectation_superseded"
+                                )
+                                if step.observation.facets == step.expected_facets:
+                                    emit_target(
+                                        step,
+                                        "decision",
+                                        decision_kind="already_satisfied",
+                                    )
+                                    emit_target(step, "complete_observation")
+                                    self._holds.confirm(
+                                        confirmed_target(step, step.observation.revision)
+                                    )
+                                    self._target_anchors[step.key] = step
+                                else:
+                                    emit_target(step, "decision", decision_kind="dispatched")
+                                    dispatch_steps.append(step)
+                    value = {
+                        "reaction_id": plan.reaction_id,
+                        "reaction_descriptor_id": plan.descriptor_id,
+                        "configuration_generation_id": evaluation.configuration_generation_id,
+                        "reaction_activation_id": activation_id,
+                        "execution_mode": evaluation.mode,
+                        "outcome": evaluation.outcome,
+                        "evaluation_reason_codes": list(evaluation.evaluation_reason_codes),
+                        "suppression_reason_codes": list(evaluation.suppression_reason_codes),
+                        "failed_guard_capabilities": list(evaluation.failed_guard_capabilities),
+                        "admission": admission,
+                        "admission_suppression_codes": sorted(admission_codes),
+                    }
+                    decision = self._coordinator.accept(
+                        lease.state,
+                        self._decision_ports[plan.reaction_id],
+                        value=value,
+                        confidence=1,
+                        force_assertion=state_identity_key(
+                            self._decision_claims[plan.reaction_id].fact_type, plan.subject
+                        )
+                        == baseline_target,
+                        can_admit_baseline=batch.can_admit_baseline,
+                    )
+                    if decision is not None:
+                        forward(decision)
+            if baseline_target is not None and baseline_target not in batch.pending_seed_keys:
+                reads.reassert_baseline(baseline_target, lease.state, batch.can_admit_baseline)
+            completed = self._runner.complete(lease, self._runner.final_state_facts(lease))
+        except Exception:
+            self._runner.abort(lease)
+            self._blocked = True
+            raise
+        finally:
+            self._cycle_batch = None
+        self._pending_write = (batch, completed, intake, False)
+        if not await self._flush_pending_write():
+            return
+        for step in dispatch_steps:
+            service = self._light_service
+            live_observation = self._normalizer.snapshot(*step.key)
+            live_power = self._live_power(step)
+            if (
+                service is None
+                or self._authority_source.active_composition is not self._preview
+                or self._authority_source.reaction_authority_revision != authority_revision
+                or any(entry.key == step.key for entry in self._holds.view().entries)
+                or self._apply.has_pending(step.key)
+                or live_observation is None
+                or live_observation != step.observation
+                or live_power is None
+                or ("power", "true" if live_power else "false") not in live_observation.facets
+            ):
+                self.request_cycle()
+                continue
+            self._apply.start(step, None)
+            reading = self._clock.read_execution()
+            due = format_instant(
+                parse_instant(reading.cycle_instant)
+                + timedelta(seconds=LIGHT_CONFIRMATION_WINDOW.seconds)
+            )
+            self._apply_deadlines[step.key] = due
+
+            def on_apply_due(_job: AtJob, *, key=step.key, apply_id=step.apply_step_id) -> None:
+                self._apply_deadline(key, apply_id)
+
+            self._scheduler.register(
+                AtJob(
+                    step.apply_step_id,
+                    "layer5.pending_apply",
+                    due,
+                    "physical_confirmation",
+                    "elapsed",
+                ),
+                reading,
+                on_apply_due,
+            )
+            try:
+                await service.apply(step)
+                self._apply.mark_call_outcome(step.key, True)
+            except Exception:
+                self._apply.mark_call_outcome(step.key, False)
+                _LOGGER.exception(
+                    "Heima V3 light service failed; physical confirmation remains pending"
+                )
+            self.request_cycle()

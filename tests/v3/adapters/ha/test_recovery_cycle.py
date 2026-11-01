@@ -38,9 +38,10 @@ async def test_normal_barrier_exposes_only_prior_durable_target_and_writes_immed
     checkpoint = RecoveryCheckpointOwner(host, observation_set)
     checkpoint.stage(prepare_critical_checkpoint_entries(observation_set, {}))
     checkpoint.stage_targets((target("true"),))
-    initial = checkpoint.dispatch_tick(START)
-    assert initial is not None
-    checkpoint.settle(initial, await host.wait(initial))
+    async with host.exclusive():
+        initial = checkpoint.dispatch_tick(START)
+        assert initial is not None
+        checkpoint.settle(initial, await host.wait(initial))
     cycle = RecoveryCycleOwner(observation_set, None, START, run_id="run-a")
     source = Source()
     timer = Timer()
@@ -77,9 +78,10 @@ async def test_normal_barrier_exposes_only_prior_durable_target_and_writes_immed
             boundary.complete_reconciliation(first)
         assert boundary.complete_reconciliation(normal)
         assert not boundary.complete_reconciliation(normal)
-        periodic = checkpoint.dispatch_tick(at(123))
-        assert periodic is not None
-        checkpoint.settle(periodic, await host.wait(periodic))
+        async with host.exclusive():
+            periodic = checkpoint.dispatch_tick(at(123))
+            assert periodic is not None
+            checkpoint.settle(periodic, await host.wait(periodic))
         assert checkpoint.eligible_durable_targets == (target("false"),)
     finally:
         await cadence.aclose()

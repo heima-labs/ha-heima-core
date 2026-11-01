@@ -152,9 +152,10 @@ async def test_restart_invalidates_every_prior_open_request_durably_and_retries_
             WriteRecoveryConfirmationTransition(opening)(connection)
         return TransactionResult(None, True)
 
-    attempt = host.dispatch("recovery_checkpoint", seed, write_pending=True)
-    completion = await host.wait(attempt)
-    host.settle(attempt, completion, retained=False)
+    async with host.exclusive():
+        attempt = host.dispatch("recovery_checkpoint", seed, write_pending=True)
+        completion = await host.wait(attempt)
+        host.settle(attempt, completion, retained=False)
     assert completion.error is None
     empty = build_recovery_observation_set("new-generation", ())
     owners = compose_recovery_bootstrap(

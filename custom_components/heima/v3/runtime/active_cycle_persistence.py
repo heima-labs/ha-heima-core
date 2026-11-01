@@ -1,0 +1,195 @@
+"""Queue, baseline and durable-write state for the active cycle."""
+
+import logging
+from collections.abc import Awaitable, Callable
+
+from ..contracts.fact_state import FactIdentityKey
+from ..storage.accounting_inventory import AccountingInventory
+from ..storage.active_cycle_queue_owner import ActiveCycleQueueOwner
+from ..storage.clock_gap_owner import ClockGapOwner
+from ..storage.global_closure_sequence import GlobalClosureSequence
+from ..storage.writer_host import SQLiteWriterHost
+from .fact_retry_queue import FactRetryQueue
+from .intake_evidence import CompleteIntakeEvidence
+from .queue_loss import GlobalQueueLoss
+from .state_acceptance import CompletedCycleBoundary
+from .state_buffer import StateTransitionBuffer
+from .timing_clock import TimingClock
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class ActiveCyclePersistenceOwner:
+    """Own one cycle's retry, overflow closure, and progressive baseline."""
+
+    _writer_host: SQLiteWriterHost
+    _close_interruption: Callable[[CompleteIntakeEvidence], Awaitable[None]]
+    _queue: FactRetryQueue
+    _accounting: AccountingInventory
+    _gaps: ClockGapOwner
+    _clock: TimingClock
+    _buffer: StateTransitionBuffer
+    _cycle_batch: ActiveCycleQueueOwner | None
+    _baseline_keys: tuple[FactIdentityKey, ...]
+    _seeded_keys: set[FactIdentityKey]
+    _seed_cursor: int
+    _baseline_loss: GlobalQueueLoss | None
+    _baseline_epoch_id: str | None
+    _run_id: str
+    _epoch_id: str
+    _epoch_number: int
+    _global_closure: GlobalClosureSequence | None
+    _global_closure_failed: bool
+    _gap_retry_failed: bool
+    _batch_retry_failed: bool
+    _blocked: bool
+    _closing_intake: CompleteIntakeEvidence | None
+    _last_complete_intake: CompleteIntakeEvidence | None
+    _interruption_closed: bool
+    _pending_write: (
+        tuple[ActiveCycleQueueOwner, CompletedCycleBoundary, CompleteIntakeEvidence | None, bool]
+        | None
+    )
+
+    def _schedule_retry(self) -> None: ...
+
+    def _next_baseline_target(self) -> FactIdentityKey | None:
+        if self._baseline_loss is None or self._queue.pending_global_loss is not None:
+            return None
+        count = len(self._baseline_keys)
+        for offset in range(count):
+            index = (self._seed_cursor + offset) % count
+            key = self._baseline_keys[index]
+            if key not in self._seeded_keys:
+                self._seed_cursor = (index + 1) % count
+                return key
+        return None
+
+    def _forward_fusion(self, transition) -> None:
+        batch = self._cycle_batch
+        if batch is None:
+            raise RuntimeError("Fusion transition outside an active batch")
+        self._buffer.append(transition)
+        batch.admit_state(transition)
+
+    async def _try_global_close(self) -> bool:
+        async with self._writer_host.exclusive():
+            sequence = self._global_closure
+            if sequence is None:
+                return True
+            host = self._writer_host
+            attempt = sequence.dispatch_close(host, retry_failed=self._global_closure_failed)
+            try:
+                completion = await host.wait(attempt)
+            except BaseException:
+                completion = await host.wait(attempt)
+                sequence.settle_close(
+                    host, attempt, completion, retained=completion.error is not None
+                )
+                raise
+            sequence.settle_close(host, attempt, completion, retained=completion.error is not None)
+            if completion.error is not None:
+                self._global_closure_failed = True
+                _LOGGER.error(
+                    "Heima V3 global overflow closure remains pending: %s", completion.error
+                )
+                self._schedule_retry()
+                return False
+            self._global_closure_failed = False
+            self._global_closure = None
+            self._epoch_number += 1
+            self._epoch_id = self._run_id + "-overflow-" + str(self._epoch_number)
+            return True
+
+    async def _flush_pending_write(self) -> bool:
+        pending = self._pending_write
+        if pending is None:
+            return True
+        batch, completed, intake, sealed = pending
+        host = self._writer_host
+        try:
+            while True:
+                async with host.exclusive():
+                    gap_attempt = self._gaps.dispatch(retry_failed=self._gap_retry_failed)
+                    if gap_attempt is None:
+                        break
+                    try:
+                        gap_completion = await host.wait(gap_attempt)
+                    except BaseException:
+                        gap_completion = await host.wait(gap_attempt)
+                        self._gaps.settle(gap_attempt, gap_completion)
+                        raise
+                    self._gaps.settle(gap_attempt, gap_completion)
+                    if gap_completion.error is not None:
+                        self._gap_retry_failed = True
+                        _LOGGER.error("Heima V3 clock gap boundary remains pending")
+                        self._schedule_retry()
+                        return False
+                    self._gap_retry_failed = False
+            if not sealed:
+                batch.seal(completed, completed_at=self._clock.read_execution().cycle_instant)
+                self._pending_write = (batch, completed, intake, True)
+            async with host.exclusive():
+                attempt = batch.dispatch(retry_failed=self._batch_retry_failed)
+                try:
+                    completion = await host.wait(attempt)
+                except BaseException:
+                    completion = await host.wait(attempt)
+                    batch.settle(attempt, completion)
+                    raise
+                batch.settle(attempt, completion)
+                if completion.error is not None:
+                    self._batch_retry_failed = True
+                    _LOGGER.error("Heima V3 active batch remains pending")
+                    self._schedule_retry()
+                    return False
+                self._batch_retry_failed = False
+            self._pending_write = None
+            await self._after_committed_batch(batch, intake)
+            return True
+        except BaseException:
+            self._blocked = True
+            raise
+
+    async def _after_committed_batch(
+        self, batch: ActiveCycleQueueOwner, intake: CompleteIntakeEvidence | None
+    ) -> None:
+        current_loss = self._queue.global_loss
+        if current_loss is not None and current_loss is not self._baseline_loss:
+            self._baseline_loss = current_loss
+            self._baseline_epoch_id = self._epoch_id
+            self._seeded_keys.clear()
+        else:
+            self._seeded_keys.update(batch.seeded_keys)
+        if intake is not None and batch.marker_retained:
+            self._last_complete_intake = intake
+        if intake is not None and batch.marker_retained and not self._interruption_closed:
+            if self._closing_intake is None:
+                self._closing_intake = intake
+            try:
+                await self._close_interruption(self._closing_intake)
+            except Exception:
+                _LOGGER.exception("Heima V3 process interruption closure pending")
+            else:
+                self._interruption_closed = True
+        if intake is not None and batch.marker_retained:
+            loss = self._queue.global_loss
+            snapshot = batch.append_snapshot
+            if (
+                loss is not None
+                and self._queue.pending_global_loss is None
+                and snapshot is not None
+                and intake.barrier.cycle_id > loss.invalidation_order.cycle_id
+            ):
+                self._global_closure = GlobalClosureSequence(
+                    self._queue,
+                    epoch_id=self._epoch_id,
+                    expected_loss=loss,
+                    intake=intake,
+                    snapshot=snapshot,
+                    accounting_run_id=self._run_id,
+                    previously_accounted_through=self._accounting.retired_through,
+                    inventory_complete=True,
+                    producer_blocked_at=None,
+                )
+                await self._try_global_close()

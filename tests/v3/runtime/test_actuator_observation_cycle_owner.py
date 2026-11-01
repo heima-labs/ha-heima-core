@@ -257,10 +257,11 @@ async def test_manual_state_and_event_enter_one_ordered_durable_batch(tmp_path):
         runner.capture_after_intake(lease)
         completed = runner.complete(lease, ())
         batch.seal(completed, completed_at=DONE)
-        attempt = batch.dispatch()
-        completion = await host.wait(attempt)
-        assert completion.error is None
-        batch.settle(attempt, completion)
+        async with host.exclusive():
+            attempt = batch.dispatch()
+            completion = await host.wait(attempt)
+            assert completion.error is None
+            batch.settle(attempt, completion)
         with sqlite3.connect(path) as connection:
             assert connection.execute(
                 "SELECT ordinal, kind FROM cycle_facts_v1 ORDER BY ordinal"

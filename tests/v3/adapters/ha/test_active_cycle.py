@@ -18,6 +18,7 @@ from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime import active_cycle_execution
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
 )
@@ -406,7 +407,7 @@ async def test_entry_fences_consent_observation_and_stale_authority(
 async def test_service_completion_without_physical_match_times_out_then_late_match_anchors(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(active_cycle, "LIGHT_CONFIRMATION_WINDOW", Window(0.05))
+    monkeypatch.setattr(active_cycle_execution, "LIGHT_CONFIRMATION_WINDOW", Window(0.05))
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()

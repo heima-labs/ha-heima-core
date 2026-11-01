@@ -52,9 +52,10 @@ async def test_pending_opening_and_closing_remain_untrusted_until_both_receipts(
         assert initial.process_gaps[0].interval.end == T10
         assert not initial.process_metadata_trustworthy
 
-        first = gaps.dispatch()
-        assert first is not None
-        gaps.settle(first, await worker.wait(first))
+        async with worker.exclusive():
+            first = gaps.dispatch()
+            assert first is not None
+            gaps.settle(first, await worker.wait(first))
         bridge.sync()
         assert not owner.snapshot(CycleInputBarrier(2, T20, 0), ()).process_metadata_trustworthy
         pending_coverage = certify_history_windows(
@@ -66,9 +67,10 @@ async def test_pending_opening_and_closing_remain_untrusted_until_both_receipts(
         )
         assert pending_coverage["events"].observation_coverage.status == "incomplete"
 
-        second = gaps.dispatch()
-        assert second is not None
-        gaps.settle(second, await worker.wait(second))
+        async with worker.exclusive():
+            second = gaps.dispatch()
+            assert second is not None
+            gaps.settle(second, await worker.wait(second))
         bridge.sync()
         settled = owner.snapshot(CycleInputBarrier(2, T20, 0), ())
         assert settled.process_metadata_trustworthy
@@ -105,8 +107,12 @@ async def test_periodic_open_gap_closes_only_on_next_cycle_and_matched_sql(tmp_p
         pending = owner.snapshot(CycleInputBarrier(2, T20, 0), ())
         assert pending.process_gaps[0].interval.end == T11
         assert not pending.process_metadata_trustworthy
-        while (attempt := gaps.dispatch()) is not None:
-            gaps.settle(attempt, await worker.wait(attempt))
+        while True:
+            async with worker.exclusive():
+                attempt = gaps.dispatch()
+                if attempt is None:
+                    break
+                gaps.settle(attempt, await worker.wait(attempt))
             bridge.sync()
         assert owner.snapshot(CycleInputBarrier(2, T20, 0), ()).process_metadata_trustworthy
     finally:

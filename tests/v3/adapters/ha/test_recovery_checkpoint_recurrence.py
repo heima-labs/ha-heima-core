@@ -86,9 +86,10 @@ async def setup(path):
         prepare_recovery_checkpoint_schema(connection)
         return TransactionResult(None, True)
 
-    attempt = host.dispatch("recovery_checkpoint", schema, write_pending=True)
-    completion = await host.wait(attempt)
-    host.settle(attempt, completion, retained=False)
+    async with host.exclusive():
+        attempt = host.dispatch("recovery_checkpoint", schema, write_pending=True)
+        completion = await host.wait(attempt)
+        host.settle(attempt, completion, retained=False)
     assert completion.error is None
     owner = RecoveryCheckpointOwner(host, OBSERVATION_SET)
     source = Source()
