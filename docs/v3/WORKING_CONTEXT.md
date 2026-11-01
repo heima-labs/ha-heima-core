@@ -23,7 +23,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — combined I4d–I4f WIP
+## Current slice — I4d–I4f accepted; writer fix awaiting review
 
 Spec digest (planning `6726a51d`; use these anchors on resume):
 - L0 §6.1/§6.1.1: one hold per channel, immutable admission view; unknown/none origin is valid.
@@ -34,41 +34,48 @@ Spec digest (planning `6726a51d`; use these anchors on resume):
 - L5 §7.0.4: Initial-V3 routine bundle is room scoped, finite, ordered and all-or-nothing; fixed-duration hold.
 - L5 §4.2 authority modes/consent and L4 §5.1 snapshot: use committed authority and frozen inputs at decision, then recheck dispatch fence.
 
-Preserve all uncommitted I4d–I4f files. `divergence_hold.py` and its event emitter
-own fixed-duration holds, expiry, observation breaks and frozen views.
-`routine_decision.py` freezes current inputs and evaluates room entry/casa guard;
-`reaction_decision_claims.py` persists decisions. `routine_apply.py`,
-`light_apply_service.py`, `target_lifecycle_event.py`, `apply_outcome_event.py`
-and `active_cycle.py` admit one core-light step, send one HA call, wait for a
-newer physical match and anchor later divergence. The recent edits add due
-ordering, terminal apply outcomes, append-once lifecycle keys and dispatch
-fences. A temporary diagnostic was removed from source. Configured focused
-tests passed 121; the full V3 suite passed **4,618** with `pytest-v3.ini` and
-Hypothesis seed 3145. An earlier invocation omitted the required config and
-rejected unmarked async tests; it was a command error, not a code failure.
-Ruff lint and changed-file format passed; mypy passed 294 modules. Code-economy
-passed at 684 guards and 26 modules without a production importer. The final
-named mutmut scope generated 355 mutants: 355 killed, zero survivors/no-tests.
-Only the post-commit isolated lab acceptance remains.
+I4d–I4f code is committed as `08a17fee` (121 focused; 4,618 full V3;
+355/355 scoped mutants killed; Ruff/mypy/code-economy green). Post-commit
+isolated lab phase 1 failed on admin promotion with `commit_failed`. The failure
+was reproduced by a deterministic writer-contention test. The failed lab was
+closed: both temporary tokens returned `auth_invalid`, temporary users and
+Person were removed, the original 33-file config was restored byte-for-byte,
+V3 restarted on 18823, and both lab backup directories were deleted. There
+are no live temporary credentials.
 
-The exploratory I4d–I4f live lab was closed **before further code work**:
-both temporary tokens returned `auth_invalid`; V3 was stopped, the original
-33-file config was restored byte-for-byte, then V3 restarted on port 18823.
-The restored auth and Person stores contain no temporary users or Person.
-`/private/tmp/heima-i4df-lab-backup` (credentials and debug DBs) is deleted.
-There are no live temporary lab credentials. The exploratory run supplied no
-I4d–I4f acceptance result; run one fresh lab acceptance only after commit.
+Current follow-up is a **separate** writer-contention fix. The shared HA
+`SQLiteWriterHost` requires its exclusive lease for every dispatch. The lease
+covers dispatch→wait→settle, rejoins a cancelled owner and releases only after
+settlement. Startup, governance, active cycle, clock, Recovery checkpoint,
+orderly stop and history use it. Storage-only eviction has no production
+importer; a future HA caller cannot dispatch through the shared host without
+the lease. Composition lock protects active configuration/authority; active
+cycle lock protects cycle/gap state shared with clock; Recovery lock protects
+checkpoint/confirmation state. These owner-state locks remain. The old writer
+`wait_idle()` mechanism is removed.
 
-Approved one-time exception: commit this combined I4d–I4f WIP as one commit.
-From the next slice, one slice = one commit. Fixed gate order: focused tests,
-full V3 suite once (`-q`, no coverage report, last ~30 lines), named scoped
-mutmut for changed hold/decision/apply/authority-fence functions (survivors
-only), commit, then one lab run. A live failure first gets a deterministic
-reproducing test; do not debug against HA. If a test flakes under mutmut,
-make it deterministic rather than rerun. If progress must pause before green,
-make a `wip(v3):` commit listing exact gates not run. Never carry live lab
-credentials across a pause. Stop after I4f for developer code-economy review;
-then I4r before I4g.
+Gate results: focused HA/writer tests 313; final full V3 4,626 passed with
+`pytest-v3.ini` and seed 3145; Ruff lint/changed format, mypy 294, code-economy
+684 guards/26 no-production-importer modules, diff check passed. One unrelated
+Hypothesis disk timing flake was fixed with `deadline=None` and the full suite
+then passed. Mutmut on the changed host lease: 22/23 killed, one equivalent
+private-field value mutant (`None`→`""`); host dispatch 72/83 killed, 11
+survivors on existing code/equivalent casts. The earlier exploratory broad
+owner-function scope found 151 killed and 100 surviving mutants, mostly on
+unchanged branches.
+
+C-06 isolated V3 lab acceptance PASSED after the fix commit: notification-only,
+promotion alone and awaiting consent made no command; authorized resident
+consent made one light call with physical confirmation; external divergence
+opened an unknown/none hold, blocked override and expired at fixed duration;
+restart cleared the hold without a false first-observation hold; post-restart
+call confirmed; stale, non-admin and unauthorized requests were denied;
+disablement blocked a new call. Cleanup revoked both tokens (`auth_invalid`),
+deleted the temporary Person and resident user, removed the admin user by
+restoring the original 33-file config byte-for-byte, restarted V3 on 18823
+and deleted the private
+backup. No temporary lab credentials remain. Stop for developer code-economy
+review now; I4r follows before I4g.
 
 I4d acceptance: confirmed target → external differing light edge opens
 unknown/none hold, blocks override, expires after fixed duration; restart clears

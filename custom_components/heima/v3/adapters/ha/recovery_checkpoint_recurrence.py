@@ -111,13 +111,14 @@ class HARecoveryCheckpointRecurrence:
                 async with self._write_lock:
                     if self._owner.failed_pending and self._owner.confirmation_pending:
                         raise RuntimeError("Confirmation checkpoint needs its owner retry")
-                    attempt = (
-                        self._owner.retry()
-                        if self._owner.failed_pending
-                        else self._owner.dispatch_tick(observed_at)
-                    )
-                    if attempt is not None:
-                        await self._settle(attempt)
+                    async with self._host.exclusive():
+                        attempt = (
+                            self._owner.retry()
+                            if self._owner.failed_pending
+                            else self._owner.dispatch_tick(observed_at)
+                        )
+                        if attempt is not None:
+                            await self._settle(attempt)
             except Exception as error:
                 self._report(
                     RecoveryCheckpointRecurrenceFault(type(error).__qualname__, str(error))
@@ -142,11 +143,12 @@ class HARecoveryCheckpointRecurrence:
         async with self._write_lock:
             if self._closing:
                 raise RuntimeError("Recovery checkpoint cadence is closing")
-            if self._owner.failed_pending and self._owner.confirmation_pending:
-                raise RuntimeError("Confirmation checkpoint needs its owner retry")
-            if self._owner.failed_pending:
-                await self._settle(self._owner.retry())
-            await self._settle(self._owner.dispatch_immediate(observed_at))
+            async with self._host.exclusive():
+                if self._owner.failed_pending and self._owner.confirmation_pending:
+                    raise RuntimeError("Confirmation checkpoint needs its owner retry")
+                if self._owner.failed_pending:
+                    await self._settle(self._owner.retry())
+                await self._settle(self._owner.dispatch_immediate(observed_at))
 
     async def write_confirmation(
         self, confirmation: RecoveryConfirmationCheckpointOwner
@@ -159,25 +161,26 @@ class HARecoveryCheckpointRecurrence:
         async with self._write_lock:
             if self._closing:
                 raise RuntimeError("Recovery checkpoint cadence is closing")
-            if self._owner.failed_pending and not self._owner.confirmation_pending:
-                await self._settle(self._owner.retry())
-            attempt = confirmation.dispatch(retry_failed=self._owner.failed_pending)
-            try:
-                completion = await self._host.wait(attempt)
-            except BaseException:
-                completion = await self._host.wait(attempt)
+            async with self._host.exclusive():
+                if self._owner.failed_pending and not self._owner.confirmation_pending:
+                    await self._settle(self._owner.retry())
+                attempt = confirmation.dispatch(retry_failed=self._owner.failed_pending)
+                try:
+                    completion = await self._host.wait(attempt)
+                except BaseException:
+                    completion = await self._host.wait(attempt)
+                    _, occurrence, dispatch = confirmation.settle(attempt, completion)
+                    self._retain_confirmation(occurrence, dispatch)
+                    raise
                 _, occurrence, dispatch = confirmation.settle(attempt, completion)
                 self._retain_confirmation(occurrence, dispatch)
-                raise
-            _, occurrence, dispatch = confirmation.settle(attempt, completion)
-            self._retain_confirmation(occurrence, dispatch)
-            if completion.error is not None:
-                raise RuntimeError(
-                    "Recovery confirmation checkpoint write failed"
-                ) from completion.error
-            if occurrence is None:
-                raise RuntimeError("Recovery confirmation checkpoint lost its occurrence")
-            return occurrence, dispatch
+                if completion.error is not None:
+                    raise RuntimeError(
+                        "Recovery confirmation checkpoint write failed"
+                    ) from completion.error
+                if occurrence is None:
+                    raise RuntimeError("Recovery confirmation checkpoint lost its occurrence")
+                return occurrence, dispatch
 
     async def wait_idle(self) -> None:
         task = self._task

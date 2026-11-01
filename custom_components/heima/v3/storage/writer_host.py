@@ -61,6 +61,43 @@ def _completion[T](
     return result
 
 
+class _WriterExclusive:
+    """One host-owned lease from admission through the exact worker settlement."""
+
+    def __init__(self, host: "SQLiteWriterHost") -> None:
+        self._host = host
+
+    async def __aenter__(self) -> None:
+        host = self._host
+        host._assert_loop()
+        await host._exclusive_lock.acquire()
+        try:
+            if host._active is not None:
+                raise RuntimeError("Writer host already has an unsettled attempt")
+            host._lease_owner = asyncio.current_task()
+        except BaseException:
+            host._exclusive_lock.release()
+            raise
+
+    async def __aexit__(self, _type: object, _value: object, _traceback: object) -> None:
+        host = self._host
+        try:
+            active = host._active
+            if active is not None:
+                while True:
+                    try:
+                        completion = await host.wait(active)
+                        break
+                    except asyncio.CancelledError:
+                        # A second cancellation cannot release admission while
+                        # the shielded worker still owns the attempt.
+                        continue
+                host.settle(active, completion, retained=True)
+        finally:
+            host._lease_owner = None
+            host._exclusive_lock.release()
+
+
 class SQLiteWriterHost:
     """Single coordinator/loop and one dedicated worker, with no admission backlog.
 
@@ -70,11 +107,16 @@ class SQLiteWriterHost:
     callback publication, queue acknowledgement, health transition or watermark proof.
     """
 
-    def __init__(self, open_writer: Callable[[], SQLiteTransactionWriter]) -> None:
+    def __init__(
+        self, open_writer: Callable[[], SQLiteTransactionWriter], *, require_exclusive: bool = False
+    ) -> None:
         self._loop = asyncio.get_running_loop()
         self._open_writer = open_writer
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="heima-v3-sqlite")
         self._active: WriterAttempt[object] | None = None
+        self._exclusive_lock = asyncio.Lock()
+        self._require_exclusive = require_exclusive
+        self._lease_owner: asyncio.Task[object] | None = None
         self._close_future: asyncio.Future[None] | None = None
         # These two fields are accessed only by the dedicated worker.
         self._writer: SQLiteTransactionWriter | None = None
@@ -89,6 +131,16 @@ class SQLiteWriterHost:
         self._assert_loop()
         return self._active
 
+    def exclusive(self) -> _WriterExclusive:
+        """Own dispatch through settlement across all coordinator owners.
+
+        A cancelled owner must not strand the worker or the next owner. If its
+        own cancellation path did not settle, retain the failed attempt for an
+        explicit retry and release admission only after the worker completes.
+        """
+        self._assert_loop()
+        return _WriterExclusive(self)
+
     def dispatch[T](
         self,
         kind: str,
@@ -102,6 +154,8 @@ class SQLiteWriterHost:
             raise RuntimeError("Writer host is closing or closed")
         if self._active is not None:
             raise RuntimeError("Writer host already has an unsettled attempt")
+        if self._require_exclusive and self._lease_owner is not asyncio.current_task():
+            raise RuntimeError("Writer dispatch requires the host exclusive section")
         # write_pending must be true for any operation that may mutate, including
         # uncertain-commit retries that can resolve to an exact no-op.
         # Reuse CA4-110 kind validation without inventing a new kind vocabulary.

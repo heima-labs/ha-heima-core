@@ -33,6 +33,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
 )
 from custom_components.heima.v3.runtime.queue_loss import GLOBAL_LOSS_RESERVE_BYTES
 from custom_components.heima.v3.runtime.reaction_authority import (
+    ReactionAuthorityRequest,
     ReactionAuthorityState,
     ReactionIdentity,
     freeze_reaction_authority,
@@ -60,6 +61,85 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     _states,
     stage_first_start_change_set,
 )
+
+
+@pytest.mark.asyncio
+async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, monkeypatch):
+    path = tmp_path / "shared-writer.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="shared-writer-install",
+        change_set_fingerprint="shared-writer-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    host = runtime.writer_host
+    with connect(path) as connection:
+        connection.execute(
+            "INSERT INTO reaction_roots_v1 VALUES (?, ?, ?, ?)",
+            ("routine", "generation-1", "admin-1", "2026-10-31T10:00:00+00:00"),
+        )
+        connection.execute(
+            "INSERT INTO reaction_configurations_v1 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "generation-1",
+                "routine",
+                0,
+                "routine.actuation_bundle",
+                "1",
+                "fingerprint",
+                "plan",
+                "admin-1",
+                "2026-10-31T10:00:00+00:00",
+            ),
+        )
+    entered, release = asyncio.Event(), asyncio.Event()
+    original_wait = host.wait
+
+    async def held_wait(attempt):
+        if attempt.kind == "reaction_governance":
+            entered.set()
+            await release.wait()
+        return await original_wait(attempt)
+
+    monkeypatch.setattr(host, "wait", held_wait)
+    try:
+        promotion = asyncio.create_task(
+            runtime.command_reaction_authority(
+                ReactionAuthorityRequest(
+                    "promote",
+                    "promotion-concurrent",
+                    "correlation-1",
+                    "admin-1",
+                    "routine",
+                    "generation-1",
+                    None,
+                ),
+                is_admin=True,
+            )
+        )
+        await asyncio.wait_for(entered.wait(), 5)
+        cycle = asyncio.create_task(owner.run_once())
+        await asyncio.sleep(0)
+        release.set()
+        assert (await promotion).outcome == "applied"
+        await cycle
+        with connect(path) as connection:
+            assert (
+                connection.execute("SELECT COUNT(*) FROM cycle_commit_markers_v1").fetchone()[0] > 0
+            )
+    finally:
+        release.set()
+        await owner.aclose()
+        await runtime.aclose()
 
 
 @pytest.mark.asyncio
@@ -1490,12 +1570,13 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp
                 def unrelated_failure(_connection):
                     raise RuntimeError("unrelated writer failure")
 
-                unrelated = runtime.writer_host.dispatch(
-                    "facts", unrelated_failure, write_pending=True
-                )
-                failed = await runtime.writer_host.wait(unrelated)
-                assert isinstance(failed.error, RuntimeError)
-                runtime.writer_host.settle(unrelated, failed, retained=False)
+                async with runtime.writer_host.exclusive():
+                    unrelated = runtime.writer_host.dispatch(
+                        "facts", unrelated_failure, write_pending=True
+                    )
+                    failed = await runtime.writer_host.wait(unrelated)
+                    assert isinstance(failed.error, RuntimeError)
+                    runtime.writer_host.settle(unrelated, failed, retained=False)
             return await original_close()
 
         monkeypatch.setattr(owner, "_try_global_close", close_after_unrelated_failure)
@@ -1573,10 +1654,11 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(tmp_path
         def unrelated_failure(_connection):
             raise RuntimeError("unrelated writer failure")
 
-        unrelated = runtime.writer_host.dispatch("facts", unrelated_failure, write_pending=True)
-        failed = await runtime.writer_host.wait(unrelated)
-        assert isinstance(failed.error, RuntimeError)
-        runtime.writer_host.settle(unrelated, failed, retained=False)
+        async with runtime.writer_host.exclusive():
+            unrelated = runtime.writer_host.dispatch("facts", unrelated_failure, write_pending=True)
+            failed = await runtime.writer_host.wait(unrelated)
+            assert isinstance(failed.error, RuntimeError)
+            runtime.writer_host.settle(unrelated, failed, retained=False)
         await owner.run_once()
         assert owner._pending_write is not None
         assert calls == 4
@@ -1964,10 +2046,11 @@ async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, mon
         def unrelated_failure(_connection):
             raise RuntimeError("unrelated writer failure")
 
-        unrelated = runtime.writer_host.dispatch("facts", unrelated_failure, write_pending=True)
-        failed = await runtime.writer_host.wait(unrelated)
-        assert isinstance(failed.error, RuntimeError)
-        runtime.writer_host.settle(unrelated, failed, retained=False)
+        async with runtime.writer_host.exclusive():
+            unrelated = runtime.writer_host.dispatch("facts", unrelated_failure, write_pending=True)
+            failed = await runtime.writer_host.wait(unrelated)
+            assert isinstance(failed.error, RuntimeError)
+            runtime.writer_host.settle(unrelated, failed, retained=False)
         later = shifted + timedelta(seconds=20)
         monkeypatch.setattr(
             owner._clock._source,

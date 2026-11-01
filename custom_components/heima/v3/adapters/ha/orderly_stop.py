@@ -90,26 +90,27 @@ class HAOrderlyStop:
                 await self._drain_accepted()
                 proof = self._read_producer_accounting(self._observed_at)
                 ProducerAccountingState.__post_init__(proof)
-                attempt = self._gate.dispatch_stop(
-                    self._host,
-                    inventory_complete=proof.inventory_complete,
-                    producer_blocked_at=proof.producer_blocked_at,
-                    retry_failed=self._stop_failed,
-                )
-                try:
-                    completion = await self._host.wait(attempt)
-                except BaseException:
-                    completion = await self._host.wait(attempt)
+                async with self._host.exclusive():
+                    attempt = self._gate.dispatch_stop(
+                        self._host,
+                        inventory_complete=proof.inventory_complete,
+                        producer_blocked_at=proof.producer_blocked_at,
+                        retry_failed=self._stop_failed,
+                    )
+                    try:
+                        completion = await self._host.wait(attempt)
+                    except BaseException:
+                        completion = await self._host.wait(attempt)
+                        self._gate.settle_stop(self._host, attempt, completion)
+                        self._stop_failed = completion.error is not None
+                        self._stop_durable = completion.error is None
+                        raise
                     self._gate.settle_stop(self._host, attempt, completion)
-                    self._stop_failed = completion.error is not None
-                    self._stop_durable = completion.error is None
-                    raise
-                self._gate.settle_stop(self._host, attempt, completion)
-                if completion.error is not None:
-                    self._stop_failed = True
-                    raise RuntimeError("Orderly observation stop failed") from completion.error
-                self._stop_failed = False
-                self._stop_durable = True
+                    if completion.error is not None:
+                        self._stop_failed = True
+                        raise RuntimeError("Orderly observation stop failed") from completion.error
+                    self._stop_failed = False
+                    self._stop_durable = True
             if self._marker is None:
                 last = self._read_last_clean_cycle()
                 if last is None:
@@ -133,33 +134,34 @@ class HAOrderlyStop:
                 result = operation(connection)
                 return TransactionResult(result, result.recorded)
 
-            marker_attempt = self._host.dispatch(
-                "clean_shutdown", write, write_pending=True, retry_failed=self._marker_failed
-            )
-            try:
-                marker_completion = await self._host.wait(marker_attempt)
-            except BaseException:
-                marker_completion = await self._host.wait(marker_attempt)
+            async with self._host.exclusive():
+                marker_attempt = self._host.dispatch(
+                    "clean_shutdown", write, write_pending=True, retry_failed=self._marker_failed
+                )
+                try:
+                    marker_completion = await self._host.wait(marker_attempt)
+                except BaseException:
+                    marker_completion = await self._host.wait(marker_attempt)
+                    self._host.settle(
+                        marker_attempt,
+                        marker_completion,
+                        retained=marker_completion.error is not None,
+                    )
+                    self._marker_failed = marker_completion.error is not None
+                    self._complete = marker_completion.error is None
+                    raise
                 self._host.settle(
                     marker_attempt,
                     marker_completion,
                     retained=marker_completion.error is not None,
                 )
-                self._marker_failed = marker_completion.error is not None
-                self._complete = marker_completion.error is None
-                raise
-            self._host.settle(
-                marker_attempt,
-                marker_completion,
-                retained=marker_completion.error is not None,
-            )
-            if marker_completion.error is not None:
-                self._marker_failed = True
-                raise RuntimeError("Clean shutdown marker failed") from marker_completion.error
-            if type(marker_completion.value) is not CleanMarkerWriteResult:
-                raise RuntimeError("Clean shutdown marker lost its SQL receipt")
-            self._marker_failed = False
-            self._complete = True
+                if marker_completion.error is not None:
+                    self._marker_failed = True
+                    raise RuntimeError("Clean shutdown marker failed") from marker_completion.error
+                if type(marker_completion.value) is not CleanMarkerWriteResult:
+                    raise RuntimeError("Clean shutdown marker lost its SQL receipt")
+                self._marker_failed = False
+                self._complete = True
             return True
         finally:
             self._busy = False

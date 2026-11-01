@@ -617,28 +617,33 @@ class HAActiveCycle:
         batch.admit_state(transition)
 
     async def _try_global_close(self) -> bool:
-        sequence = self._global_closure
-        if sequence is None:
-            return True
-        host = self._runtime.writer_host
-        attempt = sequence.dispatch_close(host, retry_failed=self._global_closure_failed)
-        try:
-            completion = await host.wait(attempt)
-        except BaseException:
-            completion = await host.wait(attempt)
+        async with self._runtime.writer_host.exclusive():
+            sequence = self._global_closure
+            if sequence is None:
+                return True
+            host = self._runtime.writer_host
+            attempt = sequence.dispatch_close(host, retry_failed=self._global_closure_failed)
+            try:
+                completion = await host.wait(attempt)
+            except BaseException:
+                completion = await host.wait(attempt)
+                sequence.settle_close(
+                    host, attempt, completion, retained=completion.error is not None
+                )
+                raise
             sequence.settle_close(host, attempt, completion, retained=completion.error is not None)
-            raise
-        sequence.settle_close(host, attempt, completion, retained=completion.error is not None)
-        if completion.error is not None:
-            self._global_closure_failed = True
-            _LOGGER.error("Heima V3 global overflow closure remains pending: %s", completion.error)
-            self._schedule_retry()
-            return False
-        self._global_closure_failed = False
-        self._global_closure = None
-        self._epoch_number += 1
-        self._epoch_id = self._run_id + "-overflow-" + str(self._epoch_number)
-        return True
+            if completion.error is not None:
+                self._global_closure_failed = True
+                _LOGGER.error(
+                    "Heima V3 global overflow closure remains pending: %s", completion.error
+                )
+                self._schedule_retry()
+                return False
+            self._global_closure_failed = False
+            self._global_closure = None
+            self._epoch_number += 1
+            self._epoch_id = self._run_id + "-overflow-" + str(self._epoch_number)
+            return True
 
     async def _drain(self) -> None:
         while (self._pending or self._deadlines) and not self._closed:
@@ -1262,39 +1267,42 @@ class HAActiveCycle:
         batch, completed, intake, sealed = pending
         host = self._runtime.writer_host
         try:
-            while (
-                gap_attempt := self._gaps.dispatch(retry_failed=self._gap_retry_failed)
-            ) is not None:
-                try:
-                    gap_completion = await host.wait(gap_attempt)
-                except BaseException:
-                    gap_completion = await host.wait(gap_attempt)
+            while True:
+                async with host.exclusive():
+                    gap_attempt = self._gaps.dispatch(retry_failed=self._gap_retry_failed)
+                    if gap_attempt is None:
+                        break
+                    try:
+                        gap_completion = await host.wait(gap_attempt)
+                    except BaseException:
+                        gap_completion = await host.wait(gap_attempt)
+                        self._gaps.settle(gap_attempt, gap_completion)
+                        raise
                     self._gaps.settle(gap_attempt, gap_completion)
-                    raise
-                self._gaps.settle(gap_attempt, gap_completion)
-                if gap_completion.error is not None:
-                    self._gap_retry_failed = True
-                    _LOGGER.error("Heima V3 clock gap boundary remains pending")
-                    self._schedule_retry()
-                    return False
-                self._gap_retry_failed = False
+                    if gap_completion.error is not None:
+                        self._gap_retry_failed = True
+                        _LOGGER.error("Heima V3 clock gap boundary remains pending")
+                        self._schedule_retry()
+                        return False
+                    self._gap_retry_failed = False
             if not sealed:
                 batch.seal(completed, completed_at=self._clock.read_execution().cycle_instant)
                 self._pending_write = (batch, completed, intake, True)
-            attempt = batch.dispatch(retry_failed=self._batch_retry_failed)
-            try:
-                completion = await host.wait(attempt)
-            except BaseException:
-                completion = await host.wait(attempt)
+            async with host.exclusive():
+                attempt = batch.dispatch(retry_failed=self._batch_retry_failed)
+                try:
+                    completion = await host.wait(attempt)
+                except BaseException:
+                    completion = await host.wait(attempt)
+                    batch.settle(attempt, completion)
+                    raise
                 batch.settle(attempt, completion)
-                raise
-            batch.settle(attempt, completion)
-            if completion.error is not None:
-                self._batch_retry_failed = True
-                _LOGGER.error("Heima V3 active batch remains pending")
-                self._schedule_retry()
-                return False
-            self._batch_retry_failed = False
+                if completion.error is not None:
+                    self._batch_retry_failed = True
+                    _LOGGER.error("Heima V3 active batch remains pending")
+                    self._schedule_retry()
+                    return False
+                self._batch_retry_failed = False
             self._pending_write = None
             await self._after_committed_batch(batch, intake)
             return True

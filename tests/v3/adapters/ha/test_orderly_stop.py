@@ -43,14 +43,15 @@ async def opened_and_closed(path):
 async def committed_empty_cycle(host):
     marker = CycleCommitMarker(1, instant(8))
     operation = CycleFactBatchWrite("run-one", marker, ())
-    attempt = host.dispatch(
-        "facts",
-        lambda connection: TransactionResult(operation(connection), True),
-        write_pending=True,
-    )
-    completion = await host.wait(attempt)
-    assert completion.error is None
-    host.settle(attempt, completion, retained=False)
+    async with host.exclusive():
+        attempt = host.dispatch(
+            "facts",
+            lambda connection: TransactionResult(operation(connection), True),
+            write_pending=True,
+        )
+        completion = await host.wait(attempt)
+        assert completion.error is None
+        host.settle(attempt, completion, retained=False)
     return marker
 
 
@@ -151,9 +152,10 @@ async def test_pending_audit_must_be_settled_before_stop(tmp_path):
             connection.execute("CREATE TABLE settled_audit (id INTEGER)").close()
             return TransactionResult(AccountedSQLResult((resolution,)), True)
 
-        attempt = inventory.dispatch(host, "audit", (resolution,), write)
-        completion = await host.wait(attempt)
-        inventory.settle(host, attempt, completion, retained=False)
+        async with host.exclusive():
+            attempt = inventory.dispatch(host, "audit", (resolution,), write)
+            completion = await host.wait(attempt)
+            inventory.settle(host, attempt, completion, retained=False)
         assert not await owner.finish()
         assert await asyncio.to_thread(disk_rows, path) == (((instant(9),),), ())
     finally:
@@ -291,10 +293,11 @@ async def test_generated_audit_prefix_requires_every_matched_receipt(count):
                     connection.execute("CREATE TABLE accounted_audits (id INTEGER)").close()
                     return TransactionResult(AccountedSQLResult(resolutions), True)
 
-                attempt = inventory.dispatch(host, "audit", resolutions, write)
-                completion = await host.wait(attempt)
-                assert completion.error is None
-                inventory.settle(host, attempt, completion, retained=False)
+                async with host.exclusive():
+                    attempt = inventory.dispatch(host, "audit", resolutions, write)
+                    completion = await host.wait(attempt)
+                    assert completion.error is None
+                    inventory.settle(host, attempt, completion, retained=False)
             assert not await owner.finish()
             assert await asyncio.to_thread(disk_rows, path) == (((instant(9),),), ())
         finally:

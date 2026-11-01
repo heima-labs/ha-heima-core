@@ -62,6 +62,134 @@ async def finish(h, a, retained=False):
     return result, outcome
 
 
+@pytest.mark.asyncio
+async def test_exclusive_cancelled_owner_settles_before_next_owner(tmp_path):
+    path = tmp_path / "exclusive-cancel.db"
+    database(path)
+    h = host(path)
+    entered, release = Event(), Event()
+
+    def held(connection):
+        entered.set()
+        assert release.wait(5)
+        return insert(1)(connection)
+
+    async def cancelled_owner():
+        async with h.exclusive():
+            attempt = h.dispatch("facts", held, write_pending=True)
+            await h.wait(attempt)
+            # Simulate cancellation before the owner can acknowledge its receipt.
+
+    try:
+        first = asyncio.create_task(cancelled_owner())
+        await wait_started(entered)
+        first.cancel()
+        second_started = asyncio.Event()
+
+        async def next_owner():
+            async with h.exclusive():
+                second_started.set()
+                attempt = h.dispatch("facts", insert(2), write_pending=True)
+                result = await h.wait(attempt)
+                h.settle(attempt, result, retained=False)
+
+        second = asyncio.create_task(next_owner())
+        await asyncio.sleep(0)
+        assert not second_started.is_set()
+        first.cancel()
+        await asyncio.sleep(0)
+        assert not second_started.is_set()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        await asyncio.wait_for(second, 5)
+        assert read(path) == ((1,), (2,))
+        assert h.active is None
+    finally:
+        release.set()
+        await h.aclose()
+
+
+@pytest.mark.asyncio
+async def test_exclusive_abandoned_failed_write_is_retained(tmp_path, monkeypatch):
+    path = tmp_path / "exclusive-failed.db"
+    database(path)
+    h = host(path)
+    entered, release = Event(), Event()
+    outcomes = []
+    original_settle = h.settle
+
+    def record(attempt, completion, *, retained):
+        outcome = original_settle(attempt, completion, retained=retained)
+        outcomes.append(outcome)
+        return outcome
+
+    monkeypatch.setattr(h, "settle", record)
+
+    def fail(_connection):
+        entered.set()
+        assert release.wait(5)
+        raise OSError("failed worker")
+
+    async def abandoned_owner():
+        async with h.exclusive():
+            attempt = h.dispatch("facts", fail, write_pending=True)
+            await h.wait(attempt)
+
+    try:
+        task = asyncio.create_task(abandoned_owner())
+        await wait_started(entered)
+        task.cancel()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert len(outcomes) == 1
+        assert outcomes[0].outcome == "uncertain"
+        assert outcomes[0].retained is True
+        assert h.active is None
+    finally:
+        release.set()
+        await h.aclose()
+
+
+@pytest.mark.asyncio
+async def test_exclusive_rejects_an_unsettled_raw_attempt_with_original_error(tmp_path):
+    path = tmp_path / "exclusive-misuse.db"
+    database(path)
+    h = host(path)
+    try:
+        attempt = h.dispatch("facts", insert(1), write_pending=True)
+        completion = await h.wait(attempt)
+        with pytest.raises(RuntimeError) as rejected:
+            async with h.exclusive():
+                pass
+        assert str(rejected.value) == "Writer host already has an unsettled attempt"
+        assert h.active is attempt
+        h.settle(attempt, completion, retained=False)
+    finally:
+        await h.aclose()
+
+
+@pytest.mark.asyncio
+async def test_shared_writer_requires_lease_for_every_dispatch(tmp_path):
+    path = tmp_path / "shared-writer.db"
+    database(path)
+    h = SQLiteWriterHost(
+        partial(SQLiteTransactionWriter, path, busy_timeout_ms=0),
+        require_exclusive=True,
+    )
+    try:
+        with pytest.raises(RuntimeError, match="requires the host exclusive section"):
+            h.dispatch("facts", insert(1), write_pending=True)
+        async with h.exclusive():
+            attempt = h.dispatch("facts", insert(1), write_pending=True)
+            completion = await h.wait(attempt)
+            h.settle(attempt, completion, retained=False)
+        assert read(path) == ((1,),)
+    finally:
+        await h.aclose()
+
+
 async def test_worker_owns_connection_and_commit_publishes_original_result(tmp_path):
     path = tmp_path / "host.db"
     database(path)
@@ -104,8 +232,11 @@ async def test_busy_is_unsettled_attempt_not_only_running_transaction(tmp_path):
     try:
         a = h.dispatch("facts", insert(1), write_pending=True)
         result = await h.wait(a)
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="Writer host already has an unsettled attempt"):
             h.dispatch("facts", insert(2), write_pending=True)
+        with pytest.raises(RuntimeError, match="Writer host already has an unsettled attempt"):
+            async with h.exclusive():
+                pass
         with pytest.raises(RuntimeError):
             await h.aclose()
         assert read(path) == ((1,),)

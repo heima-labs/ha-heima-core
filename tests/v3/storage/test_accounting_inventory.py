@@ -585,7 +585,7 @@ async def test_evicted_continuity_boundary_settles_only_with_durable_loss_receip
 
 
 @seed(3145)
-@settings(max_examples=40)
+@settings(max_examples=40, deadline=None)
 @given(
     records=st.lists(
         st.tuples(

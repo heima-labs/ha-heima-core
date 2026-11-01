@@ -301,75 +301,76 @@ class HAStartupRuntime:
         I1 has no running evaluation cycle yet. The event-loop turn after the
         durable completion is its quiescent configuration boundary.
         """
-        if not actor_ref or not operation_id:
-            raise ValueError("Apply needs an authenticated actor and operation id")
-        async with self._composition_lock:
-            previous = self._first_start_operation
-            if previous is not None and previous[:4] == (
-                operation_id,
-                change_set_fingerprint,
-                actor_ref,
-                reviewed_fingerprint,
-            ):
-                return previous[4]
-            if previous is not None and previous[0] == operation_id:
-                raise ValueError("Operation id was already used for another request")
-            if self._stored_composition is not None or self._active_composition is not None:
-                raise ValueError("First-start change set base is no longer active")
-            validate_composed_impact_confirmation(None, preview.impact, reviewed_fingerprint)
-            manifest = ComposedGenerationManifest(
-                "composed-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
-                None,
-                tuple(record.ref for record in preview.records),
-                preview.impact.fingerprint,
-                (),
-                actor_ref,
-                format_instant(datetime.now(UTC)),
-            )
-            committed = stage_change_set_preview(
-                preview.registry, manifest=manifest, layer5_edits=preview.layer5_edits
-            )
-            operation = ConfirmedComposedGenerationWrite(
-                ComposedGenerationWrite(
-                    manifest,
-                    committed.records,
-                    (
-                        lambda connection: append_initial_reactions(
-                            connection, manifest, committed.records[3]
+        async with self._host.exclusive():
+            if not actor_ref or not operation_id:
+                raise ValueError("Apply needs an authenticated actor and operation id")
+            async with self._composition_lock:
+                previous = self._first_start_operation
+                if previous is not None and previous[:4] == (
+                    operation_id,
+                    change_set_fingerprint,
+                    actor_ref,
+                    reviewed_fingerprint,
+                ):
+                    return previous[4]
+                if previous is not None and previous[0] == operation_id:
+                    raise ValueError("Operation id was already used for another request")
+                if self._stored_composition is not None or self._active_composition is not None:
+                    raise ValueError("First-start change set base is no longer active")
+                validate_composed_impact_confirmation(None, preview.impact, reviewed_fingerprint)
+                manifest = ComposedGenerationManifest(
+                    "composed-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
+                    None,
+                    tuple(record.ref for record in preview.records),
+                    preview.impact.fingerprint,
+                    (),
+                    actor_ref,
+                    format_instant(datetime.now(UTC)),
+                )
+                committed = stage_change_set_preview(
+                    preview.registry, manifest=manifest, layer5_edits=preview.layer5_edits
+                )
+                operation = ConfirmedComposedGenerationWrite(
+                    ComposedGenerationWrite(
+                        manifest,
+                        committed.records,
+                        (
+                            lambda connection: append_initial_reactions(
+                                connection, manifest, committed.records[3]
+                            ),
                         ),
                     ),
-                ),
-                committed.impact,
-                reviewed_fingerprint,
-            )
-            attempt = self._composition_writer.dispatch(operation)
-            try:
-                completion = await self._host.wait(attempt)
-            except BaseException:
-                completion = await self._host.wait(attempt)
+                    committed.impact,
+                    reviewed_fingerprint,
+                )
+                attempt = self._composition_writer.dispatch(operation)
+                try:
+                    completion = await self._host.wait(attempt)
+                except BaseException:
+                    completion = await self._host.wait(attempt)
+                    self._composition_writer.settle(attempt, completion)
+                    if completion.error is None:
+                        self._publish_active(committed)
+                        self._first_start_operation = (
+                            operation_id,
+                            change_set_fingerprint,
+                            actor_ref,
+                            reviewed_fingerprint,
+                            manifest,
+                        )
+                    raise
                 self._composition_writer.settle(attempt, completion)
-                if completion.error is None:
-                    self._publish_active(committed)
-                    self._first_start_operation = (
-                        operation_id,
-                        change_set_fingerprint,
-                        actor_ref,
-                        reviewed_fingerprint,
-                        manifest,
-                    )
-                raise
-            self._composition_writer.settle(attempt, completion)
-            if completion.error is not None:
-                raise RuntimeError("V3 composed generation commit failed") from completion.error
-            self._publish_active(committed)
-            self._first_start_operation = (
-                operation_id,
-                change_set_fingerprint,
-                actor_ref,
-                reviewed_fingerprint,
-                manifest,
-            )
-            return manifest
+                if completion.error is not None:
+                    raise RuntimeError("V3 composed generation commit failed") from completion.error
+                self._publish_active(committed)
+                self._first_start_operation = (
+                    operation_id,
+                    change_set_fingerprint,
+                    actor_ref,
+                    reviewed_fingerprint,
+                    manifest,
+                )
+                return manifest
 
     def _resident_links(self) -> tuple[tuple[str, str], ...]:
         active = self._active_composition
@@ -386,46 +387,13 @@ class HAStartupRuntime:
     async def _governance_write(
         self, operation: Callable[[Connection], tuple[GovernanceCommandResult, bool]]
     ) -> GovernanceCommandResult:
-        async with self._composition_lock:
-            attempt = self._host.dispatch(
-                "reaction_governance",
-                lambda connection: TransactionResult(*operation(connection)),
-                write_pending=True,
-                retry_failed=True,
-            )
-            try:
-                completion = await self._host.wait(attempt)
-            except BaseException:
-                completion = await self._host.wait(attempt)
-                self._host.settle(attempt, completion, retained=False)
-                raise
-            self._host.settle(attempt, completion, retained=False)
-            if completion.error is not None or completion.value is None:
-                raise RuntimeError("Reaction governance transaction failed") from completion.error
-            if completion.value.outcome == "applied":
-                self._reaction_authorities_dirty = True
-                self._reaction_authority_revision += 1
-                for listener in tuple(self._authority_listeners):
-                    listener()
-            return completion.value
-
-    @property
-    def reaction_authority_revision(self) -> int:
-        return self._reaction_authority_revision
-
-    async def frozen_reaction_authority(self) -> FrozenReactionAuthorityView:
-        """Load committed heads on a dirty boundary, then freeze without hot-path SQL."""
-        async with self._composition_lock:
-            active = self._active_composition
-            if active is None:
-                raise RuntimeError("No active Reaction configuration")
-            if self._reaction_authorities_dirty:
+        async with self._host.exclusive():
+            async with self._composition_lock:
                 attempt = self._host.dispatch(
-                    "reaction_authority_projection",
-                    lambda connection: TransactionResult(
-                        read_current_reaction_authorities(connection), False
-                    ),
-                    write_pending=False,
+                    "reaction_governance",
+                    lambda connection: TransactionResult(*operation(connection)),
+                    write_pending=True,
+                    retry_failed=True,
                 )
                 try:
                     completion = await self._host.wait(attempt)
@@ -435,14 +403,53 @@ class HAStartupRuntime:
                     raise
                 self._host.settle(attempt, completion, retained=False)
                 if completion.error is not None or completion.value is None:
-                    raise RuntimeError("Reaction authority projection failed") from completion.error
-                self._reaction_authorities = completion.value
-                self._reaction_authorities_dirty = False
-            assert self._reaction_authorities is not None
-            return freeze_reaction_authority(
-                self._reaction_authorities,
-                active.records[3].ref.definition_fingerprint,
-            )
+                    raise RuntimeError(
+                        "Reaction governance transaction failed"
+                    ) from completion.error
+                if completion.value.outcome == "applied":
+                    self._reaction_authorities_dirty = True
+                    self._reaction_authority_revision += 1
+                    for listener in tuple(self._authority_listeners):
+                        listener()
+                return completion.value
+
+    @property
+    def reaction_authority_revision(self) -> int:
+        return self._reaction_authority_revision
+
+    async def frozen_reaction_authority(self) -> FrozenReactionAuthorityView:
+        """Load committed heads on a dirty boundary, then freeze without hot-path SQL."""
+        async with self._host.exclusive():
+            async with self._composition_lock:
+                active = self._active_composition
+                if active is None:
+                    raise RuntimeError("No active Reaction configuration")
+                if self._reaction_authorities_dirty:
+                    attempt = self._host.dispatch(
+                        "reaction_authority_projection",
+                        lambda connection: TransactionResult(
+                            read_current_reaction_authorities(connection), False
+                        ),
+                        write_pending=False,
+                    )
+                    try:
+                        completion = await self._host.wait(attempt)
+                    except BaseException:
+                        completion = await self._host.wait(attempt)
+                        self._host.settle(attempt, completion, retained=False)
+                        raise
+                    self._host.settle(attempt, completion, retained=False)
+                    if completion.error is not None or completion.value is None:
+                        raise RuntimeError(
+                            "Reaction authority projection failed"
+                        ) from completion.error
+                    self._reaction_authorities = completion.value
+                    self._reaction_authorities_dirty = False
+                assert self._reaction_authorities is not None
+                return freeze_reaction_authority(
+                    self._reaction_authorities,
+                    active.records[3].ref.definition_fingerprint,
+                )
 
     async def command_reaction_authority(
         self, request: ReactionAuthorityRequest, *, is_admin: bool
@@ -538,22 +545,25 @@ class HAStartupRuntime:
 
     async def close_interruption(self, intake: CompleteIntakeEvidence) -> None:
         """Close only from one fresh complete intake and its matched SQL receipt."""
-        if self._closing_intake is not None and intake is not self._closing_intake:
-            raise RuntimeError("Process gap retry changed its intake barrier")
-        self._closing_intake = intake
-        attempt = self._gate.dispatch_close(self._host, intake, retry_failed=self._closure_failed)
-        try:
-            completion = await self._host.wait(attempt)
-        except BaseException:
-            completion = await self._host.wait(attempt)
+        async with self._host.exclusive():
+            if self._closing_intake is not None and intake is not self._closing_intake:
+                raise RuntimeError("Process gap retry changed its intake barrier")
+            self._closing_intake = intake
+            attempt = self._gate.dispatch_close(
+                self._host, intake, retry_failed=self._closure_failed
+            )
+            try:
+                completion = await self._host.wait(attempt)
+            except BaseException:
+                completion = await self._host.wait(attempt)
+                self._gate.settle_close(self._host, attempt, completion)
+                self._closure_failed = completion.error is not None
+                raise
             self._gate.settle_close(self._host, attempt, completion)
-            self._closure_failed = completion.error is not None
-            raise
-        self._gate.settle_close(self._host, attempt, completion)
-        if completion.error is not None:
-            self._closure_failed = True
-            raise RuntimeError("Process interruption closure failed") from completion.error
-        self._closure_failed = False
+            if completion.error is not None:
+                self._closure_failed = True
+                raise RuntimeError("Process interruption closure failed") from completion.error
+            self._closure_failed = False
 
     def orderly_stop(
         self,
@@ -585,31 +595,32 @@ class HAStartupRuntime:
         self, *, retry_failed: bool = False
     ) -> RecoveryBootstrapSnapshot:
         """Read all Recovery partitions in one worker transaction before activation."""
-        attempt = self._host.dispatch(
-            "recovery_checkpoint",
-            lambda connection: TransactionResult(
-                RecoveryBootstrapSnapshot(
-                    read_critical_checkpoint_entries(connection),
-                    read_recovery_target_snapshots(connection),
-                    read_recovery_confirmation_requests(connection),
+        async with self._host.exclusive():
+            attempt = self._host.dispatch(
+                "recovery_checkpoint",
+                lambda connection: TransactionResult(
+                    RecoveryBootstrapSnapshot(
+                        read_critical_checkpoint_entries(connection),
+                        read_recovery_target_snapshots(connection),
+                        read_recovery_confirmation_requests(connection),
+                    ),
+                    False,
                 ),
-                False,
-            ),
-            write_pending=False,
-            retry_failed=retry_failed,
-        )
-        try:
-            completion = await self._host.wait(attempt)
-        except BaseException:
-            completion = await self._host.wait(attempt)
+                write_pending=False,
+                retry_failed=retry_failed,
+            )
+            try:
+                completion = await self._host.wait(attempt)
+            except BaseException:
+                completion = await self._host.wait(attempt)
+                self._host.settle(attempt, completion, retained=False)
+                raise
             self._host.settle(attempt, completion, retained=False)
-            raise
-        self._host.settle(attempt, completion, retained=False)
-        if completion.error is not None:
-            raise RuntimeError("V3 Recovery bootstrap could not be read") from completion.error
-        if type(completion.value) is not RecoveryBootstrapSnapshot:
-            raise RuntimeError("V3 Recovery bootstrap lost its result")
-        return completion.value
+            if completion.error is not None:
+                raise RuntimeError("V3 Recovery bootstrap could not be read") from completion.error
+            if type(completion.value) is not RecoveryBootstrapSnapshot:
+                raise RuntimeError("V3 Recovery bootstrap lost its result")
+            return completion.value
 
     async def read_history(
         self,
@@ -624,70 +635,72 @@ class HAStartupRuntime:
         matched acknowledgements. The current process reader always comes from
         this runtime's startup gate, including a pending closure.
         """
-        staged = replace(
-            prepared,
-            process=self._gate.history_read(
-                prepared.request, metadata_trustworthy=process_metadata_trustworthy
-            ),
-        )
-        attempt = self._host.dispatch(
-            "historical_read",
-            lambda connection: TransactionResult(staged(connection), False),
-            write_pending=False,
-            retry_failed=retry_failed,
-        )
-        try:
-            completion = await self._host.wait(attempt)
-        except BaseException:
-            # A cancelled caller cannot abandon the one active worker operation.
-            completion = await self._host.wait(attempt)
+        async with self._host.exclusive():
+            staged = replace(
+                prepared,
+                process=self._gate.history_read(
+                    prepared.request, metadata_trustworthy=process_metadata_trustworthy
+                ),
+            )
+            attempt = self._host.dispatch(
+                "historical_read",
+                lambda connection: TransactionResult(staged(connection), False),
+                write_pending=False,
+                retry_failed=retry_failed,
+            )
+            try:
+                completion = await self._host.wait(attempt)
+            except BaseException:
+                # A cancelled caller cannot abandon the one active worker operation.
+                completion = await self._host.wait(attempt)
+                self._host.settle(attempt, completion, retained=False)
+                raise
             self._host.settle(attempt, completion, retained=False)
-            raise
-        self._host.settle(attempt, completion, retained=False)
-        if completion.error is not None:
-            raise RuntimeError("V3 historical read failed") from completion.error
-        if type(completion.value) is not HistoricalReadResult:
-            raise RuntimeError("V3 historical read lost its result")
-        return completion.value
+            if completion.error is not None:
+                raise RuntimeError("V3 historical read failed") from completion.error
+            if type(completion.value) is not HistoricalReadResult:
+                raise RuntimeError("V3 historical read lost its result")
+            return completion.value
 
     async def maintain_history(
         self, prepared: MaintainHistory, *, retry_failed: bool = False
     ) -> HistoryMaintenanceResult:
         """Run staged retention off the cycle path in one worker transaction."""
-        prepared.__post_init__()
+        async with self._host.exclusive():
+            prepared.__post_init__()
 
-        def maintain(
-            connection: Connection,
-        ) -> TransactionResult[HistoryMaintenanceResult]:
-            result = prepared(connection)
-            mutated = bool(
-                any(deleted for _, deleted in result.time.deleted_by_type)
-                or any(item.deleted for item in result.count)
-                or result.global_watermark.deleted
-                or result.historical_seeds_pruned
-                or result.early_markers_pruned
-                or result.source_age_gaps_pruned
+            def maintain(
+                connection: Connection,
+            ) -> TransactionResult[HistoryMaintenanceResult]:
+                result = prepared(connection)
+                mutated = bool(
+                    any(deleted for _, deleted in result.time.deleted_by_type)
+                    or any(item.deleted for item in result.count)
+                    or result.global_watermark.deleted
+                    or result.historical_seeds_pruned
+                    or result.early_markers_pruned
+                    or result.source_age_gaps_pruned
+                )
+                return TransactionResult(result, mutated)
+
+            attempt = self._host.dispatch(
+                "history_maintenance",
+                maintain,
+                write_pending=True,
+                retry_failed=retry_failed,
             )
-            return TransactionResult(result, mutated)
-
-        attempt = self._host.dispatch(
-            "history_maintenance",
-            maintain,
-            write_pending=True,
-            retry_failed=retry_failed,
-        )
-        try:
-            completion = await self._host.wait(attempt)
-        except BaseException:
-            completion = await self._host.wait(attempt)
+            try:
+                completion = await self._host.wait(attempt)
+            except BaseException:
+                completion = await self._host.wait(attempt)
+                self._host.settle(attempt, completion, retained=completion.error is not None)
+                raise
             self._host.settle(attempt, completion, retained=completion.error is not None)
-            raise
-        self._host.settle(attempt, completion, retained=completion.error is not None)
-        if completion.error is not None:
-            raise RuntimeError("V3 history maintenance failed") from completion.error
-        if type(completion.value) is not HistoryMaintenanceResult:
-            raise RuntimeError("V3 history maintenance lost its result")
-        return completion.value
+            if completion.error is not None:
+                raise RuntimeError("V3 history maintenance failed") from completion.error
+            if type(completion.value) is not HistoryMaintenanceResult:
+                raise RuntimeError("V3 history maintenance lost its result")
+            return completion.value
 
     async def aclose(self) -> None:
         await self._host.aclose()
@@ -697,74 +710,78 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
     """Prepare continuity schema and durably open the current process gap."""
     if not isinstance(path, Path):
         raise TypeError("V3 database path must be a Path")
-    host = SQLiteWriterHost(lambda: SQLiteTransactionWriter(path, busy_timeout_ms=busy_timeout_ms))
+    host = SQLiteWriterHost(
+        lambda: SQLiteTransactionWriter(path, busy_timeout_ms=busy_timeout_ms),
+        require_exclusive=True,
+    )
     try:
-        schema_attempt = host.dispatch(
-            "process_interruption", _prepare_startup_schema, write_pending=True
-        )
-        schema_completion = await host.wait(schema_attempt)
-        host.settle(
-            schema_attempt,
-            schema_completion,
-            retained=schema_completion.error is not None,
-        )
-        if schema_completion.error is not None:
-            raise RuntimeError(
-                "V3 startup schema could not be committed"
-            ) from schema_completion.error
+        async with host.exclusive():
+            schema_attempt = host.dispatch(
+                "process_interruption", _prepare_startup_schema, write_pending=True
+            )
+            schema_completion = await host.wait(schema_attempt)
+            host.settle(
+                schema_attempt,
+                schema_completion,
+                retained=schema_completion.error is not None,
+            )
+            if schema_completion.error is not None:
+                raise RuntimeError(
+                    "V3 startup schema could not be committed"
+                ) from schema_completion.error
 
-        gate = StartupInterruptionGate()
-        opening_attempt = gate.dispatch(host)
-        opening_completion = await host.wait(opening_attempt)
-        gate.settle(host, opening_attempt, opening_completion)
-        if opening_completion.error is not None:
-            raise RuntimeError(
-                "V3 startup interruption could not be committed"
-            ) from opening_completion.error
-        read_attempt = host.dispatch(
-            "configuration_read",
-            lambda connection: TransactionResult(
-                (
-                    read_latest_composed_generation(connection),
-                    read_durable_clock_floor(connection),
-                    read_durable_cycle_id_floor(connection),
-                    read_open_global_epoch(connection),
-                    read_latest_global_epoch(connection),
-                    read_current_baseline_identity_keys(
-                        connection, read_latest_global_epoch(connection)
+            gate = StartupInterruptionGate()
+            opening_attempt = gate.dispatch(host)
+            opening_completion = await host.wait(opening_attempt)
+            gate.settle(host, opening_attempt, opening_completion)
+            if opening_completion.error is not None:
+                raise RuntimeError(
+                    "V3 startup interruption could not be committed"
+                ) from opening_completion.error
+            read_attempt = host.dispatch(
+                "configuration_read",
+                lambda connection: TransactionResult(
+                    (
+                        read_latest_composed_generation(connection),
+                        read_durable_clock_floor(connection),
+                        read_durable_cycle_id_floor(connection),
+                        read_open_global_epoch(connection),
+                        read_latest_global_epoch(connection),
+                        read_current_baseline_identity_keys(
+                            connection, read_latest_global_epoch(connection)
+                        ),
+                        read_consent_authority(connection)[1],
                     ),
-                    read_consent_authority(connection)[1],
+                    False,
                 ),
-                False,
-            ),
-            write_pending=False,
-        )
-        read_completion = await host.wait(read_attempt)
-        host.settle(read_attempt, read_completion, retained=False)
-        if read_completion.error is not None:
-            raise RuntimeError("V3 startup state could not be read") from read_completion.error
-        if read_completion.value is None:
-            raise RuntimeError("V3 startup read lost its result")
-        (
-            stored_composition,
-            durable_clock_floor,
-            cycle_id_floor,
-            open_epoch,
-            latest_epoch,
-            current_baseline_identity_keys,
-            consent_authority_person_ids,
-        ) = read_completion.value
-        return HAStartupRuntime(
-            host,
-            gate,
-            stored_composition,
-            durable_clock_floor,
-            cycle_id_floor,
-            open_epoch,
-            latest_epoch,
-            current_baseline_identity_keys,
-            consent_authority_person_ids,
-        )
+                write_pending=False,
+            )
+            read_completion = await host.wait(read_attempt)
+            host.settle(read_attempt, read_completion, retained=False)
+            if read_completion.error is not None:
+                raise RuntimeError("V3 startup state could not be read") from read_completion.error
+            if read_completion.value is None:
+                raise RuntimeError("V3 startup read lost its result")
+            (
+                stored_composition,
+                durable_clock_floor,
+                cycle_id_floor,
+                open_epoch,
+                latest_epoch,
+                current_baseline_identity_keys,
+                consent_authority_person_ids,
+            ) = read_completion.value
+            return HAStartupRuntime(
+                host,
+                gate,
+                stored_composition,
+                durable_clock_floor,
+                cycle_id_floor,
+                open_epoch,
+                latest_epoch,
+                current_baseline_identity_keys,
+                consent_authority_person_ids,
+            )
     except BaseException:
         active = host.active
         if active is not None:

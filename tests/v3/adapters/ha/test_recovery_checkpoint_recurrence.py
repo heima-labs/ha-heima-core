@@ -39,6 +39,7 @@ from custom_components.heima.v3.storage.sqlite_recovery_confirmation import (
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost, TransactionResult
+from tests.v3.adapters.ha import test_clock_recurrence as clock_test
 from tests.v3.storage.test_recovery_confirmation_checkpoint_owner import proposal
 
 T0 = EvidenceInstant("2026-10-22T12:00:00.000000+00:00")
@@ -118,6 +119,81 @@ def fire(source, timer, seconds):
     )
     source.monotonic_ns = seconds * 1_000_000_000
     timer.handles[-1].callback()
+
+
+@pytest.mark.asyncio
+async def test_recovery_checkpoint_and_clock_write_concurrently(tmp_path, monkeypatch):
+    path = tmp_path / "shared-writer.db"
+    cadence, owner, host, source, timer, faults, _ = await setup(path)
+    with sqlite3.connect(path, autocommit=True) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        clock_test.prepare_clock_gap_schema(connection)
+        clock_test.prepare_continuity_watermark_schema(connection)
+        connection.execute("COMMIT")
+    clock, _, gaps, clock_source, clock_timer, clock_faults, _, _ = clock_test.setup(host)
+    entered, released = Event(), Event()
+    original = ReplaceCriticalCheckpointEntries.__call__
+
+    def held(operation, connection):
+        entered.set()
+        assert released.wait(5)
+        return original(operation, connection)
+
+    monkeypatch.setattr(ReplaceCriticalCheckpointEntries, "__call__", held)
+    try:
+        owner.stage(prepared("on"))
+        fire(source, timer, 60)
+        assert await asyncio.to_thread(entered.wait, 5)
+        clock_source.wall, clock_source.monotonic_ns = clock_test.T70, 60_000_000_000
+        clock_timer.handles[-1].callback()
+        released.set()
+        await cadence.wait_idle()
+        await clock.wait_idle()
+        assert durable(path)[0] is not None
+        assert gaps.durabilities[0].opening_receipt is not None
+        assert faults == clock_faults == []
+    finally:
+        released.set()
+        await cadence.aclose()
+        await clock.aclose()
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_checkpoint_owner_releases_next_writer(tmp_path, monkeypatch):
+    path = tmp_path / "cancelled-writer.db"
+    cadence, owner, host, _source, _timer, _faults, _ = await setup(path)
+    entered, released = Event(), Event()
+    original = ReplaceCriticalCheckpointEntries.__call__
+
+    def held(operation, connection):
+        entered.set()
+        assert released.wait(5)
+        return original(operation, connection)
+
+    monkeypatch.setattr(ReplaceCriticalCheckpointEntries, "__call__", held)
+    try:
+        owner.stage(prepared("on"))
+        first = asyncio.create_task(cadence.write_immediate_normal(T0))
+        assert await asyncio.to_thread(entered.wait, 5)
+        first.cancel()
+        released.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        async with host.exclusive():
+            attempt = host.dispatch(
+                "recovery_checkpoint",
+                lambda _: TransactionResult("next", False),
+                write_pending=False,
+            )
+            completion = await host.wait(attempt)
+            host.settle(attempt, completion, retained=False)
+        assert completion.value == "next"
+        assert host.active is None
+    finally:
+        released.set()
+        await cadence.aclose()
+        await host.aclose()
 
 
 @pytest.mark.asyncio
