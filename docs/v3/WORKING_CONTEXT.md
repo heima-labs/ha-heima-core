@@ -66,8 +66,14 @@ their focused group is green (29 passed). Repeat full suite passed (4,628).
 Scoped mutmut: writer lease exit/dispatch 90 killed, 12 equivalent or unchanged
 survivors; eviction dispatch_next 230 killed, 58 survivors on unchanged lines,
 none on the changed cancellation cleanup. Relocated active-cycle logic has
-C-05 exemption. Then active-cycle commit, startup
-refactor and lab smoke. No lab credentials are active.
+C-05 exemption. Active-cycle slice committed as `9c26301b`.
+Startup refactor WIP: HA adapter is 350 lines; the new runtime owner contains
+composition, governance, authority and startup state. Three HA boundary read
+methods stay in the adapter, preserving exact result checks and economy counts.
+Focused startup/recovery/governance/apply tests pass (44), Ruff and mypy pass.
+Economy before/after: 684 guards, 26 no-production-importer, 69 test-only.
+Full V3 suite after the boundary adjustment, C-05 relocation exemption,
+startup commit and final lab smoke remain. No lab credentials are active.
 
 ## Next slices
 

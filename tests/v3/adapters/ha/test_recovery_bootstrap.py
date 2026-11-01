@@ -11,7 +11,6 @@ from custom_components.heima.v3.adapters.ha.recovery_bootstrap import (
 from custom_components.heima.v3.adapters.ha.recovery_checkpoint_recurrence import (
     HARecoveryCheckpointRecurrence,
 )
-from custom_components.heima.v3.adapters.ha.startup import RecoveryBootstrapSnapshot
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
 from custom_components.heima.v3.contracts.payloads import freeze_persisted_projection
 from custom_components.heima.v3.contracts.recovery_observations import (
@@ -25,6 +24,7 @@ from custom_components.heima.v3.runtime.recovery_generation_handoff import (
     RecoveryGenerationHandoff,
 )
 from custom_components.heima.v3.runtime.response_ingress import ResponseIngress
+from custom_components.heima.v3.runtime.startup_runtime import RecoveryBootstrapSnapshot
 from custom_components.heima.v3.runtime.timing import AtJobScheduler
 from custom_components.heima.v3.runtime.timing_clock import TimingClock
 from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (

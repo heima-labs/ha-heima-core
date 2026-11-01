@@ -14,6 +14,7 @@ from ...runtime.recovery_generation_cutover import RecoveryGenerationCutover
 from ...runtime.recovery_generation_handoff import RecoveryGenerationHandoff
 from ...runtime.recovery_targets import RecoveryTargets
 from ...runtime.response_ingress import ResponseIngress
+from ...runtime.startup_runtime import RecoveryBootstrapSnapshot
 from ...storage.recovery_checkpoint_owner import RecoveryCheckpointOwner
 from ...storage.recovery_confirmation_checkpoint_owner import RecoveryConfirmationCheckpointOwner
 from ...storage.sqlite_recovery_checkpoint import (
@@ -22,7 +23,6 @@ from ...storage.sqlite_recovery_checkpoint import (
 )
 from ...storage.writer_host import SQLiteWriterHost
 from .recovery_checkpoint_recurrence import HARecoveryCheckpointRecurrence
-from .startup import RecoveryBootstrapSnapshot
 
 
 @dataclass(frozen=True, slots=True)
