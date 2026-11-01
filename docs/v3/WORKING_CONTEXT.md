@@ -72,13 +72,19 @@ composition, governance, authority and startup state. Three HA boundary read
 methods stay in the adapter, preserving exact result checks and economy counts.
 Focused startup/recovery/governance/apply tests pass (44), Ruff and mypy pass.
 Economy before/after: 684 guards, 26 no-production-importer, 69 test-only.
-Full V3 suite after the boundary adjustment, C-05 relocation exemption,
-startup commit and final lab smoke remain. No lab credentials are active.
+Full V3 suite after the boundary adjustment passed (4,629); C-05 relocation
+exemption recorded. Startup slice committed as `5a3c5f14`. Final isolated HA
+V3 lab passed on port 18823: motion-derived occupancy and light lifecycle
+facts were read from durable SQL, consented Reaction calls physically
+confirmed, and restart preserved operation. The acceptance also passed
+hold/expiry, stale and unauthorized denials, and disablement. Both temporary
+tokens were revoked and verified `auth_invalid`; temporary users/Person were
+deleted, original config restored byte-for-byte, V3 restarted, and private
+backup deleted. No temporary credentials remain. I4r is ready for review.
 
 ## Next slices
 
-- I4r: finish writer-host test migration and active-cycle refactor, then
-  startup refactor; complete gates and lab smoke before review.
+- I4r: complete; await developer review before I4g.
 - I4g: vacancy delayed power-off using the sole approved permission and
   due-time requalification; lab checks cancellation, unavailable, restart and
   permission changes.
