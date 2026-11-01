@@ -14,6 +14,7 @@ from ..contracts.house_facts import HouseFact
 from ..contracts.instants import EvidenceInstant
 from ..contracts.location import Location
 from ..contracts.recovery_view import FrozenRecoveryView
+from ..contracts.timing import LearnedWindow, Window
 from ..storage.sqlite_composed_generation import StagedLayerRecord
 from .divergence_hold import HoldAdmissionView
 from .frozen_calendar_view import FrozenCalendarView
@@ -141,6 +142,7 @@ class RoutineMember:
     actuator_id: str
     controlled_channel: str
     power: bool
+    action_intent: str = "light_state"
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +156,8 @@ class RoutinePlan:
     guard_where: Location
     members: tuple[RoutineMember, ...]
     plan_fingerprint: str
+    delay_window: LearnedWindow | None = None
+    delay_permission_id: str | None = None
 
     @property
     def trigger_key(self) -> FactIdentityKey:
@@ -183,8 +187,20 @@ def load_routine_plans(layer5: StagedLayerRecord) -> tuple[RoutinePlan, ...]:
                 item["member"]["actuator_id"],
                 item["member"]["controlled_channel"],
                 item["target"]["power"],
+                item["member"]["action_intent"],
             )
             for item in definition["compiled_bundle"]
+        )
+        delay_window = (
+            LearnedWindow(
+                Window(config["seed_delay_seconds"]),
+                "occupancy",
+                Location(subject["scope"], room_id=subject["room_id"]),
+                Window(config["minimum_delay_seconds"]),
+                Window(config["maximum_delay_seconds"]),
+            )
+            if config["timing_path_id"] == "room_vacancy_return_delay"
+            else None
         )
         plans.append(
             RoutinePlan(
@@ -197,6 +213,10 @@ def load_routine_plans(layer5: StagedLayerRecord) -> tuple[RoutinePlan, ...]:
                 Location(binding["where"]["scope"], room_id=binding["where"]["room_id"]),
                 members,
                 definition["plan_fingerprint"],
+                delay_window,
+                definition["compiled_bundle"][0]["delay_permission_id"]
+                if delay_window is not None
+                else None,
             )
         )
     return tuple(sorted(plans, key=lambda plan: plan.reaction_id))
@@ -214,7 +234,9 @@ class RoutineEvaluation:
     failed_guard_capabilities: tuple[str, ...]
 
 
-def evaluate_routine(plan: RoutinePlan, snapshot: DecisionSnapshot) -> RoutineEvaluation:
+def evaluate_routine(
+    plan: RoutinePlan, snapshot: DecisionSnapshot, *, delayed_ready: bool = False
+) -> RoutineEvaluation:
     """Read only the declared transition pair, casa guard and frozen authority."""
     authority = next(
         (
@@ -227,24 +249,40 @@ def evaluate_routine(plan: RoutinePlan, snapshot: DecisionSnapshot) -> RoutineEv
     if authority is None:
         raise ValueError("Configured Reaction has no authority projection")
     _, generation_id, mode = authority
-    pair = next(
-        (item for item in snapshot.state_transition_inputs if item.claim_key == plan.trigger_key),
-        None,
-    )
-    if (
-        pair is None
-        or pair.previous is None
-        or not pair.previous.how.available
-        or not pair.current.how.available
-        or pair.previous.how.source.configuration_fingerprint
-        != pair.current.how.source.configuration_fingerprint
-        or pair.previous.how.source.route_fingerprint != pair.current.how.source.route_fingerprint
-    ):
+    if plan.delay_window is not None:
+        current = snapshot.semantic_claims.get(plan.trigger_key)
+        if current is None or not current.how.available:
+            trigger = "missing"
+        elif delayed_ready and current.value == "absent":
+            trigger = "matched"
+        else:
+            trigger = "unmatched"
+    else:
+        pair = next(
+            (item for item in snapshot.state_transition_inputs if item.claim_key == plan.trigger_key),
+            None,
+        )
+        if (
+            pair is None
+            or pair.previous is None
+            or not pair.previous.how.available
+            or not pair.current.how.available
+            or pair.previous.how.source.configuration_fingerprint
+            != pair.current.how.source.configuration_fingerprint
+            or pair.previous.how.source.route_fingerprint
+            != pair.current.how.source.route_fingerprint
+        ):
+            trigger = "missing"
+        elif pair.previous.value != plan.trigger_from or pair.current.value != plan.trigger_to:
+            trigger = "unmatched"
+        else:
+            trigger = "matched"
+    if trigger == "missing":
         outcome: RoutineOutcome = "abstained"
         reasons: tuple[str, ...] = ()
         suppressions: tuple[str, ...] = ("missing_required_input",)
         failed: tuple[str, ...] = ()
-    elif pair.previous.value != plan.trigger_from or pair.current.value != plan.trigger_to:
+    elif trigger == "unmatched":
         outcome, reasons, suppressions, failed = "not_triggered", ("trigger_not_matched",), (), ()
     else:
         guard = snapshot.semantic_claims.get(plan.guard_key)

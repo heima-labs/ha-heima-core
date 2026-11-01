@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from .canonical_json import canonical_json_bytes
 from .instants import EvidenceInstant, parse_instant
+from .location import Location
 
 
 def validate_duration(value: object) -> float:
@@ -31,6 +32,27 @@ class Window:
 
     def canonical_bytes(self) -> bytes:
         return canonical_json_bytes({"seconds": self.seconds})
+
+
+@dataclass(frozen=True, slots=True)
+class LearnedWindow:
+    seed: Window
+    calibrated_from: str
+    where: Location
+    minimum: Window
+    maximum: Window
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.where, Location) or not self.calibrated_from:
+            raise ValueError("Learned window needs a source and Location")
+        minimum = Window(self.minimum.seconds)
+        seed = Window(self.seed.seconds)
+        maximum = Window(self.maximum.seconds)
+        if not minimum.seconds <= seed.seconds <= maximum.seconds:
+            raise ValueError("Learned window seed must be within its bounds")
+        object.__setattr__(self, "minimum", minimum)
+        object.__setattr__(self, "seed", seed)
+        object.__setattr__(self, "maximum", maximum)
 
 
 @dataclass(frozen=True, slots=True)

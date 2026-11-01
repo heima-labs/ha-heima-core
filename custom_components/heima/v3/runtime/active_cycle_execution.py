@@ -56,6 +56,7 @@ from .fusion_stability import FusionDeadline
 from .fusion_step import InputProducer
 from .in_process_continuity import InProcessContinuity
 from .intake_evidence import CompleteIntakeEvidence
+from .light_state_translation import light_delay_permission, translate_light_state
 from .previous_cycle import PreviousCycleOwner
 from .producer_staging import StaticStateClaim
 from .queue_loss import GlobalQueueLoss, LossStreamBinding
@@ -78,6 +79,7 @@ from .routine_decision import (
     freeze_command_ownership_view,
     freeze_decision_snapshot,
 )
+from .routine_delay import RoutineDelayOwner
 from .semantic_casa_transition_cycle import CasaTransitionEpisodeOwner
 from .semantic_occupancy_cycle import resolve_physical_occupancy_cycle
 from .state_acceptance import (
@@ -167,6 +169,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     _decision_ports: dict[str, FixedSourceStateProducer]
     _casa_episodes: CasaTransitionEpisodeOwner | None
     _light_service: LightApplyPort | None
+    _routine_delay: RoutineDelayOwner
     _decision_claims: dict[str, StaticStateClaim]
     _layer2_keys: tuple[FactIdentityKey, ...]
     _semantic_keys: tuple[FactIdentityKey, ...]
@@ -361,6 +364,9 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             reaction_id: self._preview.producers.bind(claim, self._read_active)
             for reaction_id, claim in self._decision_claims.items()
         }
+        self._routine_delay = RoutineDelayOwner(
+            self._scheduler, self._clock.read_execution, self.request_cycle
+        )
         self._casa_episodes = (
             CasaTransitionEpisodeOwner(self._preview.semantic)
             if self._preview.semantic.transition_adapters
@@ -838,7 +844,17 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         if not self._routine_plans:
             return
         snapshot = self._decision_snapshot(ctx, hold_view)
-        evaluations = tuple(evaluate_routine(plan, snapshot) for plan in self._routine_plans)
+        delayed = {
+            plan.reaction_id: self._delayed_candidate(plan, snapshot)
+            for plan in self._routine_plans
+            if plan.delay_window is not None
+        }
+        evaluations = tuple(
+            evaluate_routine(
+                plan, snapshot, delayed_ready=delayed.get(plan.reaction_id) is not None
+            )
+            for plan in self._routine_plans
+        )
         claims: dict[ChannelKey, int] = {}
         for evaluation in evaluations:
             if evaluation.outcome == "eligible" and evaluation.mode == "automatic":
@@ -848,10 +864,88 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         conflicts = {key for key, count in claims.items() if count > 1}
         held_keys = {entry.key for entry in snapshot.hold_admission_view.entries}
         for evaluation in evaluations:
+            delayed_id = delayed.get(evaluation.plan.reaction_id)
             activation_id, admission, admission_codes = self._admit_evaluation(
-                ctx, snapshot, evaluation, conflicts, held_keys
+                ctx, snapshot, evaluation, conflicts, held_keys, delayed_id
             )
             self._record_evaluation(ctx, evaluation, activation_id, admission, admission_codes)
+            if delayed_id is not None:
+                if admission == "admitted":
+                    self._routine_delay.consume(
+                        evaluation.plan, evaluation.configuration_generation_id
+                    )
+                else:
+                    self._routine_delay.veto(
+                        evaluation.plan,
+                        evaluation.configuration_generation_id,
+                        self._delay_signature(evaluation.plan, snapshot),
+                    )
+
+    def _delayed_candidate(self, plan: RoutinePlan, snapshot: DecisionSnapshot) -> str | None:
+        authority = next(
+            (entry for entry in snapshot.reaction_authority_view.active_modes
+             if entry[0] == plan.reaction_id),
+            None,
+        )
+        if authority is None:
+            return None
+        _, generation_id, mode = authority
+        if mode != "automatic":
+            self._routine_delay.cancel(plan, generation_id)
+            return None
+        current = snapshot.semantic_claims.get(plan.trigger_key)
+        return self._routine_delay.observe(
+            plan,
+            generation_id,
+            state=current.value if current is not None and isinstance(current.value, str) else None,
+            available=current is not None and current.how.available,
+            now=snapshot.when,
+            signature=self._delay_signature(plan, snapshot),
+        )
+
+    def _delay_signature(
+        self, plan: RoutinePlan, snapshot: DecisionSnapshot
+    ) -> tuple[object, ...]:
+        trigger = snapshot.semantic_claims.get(plan.trigger_key)
+        guard = snapshot.semantic_claims.get(plan.guard_key)
+        member = plan.members[0]
+        key = member.actuator_id, member.controlled_channel
+        observation = self._normalizer.snapshot(*key)
+        return (
+            trigger.value if trigger is not None else None,
+            trigger.how.available if trigger is not None else False,
+            guard.value if guard is not None else None,
+            guard.how.available if guard is not None else False,
+            snapshot.hold_admission_view.fingerprint,
+            snapshot.reaction_authority_view.fingerprint,
+            observation.revision if observation is not None else None,
+            self._apply.has_pending(key),
+            self._interruption_closed,
+            self._light_service is not None,
+            self._current_delay_permission(plan),
+        )
+
+    def _current_delay_permission(self, plan: RoutinePlan) -> bool:
+        if plan.delay_window is None or plan.delay_permission_id is None or len(plan.members) != 1:
+            return False
+        member = plan.members[0]
+        try:
+            actuator = self._preview.registry.actuators.by_id[member.actuator_id]
+            channel = next(
+                channel for channel in actuator.channels
+                if channel.controlled_channel == member.controlled_channel
+            )
+            translated = translate_light_state(
+                member.action_intent, channel.channel_kind, channel.actuation_adapter_id, member.power
+            )
+            permission = light_delay_permission(
+                translated,
+                timing_path_id="room_vacancy_return_delay",
+                maximum_seconds=plan.delay_window.maximum.seconds,
+            )
+        except (KeyError, StopIteration, TypeError, ValueError):
+            return False
+        return permission == plan.delay_permission_id
 
     def _admit_evaluation(
         self,
@@ -860,13 +954,13 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         evaluation: RoutineEvaluation,
         conflicts: set[ChannelKey],
         held_keys: set[ChannelKey],
+        delayed_action_id: str | None,
     ) -> tuple[str | None, str, set[str]]:
 
         plan = evaluation.plan
-        activation_id = (
+        activation_id = delayed_action_id if delayed_action_id is not None else (
             sha256(canonical_json_bytes((plan.reaction_id, snapshot.snapshot_id))).hexdigest()
-            if evaluation.outcome == "eligible"
-            else None
+            if evaluation.outcome == "eligible" else None
         )
         admission = "not_reached"
         admission_codes: set[str] = set()
@@ -875,6 +969,8 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             if not self._interruption_closed:
                 admission_codes.add("actuator_state_unconfirmed")
             if self._light_service is None:
+                admission_codes.add("actuator_capability_unavailable")
+            if plan.delay_window is not None and not self._current_delay_permission(plan):
                 admission_codes.add("actuator_capability_unavailable")
             for member in plan.members:
                 member_key = member.actuator_id, member.controlled_channel

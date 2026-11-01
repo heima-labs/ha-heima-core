@@ -6,7 +6,9 @@ from unittest.mock import patch
 import pytest
 
 from custom_components.heima.v3.adapters.ha import change_set_snapshot
-from custom_components.heima.v3.runtime.actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS
+from custom_components.heima.v3.runtime.actuator_staging import (
+    INITIAL_CORE_CHANNEL_BINDINGS,
+)
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview as stage_first_start_preview,
 )
@@ -293,51 +295,66 @@ def _routine_change_set(*, member_count=1, power=False, maximum=None):
     change_set["edits"].extend(
         (
             {
-                **_edit("guard_profile", "living_occupancy", {
-                    "subject": subject,
-                    "bindings": [
-                        {
-                            "capability_id": "occupancy",
-                            "version": "1",
-                            "fact_type": "occupancy",
-                            "where": {"scope": "casa", "room_id": None},
-                            "pass_value": "present",
-                        }
-                    ],
-                }),
+                **_edit(
+                    "guard_profile",
+                    "living_occupancy",
+                    {
+                        "subject": subject,
+                        "bindings": [
+                            {
+                                "capability_id": "occupancy",
+                                "version": "1",
+                                "fact_type": "occupancy",
+                                "where": {"scope": "casa", "room_id": None},
+                                "pass_value": "present",
+                            }
+                        ],
+                    },
+                ),
                 "owner_layer": "layer5",
             },
             {
-                **_edit("reaction", "living_lights", {
-                    "reaction_descriptor_id": "routine.actuation_bundle",
-                    "reaction_descriptor_version": "1",
-                    "subject": subject,
-                    "trigger": {
-                        "kind": "state_transition",
-                        "fact_type": "occupancy",
-                        "where": subject,
-                        "from_value": "present" if maximum is not None else "absent",
-                        "to_value": "absent" if maximum is not None else "present",
-                    },
-                    "canonical_envelope": {
-                        "axes": [],
-                        "supported_cells": [
-                            {"axis_values": [], "support": None, "calibrated": None}
+                **_edit(
+                    "reaction",
+                    "living_lights",
+                    {
+                        "reaction_descriptor_id": "routine.actuation_bundle",
+                        "reaction_descriptor_version": "1",
+                        "subject": subject,
+                        "trigger": {
+                            "kind": "state_transition",
+                            "fact_type": "occupancy",
+                            "where": subject,
+                            "from_value": "present" if maximum is not None else "absent",
+                            "to_value": "absent" if maximum is not None else "present",
+                        },
+                        "canonical_envelope": {
+                            "axes": [],
+                            "supported_cells": [
+                                {"axis_values": [], "support": None, "calibrated": None}
+                            ],
+                        },
+                        "bundle": [
+                            {
+                                "actuator_id": "lamp",
+                                "controlled_channel": "on_off",
+                                "action_intent": "light_state",
+                                "parameters": {"power": power},
+                            }
+                            for _ in range(member_count)
                         ],
+                        "guard_profile_id": "living_occupancy",
+                        "timing_path_id": "room_vacancy_return_delay"
+                        if maximum is not None
+                        else None,
+                        "maximum_delay_seconds": maximum,
+                        **(
+                            {"minimum_delay_seconds": 60, "seed_delay_seconds": 60}
+                            if maximum is not None
+                            else {}
+                        ),
                     },
-                    "bundle": [
-                        {
-                            "actuator_id": "lamp",
-                            "controlled_channel": "on_off",
-                            "action_intent": "light_state",
-                            "parameters": {"power": power},
-                        }
-                        for _ in range(member_count)
-                    ],
-                    "guard_profile_id": "living_occupancy",
-                    "timing_path_id": "room_vacancy_return_delay" if maximum is not None else None,
-                    "maximum_delay_seconds": maximum,
-                }),
+                ),
                 "owner_layer": "layer5",
             },
         )
@@ -357,9 +374,10 @@ def _stage_routine(change_set):
 def test_routine_bundle_eight_members_stages_and_nine_rejects():
     preview = _stage_routine(_routine_change_set(member_count=8))
     assert preview.records[3].ref.layer == "layer5"
-    assert preview.records[3].ref.definition_fingerprint != stage_first_start_preview(
-        preview.registry
-    ).records[3].ref.definition_fingerprint
+    assert (
+        preview.records[3].ref.definition_fingerprint
+        != stage_first_start_preview(preview.registry).records[3].ref.definition_fingerprint
+    )
     with pytest.raises(ValueError, match="one and eight"):
         _stage_routine(_routine_change_set(member_count=9))
 
@@ -367,11 +385,15 @@ def test_routine_bundle_eight_members_stages_and_nine_rejects():
 def test_routine_light_translation_and_delay_permission_are_exact():
     import json
 
-    from custom_components.heima.v3.runtime.light_state_translation import translate_light_state
+    from custom_components.heima.v3.runtime.light_state_translation import (
+        translate_light_state,
+    )
     from custom_components.heima.v3.runtime.routine_reaction_staging import (
         restage_routine_reactions,
     )
-    from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
+    from custom_components.heima.v3.storage.read_composed_generation import (
+        StoredLayerDefinition,
+    )
 
     preview = _stage_routine(_routine_change_set(maximum=3600))
     definition = json.loads(preview.records[3].definition_bytes)["definitions"][0]
@@ -385,13 +407,34 @@ def test_routine_light_translation_and_delay_permission_are_exact():
     )
     assert member["delay_permission_id"] == "light_state.power_off.room_vacancy_return_delay.v1"
     stored = StoredLayerDefinition(preview.records[3].ref, preview.records[3].definition_bytes)
-    assert restage_routine_reactions(
-        stored, preview.registry, preview.semantic
-    ).record.definition_bytes == stored.definition_bytes
+    assert (
+        restage_routine_reactions(
+            stored, preview.registry, preview.semantic
+        ).record.definition_bytes
+        == stored.definition_bytes
+    )
     with pytest.raises(ValueError, match="core permission"):
         _stage_routine(_routine_change_set(maximum=3601))
     with pytest.raises(ValueError, match="power off"):
         _stage_routine(_routine_change_set(power=True, maximum=1200))
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("minimum_delay_seconds", 59, "60s minimum"),
+        ("seed_delay_seconds", 59, "within its bounds"),
+        ("seed_delay_seconds", 120, "within its bounds"),
+        ("maximum_delay_seconds", 60.0001, "whole milliseconds"),
+        ("seed_delay_seconds", True, "numeric minimum and seed"),
+    ],
+)
+def test_vacancy_delay_rejects_invalid_window(field, value, message):
+    change_set = _routine_change_set(maximum=60)
+    reaction = next(item for item in change_set["edits"] if item["object_kind"] == "reaction")
+    reaction["payload"][field] = value
+    with pytest.raises(ValueError, match=message):
+        _stage_routine(change_set)
 
 
 def test_routine_rejects_wrong_target_and_adapter():

@@ -8,6 +8,7 @@ from typing import cast
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.generations import LayerGenerationRef
 from ..contracts.location import Location
+from ..contracts.timing import LearnedWindow, Window
 from ..storage.read_composed_generation import StoredLayerDefinition
 from ..storage.sqlite_composed_generation import StagedLayerRecord, stage_layer_record
 from .light_state_translation import light_delay_permission, translate_light_state
@@ -17,15 +18,22 @@ from .semantic_static_candidate import StagedSemanticStaticCandidate
 _PROFILE_FIELDS = frozenset({"subject", "bindings"})
 _REACTION_FIELDS = frozenset(
     {
-        "reaction_descriptor_id", "reaction_descriptor_version", "subject", "trigger",
-        "canonical_envelope", "bundle", "guard_profile_id", "timing_path_id",
+        "reaction_descriptor_id",
+        "reaction_descriptor_version",
+        "subject",
+        "trigger",
+        "canonical_envelope",
+        "bundle",
+        "guard_profile_id",
+        "timing_path_id",
         "maximum_delay_seconds",
     }
 )
-_TRIGGER_FIELDS = frozenset({"kind", "fact_type", "where", "from_value", "to_value"})
-_MEMBER_FIELDS = frozenset(
-    {"actuator_id", "controlled_channel", "action_intent", "parameters"}
+_DELAYED_REACTION_FIELDS = _REACTION_FIELDS | frozenset(
+    {"minimum_delay_seconds", "seed_delay_seconds"}
 )
+_TRIGGER_FIELDS = frozenset({"kind", "fact_type", "where", "from_value", "to_value"})
+_MEMBER_FIELDS = frozenset({"actuator_id", "controlled_channel", "action_intent", "parameters"})
 _OCCUPANCY_BINDING = {
     "capability_id": "occupancy",
     "version": "1",
@@ -86,9 +94,17 @@ def stage_routine_reactions(
     definitions: list[dict[str, object]] = []
     for edit in reactions:
         reaction_id = cast(str, edit["object_id"])
-        row = _record(edit["payload"], _REACTION_FIELDS, "Direct routine Reaction")
+        payload = edit["payload"]
+        row = _record(
+            payload,
+            _DELAYED_REACTION_FIELDS
+            if isinstance(payload, dict) and payload.get("timing_path_id") is not None
+            else _REACTION_FIELDS,
+            "Direct routine Reaction",
+        )
         if (row["reaction_descriptor_id"], row["reaction_descriptor_version"]) != (
-            "routine.actuation_bundle", "1"
+            "routine.actuation_bundle",
+            "1",
         ):
             raise ValueError("Unsupported direct Reaction descriptor")
         subject = _room(row["subject"], "Reaction subject")
@@ -101,9 +117,7 @@ def stage_routine_reactions(
             raise ValueError("Routine guard profile subject differs from Reaction")
         if row["canonical_envelope"] != {
             "axes": [],
-            "supported_cells": [
-                {"axis_values": [], "support": None, "calibrated": None}
-            ],
+            "supported_cells": [{"axis_values": [], "support": None, "calibrated": None}],
         }:
             raise ValueError("Routine needs the zero-axis empty-key envelope")
         trigger = _record(row["trigger"], _TRIGGER_FIELDS, "Routine trigger")
@@ -132,6 +146,23 @@ def stage_routine_reactions(
             or type(maximum) not in (int, float)
         ):
             raise ValueError("Invalid room-vacancy delay configuration")
+        if path is not None:
+            minimum = row["minimum_delay_seconds"]
+            seed = row["seed_delay_seconds"]
+            if type(minimum) not in (int, float) or type(seed) not in (int, float):
+                raise ValueError("Room-vacancy delay needs numeric minimum and seed")
+            window = LearnedWindow(
+                Window(cast(float, seed)),
+                "occupancy",
+                subject,
+                Window(cast(float, minimum)),
+                Window(cast(float, maximum)),
+            )
+            if window.minimum.seconds < 60 or any(
+                not (value.seconds * 1000).is_integer()
+                for value in (window.minimum, window.seed, window.maximum)
+            ):
+                raise ValueError("Room-vacancy delay needs whole milliseconds and 60s minimum")
         compiled: list[dict[str, object]] = []
         for raw_member in members:
             member = _record(raw_member, _MEMBER_FIELDS, "Routine member")
@@ -214,9 +245,7 @@ def restage_routine_reactions(
     raw = json.loads(stored.definition_bytes)
     if canonical_json_bytes(raw) != stored.definition_bytes:
         raise ValueError("Layer-5 archive is not canonical")
-    root = _record(
-        raw, frozenset({"layer", "definitions", "guard_profiles"}), "Layer-5 archive"
-    )
+    root = _record(raw, frozenset({"layer", "definitions", "guard_profiles"}), "Layer-5 archive")
     if (
         root["layer"] != "layer5"
         or type(root["definitions"]) is not list
@@ -238,7 +267,16 @@ def restage_routine_reactions(
     for item in root["definitions"]:
         definition = _record(
             item,
-            frozenset({"reaction_id", "configuration", "compiled_bundle", "guard_profile_definition_fingerprint", "execution_mode", "plan_fingerprint"}),
+            frozenset(
+                {
+                    "reaction_id",
+                    "configuration",
+                    "compiled_bundle",
+                    "guard_profile_definition_fingerprint",
+                    "execution_mode",
+                    "plan_fingerprint",
+                }
+            ),
             "Stored routine Reaction",
         )
         edits.append(

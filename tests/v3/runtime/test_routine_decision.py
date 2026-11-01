@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.timing import LearnedWindow, Window
 from custom_components.heima.v3.runtime.routine_decision import (
     RoutineMember,
     RoutinePlan,
@@ -25,6 +26,42 @@ PLAN = RoutinePlan(
     (RoutineMember("lamp", "on_off", True),),
     "plan-fingerprint",
 )
+DELAYED_PLAN = RoutinePlan(
+    "routine", "routine.actuation_bundle", "1", ROOM, "present", "absent", CASA,
+    (RoutineMember("lamp", "on_off", False),), "delay-fingerprint",
+    LearnedWindow(Window(60), "occupancy", ROOM, Window(60), Window(3600)),
+    "light_state.power_off.room_vacancy_return_delay.v1",
+)
+
+
+@pytest.mark.parametrize(
+    ("current", "available", "guard", "ready", "outcome"),
+    [
+        ("absent", True, "present", True, "eligible"),
+        ("absent", True, "present", False, "not_triggered"),
+        ("present", True, "present", True, "not_triggered"),
+        ("absent", False, "present", True, "abstained"),
+        ("absent", True, "absent", True, "guards_unsatisfied"),
+        ("absent", True, None, True, "abstained"),
+    ],
+)
+def test_delayed_vacancy_requires_due_current_absence_and_casa_guard(
+    current, available, guard, ready, outcome
+):
+    claims = {DELAYED_PLAN.trigger_key: fact(current, available=available)}
+    if guard is not None:
+        claims[DELAYED_PLAN.guard_key] = fact(guard)
+    frozen = SimpleNamespace(
+        snapshot_id="snapshot",
+        reaction_authority_view=SimpleNamespace(
+            active_modes=(("routine", "generation", "automatic"),)
+        ),
+        semantic_claims=claims,
+        state_transition_inputs=(),
+    )
+    assert evaluate_routine(DELAYED_PLAN, frozen, delayed_ready=ready).outcome == outcome
+    if not ready:
+        assert evaluate_routine(DELAYED_PLAN, frozen).outcome == outcome
 
 
 def fact(value, *, available=True, configuration="same", route="route"):

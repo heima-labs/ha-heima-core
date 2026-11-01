@@ -23,7 +23,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I4r2 in progress
+## Current slice — I4g in progress
 
 Spec digest (planning `6726a51d`; use these anchors on resume):
 - L0 §6.1/§6.1.1: one hold per channel, immutable admission view; unknown/none origin is valid.
@@ -97,11 +97,64 @@ cycle context and intake result. Six decision/apply/hold tests moved into
 Ruff and mypy (298 source files) pass, and economy remains 684/26/69.
 C-05 relocation exemption applies; no behavior-adjacent rule changed, so no
 I4r2 lab run is required. Commit I4r2, then implement and lab-check I4g.
-No temporary lab credentials exist.
+No temporary lab credentials exist. I4r2 was committed as `3b00a0f6`.
+
+I4g spec digest (planning `6726a51d`): L5 §7.0.4 exact room
+present→absent, sustained absent, one member, `elapsed_if_requalified`;
+Layer-2 vacancy debounce precedes the Layer-5 anchor. L5 §6.0 trigger-driven
+delayed slot: one process-local stable activation/action id and timer, retire
+callback before fresh decision, no replay on restart, duplicate due never
+dispatches twice, veto waits for relevant fresh change. L5 `ApplyStep` and
+core translation table: `light_state.power_off.room_vacancy_return_delay.v1`
+only, maximum 3600s, retranslate/recheck exact permission and target at due;
+failure blocks `actuator_capability_unavailable` with no immediate fallback.
+L0 §3.2 `LearnedWindow`: positive finite min≤seed≤max; min≥60s for this path;
+unavailable learned artifact uses seed. Present return cancels; unavailable
+occupancy suspends; compatible in-process gap retains elapsed after fresh
+requalification; restart starts a full new wait on first fresh absent.
+Common consent, guard, hold, ownership and physical gates run at due. I4g
+WIP: LearnedWindow and strict staged delay fields; process-local delayed owner
+arms after room absence, cancels on presence, suspends on unavailable, retains
+elapsed time across compatible requalification and starts fresh on restart.
+Decision uses a stable delayed action ID and checks the exact light-off delay
+permission again at due. Decision/apply integration test exercises allowed,
+withdrawn and unavailable translation permissions. Focused tests: 64 passed;
+Ruff and mypy pass. Full V3 passed 4,663 with `pytest-v3.ini` and seed 3145.
+Code economy remains 684 guards/26 no-production-importer/69 test-only.
+Scoped mutmut covered LearnedWindow, staging/load, evaluate, delayed owner
+observe/cancel/veto/consume/arm/due, and active-cycle decision/candidate/
+signature/permission/admission. It exposed missing tests for distinct action
+IDs, stale callbacks and due permission; those were added. Remaining
+survivors include equivalent representation/string mutations and existing
+staging/admission branches outside I4g. Commit and isolated lab acceptance
+were pending. I4g is committed. First isolated lab phase passed:
+cancelled absence sent no command; one delayed off was physically confirmed;
+third occurrence was pending before restart. Phase 2 harness incorrectly
+compared canonical Location to a two-field dict and timed out before checking
+the restart rule. A focused restart test reproduced the full Location shape
+and verified a fresh action ID; full V3 rerun passed 4,664, Ruff and economy
+pass. The lab cleanup succeeded: tokens invalid, temporary users/Person
+removed, original config restored byte-for-byte and V3 restarted on 18823;
+backup deleted. Corrected rerun passed cancellation, delayed physical off and
+restart/full-wait, then the unavailable probe timed out: it overrode the
+input_boolean that feeds a template binary_sensor, so no unavailable sensor
+edge was produced. A focused runtime test confirms the staged binary_sensor
+unavailable edge suspends the delay. The probe now targets that sensor.
+Second cleanup again revoked tokens, removed users/Person, restored the
+original config byte-for-byte, restarted V3 and deleted the backup. Final
+focused 32 and full V3 4,664 passed. Third isolated lab passed: cancellation
+sent no command; delayed off physically confirmed; restart started a fresh
+full wait; unavailable occupancy suspended the action; fresh compatible
+absence requalified elapsed time and sent one off. Both tokens revoked and
+verified `auth_invalid`; temporary users/Person removed, original config
+restored byte-for-byte, V3 restarted on 18823, private backup deleted.
+The exact delay permission cannot be changed independently in the live HA
+generation; due-time permission withdrawal and translation failure were
+verified by component integration tests. No temporary credentials remain.
 
 ## Next slices
 
-- I4r2: split phases and move targeted tests, then complete gates.
+- I4r2: accepted work committed as `3b00a0f6`; I4g is current.
 - I4g: vacancy delayed power-off using the sole approved permission and
   due-time requalification; lab checks cancellation, unavailable, restart and
   permission changes.
