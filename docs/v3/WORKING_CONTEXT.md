@@ -67,7 +67,30 @@ emitted without Layer 6. Catalog and authority callbacks rebuild without
 polling. Full V3 4,688 passed, Ruff/mypy clean, economy 684/24/65. Scoped
 mutmut on mode mapping, catalog activation and authority application:
 behavioral survivors killed; four remaining change only a validation error
-message. Commit, then run the combined isolated I4i lab. No credentials created.
+message. Automation slice committed `47af2723`. The combined lab has not
+started; no credentials exist.
+
+Lab prerequisite found: `change_set/preview` and `apply` plus
+`decode_change_set`/`commit_first_start` currently reject every non-null base.
+I4i's rename/remove-in-change-set criterion therefore needs a minimal
+post-install composed edit path under L0 §4.7. Implement a successor path for
+metadata-only Room replace and removal of an unreferenced occupancy Room with
+its Sensor/Fusion, retaining the Layer-5 archive. Add focused tests, full V3,
+scoped mutmut, one commit, then the combined lab. No credentials created.
+Successor WIP now stages exact-base Room replace and unreferenced
+Room/Sensor/Fusion removal, checks object fingerprints and validates the full
+candidate, then commits durably under the writer lease. Focused tests pass.
+First full suite found a first-start websocket test-double missing the new
+replay method; replay is now called only for an active successor. Focused
+regression passes. Final full V3: 4,701 passed. Ruff (ruff-v3.toml), mypy
+(304 files), format check clean. Economy at WIP: 688 guards (four new
+exact-base/edit checks), 24 no-production-importer, 65 test-only. Scoped
+mutmut on `decode_successor_change_set`, `commit_successor`,
+`stage_change_set_preview` completed after added decision-table, replay and
+delta assertions: 994 scoped mutants checked, 66 survived (chiefly error
+wording, type-only casts, old preview metadata, and cancellation branch not
+exercised by this slice). Then commit and run one isolated combined lab. No
+credentials exist; lab scripts are in `/private/tmp/heima_i4i_*.py`, not in git.
 
 ## Completed slices
 

@@ -1,7 +1,7 @@
 """Authenticated first-install composed apply through the HA websocket API."""
 
 from importlib import import_module
-from typing import Protocol, TypedDict
+from typing import Protocol, TypedDict, cast
 
 from ...contracts.generations import ComposedGenerationManifest
 from ...runtime.change_set_preview import stage_change_set_preview
@@ -10,6 +10,8 @@ from ...runtime.change_set_staging import (
     fingerprint_change_set,
     stage_change_set,
 )
+from ...runtime.successor_change_set import decode_successor_change_set
+from ...storage.read_composed_generation import StoredLayerDefinition
 from .binding_reader import HAStateRegistry
 from .change_set_snapshot import (
     snapshot_registry_ha,
@@ -67,7 +69,17 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                     message["id"], "not_ready", "Committed configuration has not been restaged"
                 )
                 return
-            decoded = decode_change_set(change_set)
+            active = runtime.active_composition
+            if active is not None:
+                replay = runtime.replay_successor(operation_id, fingerprint, user.id, reviewed)
+                if replay is not None:
+                    connection.send_result(message["id"], _result(replay))
+                    return
+            decoded = (
+                decode_change_set(change_set)
+                if active is None
+                else decode_successor_change_set(change_set, active)
+            )
             snapshot = (
                 await snapshot_registry_ha_with_persons(
                     hass,
@@ -83,13 +95,32 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                 )
             )
             registry = stage_change_set(decoded, snapshot)
-            preview = stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
-            manifest = await runtime.commit_first_start(
-                preview,
-                actor_ref=user.id,
-                operation_id=operation_id,
-                change_set_fingerprint=fingerprint,
-                reviewed_fingerprint=reviewed,
+            preview = (
+                stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
+                if active is None
+                else stage_change_set_preview(
+                    registry,
+                    stored_layer5=cast(StoredLayerDefinition, active.records[3]),
+                    base_composed_generation_id=active.producers.manifest.composed_generation_id,
+                )
+            )
+            manifest = (
+                await runtime.commit_first_start(
+                    preview,
+                    actor_ref=user.id,
+                    operation_id=operation_id,
+                    change_set_fingerprint=fingerprint,
+                    reviewed_fingerprint=reviewed,
+                )
+                if active is None
+                else await runtime.commit_successor(
+                    preview,
+                    base_composed_generation_id=active.producers.manifest.composed_generation_id,
+                    actor_ref=user.id,
+                    operation_id=operation_id,
+                    change_set_fingerprint=fingerprint,
+                    reviewed_fingerprint=reviewed,
+                )
             )
         except ValueError as error:
             connection.send_error(message["id"], "conflict", str(error))

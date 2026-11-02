@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from sqlite3 import Connection
+from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.generations import ComposedGenerationManifest
@@ -14,6 +15,7 @@ from ..contracts.recovery_view import RecoveryTargetSnapshot
 from ..storage.composed_generation_writer import ComposedGenerationWriter
 from ..storage.queued_fact_codec import FactValueDecoder
 from ..storage.read_composed_generation import (
+    StoredLayerDefinition,
     UnvalidatedComposition,
 )
 from ..storage.sqlite_clean_shutdown import (
@@ -107,6 +109,9 @@ class StartupRuntimeCore:
         self._first_start_operation: (
             tuple[str, str, str, str | None, ComposedGenerationManifest] | None
         ) = None
+        self._successor_operations: dict[
+            str, tuple[str, str, str | None, ComposedGenerationManifest]
+        ] = {}
         self._active_listener: Callable[[ChangeSetPreview], None] | None = None
         self._authority_listeners: set[Callable[[], None]] = set()
 
@@ -141,6 +146,87 @@ class StartupRuntimeCore:
     def active_composition(self) -> ChangeSetPreview | None:
         """Only the fully staged and durably committed in-memory pointer."""
         return self._active_composition
+
+    def replay_successor(
+        self, operation_id: str, fingerprint: str, actor_ref: str, reviewed: str | None
+    ) -> ComposedGenerationManifest | None:
+        previous = self._successor_operations.get(operation_id)
+        if previous is None:
+            return None
+        if previous[:3] != (fingerprint, actor_ref, reviewed):
+            raise ValueError("Operation id was already used for another request")
+        return previous[3]
+
+    async def commit_successor(
+        self,
+        preview: ChangeSetPreview,
+        *,
+        base_composed_generation_id: str,
+        actor_ref: str,
+        operation_id: str,
+        change_set_fingerprint: str,
+        reviewed_fingerprint: str | None,
+    ) -> ComposedGenerationManifest:
+        """Commit a staged successor atomically against the exact active base."""
+        async with self._host.exclusive():  # noqa: SIM117 - keep writer and state leases separate
+            if not actor_ref or not operation_id:
+                raise ValueError("Apply needs an authenticated actor and operation id")
+            async with self._composition_lock:
+                replay = self.replay_successor(
+                    operation_id, change_set_fingerprint, actor_ref, reviewed_fingerprint
+                )
+                if replay is not None:
+                    return replay
+                active = self._active_composition
+                if (
+                    active is None
+                    or active.producers.manifest.composed_generation_id
+                    != base_composed_generation_id
+                    or preview.impact.base_composed_generation_id != base_composed_generation_id
+                ):
+                    raise ValueError("Composed generation base is no longer active")
+                validate_composed_impact_confirmation(
+                    base_composed_generation_id, preview.impact, reviewed_fingerprint
+                )
+                manifest = ComposedGenerationManifest(
+                    "composed-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
+                    base_composed_generation_id,
+                    tuple(record.ref for record in preview.records),
+                    preview.impact.fingerprint,
+                    (),
+                    actor_ref,
+                    format_instant(datetime.now(UTC)),
+                )
+                committed = stage_change_set_preview(
+                    preview.registry,
+                    manifest=manifest,
+                    stored_layer5=cast(StoredLayerDefinition, active.records[3]),
+                )
+                operation = ConfirmedComposedGenerationWrite(
+                    ComposedGenerationWrite(manifest, committed.records, ()),
+                    committed.impact,
+                    reviewed_fingerprint,
+                )
+                attempt = self._composition_writer.dispatch(operation)
+                try:
+                    completion = await self._host.wait(attempt)
+                except BaseException:
+                    completion = await self._host.wait(attempt)
+                    self._composition_writer.settle(attempt, completion)
+                    if completion.error is None:
+                        self._publish_active(committed)
+                        self._successor_operations[operation_id] = (
+                            change_set_fingerprint, actor_ref, reviewed_fingerprint, manifest
+                        )
+                    raise
+                self._composition_writer.settle(attempt, completion)
+                if completion.error is not None:
+                    raise RuntimeError("V3 successor composed generation commit failed") from completion.error
+                self._publish_active(committed)
+                self._successor_operations[operation_id] = (
+                    change_set_fingerprint, actor_ref, reviewed_fingerprint, manifest
+                )
+                return manifest
 
     def install_restaged_composition(self, preview: ChangeSetPreview) -> None:
         """Publish one verified stored image before websocket commands open."""

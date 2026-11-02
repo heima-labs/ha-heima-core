@@ -2,11 +2,13 @@
 
 import json
 from importlib import import_module
-from typing import Protocol, TypedDict
+from typing import Protocol, TypedDict, cast
 
 from ...contracts.canonical_json import canonical_json_bytes
 from ...runtime.change_set_preview import stage_change_set_preview
 from ...runtime.change_set_staging import decode_change_set, stage_change_set
+from ...runtime.successor_change_set import decode_successor_change_set
+from ...storage.read_composed_generation import StoredLayerDefinition
 from .binding_reader import HAStateRegistry
 from .change_set_snapshot import (
     snapshot_registry_ha,
@@ -39,12 +41,14 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                 message["id"], "not_ready", "Committed configuration has not been restaged"
             )
             return
-        if runtime.active_composition is not None:
-            connection.send_error(message["id"], "conflict", "First-start base is no longer active")
-            return
         try:
             change_set = message["change_set"]
-            decoded = decode_change_set(change_set)
+            active = runtime.active_composition
+            decoded = (
+                decode_change_set(change_set)
+                if active is None
+                else decode_successor_change_set(change_set, active)
+            )
             snapshot = (
                 await snapshot_registry_ha_with_persons(
                     hass,
@@ -60,14 +64,22 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                 )
             )
             registry = stage_change_set(decoded, snapshot)
-            candidate = stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
+            candidate = (
+                stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
+                if active is None
+                else stage_change_set_preview(
+                    registry,
+                    stored_layer5=cast(StoredLayerDefinition, active.records[3]),
+                    base_composed_generation_id=active.producers.manifest.composed_generation_id,
+                )
+            )
         except (TypeError, ValueError) as error:
             connection.send_result(message["id"], {"errors": [{"message": str(error)}]})
             return
         connection.send_result(
             message["id"],
             {
-                "base_composed_generation_id": None,
+                "base_composed_generation_id": candidate.impact.base_composed_generation_id,
                 "changes": list(decoded.changes),
                 "impact": json.loads(canonical_json_bytes(candidate.impact)),
                 "impact_fingerprint": candidate.impact.fingerprint,

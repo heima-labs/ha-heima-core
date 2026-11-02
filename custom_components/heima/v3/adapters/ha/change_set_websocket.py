@@ -1,10 +1,12 @@
 """Layer-8 change-set validation at the authenticated HA websocket boundary."""
 
 from importlib import import_module
-from typing import Protocol, TypedDict
+from typing import Protocol, TypedDict, cast
 
 from ...runtime.change_set_preview import stage_change_set_preview
 from ...runtime.change_set_staging import decode_change_set, stage_change_set
+from ...runtime.successor_change_set import decode_successor_change_set
+from ...storage.read_composed_generation import StoredLayerDefinition
 from .binding_reader import HAStateRegistry
 from .change_set_snapshot import (
     snapshot_registry_ha,
@@ -44,11 +46,15 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                 message["id"], "not_ready", "Committed configuration has not been restaged"
             )
             return
-        if runtime.active_composition is not None:
-            connection.send_error(message["id"], "conflict", "First-start base is no longer active")
-            return
         try:
-            decoded = decode_change_set(message["change_set"], target_edit=message["edit"])
+            active = runtime.active_composition
+            decoded = (
+                decode_change_set(message["change_set"], target_edit=message["edit"])
+                if active is None
+                else decode_successor_change_set(
+                    message["change_set"], active, target_edit=message["edit"]
+                )
+            )
             snapshot = (
                 await snapshot_registry_ha_with_persons(
                     hass,
@@ -64,7 +70,14 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                 )
             )
             registry = stage_change_set(decoded, snapshot)
-            stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
+            if active is None:
+                stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
+            else:
+                stage_change_set_preview(
+                    registry,
+                    stored_layer5=cast(StoredLayerDefinition, active.records[3]),
+                    base_composed_generation_id=active.producers.manifest.composed_generation_id,
+                )
         except (TypeError, ValueError) as error:
             edit = message["edit"]
             reference = (

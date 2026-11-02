@@ -88,6 +88,7 @@ def stage_change_set_preview(
     manifest: ComposedGenerationManifest | None = None,
     layer5_edits: tuple[dict[str, object], ...] = (),
     stored_layer5: StoredLayerDefinition | None = None,
+    base_composed_generation_id: str | None = None,
 ) -> ChangeSetPreview:
     """Complete five-layer empty-owner staging without installing a pointer."""
     semantic = stage_semantic_static_candidate(
@@ -106,12 +107,17 @@ def stage_change_set_preview(
     layer6 = stage_empty_layer_generation("layer6")
     records = (layer2, layer3, layer4, layer5, layer6)
     refs = tuple(record.ref for record in records)
-    impact = stage_composed_impact(None, refs, ())
+    base = (
+        manifest.previous_composed_generation_id
+        if manifest is not None
+        else base_composed_generation_id
+    )
+    impact = stage_composed_impact(base, refs, ())
     composed_id = "composed-" + sha256(canonical_json_bytes(refs)).hexdigest()
     if manifest is None:
         manifest = ComposedGenerationManifest(
             composed_id,
-            None,
+            base,
             refs,
             impact.fingerprint,
             (),
@@ -119,11 +125,10 @@ def stage_change_set_preview(
             format_instant(datetime.now(UTC)),
         )
     elif (
-        manifest.previous_composed_generation_id is not None
-        or manifest.layers != refs
+        manifest.layers != refs
         or manifest.impact_fingerprint != impact.fingerprint
     ):
-        raise ValueError("Commit manifest differs from first-start preview")
+        raise ValueError("Commit manifest differs from composed preview")
     staged_semantic = stage_semantic_state_generation(
         registry, semantic, manifest, reaction_decision_claims(layer5)
     )

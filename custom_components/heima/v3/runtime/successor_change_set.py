@@ -1,0 +1,157 @@
+"""Small supported post-install Layer-2 edits against an exact active base."""
+
+from hashlib import sha256
+from typing import cast
+
+from ..contracts.canonical_json import canonical_json_bytes
+from ..storage.decode_layer2_actuator import decode_layer2_actuator_definitions
+from ..storage.decode_layer2_context import decode_layer2_context_definitions
+from ..storage.decode_layer2_fusion import decode_layer2_fusions
+from ..storage.decode_layer2_sensor_inventory import decode_layer2_sensor_inventory
+from ..storage.decode_layer2_spatial import decode_layer2_spatial_definitions
+from ..storage.layer2_definition_archive import read_layer2_definition_archive
+from ..storage.read_composed_generation import StoredLayerDefinition
+from .change_set_preview import ChangeSetPreview
+from .change_set_staging import DecodedChangeSet, fingerprint_change_set, room_from_edit
+from .registry_candidate import RegistryDefinitions
+from .registry_definition_fingerprint import project_registry_definition
+
+
+def _fingerprint(value: object) -> str:
+    return sha256(canonical_json_bytes(project_registry_definition(value))).hexdigest()
+
+
+def decode_successor_change_set(
+    change_set: object, active: ChangeSetPreview, *, target_edit: object | None = None
+) -> DecodedChangeSet:
+    """Support Room metadata replace and unreferenced Room/Sensor/Fusion removal.
+
+    The complete candidate still passes every Layer-2 and composed-generation
+    validator. Unsupported edits are rejected instead of silently dropping a
+    dependent or reusing an old staged object.
+    """
+    if type(change_set) is not dict or change_set.keys() != {
+        "base_composed_generation_id",
+        "edits",
+    }:
+        raise ValueError("Successor change set needs its complete field set")
+    base = active.producers.manifest.composed_generation_id
+    if change_set["base_composed_generation_id"] != base:
+        raise ValueError("Change set base is no longer active")
+    edits = change_set["edits"]
+    if type(edits) is not list or not edits:
+        raise ValueError("Successor change set needs edits")
+    if target_edit is not None and target_edit not in edits:
+        raise ValueError("Edited object is absent from the session change set")
+    archive = read_layer2_definition_archive(
+        cast(StoredLayerDefinition, active.records[0])
+    )
+    spatial = decode_layer2_spatial_definitions(archive)
+    context = decode_layer2_context_definitions(archive)
+    sensors = decode_layer2_sensor_inventory(archive)
+    fusions = decode_layer2_fusions(archive)
+    actuators = decode_layer2_actuator_definitions(archive)
+    rooms_by_id = {room.room_id: room for room in spatial.rooms}
+    sensors_by_id = {sensor.sensor_id: sensor for sensor in sensors.sensors}
+    fusions_by_id = {rule.fusion_id: rule for rule in fusions.rules}
+    keys: list[tuple[str, str, str]] = []
+    changes: list[dict[str, object]] = []
+    for raw in edits:
+        if type(raw) is not dict or raw.keys() != {
+            "owner_layer",
+            "object_kind",
+            "object_id",
+            "operation",
+            "expected_fingerprint",
+            "payload",
+        }:
+            raise ValueError("Successor edit needs its complete field set")
+        layer, kind, object_id = (
+            raw["owner_layer"],
+            raw["object_kind"],
+            raw["object_id"],
+        )
+        operation = raw["operation"]
+        if (
+            layer != "layer2"
+            or type(object_id) is not str
+            or kind
+            not in (
+                "room",
+                "sensor",
+                "fusion",
+            )
+        ):
+            raise ValueError("Unsupported successor edit kind")
+        if operation not in ("remove", "replace") or (
+            operation == "replace" and kind != "room"
+        ):
+            raise ValueError("Unsupported successor edit operation")
+        keys.append((layer, kind, object_id))
+        inventory = cast(
+            dict[str, object],
+            rooms_by_id
+            if kind == "room"
+            else sensors_by_id
+            if kind == "sensor"
+            else fusions_by_id,
+        )
+        previous = inventory.get(object_id)
+        if previous is None or raw["expected_fingerprint"] != _fingerprint(previous):
+            raise ValueError("Successor edit has a stale object fingerprint")
+        replacement = None
+        if operation == "replace":
+            replacement = room_from_edit(
+                {**raw, "operation": "add", "expected_fingerprint": None}
+            )
+            inventory[object_id] = replacement
+        else:
+            if raw["payload"] is not None:
+                raise ValueError("Remove edit must have a null payload")
+            del inventory[object_id]
+        before = cast(
+            dict[str, object],
+            cast(dict[str, object], project_registry_definition(previous))["$fields"],
+        )
+        after = (
+            {}
+            if replacement is None
+            else cast(
+                dict[str, object],
+                cast(dict[str, object], project_registry_definition(replacement))[
+                    "$fields"
+                ],
+            )
+        )
+        changes.append(
+            {
+                "object_kind": kind,
+                "object_id": object_id,
+                "operation": operation,
+                "fields": {
+                    field: {"old": before.get(field), "new": after.get(field)}
+                    for field in before.keys() | after.keys()
+                    if before.get(field) != after.get(field)
+                },
+            }
+        )
+    if keys != sorted(set(keys)):
+        raise ValueError("Successor edits need canonical unique order")
+    definitions = RegistryDefinitions(
+        tuple(rooms_by_id.values()),
+        spatial.zones,
+        spatial.zone_roles,
+        spatial.openings,
+        context.persons,
+        tuple(sensors_by_id.values()),
+        tuple(fusions_by_id.values()),
+        actuators.actuators,
+        context.calendar_sources,
+        context.guest_stay_defaults,
+    )
+    digest = fingerprint_change_set(change_set)
+    return DecodedChangeSet(
+        "layer2-" + digest,
+        definitions,
+        tuple(changes),
+    )
