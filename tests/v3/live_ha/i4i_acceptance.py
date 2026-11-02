@@ -319,7 +319,9 @@ AFTER_RESTART = r"""
 async def scenario(args, session, connect):
     admin = await connect(args["admin"])
     room = "heima_v3_occupancy_room_lab_room"
-    seen = (await admin.state(room) or {}).get("state")
+    # The API answers before Heima's platforms load; wait for the entity itself.
+    first = await admin.wait(lambda: admin.state(room), "room entity after restart", timeout=60)
+    seen = first["state"]
     assert seen in ("unavailable", "off", "on"), seen
     await admin.wait(lambda: admin.is_state("heima_v3_health", "ok"), "health ok after restart")
     ids = {x["unique_id"] for x in await admin.registry()}

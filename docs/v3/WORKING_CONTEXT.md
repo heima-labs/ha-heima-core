@@ -5,7 +5,7 @@ verified gates. Planning is read only at `../ha-heima-component-v3-planning`,
 `feat/v3-planning` HEAD `6726a51d`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
-## Verified state — 2026-11-01
+## Verified state — 2026-11-02
 
 - Branch `feat/v3-implementation`: I1–I3 accepted in the isolated HA V3 lab on
   port 18823. I4a–I4c accepted. I4r plan docs commit `3747ff27`; token-economy
@@ -22,82 +22,40 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I4i HA entities in progress
+## Current slice — I4i accepted; stop for developer review before I5 planning
 
-Spec digest (planning `6726a51d`):
-- L0 §4.8: exact core-declared state subscriptions; redeclare at generation boundary; first delivery after first cycle; changed fingerprint including availability; asynchronous after cycle commit; coalesce latest; isolate subscriber failures.
-- L8 §10.1–10.3: room and casa occupancy binary sensors, health sensor, Reaction automation-state sensors; fact-backed unavailable until committed available fact; projection-backed unavailable until rebuilt; entities created/removed with committed objects.
-- L8 §10.3/L0 §10.1: health error for no active manifest or failing durable write, degraded for active degradation diagnostic, ok otherwise; projection rebuilt at start, no polling.
-- L8 §10.3/§12: Reaction mode notification_only→trial, authorized_awaiting_household_consent→awaiting_consent, automatic→automatic, configuration_invalid→invalid; blocked awaits Layer-6 tracker and is not emitted in I4i.
-- L2 §2.7/L8 §10.2/§12: unique IDs from stable Heima identities; effective names via translation keys, HA area rename preserves id; Reaction descriptor label plus subject name.
+I4i was finished by Claude as fallback implementer (2026-11-02) while Codex was out of
+quota; Codex should review `144fc83f`, `d684f664`, `16c39064` and `a3035d64` on resume.
 
-I4h accepted (`51c7482c`); lab closed with tokens invalid, temporary users/Person
-removed, original config restored byte-for-byte, V3 restarted on port 18823,
-and backup deleted. I4i plan: vertical slices (1) committed-state observers and
-occupancy entities, (2) health projection, (3) automation-state entities and
-Reaction names. Each slice one DCO commit after focused tests, full V3 once,
-scoped mutmut only for changed decision/safety/authority/temporal functions,
-Ruff, mypy, economy (baseline 684 guards/26 no-production-importer/69 test-only).
-One isolated lab acceptance after all slices, then full credential/config
-cleanup and stop for review. No credentials currently exist. New modules must
-have production consumers in the same slice (P-13). Layer-6 `blocked` is a
-known limitation; no simulated state. If spec behavior is missing, write a
-clarification and stop that dependent work.
+- Codex slices: occupancy entities `aee073dc`, health `80bd703c`, automation state
+  `47af2723`, minimal exact-base successor (Room rename, unreferenced removal) `640a6913`.
+- `144fc83f`: lab tooling now in git. `tests/v3/live_ha/lab_session.py` is the reusable
+  session (in-memory temporary admin/resident/Person, config backup and byte-for-byte
+  restore, token revocation check); `i4i_acceptance.py` is the scenario. Its change sets
+  are dry-run in `test_i4i_lab_change_sets.py`. Successor commit cancellation tests added.
+  Reuse `lab_session` for every later lab run; do not write /private/tmp scripts.
+- `d684f664`: economy baseline ratcheted to 688 guards / 24 no-production-importer
+  (`--check` had failed since `640a6913`).
+- `16c39064`: a registry-disabled HA entity (the default-disabled automation sensor) raised
+  "Attribute hass is None" on publish and aborted active-cycle installation. Entities now
+  write only while added; automation activation is isolated; name translations use HA
+  `{x}` placeholders (not `{{ x }}`). Tests use a minimal HA stand-in
+  (`test_entity_platform_writes.py`) because the V3 venv has no HA package.
+- `a3035d64`: a replacement cycle owner after any configuration edit re-tried the closed
+  process gap and stayed in `startup_recovery` with health `degraded`; it now inherits
+  `process_interruption_closed` from the runtime.
+- Lab (port 18823, `python -m tests.v3.live_ha.i4i_acceptance`): health error without
+  manifest; room/house entry and exit; automation trial -> awaiting_consent -> automatic;
+  rename keeps unique id; aux removal removes the entity; health settles ok after edits;
+  after restart the room entity is unavailable until its first committed value; removed
+  entity stays removed. Lab closed: tokens invalid, users/Person removed, config restored.
+- Gates at `a3035d64`: full V3 4,711 passed (seed 3145), Ruff clean, mypy 304 clean,
+  economy `--check` passes (688/24/65).
+- Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads its label resources on
+  the event loop (HA "blocking call" warning); load them in an executor.
 
-Occupancy slice committed `aee073dc`: full V3 4,675 passed, Ruff/mypy clean,
-economy 684/26/69. Scoped observer mutmut: behavioral survivors killed;
-eight equivalent error/log wording or cleared-field falsy types.
-
-Health slice committed `80bd703c`: `HealthProjection` consumes `RuntimeHealthTracker`
-and `PersistenceHealth`; writer publishes matched mutating outcomes after settle
-with listener isolation. HA enum sensor has en/it translations; active owner
-publishes process-interruption, queue-overflow, clock-gap and follow-up
-durability diagnostics after its turn. Full V3 4,681 passed, Ruff/mypy clean,
-economy 684/25/67. Scoped mutmut on health projection transitions,
-`PersistenceHealth.install_kind`, `SQLiteWriterHost.settle`: behavioral
-unsubscribe/retained survivors killed; remaining 17 are pre-rebuild field
-initialization, type-only casts or error/log wording. No lab credentials were
-created.
-
-Automation-state slice ready to commit: `ReactionAutomationFeed` consumes the previously
-test-only Reaction presentation and descriptor-label validators, with en/it
-descriptor resources. HA diagnostic sensors are default-disabled; modes map
-trial/awaiting_consent/automatic, invalidation wins, and no blocked state is
-emitted without Layer 6. Catalog and authority callbacks rebuild without
-polling. Full V3 4,688 passed, Ruff/mypy clean, economy 684/24/65. Scoped
-mutmut on mode mapping, catalog activation and authority application:
-behavioral survivors killed; four remaining change only a validation error
-message. Automation slice committed `47af2723`. The combined lab has not
-started; no credentials exist.
-
-Lab prerequisite found: `change_set/preview` and `apply` plus
-`decode_change_set`/`commit_first_start` currently reject every non-null base.
-I4i's rename/remove-in-change-set criterion therefore needs a minimal
-post-install composed edit path under L0 §4.7. Implement a successor path for
-metadata-only Room replace and removal of an unreferenced occupancy Room with
-its Sensor/Fusion, retaining the Layer-5 archive. Add focused tests, full V3,
-scoped mutmut, one commit, then the combined lab. No credentials created.
-Successor WIP now stages exact-base Room replace and unreferenced
-Room/Sensor/Fusion removal, checks object fingerprints and validates the full
-candidate, then commits durably under the writer lease. Focused tests pass.
-First full suite found a first-start websocket test-double missing the new
-replay method; replay is now called only for an active successor. Focused
-regression passes. Final full V3: 4,701 passed. Ruff (ruff-v3.toml), mypy
-(304 files), format check clean. Economy at WIP: 688 guards (four new
-exact-base/edit checks), 24 no-production-importer, 65 test-only. Scoped
-mutmut on `decode_successor_change_set`, `commit_successor`,
-`stage_change_set_preview` completed after added decision-table, replay and
-delta assertions: 994 scoped mutants checked, 66 survived (chiefly error
-wording, type-only casts, old preview metadata, and cancellation branch not
-exercised by this slice). Then commit and run one isolated combined lab. No
-credentials exist; lab scripts are in `/private/tmp/heima_i4i_*.py`, not in git.
-Successor committed `640a6913`. First I4i lab attempt rejected initial preview:
-duplicate effective Room name in the temporary two-room fixture. Reproduced
-as a failing focused test, then gave the auxiliary Room a distinct name;
-focused test passes. The first attempt closed fully: both tokens invalid,
-temporary users/Person removed, original config restored byte-for-byte,
-V3 restarted on port 18823, backup deleted. Fixture-only full V3 suite:
-4,702 passed; Ruff clean. Separate test-only commit, then fresh combined lab.
+Next action: stop for developer review after I4 (I4a–I4i). Order of I5+ is decided at
+the close of I4 (DEVELOPMENT_PLAN.md); CA4-171 must be settled before learning.
 
 ## Completed slices
 
@@ -107,6 +65,7 @@ V3 restarted on port 18823, backup deleted. Fixture-only full V3 suite:
 - I4r2: named typed cycle phases, relocated decision/apply/hold tests; C-05 relocation exemption; accepted `3b00a0f6`.
 - I4g: delayed vacancy off and lab acceptance; accepted `ba962102`.
 - I4h: end-to-end two-Reaction HA lab accepted `51c7482c`.
+- I4i: HA entities (occupancy, health, automation state) lab accepted at `a3035d64`.
 
 ## Open decisions and limitations
 
