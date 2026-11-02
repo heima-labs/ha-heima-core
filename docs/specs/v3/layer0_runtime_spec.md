@@ -1962,9 +1962,10 @@ Heima, and only a `resident` or `physical` control is resident evidence (Layer 3
 This shares the Divergence Hold Manager's verified-origin ingress boundary; it introduces no
 per-cycle poll, HA I/O, lookup over unregistered entities, or new persistent live-state table. A
 physical/integration event without an authenticated user or approved adapter, including a typical dumb wall
-switch that merely makes a smart bulb disappear, deliberately emits no manual-control event. A
-future core-approved hardware provenance adapter may add a separately verified local-control boundary;
-generic state divergence is never treated as that adapter.
+switch that merely makes a smart bulb disappear, deliberately emits no manual-control event. The
+Initial-V3 core-approved physical-control adapter is the single, integration-independent
+device-originated rule below (CA4-172); generic state divergence alone is never treated as that
+adapter.
 
 **Initial-V3 Home Assistant direct-command proof (CA4-171).** HA's `Context` carries only `id`,
 `user_id` and `parent_id`, and scripts, scenes and template or other entities reuse the caller's
@@ -1985,10 +1986,33 @@ Actuator channel exactly when all of these are true:
    event. If one is not, manual-control ingress is disabled for the process and a degradation
    diagnostic is raised, so a Home Assistant change that stops emitting the event fails closed.
 
+**Device-originated control (CA4-172).** HA core gives a commanded entity its command's context and
+stamps that context on every state write of the entity for `CONTEXT_RECENT_TIME_SECONDS` (5 s in
+HA 2026.6), for every integration. A change that no HA command caused therefore arrives with a fresh
+context. Each power edge of a registered Actuator channel is classified by the first rule that holds:
+
+| # | Condition | Origin, proof |
+|---|---|---|
+| 1 | Heima context or pending-apply match | `heima` |
+| 2 | the edge context has observed `call_service` events | the direct-command proof above: `manual` / `direct_authenticated_command` when it holds; otherwise `external_automation` / `automation_execution` for a script, scene or other root call by a user, and `external_integration` / `integration_link` for a call without a user |
+| 3 | an unconsumed `call_service` that explicitly targeted this entity, at most 120 s earlier, consistent with the edge | the edge belongs to that call (late confirmation beyond HA's context window); rule 2 is applied to that call's context, and the call is consumed |
+| 4 | the edge context has a `parent_id` | `external_automation` / `automation_execution` |
+| 5 | no user, no parent, no call in the context and none pending for the entity | `manual` / `approved_physical_control`, `actor_type="physical"` |
+
+The first valid observation after an observation break is a baseline under §5.1.1.1 and never
+reaches this table. Rule 5 covers wall switches on smart relays, remotes bound directly to a device,
+bridge-side dimmers and vendor apps, without any per-integration binding. Accepted residual risks:
+vendor-side schedules or cloud automations also satisfy rule 5, and a device confirming a command
+after more than 120 s is taken for a physical control. Both can only produce learning evidence, whose
+output is an administrator-reviewed, resident-consented proposal, never an action. A self-check
+failure (condition 5 above) disables rule 5 together with the direct-command proof, so both fall
+back to `unknown`.
+
 Every other edge keeps origin `unknown`: scripts, scenes, automations (they carry a `parent_id`),
 light groups unless the group itself is the Actuator, area/device/label targets, changes caused
-through another entity, HomeKit Bridge commands (HA gives them a context without a user) and
-system-generated users. The classification favors a missed manual control over a false one. The
+through another entity, HomeKit Bridge commands (HA gives them a context without a user, and Apple Home automations use the
+same path) and system-generated users; under the table above these are classified as automation or
+integration, never as manual. The classification favors a missed manual control over a false one. The
 `UserActor` and `ControlActor` derivation above is unchanged, so an external tool using an account
 without a `Person` is a `device` and is never resident evidence. Accepted residual risk: in-process
 integration code or an external tool authenticated with a resident's own account can produce a

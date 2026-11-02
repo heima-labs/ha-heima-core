@@ -1275,8 +1275,9 @@ member target, or cannot be mapped to the descriptor's permitted member vocabula
 episode with more resident-controlled members is rejected whole, never split into groups; splitting
 would be a new learner version. Initial-V3 resident evidence comes only from HA-routed direct
 commands that pass Layer 0 §5.1.1's direct-command proof (dashboard, mobile app, voice assistants that
-call the light directly); physical switches and remotes stay `unknown` until a core-approved
-physical-control adapter exists (CA4-171, CA4-172). A member attributed
+call the light directly) and from device-originated `physical` controls (smart relays, remotes, bridge
+dimmers, vendor apps; CA4-171, CA4-172). A dumb switch that cuts a bulb's power is an observation
+break and is never evidence. A member attributed
 to Heima, another automation, an external/unknown source, or an unavailable observation never becomes
 resident outcome evidence. A manual control by a `guest`, `device` or `administrator` is a
 confounding control like an external one: it never becomes a member, and on a channel a candidate
