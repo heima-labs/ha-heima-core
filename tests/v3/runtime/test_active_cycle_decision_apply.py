@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime
 from sqlite3 import connect
@@ -13,7 +14,7 @@ from custom_components.heima.v3.adapters.ha.active_cycle import (
     HAActiveCycle,
 )
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
-from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.contracts.timing import LearnedWindow, Window
 from custom_components.heima.v3.runtime import active_cycle_execution
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
@@ -29,6 +30,7 @@ from custom_components.heima.v3.runtime.reaction_authority import (
     freeze_reaction_authority,
 )
 from custom_components.heima.v3.runtime.routine_decision import (
+    RoutineEvaluation,
     RoutineMember,
     load_routine_plans,
 )
@@ -38,6 +40,179 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     _states,
     stage_first_start_change_set,
 )
+
+
+def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
+    """The entry and due vacancy claims cannot select a winner by iteration order."""
+    change_set = _routine_change_set(power=True)
+    registry = stage_first_start_change_set(change_set, area_names={}, states=_states())
+    preview = stage_change_set_preview(
+        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+    )
+    entry = load_routine_plans(preview.records[3])[0]
+    vacancy = replace(
+        entry,
+        reaction_id="vacancy",
+        trigger_from="present",
+        trigger_to="absent",
+        members=(RoutineMember("lamp", "on_off", False),),
+        delay_window=LearnedWindow(
+            Window(60), "occupancy", entry.subject, Window(60), Window(60)
+        ),
+        delay_permission_id="light_state.power_off.room_vacancy_return_delay.v1",
+    )
+    snapshot = SimpleNamespace(
+        snapshot_id="snapshot", hold_admission_view=SimpleNamespace(entries=())
+    )
+    recorded = []
+    owner = SimpleNamespace(
+        _routine_plans=(entry, vacancy),
+        _decision_snapshot=lambda ctx, hold_view: snapshot,
+        _delayed_candidate=lambda plan, frozen: "due" if plan is vacancy else None,
+        _interruption_closed=True,
+        _light_service=object(),
+        _preview=preview,
+        _normalizer=SimpleNamespace(snapshot=lambda *key: None),
+        _apply=SimpleNamespace(has_pending=lambda key: False),
+        _current_delay_permission=lambda plan: True,
+        _routine_delay=SimpleNamespace(veto=lambda *args: None),
+        _delay_signature=lambda plan, frozen: (),
+        _record_evaluation=lambda ctx, evaluation, activation, admission, codes: (
+            recorded.append((evaluation.plan.reaction_id, admission, codes))
+        ),
+    )
+    owner._admit_evaluation = lambda *args: (
+        active_cycle_execution.ActiveCycleExecutionOwner._admit_evaluation(owner, *args)
+    )
+    monkeypatch.setattr(
+        active_cycle_execution,
+        "evaluate_routine",
+        lambda plan, frozen, *, delayed_ready=False: RoutineEvaluation(
+            plan,
+            "generation-" + plan.reaction_id,
+            "automatic",
+            "snapshot",
+            "eligible",
+            (),
+            (),
+            (),
+        ),
+    )
+    active_cycle_execution.ActiveCycleExecutionOwner._decision_phase(owner, None, None)
+    assert {reaction for reaction, _, _ in recorded} == {
+        entry.reaction_id,
+        vacancy.reaction_id,
+    }
+    assert all(
+        admission == "blocked" and "command_ownership_unavailable" in codes
+        for _, admission, codes in recorded
+    )
+
+
+@pytest.mark.asyncio
+async def test_entry_and_vacancy_reactions_share_channel_without_cycle_failure(
+    tmp_path,
+):
+    path = tmp_path / "two-reactions.sqlite3"
+    runtime = await start_ha_runtime(path)
+    change_set = _routine_change_set(power=True)
+    entry = next(x for x in change_set["edits"] if x["object_kind"] == "reaction")
+    vacancy = deepcopy(entry)
+    vacancy["object_id"] = "vacancy_off"
+    vacancy["payload"]["trigger"]["from_value"] = "present"
+    vacancy["payload"]["trigger"]["to_value"] = "absent"
+    vacancy["payload"]["bundle"][0]["parameters"]["power"] = False
+    vacancy["payload"]["timing_path_id"] = "room_vacancy_return_delay"
+    vacancy["payload"].update(
+        minimum_delay_seconds=60, seed_delay_seconds=60, maximum_delay_seconds=60
+    )
+    change_set["edits"].append(vacancy)
+    change_set["edits"].sort(
+        key=lambda x: (x["owner_layer"], x["object_kind"], x["object_id"])
+    )
+    states = _states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    registry = stage_first_start_change_set(change_set, area_names={}, states=states)
+    preview = stage_change_set_preview(
+        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="two-reaction-install",
+        change_set_fingerprint="two-reaction-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    authority = await runtime.frozen_reaction_authority()
+    approved = freeze_reaction_authority(
+        tuple(
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            )
+            for reaction_id, generation_id, _ in authority.active_modes
+        ),
+        authority.layer5_generation_fingerprint,
+    )
+
+    async def approved_authority():
+        return approved
+
+    runtime.frozen_reaction_authority = approved_authority
+
+    class Services:
+        def __init__(self):
+            self.calls = []
+
+        async def async_call(self, domain, service, data, *, blocking, return_response):
+            self.calls.append((domain, service, data))
+            states.get("light.lamp").state = "on" if service == "turn_on" else "off"
+
+    services = Services()
+    owner = HAActiveCycle(
+        SimpleNamespace(
+            states=states,
+            services=services,
+            loop=asyncio.get_running_loop(),
+            is_running=True,
+        ),
+        runtime,
+        runtime.active_composition,
+    )
+    try:
+        assert {plan.reaction_id for plan in owner._routine_plans} == {
+            "living_lights",
+            "vacancy_off",
+        }
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await owner.run_once()
+        if owner._task is not None:
+            await owner._task
+        assert services.calls == [("light", "turn_on", {"entity_id": "light.lamp"})]
+        states.get("binary_sensor.motion").state = "off"
+        states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+        await owner.run_once()
+        with connect(path) as connection:
+            decisions = [
+                json.loads(blob)["fact"]["value"]["reaction_id"]
+                for (blob,) in connection.execute(
+                    "SELECT fact_bytes FROM cycle_facts_v1"
+                )
+                if json.loads(blob)["fact"]["fact_type"].startswith(
+                    "reaction.decision."
+                )
+            ]
+        assert {"living_lights", "vacancy_off"} <= set(decisions)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
 
 
 @pytest.mark.parametrize("missing", ["window", "permission", "single_member"])
