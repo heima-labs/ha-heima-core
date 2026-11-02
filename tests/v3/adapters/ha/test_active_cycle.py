@@ -64,9 +64,7 @@ async def test_active_owner_publishes_diagnostics_after_loop_turn():
     health = HealthProjection()
     health.rebuild(manifest_active=True)
     owner = object.__new__(HAActiveCycle)
-    owner._hass = SimpleNamespace(
-        data={"heima_health": health}, loop=asyncio.get_running_loop()
-    )
+    owner._hass = SimpleNamespace(data={"heima_health": health}, loop=asyncio.get_running_loop())
     owner._interruption_closed = False
     owner._baseline_loss = None
     owner._queue = SimpleNamespace(pending_global_loss=None)
@@ -1776,4 +1774,51 @@ async def test_interrupted_clock_boundary_settles_before_blocking(tmp_path, monk
             ).fetchone() == (1,)
     finally:
         await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_replacement_owner_inherits_closed_process_interruption(tmp_path):
+    """A configuration swap replaces the owner, not the process: its gap stays closed."""
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="motion-install",
+        change_set_fingerprint="motion-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    health = HealthProjection()
+    hass = SimpleNamespace(
+        states=states,
+        loop=asyncio.get_running_loop(),
+        is_running=True,
+        data={"heima_health": health},
+    )
+    first = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        await first.run_once()
+        await first.run_once()
+        assert first._interruption_closed
+    finally:
+        await first.aclose()
+    replacement = HAActiveCycle(hass, runtime, runtime.active_composition)
+    try:
+        assert replacement._interruption_closed
+        await replacement.run_once()
+        await asyncio.sleep(0)
+        assert "process_interruption" not in health._degradations
+        with connect(path) as connection:
+            closures = connection.execute(
+                "SELECT COUNT(*) FROM process_interruption_closures_v1"
+            ).fetchone()[0]
+        assert closures == 1
+    finally:
+        await replacement.aclose()
         await runtime.aclose()

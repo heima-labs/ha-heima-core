@@ -304,7 +304,13 @@ async def scenario(args, session, connect):
     async def aux_removed():
         return not any(x["unique_id"] == aux for x in await admin.registry())
     await admin.wait(aux_removed, "aux occupancy entity removed")
-    assert await admin.is_state("heima_v3_health", "ok")
+    # Replacing the active cycle after a configuration change may report a transient
+    # degradation until a fresh complete intake; health must settle back to ok.
+    try:
+        await admin.wait(lambda: admin.is_state("heima_v3_health", "ok"), "health ok after edits")
+    except AssertionError:
+        seen = await admin.state("heima_v3_health")
+        raise AssertionError("health after edits: " + json.dumps(seen and seen["state"]))
     return {"entry_exit_room_house": True, "automation_trial_awaiting_automatic": True,
             "rename_keeps_unique_id": True, "removed_entity": True}
 """

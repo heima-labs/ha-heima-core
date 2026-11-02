@@ -116,6 +116,11 @@ class StartupRuntimeCore:
         self._authority_listeners: set[Callable[[], None]] = set()
 
     @property
+    def process_interruption_closed(self) -> bool:
+        """One process gap per process; a replacement cycle owner must not reopen it."""
+        return self._gate.closed
+
+    @property
     def writer_host(self) -> SQLiteWriterHost:
         """The sole serialized writer shared with the active cycle owner."""
         return self._host
@@ -216,15 +221,23 @@ class StartupRuntimeCore:
                     if completion.error is None:
                         self._publish_active(committed)
                         self._successor_operations[operation_id] = (
-                            change_set_fingerprint, actor_ref, reviewed_fingerprint, manifest
+                            change_set_fingerprint,
+                            actor_ref,
+                            reviewed_fingerprint,
+                            manifest,
                         )
                     raise
                 self._composition_writer.settle(attempt, completion)
                 if completion.error is not None:
-                    raise RuntimeError("V3 successor composed generation commit failed") from completion.error
+                    raise RuntimeError(
+                        "V3 successor composed generation commit failed"
+                    ) from completion.error
                 self._publish_active(committed)
                 self._successor_operations[operation_id] = (
-                    change_set_fingerprint, actor_ref, reviewed_fingerprint, manifest
+                    change_set_fingerprint,
+                    actor_ref,
+                    reviewed_fingerprint,
+                    manifest,
                 )
                 return manifest
 

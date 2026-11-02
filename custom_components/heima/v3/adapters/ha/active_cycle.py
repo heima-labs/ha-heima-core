@@ -86,6 +86,8 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             runtime.latest_global_epoch,
             runtime.current_baseline_identity_keys,
         )
+        # A configuration swap replaces this owner, not the process: inherit its closure.
+        self._interruption_closed = runtime.process_interruption_closed
         self._light_service = (
             HALightApplyService(hass.services) if hasattr(hass, "services") else None
         )

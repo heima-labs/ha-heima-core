@@ -65,6 +65,11 @@ class StartupInterruptionGate:
             raise RuntimeError("Startup interruption opening is not durable")
         return self._opening
 
+    @property
+    def closed(self) -> bool:
+        """The process interruption has a durable closure in this process."""
+        return self._closure is not None
+
     def require_durable_closure(self) -> ProcessInterruptionClosure:
         if self._closure is None:
             raise RuntimeError("Process interruption closure is not durable")
