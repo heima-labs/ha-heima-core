@@ -1966,6 +1966,36 @@ switch that merely makes a smart bulb disappear, deliberately emits no manual-co
 future core-approved hardware provenance adapter may add a separately verified local-control boundary;
 generic state divergence is never treated as that adapter.
 
+**Initial-V3 Home Assistant direct-command proof (CA4-171).** HA's `Context` carries only `id`,
+`user_id` and `parent_id`, and scripts, scenes and template or other entities reuse the caller's
+context, so a `user_id` alone is not proof. Condition 3 above holds for a power edge of a registered
+Actuator channel exactly when all of these are true:
+
+1. the edge's context has the `user_id` of a non-system-generated HA user and no `parent_id`;
+2. the **first** HA `call_service` event observed with that context id is `light.turn_on`,
+   `light.turn_off`, `light.toggle`, `homeassistant.turn_on`, `homeassistant.turn_off` or
+   `homeassistant.toggle`, and the Actuator's `entity_id` is among its explicit `entity_id` targets
+   (an area, device or label target does not qualify);
+3. that call precedes the edge within 60 seconds; the match is held only in process memory, bounded
+   to registered Actuator entities, and is consumed by the first qualifying edge of each targeted
+   entity;
+4. the context is not one Heima created: every Heima `ApplyCall` passes its own `Context`, recorded
+   for positive exclusion in addition to the pending-apply match;
+5. the ingress self-check holds: every Heima `ApplyCall` must be observed as its own `call_service`
+   event. If one is not, manual-control ingress is disabled for the process and a degradation
+   diagnostic is raised, so a Home Assistant change that stops emitting the event fails closed.
+
+Every other edge keeps origin `unknown`: scripts, scenes, automations (they carry a `parent_id`),
+light groups unless the group itself is the Actuator, area/device/label targets, changes caused
+through another entity, HomeKit Bridge commands (HA gives them a context without a user) and
+system-generated users. The classification favors a missed manual control over a false one. The
+`UserActor` and `ControlActor` derivation above is unchanged, so an external tool using an account
+without a `Person` is a `device` and is never resident evidence. Accepted residual risk: in-process
+integration code or an external tool authenticated with a resident's own account can produce a
+qualifying context; such code is already inside Heima's trust boundary, and the administrator
+documentation recommends a dedicated account per external tool. The `call_service` listener costs
+O(1) per event and never reads history.
+
 ### 5.1.1.1 Normalized observation edge and origin proof
 
 The registered Actuator adapter extracts only versioned canonical channel facets from an available

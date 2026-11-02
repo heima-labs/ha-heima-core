@@ -1273,7 +1273,10 @@ is over the descriptor's bound, repeats an `(actuator_id, controlled_channel)`, 
 member target, or cannot be mapped to the descriptor's permitted member vocabulary. For
 `routine.actuation_bundle` v"1" the bound is 8 members (Layer 5 §7, CA4-170). Known limitation: an
 episode with more resident-controlled members is rejected whole, never split into groups; splitting
-would be a new learner version. A member attributed
+would be a new learner version. Initial-V3 resident evidence comes only from HA-routed direct
+commands that pass Layer 0 §5.1.1's direct-command proof (dashboard, mobile app, voice assistants that
+call the light directly); physical switches and remotes stay `unknown` until a core-approved
+physical-control adapter exists (CA4-171, CA4-172). A member attributed
 to Heima, another automation, an external/unknown source, or an unavailable observation never becomes
 resident outcome evidence. A manual control by a `guest`, `device` or `administrator` is a
 confounding control like an external one: it never becomes a member, and on a channel a candidate

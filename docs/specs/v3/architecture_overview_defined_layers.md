@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-170 (planning `7d087b68` + CA4-170).
+**Reconciled through:** CA4-171 (planning `c1b0ee1e` + CA4-171).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -278,7 +278,8 @@ telemetry; composed generations; committed-state observers.
 - *Manual control.* A trusted manual-control edge joins the bounded `actuator.channel_state`
   stream and the redacted `actuator.manual_control` event with a coarse `ControlActor`
   (L0 §5.1.1–§5.1.1.1) [L0-MANUAL-CONTROL, L0-CHANNEL-STATE]. Managed-episode proof lets a
-  registered program resume after restart (L0 §5.1.1.2) [L0-MANAGED-EPISODE].
+  registered program resume after restart (L0 §5.1.1.2) [L0-MANAGED-EPISODE]. In HA, "direct" means the context's first `call_service` targets that light for a real
+  user, with no parent (CA4-171).
 - *Recovery.* Layer 2 pushes a `RecoveryObservationSet` at every generation cutover; Layer 0
   classifies `startup_recovery`, `degraded_recovery`, `power_recovery`, `recovery_settling`,
   `normal` with a fixed precedence, mints a recovery episode on power evidence, and reconciles once
