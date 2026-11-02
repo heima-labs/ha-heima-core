@@ -17,6 +17,7 @@ from custom_components.heima.v3.runtime.actuator_observation_cycle_ingress impor
 )
 from custom_components.heima.v3.runtime.actuator_observation_edge import (
     ActuatorObservationEdgeNormalizer,
+    VerifiedObservationOrigin,
 )
 from custom_components.heima.v3.runtime.actuator_staging import (
     ActuatorChannel,
@@ -36,6 +37,8 @@ from tests.v3.support.actuator_observation_cycle import (
 from tests.v3.support.actuator_observation_cycle import (
     setup as _setup,
 )
+
+_UNKNOWN = VerifiedObservationOrigin("unknown", "none")
 
 
 @dataclass
@@ -96,6 +99,9 @@ def _reader(tmp_path, *, facets=(CoreObservedFacet("power", 5),), extract=None, 
         extract=extract or (lambda state: {"power": state.state == "on"}),
         states=ha,
         ingress=ingress,
+        classify_origin=changes.get(
+            "classify_origin", lambda _state, _observation: _UNKNOWN
+        ),
     )
     return reader, ha, host, runner, lease, states, events, claim, queue
 
@@ -111,6 +117,7 @@ def _stage_invalid_reader(*, facets=(CoreObservedFacet("power", 5),), **changes)
         extract=lambda state: {"power": state.state == "on"},
         states=_States(),
         ingress=None,  # type: ignore[arg-type]  # earlier staging rejection is under test
+        classify_origin=lambda _state, _observation: _UNKNOWN,
     )
 
 

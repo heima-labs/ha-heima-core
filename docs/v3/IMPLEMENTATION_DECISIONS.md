@@ -61,6 +61,14 @@ in `WORKING_CONTEXT.md` under "Open decisions", not here.
 | T-01 | Implements Layer 0 §§3.1/3.5 (CA4-99): `AtJobScheduler` takes a paired `ExecutionClockReading(wall, cycle_instant)`: `wall` for `wall_clock` jobs, `cycle_instant` for `elapsed`. The concrete asyncio adapter guards early wake-ups with a monotonic due check; no polling or task per timer. | 2026-10-14 | WC-archive "CA4-99 execution references applied"; "Concrete monotonic adapter" |
 | T-02 | Implements Layer 0 §3.1 (CA4-101): `CronEntry` is interval-only. Civil weekly occurrences use the pure `next_weekly_occurrence(pattern, now, zone)`; weekly identity is resolved at the Layer-5 activation. No generic weekly lifecycle. | 2026-10-15 | WC-archive "CA4-101 applied" |
 
+## Manual and physical control ingress (I5)
+
+| ID | Decision | Since | Source |
+|---|---|---|---|
+| D-I5-1 | The control-origin classifier reads the `State.context` of the `State` the Actuator reader already captured for the cycle; state-changed events are not buffered. A later attribute-only write with a fresh context before the cycle is covered for commands by the CA4-172 late-confirmation rule. | 2026-11-02 | developer approval (I5 decomposition) |
+| D-I5-2 | `actuator.correction` (Layer 5 §6.1) is not implemented in I5: it has no consumer before correction learning (P-13). I9 uses `actuator.manual_control`. Corrections during I7 are not recorded and cannot be reconstructed later. | 2026-11-02 | developer approval (I5 decomposition) |
+| D-I5-3 | `HAControlContextIngress` is process-scoped (created in `async_setup`, passed to each `HAActiveCycle`) so a failed self-check survives owner replacement. `HAActiveCycle(control=None)` is only for hosts without an HA bus (tests); every non-Heima edge then stays `unknown`. | 2026-11-02 | I5a implementation choice, to be reviewed by Codex |
+
 ## Established conventions
 
 Working practices adopted during implementation without a separate developer approval.

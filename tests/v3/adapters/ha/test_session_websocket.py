@@ -137,6 +137,20 @@ async def test_session_resolves_staged_resident_and_explicit_consent_authority(
     assert result["consent_authority"] is True
 
 
+class _ControlIngress:
+    """Process-scoped call_service ingress stand-in: setup starts it once."""
+
+    def __init__(self):
+        self.started = 0
+        self.closed = 0
+
+    def start(self, _hass):
+        self.started += 1
+
+    def close(self):
+        self.closed += 1
+
+
 @pytest.mark.asyncio
 async def test_ha_setup_registers_session_and_closes_failed_registration(
     monkeypatch, tmp_path
@@ -205,7 +219,8 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(
     started = []
 
     class FakeCycle:
-        def __init__(self, _hass, _runtime, preview):
+        def __init__(self, _hass, _runtime, preview, *, control):
+            assert control is control_ingress
             self.preview = preview
             self.committed_states = object()
 
@@ -216,6 +231,10 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(
             pass
 
     monkeypatch.setattr(heima, "HAActiveCycle", FakeCycle)
+    control_ingress = _ControlIngress()
+    monkeypatch.setattr(
+        heima.HAControlContextIngress, "for_hass", lambda _hass: control_ingress
+    )
     monkeypatch.setattr(heima.OccupancyEntityFeed, "activate", lambda *_args: None)
     monkeypatch.setattr(heima.ReactionAutomationFeed, "activate", lambda *_args: None)
     hass = SimpleNamespace(
@@ -291,6 +310,9 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
         data={},
         states=SimpleNamespace(get=lambda _entity_id: None),
         is_running=False,
+    )
+    monkeypatch.setattr(
+        heima.HAControlContextIngress, "for_hass", lambda _hass: _ControlIngress()
     )
     assert await heima.async_setup(hass, {})
     assert restaged == []

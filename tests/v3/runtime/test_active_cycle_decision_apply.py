@@ -13,6 +13,9 @@ import pytest
 from custom_components.heima.v3.adapters.ha.active_cycle import (
     HAActiveCycle,
 )
+from custom_components.heima.v3.adapters.ha.control_context_ingress import (
+    HAControlContextIngress,
+)
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.timing import LearnedWindow, Window
 from custom_components.heima.v3.runtime import active_cycle_execution
@@ -982,4 +985,95 @@ async def test_restart_drops_live_hold_and_first_light_observation_is_only_basel
         assert hold_events == ["activated"]
     finally:
         await second.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("edge_context", "observed"),
+    [("heima", True), ("fresh", True), ("heima", False)],
+)
+async def test_heima_confirmation_is_heima_origin_and_self_check_failure_is_diagnosed(
+    tmp_path, edge_context, observed
+):
+    """Layer 0 §5.1.1 rule 1 (Heima context or pending match); CA4-173 diagnostic."""
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = _routine_change_set(power=True)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="origin-install",
+        change_set_fingerprint="origin-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    initial = await runtime.frozen_reaction_authority()
+    reaction_id, generation_id, _ = initial.active_modes[0]
+    automatic = freeze_reaction_authority(
+        (
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            ),
+        ),
+        initial.layer5_generation_fingerprint,
+    )
+
+    async def authority_view():
+        return automatic
+
+    runtime.frozen_reaction_authority = authority_view
+    ids = iter(range(100))
+    control = HAControlContextIngress(
+        asyncio.get_running_loop(), lambda: SimpleNamespace(id=f"ctx-{next(ids)}")
+    )
+
+    class Services:
+        async def async_call(self, domain, service, data, *, blocking, return_response, context):
+            if observed:
+                control.on_call_service(SimpleNamespace(context=context))
+            lamp = states.get("light.lamp")
+            lamp.state = "on"
+            lamp.context = context if edge_context == "heima" else SimpleNamespace(id="device")
+
+    hass = SimpleNamespace(
+        states=states, services=Services(), loop=asyncio.get_running_loop(), is_running=True
+    )
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=control)
+    try:
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await owner.run_once()
+        if owner._task is not None:
+            await owner._task
+        assert not owner._apply.has_pending(("lamp", "on_off"))
+        with connect(path) as connection:
+            rows = connection.execute(
+                "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+            ).fetchall()
+        changed = [
+            fact["value"]
+            for (data,) in rows
+            if (fact := json.loads(data)["fact"])["fact_type"].startswith("actuator.channel_state.")
+            and fact["value"]["changed_facets"]
+        ]
+        assert [(item["origin"], item["control_edge_id"]) for item in changed] == [("heima", None)]
+        diagnostics = owner._event_diagnostics.snapshot()
+        key = ("layer0.manual_control_ingress", "call_service_not_observed")
+        assert (key in diagnostics) is not observed
+        assert control.enabled is observed
+    finally:
+        await owner.aclose()
         await runtime.aclose()

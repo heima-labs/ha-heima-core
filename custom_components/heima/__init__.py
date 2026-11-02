@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Protocol, cast
 
 from .v3.adapters.ha.active_cycle import HAActiveCycle
+from .v3.adapters.ha.control_context_ingress import HAControlContextIngress
 from .v3.adapters.ha.apply_websocket import register_apply_websocket
 from .v3.adapters.ha.binding_reader import HAStateRegistry
 from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocket
@@ -82,6 +83,9 @@ async def async_setup(hass: _Hass, config: object) -> bool:
 
     active_cycle: HAActiveCycle | None = None
     stopping = False
+    # Process-scoped: a failed CA4-171 self-check must survive owner replacement.
+    control = HAControlContextIngress.for_hass(hass)
+    control.start(hass)
 
     async def refresh_automation() -> None:
         preview = runtime.active_composition
@@ -105,7 +109,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
             if stopping:
                 return
             try:
-                owner = HAActiveCycle(hass, runtime, preview)
+                owner = HAActiveCycle(hass, runtime, preview, control=control)
                 health.set_manifest_active(True)
                 previous = active_cycle
                 active_cycle = owner
@@ -172,6 +176,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
             unsubscribe()
         unsubscribe_authority()
         unsubscribe_outcome()
+        control.close()
         await runtime.aclose()
 
     hass.bus.async_listen_once(stop_event, stop)

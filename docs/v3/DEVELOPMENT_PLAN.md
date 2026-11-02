@@ -142,6 +142,23 @@ Layer 0 §3.3); le sue proposte sono invisibili senza pannello e notifiche; l'in
   core HA); dashboard e Assist → manuale residente; script, scena, automazione → non manuale;
   aggiornamento del dispositivo → `physical`; conferma tardiva di un'automazione → automazione.
 
+Slice approvate (2026-11-02; decisioni CA4-173 nel planning `96a25d69`, D-I5-1/2 in
+`IMPLEMENTATION_DECISIONS.md`):
+
+- **I5a — contesto di Heima e autocontrollo.** Ingresso `call_service` di processo
+  (`adapters/ha/control_context_ingress.py`); ogni `ApplyCall` con il proprio `Context`;
+  autocontrollo dopo una chiamata completata e diagnostica
+  `(layer0.manual_control_ingress, call_service_not_observed)`; regola 1 → `heima`
+  (contesto di Heima o match del pending apply).
+- **I5b — classificazione a cinque regole.** Funzione pura in `runtime/`; memoria della prima
+  chiamata per contesto (120 s) e delle chiamate con target esplicito; `time_fired` contro
+  `last_changed`; `UserActor` da Person + `is_admin`, utenti `system_generated` esclusi;
+  `HoldOrigin` dall'edge; `actuator.manual_control` dalla pipeline esistente; uccidere i due
+  mutanti I2b; mutmut sul classificatore.
+- **I5c — laboratorio.** Prova descritta sotto con `lab_session`.
+- **Fuori da I5:** `actuator.correction` (Layer 5 §6.1) non ha consumatori prima del
+  learning delle correzioni (P-13); le correzioni della settimana I7 non saranno registrate.
+
 ### I6. Pannello admin minimo (Layer 8, senza mappa)
 
 - **Spec:** Layer 8 §4–§6 (ruoli, navigazione, change set, preview, apply), §11 (primo avvio), §12,

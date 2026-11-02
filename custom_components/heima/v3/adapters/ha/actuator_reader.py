@@ -66,8 +66,8 @@ class CoreObservedFacet:
 class HAActuatorChannelReader:
     """Freeze one staged channel and core extractor for a generation.
 
-    The extractor is installed core code, not a user callback. This reader
-    cannot prove manual, automation or Heima origin from an HA State object.
+    The extractor is installed core code, not a user callback. Origin comes
+    from the caller's Layer 0 §5.1.1 classifier, never from the State alone.
     """
 
     def __init__(
@@ -82,6 +82,9 @@ class HAActuatorChannelReader:
         extract: ExtractChannelFacets,
         states: HAActuatorStates,
         ingress: ActuatorObservationCycleIngress,
+        classify_origin: Callable[
+            [HAActuatorState, CanonicalChannelObservation], VerifiedObservationOrigin
+        ],
     ) -> None:
         actuator = actuators.by_id.get(actuator_id)
         if actuator is None:
@@ -136,6 +139,7 @@ class HAActuatorChannelReader:
         self._extract = extract
         self._states = states
         self._ingress = ingress
+        self._classify_origin = classify_origin
         self._blocked = False
         self._available = False
         self._read_done = False
@@ -189,8 +193,7 @@ class HAActuatorChannelReader:
             )
             self._last_observation = observation
             result = self._ingress.observe(
-                observation,
-                VerifiedObservationOrigin("unknown", "none"),
+                observation, self._classify_origin(state, observation)
             )
             self._available = True
             return result

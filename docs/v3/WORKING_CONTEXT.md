@@ -2,7 +2,7 @@
 
 Current state only. Update this file before a long step or handoff; preserve accurate
 verified gates. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `5dabb275`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `96a25d69`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-02
@@ -22,43 +22,34 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I4i accepted; stop for developer review before I5 planning
+## Current slice — I5a (Heima context and self-check) done; I5b next
 
-I4i was finished by Claude as fallback implementer (2026-11-02) while Codex was out of
-quota; Codex should review `144fc83f`, `d684f664`, `16c39064` and `a3035d64` on resume.
+Planning HEAD `96a25d69` (CA4-173). I4i was finished by Claude (2026-11-02) while Codex was out
+of quota; Codex should review `144fc83f`, `d684f664`, `16c39064`, `a3035d64` and all I5 commits.
 
-- Codex slices: occupancy entities `aee073dc`, health `80bd703c`, automation state
-  `47af2723`, minimal exact-base successor (Room rename, unreferenced removal) `640a6913`.
-- `144fc83f`: lab tooling now in git. `tests/v3/live_ha/lab_session.py` is the reusable
-  session (in-memory temporary admin/resident/Person, config backup and byte-for-byte
-  restore, token revocation check); `i4i_acceptance.py` is the scenario. Its change sets
-  are dry-run in `test_i4i_lab_change_sets.py`. Successor commit cancellation tests added.
-  Reuse `lab_session` for every later lab run; do not write /private/tmp scripts.
-- `d684f664`: economy baseline ratcheted to 688 guards / 24 no-production-importer
-  (`--check` had failed since `640a6913`).
-- `16c39064`: a registry-disabled HA entity (the default-disabled automation sensor) raised
-  "Attribute hass is None" on publish and aborted active-cycle installation. Entities now
-  write only while added; automation activation is isolated; name translations use HA
-  `{x}` placeholders (not `{{ x }}`). Tests use a minimal HA stand-in
-  (`test_entity_platform_writes.py`) because the V3 venv has no HA package.
-- `a3035d64`: a replacement cycle owner after any configuration edit re-tried the closed
-  process gap and stayed in `startup_recovery` with health `degraded`; it now inherits
-  `process_interruption_closed` from the runtime.
-- Lab (port 18823, `python -m tests.v3.live_ha.i4i_acceptance`): health error without
-  manifest; room/house entry and exit; automation trial -> awaiting_consent -> automatic;
-  rename keeps unique id; aux removal removes the entity; health settles ok after edits;
-  after restart the room entity is unavailable until its first committed value; removed
-  entity stays removed. Lab closed: tokens invalid, users/Person removed, config restored.
-- Gates at `a3035d64`: full V3 4,711 passed (seed 3145), Ruff clean, mypy 304 clean,
-  economy `--check` passes (688/24/65).
-- Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads its label resources on
-  the event loop (HA "blocking call" warning); load them in an executor.
+Spec digest (I5):
+- L0 §5.1.1 CA4-171 proof: user (not system-generated), no parent, first `call_service` of the
+  context is light.* / homeassistant.turn_on|off|toggle with the Actuator in explicit
+  `entity_id`, ≤ 60 s, consumed once, not a Heima context, self-check holds.
+- L0 §5.1.1 CA4-172 table: 1 Heima ctx / pending match → heima; 2 ctx has calls → proof, else
+  automation (user root) / integration (no user); 3 unconsumed explicit call ≤ 120 s consistent
+  → rule 2 on that call; 4 parent → automation; 5 none → manual/approved_physical_control.
+- CA4-173: diagnostic `(layer0.manual_control_ingress, call_service_not_observed)` once per
+  process after a completed call; first-call record per context 120 s; `time_fired` vs
+  `last_changed`. Self-check failure → rules 2, 3, 5 fall back to unknown.
+- Decisions D-I5-1..3 in IMPLEMENTATION_DECISIONS.md; correction event out of I5.
 
-Next action: I4 is closed. The developer approved the post-I4 order (P-17, DEVELOPMENT_PLAN.md):
-I5 manual and physical control ingress → I6 minimal admin panel (no map) → I7 home installation
-replacing V2 (no V2 data migrated) → I8 minimal notifications → I9 first learned proposal.
-Planning HEAD `5dabb275`: CA4-171 and CA4-172 are reconciled in CA4_RECONCILIATION.md.
-I5 slice decomposition proposed to the developer; no I5 code until approved.
+I5a: `adapters/ha/control_context_ingress.py` (process-scoped, created in `async_setup`);
+`HALightApplyService` runs each call under a minted Context and returns the self-check;
+`active_cycle_execution` records the diagnostic; `HAActiveCycle._classify_origin` applies rule 1
+(Heima context or `RoutineApplyOwner.expects`), so Heima confirmations now project
+`origin="heima"` (was `unknown`). Reader takes `classify_origin`. mutmut `also_copy` now includes
+the HA platform modules (stats collection had failed since `16c39064`).
+
+Next action: I5b (classifier, call memory, actor, HoldOrigin, I2b mutants), then I5c lab.
+Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads label resources on the event
+loop; 48 V3 files fail `ruff format --check` and `tests/v3/runtime/test_routine_delay.py` has
+one E731, both pre-existing.
 
 ## Completed slices
 

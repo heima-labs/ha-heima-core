@@ -21,7 +21,9 @@ from ...runtime.actuator_observation_cycle_ingress import (
 )
 from ...runtime.actuator_observation_cycle_owner import ActuatorObservationCycleOwner
 from ...runtime.actuator_observation_edge import (
+    CanonicalChannelObservation,
     NormalizedActuatorObservationEdge,
+    VerifiedObservationOrigin,
 )
 from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.cycle_runner import CycleLease
@@ -51,10 +53,12 @@ from ...storage.continuity_watermark_owner import ContinuityWatermarkOwner
 from .actuator_reader import (
     CoreObservedFacet,
     HAActuatorChannelReader,
+    HAActuatorState,
     extract_light_state_v1,
 )
 from .clock_recurrence import HAClockGapRecurrence, ProducerAccountingState
 from .clock_source import SystemClockSource
+from .control_context_ingress import HAControlContextIngress
 from .light_apply_service import HALightApplyService
 from .monotonic_timer import AsyncioMonotonicTimer
 from .sensor_admission import HASensorAdmission
@@ -72,8 +76,18 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
     preserving its queued facts and preventing a false loss-free claim.
     """
 
-    def __init__(self, hass: Any, runtime: HAStartupRuntime, preview: ChangeSetPreview) -> None:
+    def __init__(
+        self,
+        hass: Any,
+        runtime: HAStartupRuntime,
+        preview: ChangeSetPreview,
+        *,
+        control: HAControlContextIngress | None = None,
+    ) -> None:
+        # `control` is the process-scoped call_service ingress; None only in hosts
+        # without an HA event bus, where every non-Heima edge stays unknown.
         self._hass = hass
+        self._control = control
         self._runtime = runtime
         self._authority_source = runtime
         self._writer_host = runtime.writer_host
@@ -89,7 +103,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         # A configuration swap replaces this owner, not the process: inherit its closure.
         self._interruption_closed = runtime.process_interruption_closed
         self._light_service = (
-            HALightApplyService(hass.services) if hasattr(hass, "services") else None
+            HALightApplyService(hass.services, control) if hasattr(hass, "services") else None
         )
         self._write_lock = asyncio.Lock()
         self._scheduler = AtJobScheduler(AsyncioMonotonicTimer(hass.loop))
@@ -181,6 +195,18 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             self._hass, entity_ids, on_state_changed
         )
         self.request_cycle()
+
+    def _classify_origin(
+        self, state: HAActuatorState, observation: CanonicalChannelObservation
+    ) -> VerifiedObservationOrigin:
+        """Layer 0 §5.1.1 rule 1: a Heima context or a pending-apply match is Heima's."""
+        context_id = getattr(getattr(state, "context", None), "id", None)
+        key = observation.actuator_id, observation.controlled_channel
+        if (
+            self._control is not None and self._control.is_heima_context(context_id)
+        ) or self._apply.expects(key, observation.observed_facets):
+            return VerifiedObservationOrigin("heima", "none")
+        return VerifiedObservationOrigin("unknown", "none")
 
     def request_cycle(self) -> None:
         if self._closed or self._blocked:
@@ -323,6 +349,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
                         extract=extract_light_state_v1,
                         states=self._hass.states,
                         ingress=ingress,
+                        classify_origin=self._classify_origin,
                     )
                     reader.read(lease.tick.when)
                     channel_key = state_identity_key(

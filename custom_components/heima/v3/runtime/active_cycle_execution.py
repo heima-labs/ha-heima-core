@@ -65,6 +65,7 @@ from .reaction_authority import FrozenReactionAuthorityView
 from .read_binding_inventory import StagedReadBindingInventory, StagedSensorRead
 from .routine_apply import (
     LIGHT_CONFIRMATION_WINDOW,
+    HeimaCallCheck,
     RoutineApplyOwner,
     RoutineApplyStep,
     confirmed_target,
@@ -118,7 +119,7 @@ class ActiveCycleReadBindings:
 
 
 class LightApplyPort(Protocol):
-    async def apply(self, step: RoutineApplyStep) -> None: ...
+    async def apply(self, step: RoutineApplyStep) -> HeimaCallCheck: ...
 
 
 @dataclass(slots=True)
@@ -1114,8 +1115,19 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 on_apply_due,
             )
             try:
-                await service.apply(step)
+                check = await service.apply(step)
                 self._apply.mark_call_outcome(step.key, True)
+                if check == "not_observed":
+                    self._event_diagnostics.record(
+                        producer_id="layer0.manual_control_ingress",
+                        code="call_service_not_observed",
+                        offending_ref=step.apply_step_id,
+                        when=reading.cycle_instant,
+                    )
+                    _LOGGER.warning(
+                        "Heima V3 call was not observed as call_service; manual-control "
+                        "ingress is disabled for this process"
+                    )
             except Exception:
                 self._apply.mark_call_outcome(step.key, False)
                 _LOGGER.exception(

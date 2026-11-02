@@ -175,3 +175,19 @@ def test_frozen_command_ownership_identifies_the_pending_activation():
     owned = freeze_command_ownership_view("layer2", (lease,))
     assert owned.leases == (lease,)
     assert owned.fingerprint != empty.fingerprint
+
+
+def test_expected_facets_match_pending_and_late_targets_only():
+    """Layer 0 §5.1.1 rule 1: a pending or timed-out Heima target claims its matching edge."""
+    owner = RoutineApplyOwner()
+    prepared = step()
+    on, off = (("power", "true"),), (("power", "false"),)
+    assert not owner.expects(prepared.key, on)
+    owner.start(prepared, None)
+    assert owner.expects(prepared.key, on)
+    assert not owner.expects(prepared.key, off)
+    assert not owner.expects(("lamp", "other"), on)
+    owner.expire(prepared.key, prepared.apply_step_id)
+    assert owner.expects(prepared.key, on)
+    owner.observe(edge(revision=4))
+    assert not owner.expects(prepared.key, on)
