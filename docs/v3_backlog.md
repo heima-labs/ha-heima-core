@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-172 — No core-approved physical-control adapter exists
+
+**Status:** TODO (opened 2026-11-02; decide together with implementation step I5, learning). **Severity:** P1 for routine learning in houses with physical switches. **Origin:** CA4-171 discussion (2026-11-02). **References:** [Layer 0 §5.1.1, §5.1.2](specs/v3/layer0_runtime_spec.md), [Layer 3 §4.4.3](specs/v3/layer3_learning_spec.md), [Layer 2 §6.1](specs/v3/layer2_registries_spec.md).
+
+**Problem.** Layer 0 §5.1.1 admits `actor_type="physical"` manual control only through a "core-approved physical-control adapter" and defines none. Physical gestures therefore never become resident evidence: a dumb wall switch that cuts power to a smart bulb is an observation break (§5.1.2), and a smart relay or remote changes state with a context that has no user, indistinguishable from other integrations or apps. Routine learning would see only dashboard, app and voice commands.
+
+**Direction to evaluate (not decided).** Base the adapter on explicit device-originated gestures, not on inferred state changes: HA `event.*` entities or device triggers of wall remotes, buttons and relays in detached mode, each explicitly bound by the administrator to one Actuator channel, with a closed gesture-to-intent mapping per device family. Power-cut of a dumb switch stays an observation break. Decide the binding shape, the per-family vocabulary, the duplicate filter and how a gesture is matched to the resulting channel edge.
+
 #### CA4-171 — No trusted manual-origin proof is available from Home Assistant
 
 **Status:** TODO (opened 2026-10-31; decide before implementation step I5, learning). **Severity:** P1 for learning, none for I4. **Origin:** implementation step I4d (`clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` in the implementation worktree, 2026-10-31). **References:** [Layer 0 §5, §5.1.1, §6](specs/v3/layer0_runtime_spec.md), [Layer 3 §4.4.3](specs/v3/layer3_learning_spec.md), [Layer 5 §6.1](specs/v3/layer5_action_reactions_spec.md).
