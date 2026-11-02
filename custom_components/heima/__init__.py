@@ -1,16 +1,19 @@
 """Home Assistant bootstrap for the Heima V3 process continuity owner."""
 
+import asyncio
 import logging
 from asyncio import AbstractEventLoop
+from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 
 from .v3.adapters.ha.active_cycle import HAActiveCycle
 from .v3.adapters.ha.apply_websocket import register_apply_websocket
 from .v3.adapters.ha.binding_reader import HAStateRegistry
 from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocket
 from .v3.adapters.ha.object_websocket import register_object_websocket
+from .v3.adapters.ha.occupancy_entities import OccupancyEntityFeed
 from .v3.adapters.ha.preview_websocket import register_preview_websocket
 from .v3.adapters.ha.reaction_governance_websocket import (
     register_reaction_governance_websocket,
@@ -62,6 +65,11 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         _LOGGER.exception("Heima V3 websocket registration failed")
         return False
     hass.data[DOMAIN] = runtime
+    occupancy = OccupancyEntityFeed()
+    hass.data["heima_occupancy"] = occupancy
+
+    discovery = import_module("homeassistant.helpers.discovery")
+    await discovery.async_load_platform(hass, "binary_sensor", DOMAIN, {}, config)
 
     active_cycle: HAActiveCycle | None = None
     stopping = False
@@ -73,8 +81,25 @@ async def async_setup(hass: _Hass, config: object) -> bool:
                 return
             try:
                 owner = HAActiveCycle(hass, runtime, preview)
-                owner.start()
+                previous = active_cycle
                 active_cycle = owner
+                if previous is None:
+                    occupancy.activate(preview, owner.committed_states)
+                    owner.start()
+                else:
+
+                    async def replace() -> None:
+                        try:
+                            await previous.aclose()
+                            if not stopping:
+                                occupancy.activate(preview, owner.committed_states)
+                                owner.start()
+                        except Exception:
+                            _LOGGER.exception(
+                                "Heima V3 active HA cycle replacement failed"
+                            )
+
+                    asyncio.create_task(replace())
             except Exception:
                 _LOGGER.exception("Heima V3 active HA cycle installation failed")
 
@@ -103,6 +128,12 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         stopping = True
         if active_cycle is not None:
             await active_cycle.aclose()
+        occupancy.clear()
+        unsubscribers = cast(
+            "list[Callable[[], None]]", hass.data.pop("heima_occupancy_unsubscribe", [])
+        )
+        for unsubscribe in unsubscribers:
+            unsubscribe()
         await runtime.aclose()
 
     hass.bus.async_listen_once(stop_event, stop)

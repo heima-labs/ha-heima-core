@@ -23,43 +23,35 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I4h lab acceptance in progress
+## Current slice — I4i HA entities in progress
 
 Spec digest (planning `6726a51d`):
-- L5 §7.0.4: each `routine.actuation_bundle` has one exact room transition trigger and finite ordered bundle. Vacancy delay requires `present→absent`, one off member; entry on requires `absent→present`, hence two staged Reactions under current spec.
-- L5 §6.0/§6.0.1: consent, authority, guard, hold, ownership and observation gate dispatch; service completion differs from physical confirmation.
-- L5 `ApplyStep` translation: vacancy off uses exact `light_state.power_off.room_vacancy_return_delay.v1` permission; recheck at due.
-- L0 §6.1–§6.4: differing edge after confirmed target opens fixed hold; unknown/none origin valid; restart/observation break clears it; durable ordered lifecycle audit.
-- L5 §4.2: committed authority and resident consent are required; promote alone sends no command.
+- L0 §4.8: exact core-declared state subscriptions; redeclare at generation boundary; first delivery after first cycle; changed fingerprint including availability; asynchronous after cycle commit; coalesce latest; isolate subscriber failures.
+- L8 §10.1–10.3: room and casa occupancy binary sensors, health sensor, Reaction automation-state sensors; fact-backed unavailable until committed available fact; projection-backed unavailable until rebuilt; entities created/removed with committed objects.
+- L8 §10.3/L0 §10.1: health error for no active manifest or failing durable write, degraded for active degradation diagnostic, ok otherwise; projection rebuilt at start, no polling.
+- L8 §10.3/§12: Reaction mode notification_only→trial, authorized_awaiting_household_consent→awaiting_consent, automatic→automatic, configuration_invalid→invalid; blocked awaits Layer-6 tracker and is not emitted in I4i.
+- L2 §2.7/L8 §10.2/§12: unique IDs from stable Heima identities; effective names via translation keys, HA area rename preserves id; Reaction descriptor label plus subject name.
 
-I4r2 (`3b00a0f6`) and I4g (`ba962102`) accepted 2026-11-01. I4g
-isolated lab passed delayed off physical confirmation, cancellation, restart
-fresh wait and unavailable suspension/requalification. Full V3: 4,664 passed;
-Ruff and economy gates passed. Previous lab closed: both tokens revoked and
-verified invalid, temporary users/Person removed, original config restored
-byte-for-byte, V3 restarted on port 18823, backup deleted. No credentials
-remain.
+I4h accepted (`51c7482c`); lab closed with tokens invalid, temporary users/Person
+removed, original config restored byte-for-byte, V3 restarted on port 18823,
+and backup deleted. I4i plan: vertical slices (1) committed-state observers and
+occupancy entities, (2) health projection, (3) automation-state entities and
+Reaction names. Each slice one DCO commit after focused tests, full V3 once,
+scoped mutmut only for changed decision/safety/authority/temporal functions,
+Ruff, mypy, economy (baseline 684 guards/26 no-production-importer/69 test-only).
+One isolated lab acceptance after all slices, then full credential/config
+cleanup and stop for review. No credentials currently exist. New modules must
+have production consumers in the same slice (P-13). Layer-6 `blocked` is a
+known limitation; no simulated state. If spec behavior is missing, write a
+clarification and stop that dependent work.
 
-I4h uses two admin-direct Reactions, per developer answer and docs-only
-plan correction `cf46023a`: A entry on immediately, B vacancy off after
-Fusion dwell plus 60 s seed, same room/channel. Both were promoted and given
-resident consent. Isolated HA V3 acceptance passed on port 18823: one entry
-`light.turn_on` and one delayed `light.turn_off`, each physically confirmed;
-return before due canceled off; external divergence after A confirmation
-opened hold, blocked A and due B, then expired. B's vetoed identity stayed
-pending without timer spin and was re-evaluated on a later fresh casa change.
-With A consent withdrawn, B still executed after a fresh full wait following
-restart; with B disabled, A still executed. Restart restored neither the hold
-nor the old timer. Durable decision, apply outcome and target lifecycle facts,
-governance transitions and CA4-166 source provenance were verified; no
-`actuator.manual_control` was emitted. The simultaneous eligible claim test
-blocks both on `command_ownership_unavailable`; the two-Reaction local cycle
-test passes. Ruff and full V3 suite: 4,666 passed. No production function
-changed, so scoped mutmut is inapplicable. Lab closed: both tokens revoked and
-verified `auth_invalid`, temporary resident user and Person deleted, admin
-user removed by restoring original config byte-for-byte, V3 restarted, private
-backup deleted. No credentials remain. I4h complete; stop for developer
-review, then I4i.
+Occupancy slice: committed observers, feed, HA binary-sensor platform and en/it
+resources wired. Full V3 4,675 passed, Ruff and mypy clean; economy 684/26/69.
+Scoped mutmut on observer `redeclare`, `publish`, `_deliver`: behavioral
+survivors killed by retained/replaced subscription, multi-subscriber and
+single-scheduled-delivery tests. Eight remaining survivors change only error/
+log wording or a cleared internal field's equivalent falsy type. Next commit
+this slice, then health projection. No lab credentials were created.
 
 ## Completed slices
 
@@ -68,6 +60,7 @@ review, then I4i.
 - I4r: writer lease, active-cycle and startup refactors accepted (`9c26301b`, `5a3c5f14`); economy did not rise.
 - I4r2: named typed cycle phases, relocated decision/apply/hold tests; C-05 relocation exemption; accepted `3b00a0f6`.
 - I4g: delayed vacancy off and lab acceptance; accepted `ba962102`.
+- I4h: end-to-end two-Reaction HA lab accepted `51c7482c`.
 
 ## Open decisions and limitations
 

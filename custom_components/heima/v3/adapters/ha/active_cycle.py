@@ -9,7 +9,10 @@ from typing import Any, cast
 from ...contracts.fact_state import FactIdentityKey, state_identity_key
 from ...contracts.house_facts import HouseFact
 from ...runtime.active_cycle_configuration import build_active_cycle_configuration
-from ...runtime.active_cycle_execution import ActiveCycleExecutionOwner, ActiveCycleReadBindings
+from ...runtime.active_cycle_execution import (
+    ActiveCycleExecutionOwner,
+    ActiveCycleReadBindings,
+)
 from ...runtime.actuator_channel_state_claims import (
     actuator_channel_state_claim,
 )
@@ -28,7 +31,10 @@ from ...runtime.divergence_hold import (
 from ...runtime.fusion_stability import FusionDeadline
 from ...runtime.interval_recurrences import IntervalRecurrences
 from ...runtime.producer_staging import StaticStateClaim
-from ...runtime.read_binding_inventory import StagedReadBindingInventory, StagedSensorRead
+from ...runtime.read_binding_inventory import (
+    StagedReadBindingInventory,
+    StagedSensorRead,
+)
 from ...runtime.routine_apply import (
     RoutineApplyStep,
 )
@@ -343,3 +349,4 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         task = self._task
         if task is not None:
             await task
+        self.committed_states.close()

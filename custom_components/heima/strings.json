@@ -1,0 +1,8 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "room_occupancy": {"name": "{{ room_name }} occupancy"},
+      "house_occupancy": {"name": "Home occupancy"}
+    }
+  }
+}

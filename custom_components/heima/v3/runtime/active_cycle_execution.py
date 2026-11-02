@@ -32,6 +32,7 @@ from .actuator_observation_edge import (
 from .apply_outcome_event import emit_apply_outcome
 from .calendar_timeline import CalendarTimeline
 from .change_set_preview import ChangeSetPreview
+from .committed_state_observers import CommittedStateObservers
 from .core_formula_bootstrap import build_core_formula_registry
 from .cycle_runner import CycleLease, Layer01CycleRunner
 from .divergence_hold import (
@@ -333,6 +334,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             last_cycle_when=durable_clock_floor,
             last_cycle_id=durable_cycle_id_floor,
         )
+        self.committed_states = CommittedStateObservers()
         previous_keys = tuple(
             dict.fromkeys(
                 [
@@ -442,6 +444,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                     baseline_target, lease.state, batch.can_admit_baseline
                 )
             completed = self._runner.complete(lease, self._runner.final_state_facts(lease))
+            self.committed_states.publish(completed.input_barrier.when, self._coordinator.current)
         except Exception:
             self._runner.abort(lease)
             self._blocked = True

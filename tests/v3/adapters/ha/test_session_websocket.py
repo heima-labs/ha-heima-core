@@ -9,6 +9,18 @@ from custom_components import heima
 from custom_components.heima.v3.adapters.ha import session_websocket
 
 
+def _mock_discovery(monkeypatch):
+    helpers = ModuleType("homeassistant.helpers")
+    discovery = ModuleType("homeassistant.helpers.discovery")
+
+    async def load(_hass, _platform, _domain, _discovered, _config):
+        return None
+
+    discovery.async_load_platform = load
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers", helpers)
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers.discovery", discovery)
+
+
 class _Connection:
     def __init__(self, user):
         self.user = user
@@ -134,6 +146,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(
     const.EVENT_HOMEASSISTANT_STARTED = "started"
     monkeypatch.setitem(sys.modules, "homeassistant", ModuleType("homeassistant"))
     monkeypatch.setitem(sys.modules, "homeassistant.const", const)
+    _mock_discovery(monkeypatch)
 
     class Runtime:
         def __init__(self):
@@ -189,6 +202,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(
     class FakeCycle:
         def __init__(self, _hass, _runtime, preview):
             self.preview = preview
+            self.committed_states = object()
 
         def start(self):
             started.append(self.preview)
@@ -197,6 +211,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(
             pass
 
     monkeypatch.setattr(heima, "HAActiveCycle", FakeCycle)
+    monkeypatch.setattr(heima.OccupancyEntityFeed, "activate", lambda *_args: None)
     hass = SimpleNamespace(
         config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
         bus=SimpleNamespace(async_listen_once=lambda event, callback: None),
@@ -230,6 +245,7 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
     const.EVENT_HOMEASSISTANT_STARTED = "started"
     monkeypatch.setitem(sys.modules, "homeassistant", ModuleType("homeassistant"))
     monkeypatch.setitem(sys.modules, "homeassistant.const", const)
+    _mock_discovery(monkeypatch)
     runtime = SimpleNamespace(
         stored_composition=object(),
         aclose=lambda: None,
