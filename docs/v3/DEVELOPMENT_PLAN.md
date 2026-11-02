@@ -123,10 +123,62 @@ Regole per ogni passo:
   senza manifest.
 - Approvato dallo sviluppatore il 2026-10-30. Non si implementa prima dell'accettazione di I4h.
 
-### I5 e successivi
+### Ordine dopo I4 (P-17, approvato 2026-11-02)
 
-Learning (L3), notifiche (L6), telemetria (tra cui i 4 moduli classe (iii) congelati),
-UI del pannello. L'ordine si decide alla chiusura di I4.
+I4 è chiuso (I4a–I4i accettati). Vincoli: il learning richiede settimane di dati reali (warm-up
+Layer 0 §3.3); le sue proposte sono invisibili senza pannello e notifiche; l'ingresso manuale
+(CA4-171/172) è il suo prerequisito; senza pannello V3 non si installa a casa.
+
+### I5. Ingresso manuale e fisico
+
+- **Spec:** Layer 0 §5.1.1 (CA4-171 prova del comando diretto, CA4-172 tabella di precedenza e
+  controllo fisico originato dal dispositivo), §5.1.1.1, §6; Layer 5 §6.1.
+- **Risultato:** listener `call_service` limitato alle entità Actuator registrate; contesto proprio per
+  ogni `ApplyCall` di Heima; classificazione di ogni cambio di `power` con le cinque regole;
+  `actuator.manual_control` con `ControlActor` corretto; autocontrollo che disattiva l'ingresso se
+  una chiamata di Heima non compare come `call_service`. Uccidere i due mutanti I2b rimandati.
+- **Accettazione in laboratorio:** estendere `tests/v3/live_ha/manual_origin_probe.py` con un
+  componente di test che simula un aggiornamento originato dal dispositivo (entro e oltre i 5 s del
+  core HA); dashboard e Assist → manuale residente; script, scena, automazione → non manuale;
+  aggiornamento del dispositivo → `physical`; conferma tardiva di un'automazione → automazione.
+
+### I6. Pannello admin minimo (Layer 8, senza mappa)
+
+- **Spec:** Layer 8 §4–§6 (ruoli, navigazione, change set, preview, apply), §11 (primo avvio), §12,
+  §13; Layer 5 §4.2 (promozione e consenso). Fuori ambito: mappa (§9), storia e ripristino (§7),
+  spiegazioni (§8), suggerimenti (§6.5).
+- **Risultato:** pannello HA con elenchi e moduli per stanze, sensori, luci, Fusion, Person e
+  Reaction; change set con preview, impact e apply; promozione admin e consenso del residente.
+  Consuma i comandi websocket esistenti.
+- **Accettazione in laboratorio:** configurare da pannello, senza script, la stessa casa del
+  laboratorio I4h e ottenere lo stesso comportamento.
+
+### I7. Installazione a casa e raccolta per il learning
+
+- **Decisione:** sostituzione diretta di V2 (opzione C): si disinstalla V2, nessun dato V2 viene
+  migrato (Layer 3 §2, "No V2 model migration"). L'automazione V2 della cucina (luce per presenza)
+  si ricrea come Reaction V3 dal pannello.
+- **Risultato:** V3 in produzione a casa con la configurazione reale; Layer 3 raccoglie storia ed
+  episodi senza ancora produrre proposte. Ogni installazione a casa richiede l'autorizzazione esplicita
+  dello sviluppatore.
+- **Accettazione:** una settimana di funzionamento senza errori di runtime; la Reaction della cucina
+  si comporta come in V2 o meglio; fatti e provenienza verificati con gli script di audit.
+
+### I8. Notifiche minime (Layer 6)
+
+Richiesta di consenso al residente, avviso di proposta da rivedere, salute di Heima. Spec e
+accettazione da scomporre all'inizio del passo.
+
+### I9. Prima proposta appresa end-to-end
+
+`ActuationRoutinePatternModel-v1` sui dati raccolti da I7 → proposta → revisione nel pannello →
+consenso → Reaction attiva. Spec e accettazione da scomporre all'inizio del passo.
+
+### I10 e successivi
+
+Ritardo di uscita appreso, altri descriptor Initial-V3, mappa, storia e spiegazioni, facet di colore
+e luminosità della luce (con la decisione sul ripristino dopo un giro dell'interruttore). L'ordine si
+decide alla chiusura di I9.
 
 ## Riconciliazione planning 23d3e9d — 2026-10-21
 

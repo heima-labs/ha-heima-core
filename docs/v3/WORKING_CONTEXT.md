@@ -2,7 +2,7 @@
 
 Current state only. Update this file before a long step or handoff; preserve accurate
 verified gates. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `6726a51d`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `5dabb275`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-02
@@ -54,8 +54,12 @@ quota; Codex should review `144fc83f`, `d684f664`, `16c39064` and `a3035d64` on 
 - Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads its label resources on
   the event loop (HA "blocking call" warning); load them in an executor.
 
-Next action: stop for developer review after I4 (I4a–I4i). Order of I5+ is decided at
-the close of I4 (DEVELOPMENT_PLAN.md); CA4-171 must be settled before learning.
+Next action: I4 is closed. The developer approved the post-I4 order (P-17, DEVELOPMENT_PLAN.md):
+I5 manual and physical control ingress → I6 minimal admin panel (no map) → I7 home installation
+replacing V2 (no V2 data migrated) → I8 minimal notifications → I9 first learned proposal.
+Planning HEAD `5dabb275`: CA4-171 (HA direct-command proof) and CA4-172 (device-originated
+physical control from HA core context semantics) are DONE; reconcile them in
+CA4_RECONCILIATION.md, then decompose I5 into slices and stop for review before code.
 
 ## Completed slices
 
