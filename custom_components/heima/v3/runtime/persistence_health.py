@@ -54,6 +54,11 @@ class PersistenceHealth:
     def write_failing(self) -> bool:
         return bool(self._retained_failed) or self._failure_without_commit
 
+    def install_kind(self, kind: str) -> None:
+        """Register a writer kind when its host first reports a settled outcome."""
+        _write_kind(kind)
+        self._kinds = self._kinds | {kind}
+
     def record(self, outcome: DurableWriteOutcome | None) -> None:
         """None is explicitly no outcome: never opens or clears a cause."""
         if outcome is None:

@@ -21,6 +21,7 @@ from .v3.adapters.ha.reaction_governance_websocket import (
 from .v3.adapters.ha.restart_composition import restage_first_start_composition
 from .v3.adapters.ha.session_websocket import register_session_websocket
 from .v3.adapters.ha.startup import start_ha_runtime
+from .v3.runtime.health_projection import HealthProjection
 
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "heima"
@@ -67,9 +68,14 @@ async def async_setup(hass: _Hass, config: object) -> bool:
     hass.data[DOMAIN] = runtime
     occupancy = OccupancyEntityFeed()
     hass.data["heima_occupancy"] = occupancy
+    health = HealthProjection()
+    hass.data["heima_health"] = health
+    unsubscribe_outcome = runtime.writer_host.listen_outcome(health.record_write_outcome)
+    health.rebuild(manifest_active=runtime.active_composition is not None)
 
     discovery = import_module("homeassistant.helpers.discovery")
     await discovery.async_load_platform(hass, "binary_sensor", DOMAIN, {}, config)
+    await discovery.async_load_platform(hass, "sensor", DOMAIN, {}, config)
 
     active_cycle: HAActiveCycle | None = None
     stopping = False
@@ -81,6 +87,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
                 return
             try:
                 owner = HAActiveCycle(hass, runtime, preview)
+                health.set_manifest_active(True)
                 previous = active_cycle
                 active_cycle = owner
                 if previous is None:
@@ -134,6 +141,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         )
         for unsubscribe in unsubscribers:
             unsubscribe()
+        unsubscribe_outcome()
         await runtime.aclose()
 
     hass.bus.async_listen_once(stop_event, stop)

@@ -30,6 +30,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FactRef,
     FusionRule,
 )
+from custom_components.heima.v3.runtime.health_projection import HealthProjection
 from custom_components.heima.v3.runtime.queue_loss import GLOBAL_LOSS_RESERVE_BYTES
 from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionAuthorityRequest,
@@ -56,6 +57,31 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     _states,
     stage_first_start_change_set,
 )
+
+
+@pytest.mark.asyncio
+async def test_active_owner_publishes_diagnostics_after_loop_turn():
+    health = HealthProjection()
+    health.rebuild(manifest_active=True)
+    owner = object.__new__(HAActiveCycle)
+    owner._hass = SimpleNamespace(
+        data={"heima_health": health}, loop=asyncio.get_running_loop()
+    )
+    owner._interruption_closed = False
+    owner._baseline_loss = None
+    owner._queue = SimpleNamespace(pending_global_loss=None)
+    owner._gaps = SimpleNamespace(durabilities=())
+    owner._gap_retry_failed = False
+    owner._batch_retry_failed = False
+    owner._global_closure_failed = False
+    owner._publish_health_diagnostics()
+    assert health.state == "ok"
+    await asyncio.sleep(0)
+    assert health.state == "degraded"
+    owner._interruption_closed = True
+    owner._publish_health_diagnostics()
+    await asyncio.sleep(0)
+    assert health.state == "ok"
 
 
 @pytest.mark.asyncio

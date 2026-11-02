@@ -29,6 +29,7 @@ from ...runtime.divergence_hold import (
     ChannelKey,
 )
 from ...runtime.fusion_stability import FusionDeadline
+from ...runtime.health_projection import HealthProjection
 from ...runtime.interval_recurrences import IntervalRecurrences
 from ...runtime.producer_staging import StaticStateClaim
 from ...runtime.read_binding_inventory import (
@@ -158,6 +159,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
 
     def start(self) -> None:
         """Subscribe only to the staged HA entities, then read the initial state."""
+        self._publish_health_diagnostics()
         if self._clock_recurrence.start() is not None:
             raise RuntimeError("V3 continuity clock cannot be scheduled")
         event = import_module("homeassistant.helpers.event")
@@ -221,6 +223,30 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         """Admit staged Actuator and Sensor observations before the input barrier."""
         async with self._write_lock:
             await self._run_once_locked(deadline=deadline)
+        self._publish_health_diagnostics()
+
+    def _publish_health_diagnostics(self) -> None:
+        """Hand current owner diagnostics to Layer 8 after the cycle turn."""
+        health = getattr(self._hass, "data", {}).get("heima_health")
+        if not isinstance(health, HealthProjection):
+            return
+        diagnostics = (
+            ("process_interruption", not self._interruption_closed),
+            (
+                "queue_overflow",
+                self._baseline_loss is not None or self._queue.pending_global_loss is not None,
+            ),
+            (
+                "clock_gap",
+                any(item.closing_receipt is None for item in self._gaps.durabilities),
+            ),
+            (
+                "follow_up_durability",
+                self._gap_retry_failed or self._batch_retry_failed or self._global_closure_failed,
+            ),
+        )
+        for code, active in diagnostics:
+            self._hass.loop.call_soon(health.set_degradation, code, active)
 
     def _source_healthy(self) -> bool:
         return bool(self._hass.is_running)

@@ -1,6 +1,7 @@
 """One dedicated SQLite worker and matched settlement on its owning event loop."""
 
 import asyncio
+import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -10,6 +11,8 @@ from typing import cast
 
 from ..runtime.persistence_health import DurableWriteOutcome, DurableWriteResult
 from .sqlite_transactions import SQLiteTransactionWriter
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,8 +110,9 @@ class SQLiteWriterHost:
 
     open_writer runs only on the worker and supplies explicit path/timeout settings.
     Dispatch only immutable trusted SQL operations using original bounded queue refs.
-    The owner must settle before dispatching another request. No automatic retry,
-    callback publication, queue acknowledgement, health transition or watermark proof.
+    The owner must settle before dispatching another request. Settled write outcomes
+    can be observed read-only; no automatic retry, queue acknowledgement, health
+    transition or watermark proof is inferred by the host.
     """
 
     def __init__(self, open_writer: Callable[[], SQLiteTransactionWriter]) -> None:
@@ -118,10 +122,19 @@ class SQLiteWriterHost:
         self._active: WriterAttempt[object] | None = None
         self._exclusive_lock = asyncio.Lock()
         self._lease_owner: asyncio.Task[object] | None = None
+        self._outcome_listeners: set[Callable[[DurableWriteOutcome], None]] = set()
         self._close_future: asyncio.Future[None] | None = None
         # These two fields are accessed only by the dedicated worker.
         self._writer: SQLiteTransactionWriter | None = None
         self._failed = False
+
+    def listen_outcome(
+        self, listener: Callable[[DurableWriteOutcome], None]
+    ) -> Callable[[], None]:
+        """Publish settled mutating outcomes to off-cycle read-only consumers."""
+        self._assert_loop()
+        self._outcome_listeners.add(listener)
+        return lambda: self._outcome_listeners.discard(listener)
 
     def _assert_loop(self) -> None:
         if asyncio.get_running_loop() is not self._loop:
@@ -253,6 +266,12 @@ class SQLiteWriterHost:
         if completion.outcome is not None:
             outcome = DurableWriteOutcome(attempt.kind, completion.outcome, retained)
         self._active = None
+        if outcome is not None:
+            for listener in tuple(self._outcome_listeners):
+                try:
+                    listener(outcome)
+                except Exception:
+                    _LOGGER.exception("Writer outcome listener failed")
         return outcome
 
     def _close_worker(self) -> None:

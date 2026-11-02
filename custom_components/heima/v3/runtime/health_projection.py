@@ -1,0 +1,70 @@
+"""Read-only Layer-8 health projection from Layer-0 owner changes."""
+
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from ..contracts.instants import EvidenceInstant
+from .persistence_health import DurableWriteOutcome, PersistenceHealth
+from .runtime_health import RuntimeHealthTracker
+
+
+class HealthProjection:
+    """Rebuild once at start, then react only to typed owner changes."""
+
+    def __init__(self) -> None:
+        self.persistence = PersistenceHealth(())
+        self.runtime = RuntimeHealthTracker(uuid4().hex)
+        self.state: str | None = None
+        self._manifest_active = False
+        self._degradations: set[str] = set()
+        self._listeners: set[Callable[[], None]] = set()
+
+    def listen(self, listener: Callable[[], None]) -> Callable[[], None]:
+        self._listeners.add(listener)
+        listener()
+        return lambda: self._listeners.discard(listener)
+
+    def rebuild(
+        self, *, manifest_active: bool, degradations: Iterable[str] = ()
+    ) -> None:
+        self._manifest_active = manifest_active
+        self._degradations = set(degradations)
+        self._refresh()
+
+    def set_manifest_active(self, active: bool) -> None:
+        self._manifest_active = active
+        self._refresh()
+
+    def record_write_outcome(self, outcome: DurableWriteOutcome) -> None:
+        self.persistence.install_kind(outcome.kind)
+        self.persistence.record(outcome)
+        self._refresh()
+
+    def set_degradation(self, code: str, active: bool) -> None:
+        if active:
+            self._degradations.add(code)
+        else:
+            self._degradations.discard(code)
+        self._refresh()
+
+    def _refresh(self) -> None:
+        self.runtime.observe(
+            no_active_manifest=not self._manifest_active,
+            persistence_write_failing=self.persistence.write_failing,
+            detected_at=EvidenceInstant(
+                datetime.now(UTC).isoformat(timespec="microseconds")
+            ),
+        )
+        state = (
+            "error"
+            if self.runtime.causes
+            else "degraded"
+            if self._degradations
+            else "ok"
+        )
+        if state == self.state:
+            return
+        self.state = state
+        for listener in tuple(self._listeners):
+            listener()

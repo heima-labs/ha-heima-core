@@ -45,13 +45,20 @@ have production consumers in the same slice (P-13). Layer-6 `blocked` is a
 known limitation; no simulated state. If spec behavior is missing, write a
 clarification and stop that dependent work.
 
-Occupancy slice: committed observers, feed, HA binary-sensor platform and en/it
-resources wired. Full V3 4,675 passed, Ruff and mypy clean; economy 684/26/69.
-Scoped mutmut on observer `redeclare`, `publish`, `_deliver`: behavioral
-survivors killed by retained/replaced subscription, multi-subscriber and
-single-scheduled-delivery tests. Eight remaining survivors change only error/
-log wording or a cleared internal field's equivalent falsy type. Next commit
-this slice, then health projection. No lab credentials were created.
+Occupancy slice committed `aee073dc`: full V3 4,675 passed, Ruff/mypy clean,
+economy 684/26/69. Scoped observer mutmut: behavioral survivors killed;
+eight equivalent error/log wording or cleared-field falsy types.
+
+Health slice ready to commit: `HealthProjection` consumes `RuntimeHealthTracker`
+and `PersistenceHealth`; writer publishes matched mutating outcomes after settle
+with listener isolation. HA enum sensor has en/it translations; active owner
+publishes process-interruption, queue-overflow, clock-gap and follow-up
+durability diagnostics after its turn. Full V3 4,681 passed, Ruff/mypy clean,
+economy 684/25/67. Scoped mutmut on health projection transitions,
+`PersistenceHealth.install_kind`, `SQLiteWriterHost.settle`: behavioral
+unsubscribe/retained survivors killed; remaining 17 are pre-rebuild field
+initialization, type-only casts or error/log wording. No lab credentials were
+created. Next automation-state slice and combined I4i lab.
 
 ## Completed slices
 

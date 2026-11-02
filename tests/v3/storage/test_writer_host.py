@@ -63,6 +63,56 @@ async def finish(h, a, retained=False):
 
 
 @pytest.mark.asyncio
+async def test_settled_mutating_outcomes_notify_without_reads(tmp_path):
+    path = tmp_path / "health-outcomes.db"
+    database(path)
+    h = host(path)
+    seen = []
+    unsubscribe = h.listen_outcome(seen.append)
+    try:
+        async with h.exclusive():
+            attempt = h.dispatch("facts", insert(1), write_pending=True)
+            await finish(h, attempt)
+        async with h.exclusive():
+            attempt = h.dispatch(
+                "facts", lambda _connection: TransactionResult(None, False), write_pending=False
+            )
+            await finish(h, attempt)
+        assert [(item.kind, item.outcome) for item in seen] == [("facts", "committed")]
+        assert seen[0].retained is False
+        unsubscribe()
+        async with h.exclusive():
+            attempt = h.dispatch("facts", insert(2), write_pending=True)
+            await finish(h, attempt)
+        assert len(seen) == 1
+    finally:
+        await h.aclose()
+
+
+@pytest.mark.asyncio
+async def test_outcome_listener_failure_does_not_strand_writer(tmp_path, caplog):
+    path = tmp_path / "health-listener.db"
+    database(path)
+    h = host(path)
+
+    def fail(_outcome):
+        raise RuntimeError("observer failure")
+
+    h.listen_outcome(fail)
+    try:
+        async with h.exclusive():
+            attempt = h.dispatch("facts", insert(1), write_pending=True)
+            await finish(h, attempt)
+        async with h.exclusive():
+            attempt = h.dispatch("facts", insert(2), write_pending=True)
+            await finish(h, attempt)
+        assert read(path) == ((1,), (2,))
+        assert "Writer outcome listener failed" in caplog.text
+    finally:
+        await h.aclose()
+
+
+@pytest.mark.asyncio
 async def test_exclusive_cancelled_owner_settles_before_next_owner(tmp_path):
     path = tmp_path / "exclusive-cancel.db"
     database(path)

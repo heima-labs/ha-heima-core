@@ -3,6 +3,12 @@
     "binary_sensor": {
       "room_occupancy": {"name": "Occupazione {{ room_name }}"},
       "house_occupancy": {"name": "Occupazione casa"}
+    },
+    "sensor": {
+      "health": {
+        "name": "Salute Heima",
+        "state": {"ok": "OK", "degraded": "Degradato", "error": "Errore"}
+      }
     }
   }
 }
