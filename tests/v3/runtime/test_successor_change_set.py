@@ -1,5 +1,6 @@
 """Post-install Room metadata and unreferenced occupancy removal use one composed base."""
 
+import asyncio
 from dataclasses import replace
 from hashlib import sha256
 from types import SimpleNamespace
@@ -26,6 +27,9 @@ from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
 from custom_components.heima.v3.runtime.successor_change_set import (
     decode_successor_change_set,
 )
+from custom_components.heima.v3.storage.sqlite_composed_generation import (
+    ConfirmedComposedGenerationWrite,
+)
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _physical_room_change_set,
     _states,
@@ -36,9 +40,7 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
 def _base():
     original = _physical_room_change_set()
     original["edits"] = [
-        item
-        for item in original["edits"]
-        if item["object_kind"] not in ("actuator", "opening")
+        item for item in original["edits"] if item["object_kind"] not in ("actuator", "opening")
     ]
     return stage_change_set_preview(
         stage_first_start_change_set(original, area_names={}, states=_states())
@@ -74,16 +76,10 @@ def _stage(decoded):
 def test_rename_stages_successor_with_stable_room_and_empty_impact():
     base, original = _base()
     room = base.registry.rooms.by_id["living"]
-    payload = next(
-        item["payload"] for item in original["edits"] if item["object_kind"] == "room"
-    )
+    payload = next(item["payload"] for item in original["edits"] if item["object_kind"] == "room")
     change_set = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
-        "edits": [
-            _edit(
-                "room", "living", room, "replace", {**payload, "display_name": "Lounge"}
-            )
-        ],
+        "edits": [_edit("room", "living", room, "replace", {**payload, "display_name": "Lounge"})],
     }
     decoded = decode_successor_change_set(change_set, base)
     assert decoded.generation_id == "layer2-" + fingerprint_change_set(change_set)
@@ -96,19 +92,14 @@ def test_rename_stages_successor_with_stable_room_and_empty_impact():
         },
     )
     with pytest.raises(ValueError, match="absent from the session"):
-        decode_successor_change_set(
-            change_set, base, target_edit={"object_id": "other"}
-        )
+        decode_successor_change_set(change_set, base, target_edit={"object_id": "other"})
     candidate = stage_change_set_preview(
         _stage(decoded),
         stored_layer5=base.records[3],
         base_composed_generation_id=change_set["base_composed_generation_id"],
     )
     assert candidate.registry.rooms.by_id["living"].display_name == "Lounge"
-    assert (
-        candidate.impact.base_composed_generation_id
-        == change_set["base_composed_generation_id"]
-    )
+    assert candidate.impact.base_composed_generation_id == change_set["base_composed_generation_id"]
     assert candidate.impact.entries == ()
     assert candidate.records[3].ref == base.records[3].ref
     with pytest.raises(ValueError, match="manifest differs"):
@@ -172,9 +163,7 @@ def test_rename_stages_successor_with_stable_room_and_empty_impact():
 def test_successor_rejects_malformed_or_unsupported_edits(change, error):
     base, original = _base()
     room = base.registry.rooms.by_id["living"]
-    payload = next(
-        item["payload"] for item in original["edits"] if item["object_kind"] == "room"
-    )
+    payload = next(item["payload"] for item in original["edits"] if item["object_kind"] == "room")
     request = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
         "edits": [_edit("room", "living", room, "replace", payload)],
@@ -186,9 +175,7 @@ def test_successor_rejects_malformed_or_unsupported_edits(change, error):
 def test_successor_requires_canonical_unique_edits_and_null_remove_payload():
     base, original = _base()
     room = base.registry.rooms.by_id["living"]
-    payload = next(
-        item["payload"] for item in original["edits"] if item["object_kind"] == "room"
-    )
+    payload = next(item["payload"] for item in original["edits"] if item["object_kind"] == "room")
     edit = _edit("room", "living", room, "replace", payload)
     request = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
@@ -216,9 +203,7 @@ def test_unreferenced_room_sensor_fusion_removal_drops_room_occupancy_entity_key
             None,
         ),
         _edit("room", "living", base.registry.rooms.by_id["living"], "remove", None),
-        _edit(
-            "sensor", "motion", base.registry.sensors.by_id["motion"], "remove", None
-        ),
+        _edit("sensor", "motion", base.registry.sensors.by_id["motion"], "remove", None),
     ]
     change_set = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
@@ -227,9 +212,7 @@ def test_unreferenced_room_sensor_fusion_removal_drops_room_occupancy_entity_key
     decoded = decode_successor_change_set(change_set, base)
     assert len(decoded.changes) == 3
     assert all(change["operation"] == "remove" for change in decoded.changes)
-    removed_room = next(
-        change for change in decoded.changes if change["object_kind"] == "room"
-    )
+    removed_room = next(change for change in decoded.changes if change["object_kind"] == "room")
     assert removed_room["fields"]["display_name"] == {"old": "Living", "new": None}
     candidate = stage_change_set_preview(
         _stage(decoded),
@@ -258,9 +241,7 @@ async def test_successor_commit_is_durable_and_exact_base_is_fenced(tmp_path):
         assert active is not None
         room = active.registry.rooms.by_id["living"]
         payload = next(
-            item["payload"]
-            for item in original["edits"]
-            if item["object_kind"] == "room"
+            item["payload"] for item in original["edits"] if item["object_kind"] == "room"
         )
         change_set = {
             "base_composed_generation_id": initial.composed_generation_id,
@@ -298,10 +279,7 @@ async def test_successor_commit_is_durable_and_exact_base_is_fenced(tmp_path):
             reviewed_fingerprint=candidate.impact.fingerprint,
         )
         assert second.previous_composed_generation_id == initial.composed_generation_id
-        assert (
-            runtime.active_composition.registry.rooms.by_id["living"].display_name
-            == "Lounge"
-        )
+        assert runtime.active_composition.registry.rooms.by_id["living"].display_name == "Lounge"
         assert (
             runtime.replay_successor(
                 "rename-living", "rename-request", "admin", candidate.impact.fingerprint
@@ -345,22 +323,127 @@ async def test_successor_commit_is_durable_and_exact_base_is_fenced(tmp_path):
         await runtime.aclose()
     restarted = await start_ha_runtime(path)
     try:
-        area_registry = SimpleNamespace(
-            async_get=lambda _hass: SimpleNamespace(areas={})
-        )
-        with patch.object(
-            change_set_snapshot, "import_module", return_value=area_registry
-        ):
-            await restage_first_start_composition(
-                SimpleNamespace(states=_states()), restarted
-            )
-        assert (
-            restarted.active_composition.registry.rooms.by_id["living"].display_name
-            == "Lounge"
-        )
+        area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+        with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
+            await restage_first_start_composition(SimpleNamespace(states=_states()), restarted)
+        assert restarted.active_composition.registry.rooms.by_id["living"].display_name == "Lounge"
         assert (
             restarted.active_composition.producers.manifest.previous_composed_generation_id
             == initial.composed_generation_id
         )
     finally:
         await restarted.aclose()
+
+
+async def _rename_after_first_start(runtime):
+    first, original = _base()
+    initial = await runtime.commit_first_start(
+        first,
+        actor_ref="admin",
+        operation_id="first-start",
+        change_set_fingerprint="initial-request",
+        reviewed_fingerprint=first.impact.fingerprint,
+    )
+    active = runtime.active_composition
+    room = active.registry.rooms.by_id["living"]
+    payload = next(item["payload"] for item in original["edits"] if item["object_kind"] == "room")
+    change_set = {
+        "base_composed_generation_id": initial.composed_generation_id,
+        "edits": [_edit("room", "living", room, "replace", {**payload, "display_name": "Lounge"})],
+    }
+    decoded = decode_successor_change_set(change_set, active)
+    candidate = stage_change_set_preview(
+        _stage(decoded),
+        stored_layer5=active.records[3],
+        base_composed_generation_id=initial.composed_generation_id,
+    )
+    return initial, candidate
+
+
+def _cancel_first_wait(runtime, monkeypatch):
+    original_wait = runtime._host.wait
+    calls = 0
+
+    async def interrupted_wait(attempt):
+        nonlocal calls
+        calls += 1
+        completion = await original_wait(attempt)
+        if calls == 1:
+            raise asyncio.CancelledError
+        return completion
+
+    monkeypatch.setattr(runtime._host, "wait", interrupted_wait)
+    return lambda: calls
+
+
+@pytest.mark.asyncio
+async def test_cancelled_successor_commit_publishes_durable_generation_before_rethrow(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "successor.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        initial, candidate = await _rename_after_first_start(runtime)
+        wait_calls = _cancel_first_wait(runtime, monkeypatch)
+        with pytest.raises(asyncio.CancelledError):
+            await runtime.commit_successor(
+                candidate,
+                base_composed_generation_id=initial.composed_generation_id,
+                actor_ref="admin",
+                operation_id="rename-cancelled",
+                change_set_fingerprint="rename-request",
+                reviewed_fingerprint=candidate.impact.fingerprint,
+            )
+        assert wait_calls() == 2
+        manifest = runtime.active_composition.producers.manifest
+        assert manifest.previous_composed_generation_id == initial.composed_generation_id
+        assert runtime.active_composition.registry.rooms.by_id["living"].display_name == "Lounge"
+        assert (
+            runtime.replay_successor(
+                "rename-cancelled", "rename-request", "admin", candidate.impact.fingerprint
+            )
+            == manifest
+        )
+    finally:
+        await runtime.aclose()
+    restarted = await start_ha_runtime(path)
+    try:
+        assert restarted.stored_composition.manifest == manifest
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_failed_successor_commit_keeps_base_active_and_unrecorded(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "successor.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        initial, candidate = await _rename_after_first_start(runtime)
+
+        def failing_write(self, connection):
+            raise RuntimeError("injected successor write failure")
+
+        monkeypatch.setattr(ConfirmedComposedGenerationWrite, "__call__", failing_write)
+        _cancel_first_wait(runtime, monkeypatch)
+        with pytest.raises(asyncio.CancelledError):
+            await runtime.commit_successor(
+                candidate,
+                base_composed_generation_id=initial.composed_generation_id,
+                actor_ref="admin",
+                operation_id="rename-failed",
+                change_set_fingerprint="rename-request",
+                reviewed_fingerprint=candidate.impact.fingerprint,
+            )
+        active = runtime.active_composition
+        assert active.producers.manifest.composed_generation_id == initial.composed_generation_id
+        assert active.registry.rooms.by_id["living"].display_name != "Lounge"
+        assert (
+            runtime.replay_successor(
+                "rename-failed", "rename-request", "admin", candidate.impact.fingerprint
+            )
+            is None
+        )
+    finally:
+        await runtime.aclose()
