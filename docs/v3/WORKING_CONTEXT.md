@@ -17,7 +17,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   modules are consumed by I4i automation-state names.
 - I4c: Reaction authority, resident consent, Person binding and typed HA
   governance; full suite 4,574 passed, isolated lab accepted (69 → 69).
-- Trusted HA manual-origin proof remains open for I5 at CA4-171. I4d uses
+- Trusted HA manual origin is defined (CA4-171/172) and implemented in I5. I4d uses
   unknown/none for every non-Heima change and emits no manual-control event.
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
@@ -57,9 +57,8 @@ quota; Codex should review `144fc83f`, `d684f664`, `16c39064` and `a3035d64` on 
 Next action: I4 is closed. The developer approved the post-I4 order (P-17, DEVELOPMENT_PLAN.md):
 I5 manual and physical control ingress → I6 minimal admin panel (no map) → I7 home installation
 replacing V2 (no V2 data migrated) → I8 minimal notifications → I9 first learned proposal.
-Planning HEAD `5dabb275`: CA4-171 (HA direct-command proof) and CA4-172 (device-originated
-physical control from HA core context semantics) are DONE; reconcile them in
-CA4_RECONCILIATION.md, then decompose I5 into slices and stop for review before code.
+Planning HEAD `5dabb275`: CA4-171 and CA4-172 are reconciled in CA4_RECONCILIATION.md.
+I5 slice decomposition proposed to the developer; no I5 code until approved.
 
 ## Completed slices
 
