@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-173 — Manual-control ingress self-check diagnostic, first-call memory and window instants
+
+**Status:** DONE (2026-11-02; specification readiness). **Severity:** P2, blocks I5 implementation. **Origin:** I5 decomposition (2026-11-02). **References:** [Layer 0 §5.1.1, §10](specs/v3/layer0_runtime_spec.md).
+
+**Problem.** CA4-171 names a "degradation diagnostic" for a failed self-check without a code; deciding which `call_service` is the *first* of a context needs memory of calls that target no Actuator entity (a `script.turn_on` before its `light.turn_on`), while the spec bounds the match memory to registered Actuator entities; the 60 s and 120 s windows do not say which instants they compare.
+
+**Approved resolution (2026-11-02).** The self-check failure is the §10 producer diagnostic `(layer0.manual_control_ingress, call_service_not_observed)`, once per process, checked after an `ApplyCall` returns without error; no `RuntimeErrorCause`, no health change; a new process re-enables ingress. A first-call record per observed context id is kept 120 s (the table's longest window) with only context id, domain/service, registered explicit targets and `time_fired`; past it the context is forgotten and its edge stays `unknown`. Windows compare HA `call_service` `time_fired` with the edge state's `last_changed`. Overlap: reuses the §10 producer-diagnostic path; no new type or field. See the [CA4-173 review](specs/v3/reviews/CA4-173.md); no V3 runtime test ran.
+
 #### CA4-172 — No core-approved physical-control adapter exists
 
 **Status:** DONE (2026-11-02; specification readiness). **Severity:** P1 for routine learning in houses with physical switches. **Origin:** CA4-171 discussion (2026-11-02). **References:** [Layer 0 §5.1.1, §5.1.2](specs/v3/layer0_runtime_spec.md), [Layer 3 §4.4.3](specs/v3/layer3_learning_spec.md), [Layer 2 §6.1](specs/v3/layer2_registries_spec.md).

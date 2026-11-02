@@ -1979,12 +1979,24 @@ Actuator channel exactly when all of these are true:
    (an area, device or label target does not qualify);
 3. that call precedes the edge within 60 seconds; the match is held only in process memory, bounded
    to registered Actuator entities, and is consumed by the first qualifying edge of each targeted
-   entity;
+   entity. Both windows of this section compare HA's `time_fired` of the `call_service` event with
+   the `last_changed` instant of the edge's HA state, never a Heima cycle instant (CA4-173). To know
+   which call is the first of a context, Layer 0 also keeps, for every observed `call_service`, the
+   first call of its context id for 120 seconds (the longest window of the table below); the entry
+   holds only the context id, the call's domain/service, its explicit `entity_id` targets
+   intersected with registered Actuator entities, and `time_fired`. After 120 s the context is
+   forgotten, so a later edge with that context matches no rule and stays `unknown`;
 4. the context is not one Heima created: every Heima `ApplyCall` passes its own `Context`, recorded
    for positive exclusion in addition to the pending-apply match;
 5. the ingress self-check holds: every Heima `ApplyCall` must be observed as its own `call_service`
    event. If one is not, manual-control ingress is disabled for the process and a degradation
    diagnostic is raised, so a Home Assistant change that stops emitting the event fails closed.
+   The check runs when the `ApplyCall` returns without error (HA fires `call_service` after schema
+   validation and before execution, so a completed call was fired). The diagnostic is the §10
+   producer diagnostic `(producer_id="layer0.manual_control_ingress",
+   code="call_service_not_observed")`, recorded once per process with the offending `apply_step_id`
+   as its bounded reference; it is not a `RuntimeErrorCause` and does not change Heima's health
+   state. A new process re-enables ingress (CA4-173).
 
 **Device-originated control (CA4-172).** HA core gives a commanded entity its command's context and
 stamps that context on every state write of the entity for `CONTEXT_RECENT_TIME_SECONDS` (5 s in
