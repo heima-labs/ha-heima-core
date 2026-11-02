@@ -13,9 +13,8 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - I4a: CA4-168 light channel and lab observation path; duplicate casa composer
   removed (test-only modules 70 → 69).
 - I4b: direct routine Reaction staging and core light translation; first-install
-  preview/apply, query and restart lab passed. `reaction_presentation.py` and
-  `reaction_descriptor_labels.py` are still unconsumed: use them for I4i entity
-  names or remove them during I4i.
+  preview/apply, query and restart lab passed. Presentation and descriptor-label
+  modules are consumed by I4i automation-state names.
 - I4c: Reaction authority, resident consent, Person binding and typed HA
   governance; full suite 4,574 passed, isolated lab accepted (69 → 69).
 - Trusted HA manual-origin proof remains open for I5 at CA4-171. I4d uses
@@ -49,7 +48,7 @@ Occupancy slice committed `aee073dc`: full V3 4,675 passed, Ruff/mypy clean,
 economy 684/26/69. Scoped observer mutmut: behavioral survivors killed;
 eight equivalent error/log wording or cleared-field falsy types.
 
-Health slice ready to commit: `HealthProjection` consumes `RuntimeHealthTracker`
+Health slice committed `80bd703c`: `HealthProjection` consumes `RuntimeHealthTracker`
 and `PersistenceHealth`; writer publishes matched mutating outcomes after settle
 with listener isolation. HA enum sensor has en/it translations; active owner
 publishes process-interruption, queue-overflow, clock-gap and follow-up
@@ -58,11 +57,21 @@ economy 684/25/67. Scoped mutmut on health projection transitions,
 `PersistenceHealth.install_kind`, `SQLiteWriterHost.settle`: behavioral
 unsubscribe/retained survivors killed; remaining 17 are pre-rebuild field
 initialization, type-only casts or error/log wording. No lab credentials were
-created. Next automation-state slice and combined I4i lab.
+created.
+
+Automation-state slice ready to commit: `ReactionAutomationFeed` consumes the previously
+test-only Reaction presentation and descriptor-label validators, with en/it
+descriptor resources. HA diagnostic sensors are default-disabled; modes map
+trial/awaiting_consent/automatic, invalidation wins, and no blocked state is
+emitted without Layer 6. Catalog and authority callbacks rebuild without
+polling. Full V3 4,688 passed, Ruff/mypy clean, economy 684/24/65. Scoped
+mutmut on mode mapping, catalog activation and authority application:
+behavioral survivors killed; four remaining change only a validation error
+message. Commit, then run the combined isolated I4i lab. No credentials created.
 
 ## Completed slices
 
-- I4a–I4c: accepted; I4b presentation/descriptor-label modules remain unconsumed and must be used or removed in I4i.
+- I4a–I4c: accepted; I4b presentation/descriptor-label modules are consumed by I4i.
 - I4d–I4f: accepted, including writer contention fix `29b965f4`; HA manual origin remains unknown/none until CA4-171 before I5.
 - I4r: writer lease, active-cycle and startup refactors accepted (`9c26301b`, `5a3c5f14`); economy did not rise.
 - I4r2: named typed cycle phases, relocated decision/apply/hold tests; C-05 relocation exemption; accepted `3b00a0f6`.

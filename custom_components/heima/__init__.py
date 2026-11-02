@@ -15,6 +15,7 @@ from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocke
 from .v3.adapters.ha.object_websocket import register_object_websocket
 from .v3.adapters.ha.occupancy_entities import OccupancyEntityFeed
 from .v3.adapters.ha.preview_websocket import register_preview_websocket
+from .v3.adapters.ha.reaction_entities import ReactionAutomationFeed
 from .v3.adapters.ha.reaction_governance_websocket import (
     register_reaction_governance_websocket,
 )
@@ -68,6 +69,8 @@ async def async_setup(hass: _Hass, config: object) -> bool:
     hass.data[DOMAIN] = runtime
     occupancy = OccupancyEntityFeed()
     hass.data["heima_occupancy"] = occupancy
+    automation = ReactionAutomationFeed()
+    hass.data["heima_automation"] = automation
     health = HealthProjection()
     hass.data["heima_health"] = health
     unsubscribe_outcome = runtime.writer_host.listen_outcome(health.record_write_outcome)
@@ -80,6 +83,22 @@ async def async_setup(hass: _Hass, config: object) -> bool:
     active_cycle: HAActiveCycle | None = None
     stopping = False
 
+    async def refresh_automation() -> None:
+        preview = runtime.active_composition
+        if preview is None or stopping:
+            return
+        try:
+            view = await runtime.frozen_reaction_authority()
+            if runtime.active_composition is preview and not stopping:
+                automation.apply_authority(view)
+        except Exception:
+            _LOGGER.exception("Heima V3 automation-state projection failed")
+
+    def on_reaction_authority() -> None:
+        hass.loop.call_soon_threadsafe(lambda: asyncio.create_task(refresh_automation()))
+
+    unsubscribe_authority = runtime.listen_reaction_authority(on_reaction_authority)
+
     def on_active_composition(preview) -> None:
         def install_on_loop() -> None:
             nonlocal active_cycle
@@ -88,6 +107,8 @@ async def async_setup(hass: _Hass, config: object) -> bool:
             try:
                 owner = HAActiveCycle(hass, runtime, preview)
                 health.set_manifest_active(True)
+                automation.activate(preview)
+                asyncio.create_task(refresh_automation())
                 previous = active_cycle
                 active_cycle = owner
                 if previous is None:
@@ -136,11 +157,18 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         if active_cycle is not None:
             await active_cycle.aclose()
         occupancy.clear()
+        automation.clear()
         unsubscribers = cast(
             "list[Callable[[], None]]", hass.data.pop("heima_occupancy_unsubscribe", [])
         )
         for unsubscribe in unsubscribers:
             unsubscribe()
+        automation_unsubscribers = cast(
+            "list[Callable[[], None]]", hass.data.pop("heima_automation_unsubscribe", [])
+        )
+        for unsubscribe in automation_unsubscribers:
+            unsubscribe()
+        unsubscribe_authority()
         unsubscribe_outcome()
         await runtime.aclose()
 

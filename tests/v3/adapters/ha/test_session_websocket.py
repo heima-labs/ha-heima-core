@@ -159,6 +159,9 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(
         def listen_active_composition(self, listener):
             self.active_listener = listener
 
+        def listen_reaction_authority(self, _listener):
+            return lambda: None
+
         async def aclose(self):
             self.closed = True
 
@@ -214,6 +217,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(
 
     monkeypatch.setattr(heima, "HAActiveCycle", FakeCycle)
     monkeypatch.setattr(heima.OccupancyEntityFeed, "activate", lambda *_args: None)
+    monkeypatch.setattr(heima.ReactionAutomationFeed, "activate", lambda *_args: None)
     hass = SimpleNamespace(
         config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
         bus=SimpleNamespace(async_listen_once=lambda event, callback: None),
@@ -254,6 +258,7 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
         writer_host=SimpleNamespace(listen_outcome=lambda _listener: lambda: None),
         aclose=lambda: None,
         listen_active_composition=lambda _listener: None,
+        listen_reaction_authority=lambda _listener: lambda: None,
     )
 
     async def start(_path):

@@ -8,6 +8,16 @@
       "health": {
         "name": "Salute Heima",
         "state": {"ok": "OK", "degraded": "Degradato", "error": "Errore"}
+      },
+      "automation_state": {
+        "name": "{{ reaction_name }}",
+        "state": {
+          "automatic": "Automatico",
+          "trial": "Prova",
+          "awaiting_consent": "In attesa di consenso",
+          "blocked": "Bloccato",
+          "invalid": "Non valido"
+        }
       }
     }
   }
