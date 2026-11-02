@@ -1,7 +1,7 @@
 {
   "entity": {
     "binary_sensor": {
-      "room_occupancy": {"name": "{{ room_name }} occupancy"},
+      "room_occupancy": {"name": "{room_name} occupancy"},
       "house_occupancy": {"name": "Home occupancy"}
     },
     "sensor": {
@@ -10,7 +10,7 @@
         "state": {"ok": "OK", "degraded": "Degraded", "error": "Error"}
       },
       "automation_state": {
-        "name": "{{ reaction_name }}",
+        "name": "{reaction_name}",
         "state": {
           "automatic": "Automatic",
           "trial": "Trial",

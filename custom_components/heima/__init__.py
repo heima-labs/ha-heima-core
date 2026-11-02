@@ -107,8 +107,6 @@ async def async_setup(hass: _Hass, config: object) -> bool:
             try:
                 owner = HAActiveCycle(hass, runtime, preview)
                 health.set_manifest_active(True)
-                automation.activate(preview)
-                asyncio.create_task(refresh_automation())
                 previous = active_cycle
                 active_cycle = owner
                 if previous is None:
@@ -123,13 +121,17 @@ async def async_setup(hass: _Hass, config: object) -> bool:
                                 occupancy.activate(preview, owner.committed_states)
                                 owner.start()
                         except Exception:
-                            _LOGGER.exception(
-                                "Heima V3 active HA cycle replacement failed"
-                            )
+                            _LOGGER.exception("Heima V3 active HA cycle replacement failed")
 
                     asyncio.create_task(replace())
             except Exception:
                 _LOGGER.exception("Heima V3 active HA cycle installation failed")
+            # A read-only entity projection must never prevent cycle installation.
+            try:
+                automation.activate(preview)
+                asyncio.create_task(refresh_automation())
+            except Exception:
+                _LOGGER.exception("Heima V3 automation-state catalog activation failed")
 
         hass.loop.call_soon_threadsafe(install_on_loop)
 

@@ -229,6 +229,13 @@ async def scenario(args, session, connect):
     applied = await admin.cmd("heima/v3/change_set/apply", change_set=args["change_set"],
                               impact_fingerprint=preview["impact_fingerprint"],
                               operation_id=args["operation_id"])
+    # The diagnostic automation-state entity is disabled by default. Heima's entities are a
+    # YAML platform without a config entry, so HA activates an enabled entity only after a
+    # restart; enable it here, before the activation restart the caller performs.
+    reaction = "heima_v3_automation_lab_entry_on"
+    entity = await admin.wait(lambda: admin.entity(reaction), "Reaction entity")
+    if entity.get("disabled_by") is not None:
+        await admin.cmd("config/entity_registry/update", entity_id=entity["entity_id"], disabled_by=None)
     return {"health_without_manifest": "error", "generation_id": applied["composed_generation_id"]}
 """
 
@@ -238,10 +245,16 @@ async def scenario(args, session, connect):
     room, house = "heima_v3_occupancy_room_lab_room", "heima_v3_occupancy_casa"
     aux, reaction = "heima_v3_occupancy_room_lab_aux", "heima_v3_automation_lab_entry_on"
     await admin.wait(lambda: admin.is_state("heima_v3_health", "ok"), "health ok")
-    entity = await admin.wait(lambda: admin.entity(reaction), "Reaction entity")
-    if entity.get("disabled_by") is not None:
-        await admin.cmd("config/entity_registry/update", entity_id=entity["entity_id"], disabled_by=None)
-    await admin.wait(lambda: admin.is_state(reaction, "trial"), "Reaction trial")
+    try:
+        await admin.wait(lambda: admin.is_state(reaction, "trial"), "Reaction trial")
+    except AssertionError:
+        row = await admin.entity(reaction)
+        seen = await admin.state(reaction)
+        detail = {
+            "registry": None if row is None else {k: row.get(k) for k in ("entity_id", "disabled_by", "platform")},
+            "state": None if seen is None else seen["state"],
+        }
+        raise AssertionError("Reaction trial not reached: " + json.dumps(detail))
     for source, unique_id in (("input_boolean.heima_v3_aux_motion", aux),
                               ("input_boolean.heima_v3_motion", room),
                               ("input_boolean.heima_v3_casa_motion", house)):
