@@ -91,6 +91,13 @@ delta assertions: 994 scoped mutants checked, 66 survived (chiefly error
 wording, type-only casts, old preview metadata, and cancellation branch not
 exercised by this slice). Then commit and run one isolated combined lab. No
 credentials exist; lab scripts are in `/private/tmp/heima_i4i_*.py`, not in git.
+Successor committed `640a6913`. First I4i lab attempt rejected initial preview:
+duplicate effective Room name in the temporary two-room fixture. Reproduced
+as a failing focused test, then gave the auxiliary Room a distinct name;
+focused test passes. The first attempt closed fully: both tokens invalid,
+temporary users/Person removed, original config restored byte-for-byte,
+V3 restarted on port 18823, backup deleted. Fixture-only full V3 suite:
+4,702 passed; Ruff clean. Separate test-only commit, then fresh combined lab.
 
 ## Completed slices
 
