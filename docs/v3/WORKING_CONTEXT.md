@@ -22,7 +22,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I5b in progress
+## Current slice — I5 complete (I5c lab accepted 2026-11-03)
 
 Planning HEAD `28d1623a` (CA4-174/175/176/177). I4i was finished by Claude (2026-11-02) while Codex was out
 of quota; Codex should review `144fc83f`, `d684f664`, `16c39064`, `a3035d64` and all I5 commits.
@@ -94,6 +94,24 @@ equivalent. The two deferred I2b forwarding mutants (manual state must carry its
 `control_edge_id`) are killed; `ActuatorObservationCycleOwner.changed` has only
 message-only survivors. **I5b complete.** Next: I5c lab (`lab_session.py` in background).
 Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads label resources on the event loop.
+I5c (Claude, 2026-11-03): `probe_component/light.py` adds `light.heima_v3_lab_device` with a
+configurable confirmation delay (HA keeps the call context ≤ 5 s, drops it beyond) and a
+call-free `device_update`; `manual_origin_probe.py` installs the I3 Room with that light and
+reads committed facts per path. The lab found two real defects: `async_setup` failed because
+`ha_core.callback` cannot mark a bound method; a `partial` is unwrapped by HA to the unmarked
+method, so the listener then ran in the executor and `request_cycle` raised before queueing.
+Fixed with a marked closure; the test stub now mirrors HA (marks and unwraps partials).
+Developer approved D-I5-4 (zero brightness/white expects off; brightness_step ambiguous) and
+D-I5-5 (rule 2: userless call with parent → automation). `lab_session` now empties `config`
+in place (replacing it left Docker Desktop's bind mount stale). Final lab, 15/15 as expected:
+dashboard admin/resident, toggle, homeassistant.turn_on, Assist → manual with UserActor;
+script, scene, automation → external_automation; device_update on/off → physical; late (7 s)
+automation and script → external_automation, late dashboard → manual resident; zero
+brightness at 0 s and 7 s → off, manual resident. Gate: 4,818 V3 passed, Ruff, mypy (306),
+economy --check; mutmut `_expected_power`/`_call_decision`/`start` 82 killed, 1 equivalent
+(unreachable non-Mapping guard, then removed under P-12).
+Open (not I5): the resting lab database restored after each session blocks the active cycle
+with "Configured Reaction has no authority projection" (seen on every restore restart).
 
 ## Completed slices
 
@@ -104,6 +122,7 @@ Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads label resource
 - I4g: delayed vacancy off and lab acceptance; accepted `ba962102`.
 - I4h: end-to-end two-Reaction HA lab accepted `51c7482c`.
 - I4i: HA entities (occupancy, health, automation state) lab accepted at `a3035d64`.
+- I5a–I5c: manual and physical ingress; I5c lab accepted 2026-11-03.
 
 ## Open decisions and limitations
 

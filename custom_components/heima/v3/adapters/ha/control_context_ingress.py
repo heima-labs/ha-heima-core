@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from importlib import import_module
 from types import MappingProxyType
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from ...contracts.fact_sources import UserActor
 from ...contracts.instants import EvidenceInstant
@@ -76,9 +76,14 @@ class HAControlContextIngress:
     def start(self, hass: Any) -> None:
         ha_core = import_module("homeassistant.core")
         self._states = hass.states
-        self._unsubscribe = hass.bus.async_listen(
-            "call_service", ha_core.callback(self.on_call_service)
-        )
+
+        # HA runs a listener on the event loop only when the function itself is marked as a
+        # callback; a bound method cannot be marked and a partial is unwrapped to it.
+        @ha_core.callback
+        def on_call_service(event: Any) -> None:
+            self.on_call_service(event)
+
+        self._unsubscribe = hass.bus.async_listen("call_service", on_call_service)
 
     def close(self) -> None:
         if self._unsubscribe is not None:
@@ -146,7 +151,10 @@ class HAControlContextIngress:
             else:
                 state = self._states.get(entity_id)
                 previous = None if state is None else state.state
-            expected = self._expected_power(service, previous)
+            # Explicit targets exist only in a Mapping payload.
+            expected = self._expected_power(
+                service, previous, cast(Mapping[str, object], service_data)
+            )
             if expected is not None and expected == previous:
                 continue
             expected_powers[entity_id] = expected
@@ -177,13 +185,17 @@ class HAControlContextIngress:
         )
 
     @staticmethod
-    @staticmethod
-    def _expected_power(service: str, previous: object) -> Power | None:
+    def _expected_power(service: str, previous: object, data: Mapping[str, object]) -> Power | None:
         if previous not in ("on", "off"):
             return None
-        if service == "toggle":
-            return "off" if previous == "on" else "on"
-        return "on" if service == "turn_on" else "off"
+        if service == "turn_off" or (service == "toggle" and previous == "on"):
+            return "off"
+        # D-I5-4: HA core `light.turn_on` turns the light off at zero brightness or white.
+        if "brightness_step" in data or "brightness_step_pct" in data:
+            return None
+        if any(data.get(key) == 0 for key in ("brightness", "brightness_pct", "white")):
+            return "off"
+        return "on"
 
     def _expire_calls(self, now: float) -> None:
         while self._call_order:

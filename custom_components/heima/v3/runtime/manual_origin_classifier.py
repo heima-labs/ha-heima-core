@@ -80,7 +80,7 @@ def _call_decision(call: CallFact, entity_id: str, edge_at: float) -> OriginDeci
         return OriginDecision(_HEIMA, consumed_call_id=call.call_id)
     if _direct(call, entity_id, edge_at):
         return OriginDecision(_USER_MANUAL, call.user_actor, call.call_id)
-    if call.actor_class == "no_user":
+    if call.actor_class == "no_user" and not call.has_parent:  # D-I5-5
         return OriginDecision(_INTEGRATION, consumed_call_id=call.call_id)
     return OriginDecision(_AUTOMATION, consumed_call_id=call.call_id)
 

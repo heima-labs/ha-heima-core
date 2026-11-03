@@ -1,6 +1,7 @@
 """Layer 0 §5.1.1 CA4-171/173: Heima's own HA contexts and the call_service self-check."""
 
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from itertools import count
 from types import SimpleNamespace
 
@@ -171,6 +172,29 @@ def test_double_toggle_and_ambiguous_projection(monkeypatch):
     assert dict(pending[0].expected_powers)["light.lamp"] is None
 
 
+@pytest.mark.parametrize(
+    ("power", "service", "extra", "queued"),
+    [
+        ("on", "turn_on", {"brightness": 0}, ["off"]),
+        ("on", "turn_on", {"brightness_pct": 0}, ["off"]),
+        ("on", "turn_on", {"white": 0}, ["off"]),
+        ("on", "turn_on", {"brightness": 1}, []),  # no-op on a lit light
+        ("off", "turn_on", {"brightness_pct": 40}, ["on"]),
+        ("off", "turn_on", {"brightness_step": 20}, [None]),
+        ("on", "turn_on", {"brightness_step_pct": -100}, [None]),
+        ("off", "toggle", {"brightness": 0}, []),  # HA turns it on at zero: stays off
+        ("on", "toggle", {}, ["off"]),
+        ("off", "turn_off", {"brightness": 0}, []),
+    ],
+)
+def test_projection_follows_ha_core_zero_brightness(monkeypatch, power, service, extra, queued):
+    """D-I5-4: HA core `light.turn_on` turns the light off at zero brightness or white."""
+    ingress = _configured_ingress(monkeypatch, power=power)
+    _call(ingress, "user", 0, service, service_data={"entity_id": "light.lamp", **extra})
+    _, pending = ingress.edge_evidence(None, "light.lamp", _BASE.timestamp() + 1)
+    assert [dict(call.expected_powers)["light.lamp"] for call in pending] == queued
+
+
 def test_multi_target_toggle_projects_each_entity_independently(monkeypatch):
     ingress = _configured_ingress(monkeypatch)
     ingress.configure_entities(frozenset({"light.lamp", "light.other"}))
@@ -195,24 +219,6 @@ def test_multi_target_toggle_projects_each_entity_independently(monkeypatch):
     assert lamp_after == ()
     assert len(other_after) == 1
     assert other_after[0].consumed_entities == frozenset({"light.lamp"})
-
-
-@pytest.mark.parametrize(
-    "service_data",
-    [
-        {"entity_id": "light.lamp", "brightness": 0},
-        {"entity_id": "light.lamp", "brightness_pct": 0},
-        {"entity_id": "light.lamp", "brightness": 1},
-    ],
-)
-def test_turn_on_expects_on_whatever_its_brightness(monkeypatch, service_data):
-    """CA4-174 / D1: `turn_on` expects `on`; payload facets do not change it."""
-    ingress = _configured_ingress(monkeypatch)
-    _call(ingress, "dashboard", 0, service_data=service_data)
-    _, pending = ingress.edge_evidence(
-        None, "light.lamp", (_BASE + timedelta(seconds=1)).timestamp()
-    )
-    assert pending[0].expected_powers["light.lamp"] == "on"
 
 
 def test_only_supported_domain_and_service_enter_entity_queue(monkeypatch):
@@ -573,11 +579,17 @@ def test_expired_heima_contexts_never_reappear_after_later_mints(increments):
         assert not ingress.is_heima_context(first.id)
 
 
+def _ha_callback(handler):
+    # HA core marks the handler itself; a bound method rejects the attribute.
+    setattr(handler, "_hass_callback", True)  # noqa: B010
+    return handler
+
+
 def _ha_core(monkeypatch):
     def import_module(name):
         assert name == "homeassistant.core"
         return SimpleNamespace(
-            callback=lambda handler: handler,
+            callback=_ha_callback,
             Context=lambda: SimpleNamespace(id="ha-context"),
         )
 
@@ -633,6 +645,10 @@ def test_listener_subscribes_to_call_service_and_close_is_idempotent(monkeypatch
         SimpleNamespace(bus=SimpleNamespace(async_listen=listen), states=SimpleNamespace())
     )
     assert [event for event, _ in subscribed] == ["call_service"]
+    handler = subscribed[0][1]
+    while isinstance(handler, partial):  # HA core decides the job type on the unwrapped target
+        handler = handler.func
+    assert handler._hass_callback
     context = ingress.mint_heima_context()
     subscribed[0][1](_event(context))
     assert ingress.check_heima_call(context.id) == "observed"

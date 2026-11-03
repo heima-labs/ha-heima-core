@@ -347,8 +347,13 @@ def _close(
         shutil.rmtree(private, ignore_errors=True)
         return
     session.run("stop lab for restore", COMPOSE + ["stop"])
-    shutil.rmtree(CONFIG)
-    shutil.copytree(backup, CONFIG)
+    # Empty the directory in place: replacing it leaves Docker Desktop's bind mount stale.
+    for child in CONFIG.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    shutil.copytree(backup, CONFIG, dirs_exist_ok=True)
     if config_fingerprint(CONFIG) != original:
         raise RuntimeError(
             "Restored lab config differs from its backup; backup kept in " + str(private)
