@@ -50,7 +50,11 @@ module-form isolated lab showed the panel to both users, bundle HTTP 200, and
 first-start admin/non-admin session roles and null generation. No spec question.
 I6a accepted after Claude review of `4d8b131c` (2026-11-03): gates and the I6a lab re-run
 by Claude (4,818 passed, mypy 307, Node 4/4, reproducible bundle, lab passed).
-Next action: start I6b in a fresh session; do not review earlier commits here.
+I6b blocked on a specification question (2026-11-03): Layer 8 §6.2 and D-I6-4 include
+`guard_profile` in the Automations lists/forms, but the panel address table has only
+`reaction` and `proposal` types under `/heima/automations`. What stable address should
+open a guard profile, and should §5.1 add `/heima/automations/guard_profile/<id>`?
+No I6b code or tests were changed; resume this slice after the address is approved.
 
 ## Previous slice — I5 complete (I5c lab accepted 2026-11-03)
 
