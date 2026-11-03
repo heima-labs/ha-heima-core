@@ -3,10 +3,12 @@
 HA core keeps a service call's context on the entity for CONTEXT_RECENT_TIME (5 s); a later
 state write gets a fresh context with no user and no parent, as a slow real device would.
 `heima_v3_lab.device_update` changes the state with no service call, like a wall switch.
+`heima_v3_lab.suppress_light_call_events` hides `light` call_service events from every listener,
+so a Heima call is not observed and the CA4-173 self-check fails.
 """
 
 from homeassistant.components.light import ATTR_BRIGHTNESS, ColorMode, LightEntity
-from homeassistant.core import SupportsResponse, callback
+from homeassistant.core import EventBus, SupportsResponse, callback
 from homeassistant.helpers.event import async_call_later
 
 
@@ -70,6 +72,22 @@ async def async_setup_platform(hass, config, async_add_entities, discovery_info=
     def received(call):
         return {"received": list(light.received)}
 
+    suppressed = {"light": False}
+    fire = EventBus.async_fire_internal
+
+    def filtered(bus, event_type, *args, **kwargs):
+        data = args[0] if args else kwargs.get("event_data")
+        if suppressed["light"] and event_type == "call_service" and data["domain"] == "light":
+            return None
+        return fire(bus, event_type, *args, **kwargs)
+
+    EventBus.async_fire_internal = filtered
+
+    @callback
+    def suppress(call):
+        suppressed["light"] = bool(call.data["on"])
+
+    hass.services.async_register("heima_v3_lab", "suppress_light_call_events", suppress)
     hass.services.async_register("heima_v3_lab", "set_confirmation_delay", set_delay)
     hass.services.async_register("heima_v3_lab", "device_update", device_update)
     hass.services.async_register(

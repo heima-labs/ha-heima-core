@@ -177,18 +177,18 @@ def test_double_toggle_and_ambiguous_projection(monkeypatch):
     [
         ("on", "turn_on", {"brightness": 0}, ["off"]),
         ("on", "turn_on", {"brightness_pct": 0}, ["off"]),
-        ("on", "turn_on", {"white": 0}, ["off"]),
+        ("on", "turn_on", {"white": 0}, []),  # CA4-174 names brightness only: expects on
         ("on", "turn_on", {"brightness": 1}, []),  # no-op on a lit light
         ("off", "turn_on", {"brightness_pct": 40}, ["on"]),
-        ("off", "turn_on", {"brightness_step": 20}, [None]),
-        ("on", "turn_on", {"brightness_step_pct": -100}, [None]),
+        ("off", "turn_on", {"brightness_step": 20}, ["on"]),
+        ("on", "turn_on", {"brightness_step_pct": -100}, []),
         ("off", "toggle", {"brightness": 0}, []),  # HA turns it on at zero: stays off
         ("on", "toggle", {}, ["off"]),
         ("off", "turn_off", {"brightness": 0}, []),
     ],
 )
 def test_projection_follows_ha_core_zero_brightness(monkeypatch, power, service, extra, queued):
-    """D-I5-4: HA core `light.turn_on` turns the light off at zero brightness or white."""
+    """CA4-174 / D-I5-4: zero `brightness` or `brightness_pct` expects off; else `turn_on` is on."""
     ingress = _configured_ingress(monkeypatch, power=power)
     _call(ingress, "user", 0, service, service_data={"entity_id": "light.lamp", **extra})
     _, pending = ingress.edge_evidence(None, "light.lamp", _BASE.timestamp() + 1)

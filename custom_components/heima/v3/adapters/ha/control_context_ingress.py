@@ -190,10 +190,8 @@ class HAControlContextIngress:
             return None
         if service == "turn_off" or (service == "toggle" and previous == "on"):
             return "off"
-        # D-I5-4: HA core `light.turn_on` turns the light off at zero brightness or white.
-        if "brightness_step" in data or "brightness_step_pct" in data:
-            return None
-        if any(data.get(key) == 0 for key in ("brightness", "brightness_pct", "white")):
+        # CA4-174 (lab-confirmed, D-I5-4): HA core `light.turn_on` at zero brightness turns it off.
+        if data.get("brightness") == 0 or data.get("brightness_pct") == 0:
             return "off"
         return "on"
 

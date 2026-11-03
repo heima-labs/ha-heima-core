@@ -109,15 +109,21 @@ reads committed facts per path. The lab found two real defects: `async_setup` fa
 `ha_core.callback` cannot mark a bound method; a `partial` is unwrapped by HA to the unmarked
 method, so the listener then ran in the executor and `request_cycle` raised before queueing.
 Fixed with a marked closure; the test stub now mirrors HA (marks and unwraps partials).
-Developer approved D-I5-4 (zero brightness/white expects off; brightness_step ambiguous) and
-D-I5-5 (rule 2: userless call with parent → automation). `lab_session` now empties `config`
-in place (replacing it left Docker Desktop's bind mount stale). Final lab, 15/15 as expected:
-dashboard admin/resident, toggle, homeassistant.turn_on, Assist → manual with UserActor;
-script, scene, automation → external_automation; device_update on/off → physical; late (7 s)
-automation and script → external_automation, late dashboard → manual resident; zero
-brightness at 0 s and 7 s → off, manual resident. Gate: 4,818 V3 passed, Ruff, mypy (306),
-economy --check; mutmut `_expected_power`/`_call_decision`/`start` 82 killed, 1 equivalent
-(unreachable non-Mapping guard, then removed under P-12).
+D-I5-4 records CA4-174's lab-confirmed rule (zero `brightness`/`brightness_pct` expects off;
+every other `turn_on` expects on). A proposed D-I5-5 contradicted Layer 0 §5.1.1 rule 2 and was
+withdrawn: a userless call is `external_integration`, also for an HA automation. `lab_session`
+empties `config` in place (replacing it left Docker Desktop's bind mount stale). Final lab
+(`manual_origin_probe.py`), 15/15 per spec: dashboard admin/resident, toggle,
+homeassistant.turn_on, Assist → manual with UserActor; script, scene → external_automation;
+automation → external_integration (no user); device_update on/off → physical; late 7 s
+automation → external_integration, script → external_automation, dashboard → manual resident;
+zero brightness at 0 s and 7 s → off, manual resident. `manual_ingress_selfcheck_probe.py`:
+a Heima call confirmed after 20 s is claimed `heima` by rule 3 (CA4-177); with `light`
+call_service events hidden, the self-check warns once, the Heima edge stays `heima` and a later
+resident edge is `unknown` with no manual-control (CA4-173). A template light's own
+`input_boolean` call carries Heima's context and satisfies the self-check, so the probe uses the
+call-free probe light. Gate: 4,817 V3 passed, Ruff, mypy (306), economy --check; mutmut
+`start` 12 killed; after the spec realignment `_expected_power`/`_call_decision` 60/60 killed.
 Resolved (not I5): the resting lab database blocked the active cycle with "Configured Reaction
 has no authority projection". It was a stale 2026-10-30 composition (I3/I4b era) with a Layer-5
 Reaction but no `reaction_configurations_v1` / authority rows, which I4c introduced on

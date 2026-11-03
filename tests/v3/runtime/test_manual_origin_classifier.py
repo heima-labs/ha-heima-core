@@ -112,22 +112,6 @@ def test_late_confirmation_oldest_consistent_call_wins_and_is_consumed():
     )
 
 
-def test_userless_call_with_a_parent_is_an_automation_without_one_an_integration():
-    """D-I5-5: an HA automation run has a parent context and no user."""
-    automation = replace(_CALL, actor_class="no_user", user_actor=None, has_parent=True)
-    integration = replace(automation, has_parent=False)
-    for call, origin, proof in (
-        (automation, "external_automation", "automation_execution"),
-        (integration, "external_integration", "integration_link"),
-    ):
-        for result in (
-            _decide(context=EdgeContext(call.has_parent, "no_user", call)),
-            _decide(pending=(call,)),
-        ):
-            assert (result.origin.origin, result.origin.proof) == (origin, proof)
-            assert result.consumed_call_id == 1
-
-
 def test_homeassistant_domain_can_prove_a_direct_command():
     call = replace(_CALL, domain="homeassistant")
     result = _decide(pending=(call,))
