@@ -43,6 +43,7 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     _states,
     stage_first_start_change_set,
 )
+from tests.v3.support.no_bus_control import NoBusControlIngress
 
 
 def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
@@ -164,7 +165,9 @@ async def test_entry_and_vacancy_reactions_share_channel_without_cycle_failure(
         def __init__(self):
             self.calls = []
 
-        async def async_call(self, domain, service, data, *, blocking, return_response):
+        async def async_call(
+            self, domain, service, data, *, blocking, return_response, context=None
+        ):
             self.calls.append((domain, service, data))
             states.get("light.lamp").state = "on" if service == "turn_on" else "off"
 
@@ -178,6 +181,7 @@ async def test_entry_and_vacancy_reactions_share_channel_without_cycle_failure(
         ),
         runtime,
         runtime.active_composition,
+        control=NoBusControlIngress(),
     )
     try:
         assert {plan.reaction_id for plan in owner._routine_plans} == {
@@ -273,7 +277,9 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
         def __init__(self):
             self.calls = []
 
-        async def async_call(self, domain, service, data, *, blocking, return_response):
+        async def async_call(
+            self, domain, service, data, *, blocking, return_response, context=None
+        ):
             self.calls.append((domain, service, data))
             states.get("light.lamp").state = "off"
 
@@ -281,7 +287,7 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
     hass = SimpleNamespace(
         states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
     )
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
         await asyncio.sleep(0.12)
@@ -352,7 +358,7 @@ async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, mon
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     host = runtime.writer_host
     with connect(path) as connection:
         connection.execute(
@@ -434,7 +440,7 @@ async def test_routine_decision_uses_room_transition_and_casa_guard(tmp_path):
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
         await asyncio.sleep(0.12)
@@ -502,7 +508,9 @@ async def test_consented_entry_calls_light_once_and_later_divergence_holds(tmp_p
         def __init__(self):
             self.calls = []
 
-        async def async_call(self, domain, service, data, *, blocking, return_response):
+        async def async_call(
+            self, domain, service, data, *, blocking, return_response, context=None
+        ):
             self.calls.append((domain, service, data))
             states.get("light.lamp").state = "on"
 
@@ -510,7 +518,7 @@ async def test_consented_entry_calls_light_once_and_later_divergence_holds(tmp_p
     hass = SimpleNamespace(
         states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
     )
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
         await asyncio.sleep(0.12)
@@ -636,14 +644,16 @@ async def test_entry_fences_consent_observation_and_stale_authority(
     class Services:
         calls = 0
 
-        async def async_call(self, domain, service, data, *, blocking, return_response):
+        async def async_call(
+            self, domain, service, data, *, blocking, return_response, context=None
+        ):
             self.calls += 1
 
     services = Services()
     hass = SimpleNamespace(
         states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
     )
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
         await asyncio.sleep(0.12)
@@ -717,14 +727,16 @@ async def test_service_completion_without_physical_match_times_out_then_late_mat
     class Services:
         calls = 0
 
-        async def async_call(self, domain, service, data, *, blocking, return_response):
+        async def async_call(
+            self, domain, service, data, *, blocking, return_response, context=None
+        ):
             self.calls += 1
 
     services = Services()
     hass = SimpleNamespace(
         states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
     )
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
         await asyncio.sleep(0.12)
@@ -803,7 +815,7 @@ async def test_confirmed_light_divergence_holds_then_expires_without_manual_clai
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
         channel = owner._normalizer._channels[("lamp", "on_off")]
@@ -884,7 +896,7 @@ async def test_vacancy_restart_requalifies_with_full_location_sql_fact(tmp_path)
 
     runtime.frozen_reaction_authority = authority_view
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    first = HAActiveCycle(hass, runtime, runtime.active_composition)
+    first = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await first.run_once()
         await asyncio.sleep(0.12)
@@ -907,7 +919,7 @@ async def test_vacancy_restart_requalifies_with_full_location_sql_fact(tmp_path)
             json.loads(data)["fact"]["fact_type"] == "occupancy"
             for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
         )
-    second = HAActiveCycle(hass, runtime, runtime.active_composition)
+    second = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await second.run_once()
         await asyncio.sleep(0.12)
@@ -953,7 +965,7 @@ async def test_restart_drops_live_hold_and_first_light_observation_is_only_basel
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    first = HAActiveCycle(hass, runtime, runtime.active_composition)
+    first = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await first.run_once()
         observed = first._normalizer.snapshot("lamp", "on_off")
@@ -977,7 +989,7 @@ async def test_restart_drops_live_hold_and_first_light_observation_is_only_basel
         assert len(first.hold_admission_view().entries) == 1
     finally:
         await first.aclose()
-    second = HAActiveCycle(hass, runtime, runtime.active_composition)
+    second = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await second.run_once()
         assert second.hold_admission_view().entries == ()

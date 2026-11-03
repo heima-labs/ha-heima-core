@@ -82,10 +82,9 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         runtime: HAStartupRuntime,
         preview: ChangeSetPreview,
         *,
-        control: HAControlContextIngress | None = None,
+        control: HAControlContextIngress,
     ) -> None:
-        # `control` is the process-scoped call_service ingress; None only in hosts
-        # without an HA event bus, where every non-Heima edge stays unknown.
+        # The process-scoped ingress outlives this active-cycle owner.
         self._hass = hass
         self._control = control
         self._runtime = runtime
@@ -202,9 +201,9 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         """Layer 0 §5.1.1 rule 1: a Heima context or a pending-apply match is Heima's."""
         context_id = getattr(getattr(state, "context", None), "id", None)
         key = observation.actuator_id, observation.controlled_channel
-        if (
-            self._control is not None and self._control.is_heima_context(context_id)
-        ) or self._apply.expects(key, observation.observed_facets):
+        if self._control.is_heima_context(context_id) or self._apply.expects(
+            key, observation.observed_facets
+        ):
             return VerifiedObservationOrigin("heima", "none")
         return VerifiedObservationOrigin("unknown", "none")
 

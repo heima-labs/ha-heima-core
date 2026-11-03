@@ -57,6 +57,7 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     _states,
     stage_first_start_change_set,
 )
+from tests.v3.support.no_bus_control import NoBusControlIngress
 
 
 @pytest.mark.asyncio
@@ -99,7 +100,7 @@ async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, mon
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     host = runtime.writer_host
     with connect(path) as connection:
         connection.execute(
@@ -184,7 +185,7 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
         room_motion.state = "off"
@@ -290,7 +291,7 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
         motion.state = "off"
@@ -364,7 +365,7 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
         loop=asyncio.get_running_loop(),
         is_running=True,
     )
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
         await owner.run_once()
@@ -437,7 +438,7 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path, m
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     original_wait = runtime.writer_host.wait
     fact_outcomes = []
 
@@ -518,7 +519,7 @@ async def test_fusion_elapsed_deadline_recomputes_without_ha_read(tmp_path, monk
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
 
@@ -562,7 +563,7 @@ async def test_light_channel_edges_are_persisted_with_ca4_166_provenance(tmp_pat
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
         await owner.run_once()
@@ -638,7 +639,7 @@ async def test_observation_only_actuator_without_channel_does_not_need_manual_st
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
         with connect(path) as connection:
@@ -672,7 +673,7 @@ async def test_unreadable_channel_is_counted_and_does_not_hold_process_gap_open(
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.run_once()
         with connect(path) as connection:
@@ -712,7 +713,7 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    first = HAActiveCycle(hass, runtime, runtime.active_composition)
+    first = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await first.run_once()
     finally:
@@ -731,7 +732,9 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
             candidate, manifest=restarted.stored_composition.manifest
         )
         restarted.install_restaged_composition(restored)
-        second = HAActiveCycle(hass, restarted, restarted.active_composition)
+        second = HAActiveCycle(
+            hass, restarted, restarted.active_composition, control=NoBusControlIngress()
+        )
         try:
             await second.run_once()
         finally:
@@ -768,7 +771,7 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
     try:
         await owner.run_once()
@@ -833,7 +836,7 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await owner.run_once()
@@ -873,7 +876,9 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
             candidate, manifest=restarted.stored_composition.manifest
         )
         restarted.install_restaged_composition(restored)
-        recovered = HAActiveCycle(hass, restarted, restarted.active_composition)
+        recovered = HAActiveCycle(
+            hass, restarted, restarted.active_composition, control=NoBusControlIngress()
+        )
         try:
             assert len(recovered._seeded_keys) == 2
         finally:
@@ -910,7 +915,7 @@ async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await owner.run_once()
@@ -946,7 +951,7 @@ async def test_recovery_baseline_waits_for_space_without_new_queue_loss(tmp_path
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await owner.run_once()
@@ -1001,7 +1006,7 @@ async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    first = HAActiveCycle(hass, runtime, runtime.active_composition)
+    first = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     first._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
     try:
         await first.run_once()
@@ -1018,7 +1023,9 @@ async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
             candidate, manifest=restarted.stored_composition.manifest
         )
         restarted.install_restaged_composition(restored)
-        second = HAActiveCycle(hass, restarted, restarted.active_composition)
+        second = HAActiveCycle(
+            hass, restarted, restarted.active_composition, control=NoBusControlIngress()
+        )
         try:
             assert second._queue.global_loss is restarted.open_global_epoch[1]
             await second.run_once()
@@ -1061,7 +1068,7 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await owner.run_once()
@@ -1133,7 +1140,7 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(tmp_path
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     original = QueueAttemptBatchWrite.__call__
     calls = 0
 
@@ -1211,7 +1218,7 @@ async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(tmp_p
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     original = GlobalEpochClosureWrite.__call__
     calls = 0
 
@@ -1280,7 +1287,7 @@ async def test_interrupted_global_close_settles_and_blocks_reentry(tmp_path, mon
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await owner.run_once()
@@ -1332,7 +1339,7 @@ async def test_active_sensor_diagnostic_reaches_ha_log(tmp_path, monkeypatch, ca
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     monkeypatch.setattr(
         owner._reader,
         "assess",
@@ -1363,7 +1370,7 @@ async def test_failed_ha_read_aborts_cycle_and_blocks_reentry(tmp_path, monkeypa
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
 
     def failed_read(_sensor, _when):
         raise ValueError("HA read failed")
@@ -1414,7 +1421,7 @@ async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(tmp_path, 
         ),
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         owner.start()
         assert captured["entities"] == ("binary_sensor.motion", "light.lamp")
@@ -1448,7 +1455,7 @@ async def test_closed_cycle_cannot_write_again(tmp_path):
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await owner.aclose()
         with pytest.raises(RuntimeError, match="closed or blocked"):
@@ -1476,7 +1483,7 @@ async def test_clock_gap_boundaries_are_durable_before_changed_cycle_batch(tmp_p
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     first = datetime.now(UTC)
     shifted = first + timedelta(seconds=10)
     samples = iter(
@@ -1523,7 +1530,7 @@ async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, mon
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     first = datetime.now(UTC)
     shifted = first + timedelta(seconds=10)
     samples = iter(
@@ -1608,7 +1615,7 @@ async def test_active_periodic_clock_advances_accounted_watermark(tmp_path, monk
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     wall = datetime.now(UTC)
     sample = [ClockSample(format_instant(wall), 0)]
     monkeypatch.setattr(owner._clock._source, "sample", lambda: sample[0])
@@ -1647,7 +1654,7 @@ async def test_periodic_watermark_inventory_fails_closed_for_inactive_owner(tmp_
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     observed_at = format_instant(datetime.now(UTC))
     try:
         assert not owner._read_producer_accounting(observed_at).inventory_complete
@@ -1688,7 +1695,7 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     original_wait = runtime.writer_host.wait
     calls = 0
 
@@ -1732,7 +1739,7 @@ async def test_interrupted_clock_boundary_settles_before_blocking(tmp_path, monk
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
-    owner = HAActiveCycle(hass, runtime, runtime.active_composition)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     first = datetime.now(UTC)
     shifted = first + timedelta(seconds=10)
     samples = iter(
@@ -1801,14 +1808,16 @@ async def test_replacement_owner_inherits_closed_process_interruption(tmp_path):
         is_running=True,
         data={"heima_health": health},
     )
-    first = HAActiveCycle(hass, runtime, runtime.active_composition)
+    first = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     try:
         await first.run_once()
         await first.run_once()
         assert first._interruption_closed
     finally:
         await first.aclose()
-    replacement = HAActiveCycle(hass, runtime, runtime.active_composition)
+    replacement = HAActiveCycle(
+        hass, runtime, runtime.active_composition, control=NoBusControlIngress()
+    )
     try:
         assert replacement._interruption_closed
         await replacement.run_once()

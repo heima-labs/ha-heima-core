@@ -22,7 +22,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — review complete; formatting done; I5b next
+## Current slice — I5b in progress
 
 Planning HEAD `96a25d69` (CA4-173). I4i was finished by Claude (2026-11-02) while Codex was out
 of quota; Codex should review `144fc83f`, `d684f664`, `16c39064`, `a3035d64` and all I5 commits.
@@ -51,8 +51,12 @@ diagnostic is lost on owner replacement; an unbounded timed-out apply can claim 
 Heima; a touched internal callable guard violates P-12; I5a property evidence and I4i C-05
 evidence are incomplete. HA 2026.6.3 core confirms the callback sees `call_service` before a
 blocking `async_call` returns. Developer approved D-I5-3 (required control with shared test
-stand-in) and a separate formatting commit. Formatter cleaned 46 V3 files; E731 in the delay
-test was replaced by a named function. Next: verify and commit formatting, then I5b and I5c.
+stand-in) and a separate formatting commit. `df380149` cleaned 46 V3 files and E731; Ruff
+format/check passed and 16 delay tests passed. D-I5-3 now requires `control` on every
+`HAActiveCycle`, with `NoBusControlIngress` for bus-free tests; 52 focused tests passed.
+The CA4-172 meaning of "consistent with the edge" for rule 3 (toggle and contrary later calls)
+has been sent to the developer for clarification before implementing that branch.
+Next: finish and commit D-I5-3, repair I5a review findings, then complete I5b and I5c.
 Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads label resources on the event loop.
 
 ## Completed slices
@@ -67,9 +71,7 @@ Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads label resource
 
 ## Open decisions and limitations
 
-Developer approved D-I5-3 on 2026-11-03: require `HAActiveCycle(control=...)` and use a
-shared stand-in in `tests/v3/support/` for tests without an HA bus. Record in
-`IMPLEMENTATION_DECISIONS.md` with the I5b implementation.
+Developer approved D-I5-3 on 2026-11-03; recorded in `IMPLEMENTATION_DECISIONS.md`.
 
 CA4-171 owns trusted HA manual origin before I5. Full CA4-161 Layer-4 scope/
 slot acceptance, remaining Layer-3–7 consumers, calendar diagnostics and the
