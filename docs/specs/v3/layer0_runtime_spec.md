@@ -2031,6 +2031,19 @@ gesture in the direction of a not-yet-confirmed call within 120 s is attributed 
 double `toggle` that the device collapses leaves both calls queued, and a physical edge within
 120 s is attributed to the first of them.
 
+**Heima calls in the rule-3 queue (CA4-177).** Every Heima `ApplyCall` with an explicit
+`entity_id` target enters the same per-entity queue, marked `heima`, with its expected power. It
+counts for the projected power and, like any queued call, blocks rule 5; it never enters the
+external first-call memory (condition 4 above). When rule 3 assigns an edge to a queued `heima`
+call, typically a confirmation that arrives after the Layer-5 pending apply has reached its
+terminal timeout, the edge has origin `heima` with proof `none` (rule 1's class): no
+manual-control event and no hold. This classifies the edge only; it does not revise Layer 5's
+`unconfirmed` execution outcome nor assert that Heima caused the state (Layer 5 §6.1). The call
+leaves the queue after 120 s like any other. Accepted residual risks: a resident's gesture in the
+direction of a lost Heima command within 120 s is attributed to Heima; a Heima command confirmed
+after more than 120 s can reach rule 5 and become `physical` learning evidence of Heima's own
+action, limited like every learning effect to a reviewed, consented proposal.
+
 **Call-context facts for rule 3 (CA4-175).** Rule 3 applies rule 2 to the claimed call's
 context, so each queued call also records three facts derived when its `call_service` event is
 observed: `has_parent`; `first_of_context` (true when its context id had no first-call record

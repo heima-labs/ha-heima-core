@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-177 — A late-confirmed Heima call had no normative origin
+
+**Status:** DONE (2026-11-03; specification readiness). **Severity:** P2, blocks the I5b rule-3 branch. **Origin:** Codex question during I5b (2026-11-03). **References:** [Layer 0 §5.1.1](specs/v3/layer0_runtime_spec.md), [Layer 5 §6.1](specs/v3/layer5_action_reactions_spec.md).
+
+**Problem.** After the Layer-5 pending apply reaches its terminal timeout, rule 1 no longer matches. A device confirmation arriving later with a fresh context could then be classified `external_integration` (if the Heima call is queued as external) or `physical` (if it is not queued): both wrong.
+
+**Approved resolution (2026-11-03).** Heima `ApplyCall`s with explicit targets enter the CA4-174 per-entity queue marked `heima`; they count for projection and block rule 5, and never enter the external first-call memory. An edge assigned to a queued `heima` call under rule 3 has origin `heima`/`none`. Layer 5's `unconfirmed` outcome and §6.1's "does not prove Heima caused the state" are unchanged. Residual risks: a gesture in the direction of a lost Heima command within 120 s is attributed to Heima; a Heima command confirmed after 120 s can become `physical` evidence. Rejected: `external_integration` (mislabels Heima), not queuing (false `physical`), extending rule 1 to the timed-out target (contradicts Layer 5 §6.1). Overlap: reuses the CA4-174 queue and rule 1's class; no new type, field or window. See the [CA4-177 review](specs/v3/reviews/CA4-177.md); no V3 runtime test ran.
+
 #### CA4-176 — An expired reused context could reach physical rule 5
 
 **Status:** DONE (2026-11-03; specification readiness). **Severity:** P3. **Origin:** Codex question during I5b (2026-11-03). **References:** [Layer 0 §5.1.1](specs/v3/layer0_runtime_spec.md).
