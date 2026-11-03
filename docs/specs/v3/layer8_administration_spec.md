@@ -991,7 +991,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 | Message | Kind | Roles | Owner path |
 |---|---|---|---|
 | `session` | query | any HA user | §4 principal and roles; active `composed_generation_id` (CA4-178) |
-| `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state, pending items (role-filtered) |
+| `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state (CA4-184), pending items (role-filtered) |
 | `objects/list`, `objects/get` | query | admin | active generation, per `object_kind` |
 | `extensions/catalog` | query | admin | Layer 7 §3 registered blueprints: roles, input slots, claims, parameter schema |
 | `change_set/validate_edit` | query | admin | owning layer's staging validator |
@@ -1032,6 +1032,12 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
   `{kind: "consent_request", reaction_id, display_name, configuration_generation_id,
   authority_transition_id}`, the exact preconditions of `reactions/set_consent`. A resident
   without consent authority gets none of these items.
+- **Automations in `overview` (CA4-184).** The `overview` automations part lists each current
+  Reaction as `{reaction_id, display_name, mode}` (`mode` from the Layer 5 authority projection) to
+  administrators and residents. For a resident whose Person is in `HouseholdConsentAuthority`,
+  each Reaction with `household_consent=True` also carries `configuration_generation_id` and
+  `authority_transition_id`, the preconditions of a `reactions/set_consent` revocation. A user
+  with no role gets no automations part (only the map, §4).
 - Live updates to an open panel come from committed-state observers and the in-memory projections
   of §10.3, pushed over an HA websocket subscription; never polling.
 
