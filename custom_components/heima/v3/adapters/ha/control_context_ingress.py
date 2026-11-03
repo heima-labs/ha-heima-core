@@ -11,6 +11,7 @@ from collections.abc import Callable
 from importlib import import_module
 from typing import Any, Protocol
 
+from ...contracts.instants import EvidenceInstant
 from ...runtime.routine_apply import HeimaCallCheck
 
 # CA4-173: Heima context ids live as long as the longest CA4-172 window (120 s).
@@ -35,6 +36,7 @@ class HAControlContextIngress:
         self._heima: dict[str, float] = {}
         self._awaiting: dict[str, bool] = {}
         self._enabled = True
+        self._failure: tuple[str, EvidenceInstant] | None = None
         self._unsubscribe: Callable[[], None] | None = None
 
     @classmethod
@@ -46,6 +48,15 @@ class HAControlContextIngress:
     def enabled(self) -> bool:
         """False after a failed self-check; manual and physical origins then stay unknown."""
         return self._enabled
+
+    @property
+    def failure(self) -> tuple[str, EvidenceInstant] | None:
+        """First failed self-check, retained across active-cycle owner replacement."""
+        return self._failure
+
+    def note_failure(self, apply_step_id: str, when: EvidenceInstant) -> None:
+        if self._failure is None:
+            self._failure = (apply_step_id, when)
 
     def start(self, hass: Any) -> None:
         ha_core = import_module("homeassistant.core")

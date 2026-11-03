@@ -1094,6 +1094,14 @@ async def test_heima_confirmation_is_heima_origin_and_self_check_failure_is_diag
         key = ("layer0.manual_control_ingress", "call_service_not_observed")
         assert (key in diagnostics) is not observed
         assert control.enabled is observed
+        replacement = HAActiveCycle(hass, runtime, runtime.active_composition, control=control)
+        try:
+            assert (key in replacement._event_diagnostics.snapshot()) is not observed
+            assert replacement._control.enabled is observed
+            if not observed:
+                assert replacement._event_diagnostics.snapshot()[key] == diagnostics[key]
+        finally:
+            await replacement.aclose()
     finally:
         await owner.aclose()
         await runtime.aclose()

@@ -8,6 +8,7 @@ from typing import Any, cast
 
 from ...contracts.fact_state import FactIdentityKey, state_identity_key
 from ...contracts.house_facts import HouseFact
+from ...contracts.instants import EvidenceInstant
 from ...runtime.active_cycle_configuration import build_active_cycle_configuration
 from ...runtime.active_cycle_execution import (
     ActiveCycleExecutionOwner,
@@ -99,6 +100,9 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             runtime.latest_global_epoch,
             runtime.current_baseline_identity_keys,
         )
+        if control.failure is not None:
+            apply_step_id, when = control.failure
+            super()._record_manual_ingress_failure(apply_step_id, when)
         # A configuration swap replaces this owner, not the process: inherit its closure.
         self._interruption_closed = runtime.process_interruption_closed
         self._light_service = (
@@ -206,6 +210,10 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         ):
             return VerifiedObservationOrigin("heima", "none")
         return VerifiedObservationOrigin("unknown", "none")
+
+    def _record_manual_ingress_failure(self, apply_step_id: str, when: EvidenceInstant) -> None:
+        super()._record_manual_ingress_failure(apply_step_id, when)
+        self._control.note_failure(apply_step_id, when)
 
     def request_cycle(self) -> None:
         if self._closed or self._blocked:

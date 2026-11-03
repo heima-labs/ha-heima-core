@@ -22,8 +22,6 @@ class HALightServices(Protocol):
 
 class HALightApplyService:
     def __init__(self, services: HALightServices, control: HAControlContextIngress | None) -> None:
-        if not callable(services.async_call):
-            raise TypeError("HA light ApplyStep needs the service registry")
         self._services = services
         self._control = control
 

@@ -129,8 +129,8 @@ class RoutineApplyOwner:
         return key in self._pending
 
     def expects(self, key: ApplyKey, facets: tuple[tuple[str, str], ...]) -> bool:
-        """Layer 0 §5.1.1 rule 1: an unresolved or late Heima target matches these facets."""
-        pending = self._pending.get(key) or self._timed_out.get(key)
+        """Layer 0 §5.1.1 rule 1: only an unresolved Heima target can match."""
+        pending = self._pending.get(key)
         return pending is not None and pending.step.expected_facets == facets
 
     def pending_steps(self) -> tuple[RoutineApplyStep, ...]:

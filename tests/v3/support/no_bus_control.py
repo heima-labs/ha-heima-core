@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from custom_components.heima.v3.adapters.ha.control_context_ingress import (
     HAControlContextIngress,
 )
+from custom_components.heima.v3.contracts.instants import EvidenceInstant
 from custom_components.heima.v3.runtime.routine_apply import HeimaCallCheck
 
 
@@ -18,6 +19,10 @@ class NoBusControlIngress(HAControlContextIngress):
     @property
     def enabled(self) -> bool:
         return False
+
+    @property
+    def failure(self) -> tuple[str, EvidenceInstant] | None:
+        return None
 
     def mint_heima_context(self) -> SimpleNamespace:
         return SimpleNamespace(id=f"no-bus-{next(self._ids)}")

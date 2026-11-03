@@ -177,8 +177,8 @@ def test_frozen_command_ownership_identifies_the_pending_activation():
     assert owned.fingerprint != empty.fingerprint
 
 
-def test_expected_facets_match_pending_and_late_targets_only():
-    """Layer 0 §5.1.1 rule 1: a pending or timed-out Heima target claims its matching edge."""
+def test_expected_facets_match_only_unresolved_pending_targets():
+    """A timed-out target cannot claim an unrelated later edge as Heima's."""
     owner = RoutineApplyOwner()
     prepared = step()
     on, off = (("power", "true"),), (("power", "false"),)
@@ -188,6 +188,6 @@ def test_expected_facets_match_pending_and_late_targets_only():
     assert not owner.expects(prepared.key, off)
     assert not owner.expects(("lamp", "other"), on)
     owner.expire(prepared.key, prepared.apply_step_id)
-    assert owner.expects(prepared.key, on)
+    assert not owner.expects(prepared.key, on)
     owner.observe(edge(revision=4))
     assert not owner.expects(prepared.key, on)

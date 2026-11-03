@@ -56,7 +56,13 @@ format/check passed and 16 delay tests passed. D-I5-3 now requires `control` on 
 `HAActiveCycle`, with `NoBusControlIngress` for bus-free tests; 52 focused tests passed.
 The CA4-172 meaning of "consistent with the edge" for rule 3 (toggle and contrary later calls)
 has been sent to the developer for clarification before implementing that branch.
-Next: finish and commit D-I5-3, repair I5a review findings, then complete I5b and I5c.
+`c23d9d38` commits D-I5-3. I5a repair in progress: a failing regression showed the
+process-wide failure diagnostic missing from a replacement owner's ledger; another failing
+regression showed a timed-out target still claimed a later edge as Heima. Both are now fixed
+in code, and the touched internal callable guard was removed under P-12. The repair gate:
+4,739 V3 tests passed; Ruff format/check, mypy (305 source files), economy --check and
+diff --check passed. mutmut on `expects` (5) and `note_failure` (2): all 7 killed.
+Next: commit the review repairs, then complete I5b and I5c after the rule-3 clarification.
 Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads label resources on the event loop.
 
 ## Completed slices

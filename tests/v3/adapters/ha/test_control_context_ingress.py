@@ -4,6 +4,8 @@ from itertools import count
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from custom_components.heima.v3.adapters.ha import control_context_ingress
 from custom_components.heima.v3.adapters.ha.active_cycle import HAActiveCycle
@@ -14,6 +16,7 @@ from custom_components.heima.v3.adapters.ha.control_context_ingress import (
 from custom_components.heima.v3.adapters.ha.light_apply_service import (
     HALightApplyService,
 )
+from tests.v3.support.no_bus_control import NoBusControlIngress
 
 
 class _Loop:
@@ -56,6 +59,14 @@ def test_missing_call_service_disables_once_per_process():
     assert not ingress.enabled
 
 
+def test_first_failure_reference_survives_later_calls_and_owner_replacement():
+    ingress, _ = _ingress()
+    assert ingress.failure is None
+    ingress.note_failure("first-step", "2026-11-03T00:00:00+00:00")
+    ingress.note_failure("later-step", "2026-11-03T00:00:01+00:00")
+    assert ingress.failure == ("first-step", "2026-11-03T00:00:00+00:00")
+
+
 def test_failed_call_proves_nothing_and_leaves_ingress_enabled():
     ingress, _ = _ingress()
     context = ingress.mint_heima_context()
@@ -90,6 +101,18 @@ def test_expiry_keeps_newer_contexts_and_rejects_non_string_ids():
     assert ingress.is_heima_context(new.id)
     assert not ingress.is_heima_context(None)
     assert not ingress.is_heima_context("ctx-unknown")
+
+
+@given(st.lists(st.integers(min_value=1, max_value=60), min_size=3, max_size=20))
+def test_expired_heima_contexts_never_reappear_after_later_mints(increments):
+    ingress, loop = _ingress()
+    first = ingress.mint_heima_context()
+    loop.now += HEIMA_CONTEXT_RETENTION_SECONDS + 0.001
+    assert not ingress.is_heima_context(first.id)
+    for increment in increments:
+        loop.now += increment
+        ingress.mint_heima_context()
+        assert not ingress.is_heima_context(first.id)
 
 
 def _ha_core(monkeypatch):
@@ -240,7 +263,7 @@ def test_rule_one_mcdc_heima_context_or_pending_match(
     minted = ingress.mint_heima_context()
     expected = []
     owner = SimpleNamespace(
-        _control=ingress if control else None,
+        _control=ingress if control else NoBusControlIngress(),
         _apply=SimpleNamespace(
             expects=lambda key, facets: expected.append((key, facets)) or pending_match
         ),

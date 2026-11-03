@@ -197,6 +197,15 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     def _apply_deadline(self, key: ChannelKey, apply_step_id: str) -> None: ...
     @abstractmethod
     def request_cycle(self) -> None: ...
+
+    def _record_manual_ingress_failure(self, apply_step_id: str, when: EvidenceInstant) -> None:
+        self._event_diagnostics.record(
+            producer_id="layer0.manual_control_ingress",
+            code="call_service_not_observed",
+            offending_ref=apply_step_id,
+            when=when,
+        )
+
     @abstractmethod
     def _read_cycle_inputs(
         self,
@@ -1128,12 +1137,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 check = await service.apply(step)
                 self._apply.mark_call_outcome(step.key, True)
                 if check == "not_observed":
-                    self._event_diagnostics.record(
-                        producer_id="layer0.manual_control_ingress",
-                        code="call_service_not_observed",
-                        offending_ref=step.apply_step_id,
-                        when=reading.cycle_instant,
-                    )
+                    self._record_manual_ingress_failure(step.apply_step_id, reading.cycle_instant)
                     _LOGGER.warning(
                         "Heima V3 call was not observed as call_service; manual-control "
                         "ingress is disabled for this process"
