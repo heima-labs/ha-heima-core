@@ -20,10 +20,7 @@ WHEN = "2026-10-18T10:00:00.000000+00:00"
 def inventory(*ids):
     return StagedReadBindingInventory(
         "generation-1",
-        tuple(
-            StagedSensorRead(sensor_id, StateReadBinding("sensor.shared"))
-            for sensor_id in ids
-        ),
+        tuple(StagedSensorRead(sensor_id, StateReadBinding("sensor.shared")) for sensor_id in ids),
     )
 
 
@@ -57,9 +54,7 @@ def test_barrier_capture_follows_complete_ha_read_and_anchors_continuity():
     assert order == ["health", "one", "two", "health", "barrier"]
     continuity = InProcessContinuity((), generation_id="generation-1")
     continuity.establish_intake(evidence)
-    assert (
-        continuity.snapshot(evidence.barrier, ()).process_metadata_trustworthy is True
-    )
+    assert continuity.snapshot(evidence.barrier, ()).process_metadata_trustworthy is True
 
 
 def test_reads_every_sensor_once_even_when_they_share_one_ha_entity():
@@ -67,9 +62,7 @@ def test_reads_every_sensor_once_even_when_they_share_one_ha_entity():
         "generation-1",
         (
             StagedSensorRead("state", StateReadBinding("climate.room")),
-            StagedSensorRead(
-                "temperature", AttributeReadBinding("climate.room", "temperature")
-            ),
+            StagedSensorRead("temperature", AttributeReadBinding("climate.room", "temperature")),
         ),
     )
     seen = []
@@ -195,9 +188,7 @@ def test_capture_for_another_cycle_rejects_completed_read():
         )
 
 
-@pytest.mark.parametrize(
-    "health_values,error", [([False], "before"), ([True, False], "after")]
-)
+@pytest.mark.parametrize("health_values,error", [([False], "before"), ([True, False], "after")])
 def test_unhealthy_source_prevents_evidence(health_values, error):
     values = iter(health_values)
     seen = []
@@ -238,9 +229,7 @@ def test_missing_callable_port_rejects_before_read(port, error):
 
 @settings(max_examples=25, deadline=None)
 @given(
-    st.dictionaries(
-        st.text(alphabet="abcd", min_size=1, max_size=5), st.booleans(), max_size=12
-    )
+    st.dictionaries(st.text(alphabet="abcd", min_size=1, max_size=5), st.booleans(), max_size=12)
 )
 def test_property_each_active_sensor_is_read_exactly_once(values):
     active = inventory(*values)

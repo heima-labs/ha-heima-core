@@ -19,9 +19,7 @@ from custom_components.heima.v3.storage.read_durable_clock_floor import (
 
 
 def instant(offset: int) -> EvidenceInstant:
-    return format_instant(
-        datetime(2026, 10, 20, tzinfo=UTC) + timedelta(microseconds=offset)
-    )
+    return format_instant(datetime(2026, 10, 20, tzinfo=UTC) + timedelta(microseconds=offset))
 
 
 def prepared_connection() -> sqlite3.Connection:
@@ -93,9 +91,7 @@ def test_each_durable_boundary_can_set_the_floor(statement, parameters):
 def test_floor_requires_transaction_and_rejects_corrupt_latest_boundary():
     connection = prepared_connection()
     try:
-        connection.execute(
-            "INSERT INTO cycle_commit_markers_v1 VALUES ('run', 1, 'invalid')"
-        )
+        connection.execute("INSERT INTO cycle_commit_markers_v1 VALUES ('run', 1, 'invalid')")
         with pytest.raises(ValueError, match="six fractional digits"):
             read_durable_clock_floor(connection)
         connection.rollback()

@@ -62,10 +62,7 @@ async def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime
     preview = stage_change_set_preview(
         pair.layer2, manifest=stored.manifest, stored_layer5=stored.layers[3]
     )
-    if (
-        preview.semantic.generation_fingerprint
-        != pair.layer4.candidate.generation_fingerprint
-    ):
+    if preview.semantic.generation_fingerprint != pair.layer4.candidate.generation_fingerprint:
         raise ValueError("Restaged semantic candidate differs from stored generation")
     if any(
         record.ref != layer.ref or record.definition_bytes != layer.definition_bytes

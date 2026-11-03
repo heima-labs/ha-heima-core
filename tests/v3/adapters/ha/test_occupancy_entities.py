@@ -27,11 +27,7 @@ def _preview(*, room_name="Living", room=True):
         semantic=SimpleNamespace(state_claims=claims),
         registry=SimpleNamespace(
             rooms=SimpleNamespace(
-                by_id={
-                    "living": SimpleNamespace(
-                        ha_area_id="area_living", display_name=room_name
-                    )
-                }
+                by_id={"living": SimpleNamespace(ha_area_id="area_living", display_name=room_name)}
             )
         ),
     )

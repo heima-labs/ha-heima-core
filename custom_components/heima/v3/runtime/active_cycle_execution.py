@@ -887,8 +887,11 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
 
     def _delayed_candidate(self, plan: RoutinePlan, snapshot: DecisionSnapshot) -> str | None:
         authority = next(
-            (entry for entry in snapshot.reaction_authority_view.active_modes
-             if entry[0] == plan.reaction_id),
+            (
+                entry
+                for entry in snapshot.reaction_authority_view.active_modes
+                if entry[0] == plan.reaction_id
+            ),
             None,
         )
         if authority is None:
@@ -907,9 +910,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             signature=self._delay_signature(plan, snapshot),
         )
 
-    def _delay_signature(
-        self, plan: RoutinePlan, snapshot: DecisionSnapshot
-    ) -> tuple[object, ...]:
+    def _delay_signature(self, plan: RoutinePlan, snapshot: DecisionSnapshot) -> tuple[object, ...]:
         trigger = snapshot.semantic_claims.get(plan.trigger_key)
         guard = snapshot.semantic_claims.get(plan.guard_key)
         member = plan.members[0]
@@ -936,18 +937,22 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         try:
             actuator = self._preview.registry.actuators.by_id[member.actuator_id]
             channel = next(
-                channel for channel in actuator.channels
+                channel
+                for channel in actuator.channels
                 if channel.controlled_channel == member.controlled_channel
             )
             translated = translate_light_state(
-                member.action_intent, channel.channel_kind, channel.actuation_adapter_id, member.power
+                member.action_intent,
+                channel.channel_kind,
+                channel.actuation_adapter_id,
+                member.power,
             )
             permission = light_delay_permission(
                 translated,
                 timing_path_id="room_vacancy_return_delay",
                 maximum_seconds=plan.delay_window.maximum.seconds,
             )
-        except (KeyError, StopIteration, TypeError, ValueError):
+        except KeyError, StopIteration, TypeError, ValueError:
             return False
         return permission == plan.delay_permission_id
 
@@ -962,9 +967,14 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     ) -> tuple[str | None, str, set[str]]:
 
         plan = evaluation.plan
-        activation_id = delayed_action_id if delayed_action_id is not None else (
-            sha256(canonical_json_bytes((plan.reaction_id, snapshot.snapshot_id))).hexdigest()
-            if evaluation.outcome == "eligible" else None
+        activation_id = (
+            delayed_action_id
+            if delayed_action_id is not None
+            else (
+                sha256(canonical_json_bytes((plan.reaction_id, snapshot.snapshot_id))).hexdigest()
+                if evaluation.outcome == "eligible"
+                else None
+            )
         )
         admission = "not_reached"
         admission_codes: set[str] = set()

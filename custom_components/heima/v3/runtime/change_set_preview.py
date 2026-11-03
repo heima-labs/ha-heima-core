@@ -124,10 +124,7 @@ def stage_change_set_preview(
             "heima.preview",
             format_instant(datetime.now(UTC)),
         )
-    elif (
-        manifest.layers != refs
-        or manifest.impact_fingerprint != impact.fingerprint
-    ):
+    elif manifest.layers != refs or manifest.impact_fingerprint != impact.fingerprint:
         raise ValueError("Commit manifest differs from composed preview")
     staged_semantic = stage_semantic_state_generation(
         registry, semantic, manifest, reaction_decision_claims(layer5)

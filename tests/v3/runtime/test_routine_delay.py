@@ -29,8 +29,15 @@ def instant(seconds: float) -> str:
 
 def plan(seed: float = 60) -> RoutinePlan:
     return RoutinePlan(
-        "routine", "routine.actuation_bundle", "1", ROOM, "present", "absent", CASA,
-        (RoutineMember("lamp", "on_off", False),), "fingerprint",
+        "routine",
+        "routine.actuation_bundle",
+        "1",
+        ROOM,
+        "present",
+        "absent",
+        CASA,
+        (RoutineMember("lamp", "on_off", False),),
+        "fingerprint",
         LearnedWindow(Window(seed), "occupancy", ROOM, Window(60), Window(3600)),
         "light_state.power_off.room_vacancy_return_delay.v1",
     )
@@ -40,18 +47,33 @@ def owner(start: float = 0) -> tuple[RoutineDelayOwner, FakeTimer, list[str]]:
     timer = FakeTimer()
     timer.now = start
     requests: list[str] = []
-    clock = lambda: ExecutionClockReading(instant(timer.now), instant(timer.now))
-    return RoutineDelayOwner(AtJobScheduler(timer), clock, lambda: requests.append("due")), timer, requests
+
+    def clock():
+        return ExecutionClockReading(instant(timer.now), instant(timer.now))
+
+    return (
+        RoutineDelayOwner(AtJobScheduler(timer), clock, lambda: requests.append("due")),
+        timer,
+        requests,
+    )
 
 
 def observe(
-    delay: RoutineDelayOwner, routine: RoutinePlan, at: float, *,
-    state: str | None = "absent", available: bool = True,
+    delay: RoutineDelayOwner,
+    routine: RoutinePlan,
+    at: float,
+    *,
+    state: str | None = "absent",
+    available: bool = True,
     signature: tuple[object, ...] = ("same",),
 ) -> str | None:
     return delay.observe(
-        routine, "generation", state=state, available=available,
-        now=instant(at), signature=signature,
+        routine,
+        "generation",
+        state=state,
+        available=available,
+        now=instant(at),
+        signature=signature,
     )
 
 

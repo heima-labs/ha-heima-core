@@ -52,9 +52,7 @@ class ReactionAutomationFeed:
             locale: json.loads((_RESOURCE_DIR / f"{locale}.json").read_text())
             for locale in ("en", "it")
         }
-        self.labels = validate_reaction_descriptor_labels(
-            ("routine.actuation_bundle",), resources
-        )
+        self.labels = validate_reaction_descriptor_labels(("routine.actuation_bundle",), resources)
 
     def listen_catalog(self, listener: Callable[[], None]) -> Callable[[], None]:
         self._catalog_listeners.add(listener)
@@ -102,9 +100,7 @@ class ReactionAutomationFeed:
         """Ignore an old-generation read result and publish only current heads."""
         if view.layer5_generation_fingerprint != self._fingerprint:
             return
-        modes = {
-            reaction_id: mode for reaction_id, _generation, mode in view.active_modes
-        }
+        modes = {reaction_id: mode for reaction_id, _generation, mode in view.active_modes}
         for unique_id, definition in self.definitions.items():
             state = (
                 "invalid"

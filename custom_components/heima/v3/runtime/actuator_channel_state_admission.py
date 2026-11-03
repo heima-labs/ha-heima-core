@@ -91,9 +91,7 @@ class ChannelStateAdmission:
         """Admit the current-cycle initial/recovery assertion at the barrier."""
         self._active(lease)
         projection = self._projector.initial(observation, barrier_when=lease.tick.when)
-        return self._admit(
-            lease, projection, force_baseline=force_baseline, can_admit=can_admit
-        )
+        return self._admit(lease, projection, force_baseline=force_baseline, can_admit=can_admit)
 
     def changed(
         self, lease: CycleLease, edge: NormalizedActuatorObservationEdge

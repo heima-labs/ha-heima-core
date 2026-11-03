@@ -44,7 +44,10 @@ async def test_direct_routine_preview_commit_and_restart_are_identical(tmp_path,
             reviewed_fingerprint=preview.impact.fingerprint,
         )
         assert runtime.active_composition is not None
-        assert runtime.active_composition.records[3].definition_bytes == preview.records[3].definition_bytes
+        assert (
+            runtime.active_composition.records[3].definition_bytes
+            == preview.records[3].definition_bytes
+        )
     finally:
         await runtime.aclose()
     restarted = await start_ha_runtime(path)
@@ -56,7 +59,10 @@ async def test_direct_routine_preview_commit_and_restart_are_identical(tmp_path,
         )
         assert restarted.active_composition is not None
         assert restarted.active_composition.producers.manifest == manifest
-        assert restarted.active_composition.records[3].definition_bytes == preview.records[3].definition_bytes
+        assert (
+            restarted.active_composition.records[3].definition_bytes
+            == preview.records[3].definition_bytes
+        )
     finally:
         await restarted.aclose()
 
@@ -126,9 +132,7 @@ async def test_apply_checks_reviewed_fingerprint_before_sql_and_installs_after_c
             assert stored.manifest == manifest
 
         assert (
-            runtime.replay_first_start(
-                "op-1", "edit-set-1", "admin-1", preview.impact.fingerprint
-            )
+            runtime.replay_first_start("op-1", "edit-set-1", "admin-1", preview.impact.fingerprint)
             == manifest
         )
         assert (
@@ -163,9 +167,7 @@ async def test_apply_checks_reviewed_fingerprint_before_sql_and_installs_after_c
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("actor, operation", [("", "op-1"), ("admin-1", "")])
-async def test_apply_requires_actor_and_operation_before_write(
-    tmp_path, actor, operation
-):
+async def test_apply_requires_actor_and_operation_before_write(tmp_path, actor, operation):
     runtime = await start_ha_runtime(tmp_path / "heima.sqlite3")
     try:
         with pytest.raises(ValueError, match="authenticated actor and operation id"):
@@ -182,9 +184,7 @@ async def test_apply_requires_actor_and_operation_before_write(
 
 
 @pytest.mark.asyncio
-async def test_cancelled_apply_installs_completed_commit_before_rethrow(
-    tmp_path, monkeypatch
-):
+async def test_cancelled_apply_installs_completed_commit_before_rethrow(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     preview = _preview()
@@ -257,22 +257,18 @@ async def test_restart_restages_manifest_before_exposing_active_generation(
     try:
         assert restarted.stored_composition is not None
         assert restarted.active_composition is None
-        area_registry = SimpleNamespace(
-            async_get=lambda _hass: SimpleNamespace(areas={})
-        )
-        monkeypatch.setattr(
-            change_set_snapshot, "import_module", lambda _name: area_registry
-        )
+        area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+        monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
         hass = SimpleNamespace(states=_states())
         await restart_composition.restage_first_start_composition(hass, restarted)
         assert restarted.active_composition is not None
         assert restarted.active_composition.producers.manifest == manifest
-        assert restarted.active_composition.registry.sensors.by_id[
-            "motion"
-        ].fact_type == ("occupancy.evidence.motion.motion")
-        assert restarted.active_composition.registry.actuators.by_id[
-            "lamp"
-        ].entity_id == ("light.lamp")
+        assert restarted.active_composition.registry.sensors.by_id["motion"].fact_type == (
+            "occupancy.evidence.motion.motion"
+        )
+        assert restarted.active_composition.registry.actuators.by_id["lamp"].entity_id == (
+            "light.lamp"
+        )
         assert len(restarted.active_composition.semantic.state_claims) == (
             2
             if change_set is _physical_room_and_casa_change_set

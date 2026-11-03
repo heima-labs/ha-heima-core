@@ -107,9 +107,7 @@ def test_decision_table(command, current, consent, admin, resident, expected, mo
         has_resident_consent_authority=resident,
         recorded_when=WHEN,
     )
-    assert (
-        result.outcome if expected == "applied" else result.rejection_codes[0]
-    ) == expected
+    assert (result.outcome if expected == "applied" else result.rejection_codes[0]) == expected
     state = (
         current
         if transition is None
@@ -144,9 +142,7 @@ def test_exact_generation_and_head_preconditions_independently_reject():
 
 def test_consent_grant_conditions_independently_reject():
     current = ReactionAuthorityState("head", True, False, None)
-    base = request(
-        "set_consent", household_consent=True, expected_authority_transition_id="head"
-    )
+    base = request("set_consent", household_consent=True, expected_authority_transition_id="head")
     variants = (
         (IDENTITY, current, base, False, "actor_unauthorized"),
         (
@@ -221,9 +217,7 @@ def test_no_consent_descriptor_projects_automatic_from_admin_only():
     assert (
         projected_mode(
             identity,
-            ReactionAuthorityState(
-                transition.authority_transition_id, True, None, None
-            ),
+            ReactionAuthorityState(transition.authority_transition_id, True, None, None),
         )
         == "automatic"
     )
@@ -291,10 +285,7 @@ def test_promote_and_disable_require_each_precondition_independently():
     assert result.command_id == "disable_reaction_automatic_action"
     assert result.outcome == "applied"
     assert result.rejection_codes == result.readiness_codes == ()
-    assert (
-        transition is not None
-        and result.resulting_ref == transition.authority_transition_id
-    )
+    assert transition is not None and result.resulting_ref == transition.authority_transition_id
     assert transition.consent_granted_by == "resident-1"
     assert transition.household_consent is True
     assert transition.actor_ref == "user-1"

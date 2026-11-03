@@ -43,9 +43,7 @@ def decode_successor_change_set(
         raise ValueError("Successor change set needs edits")
     if target_edit is not None and target_edit not in edits:
         raise ValueError("Edited object is absent from the session change set")
-    archive = read_layer2_definition_archive(
-        cast(StoredLayerDefinition, active.records[0])
-    )
+    archive = read_layer2_definition_archive(cast(StoredLayerDefinition, active.records[0]))
     spatial = decode_layer2_spatial_definitions(archive)
     context = decode_layer2_context_definitions(archive)
     sensors = decode_layer2_sensor_inventory(archive)
@@ -83,27 +81,19 @@ def decode_successor_change_set(
             )
         ):
             raise ValueError("Unsupported successor edit kind")
-        if operation not in ("remove", "replace") or (
-            operation == "replace" and kind != "room"
-        ):
+        if operation not in ("remove", "replace") or (operation == "replace" and kind != "room"):
             raise ValueError("Unsupported successor edit operation")
         keys.append((layer, kind, object_id))
         inventory = cast(
             dict[str, object],
-            rooms_by_id
-            if kind == "room"
-            else sensors_by_id
-            if kind == "sensor"
-            else fusions_by_id,
+            rooms_by_id if kind == "room" else sensors_by_id if kind == "sensor" else fusions_by_id,
         )
         previous = inventory.get(object_id)
         if previous is None or raw["expected_fingerprint"] != _fingerprint(previous):
             raise ValueError("Successor edit has a stale object fingerprint")
         replacement = None
         if operation == "replace":
-            replacement = room_from_edit(
-                {**raw, "operation": "add", "expected_fingerprint": None}
-            )
+            replacement = room_from_edit({**raw, "operation": "add", "expected_fingerprint": None})
             inventory[object_id] = replacement
         else:
             if raw["payload"] is not None:
@@ -118,9 +108,7 @@ def decode_successor_change_set(
             if replacement is None
             else cast(
                 dict[str, object],
-                cast(dict[str, object], project_registry_definition(replacement))[
-                    "$fields"
-                ],
+                cast(dict[str, object], project_registry_definition(replacement))["$fields"],
             )
         )
         changes.append(

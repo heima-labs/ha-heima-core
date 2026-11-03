@@ -26,7 +26,9 @@ def translate_light_state(
 ) -> LightStateTranslation:
     """Compile one semantic intent without accepting a caller-supplied HA command."""
     if (action_intent, channel_kind, actuation_adapter_id) != (
-        "light_state", "light", "ha_light_v1"
+        "light_state",
+        "light",
+        "ha_light_v1",
     ):
         raise ValueError("No core translation for this intent, channel and adapter")
     values = {"power": power}

@@ -78,9 +78,7 @@ class ActiveCycleQueueOwner(OverflowCycleOwner):
             CycleCommitMarker(order.cycle_id, fact.when).projection().canonical_bytes
         )
         return (
-            self._queue.accounted_bytes
-            + len(queued_fact_bytes(fact, order))
-            + marker_bytes
+            self._queue.accounted_bytes + len(queued_fact_bytes(fact, order)) + marker_bytes
             <= self._queue.capacity_bytes
         )
 
@@ -125,9 +123,7 @@ class ActiveCycleQueueOwner(OverflowCycleOwner):
         producer_id: str,
     ) -> EventCycleIngress:
         if cycle.cycle_id != self._start_cycle_id:
-            raise ValueError(
-                "Event ingress and active queue owner must share one cycle"
-            )
+            raise ValueError("Event ingress and active queue owner must share one cycle")
 
         def mark_failed_stream(stream: EventBufferStream) -> None:
             try:
@@ -145,28 +141,17 @@ class ActiveCycleQueueOwner(OverflowCycleOwner):
             on_forwarding_failure=mark_failed_stream,
         )
 
-    def seal(
-        self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant
-    ) -> None:
+    def seal(self, completed: CompletedCycleBoundary, *, completed_at: EvidenceInstant) -> None:
         if completed.input_barrier.cycle_id != self._start_cycle_id:
             raise ValueError("Completed boundary differs from the active cycle")
         if self._appends is None:
-            self._appends = CycleAppendAccounting(
-                self._inventory, completed.input_barrier.cycle_id
-            )
+            self._appends = CycleAppendAccounting(self._inventory, completed.input_barrier.cycle_id)
         super().seal(completed, completed_at=completed_at)
 
-    def dispatch(
-        self, *, retry_failed: bool = False
-    ) -> WriterAttempt[AccountedSQLResult]:
+    def dispatch(self, *, retry_failed: bool = False) -> WriterAttempt[AccountedSQLResult]:
         if self._loss_items:
             return super().dispatch(retry_failed=retry_failed)
-        if (
-            self._blocked
-            or self._marker is None
-            or self._committed
-            or self._active is not None
-        ):
+        if self._blocked or self._marker is None or self._committed or self._active is not None:
             raise RuntimeError("Active cycle cannot dispatch")
         self._require_owned_inventory()
         assert self._prepared_marker is not None
@@ -175,8 +160,7 @@ class ActiveCycleQueueOwner(OverflowCycleOwner):
             leased = () if queue_attempt.lease is None else queue_attempt.lease.items
             expected = tuple(record.prepared for record in self._facts.values())
             if len(leased) != len(expected) or any(
-                actual is not original
-                for actual, original in zip(leased, expected, strict=True)
+                actual is not original for actual, original in zip(leased, expected, strict=True)
             ):
                 raise RuntimeError("Active queue lease differs from accepted facts")
             if queue_attempt.boundaries != (self._prepared_marker,):
@@ -185,8 +169,7 @@ class ActiveCycleQueueOwner(OverflowCycleOwner):
                 raise RuntimeError("Active loss-free branch cannot omit a loss marker")
             batch = CycleFactBatchWrite(self._run_id, self._marker, leased)
             resolutions = tuple(
-                AccountingResolution(record.item, "written")
-                for record in self._facts.values()
+                AccountingResolution(record.item, "written") for record in self._facts.values()
             )
             assert self._marker_item is not None
             resolutions += (AccountingResolution(self._marker_item, "written"),)

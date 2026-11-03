@@ -27,8 +27,15 @@ PLAN = RoutinePlan(
     "plan-fingerprint",
 )
 DELAYED_PLAN = RoutinePlan(
-    "routine", "routine.actuation_bundle", "1", ROOM, "present", "absent", CASA,
-    (RoutineMember("lamp", "on_off", False),), "delay-fingerprint",
+    "routine",
+    "routine.actuation_bundle",
+    "1",
+    ROOM,
+    "present",
+    "absent",
+    CASA,
+    (RoutineMember("lamp", "on_off", False),),
+    "delay-fingerprint",
     LearnedWindow(Window(60), "occupancy", ROOM, Window(60), Window(3600)),
     "light_state.power_off.room_vacancy_return_delay.v1",
 )

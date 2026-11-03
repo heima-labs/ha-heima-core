@@ -49,9 +49,7 @@ async def test_promote_uses_authenticated_actor_and_reports_typed_result(monkeyp
 
     async def command(request, *, is_admin):
         requests.append((request, is_admin))
-        return GovernanceCommandResult(
-            request.operation_id, "promote", "applied", (), (), "head-1"
-        )
+        return GovernanceCommandResult(request.operation_id, "promote", "applied", (), (), "head-1")
 
     reaction_governance_websocket.register_reaction_governance_websocket(
         object(), SimpleNamespace(command_reaction_authority=command)
@@ -107,9 +105,7 @@ async def test_set_consent_and_authority_staging_preserve_independent_roles(
 
     reaction_governance_websocket.register_reaction_governance_websocket(
         object(),
-        SimpleNamespace(
-            command_reaction_authority=reaction, command_consent_authority=authority
-        ),
+        SimpleNamespace(command_reaction_authority=reaction, command_consent_authority=authority),
     )
     resident = Connection(SimpleNamespace(id="resident-1", is_admin=False))
     await api.handlers["heima/v3/reactions/set_consent"](

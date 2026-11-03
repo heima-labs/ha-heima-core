@@ -38,9 +38,7 @@ def _candidate(channels=("on_off",), *, name=None, policy="never"):
             for channel in channels
         ),
     )
-    core = CoreChannelBinding(
-        "light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True
-    )
+    core = CoreChannelBinding("light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True)
     return _stage(
         _definitions(actuators=(actuator,)),
         _snapshot(actuator_entity_names={"light.lamp": "Lamp"}),

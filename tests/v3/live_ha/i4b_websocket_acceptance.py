@@ -18,8 +18,12 @@ def change_set():
 
 def edit(kind, object_id, payload):
     return {
-        "owner_layer": "layer2", "object_kind": kind, "object_id": object_id,
-        "operation": "add", "expected_fingerprint": None, "payload": payload,
+        "owner_layer": "layer2",
+        "object_kind": kind,
+        "object_id": object_id,
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": payload,
     }
 
 
@@ -49,13 +53,17 @@ def candidate() -> dict[str, object]:
     room = {"scope": "room", "room_id": "lab_room"}
     profile = {
         **edit(
-            "guard_profile", "lab_occupancy",
+            "guard_profile",
+            "lab_occupancy",
             {
                 "subject": room,
                 "bindings": [
                     {
-                        "capability_id": "occupancy", "version": "1", "fact_type": "occupancy",
-                        "where": {"scope": "casa", "room_id": None}, "pass_value": "present",
+                        "capability_id": "occupancy",
+                        "version": "1",
+                        "fact_type": "occupancy",
+                        "where": {"scope": "casa", "room_id": None},
+                        "pass_value": "present",
                     }
                 ],
             },
@@ -64,25 +72,29 @@ def candidate() -> dict[str, object]:
     }
     reaction = {
         **edit(
-            "reaction", "lab_lights",
+            "reaction",
+            "lab_lights",
             {
                 "reaction_descriptor_id": "routine.actuation_bundle",
                 "reaction_descriptor_version": "1",
                 "subject": room,
                 "trigger": {
-                    "kind": "state_transition", "fact_type": "occupancy", "where": room,
-                    "from_value": "absent", "to_value": "present",
+                    "kind": "state_transition",
+                    "fact_type": "occupancy",
+                    "where": room,
+                    "from_value": "absent",
+                    "to_value": "present",
                 },
                 "canonical_envelope": {
                     "axes": [],
-                    "supported_cells": [
-                        {"axis_values": [], "support": None, "calibrated": None}
-                    ],
+                    "supported_cells": [{"axis_values": [], "support": None, "calibrated": None}],
                 },
                 "bundle": [
                     {
-                        "actuator_id": "lab_light", "controlled_channel": "on_off",
-                        "action_intent": "light_state", "parameters": {"power": True},
+                        "actuator_id": "lab_light",
+                        "controlled_channel": "on_off",
+                        "action_intent": "light_state",
+                        "parameters": {"power": True},
                     }
                 ],
                 "guard_profile_id": "lab_occupancy",
@@ -136,13 +148,17 @@ async def run() -> None:
                 reviewed = preview["result"]["impact_fingerprint"]
                 stale = {**requested, "base_composed_generation_id": "stale"}
                 rejected = await client.command(
-                    "heima/v3/change_set/apply", change_set=stale,
-                    impact_fingerprint=reviewed, operation_id="i4b-stale-base",
+                    "heima/v3/change_set/apply",
+                    change_set=stale,
+                    impact_fingerprint=reviewed,
+                    operation_id="i4b-stale-base",
                 )
                 require(not rejected["success"], "stale base rejected")
                 applied = await client.command(
-                    "heima/v3/change_set/apply", change_set=requested,
-                    impact_fingerprint=reviewed, operation_id=OPERATION_ID,
+                    "heima/v3/change_set/apply",
+                    change_set=requested,
+                    impact_fingerprint=reviewed,
+                    operation_id=OPERATION_ID,
                 )
                 require(applied["success"], "apply")
                 generation_id = applied["result"]["composed_generation_id"]
@@ -164,7 +180,8 @@ async def run() -> None:
                 "staged notification-only Reaction",
             )
             profile = await client.command(
-                "heima/v3/objects/get", object_kind="guard_profile",
+                "heima/v3/objects/get",
+                object_kind="guard_profile",
                 object_id="lab_occupancy",
             )
             require(profile["success"] and profile["result"]["object"] is not None, "guard")

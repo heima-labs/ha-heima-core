@@ -35,9 +35,7 @@ _EDIT_FIELDS = frozenset(
         "payload",
     }
 )
-_ROOM_FIELDS = frozenset(
-    {"room_id", "ha_area_id", "display_name", "floor", "enclosure"}
-)
+_ROOM_FIELDS = frozenset({"room_id", "ha_area_id", "display_name", "floor", "enclosure"})
 _OPENING_FIELDS = frozenset(
     {"opening_id", "room_id", "type", "orientation", "other_side", "display_name"}
 )
@@ -65,9 +63,7 @@ _CHANNEL_FIELDS = frozenset(
         "hold_scope",
     }
 )
-_FUSION_FIELDS = frozenset(
-    {"fusion_id", "inputs", "configuration", "where", "stability"}
-)
+_FUSION_FIELDS = frozenset({"fusion_id", "inputs", "configuration", "where", "stability"})
 _FUSION_INPUT_FIELDS = frozenset({"fact_type", "where"})
 _FUSION_STABILITY_FIELDS = frozenset({"to_true", "to_false", "unavailable_grace"})
 
@@ -173,12 +169,9 @@ def _sensor(value: object) -> SensorDefinition:
     row = _record(value, _SENSOR_FIELDS, "Sensor")
     mapping = row["mapping"]
     if type(mapping) is not dict or any(
-        type(key) is not str or type(item) not in (bool, str)
-        for key, item in mapping.items()
+        type(key) is not str or type(item) not in (bool, str) for key, item in mapping.items()
     ):
-        raise ValueError(
-            "Sensor mapping needs string keys and boolean or string values"
-        )
+        raise ValueError("Sensor mapping needs string keys and boolean or string values")
     default = row["default"]
     if type(default) not in (bool, str):
         raise ValueError("Sensor mapping needs a boolean or string default")
@@ -203,9 +196,7 @@ def _sensor(value: object) -> SensorDefinition:
         _location(row["where"]),
         _string(row["fact_type"], "Sensor fact type"),
         physical_evidence_admission=admission,
-        correlation_group=_optional_string(
-            row["correlation_group"], "Sensor correlation group"
-        ),
+        correlation_group=_optional_string(row["correlation_group"], "Sensor correlation group"),
         recovery_observation=recovery,
     )
 
@@ -273,9 +264,7 @@ def _physical_fusion(value: object) -> FusionRule:
         for raw in raw_inputs
         for item in (_record(raw, _FUSION_INPUT_FIELDS, "Physical input"),)
     )
-    raw_stability = _record(
-        row["stability"], _FUSION_STABILITY_FIELDS, "Fusion stability"
-    )
+    raw_stability = _record(row["stability"], _FUSION_STABILITY_FIELDS, "Fusion stability")
 
     def window(name: str) -> Window | None:
         seconds = raw_stability[name]
@@ -294,9 +283,7 @@ def _physical_fusion(value: object) -> FusionRule:
     )
 
 
-def decode_change_set(
-    change_set: object, *, target_edit: object | None = None
-) -> DecodedChangeSet:
+def decode_change_set(change_set: object, *, target_edit: object | None = None) -> DecodedChangeSet:
     """Decode the supported Layer-2 additions once before HA snapshot staging."""
     if target_edit is not None and (
         type(change_set) is not dict or type(change_set.get("edits")) is not list
@@ -393,9 +380,7 @@ def decode_change_set(
     return DecodedChangeSet(f"layer2-{digest}", definitions, tuple(changes), tuple(layer5_edits))
 
 
-def stage_change_set(
-    decoded: DecodedChangeSet, snapshot: RegistryHASnapshot
-) -> RegistryCandidate:
+def stage_change_set(decoded: DecodedChangeSet, snapshot: RegistryHASnapshot) -> RegistryCandidate:
     """Stage the decoded candidate against one frozen HA snapshot."""
     return stage_core_registry_candidate(
         decoded.generation_id,

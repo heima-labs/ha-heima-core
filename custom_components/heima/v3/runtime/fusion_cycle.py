@@ -195,8 +195,7 @@ class FusionCycleOwner:
                 rule = self._candidate.by_id[current_id]
                 if (
                     callback is None
-                    and baseline_target
-                    == state_identity_key(rule.produces, rule.where)
+                    and baseline_target == state_identity_key(rule.produces, rule.where)
                     and not step.candidate.producer_contract_violation
                 ):
                     baseline_fact = step.candidate.built.fact
@@ -234,10 +233,7 @@ class FusionCycleOwner:
                 live_current is not None
                 and fact_change_fingerprint(live_current.fact)
                 == fact_change_fingerprint(baseline_fact)
-                and not any(
-                    fact_identity_key(item.fact) == baseline_target
-                    for item in transitions
-                )
+                and not any(fact_identity_key(item.fact) == baseline_target for item in transitions)
             ):
                 route = baseline_fact.how.source.route_fingerprint
                 if route is None:

@@ -58,10 +58,7 @@ class CommittedStateObservers:
             if subscription.subscriber_id in next_slots:
                 raise ValueError("Committed-state subscriber id is duplicated")
             existing = self._slots.get(subscription.subscriber_id)
-            if (
-                existing is not None
-                and existing.subscription.fact_key == subscription.fact_key
-            ):
+            if existing is not None and existing.subscription.fact_key == subscription.fact_key:
                 existing.callback = callback
                 next_slots[subscription.subscriber_id] = existing
             else:
@@ -82,9 +79,7 @@ class CommittedStateObservers:
             if slot.last is not _UNSEEN and slot.last == fingerprint:
                 continue
             slot.last = fingerprint
-            slot.pending = CommittedStateChange(
-                slot.subscription.fact_key, fact, cycle_when
-            )
+            slot.pending = CommittedStateChange(slot.subscription.fact_key, fact, cycle_when)
             if not slot.scheduled:
                 slot.scheduled = True
                 loop.call_soon(self._deliver, subscriber_id, slot)

@@ -43,9 +43,7 @@ def read_durable_cycle_id_floor(connection: Connection) -> int:
     """Preserve append-order monotonicity across process-local run IDs."""
     if not connection.in_transaction:
         raise RuntimeError("Durable cycle floor requires an explicit transaction")
-    row = connection.execute(
-        """SELECT MAX(cycle_id) FROM cycle_commit_markers_v1"""
-    ).fetchone()
+    row = connection.execute("""SELECT MAX(cycle_id) FROM cycle_commit_markers_v1""").fetchone()
     marker_floor = 0 if row is None or row[0] is None else row[0]
     row = connection.execute(
         """SELECT MAX(invalidation_cycle_id) FROM global_queue_loss_epochs_v1"""

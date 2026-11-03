@@ -105,20 +105,12 @@ def setup(path, *, declare_event=True, host_sink=None, extra_unbound=False):
     zones = stage_zones((), (), rooms=rooms)
     actuators = stage_actuators(
         (
-            *(
-                (ActuatorDefinition("a_unbound", "light.unbound", ROOM),)
-                if extra_unbound
-                else ()
-            ),
+            *((ActuatorDefinition("a_unbound", "light.unbound", ROOM),) if extra_unbound else ()),
             ActuatorDefinition(
                 "lamp",
                 "light.lamp",
                 ROOM,
-                channels=(
-                    ActuatorChannel(
-                        "on_off", "light", "light_state_v1", "ha_light_v1"
-                    ),
-                ),
+                channels=(ActuatorChannel("on_off", "light", "light_state_v1", "ha_light_v1"),),
             ),
         ),
         rooms=rooms,
@@ -134,9 +126,7 @@ def setup(path, *, declare_event=True, host_sink=None, extra_unbound=False):
     (claim,) = actuator_channel_state_claims(actuators)
     composition = compose_fact_producers(
         type_claims=(
-            FactTypeClaim(
-                "actuator.channel_state.*", "layer0.channel_observation", "state"
-            ),
+            FactTypeClaim("actuator.channel_state.*", "layer0.channel_observation", "state"),
         ),
         state_claims=(claim,),
         event_declarations=(
@@ -163,9 +153,7 @@ def setup(path, *, declare_event=True, host_sink=None, extra_unbound=False):
         "system",
         FLOOR,
     )
-    source = FactSourceFingerprint(
-        "system", "lamp", "channel_observation", "heima", None, None
-    )
+    source = FactSourceFingerprint("system", "lamp", "channel_observation", "heima", None, None)
     generation = prepare_state_producer_generation(
         manifest, composition, (FixedStateProducerRegistration(claim, source),)
     )
@@ -173,9 +161,7 @@ def setup(path, *, declare_event=True, host_sink=None, extra_unbound=False):
     def reader():
         return generation
 
-    coordinator = StateAcceptanceCoordinator(
-        reader, lambda _: None, last_cycle_when=FLOOR
-    )
+    coordinator = StateAcceptanceCoordinator(reader, lambda _: None, last_cycle_when=FLOOR)
     runner = Layer01CycleRunner(
         TimingClock(
             CycleClock(FLOOR),
@@ -202,9 +188,7 @@ def setup(path, *, declare_event=True, host_sink=None, extra_unbound=False):
     batch = LossFreeCycleOwner(
         queue, AccountingInventory(), host, run_id="run", cycle_id=lease.state.cycle_id
     )
-    state_buffer = StateTransitionBuffer(
-        {state_identity_key(claim.fact_type, ROOM): Window(900)}
-    )
+    state_buffer = StateTransitionBuffer({state_identity_key(claim.fact_type, ROOM): Window(900)})
     event_buffer = EventOccurrenceBuffer({EVENT_STREAM: Window(900)})
     diagnostics = ProducerDiagnosticLedger()
     owner = ActuatorObservationCycleOwner(

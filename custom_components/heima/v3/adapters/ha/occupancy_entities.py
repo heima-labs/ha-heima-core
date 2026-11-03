@@ -47,9 +47,7 @@ class OccupancyEntityFeed:
         for callback in tuple(self._catalog_listeners):
             callback()
 
-    def activate(
-        self, preview: ChangeSetPreview, observers: CommittedStateObservers
-    ) -> None:
+    def activate(self, preview: ChangeSetPreview, observers: CommittedStateObservers) -> None:
         """Redeclare exact keys at the active composed-generation boundary."""
         room_claims = {
             claim.where.room_id: claim.where

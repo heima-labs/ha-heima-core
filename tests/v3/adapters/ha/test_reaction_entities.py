@@ -28,21 +28,15 @@ def _preview(*, invalidated=()):
         ),
         registry=SimpleNamespace(
             rooms=SimpleNamespace(
-                by_id={
-                    "living": SimpleNamespace(ha_area_id="area", display_name="Living")
-                }
+                by_id={"living": SimpleNamespace(ha_area_id="area", display_name="Living")}
             )
         ),
-        producers=SimpleNamespace(
-            manifest=SimpleNamespace(invalidated_dependents=invalidated)
-        ),
+        producers=SimpleNamespace(manifest=SimpleNamespace(invalidated_dependents=invalidated)),
     )
 
 
 def _view(mode, *, fingerprint="fp"):
-    return FrozenReactionAuthorityView(
-        (("reaction-a", "generation", mode),), fingerprint, "view"
-    )
+    return FrozenReactionAuthorityView((("reaction-a", "generation", mode),), fingerprint, "view")
 
 
 @pytest.mark.parametrize(
@@ -93,8 +87,7 @@ def test_catalog_rebuild_authority_updates_names_and_invalid(monkeypatch):
     assert definition.ha_area_id == "area"
     assert definition.room_display_name == "Living"
     assert (
-        feed.translated_name(definition, locale="en", subject_name="Living")
-        == "Lighting · Living"
+        feed.translated_name(definition, locale="en", subject_name="Living") == "Lighting · Living"
     )
     assert (
         feed.translated_name(definition, locale="it", subject_name="Soggiorno")
@@ -174,6 +167,6 @@ def test_authority_mode_sequence_never_fabricates_blocked(modes):
         for mode in modes:
             feed.apply_authority(_view(mode))
             assert "blocked" not in feed.states.values()
-        assert feed.states[
-            "heima_v3_automation_reaction-a"
-        ] == automation_state_from_mode(modes[-1])
+        assert feed.states["heima_v3_automation_reaction-a"] == automation_state_from_mode(
+            modes[-1]
+        )

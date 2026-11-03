@@ -18,11 +18,10 @@ def test_active_routine_and_guard_profile_are_queryable(monkeypatch):
     active = _stage_routine(_routine_change_set())
     commands, hass = _commands(monkeypatch, active_composition=active)
     admin = _Connection()
-    commands["heima/v3/objects/list"](
-        hass, admin, {"id": 20, "object_kind": "reaction"}
-    )
+    commands["heima/v3/objects/list"](hass, admin, {"id": 20, "object_kind": "reaction"})
     commands["heima/v3/objects/get"](
-        hass, admin,
+        hass,
+        admin,
         {"id": 21, "object_kind": "guard_profile", "object_id": "living_occupancy"},
     )
     assert admin.results[0][1]["objects"][0]["object_id"] == "living_lights"

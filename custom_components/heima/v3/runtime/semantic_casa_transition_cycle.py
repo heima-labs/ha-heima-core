@@ -16,9 +16,7 @@ class CasaTransitionEpisodeOwner:
     """Retain one available baseline per attached casa resolver and no history scan."""
 
     def __init__(self, semantic: StagedSemanticStaticCandidate) -> None:
-        attached = {
-            item.state_output.fact_type for item in semantic.transition_adapters
-        }
+        attached = {item.state_output.fact_type for item in semantic.transition_adapters}
         self._resolvers = {
             item.definition.resolver_id: item
             for item in semantic.resolved_definitions
@@ -54,9 +52,7 @@ class CasaTransitionEpisodeOwner:
                 else "occupancy.departure"
             )
             episode_key = sha256(
-                canonical_json_bytes(
-                    [resolver_id, old_value, value, last_when, cycle.when]
-                )
+                canonical_json_bytes([resolver_id, old_value, value, last_when, cycle.when])
             ).hexdigest()
             source = FactSource(
                 "semantic_resolver",
@@ -76,9 +72,7 @@ class CasaTransitionEpisodeOwner:
                         "from": old_value,
                         "to": value,
                         "continuity": (
-                            "reconciled_after_gap"
-                            if resolver_id in self._gap
-                            else "contiguous"
+                            "reconciled_after_gap" if resolver_id in self._gap else "contiguous"
                         ),
                         "last_available_when": last_when,
                         "observed_at": cycle.when,

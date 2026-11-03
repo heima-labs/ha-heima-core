@@ -25,9 +25,7 @@ class HealthProjection:
         listener()
         return lambda: self._listeners.discard(listener)
 
-    def rebuild(
-        self, *, manifest_active: bool, degradations: Iterable[str] = ()
-    ) -> None:
+    def rebuild(self, *, manifest_active: bool, degradations: Iterable[str] = ()) -> None:
         self._manifest_active = manifest_active
         self._degradations = set(degradations)
         self._refresh()
@@ -52,17 +50,9 @@ class HealthProjection:
         self.runtime.observe(
             no_active_manifest=not self._manifest_active,
             persistence_write_failing=self.persistence.write_failing,
-            detected_at=EvidenceInstant(
-                datetime.now(UTC).isoformat(timespec="microseconds")
-            ),
+            detected_at=EvidenceInstant(datetime.now(UTC).isoformat(timespec="microseconds")),
         )
-        state = (
-            "error"
-            if self.runtime.causes
-            else "degraded"
-            if self._degradations
-            else "ok"
-        )
+        state = "error" if self.runtime.causes else "degraded" if self._degradations else "ok"
         if state == self.state:
             return
         self.state = state

@@ -54,9 +54,7 @@ class OverflowEntry:
                 raise ValueError("A process boundary has no fact stream reference")
         else:
             if self.loss_end is not None:
-                raise ValueError(
-                    "A fact loss cannot have a separate completion instant"
-                )
+                raise ValueError("A fact loss cannot have a separate completion instant")
             if self.stream_ref is None:
                 raise ValueError("A fact entry requires a stream reference")
             if self.loss_start != self.when:
@@ -65,9 +63,7 @@ class OverflowEntry:
             StreamQueueLoss(self.stream_ref, self.when, self.when)
 
 
-def overflow_fact_entry(
-    binding: LossStreamBinding, item: PreparedPendingFact
-) -> OverflowEntry:
+def overflow_fact_entry(binding: LossStreamBinding, item: PreparedPendingFact) -> OverflowEntry:
     loss = fact_queue_loss(binding, item)
     return OverflowEntry(
         item.candidate, item.fact.when, item.byte_size, loss.stream_ref, item.fact.when
@@ -100,9 +96,7 @@ class OverflowAdmissionPlan:
     @property
     def queued_bytes(self) -> int:
         global_bytes = (
-            0
-            if self.global_loss is None
-            else len(self.global_loss.projection().canonical_bytes)
+            0 if self.global_loss is None else len(self.global_loss.projection().canonical_bytes)
         )
         return self.payload_bytes + self.stream_loss_bytes + global_bytes
 
@@ -112,9 +106,7 @@ class OverflowAdmissionPlan:
         return self.payload_bytes + self.stream_loss_bytes + GLOBAL_LOSS_RESERVE_BYTES
 
 
-def _staged_fact_entry(
-    binding: LossStreamBinding, item: PreparedPendingFact
-) -> OverflowEntry:
+def _staged_fact_entry(binding: LossStreamBinding, item: PreparedPendingFact) -> OverflowEntry:
     """Internal trusted-owner view, after binding lookup and prepared admission.
 
     PreparedPendingFact has already validated order/time/kind. Installed bindings
@@ -169,9 +161,7 @@ class _LossAccounting:
         if previous is None:
             original = self.original.get(entry.stream_ref)
             if original is None:
-                marker = StreamQueueLoss(
-                    entry.stream_ref, entry.loss_start, entry.loss_through
-                )
+                marker = StreamQueueLoss(entry.stream_ref, entry.loss_start, entry.loss_through)
                 self.byte_size += len(marker.projection().canonical_bytes)
                 previous = (entry.loss_start, entry.loss_through)
             else:
@@ -215,8 +205,7 @@ class _LossAccounting:
 
     def finish_streams(self) -> tuple[StreamQueueLoss, ...]:
         return tuple(
-            StreamQueueLoss(ref, first, last)
-            for ref, (first, last) in self.updates.items()
+            StreamQueueLoss(ref, first, last) for ref, (first, last) in self.updates.items()
         )
 
 
@@ -255,9 +244,7 @@ def plan_indexed_overflow(
     """
     losses = _LossAccounting(stream_losses, stream_loss_bytes, global_loss)
     if global_loss is not None:
-        advance_global_invalidation(
-            global_loss, incoming.when, incoming.candidate.order
-        )
+        advance_global_invalidation(global_loss, incoming.when, incoming.candidate.order)
     oversized = incoming.byte_size > capacity_bytes - GLOBAL_LOSS_RESERVE_BYTES
     discarded: list[AppendOrder] = []
     if oversized:
@@ -270,10 +257,7 @@ def plan_indexed_overflow(
         payload_bytes += incoming.byte_size
     for tier in (superseded_states, events):
         candidates = iter(tier)
-        while (
-            payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES
-            > capacity_bytes
-        ):
+        while payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES > capacity_bytes:
             entry = next(candidates, None)
             if entry is None:
                 break
@@ -293,10 +277,7 @@ def plan_indexed_overflow(
     if payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES > capacity_bytes:
         removed = set(discarded)
         candidates = iter(all_entries)
-        while (
-            payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES
-            > capacity_bytes
-        ):
+        while payload_bytes + losses.byte_size + GLOBAL_LOSS_RESERVE_BYTES > capacity_bytes:
             entry = next(candidates)
             if entry.candidate.order in removed:
                 continue
@@ -362,17 +343,13 @@ def plan_overflow_admission(
     candidates = dict(remaining)
     if incoming.byte_size <= capacity_bytes - GLOBAL_LOSS_RESERVE_BYTES:
         candidates[incoming.candidate.order] = incoming
-    priority = retry_eviction_priority(
-        tuple(entry.candidate for entry in candidates.values())
-    )
+    priority = retry_eviction_priority(tuple(entry.candidate for entry in candidates.values()))
     delta = plan_indexed_overflow(
         incoming,
         payload_bytes=sum(entry.byte_size for entry in pending),
         capacity_bytes=capacity_bytes,
         stream_losses=streams,
-        stream_loss_bytes=sum(
-            len(m.projection().canonical_bytes) for m in stream_losses
-        ),
+        stream_loss_bytes=sum(len(m.projection().canonical_bytes) for m in stream_losses),
         global_loss=global_loss,
         superseded_states=(candidates[order] for order in priority.superseded_states),
         events=(candidates[order] for order in priority.events),

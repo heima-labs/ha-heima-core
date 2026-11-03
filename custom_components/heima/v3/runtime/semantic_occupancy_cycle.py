@@ -29,8 +29,7 @@ def resolve_physical_occupancy_cycle(
     """Translate exact current physical facts through the staged occupancy DAG."""
     states.require_input_barrier(cycle)
     definitions = {
-        item.definition.resolver_id: item.definition
-        for item in semantic.resolved_definitions
+        item.definition.resolver_id: item.definition for item in semantic.resolved_definitions
     }
     for node in semantic.dag.ordered_nodes:
         definition = definitions[node.resolver_id]
@@ -45,9 +44,7 @@ def resolve_physical_occupancy_cycle(
             if available and physical is not None
             else None
         )
-        confidence = (
-            physical.how.confidence if available and physical is not None else None
-        )
+        confidence = physical.how.confidence if available and physical is not None else None
         output_key = state_identity_key(node.output.fact_type, node.output.where)
         transition = states.accept(
             cycle,
@@ -61,8 +58,5 @@ def resolve_physical_occupancy_cycle(
         )
         if transition is not None:
             forward(transition)
-        if (
-            definition.resolver_kind_id == "casa_occupancy"
-            and on_casa_state is not None
-        ):
+        if definition.resolver_kind_id == "casa_occupancy" and on_casa_state is not None:
             on_casa_state(node.resolver_id, value, confidence)

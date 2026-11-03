@@ -118,9 +118,7 @@ async def test_session_resolves_staged_resident_and_explicit_consent_authority(
         return ("person-1",)
 
     active = SimpleNamespace(
-        registry=SimpleNamespace(
-            persons=SimpleNamespace(by_user_id={"resident-1": person})
-        )
+        registry=SimpleNamespace(persons=SimpleNamespace(by_user_id={"resident-1": person}))
     )
     runtime = SimpleNamespace(
         stored_composition=object(),
@@ -152,9 +150,7 @@ class _ControlIngress:
 
 
 @pytest.mark.asyncio
-async def test_ha_setup_registers_session_and_closes_failed_registration(
-    monkeypatch, tmp_path
-):
+async def test_ha_setup_registers_session_and_closes_failed_registration(monkeypatch, tmp_path):
     const = ModuleType("homeassistant.const")
     const.EVENT_HOMEASSISTANT_STOP = "stop"
     const.EVENT_HOMEASSISTANT_STARTED = "started"
@@ -185,9 +181,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(
         return runtime
 
     monkeypatch.setattr(heima, "start_ha_runtime", start)
-    monkeypatch.setattr(
-        heima, "restage_first_start_composition", lambda hass, owner: None
-    )
+    monkeypatch.setattr(heima, "restage_first_start_composition", lambda hass, owner: None)
     registered = []
     monkeypatch.setattr(
         heima,
@@ -232,9 +226,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(
 
     monkeypatch.setattr(heima, "HAActiveCycle", FakeCycle)
     control_ingress = _ControlIngress()
-    monkeypatch.setattr(
-        heima.HAControlContextIngress, "for_hass", lambda _hass: control_ingress
-    )
+    monkeypatch.setattr(heima.HAControlContextIngress, "for_hass", lambda _hass: control_ingress)
     monkeypatch.setattr(heima.OccupancyEntityFeed, "activate", lambda *_args: None)
     monkeypatch.setattr(heima.ReactionAutomationFeed, "activate", lambda *_args: None)
     hass = SimpleNamespace(
@@ -303,17 +295,13 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
     hass = SimpleNamespace(
         config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
         bus=SimpleNamespace(
-            async_listen_once=lambda event, callback: listeners.setdefault(
-                event, callback
-            )
+            async_listen_once=lambda event, callback: listeners.setdefault(event, callback)
         ),
         data={},
         states=SimpleNamespace(get=lambda _entity_id: None),
         is_running=False,
     )
-    monkeypatch.setattr(
-        heima.HAControlContextIngress, "for_hass", lambda _hass: _ControlIngress()
-    )
+    monkeypatch.setattr(heima.HAControlContextIngress, "for_hass", lambda _hass: _ControlIngress())
     assert await heima.async_setup(hass, {})
     assert restaged == []
     await listeners["started"](None)

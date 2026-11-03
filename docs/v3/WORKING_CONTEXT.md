@@ -22,7 +22,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I5a (Heima context and self-check) done; I5b next
+## Current slice — review complete; formatting done; I5b next
 
 Planning HEAD `96a25d69` (CA4-173). I4i was finished by Claude (2026-11-02) while Codex was out
 of quota; Codex should review `144fc83f`, `d684f664`, `16c39064`, `a3035d64` and all I5 commits.
@@ -46,10 +46,14 @@ I5a: `adapters/ha/control_context_ingress.py` (process-scoped, created in `async
 `origin="heima"` (was `unknown`). Reader takes `classify_origin`. mutmut `also_copy` now includes
 the HA platform modules (stats collection had failed since `16c39064`).
 
-Next action: I5b (classifier, call memory, actor, HoldOrigin, I2b mutants), then I5c lab.
-Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads label resources on the event
-loop; 48 V3 files fail `ruff format --check` and `tests/v3/runtime/test_routine_delay.py` has
-one E731, both pre-existing.
+Review of I4i/I5a delivered to the developer on 2026-11-03. Findings: the manual-ingress
+diagnostic is lost on owner replacement; an unbounded timed-out apply can claim a later edge as
+Heima; a touched internal callable guard violates P-12; I5a property evidence and I4i C-05
+evidence are incomplete. HA 2026.6.3 core confirms the callback sees `call_service` before a
+blocking `async_call` returns. Developer approved D-I5-3 (required control with shared test
+stand-in) and a separate formatting commit. Formatter cleaned 46 V3 files; E731 in the delay
+test was replaced by a named function. Next: verify and commit formatting, then I5b and I5c.
+Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads label resources on the event loop.
 
 ## Completed slices
 
@@ -63,10 +67,9 @@ one E731, both pre-existing.
 
 ## Open decisions and limitations
 
-Pending developer decision (D-I5-3, not approved): `HAActiveCycle(control=None)` default
-exists only because 46 test constructions have no HA bus; production passes the
-process-scoped ingress from `async_setup`. Alternative: make `control` required and give the
-tests a shared stand-in in `tests/v3/support/`.
+Developer approved D-I5-3 on 2026-11-03: require `HAActiveCycle(control=...)` and use a
+shared stand-in in `tests/v3/support/` for tests without an HA bus. Record in
+`IMPLEMENTATION_DECISIONS.md` with the I5b implementation.
 
 CA4-171 owns trusted HA manual origin before I5. Full CA4-161 Layer-4 scope/
 slot acceptance, remaining Layer-3–7 consumers, calendar diagnostics and the

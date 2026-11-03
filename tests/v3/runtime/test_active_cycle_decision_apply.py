@@ -59,9 +59,7 @@ def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
         trigger_from="present",
         trigger_to="absent",
         members=(RoutineMember("lamp", "on_off", False),),
-        delay_window=LearnedWindow(
-            Window(60), "occupancy", entry.subject, Window(60), Window(60)
-        ),
+        delay_window=LearnedWindow(Window(60), "occupancy", entry.subject, Window(60), Window(60)),
         delay_permission_id="light_state.power_off.room_vacancy_return_delay.v1",
     )
     snapshot = SimpleNamespace(
@@ -80,8 +78,8 @@ def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
         _current_delay_permission=lambda plan: True,
         _routine_delay=SimpleNamespace(veto=lambda *args: None),
         _delay_signature=lambda plan, frozen: (),
-        _record_evaluation=lambda ctx, evaluation, activation, admission, codes: (
-            recorded.append((evaluation.plan.reaction_id, admission, codes))
+        _record_evaluation=lambda ctx, evaluation, activation, admission, codes: recorded.append(
+            (evaluation.plan.reaction_id, admission, codes)
         ),
     )
     owner._admit_evaluation = lambda *args: (
@@ -130,9 +128,7 @@ async def test_entry_and_vacancy_reactions_share_channel_without_cycle_failure(
         minimum_delay_seconds=60, seed_delay_seconds=60, maximum_delay_seconds=60
     )
     change_set["edits"].append(vacancy)
-    change_set["edits"].sort(
-        key=lambda x: (x["owner_layer"], x["object_kind"], x["object_id"])
-    )
+    change_set["edits"].sort(key=lambda x: (x["owner_layer"], x["object_kind"], x["object_id"]))
     states = _states()
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
@@ -205,12 +201,8 @@ async def test_entry_and_vacancy_reactions_share_channel_without_cycle_failure(
         with connect(path) as connection:
             decisions = [
                 json.loads(blob)["fact"]["value"]["reaction_id"]
-                for (blob,) in connection.execute(
-                    "SELECT fact_bytes FROM cycle_facts_v1"
-                )
-                if json.loads(blob)["fact"]["fact_type"].startswith(
-                    "reaction.decision."
-                )
+                for (blob,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
+                if json.loads(blob)["fact"]["fact_type"].startswith("reaction.decision.")
             ]
         assert {"living_lights", "vacancy_off"} <= set(decisions)
     finally:
@@ -240,7 +232,9 @@ def test_delay_permission_requires_all_three_staged_conditions(missing):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("permission_case", ["valid", "withdrawn", "translation_unavailable"])
-async def test_vacancy_due_rechecks_permission_before_power_off(tmp_path, monkeypatch, permission_case):
+async def test_vacancy_due_rechecks_permission_before_power_off(
+    tmp_path, monkeypatch, permission_case
+):
     path = tmp_path / "vacancy.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -261,8 +255,12 @@ async def test_vacancy_due_rechecks_permission_before_power_off(tmp_path, monkey
     initial = await runtime.frozen_reaction_authority()
     reaction_id, generation_id, _ = initial.active_modes[0]
     automatic = freeze_reaction_authority(
-        ((ReactionIdentity(reaction_id, generation_id, True),
-          ReactionAuthorityState("authorized", True, True, "resident")),),
+        (
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            ),
+        ),
         initial.layer5_generation_fingerprint,
     )
 
@@ -299,6 +297,7 @@ async def test_vacancy_due_rechecks_permission_before_power_off(tmp_path, monkey
                 replace(owner._routine_plans[0], delay_permission_id="withdrawn"),
             )
         elif permission_case == "translation_unavailable":
+
             def no_translation(*args):
                 raise ValueError("translation unavailable")
 
@@ -314,14 +313,16 @@ async def test_vacancy_due_rechecks_permission_before_power_off(tmp_path, monkey
             await owner._task
         assert services.calls == (
             [("light", "turn_off", {"entity_id": "light.lamp"})]
-            if permission_case == "valid" else []
+            if permission_case == "valid"
+            else []
         )
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
             ).fetchall()
         decisions = [
-            fact["value"] for (data,) in rows
+            fact["value"]
+            for (data,) in rows
             if (fact := json.loads(data)["fact"])["fact_type"].startswith("reaction.decision.")
         ]
         assert decisions[-1]["admission"] == (
@@ -860,15 +861,21 @@ async def test_vacancy_restart_requalifies_with_full_location_sql_fact(tmp_path)
         registry, layer5_edits=decode_change_set(change_set).layer5_edits
     )
     await runtime.commit_first_start(
-        preview, actor_ref="admin", operation_id="vacancy-restart-install",
+        preview,
+        actor_ref="admin",
+        operation_id="vacancy-restart-install",
         change_set_fingerprint="vacancy-restart-edit",
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     initial = await runtime.frozen_reaction_authority()
     reaction_id, generation_id, _ = initial.active_modes[0]
     automatic = freeze_reaction_authority(
-        ((ReactionIdentity(reaction_id, generation_id, True),
-          ReactionAuthorityState("authorized", True, True, "resident")),),
+        (
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            ),
+        ),
         initial.layer5_generation_fingerprint,
     )
 
@@ -889,7 +896,8 @@ async def test_vacancy_restart_requalifies_with_full_location_sql_fact(tmp_path)
         await first.aclose()
     with connect(path) as connection:
         room_facts = [
-            fact for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
+            fact
+            for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
             if (fact := json.loads(data)["fact"])["fact_type"] == "occupancy"
             and fact["where"]["scope"] == "room"
         ]

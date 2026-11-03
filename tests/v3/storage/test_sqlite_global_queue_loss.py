@@ -48,9 +48,7 @@ def writer(path):
 def rows(path):
     with closing(sqlite3.connect(path, autocommit=True)) as connection:
         return tuple(
-            connection.execute(
-                "SELECT * FROM global_queue_loss_epochs_v1 ORDER BY epoch_id"
-            )
+            connection.execute("SELECT * FROM global_queue_loss_epochs_v1 ORDER BY epoch_id")
         )
 
 
@@ -140,16 +138,12 @@ def test_new_invalidation_may_equal_last_known_lost_instant(tmp_path):
             "later instant",
         ),
         (
-            lambda value: replace(
-                value, last_lost_at=at(7), invalidation_order=AppendOrder(5, 4)
-            ),
+            lambda value: replace(value, last_lost_at=at(7), invalidation_order=AppendOrder(5, 4)),
             "predate",
         ),
     ],
 )
-def test_changed_epoch_decision_table_rejects_invalid_transition(
-    tmp_path, candidate, error
-):
+def test_changed_epoch_decision_table_rejects_invalid_transition(tmp_path, candidate, error):
     path = tmp_path / "v3.db"
     owner = writer(path)
     owner.run(GlobalEpochWrite("epoch", marker()))
@@ -222,9 +216,7 @@ def test_new_epoch_after_closed_slot_can_advance_within_same_cycle(tmp_path):
         ("last_lost_at", "0000-00-00T00:00:00.000000+00:00"),
     ],
 )
-def test_corrupted_durable_epoch_cannot_be_used_as_an_extension_base(
-    tmp_path, column, bad_value
-):
+def test_corrupted_durable_epoch_cannot_be_used_as_an_extension_base(tmp_path, column, bad_value):
     path = tmp_path / "v3.db"
     owner = writer(path)
     owner.run(GlobalEpochWrite("epoch", marker()))

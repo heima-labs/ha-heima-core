@@ -66,9 +66,7 @@ def _stage(connection, operation, ids, expected=None, dispositions=()):
     request = ConsentAuthorityRequest(
         operation, "correlation-1", "admin-1", expected, ids, dispositions
     )
-    return WriteConsentAuthority(request, True, frozenset({"person-1"}), LINKS, WHEN)(
-        connection
-    )
+    return WriteConsentAuthority(request, True, frozenset({"person-1"}), LINKS, WHEN)(connection)
 
 
 def test_promotion_consent_disable_replay_and_stale_head():
@@ -93,18 +91,14 @@ def test_promotion_consent_disable_replay_and_stale_head():
         WHEN,
     )(connection)
     assert changed and stale.rejection_codes == ("stale_precondition",)
-    grant = _authority(
-        "set_consent", "consent-1", "resident-1", result.resulting_ref, True
-    )
+    grant = _authority("set_consent", "consent-1", "resident-1", result.resulting_ref, True)
     consent, changed = WriteReactionAuthority(grant, False, LINKS, WHEN)(connection)
     assert changed and consent.outcome == "applied"
     assert read_reaction_authority(connection, "reaction-1").household_consent is True
     disable = _authority("disable", "disable-1", "admin-1", consent.resulting_ref)
     disabled, changed = WriteReactionAuthority(disable, True, LINKS, WHEN)(connection)
     assert changed and disabled.outcome == "applied"
-    assert not read_reaction_authority(
-        connection, "reaction-1"
-    ).administrative_action_authorized
+    assert not read_reaction_authority(connection, "reaction-1").administrative_action_authorized
     assert connection.execute(
         "SELECT COUNT(*) FROM reaction_authority_transitions_v1"
     ).fetchone() == (3,)
@@ -117,9 +111,7 @@ def test_removing_consent_authority_requires_exact_disposition_and_revokes():
         _authority("promote", "promote-1", "admin-1"), True, LINKS, WHEN
     )(connection)
     granted, _ = WriteReactionAuthority(
-        _authority(
-            "set_consent", "grant-1", "resident-1", promoted.resulting_ref, True
-        ),
+        _authority("set_consent", "grant-1", "resident-1", promoted.resulting_ref, True),
         False,
         LINKS,
         WHEN,
@@ -254,9 +246,9 @@ def test_noop_consent_authority_and_unauthorized_user_change_no_history():
     grant = _authority("set_consent", "consent-1", "admin-1", consent=True)
     denied, _ = WriteReactionAuthority(grant, True, LINKS, WHEN)(connection)
     assert denied.rejection_codes == ("actor_unauthorized",)
-    assert connection.execute(
-        "SELECT COUNT(*) FROM household_consent_authority_v1"
-    ).fetchone() == (1,)
+    assert connection.execute("SELECT COUNT(*) FROM household_consent_authority_v1").fetchone() == (
+        1,
+    )
     assert connection.execute(
         "SELECT COUNT(*) FROM reaction_authority_transitions_v1"
     ).fetchone() == (0,)
@@ -286,9 +278,9 @@ def test_authority_list_validation_and_idempotent_result_shape():
     ):
         rejected, _ = _stage(connection, f"stage-{number}", ids, original.resulting_ref)
         assert rejected.rejection_codes == ("validation_failed",)
-    assert connection.execute(
-        "SELECT COUNT(*) FROM household_consent_authority_v1"
-    ).fetchone() == (1,)
+    assert connection.execute("SELECT COUNT(*) FROM household_consent_authority_v1").fetchone() == (
+        1,
+    )
 
 
 def test_only_linked_resident_in_current_authority_can_grant():
@@ -305,21 +297,19 @@ def test_only_linked_resident_in_current_authority_can_grant():
 
 def test_rejected_operation_replays_original_rejection_and_stale_precondition():
     connection = _database()
-    request = ConsentAuthorityRequest(
-        "op-1", "corr-1", "guest-1", None, ("person-1",), ()
+    request = ConsentAuthorityRequest("op-1", "corr-1", "guest-1", None, ("person-1",), ())
+    denied, changed = WriteConsentAuthority(request, False, frozenset({"person-1"}), LINKS, WHEN)(
+        connection
     )
-    denied, changed = WriteConsentAuthority(
-        request, False, frozenset({"person-1"}), LINKS, WHEN
-    )(connection)
     assert changed
     assert denied.operation_id == "op-1"
     assert denied.command_id == "stage_household_consent_authority"
     assert denied.outcome == "rejected"
     assert denied.rejection_codes == ("actor_unauthorized",)
     assert denied.readiness_codes == () and denied.resulting_ref is None
-    replay, changed = WriteConsentAuthority(
-        request, False, frozenset({"person-1"}), LINKS, WHEN
-    )(connection)
+    replay, changed = WriteConsentAuthority(request, False, frozenset({"person-1"}), LINKS, WHEN)(
+        connection
+    )
     assert not changed and replay == denied
     stale, changed = _stage(connection, "stage-stale", ("person-1",), "old-generation")
     assert changed
@@ -335,9 +325,9 @@ def test_consent_authority_requires_each_identity_field():
     for field in ("operation_id", "correlation_id", "actor_ref"):
         request = replace(base, operation_id="op-" + field)
         request = replace(request, **{field: ""})
-        result, _ = WriteConsentAuthority(
-            request, True, frozenset({"person-1"}), LINKS, WHEN
-        )(connection)
+        result, _ = WriteConsentAuthority(request, True, frozenset({"person-1"}), LINKS, WHEN)(
+            connection
+        )
         assert result.rejection_codes == ("validation_failed",)
     assert read_consent_authority(connection) == (None, ())
 
@@ -349,9 +339,7 @@ def test_retain_disposition_audits_grant_and_preserves_projection():
         _authority("promote", "promote-1", "admin-1"), True, LINKS, WHEN
     )(connection)
     granted, _ = WriteReactionAuthority(
-        _authority(
-            "set_consent", "grant-1", "resident-1", promoted.resulting_ref, True
-        ),
+        _authority("set_consent", "grant-1", "resident-1", promoted.resulting_ref, True),
         False,
         LINKS,
         WHEN,

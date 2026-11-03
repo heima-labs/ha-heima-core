@@ -128,9 +128,7 @@ class SQLiteWriterHost:
         self._writer: SQLiteTransactionWriter | None = None
         self._failed = False
 
-    def listen_outcome(
-        self, listener: Callable[[DurableWriteOutcome], None]
-    ) -> Callable[[], None]:
+    def listen_outcome(self, listener: Callable[[DurableWriteOutcome], None]) -> Callable[[], None]:
         """Publish settled mutating outcomes to off-cycle read-only consumers."""
         self._assert_loop()
         self._outcome_listeners.add(listener)

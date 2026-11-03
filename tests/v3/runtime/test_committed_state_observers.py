@@ -159,9 +159,7 @@ def test_duplicate_subscriber_id_rejected():
     hub = CommittedStateObservers()
     subscription = CommittedStateSubscription("same", KEY)
     with pytest.raises(ValueError):
-        hub.redeclare(
-            ((subscription, lambda _change: None), (subscription, lambda _change: None))
-        )
+        hub.redeclare(((subscription, lambda _change: None), (subscription, lambda _change: None)))
 
 
 def test_one_pending_delivery_is_scheduled_per_subscriber():
@@ -170,9 +168,7 @@ def test_one_pending_delivery_is_scheduled_per_subscriber():
     scheduled = []
     hub.redeclare(((CommittedStateSubscription("room", KEY), seen.append),))
     current = {KEY: SimpleNamespace(fact=fact("absent"))}
-    loop = SimpleNamespace(
-        call_soon=lambda callback, *args: scheduled.append((callback, args))
-    )
+    loop = SimpleNamespace(call_soon=lambda callback, *args: scheduled.append((callback, args)))
     with patch.object(asyncio, "get_running_loop", return_value=loop):
         hub.publish(WHEN, current.get)
         current[KEY] = SimpleNamespace(fact=fact("present"))

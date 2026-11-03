@@ -48,9 +48,7 @@ def collect_active_intake(
     )
     for sensor in inventory.sensors:
         available = read_sensor(sensor)
-        collector.record(
-            cycle_id=cycle_id, binding_id=sensor.sensor_id, available=available
-        )
+        collector.record(cycle_id=cycle_id, binding_id=sensor.sensor_id, available=available)
     for binding_id, available in other_results:
         collector.record(cycle_id=cycle_id, binding_id=binding_id, available=available)
     healthy_after = source_health()

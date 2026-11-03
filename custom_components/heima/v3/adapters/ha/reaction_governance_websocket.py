@@ -43,9 +43,7 @@ def _optional_id(value: object) -> str | None:
     return value
 
 
-def register_reaction_governance_websocket(
-    hass: object, runtime: HAStartupRuntime
-) -> None:
+def register_reaction_governance_websocket(hass: object, runtime: HAStartupRuntime) -> None:
     """Expose immediate commands; actor identity always comes from HA."""
     api = import_module("homeassistant.components.websocket_api")
 
@@ -56,9 +54,7 @@ def register_reaction_governance_websocket(
             user = connection.user
             message_id = cast(int, message["id"])
             if user is None:
-                connection.send_error(
-                    message_id, "unauthorized", "HA authentication is required"
-                )
+                connection.send_error(message_id, "unauthorized", "HA authentication is required")
                 return
             try:
                 expected = _optional_id(message["expected_authority_transition_id"])
@@ -81,16 +77,12 @@ def register_reaction_governance_websocket(
                     expected,
                     consent,
                 )
-                result = await runtime.command_reaction_authority(
-                    request, is_admin=user.is_admin
-                )
+                result = await runtime.command_reaction_authority(request, is_admin=user.is_admin)
             except ValueError as error:
                 connection.send_error(message_id, "invalid_format", str(error))
                 return
             except RuntimeError:
-                connection.send_error(
-                    message_id, "commit_failed", "Governance commit failed"
-                )
+                connection.send_error(message_id, "commit_failed", "Governance commit failed")
                 return
             connection.send_result(message_id, _result(result))
 
@@ -122,24 +114,19 @@ def register_reaction_governance_websocket(
         user = connection.user
         message_id = cast(int, message["id"])
         if user is None:
-            connection.send_error(
-                message_id, "unauthorized", "HA authentication is required"
-            )
+            connection.send_error(message_id, "unauthorized", "HA authentication is required")
             return
         try:
             person_ids = message["person_ids"]
             dispositions = message["dispositions"]
-            if type(person_ids) is not list or any(
-                type(item) is not str for item in person_ids
-            ):
+            if type(person_ids) is not list or any(type(item) is not str for item in person_ids):
                 raise ValueError("Person ids must be text")
             if type(dispositions) is not list or any(
                 type(item) is not dict
                 or set(item) != {"reaction_id", "granted_by", "disposition"}
                 or type(item["reaction_id"]) is not str
                 or type(item["granted_by"]) is not str
-                or item["disposition"]
-                not in ("retain_current_consent", "revoke_current_consent")
+                or item["disposition"] not in ("retain_current_consent", "revoke_current_consent")
                 for item in dispositions
             ):
                 raise ValueError("Consent dispositions are invalid")
@@ -154,16 +141,12 @@ def register_reaction_governance_websocket(
                     for item in dispositions
                 ),
             )
-            result = await runtime.command_consent_authority(
-                request, is_admin=user.is_admin
-            )
+            result = await runtime.command_consent_authority(request, is_admin=user.is_admin)
         except ValueError as error:
             connection.send_error(message_id, "invalid_format", str(error))
             return
         except RuntimeError:
-            connection.send_error(
-                message_id, "commit_failed", "Governance commit failed"
-            )
+            connection.send_error(message_id, "commit_failed", "Governance commit failed")
             return
         connection.send_result(message_id, _result(result))
 

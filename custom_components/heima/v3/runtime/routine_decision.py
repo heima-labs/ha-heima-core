@@ -259,7 +259,11 @@ def evaluate_routine(
             trigger = "unmatched"
     else:
         pair = next(
-            (item for item in snapshot.state_transition_inputs if item.claim_key == plan.trigger_key),
+            (
+                item
+                for item in snapshot.state_transition_inputs
+                if item.claim_key == plan.trigger_key
+            ),
             None,
         )
         if (
