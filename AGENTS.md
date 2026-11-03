@@ -37,6 +37,22 @@ requests. Therefore:
    instead of exploring alternatives; resume in a new chat after the developer answers.
 5. **Work done by Claude, not Codex:** reviews of earlier commits, answers to spec questions and
    CA4 drafting, and mechanical repository-wide edits (formatting, renaming, test-site refactors).
+6. **Economy never removes a correctness step.** Still read the code being changed, its callers
+   and its tests (principle 1), and still run every gate; save tokens on *how* you read and
+   report, not on *whether*:
+   - Do not reread a file you just edited, and do not reprint a diff you already know; use
+     `git diff --stat` to confirm scope.
+   - Full suite: `.venv-v3/bin/python -m pytest -c pytest-v3.ini -q tests/v3 | tail -1`; on
+     failure rerun only the failing ids with `--tb=short`.
+   - Gates in one command with `tail` per tool (Ruff format/check, mypy on
+     `custom_components/heima/v3`, `scripts/v3_code_economy.py --check` exit code,
+     `git diff --check`).
+   - mutmut: delete `mutants/mutmut-stats.json`, run only the changed functions by name glob,
+     count outcomes, then `mutmut show` only the survivors.
+   - Live lab: redirect `lab_session` runs to a file and print one summary line per case;
+     grep container logs by pattern with `cut -c1-200`, never dump them.
+   - Diagnose a live defect with one temporary targeted log line rather than broad code
+     reading; remove it before the commit and confirm with `git diff --stat`.
 
 ## Mandatory development principles
 
