@@ -48,6 +48,8 @@ Verified: Node 4/4; Python 4,818/4,818; Ruff format/check with `ruff-v3.toml`,
 mypy with `mypy-v3.ini` (307 modules), economy `--check`, `git diff --check`;
 module-form isolated lab showed the panel to both users, bundle HTTP 200, and
 first-start admin/non-admin session roles and null generation. No spec question.
+I6a accepted after Claude review of `4d8b131c` (2026-11-03): gates and the I6a lab re-run
+by Claude (4,818 passed, mypy 307, Node 4/4, reproducible bundle, lab passed).
 Next action: start I6b in a fresh session; do not review earlier commits here.
 
 ## Previous slice — I5 complete (I5c lab accepted 2026-11-03)
