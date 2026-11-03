@@ -63,6 +63,11 @@ one E731, both pre-existing.
 
 ## Open decisions and limitations
 
+Pending developer decision (D-I5-3, not approved): `HAActiveCycle(control=None)` default
+exists only because 46 test constructions have no HA bus; production passes the
+process-scoped ingress from `async_setup`. Alternative: make `control` required and give the
+tests a shared stand-in in `tests/v3/support/`.
+
 CA4-171 owns trusted HA manual origin before I5. Full CA4-161 Layer-4 scope/
 slot acceptance, remaining Layer-3–7 consumers, calendar diagnostics and the
 Layer-5 catalog beyond this routine remain later work. Source-age expiry has

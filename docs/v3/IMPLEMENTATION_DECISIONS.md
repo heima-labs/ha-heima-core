@@ -67,7 +67,6 @@ in `WORKING_CONTEXT.md` under "Open decisions", not here.
 |---|---|---|---|
 | D-I5-1 | The control-origin classifier reads the `State.context` of the `State` the Actuator reader already captured for the cycle; state-changed events are not buffered. A later attribute-only write with a fresh context before the cycle is covered for commands by the CA4-172 late-confirmation rule. | 2026-11-02 | developer approval (I5 decomposition) |
 | D-I5-2 | `actuator.correction` (Layer 5 §6.1) is not implemented in I5: it has no consumer before correction learning (P-13). I9 uses `actuator.manual_control`. Corrections during I7 are not recorded and cannot be reconstructed later. | 2026-11-02 | developer approval (I5 decomposition) |
-| D-I5-3 | `HAControlContextIngress` is process-scoped (created in `async_setup`, passed to each `HAActiveCycle`) so a failed self-check survives owner replacement. `HAActiveCycle(control=None)` is only for hosts without an HA bus (tests); every non-Heima edge then stays `unknown`. | 2026-11-02 | I5a implementation choice, to be reviewed by Codex |
 
 ## Established conventions
 

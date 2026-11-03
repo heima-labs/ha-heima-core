@@ -99,9 +99,7 @@ def _reader(tmp_path, *, facets=(CoreObservedFacet("power", 5),), extract=None, 
         extract=extract or (lambda state: {"power": state.state == "on"}),
         states=ha,
         ingress=ingress,
-        classify_origin=changes.get(
-            "classify_origin", lambda _state, _observation: _UNKNOWN
-        ),
+        classify_origin=changes.get("classify_origin", lambda _state, _observation: _UNKNOWN),
     )
     return reader, ha, host, runner, lease, states, events, claim, queue
 
