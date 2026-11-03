@@ -110,8 +110,11 @@ automation and script → external_automation, late dashboard → manual residen
 brightness at 0 s and 7 s → off, manual resident. Gate: 4,818 V3 passed, Ruff, mypy (306),
 economy --check; mutmut `_expected_power`/`_call_decision`/`start` 82 killed, 1 equivalent
 (unreachable non-Mapping guard, then removed under P-12).
-Open (not I5): the resting lab database restored after each session blocks the active cycle
-with "Configured Reaction has no authority projection" (seen on every restore restart).
+Resolved (not I5): the resting lab database blocked the active cycle with "Configured Reaction
+has no authority projection". It was a stale 2026-10-30 composition (I3/I4b era) with a Layer-5
+Reaction but no `reaction_configurations_v1` / authority rows, which I4c introduced on
+2026-10-31; current first-start apply writes them (I4i reads them). Fail-closed blocking is
+correct. The stale database was removed from the isolated lab; restart showed no Heima error.
 
 ## Completed slices
 
