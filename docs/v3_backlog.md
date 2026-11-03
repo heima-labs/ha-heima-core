@@ -6323,6 +6323,30 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-183 — Consent requests readable by a resident
+
+**Status:** DONE (2026-11-03; specification readiness). **Severity:** P2, blocks I6. **Origin:** Claude pre-check of I6b–I6d (2026-11-03). **References:** [Layer 8](specs/v3/layer8_administration_spec.md).
+
+**Problem.** `reactions/set_consent` needs the configuration generation and authority transition ids, exposed only by admin `objects/*`; §13 `todo` had no defined content.
+
+**Approved resolution (2026-11-03).** `todo` lists `consent_request` items with the exact `set_consent` preconditions for residents with consent authority. Overlap: uses §13's existing `todo` query, Layer 5's authority projection and §7.1.1 consent authority; no new command. See the [CA4-183 review](specs/v3/reviews/CA4-183.md); no V3 runtime test ran.
+
+#### CA4-182 — Reaction descriptor data for admin-direct forms
+
+**Status:** DONE (2026-11-03; specification readiness). **Severity:** P2, blocks I6. **Origin:** Claude pre-check of I6b–I6d (2026-11-03). **References:** [Layer 8](specs/v3/layer8_administration_spec.md).
+
+**Problem.** No §13 query exposed a descriptor's admin-direct authoring data, though §11 opens direct-staging forms per descriptor; the panel would have to copy descriptors.
+
+**Approved resolution (2026-11-03).** Query `reactions/descriptors` (admin) returns the admin-direct authoring fields of each registered descriptor with `admin_direct`. Overlap: projects existing Layer 5 `RegisteredReactionDescriptor` fields; one admin query; no new type. See the [CA4-182 review](specs/v3/reviews/CA4-182.md); no V3 runtime test ran.
+
+#### CA4-181 — Field-level object diff in the change-set preview
+
+**Status:** DONE (2026-11-03; specification readiness). **Severity:** P2, blocks I6. **Origin:** Claude pre-check of I6b–I6d (2026-11-03). **References:** [Layer 8](specs/v3/layer8_administration_spec.md).
+
+**Problem.** Layer 8 §6.3 named `ObjectDiff` ("field-level old/new values per edited object") without a shape.
+
+**Approved resolution (2026-11-03).** `ObjectDiff {owner_layer, object_kind, object_id, operation, fields}` with `FieldChange {field_path, old, new}`. Overlap: reuses CA4-180's RFC 6901 `field_path`, §6.2's `EditOperation` and the base definition fingerprints of §6.2; computed by Layer 8, no new command. See the [CA4-181 review](specs/v3/reviews/CA4-181.md); no V3 runtime test ran.
+
 #### CA4-180 — Staging errors had no field reference and no translatable code
 
 **Status:** DONE (2026-11-03; specification readiness). **Severity:** P2, blocks I6b forms. **Origin:** Codex question during I6b (2026-11-03). **References:** [Layer 0 §4.7](specs/v3/layer0_runtime_spec.md), [Layer 8 §6.2, §6.3, §12](specs/v3/layer8_administration_spec.md), [Layer 5 §4.2](specs/v3/layer5_action_reactions_spec.md).

@@ -324,7 +324,7 @@ replaces its edit.
 @dataclass(frozen=True)
 class ChangePreview:
     base_composed_generation_id: str | None   # as in ChangeSet
-    changes: tuple[ObjectDiff, ...]       # field-level old/new values per edited object
+    changes: tuple[ObjectDiff, ...]       # field-level old/new values per edited object (CA4-181)
     impact: ImpactRecord                  # Layer 0 §4.7 canonical record
     impact_fingerprint: str
     errors: tuple[StagingError, ...]      # blocking, each with its object reference (Layer 0 §4.7, CA4-180)
@@ -336,6 +336,27 @@ trial and needs promotion and consent again"), and blocking errors. A Person edi
 consent authority names the missing step ("Remove <person> from consent authority first", Layer 5
 §7.1.1) and links to that action. Preview is a slow-path
 staging run; it never mutates anything.
+
+**Object diff (CA4-181).**
+
+```python
+@dataclass(frozen=True)
+class FieldChange:
+    field_path: str                       # RFC 6901 pointer into the definition (as StagingError)
+    old: CanonicalJsonValue | None        # absent (None) for an add
+    new: CanonicalJsonValue | None        # absent (None) for a remove
+
+@dataclass(frozen=True)
+class ObjectDiff:
+    owner_layer: Literal["layer2", "layer3", "layer4", "layer5", "layer6"]
+    object_kind: str
+    object_id: str
+    operation: EditOperation
+    fields: tuple[FieldChange, ...]       # leaf fields that differ, in canonical path order
+```
+
+Layer 8 computes it from the base generation's canonical definition and the edit payload; an
+array element that differs is reported at its own index path.
 
 ### 6.4 Apply
 
@@ -983,13 +1004,14 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 | `notifications/set_preferences` | command | admin (any recipient), resident (own recipient only) | Layer 6 §5.4, rejected on a stale `revision` |
 | `household/declare` | command | admin, resident | Layer 2 §2.9 `HouseholdDeclaration` (starts now; `end` required for a planned absence), saved at once |
 | `household/end` | command | admin, resident | Layer 2 §2.9, ends one active declaration; rejected on a stale `revision` |
-| `todo` | query | resident | pending-items projection for the resident's audiences |
+| `todo` | query | resident | pending-items projection for the resident's audiences; consent requests per CA4-183 |
 | `requests/answer` | command | admin, resident (the owner's admitted actors and own checks apply: a non-resident administrator only where the owner admits `admin`, Layer 0 §5.1.3) | Layer 0 response ingress |
 | `reactions/promote`, `reactions/disable`, `reactions/set_adoption_mode` | command | admin | Layer 5 §4.2 |
 | `learning/promote_signal`, `learning/adopt_signal_artifact`, `learning/set_signal_adoption_mode` | command | admin | Layer 3 §4.9 (initial `live_signal_eligible` promotion, `adopt_pinned_signal_artifact`, `set_signal_artifact_adoption_mode`) |
 | `learning/set_lifecycle_stage` | command | admin | Layer 3 §4.7 (`set_learning_lifecycle_stage`: enter shadow, promote to `proposal_eligible`, rollback, disable) |
 | `reactions/set_consent` | command | resident with consent authority | Layer 5 §4.2 |
 | `consent_authority/stage` | command | admin | Layer 5 §4.2 |
+| `reactions/descriptors` | query | admin | Layer 5 registered descriptors with an `admin_direct` authoring mode (CA4-182) |
 | `proposals/review` | command | admin | Layer 5 §4.2 |
 | `findings/acknowledge` | command | admin | Layer-8 view state |
 | `suggestions/list` | query | admin | §6.5, computed from the active generation and HA registries |
@@ -998,6 +1020,18 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 | `map/set_user_scope` | command | admin | §9.8.1 `UserControlScope`, rejected on a stale `revision` |
 | `diagnostics` | query | admin | §14; optional `window` (`24h`, `7d`) returns the §14.1 file |
 | `subscribe` | subscription | any HA user (map overlays, layout revisions and open `house` items only without a role) | live updates of §10.3, map layout revisions and the house banner (§9.14), role-filtered |
+- **Reaction descriptors (CA4-182).** `reactions/descriptors` returns, for each registered
+  descriptor whose `authoring_modes` contain `admin_direct`, its `reaction_descriptor_id`,
+  `version`, label key (§12), `requires_household_consent`, `direct_guard_contract`,
+  `permitted_direct_envelope`, `legal_action_intents`, `delay_timer_paths` and
+  `max_actuation_members` (Layer 5 §2). Admin-direct forms are built from it; the panel holds no
+  copy of a descriptor.
+- **Consent requests in `todo` (CA4-183).** For a resident whose Person is in
+  `HouseholdConsentAuthority` (Layer 5 §7.1.1), `todo` lists each current Reaction whose
+  authority projection is `authorized_awaiting_household_consent` as
+  `{kind: "consent_request", reaction_id, display_name, configuration_generation_id,
+  authority_transition_id}`, the exact preconditions of `reactions/set_consent`. A resident
+  without consent authority gets none of these items.
 - Live updates to an open panel come from committed-state observers and the in-memory projections
   of §10.3, pushed over an HA websocket subscription; never polling.
 
