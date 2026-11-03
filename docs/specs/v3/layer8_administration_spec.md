@@ -313,7 +313,7 @@ fingerprint; `None` exactly for `add`.
 
 The change set lives in the administrator's browser session; it is not persisted or shared, and
 leaving the page warns before losing it. Each edit is validated immediately by the owning layer's
-staging validator and its errors are shown next to the field. Editing the same object again
+staging validator and its errors are shown next to the field: a `StagingError` (Layer 0 §4.7, CA4-180) with a `field_path` beside that field, one with `field_path=None` at the top of the object's form. Editing the same object again
 replaces its edit.
 
 ### 6.3 Preview
@@ -327,7 +327,7 @@ class ChangePreview:
     changes: tuple[ObjectDiff, ...]       # field-level old/new values per edited object
     impact: ImpactRecord                  # Layer 0 §4.7 canonical record
     impact_fingerprint: str
-    errors: tuple[StagingError, ...]      # blocking, each with its object reference
+    errors: tuple[StagingError, ...]      # blocking, each with its object reference (Layer 0 §4.7, CA4-180)
 ```
 
 The page shows three blocks: what changes, effects on the rest of the house (breaking and
@@ -914,7 +914,8 @@ displays or interprets a V2 export.
 ## 12. Languages and terminology (L8-C7)
 
 - No user-facing string in any language is hard-coded. Panel text, Layer-6 templates, HA entity
-  names and states, explanation sentences and error messages use translation keys.
+  names and states, explanation sentences and error messages use translation keys; a `StagingError`
+  renders as `staging_error.<code>` with its `params` (CA4-180).
 - English is the source locale. Each locale is a resource file; Initial V3 ships `en` and `it`.
   A missing locale or key falls back to `en`. A new country needs a resource file, not code.
 - The panel follows the HA user's language; notifications follow §8.2 of Layer 6.

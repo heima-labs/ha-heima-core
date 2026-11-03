@@ -1687,6 +1687,32 @@ and cause. `impact_fingerprint` is SHA-256 over RFC-8785 canonical JSON of the b
 generation id, the candidate layer fingerprints and the ordered impact entries. Staging that fails
 a layer's own validation is rejected as before and produces no impact record.
 
+**Staging errors (CA4-180).** A rejected edit or candidate reports each failure as one
+`StagingError`; no free text crosses this boundary:
+
+```python
+StagingErrorCode = Literal[
+    "required", "invalid_type", "invalid_value", "out_of_range",
+    "unknown_reference", "duplicate", "conflict", "unsupported",
+]
+
+@dataclass(frozen=True)
+class StagingError:
+    owner_layer: Literal["layer2", "layer3", "layer4", "layer5", "layer6"]
+    object_kind: str                     # the edit's object_kind (Layer 8 §6.2)
+    object_id: str
+    field_path: str | None               # RFC 6901 JSON Pointer into the edit payload
+    code: StagingErrorCode
+    params: Mapping[str, str | int | float | bool]   # closed per code, never free text
+```
+
+`field_path` names the one payload field the failure concerns; `None` means the whole object or
+several fields. The vocabulary is closed and owned here; a new code is a specification change.
+`params` carry values such as `min`, `max` or `reference_kind`, never a sentence. For a Layer-5
+staging contribution the `GovernanceCommandResult` still reports `validation_failed` (Layer 5
+§4.2); its `StagingError`s give the detail beneath it. Each owning layer's validator reports at
+least the first failure of each edit in this form.
+
 **Confirmation.** Every commit command carries its base `composed_generation_id`, or `None`
 exactly when no manifest is active (first start). The base is always compared with the active
 generation, whatever the impact record: a different base, including `None` once a manifest exists,

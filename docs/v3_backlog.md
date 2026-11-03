@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-180 — Staging errors had no field reference and no translatable code
+
+**Status:** DONE (2026-11-03; specification readiness). **Severity:** P2, blocks I6b forms. **Origin:** Codex question during I6b (2026-11-03). **References:** [Layer 0 §4.7](specs/v3/layer0_runtime_spec.md), [Layer 8 §6.2, §6.3, §12](specs/v3/layer8_administration_spec.md), [Layer 5 §4.2](specs/v3/layer5_action_reactions_spec.md).
+
+**Problem.** Layer 8 §6.3 names `StagingError` ("each with its object reference") but no layer defined it. Without a field reference §6.2's "next to the field" cannot be met, and without a code §12's translated error messages cannot.
+
+**Approved resolution (2026-11-03).** Layer 0 §4.7 defines `StagingError {owner_layer, object_kind, object_id, field_path, code, params}`: `field_path` an RFC 6901 pointer into the edit payload or `None` for the whole object or several fields; `code` from the closed `StagingErrorCode` vocabulary (`required`, `invalid_type`, `invalid_value`, `out_of_range`, `unknown_reference`, `duplicate`, `conflict`, `unsupported`); `params` closed scalars, never text. Used by `change_set/validate_edit` and preview; the panel renders `staging_error.<code>`. Layer 5's `validation_failed` stays, detailed by these errors. Rejected: top-of-form only (changes §6.2), per-layer vocabularies, free-text messages (§12). See the [CA4-180 review](specs/v3/reviews/CA4-180.md); no V3 runtime test ran.
+
 #### CA4-179 — A guard profile had no stable panel address
 
 **Status:** DONE (2026-11-03; specification readiness). **Severity:** P3, blocks I6b. **Origin:** Codex question during I6b (2026-11-03). **References:** [Layer 8 §5.1, §6.2](specs/v3/layer8_administration_spec.md), [Layer 5 `ReactionGuardProfile`](specs/v3/layer5_action_reactions_spec.md).
