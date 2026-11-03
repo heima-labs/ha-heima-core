@@ -2,7 +2,7 @@
 
 Current state only. Update this file before a long step or handoff; preserve accurate
 verified gates. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `0448a47d`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `6f3cbac4`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-02
@@ -50,11 +50,9 @@ module-form isolated lab showed the panel to both users, bundle HTTP 200, and
 first-start admin/non-admin session roles and null generation. No spec question.
 I6a accepted after Claude review of `4d8b131c` (2026-11-03): gates and the I6a lab re-run
 by Claude (4,818 passed, mypy 307, Node 4/4, reproducible bundle, lab passed).
-I6b blocked on a specification question (2026-11-03): Layer 8 §6.2 and D-I6-4 include
-`guard_profile` in the Automations lists/forms, but the panel address table has only
-`reaction` and `proposal` types under `/heima/automations`. What stable address should
-open a guard profile, and should §5.1 add `/heima/automations/guard_profile/<id>`?
-No I6b code or tests were changed; resume this slice after the address is approved.
+I6b question answered by CA4-179 (planning `6f3cbac4`, developer-approved 2026-11-03): §5.1
+`automations` gains `guard_profile` → `guard_profile_id`, i.e.
+`/heima/automations/guard_profile/<id>` (list without id). Resume I6b with it.
 
 ## Previous slice — I5 complete (I5c lab accepted 2026-11-03)
 
