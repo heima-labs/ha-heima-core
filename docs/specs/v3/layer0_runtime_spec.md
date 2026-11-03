@@ -2046,8 +2046,11 @@ The first valid observation after an observation break is a baseline under §5.1
 reaches this table. Rule 5 covers wall switches on smart relays, remotes bound directly to a device,
 bridge-side dimmers and vendor apps, without any per-integration binding. Accepted residual risks:
 vendor-side schedules or cloud automations also satisfy rule 5, and a device confirming a command
-after more than 120 s is taken for a physical control. Both can only produce learning evidence, whose
-output is an administrator-reviewed, resident-consented proposal, never an action. A self-check
+after more than 120 s is taken for a physical control. A third (CA4-176): an integration that
+deliberately reuses an older context with no user and no parent, after its call has left the
+120 s memory, also satisfies rule 5; HA core gives every entity write after its 5 s context window
+a fresh context, so only such deliberate reuse can produce it. All three can only produce learning
+evidence, whose output is an administrator-reviewed, resident-consented proposal, never an action. A self-check
 failure (condition 5 above) disables rule 5 together with the direct-command proof, so both fall
 back to `unknown`.
 

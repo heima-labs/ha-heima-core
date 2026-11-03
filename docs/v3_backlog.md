@@ -6323,13 +6323,21 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-176 — An expired reused context could reach physical rule 5
+
+**Status:** DONE (2026-11-03; specification readiness). **Severity:** P3. **Origin:** Codex question during I5b (2026-11-03). **References:** [Layer 0 §5.1.1](specs/v3/layer0_runtime_spec.md).
+
+**Problem.** An edge whose context has no user and no parent, and whose call has left the 120 s memory, satisfies rule 5 and reads as `physical`. HA core gives every entity write after its 5 s window a fresh context, so this needs an integration that deliberately reuses an old context.
+
+**Approved resolution (2026-11-03).** Accepted residual risk, declared next to the CA4-172 ones; no behavior change. Rejected: requiring a fresh context by reading the creation time from the ULID context id, with a self-check on Heima's own contexts (depends on an undocumented id format for a case HA core does not produce). Overlap: none; text only. See the [CA4-176 review](specs/v3/reviews/CA4-176.md); no V3 runtime test ran.
+
 #### CA4-175 — Rule 3 had no call-context facts for the direct-command proof
 
 **Status:** DONE (2026-11-03; specification readiness). **Severity:** P2, blocks the I5b rule-3 branch. **Origin:** Codex question during I5b (2026-11-03). **References:** [Layer 0 §5, §5.1.1](specs/v3/layer0_runtime_spec.md).
 
 **Problem.** Rule 3 applies rule 2 to the claimed call's context, but the CA4-173 record stores neither the context's user nor its parent, nor whether the call was the first of its context.
 
-**Approved resolution (2026-11-03).** Each queued call records `has_parent`, `first_of_context` and an actor class (`no_user`, `system_user`, or `user` with the §5 `UserActor`: Person role plus HA admin flag), derived when the call is observed. Heima needs the role, not the identity: only `resident`/`physical` controls are resident evidence. The HA user id is discarded after derivation and is never held in the queue, facts, diagnostics or logs; an asynchronous lookup may keep it only until the next cycle. Rejected: retaining the HA user id for 120 s (identity is not needed). Overlap: reuses the §5 `UserActor`/`ControlActor` derivation and extends the CA4-173/174 record; no new type. Still open (separate issue): an edge reusing an expired context with no user and no parent reaching rule 5. See the [CA4-175 review](specs/v3/reviews/CA4-175.md); no V3 runtime test ran.
+**Approved resolution (2026-11-03).** Each queued call records `has_parent`, `first_of_context` and an actor class (`no_user`, `system_user`, or `user` with the §5 `UserActor`: Person role plus HA admin flag), derived when the call is observed. Heima needs the role, not the identity: only `resident`/`physical` controls are resident evidence. The HA user id is discarded after derivation and is never held in the queue, facts, diagnostics or logs; an asynchronous lookup may keep it only until the next cycle. Rejected: retaining the HA user id for 120 s (identity is not needed). Overlap: reuses the §5 `UserActor`/`ControlActor` derivation and extends the CA4-173/174 record; no new type. The expired-context case is CA4-176. See the [CA4-175 review](specs/v3/reviews/CA4-175.md); no V3 runtime test ran.
 
 #### CA4-174 — Rule 3 late confirmation had no consistency rule
 
