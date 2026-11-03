@@ -2,7 +2,7 @@
 
 from lab_session import lab_session
 
-SCENARIO = r'''
+SCENARIO = r"""
 async def scenario(args, session, connect):
     admin = await connect(args["admin"])
     resident = await connect(args["resident"])
@@ -21,7 +21,7 @@ async def scenario(args, session, connect):
         body = await response.read()
         assert b"heima-v3-panel" in body
     return {"panels": "both", "bundle": 200, "session": "admin and non-admin first start"}
-'''
+"""
 
 if __name__ == "__main__":
     with lab_session(prefix="heima-i6a") as lab:

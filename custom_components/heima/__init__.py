@@ -81,9 +81,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
     hass.data["heima_automation"] = automation
     health = HealthProjection()
     hass.data["heima_health"] = health
-    unsubscribe_outcome = runtime.writer_host.listen_outcome(
-        health.record_write_outcome
-    )
+    unsubscribe_outcome = runtime.writer_host.listen_outcome(health.record_write_outcome)
     health.rebuild(manifest_active=runtime.active_composition is not None)
 
     discovery = import_module("homeassistant.helpers.discovery")
@@ -108,9 +106,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
             _LOGGER.exception("Heima V3 automation-state projection failed")
 
     def on_reaction_authority() -> None:
-        hass.loop.call_soon_threadsafe(
-            lambda: asyncio.create_task(refresh_automation())
-        )
+        hass.loop.call_soon_threadsafe(lambda: asyncio.create_task(refresh_automation()))
 
     unsubscribe_authority = runtime.listen_reaction_authority(on_reaction_authority)
 
@@ -136,9 +132,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
                                 occupancy.activate(preview, owner.committed_states)
                                 owner.start()
                         except Exception:
-                            _LOGGER.exception(
-                                "Heima V3 active HA cycle replacement failed"
-                            )
+                            _LOGGER.exception("Heima V3 active HA cycle replacement failed")
 
                     asyncio.create_task(replace())
             except Exception:

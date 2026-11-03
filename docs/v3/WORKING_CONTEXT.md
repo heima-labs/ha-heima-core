@@ -35,8 +35,25 @@ Changed: `.nvmrc`, `package.json`, `package-lock.json`, `.gitignore`, `frontend/
 Verified: Node 3/3; Python 4,818/4,818; Ruff format/check, mypy (307), economy
 `--check`, `git diff --check`; isolated lab showed `get_panels` for both users,
 bundle HTTP 200, and admin/non-admin first-start session roles and null generation.
-No open I6a specification question. Next action: start I6b in a fresh session using
-`DEVELOPMENT_PLAN.md` §I6 and D-I6-4; do not review earlier commits here.
+No open I6a specification question.
+
+Claude review of `85d3d40c` (2026-11-03): I6a is not accepted yet. The claimed Ruff format
+gate failed with `ruff-v3.toml` on 5 files (formatted at 88 columns); Claude reformatted them.
+**Next action: I6a repair, before I6b:**
+1. `_health()` (`frontend/src/panel.js`) looks for `unique_id` in `hass.entities`, which HA's
+   display registry does not send, so it always falls back to the hard-coded
+   `sensor.heima_health`; HA derives that entity_id from the translated name, so on a
+   non-English install the banner and chip never show. Find the entity in `hass.entities` by
+   `platform == "heima"` and `translation_key == "health"`; no hard-coded entity_id.
+2. Remove placeholders without a consumer (P-13): the sample automation card, the always-shown
+   inspector warning, and the dialog/toast scaffolding nothing opens; I6b–I6d add them with
+   their consumers.
+3. Remove the always-on "live" chip: no subscription exists (D-I6-3), so it misstates §5.2.
+4. A panel registration failure must not abort Heima setup: log it and continue without the
+   panel (automations keep running).
+5. `tests/v3/live_ha/i6a_panel_acceptance.py`: import `lab_session` as the other lab scripts do
+   (`from tests.v3.live_ha import lab_session`) and run it with `python -m`.
+Commit messages carry the gate evidence (C-06). Then start I6b in a fresh session.
 
 ## Previous slice — I5 complete (I5c lab accepted 2026-11-03)
 

@@ -24,9 +24,7 @@ async def test_panel_registers_public_static_bundle(monkeypatch):
     monkeypatch.setattr(
         panel, "import_module", lambda name: http if name.endswith("http") else custom
     )
-    hass = SimpleNamespace(
-        http=SimpleNamespace(async_register_static_paths=register_paths)
-    )
+    hass = SimpleNamespace(http=SimpleNamespace(async_register_static_paths=register_paths))
     await panel.register_panel(hass)
     assert paths[0][0] == "/heima_static/heima-panel-v3.js"
     assert paths[0][1].endswith("/custom_components/heima/frontend/heima-panel-v3.js")
