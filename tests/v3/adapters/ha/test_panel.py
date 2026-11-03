@@ -1,0 +1,35 @@
+"""The packaged panel is public and uses only its committed bundle."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from custom_components.heima.v3.adapters.ha import panel
+
+
+@pytest.mark.asyncio
+async def test_panel_registers_public_static_bundle(monkeypatch):
+    paths = []
+    panels = []
+
+    async def register_paths(configs):
+        paths.extend(configs)
+
+    http = SimpleNamespace(StaticPathConfig=lambda *args: args)
+
+    async def register_panel(*args, **kwargs):
+        panels.append((args, kwargs))
+
+    custom = SimpleNamespace(async_register_panel=register_panel)
+    monkeypatch.setattr(
+        panel, "import_module", lambda name: http if name.endswith("http") else custom
+    )
+    hass = SimpleNamespace(
+        http=SimpleNamespace(async_register_static_paths=register_paths)
+    )
+    await panel.register_panel(hass)
+    assert paths[0][0] == "/heima_static/heima-panel-v3.js"
+    assert paths[0][1].endswith("/custom_components/heima/frontend/heima-panel-v3.js")
+    assert panels[0][1]["frontend_url_path"] == "heima"
+    assert panels[0][1]["module_url"] == paths[0][0]
+    assert panels[0][1]["require_admin"] is False

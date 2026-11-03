@@ -74,6 +74,7 @@ async def test_session_uses_authenticated_ha_admin_and_no_client_role(monkeypatc
                 "ha_user_id": "ha-admin",
                 "actor": {"household_role": "none", "ha_admin": True},
                 "roles": ["administrator"],
+                "composed_generation_id": None,
                 "person_id": None,
                 "recipient_id": None,
                 "consent_authority": False,
@@ -83,6 +84,7 @@ async def test_session_uses_authenticated_ha_admin_and_no_client_role(monkeypatc
     non_admin = _Connection(SimpleNamespace(id="ha-guest", is_admin=False))
     await handler(hass, non_admin, {"id": 8, "role": "administrator"})
     assert non_admin.results[0][1]["roles"] == []
+    assert non_admin.results[0][1]["composed_generation_id"] is None
     assert non_admin.results[0][1]["actor"] == {
         "household_role": "none",
         "ha_admin": False,
@@ -118,7 +120,12 @@ async def test_session_resolves_staged_resident_and_explicit_consent_authority(
         return ("person-1",)
 
     active = SimpleNamespace(
-        registry=SimpleNamespace(persons=SimpleNamespace(by_user_id={"resident-1": person}))
+        registry=SimpleNamespace(
+            persons=SimpleNamespace(by_user_id={"resident-1": person})
+        ),
+        producers=SimpleNamespace(
+            manifest=SimpleNamespace(composed_generation_id="generation-1")
+        ),
     )
     runtime = SimpleNamespace(
         stored_composition=object(),
@@ -130,6 +137,7 @@ async def test_session_resolves_staged_resident_and_explicit_consent_authority(
     await api.commands[0][1](object(), connection, {"id": 5})
     result = connection.results[0][1]
     assert result["roles"] == ["resident"]
+    assert result["composed_generation_id"] == "generation-1"
     assert result["actor"] == {"household_role": "resident", "ha_admin": False}
     assert result["person_id"] == "person-1"
     assert result["consent_authority"] is True
@@ -150,7 +158,9 @@ class _ControlIngress:
 
 
 @pytest.mark.asyncio
-async def test_ha_setup_registers_session_and_closes_failed_registration(monkeypatch, tmp_path):
+async def test_ha_setup_registers_session_and_closes_failed_registration(
+    monkeypatch, tmp_path
+):
     const = ModuleType("homeassistant.const")
     const.EVENT_HOMEASSISTANT_STOP = "stop"
     const.EVENT_HOMEASSISTANT_STARTED = "started"
@@ -163,7 +173,9 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
             self.closed = False
             self.stored_composition = None
             self.active_composition = None
-            self.writer_host = SimpleNamespace(listen_outcome=lambda _listener: lambda: None)
+            self.writer_host = SimpleNamespace(
+                listen_outcome=lambda _listener: lambda: None
+            )
             self.active_listener = None
 
         def listen_active_composition(self, listener):
@@ -181,7 +193,9 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
         return runtime
 
     monkeypatch.setattr(heima, "start_ha_runtime", start)
-    monkeypatch.setattr(heima, "restage_first_start_composition", lambda hass, owner: None)
+    monkeypatch.setattr(
+        heima, "restage_first_start_composition", lambda hass, owner: None
+    )
     registered = []
     monkeypatch.setattr(
         heima,
@@ -209,6 +223,11 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
         "register_reaction_governance_websocket",
         lambda hass, owner: registered.append(owner),
     )
+
+    async def panel(_hass):
+        return None
+
+    monkeypatch.setattr(heima, "register_panel", panel)
     scheduled = []
     started = []
 
@@ -226,7 +245,9 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
 
     monkeypatch.setattr(heima, "HAActiveCycle", FakeCycle)
     control_ingress = _ControlIngress()
-    monkeypatch.setattr(heima.HAControlContextIngress, "for_hass", lambda _hass: control_ingress)
+    monkeypatch.setattr(
+        heima.HAControlContextIngress, "for_hass", lambda _hass: control_ingress
+    )
     monkeypatch.setattr(heima.OccupancyEntityFeed, "activate", lambda *_args: None)
     monkeypatch.setattr(heima.ReactionAutomationFeed, "activate", lambda *_args: None)
     hass = SimpleNamespace(
@@ -291,17 +312,26 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
         "register_reaction_governance_websocket",
     ):
         monkeypatch.setattr(heima, name, lambda hass, owner: None)
+
+    async def panel(_hass):
+        return None
+
+    monkeypatch.setattr(heima, "register_panel", panel)
     listeners = {}
     hass = SimpleNamespace(
         config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
         bus=SimpleNamespace(
-            async_listen_once=lambda event, callback: listeners.setdefault(event, callback)
+            async_listen_once=lambda event, callback: listeners.setdefault(
+                event, callback
+            )
         ),
         data={},
         states=SimpleNamespace(get=lambda _entity_id: None),
         is_running=False,
     )
-    monkeypatch.setattr(heima.HAControlContextIngress, "for_hass", lambda _hass: _ControlIngress())
+    monkeypatch.setattr(
+        heima.HAControlContextIngress, "for_hass", lambda _hass: _ControlIngress()
+    )
     assert await heima.async_setup(hass, {})
     assert restaged == []
     await listeners["started"](None)

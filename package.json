@@ -1,0 +1,13 @@
+{
+  "name": "heima-v3-panel",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node frontend/build.js",
+    "test": "node --test frontend/test/*.test.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "lit": "3.3.1"
+  }
+}

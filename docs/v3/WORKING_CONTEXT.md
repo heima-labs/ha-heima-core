@@ -22,19 +22,21 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Next slice — I6a (approved 2026-11-03)
+## Current slice — I6a complete (2026-11-03)
 
-Answered by CA4-178 (planning `0448a47d`, developer-approved 2026-11-03): the `session`
-result also carries `composed_generation_id: str | None` with CA4-167's meaning. With `None`,
-administrators get "Start setup" and every other user the §5.2 "not set up yet" notice in the
-public register (at first start no Person exists, so no one is `resident`). I6a adds the field
-to `session` (no new command, D-I6-3 holds). Acceptance: Layer 8 §16 first start.
-
-I6 slices I6a–I6e and decisions D-I6-1..5 are in `DEVELOPMENT_PLAN.md` §I6 and
-`IMPLEMENTATION_DECISIONS.md`. Spec digest for I6a: Layer 8 §4 (roles via `session`), §5.1
-(addresses), §5.2 (panel states, reduced), §12 (translation keys, `en`/`it`, literal-string test),
-§13 (Lit custom panel served by the integration, no CDN). The mockup is the claude.ai artifact "Mappa Heima"
-(not readable from Codex); D-I6-5 is the binding summary of what I6 takes from it.
+CA4-178 (planning `0448a47d`) added public `composed_generation_id` to `session`.
+`None` drives first-start UI: admin sees Start setup, any other user sees the public
+not-set-up notice. I6a added the bundled Lit panel and HA registration, address and
+state modules, en/it resources, and the resource-literal test. No backend command or
+editing form was added. The disabled Start setup control is a placeholder for I6d.
+Changed: `.nvmrc`, `package.json`, `package-lock.json`, `.gitignore`, `frontend/`,
+`custom_components/heima/frontend/`, `custom_components/heima/__init__.py`,
+`v3/adapters/ha/{panel,session_websocket}.py`, session/panel unit tests, I6a lab test.
+Verified: Node 3/3; Python 4,818/4,818; Ruff format/check, mypy (307), economy
+`--check`, `git diff --check`; isolated lab showed `get_panels` for both users,
+bundle HTTP 200, and admin/non-admin first-start session roles and null generation.
+No open I6a specification question. Next action: start I6b in a fresh session using
+`DEVELOPMENT_PLAN.md` §I6 and D-I6-4; do not review earlier commits here.
 
 ## Previous slice — I5 complete (I5c lab accepted 2026-11-03)
 

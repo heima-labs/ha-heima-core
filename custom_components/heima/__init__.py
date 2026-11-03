@@ -9,12 +9,13 @@ from pathlib import Path
 from typing import Protocol, cast
 
 from .v3.adapters.ha.active_cycle import HAActiveCycle
-from .v3.adapters.ha.control_context_ingress import HAControlContextIngress
 from .v3.adapters.ha.apply_websocket import register_apply_websocket
 from .v3.adapters.ha.binding_reader import HAStateRegistry
 from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocket
+from .v3.adapters.ha.control_context_ingress import HAControlContextIngress
 from .v3.adapters.ha.object_websocket import register_object_websocket
 from .v3.adapters.ha.occupancy_entities import OccupancyEntityFeed
+from .v3.adapters.ha.panel import register_panel
 from .v3.adapters.ha.preview_websocket import register_preview_websocket
 from .v3.adapters.ha.reaction_entities import ReactionAutomationFeed
 from .v3.adapters.ha.reaction_governance_websocket import (
@@ -67,6 +68,12 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         await runtime.aclose()
         _LOGGER.exception("Heima V3 websocket registration failed")
         return False
+    try:
+        await register_panel(hass)
+    except Exception:
+        await runtime.aclose()
+        _LOGGER.exception("Heima V3 panel registration failed")
+        return False
     hass.data[DOMAIN] = runtime
     occupancy = OccupancyEntityFeed()
     hass.data["heima_occupancy"] = occupancy
@@ -74,7 +81,9 @@ async def async_setup(hass: _Hass, config: object) -> bool:
     hass.data["heima_automation"] = automation
     health = HealthProjection()
     hass.data["heima_health"] = health
-    unsubscribe_outcome = runtime.writer_host.listen_outcome(health.record_write_outcome)
+    unsubscribe_outcome = runtime.writer_host.listen_outcome(
+        health.record_write_outcome
+    )
     health.rebuild(manifest_active=runtime.active_composition is not None)
 
     discovery = import_module("homeassistant.helpers.discovery")
@@ -99,7 +108,9 @@ async def async_setup(hass: _Hass, config: object) -> bool:
             _LOGGER.exception("Heima V3 automation-state projection failed")
 
     def on_reaction_authority() -> None:
-        hass.loop.call_soon_threadsafe(lambda: asyncio.create_task(refresh_automation()))
+        hass.loop.call_soon_threadsafe(
+            lambda: asyncio.create_task(refresh_automation())
+        )
 
     unsubscribe_authority = runtime.listen_reaction_authority(on_reaction_authority)
 
@@ -125,7 +136,9 @@ async def async_setup(hass: _Hass, config: object) -> bool:
                                 occupancy.activate(preview, owner.committed_states)
                                 owner.start()
                         except Exception:
-                            _LOGGER.exception("Heima V3 active HA cycle replacement failed")
+                            _LOGGER.exception(
+                                "Heima V3 active HA cycle replacement failed"
+                            )
 
                     asyncio.create_task(replace())
             except Exception:
@@ -170,7 +183,8 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         for unsubscribe in unsubscribers:
             unsubscribe()
         automation_unsubscribers = cast(
-            "list[Callable[[], None]]", hass.data.pop("heima_automation_unsubscribe", [])
+            "list[Callable[[], None]]",
+            hass.data.pop("heima_automation_unsubscribe", []),
         )
         for unsubscribe in automation_unsubscribers:
             unsubscribe()
