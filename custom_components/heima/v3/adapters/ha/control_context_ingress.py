@@ -87,15 +87,14 @@ class HAControlContextIngress:
 
     def on_call_service(self, event: Any) -> None:
         """Capture bounded call facts at the HA event boundary."""
-        context = getattr(event, "context", None)
-        context_id = getattr(context, "id", None)
-        if type(context_id) is str and context_id in self._awaiting:
+        # HA core gives every Event a Context, data and time_fired; a call_service event
+        # fired by another integration can still carry a malformed payload.
+        context = event.context
+        context_id = context.id
+        if context_id in self._awaiting:
             self._awaiting[context_id] = True
-        data = getattr(event, "data", None)
-        fired = getattr(event, "time_fired", None)
-        if type(context_id) is not str or not isinstance(data, Mapping) or fired is None:
-            return
-        fired_at = fired.timestamp()
+        data = event.data
+        fired_at = event.time_fired.timestamp()
         self._expire_calls(fired_at)
         domain = data.get("domain")
         service = data.get("service")
@@ -105,9 +104,11 @@ class HAControlContextIngress:
         targets = self._explicit_targets(service_data)
         heima = context_id in self._heima
         first = not heima and context_id not in self._first_calls
+        if not first and not targets:
+            return  # rules 2 and 3 read only first calls and registered-target calls
         self._next_call_id += 1
         call_id = self._next_call_id
-        user_id = getattr(context, "user_id", None)
+        user_id = context.user_id
         actor_class: ActorClass = "no_user" if user_id is None else "system_user"
         call = CallFact(
             call_id,
@@ -116,7 +117,7 @@ class HAControlContextIngress:
             domain,
             service,
             targets,
-            getattr(context, "parent_id", None) is not None,
+            context.parent_id is not None,
             first,
             actor_class,
             None,
@@ -138,14 +139,13 @@ class HAControlContextIngress:
         ):
             return
         expected_powers: dict[str, Power | None] = {}
-        for entity_id in targets:
+        for entity_id in sorted(targets):
             queue = self._queue_for(entity_id)
-            previous = self._calls[queue[-1]].expected_powers[entity_id] if queue else None
-            if not queue:
+            if queue:
+                previous = self._calls[queue[-1]].expected_powers[entity_id]
+            else:
                 state = self._states.get(entity_id)
-                previous = (
-                    state.state if state is not None and state.state in ("on", "off") else None
-                )
+                previous = None if state is None else state.state
             expected = self._expected_power(service, previous)
             if expected is not None and expected == previous:
                 continue
@@ -237,14 +237,30 @@ class HAControlContextIngress:
         )
         return edge_context, tuple(self._calls[item] for item in self._queue_for(entity_id))
 
-    def consume(self, call_id: int, entity_id: str) -> None:
+    def consume(self, call_id: int, entity_id: str, power: Power) -> None:
+        """Consume the explaining call; under rule 2 that is its context's queued call."""
         call = self._calls.get(call_id)
         if call is None:
             return
         self._calls[call_id] = replace(call, consumed_entities=call.consumed_entities | {entity_id})
         queue = self._queues.get(entity_id)
-        if queue is not None and call_id in queue:
-            queue.remove(call_id)
+        if queue is None:
+            return
+        queued = (
+            call_id
+            if call_id in queue
+            else next(
+                (
+                    item
+                    for item in queue
+                    if self._calls[item].context_id == call.context_id
+                    and self._calls[item].expected_powers[entity_id] == power
+                ),
+                None,
+            )
+        )
+        if queued is not None:
+            queue.remove(queued)
             if not queue:
                 del self._queues[entity_id]
 
@@ -258,14 +274,14 @@ class HAControlContextIngress:
             for call in pending
             if call.heima
             and call.expected_powers[entity_id] == power
-            and 0 <= edge_at - call.fired_at <= HEIMA_CONTEXT_RETENTION_SECONDS
+            and call.fired_at <= edge_at  # edge_evidence already expired calls past 120 s
         )
         matching_context = next(
             (call for call in consistent if call.context_id == context_id), None
         )
         claimed = matching_context or (consistent[0] if consistent else None)
         if claimed is not None:
-            self.consume(claimed.call_id, entity_id)
+            self.consume(claimed.call_id, entity_id, power)
 
     def mint_heima_context(self) -> Any:
         """A fresh context with no user and no parent for one Heima ApplyCall."""

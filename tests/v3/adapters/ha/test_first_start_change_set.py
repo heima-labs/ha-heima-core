@@ -1,5 +1,6 @@
 """One first-install edit set stages cross-referenced Layer-2 declarations."""
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -225,7 +226,11 @@ def test_physical_room_fusion_rejects_missing_sensor_input():
 
 
 def _states():
-    lamp = SimpleNamespace(state="off", attributes={"friendly_name": "Lamp"})
+    lamp = SimpleNamespace(
+        state="off",
+        attributes={"friendly_name": "Lamp"},
+        last_changed=datetime(2026, 1, 1, tzinfo=UTC),
+    )
     motion = SimpleNamespace(state="off", attributes={})
     items = {
         "light.lamp": lamp,

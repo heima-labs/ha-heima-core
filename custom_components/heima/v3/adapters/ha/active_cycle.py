@@ -216,33 +216,24 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         heima = self._control.is_heima_context(context_id) or self._apply.expects(
             key, observation.observed_facets
         )
-        if heima:
-            last_changed = getattr(state, "last_changed", None)
-            if last_changed is not None:
-                self._control.consume_matching_heima(
-                    context_id,
-                    self._actuator_entities[observation.actuator_id],
-                    cast(Power, state.state),
-                    last_changed.timestamp(),
-                )
-            return VerifiedObservationOrigin("heima", "none"), None
         entity_id = self._actuator_entities[observation.actuator_id]
-        last_changed = getattr(state, "last_changed", None)
-        if last_changed is None and self._control.enabled:
-            return VerifiedObservationOrigin("unknown", "none"), None
-        edge_at = last_changed.timestamp() if last_changed is not None else 0.0
+        power = cast(Power, state.state)
+        edge_at = state.last_changed.timestamp()
+        if heima:
+            self._control.consume_matching_heima(context_id, entity_id, power, edge_at)
+            return VerifiedObservationOrigin("heima", "none"), None
         edge_context, pending = self._control.edge_evidence(context, entity_id, edge_at)
         decision = classify_manual_origin(
             heima=False,
             ingress_enabled=self._control.enabled,
             entity_id=entity_id,
-            new_power=cast(Power, state.state),
+            new_power=power,
             edge_at=edge_at,
             context=edge_context,
             pending=pending,
         )
         if decision.consumed_call_id is not None:
-            self._control.consume(decision.consumed_call_id, entity_id)
+            self._control.consume(decision.consumed_call_id, entity_id, power)
         return decision.origin, decision.user_actor
 
     def _record_manual_ingress_failure(self, apply_step_id: str, when: EvidenceInstant) -> None:

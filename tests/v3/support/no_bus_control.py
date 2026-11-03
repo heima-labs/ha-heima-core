@@ -1,6 +1,7 @@
 """Control ingress stand-in for HA cycle tests without a Home Assistant event bus."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from itertools import count
 from types import SimpleNamespace
 
@@ -61,3 +62,16 @@ class NoBusControlIngress(HAControlContextIngress):
         self, context_id: object, entity_id: str, power: Power, edge_at: float
     ) -> None:
         pass
+
+
+def call_service_event(
+    context: object,
+    data: Mapping[str, object] | None = None,
+    time_fired: datetime | None = None,
+) -> SimpleNamespace:
+    """An HA `call_service` Event: core always sets context, data and time_fired."""
+    return SimpleNamespace(
+        context=context,
+        data={} if data is None else data,
+        time_fired=datetime.now(UTC) if time_fired is None else time_fired,
+    )

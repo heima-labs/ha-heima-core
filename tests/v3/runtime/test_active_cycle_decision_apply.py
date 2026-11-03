@@ -43,7 +43,7 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     _states,
     stage_first_start_change_set,
 )
-from tests.v3.support.no_bus_control import NoBusControlIngress
+from tests.v3.support.no_bus_control import NoBusControlIngress, call_service_event
 
 
 def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
@@ -1058,7 +1058,7 @@ async def test_heima_confirmation_is_heima_origin_and_self_check_failure_is_diag
     class Services:
         async def async_call(self, domain, service, data, *, blocking, return_response, context):
             if observed:
-                control.on_call_service(SimpleNamespace(context=context))
+                control.on_call_service(call_service_event(context))
             lamp = states.get("light.lamp")
             lamp.state = "on"
             lamp.context = context if edge_context == "heima" else SimpleNamespace(id="device")

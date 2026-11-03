@@ -81,13 +81,12 @@ missing test import, `ruff-v3.toml` reformatting and D1 (developer-approved: `tu
 always expects `on`, per CA4-174; brightness 0 is no longer ambiguous). The two gaps sent
 to the developer are closed by CA4-175 (queued calls keep parent/first-call/actor) and
 CA4-176 (reused context past 120 s reaching rule 5 is accepted). Gate: 4,791 V3 passed,
-Ruff, mypy (306 files), economy --check passed. Open I5b review findings (Claude):
-(a) rule 2 consumes only the context's first call, so a same-context queued `light.*` call
-keeps blocking rule 5 for 120 s; (b) every `call_service` is retained 120 s, keep only
-first-call records and registered-target calls; (c) `edge_at = 0.0` fallback in
-`_classify_origin` when `last_changed` is missing; (d) internal `ValueError` guards in
-`DivergenceHold.observe` (P-12) inflate the 102 survivors. I5b-2 done: classifier mutmut 89/89 killed, edge-before-call boundary and
-cross-rule Hypothesis invariants added. Next: I5b-3 fix (a)-(c) with queue tests, I5b-4 `resolve_actors` tests,
+Ruff, mypy (306 files), economy --check passed. Open I5b review finding (Claude): (d) internal `ValueError` guards in
+`DivergenceHold.observe` (P-12) inflate the 102 survivors; (a)-(c) fixed in I5b-3. I5b-2 done: classifier mutmut 89/89 killed, edge-before-call boundary and
+cross-rule Hypothesis invariants added. I5b-3 done: rule 2 consumes its context queued call; only first and
+registered-target calls retained; edge time is always `last_changed`; HA Event fields read
+directly, payload still validated; mutmut consume/on_call_service 176 killed, 7 equivalent.
+Next: I5b-4 `resolve_actors` tests,
 I5b-5 hold survivors and the two deferred I2b mutants.
 Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads label resources on the event loop.
 
