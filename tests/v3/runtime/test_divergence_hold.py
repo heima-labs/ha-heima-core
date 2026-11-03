@@ -51,6 +51,7 @@ def edge(
     value: str = "false",
     epoch: str = "epoch-1",
     origin: str = "unknown",
+    proof: str = "none",
     when: str = WHEN,
 ) -> NormalizedActuatorObservationEdge:
     return NormalizedActuatorObservationEdge(
@@ -62,7 +63,7 @@ def edge(
         ("power",),
         when,
         origin,
-        "none",
+        proof,
     )
 
 
@@ -236,6 +237,67 @@ def test_hold_lifecycle_fact_has_unknown_origin_and_exact_target_maps() -> None:
     assert fact.value["expected_values"]["power"] == "true"
     assert fact.value["observed_values"]["power"] == "false"
     assert fact.value["expectation_reaction_ids"]["power"] == "reaction-1"
+
+
+@pytest.mark.parametrize(
+    ("origin", "proof", "manual_actor"),
+    [
+        ("external_automation", "automation_execution", None),
+        ("external_integration", "integration_link", None),
+        ("manual", "approved_physical_control", "physical"),
+        ("manual", "direct_authenticated_command", "resident"),
+    ],
+)
+def test_hold_lifecycle_keeps_verified_edge_origin(origin, proof, manual_actor) -> None:
+    holds = manager()
+    holds.confirm(target())
+    opened = holds.observe(edge(origin=origin, proof=proof), manual_actor=manual_actor)
+    assert opened is not None
+
+    class Ingress:
+        fact = None
+
+        def admit(self, fact):
+            self.fact = fact
+            return True
+
+    ingress = Ingress()
+    emit_hold_transition(
+        opened,
+        actuators=SimpleNamespace(
+            by_id={KEY[0]: SimpleNamespace(where=Location("room", room_id="lab"))}
+        ),
+        ingress=ingress,
+        correlation_id="cycle-1",
+        actuator_generation_fingerprint="actuator-generation",
+    )
+    assert ingress.fact is not None
+    assert (ingress.fact.value["origin"], ingress.fact.value["origin_evidence"]) == (
+        origin,
+        proof,
+    )
+    assert ingress.fact.value["manual_actor"] == manual_actor
+
+
+def test_hold_expiry_keeps_the_last_edge_origin_without_guessing_an_actor() -> None:
+    holds = manager()
+    holds.confirm(target())
+    first = holds.observe(edge(origin="external_automation", proof="automation_execution"))
+    assert first is not None
+    expired = holds.expire(KEY, first.entry.hold_id, WHEN)
+    assert expired is not None
+    assert (expired.origin, expired.origin_proof, expired.manual_actor) == (
+        "external_automation",
+        "automation_execution",
+        None,
+    )
+
+
+def test_hold_rejects_manual_origin_without_its_verified_actor() -> None:
+    holds = manager()
+    holds.confirm(target())
+    with pytest.raises(ValueError, match="manual actor"):
+        holds.observe(edge(origin="manual", proof="direct_authenticated_command"))
 
 
 def test_confirmed_target_needs_registered_channel_and_canonical_facets() -> None:

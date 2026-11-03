@@ -12,6 +12,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.fact_sources import ControlActor, UserActor, control_actor_for_user
 from ..contracts.fact_state import FactIdentityKey, state_identity_key
 from ..contracts.house_facts import HouseFact
 from ..contracts.instants import EvidenceInstant, format_instant, parse_instant
@@ -211,7 +212,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         self,
         lease: CycleLease,
         batch: ActiveCycleQueueOwner,
-        on_changed_edge: Callable[[NormalizedActuatorObservationEdge], None],
+        on_changed_edge: Callable[[NormalizedActuatorObservationEdge, UserActor | None], None],
         on_observation_lost: Callable[[str, str], None],
         forward: Callable[[AcceptedStateTransition], None],
         *,
@@ -592,7 +593,12 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         self._apply_deadlines.pop(key, None)
         ctx.due_applies.pop(key, None)
 
-    def _on_changed_edge(self, ctx: _CycleContext, edge: NormalizedActuatorObservationEdge) -> None:
+    def _on_changed_edge(
+        self,
+        ctx: _CycleContext,
+        edge: NormalizedActuatorObservationEdge,
+        user_actor: UserActor | None,
+    ) -> None:
 
         key = (edge.actuator_id, edge.controlled_channel)
         hold_id = ctx.due_holds.get(key)
@@ -619,7 +625,15 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             )
         if consumed:
             return
-        change = self._holds.observe(edge)
+        manual_actor: ControlActor | None = None
+        if edge.origin == "manual":
+            if edge.origin_proof == "approved_physical_control":
+                manual_actor = "physical"
+            else:
+                if user_actor is None:
+                    raise RuntimeError("Direct manual hold edge lost its authenticated actor")
+                manual_actor = control_actor_for_user(user_actor)
+        change = self._holds.observe(edge, manual_actor=manual_actor)
         if change is None:
             return
         ctx.emit_hold(change)
@@ -679,7 +693,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         reads = self._read_cycle_inputs(
             lease,
             batch,
-            lambda edge: self._on_changed_edge(ctx, edge),
+            lambda edge, user_actor: self._on_changed_edge(ctx, edge, user_actor),
             lambda actuator_id, channel: self._on_observation_lost(ctx, actuator_id, channel),
             lambda transition: self._forward_cycle_state(ctx, transition),
             read_actuators=deadline is None,

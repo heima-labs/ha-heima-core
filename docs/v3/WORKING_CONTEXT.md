@@ -24,7 +24,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 
 ## Current slice — I5b in progress
 
-Planning HEAD `abb9b9a1` (CA4-174). I4i was finished by Claude (2026-11-02) while Codex was out
+Planning HEAD `28d1623a` (CA4-174/175/176/177). I4i was finished by Claude (2026-11-02) while Codex was out
 of quota; Codex should review `144fc83f`, `d684f664`, `16c39064`, `a3035d64` and all I5 commits.
 
 Spec digest (I5):
@@ -40,6 +40,11 @@ Spec digest (I5):
 - CA4-174 (rule 3): per-entity call queue; expected power from projected power (newest
   unconsumed call, else HA state at call_service); no-op calls not queued; unknown projection →
   ambiguous; oldest consistent call wins; rules 2 and 3 consume; any queued call blocks rule 5.
+- CA4-175: queued calls keep derived parent/first-call/actor facts and UserActor, never HA user id.
+- CA4-176: an intentionally reused context past 120 s can reach physical rule 5; accepted risk.
+- CA4-177: Heima calls enter the same per-entity queue, marked heima but absent from external
+  first-call memory; a rule-3 claim is heima/none even after pending timeout, and cannot revise
+  Layer-5's unconfirmed outcome.
 - Decisions D-I5-1..3 in IMPLEMENTATION_DECISIONS.md; correction event out of I5.
 
 I5a: `adapters/ha/control_context_ingress.py` (process-scoped, created in `async_setup`);
@@ -65,7 +70,25 @@ regression showed a timed-out target still claimed a later edge as Heima. Both a
 in code, and the touched internal callable guard was removed under P-12. The repair gate:
 4,739 V3 tests passed; Ruff format/check, mypy (305 source files), economy --check and
 diff --check passed. mutmut on `expects` (5) and `note_failure` (2): all 7 killed.
-Next: commit the review repairs, then complete I5b and I5c after the rule-3 clarification.
+`3c9e90bb` commits the review repairs. Next: complete I5b and I5c after the rule-3
+clarification; independently prepare the edge-to-hold origin and actor forwarding. The hold
+model now carries verified edge origin/proof/manual actor into lifecycle facts; the reader
+forwards the classified UserActor into the existing ordered manual-event path, and the
+active cycle derives the hold's ControlActor from it. A synthetic manual classifier in the
+reader tests proves both direct-user and physical branches. Codex's I5b work (pure classifier, call queue and first-call memory, actor resolution,
+edge-to-hold origin) was committed by Claude on 2026-11-03 after review, with the
+missing test import, `ruff-v3.toml` reformatting and D1 (developer-approved: `turn_on`
+always expects `on`, per CA4-174; brightness 0 is no longer ambiguous). The two gaps sent
+to the developer are closed by CA4-175 (queued calls keep parent/first-call/actor) and
+CA4-176 (reused context past 120 s reaching rule 5 is accepted). Gate: 4,791 V3 passed,
+Ruff, mypy (306 files), economy --check passed. Open I5b review findings (Claude):
+(a) rule 2 consumes only the context's first call, so a same-context queued `light.*` call
+keeps blocking rule 5 for 120 s; (b) every `call_service` is retained 120 s, keep only
+first-call records and registered-target calls; (c) `edge_at = 0.0` fallback in
+`_classify_origin` when `last_changed` is missing; (d) internal `ValueError` guards in
+`DivergenceHold.observe` (P-12) inflate the 102 survivors. Next: I5b-2 classifier
+techniques + mutmut, I5b-3 fix (a)-(c) with queue tests, I5b-4 `resolve_actors` tests,
+I5b-5 hold survivors and the two deferred I2b mutants.
 Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads label resources on the event loop.
 
 ## Completed slices

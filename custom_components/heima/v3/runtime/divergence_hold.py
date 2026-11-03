@@ -7,9 +7,15 @@ from secrets import token_hex
 from typing import Literal
 
 from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.fact_sources import ControlActor
 from ..contracts.instants import EvidenceInstant, format_instant, parse_instant
 from ..contracts.timing import Window
-from .actuator_observation_edge import NormalizedActuatorObservationEdge
+from .actuator_observation_edge import (
+    NormalizedActuatorObservationEdge,
+    ObservationOrigin,
+    ObservationOriginProof,
+    VerifiedObservationOrigin,
+)
 
 type ChannelKey = tuple[str, str]
 type HoldEvent = Literal["activated", "updated", "converged", "expired", "invalidated"]
@@ -94,6 +100,9 @@ class HoldTransition:
     observed_facets: tuple[tuple[str, str], ...]
     observed_revision: int
     observed_at: EvidenceInstant
+    origin: ObservationOrigin
+    origin_proof: ObservationOriginProof
+    manual_actor: ControlActor | None
     invalidation_reason: InvalidationReason | None = None
 
 
@@ -103,6 +112,9 @@ class _LiveHold:
     target: ConfirmedChannelTarget
     observed_facets: tuple[tuple[str, str], ...]
     observed_revision: int
+    origin: ObservationOrigin
+    origin_proof: ObservationOriginProof
+    manual_actor: ControlActor | None
 
 
 class DivergenceHoldManager:
@@ -133,8 +145,17 @@ class DivergenceHoldManager:
             raise ValueError("A held channel cannot receive a new expectation")
         self._targets[target.key] = target
 
-    def observe(self, edge: NormalizedActuatorObservationEdge) -> HoldTransition | None:
+    def observe(
+        self, edge: NormalizedActuatorObservationEdge, *, manual_actor: ControlActor | None = None
+    ) -> HoldTransition | None:
         """Apply one deduplicated physical edge after confirmation."""
+        VerifiedObservationOrigin(edge.origin, edge.origin_proof)
+        if (edge.origin == "manual") != (manual_actor is not None):
+            raise ValueError("Hold manual actor must match manual origin")
+        if edge.origin == "manual" and (
+            (edge.origin_proof == "approved_physical_control") != (manual_actor == "physical")
+        ):
+            raise ValueError("Hold manual actor differs from verified proof")
         key = edge.actuator_id, edge.controlled_channel
         target = self._targets.get(key)
         if target is None or edge.epoch_id != target.epoch_id:
@@ -157,6 +178,9 @@ class DivergenceHoldManager:
                 live.entry = replace(live.entry, divergent_facets=divergent)
                 live.observed_facets = edge.observed_facets
                 live.observed_revision = edge.revision
+                live.origin = edge.origin
+                live.origin_proof = edge.origin_proof
+                live.manual_actor = manual_actor
                 return HoldTransition(
                     token_hex(16),
                     "updated",
@@ -165,6 +189,9 @@ class DivergenceHoldManager:
                     edge.observed_facets,
                     edge.revision,
                     edge.when,
+                    edge.origin,
+                    edge.origin_proof,
+                    manual_actor,
                 )
             del self._holds[key]
             return HoldTransition(
@@ -175,6 +202,9 @@ class DivergenceHoldManager:
                 edge.observed_facets,
                 edge.revision,
                 edge.when,
+                edge.origin,
+                edge.origin_proof,
+                manual_actor,
             )
         if not divergent:
             return None
@@ -190,7 +220,15 @@ class DivergenceHoldManager:
             "channel",
             expires_at,
         )
-        self._holds[key] = _LiveHold(entry, target, edge.observed_facets, edge.revision)
+        self._holds[key] = _LiveHold(
+            entry,
+            target,
+            edge.observed_facets,
+            edge.revision,
+            edge.origin,
+            edge.origin_proof,
+            manual_actor,
+        )
         return HoldTransition(
             token_hex(16),
             "activated",
@@ -199,6 +237,9 @@ class DivergenceHoldManager:
             edge.observed_facets,
             edge.revision,
             edge.when,
+            edge.origin,
+            edge.origin_proof,
+            manual_actor,
         )
 
     def observation_lost(self, key: ChannelKey, when: EvidenceInstant) -> HoldTransition | None:
@@ -215,6 +256,9 @@ class DivergenceHoldManager:
             live.observed_facets,
             live.observed_revision,
             when,
+            live.origin,
+            live.origin_proof,
+            live.manual_actor,
             "observation_lost",
         )
 
@@ -234,6 +278,9 @@ class DivergenceHoldManager:
             live.observed_facets,
             live.observed_revision,
             when,
+            live.origin,
+            live.origin_proof,
+            live.manual_actor,
             reason,
         )
 
@@ -251,6 +298,9 @@ class DivergenceHoldManager:
             live.observed_facets,
             live.observed_revision,
             when,
+            live.origin,
+            live.origin_proof,
+            live.manual_actor,
         )
 
     def view(self) -> HoldAdmissionView:

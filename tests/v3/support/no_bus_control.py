@@ -1,5 +1,6 @@
 """Control ingress stand-in for HA cycle tests without a Home Assistant event bus."""
 
+from collections.abc import Callable
 from itertools import count
 from types import SimpleNamespace
 
@@ -7,6 +8,10 @@ from custom_components.heima.v3.adapters.ha.control_context_ingress import (
     HAControlContextIngress,
 )
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
+from custom_components.heima.v3.runtime.manual_origin_classifier import (
+    EdgeContext,
+    Power,
+)
 from custom_components.heima.v3.runtime.routine_apply import HeimaCallCheck
 
 
@@ -35,3 +40,24 @@ class NoBusControlIngress(HAControlContextIngress):
 
     def is_heima_context(self, context_id: object) -> bool:
         return False
+
+    def configure_entities(
+        self,
+        entity_ids: frozenset[str],
+        request_cycle: Callable[[], None] | None = None,
+    ) -> None:
+        pass
+
+    async def resolve_actors(self, hass: object, persons: object) -> None:
+        pass
+
+    def edge_evidence(self, context: object, entity_id: str, edge_at: float):
+        return EdgeContext(False, "no_user", None), ()
+
+    def consume(self, call_id: int, entity_id: str) -> None:
+        pass
+
+    def consume_matching_heima(
+        self, context_id: object, entity_id: str, power: Power, edge_at: float
+    ) -> None:
+        pass

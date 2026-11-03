@@ -11,6 +11,7 @@ from custom_components.heima.v3.adapters.ha.actuator_reader import (
     HAActuatorChannelReader,
     extract_light_state_v1,
 )
+from custom_components.heima.v3.contracts.fact_sources import UserActor
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.runtime.actuator_observation_cycle_ingress import (
     ActuatorObservationCycleIngress,
@@ -99,7 +100,9 @@ def _reader(tmp_path, *, facets=(CoreObservedFacet("power", 5),), extract=None, 
         extract=extract or (lambda state: {"power": state.state == "on"}),
         states=ha,
         ingress=ingress,
-        classify_origin=changes.get("classify_origin", lambda _state, _observation: _UNKNOWN),
+        classify_origin=changes.get(
+            "classify_origin", lambda _state, _observation: (_UNKNOWN, None)
+        ),
     )
     return reader, ha, host, runner, lease, states, events, claim, queue
 
@@ -115,7 +118,7 @@ def _stage_invalid_reader(*, facets=(CoreObservedFacet("power", 5),), **changes)
         extract=lambda state: {"power": state.state == "on"},
         states=_States(),
         ingress=None,  # type: ignore[arg-type]  # earlier staging rejection is under test
-        classify_origin=lambda _state, _observation: _UNKNOWN,
+        classify_origin=lambda _state, _observation: (_UNKNOWN, None),
     )
 
 
@@ -142,6 +145,39 @@ async def test_registered_ha_read_forwards_baseline_change_and_unavailability(tm
         assert recovered is not None and recovered.fact.value["origin"] == "initial"
         assert len(states.records(state_identity_key(claim.fact_type, ROOM))) == 4
         assert len(queue.pending_orders) == 4
+    finally:
+        runner.abort(lease)
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("proof", "actor_type", "user_actor"),
+    [
+        ("approved_physical_control", "physical", None),
+        ("direct_authenticated_command", "user", UserActor("resident", False)),
+    ],
+)
+async def test_ha_reader_forwards_verified_manual_edge_to_ordered_event(
+    tmp_path, proof, actor_type, user_actor
+):
+    reader, ha, host, runner, lease, _, events, _, queue = _reader(
+        tmp_path,
+        classify_origin=lambda _state, _observation: (
+            VerifiedObservationOrigin("manual", proof),
+            user_actor,
+        ),
+    )
+    try:
+        assert reader.read(EDGE_WHEN) is not None  # first observation is only a baseline
+        assert events.records(EVENT_STREAM) == ()
+        ha.current = _State("on", {})
+        changed = reader.read(EDGE_WHEN)
+        assert changed is not None
+        (manual,) = events.records(EVENT_STREAM)
+        assert manual.fact.value["control_edge_id"] == changed.fact.value["control_edge_id"]
+        assert manual.fact.how.source.actor_type == actor_type
+        assert len(queue.pending_orders) == 3
     finally:
         runner.abort(lease)
         await host.aclose()

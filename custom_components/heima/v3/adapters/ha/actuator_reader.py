@@ -2,9 +2,11 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 
 from ...contracts.canonical_json import canonical_json_bytes
+from ...contracts.fact_sources import UserActor
 from ...contracts.house_facts import HouseFact
 from ...contracts.instants import EvidenceInstant
 from ...runtime.actuator_observation_cycle_ingress import (
@@ -24,6 +26,9 @@ class HAActuatorState(Protocol):
 
     @property
     def attributes(self) -> Mapping[str, object]: ...
+
+    @property
+    def last_changed(self) -> datetime: ...
 
 
 class HAActuatorStates(Protocol):
@@ -78,7 +83,8 @@ class HAActuatorChannelReader:
         states: HAActuatorStates,
         ingress: ActuatorObservationCycleIngress,
         classify_origin: Callable[
-            [HAActuatorState, CanonicalChannelObservation], VerifiedObservationOrigin
+            [HAActuatorState, CanonicalChannelObservation],
+            tuple[VerifiedObservationOrigin, UserActor | None],
         ],
     ) -> None:
         actuator = actuators.by_id.get(actuator_id)
@@ -167,7 +173,12 @@ class HAActuatorChannelReader:
                 self._actuator_id, self._controlled_channel, tuple(canonical), when
             )
             self._last_observation = observation
-            result = self._ingress.observe(observation, self._classify_origin(state, observation))
+            origin, user_actor = (
+                self._classify_origin(state, observation)
+                if self._ingress.needs_origin(observation)
+                else (VerifiedObservationOrigin("unknown", "none"), None)
+            )
+            result = self._ingress.observe(observation, origin, user_actor=user_actor)
             self._available = True
             return result
         except Exception:

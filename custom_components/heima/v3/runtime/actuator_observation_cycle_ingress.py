@@ -34,7 +34,8 @@ class ActuatorObservationCycleIngress:
         owner: ActuatorObservationCycleOwner,
         coordinator: StateAcceptanceCoordinator,
         lease: CycleLease,
-        on_changed_edge: Callable[[NormalizedActuatorObservationEdge], None] | None = None,
+        on_changed_edge: Callable[[NormalizedActuatorObservationEdge, UserActor | None], None]
+        | None = None,
         on_observation_lost: Callable[[str, str], None] | None = None,
     ) -> None:
         coordinator.require_current_cycle(lease.state)
@@ -54,6 +55,14 @@ class ActuatorObservationCycleIngress:
         if self._blocked:
             raise RuntimeError("Actuator observation ingress is blocked")
         self._coordinator.require_current_cycle(self._lease.state)
+
+    def needs_origin(self, observation: CanonicalChannelObservation) -> bool:
+        """Only a changed report can consume a call or produce a manual edge."""
+        self._active()
+        previous = self._normalizer.snapshot(
+            observation.actuator_id, observation.controlled_channel
+        )
+        return previous is not None and previous.facets != observation.observed_facets
 
     def observe(
         self,
@@ -97,7 +106,7 @@ class ActuatorObservationCycleIngress:
             assigned_edge = replace(edge, when=assigned)
             result = self._owner.changed(assigned_edge, user_actor=user_actor)
             if self._on_changed_edge is not None:
-                self._on_changed_edge(assigned_edge)
+                self._on_changed_edge(assigned_edge, user_actor)
             return result
         except Exception:
             self._blocked = True

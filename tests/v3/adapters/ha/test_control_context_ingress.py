@@ -1,5 +1,6 @@
 """Layer 0 §5.1.1 CA4-171/173: Heima's own HA contexts and the call_service self-check."""
 
+from datetime import UTC, datetime, timedelta
 from itertools import count
 from types import SimpleNamespace
 
@@ -16,6 +17,11 @@ from custom_components.heima.v3.adapters.ha.control_context_ingress import (
 from custom_components.heima.v3.adapters.ha.light_apply_service import (
     HALightApplyService,
 )
+from custom_components.heima.v3.contracts.fact_sources import UserActor
+from custom_components.heima.v3.runtime.manual_origin_classifier import (
+    classify_manual_origin,
+)
+from custom_components.heima.v3.runtime.person_staging import Person, stage_persons
 from tests.v3.support.no_bus_control import NoBusControlIngress
 
 
@@ -35,6 +41,454 @@ def _ingress():
 
 def _fire(ingress, context_id):
     ingress.on_call_service(SimpleNamespace(context=SimpleNamespace(id=context_id)))
+
+
+_BASE = datetime(2026, 11, 3, tzinfo=UTC)
+
+
+def _call(
+    ingress,
+    context_id,
+    seconds,
+    service="turn_on",
+    *,
+    user_id=None,
+    parent_id=None,
+    domain="light",
+    entity_id="light.lamp",
+    service_data=None,
+):
+    data = {"entity_id": entity_id} if service_data is None else service_data
+    ingress.on_call_service(
+        SimpleNamespace(
+            context=SimpleNamespace(id=context_id, user_id=user_id, parent_id=parent_id),
+            data={"domain": domain, "service": service, "service_data": data},
+            time_fired=_BASE + timedelta(seconds=seconds),
+        )
+    )
+
+
+def _configured_ingress(monkeypatch, power="off"):
+    _ha_core(monkeypatch)
+    ingress, _ = _ingress()
+    ingress.start(
+        SimpleNamespace(
+            states=SimpleNamespace(get=lambda _entity_id: SimpleNamespace(state=power)),
+            bus=SimpleNamespace(async_listen=lambda _name, _handler: lambda: None),
+        )
+    )
+    ingress.configure_entities(frozenset({"light.lamp"}))
+    return ingress
+
+
+def test_first_context_call_is_retained_even_when_it_targets_no_actuator(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    _call(
+        ingress,
+        "script-context",
+        0,
+        "turn_on",
+        user_id="resident",
+        domain="script",
+        entity_id="script.demo",
+    )
+    _call(ingress, "script-context", 2, "turn_on", user_id="resident")
+    context, pending = ingress.edge_evidence(
+        SimpleNamespace(id="script-context", user_id="resident", parent_id=None),
+        "light.lamp",
+        (_BASE + timedelta(seconds=3)).timestamp(),
+    )
+    assert context.has_calls and context.first_call.domain == "script"
+    assert len(pending) == 1 and not pending[0].first_of_context
+    result = classify_manual_origin(
+        heima=False,
+        ingress_enabled=True,
+        entity_id="light.lamp",
+        new_power="on",
+        edge_at=(_BASE + timedelta(seconds=3)).timestamp(),
+        context=context,
+        pending=pending,
+    )
+    assert result.origin.origin == "external_automation"
+
+
+def test_projected_queue_orders_opposite_calls_and_consumption(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "user", 0, "turn_on")
+    _call(ingress, "automation", 5, "turn_off")
+    fresh = SimpleNamespace(id="device", user_id=None, parent_id=None)
+    at = (_BASE + timedelta(seconds=8)).timestamp()
+    context, pending = ingress.edge_evidence(fresh, "light.lamp", at)
+    assert [dict(call.expected_powers)["light.lamp"] for call in pending] == [
+        "on",
+        "off",
+    ]
+    first = classify_manual_origin(
+        heima=False,
+        ingress_enabled=True,
+        entity_id="light.lamp",
+        new_power="on",
+        edge_at=at,
+        context=context,
+        pending=pending,
+    )
+    ingress.consume(first.consumed_call_id, "light.lamp")
+    context, pending = ingress.edge_evidence(fresh, "light.lamp", at + 2)
+    assert [dict(call.expected_powers)["light.lamp"] for call in pending] == ["off"]
+    second = classify_manual_origin(
+        heima=False,
+        ingress_enabled=True,
+        entity_id="light.lamp",
+        new_power="off",
+        edge_at=at + 2,
+        context=context,
+        pending=pending,
+    )
+    assert second.origin.origin == "external_integration"
+
+
+def test_double_toggle_and_ambiguous_projection(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "toggle-1", 0, "toggle")
+    _call(ingress, "toggle-2", 1, "toggle")
+    context, pending = ingress.edge_evidence(
+        None, "light.lamp", (_BASE + timedelta(seconds=2)).timestamp()
+    )
+    assert [dict(call.expected_powers)["light.lamp"] for call in pending] == [
+        "on",
+        "off",
+    ]
+    assert context.actor_class == "no_user"
+    unavailable = _configured_ingress(monkeypatch, power="unavailable")
+    _call(unavailable, "toggle", 0, "toggle")
+    _, pending = unavailable.edge_evidence(
+        None, "light.lamp", (_BASE + timedelta(seconds=2)).timestamp()
+    )
+    assert dict(pending[0].expected_powers)["light.lamp"] is None
+
+
+def test_multi_target_toggle_projects_each_entity_independently(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    ingress.configure_entities(frozenset({"light.lamp", "light.other"}))
+    ingress._states = SimpleNamespace(
+        get=lambda entity_id: SimpleNamespace(state="off" if entity_id == "light.lamp" else "on")
+    )
+    _call(
+        ingress,
+        "dashboard",
+        0,
+        "toggle",
+        service_data={"entity_id": ["light.lamp", "light.other"]},
+    )
+    at = (_BASE + timedelta(seconds=1)).timestamp()
+    _, lamp = ingress.edge_evidence(None, "light.lamp", at)
+    _, other = ingress.edge_evidence(None, "light.other", at)
+    assert dict(lamp[0].expected_powers) == {"light.lamp": "on", "light.other": "off"}
+    assert dict(other[0].expected_powers) == {"light.lamp": "on", "light.other": "off"}
+    ingress.consume(lamp[0].call_id, "light.lamp")
+    _, lamp_after = ingress.edge_evidence(None, "light.lamp", at)
+    _, other_after = ingress.edge_evidence(None, "light.other", at)
+    assert lamp_after == ()
+    assert len(other_after) == 1
+    assert other_after[0].consumed_entities == frozenset({"light.lamp"})
+
+
+@pytest.mark.parametrize(
+    "service_data",
+    [
+        {"entity_id": "light.lamp", "brightness": 0},
+        {"entity_id": "light.lamp", "brightness_pct": 0},
+        {"entity_id": "light.lamp", "brightness": 1},
+    ],
+)
+def test_turn_on_expects_on_whatever_its_brightness(monkeypatch, service_data):
+    """CA4-174 / D1: `turn_on` expects `on`; payload facets do not change it."""
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "dashboard", 0, service_data=service_data)
+    _, pending = ingress.edge_evidence(
+        None, "light.lamp", (_BASE + timedelta(seconds=1)).timestamp()
+    )
+    assert pending[0].expected_powers["light.lamp"] == "on"
+
+
+def test_only_supported_domain_and_service_enter_entity_queue(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "script", 0, domain="script")
+    _call(ingress, "reload", 1, service="reload")
+    _call(ingress, "homeassistant", 2, domain="homeassistant")
+    at = (_BASE + timedelta(seconds=3)).timestamp()
+    assert ingress.edge_evidence(None, "light.lamp", at)[1][0].context_id == "homeassistant"
+    script_context, _ = ingress.edge_evidence(
+        SimpleNamespace(id="script", user_id=None, parent_id=None), "light.lamp", at
+    )
+    assert script_context.first_call.domain == "script"
+
+
+def test_edge_context_retains_only_parent_and_user_presence_without_a_call(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    at = (_BASE + timedelta(seconds=1)).timestamp()
+    context, pending = ingress.edge_evidence(
+        SimpleNamespace(id="fresh", user_id="ha-user", parent_id="root"),
+        "light.lamp",
+        at,
+    )
+    assert context.has_parent and context.actor_class == "user"
+    assert context.first_call is None and pending == ()
+
+
+def test_heima_call_queues_without_external_first_call_memory(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    heima = ingress.mint_heima_context()
+    _call(ingress, heima.id, 0, "turn_on")
+    at = (_BASE + timedelta(seconds=30)).timestamp()
+    context, pending = ingress.edge_evidence(
+        SimpleNamespace(id=heima.id, user_id=None, parent_id=None), "light.lamp", at
+    )
+    assert not context.has_calls
+    assert len(pending) == 1 and pending[0].heima
+    assert pending[0].expected_powers["light.lamp"] == "on"
+    ingress.consume_matching_heima(heima.id, "light.lamp", "on", at)
+    _, pending = ingress.edge_evidence(None, "light.lamp", at)
+    assert pending == ()
+
+
+def test_heima_call_after_pending_timeout_is_claimed_by_rule_three(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    heima = ingress.mint_heima_context()
+    _call(ingress, heima.id, 0)
+    fresh = SimpleNamespace(id="fresh", user_id=None, parent_id=None)
+    at = (_BASE + timedelta(seconds=30)).timestamp()
+    context, pending = ingress.edge_evidence(fresh, "light.lamp", at)
+    result = classify_manual_origin(
+        heima=False,
+        ingress_enabled=True,
+        entity_id="light.lamp",
+        new_power="on",
+        edge_at=at,
+        context=context,
+        pending=pending,
+    )
+    assert result.origin.origin == "heima" and result.consumed_call_id == pending[0].call_id
+    assert result.user_actor is None
+    context, pending = ingress.edge_evidence(fresh, "light.lamp", at + 101)
+    assert pending == ()
+    physical = classify_manual_origin(
+        heima=False,
+        ingress_enabled=True,
+        entity_id="light.lamp",
+        new_power="on",
+        edge_at=at + 101,
+        context=context,
+        pending=pending,
+    )
+    assert physical.origin.proof == "approved_physical_control"
+
+
+def test_heima_opposite_call_uses_user_projection(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "user", 0, "turn_on")
+    heima = ingress.mint_heima_context()
+    _call(ingress, heima.id, 2, "turn_off")
+    _, pending = ingress.edge_evidence(
+        None, "light.lamp", (_BASE + timedelta(seconds=3)).timestamp()
+    )
+    assert [(call.heima, call.expected_powers["light.lamp"]) for call in pending] == [
+        (False, "on"),
+        (True, "off"),
+    ]
+
+
+def test_rule_one_consumes_only_consistent_heima_call_at_zero_and_120_seconds(
+    monkeypatch,
+):
+    ingress = _configured_ingress(monkeypatch)
+    heima = ingress.mint_heima_context()
+    _call(ingress, heima.id, 0)
+    at = _BASE.timestamp()
+    ingress.consume_matching_heima(heima.id, "light.lamp", "off", at)
+    assert len(ingress.edge_evidence(None, "light.lamp", at)[1]) == 1
+    ingress.consume_matching_heima(heima.id, "light.lamp", "on", at)
+    assert ingress.edge_evidence(None, "light.lamp", at)[1] == ()
+    later = ingress.mint_heima_context()
+    _call(ingress, later.id, 1)
+    ingress.consume_matching_heima(later.id, "light.lamp", "on", at + 121.001)
+    assert ingress.edge_evidence(None, "light.lamp", at + 121.001)[1] == ()
+
+
+def test_rule_one_prefers_its_context_when_heima_calls_agree(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    first = ingress.mint_heima_context()
+    _call(ingress, first.id, 0, "turn_on")
+    middle = ingress.mint_heima_context()
+    _call(ingress, middle.id, 1, "turn_off")
+    last = ingress.mint_heima_context()
+    _call(ingress, last.id, 2, "turn_on")
+    at = (_BASE + timedelta(seconds=3)).timestamp()
+    ingress.consume_matching_heima(last.id, "light.lamp", "on", at)
+    _, pending = ingress.edge_evidence(None, "light.lamp", at)
+    assert [(call.context_id, call.expected_powers["light.lamp"]) for call in pending] == [
+        (first.id, "on"),
+        (middle.id, "off"),
+    ]
+
+
+def test_pending_apply_match_consumes_oldest_heima_not_external_call(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "external", 0, "turn_on")
+    off = ingress.mint_heima_context()
+    _call(ingress, off.id, 1, "turn_off")
+    on = ingress.mint_heima_context()
+    _call(ingress, on.id, 2, "turn_on")
+    at = (_BASE + timedelta(seconds=3)).timestamp()
+    ingress.consume_matching_heima("fresh-context", "light.lamp", "on", at)
+    _, pending = ingress.edge_evidence(None, "light.lamp", at)
+    assert [(call.context_id, call.heima) for call in pending] == [
+        ("external", False),
+        (off.id, True),
+    ]
+
+
+def test_call_expires_after_120_seconds_and_context_is_forgotten(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "old", 0)
+    context = SimpleNamespace(id="old", user_id=None, parent_id=None)
+    at = (_BASE + timedelta(seconds=120)).timestamp()
+    retained_context, _ = ingress.edge_evidence(context, "light.lamp", at)
+    assert retained_context.has_calls is True
+    expired_context, pending = ingress.edge_evidence(context, "light.lamp", at + 0.001)
+    assert not expired_context.has_calls and pending == ()
+
+
+def test_expiry_erases_temporary_user_id_and_old_call_id(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "old", 0, user_id="ha-user")
+    assert len(ingress._pending_users) == 1
+    ingress.edge_evidence(None, "light.lamp", (_BASE + timedelta(seconds=121)).timestamp())
+    assert ingress._pending_users == {}
+    assert ingress._calls == {}
+
+
+@pytest.mark.asyncio
+async def test_actor_lookup_derives_person_admin_and_drops_user_id(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "dashboard", 0, user_id="ha-user")
+
+    async def get_user(user_id):
+        assert user_id == "ha-user"
+        return SimpleNamespace(system_generated=False, is_admin=True)
+
+    persons = stage_persons(
+        (Person("person-1", "resident", "ha-user"),),
+        ha_person_ids=frozenset({"person-1"}),
+        ha_user_ids=frozenset({"ha-user"}),
+    )
+    await ingress.resolve_actors(
+        SimpleNamespace(auth=SimpleNamespace(async_get_user=get_user)), persons
+    )
+    context, pending = ingress.edge_evidence(
+        SimpleNamespace(id="dashboard", user_id="ha-user", parent_id=None),
+        "light.lamp",
+        (_BASE + timedelta(seconds=1)).timestamp(),
+    )
+    assert context.first_call.user_actor.household_role == "resident"
+    assert context.first_call.user_actor.ha_admin
+    assert pending[0].actor_class == "user"
+    assert ingress._pending_users == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("parent_id", "expected"), [(None, "manual"), ("script", "external_automation")]
+)
+async def test_adapter_call_facts_prove_direct_user_only_without_parent(
+    monkeypatch, parent_id, expected
+):
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "dashboard", 0, user_id="ha-user", parent_id=parent_id)
+
+    async def get_user(_user_id):
+        return SimpleNamespace(system_generated=False, is_admin=False)
+
+    persons = stage_persons(
+        (Person("resident", "resident", "ha-user"),),
+        ha_person_ids=frozenset({"resident"}),
+        ha_user_ids=frozenset({"ha-user"}),
+    )
+    await ingress.resolve_actors(
+        SimpleNamespace(auth=SimpleNamespace(async_get_user=get_user)), persons
+    )
+    at = (_BASE + timedelta(seconds=1)).timestamp()
+    context, pending = ingress.edge_evidence(
+        SimpleNamespace(id="dashboard", user_id="ha-user", parent_id=parent_id),
+        "light.lamp",
+        at,
+    )
+    first = context.first_call
+    assert first is not None
+    assert (
+        first.domain,
+        first.service,
+        first.explicit_targets,
+        first.first_of_context,
+        first.has_parent,
+    ) == ("light", "turn_on", frozenset({"light.lamp"}), True, parent_id is not None)
+    result = classify_manual_origin(
+        heima=False,
+        ingress_enabled=True,
+        entity_id="light.lamp",
+        new_power="on",
+        edge_at=at,
+        context=context,
+        pending=pending,
+    )
+    assert result.origin.origin == expected
+    assert result.user_actor == (UserActor("resident", False) if expected == "manual" else None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("role", "system_generated", "expected_class", "expected_role"),
+    [
+        ("guest", False, "user", "guest"),
+        (None, False, "user", "none"),
+        ("resident", True, "system_user", None),
+    ],
+)
+async def test_actor_class_matrix(
+    monkeypatch, role, system_generated, expected_class, expected_role
+):
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "account", 0, user_id="ha-user")
+
+    async def get_user(_user_id):
+        return SimpleNamespace(system_generated=system_generated, is_admin=False)
+
+    people = () if role is None else (Person("person-1", role, "ha-user"),)
+    persons = stage_persons(
+        people,
+        ha_person_ids=frozenset({"person-1"}) if people else frozenset(),
+        ha_user_ids=frozenset({"ha-user"}),
+    )
+    await ingress.resolve_actors(
+        SimpleNamespace(auth=SimpleNamespace(async_get_user=get_user)), persons
+    )
+    _, pending = ingress.edge_evidence(
+        None, "light.lamp", (_BASE + timedelta(seconds=1)).timestamp()
+    )
+    assert pending[0].actor_class == expected_class
+    assert (
+        pending[0].user_actor.household_role if pending[0].user_actor else None
+    ) == expected_role
+    assert ingress._pending_users == {}
+
+
+def test_targeted_call_requests_next_cycle_for_actor_resolution(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    requests = []
+    ingress.configure_entities(frozenset({"light.lamp"}), lambda: requests.append(True))
+    _call(ingress, "dashboard", 0, user_id="ha-user")
+    assert requests == [True]
+    assert len(ingress._pending_users) == 1
 
 
 def test_observed_heima_call_passes_and_keeps_ingress_enabled():
@@ -155,7 +609,9 @@ def test_listener_subscribes_to_call_service_and_close_is_idempotent(monkeypatch
 
     ingress, _ = _ingress()
     ingress.close()
-    ingress.start(SimpleNamespace(bus=SimpleNamespace(async_listen=listen)))
+    ingress.start(
+        SimpleNamespace(bus=SimpleNamespace(async_listen=listen), states=SimpleNamespace())
+    )
     assert [event for event, _ in subscribed] == ["call_service"]
     context = ingress.mint_heima_context()
     subscribed[0][1](SimpleNamespace(context=context))
@@ -264,16 +720,22 @@ def test_rule_one_mcdc_heima_context_or_pending_match(
     expected = []
     owner = SimpleNamespace(
         _control=ingress if control else NoBusControlIngress(),
+        _actuator_entities={"lamp": "light.lamp"},
         _apply=SimpleNamespace(
             expects=lambda key, facets: expected.append((key, facets)) or pending_match
         ),
     )
-    state = SimpleNamespace(context=SimpleNamespace(id=minted.id if heima_context else "device"))
-    observation = SimpleNamespace(
-        actuator_id="lamp", controlled_channel="on_off", observed_facets=(("power", "true"),)
+    state = SimpleNamespace(
+        state="on", context=SimpleNamespace(id=minted.id if heima_context else "device")
     )
-    result = HAActiveCycle._classify_origin(owner, state, observation)
+    observation = SimpleNamespace(
+        actuator_id="lamp",
+        controlled_channel="on_off",
+        observed_facets=(("power", "true"),),
+    )
+    result, user_actor = HAActiveCycle._classify_origin(owner, state, observation)
     assert (result.origin, result.proof) == (origin, "none")
+    assert user_actor is None
     if not (control and heima_context):
         assert expected == [(("lamp", "on_off"), (("power", "true"),))]
 
@@ -281,9 +743,11 @@ def test_rule_one_mcdc_heima_context_or_pending_match(
 def test_rule_one_tolerates_a_state_without_context():
     ingress, _ = _ingress()
     owner = SimpleNamespace(
-        _control=ingress, _apply=SimpleNamespace(expects=lambda key, facets: False)
+        _control=ingress,
+        _actuator_entities={"lamp": "light.lamp"},
+        _apply=SimpleNamespace(expects=lambda key, facets: False),
     )
     observation = SimpleNamespace(
         actuator_id="lamp", controlled_channel="on_off", observed_facets=()
     )
-    assert HAActiveCycle._classify_origin(owner, object(), observation).origin == "unknown"
+    assert HAActiveCycle._classify_origin(owner, object(), observation)[0].origin == "unknown"

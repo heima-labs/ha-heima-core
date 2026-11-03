@@ -111,6 +111,11 @@ def control_actor_for_source(source: FactSource | ApplyStepSource) -> ControlAct
         raise ValueError("Only verified user or physical sources identify manual control")
     actor = source.user_actor
     assert actor is not None
+    return control_actor_for_user(actor)
+
+
+def control_actor_for_user(actor: UserActor) -> ControlActor:
+    """Map HA administrator and staged Person axes to the coarse control actor."""
     if actor.household_role in ("resident", "guest"):
         return actor.household_role
     return "administrator" if actor.ha_admin else "device"

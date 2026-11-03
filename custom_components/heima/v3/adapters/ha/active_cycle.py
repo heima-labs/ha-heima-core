@@ -6,6 +6,7 @@ from collections.abc import Callable
 from importlib import import_module
 from typing import Any, cast
 
+from ...contracts.fact_sources import UserActor
 from ...contracts.fact_state import FactIdentityKey, state_identity_key
 from ...contracts.house_facts import HouseFact
 from ...contracts.instants import EvidenceInstant
@@ -34,6 +35,7 @@ from ...runtime.divergence_hold import (
 from ...runtime.fusion_stability import FusionDeadline
 from ...runtime.health_projection import HealthProjection
 from ...runtime.interval_recurrences import IntervalRecurrences
+from ...runtime.manual_origin_classifier import Power, classify_manual_origin
 from ...runtime.producer_staging import StaticStateClaim
 from ...runtime.read_binding_inventory import (
     StagedReadBindingInventory,
@@ -88,6 +90,11 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         # The process-scoped ingress outlives this active-cycle owner.
         self._hass = hass
         self._control = control
+        self._actuator_entities = {
+            actuator.actuator_id: actuator.entity_id
+            for actuator in preview.registry.actuators.actuators
+        }
+        control.configure_entities(frozenset(self._actuator_entities.values()), self.request_cycle)
         self._runtime = runtime
         self._authority_source = runtime
         self._writer_host = runtime.writer_host
@@ -201,15 +208,42 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
 
     def _classify_origin(
         self, state: HAActuatorState, observation: CanonicalChannelObservation
-    ) -> VerifiedObservationOrigin:
-        """Layer 0 §5.1.1 rule 1: a Heima context or a pending-apply match is Heima's."""
-        context_id = getattr(getattr(state, "context", None), "id", None)
+    ) -> tuple[VerifiedObservationOrigin, UserActor | None]:
+        """Apply the ordered Layer 0 §5.1.1 proof at a changed HA power edge."""
+        context = getattr(state, "context", None)
+        context_id = getattr(context, "id", None)
         key = observation.actuator_id, observation.controlled_channel
-        if self._control.is_heima_context(context_id) or self._apply.expects(
+        heima = self._control.is_heima_context(context_id) or self._apply.expects(
             key, observation.observed_facets
-        ):
-            return VerifiedObservationOrigin("heima", "none")
-        return VerifiedObservationOrigin("unknown", "none")
+        )
+        if heima:
+            last_changed = getattr(state, "last_changed", None)
+            if last_changed is not None:
+                self._control.consume_matching_heima(
+                    context_id,
+                    self._actuator_entities[observation.actuator_id],
+                    cast(Power, state.state),
+                    last_changed.timestamp(),
+                )
+            return VerifiedObservationOrigin("heima", "none"), None
+        entity_id = self._actuator_entities[observation.actuator_id]
+        last_changed = getattr(state, "last_changed", None)
+        if last_changed is None and self._control.enabled:
+            return VerifiedObservationOrigin("unknown", "none"), None
+        edge_at = last_changed.timestamp() if last_changed is not None else 0.0
+        edge_context, pending = self._control.edge_evidence(context, entity_id, edge_at)
+        decision = classify_manual_origin(
+            heima=False,
+            ingress_enabled=self._control.enabled,
+            entity_id=entity_id,
+            new_power=cast(Power, state.state),
+            edge_at=edge_at,
+            context=edge_context,
+            pending=pending,
+        )
+        if decision.consumed_call_id is not None:
+            self._control.consume(decision.consumed_call_id, entity_id)
+        return decision.origin, decision.user_actor
 
     def _record_manual_ingress_failure(self, apply_step_id: str, when: EvidenceInstant) -> None:
         super()._record_manual_ingress_failure(apply_step_id, when)
@@ -257,6 +291,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
     async def run_once(self, *, deadline: tuple[str, FusionDeadline] | None = None) -> None:
         """Admit staged Actuator and Sensor observations before the input barrier."""
         async with self._write_lock:
+            await self._control.resolve_actors(self._hass, self._preview.registry.persons)
             await self._run_once_locked(deadline=deadline)
         self._publish_health_diagnostics()
 
@@ -297,7 +332,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self,
         lease: CycleLease,
         batch: ActiveCycleQueueOwner,
-        on_changed_edge: Callable[[NormalizedActuatorObservationEdge], None],
+        on_changed_edge: Callable[[NormalizedActuatorObservationEdge, UserActor | None], None],
         on_observation_lost: Callable[[str, str], None],
         forward: Callable[[AcceptedStateTransition], None],
         *,

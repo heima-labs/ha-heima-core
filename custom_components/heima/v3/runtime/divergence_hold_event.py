@@ -42,9 +42,9 @@ def emit_hold_transition(
         "reaction_activation_id": target.reaction_activation_id,
         "anchor_step_id": None,
         "anchor_target_fingerprint": target.target_fingerprint,
-        "origin": "unknown",
-        "origin_evidence": "none",
-        "manual_actor": None,
+        "origin": transition.origin,
+        "origin_evidence": transition.origin_proof,
+        "manual_actor": transition.manual_actor,
         "observation_context": (
             "after_observation_break"
             if transition.invalidation_reason == "observation_lost"
