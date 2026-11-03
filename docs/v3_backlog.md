@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-174 — Rule 3 late confirmation had no consistency rule
+
+**Status:** DONE (2026-11-03; specification readiness). **Severity:** P2, blocks the I5b rule-3 branch. **Origin:** Codex question before I5b (2026-11-03). **References:** [Layer 0 §5.1.1](specs/v3/layer0_runtime_spec.md).
+
+**Problem.** CA4-172 rule 3 claims an edge for an unconsumed explicit call "consistent with the edge" within 120 s but does not define consistency, in particular for `toggle` and for queued calls with opposite targets.
+
+**Approved resolution (2026-11-03).** Per-entity queue by `time_fired`; expected power `on`/`off`, `toggle` = opposite of the projected power (newest unconsumed call's expected power, else the HA state when `call_service` fires); a call equal to the projected power is not queued; an unknown projection makes the call ambiguous (never consistent). Consistent = edge's new power equals expected power; the oldest consistent call wins; calls explaining an edge under rule 2 or 3 are consumed; any queued call blocks rule 5, so pending-but-inconsistent edges stay `unknown`. Rejected: projecting from the HA state alone (two opposite calls before confirmation produce a false manual), newest-call matching (the first edge of an ordered pair becomes `unknown`). Overlap: reuses the CA4-173 call memory and the CA4-171 consumption; no new type, persisted field or window. See the [CA4-174 review](specs/v3/reviews/CA4-174.md); no V3 runtime test ran.
+
 #### CA4-173 — Manual-control ingress self-check diagnostic, first-call memory and window instants
 
 **Status:** DONE (2026-11-02; specification readiness). **Severity:** P2, blocks I5 implementation. **Origin:** I5 decomposition (2026-11-02). **References:** [Layer 0 §5.1.1, §10](specs/v3/layer0_runtime_spec.md).

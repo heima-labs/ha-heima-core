@@ -2011,6 +2011,26 @@ context. Each power edge of a registered Actuator channel is classified by the f
 | 4 | the edge context has a `parent_id` | `external_automation` / `automation_execution` |
 | 5 | no user, no parent, no call in the context and none pending for the entity | `manual` / `approved_physical_control`, `actor_type="physical"` |
 
+**Pending calls and consistency (CA4-174).** For each registered Actuator entity, Layer 0 keeps
+the explicit-target calls of the table in a queue ordered by `time_fired`, each with an
+*expected power*: `on` for `turn_on`, `off` for `turn_off`, and for `toggle` the opposite of the
+*projected power*. The projected power is the expected power of the newest unconsumed call in
+the queue, or the entity's HA state when the `call_service` event fires if the queue is empty
+(HA fires the event before executing the call, so that state precedes the call). A call whose
+expected power equals the projected power is not queued, because it cannot produce an edge. If
+the projected power is not `on`/`off` (the state is `unavailable`/`unknown`, or the newest
+queued call is ambiguous), the call is queued as *ambiguous*. An edge is consistent with a call
+when its new power equals the call's expected power; an ambiguous call is consistent with no
+edge. Rule 3 assigns the edge to the **oldest** consistent unconsumed call (devices execute
+commands in order); older non-consistent calls stay queued. Every call that explains an edge,
+under rule 2 or rule 3, is consumed for that entity. A queued call, consistent or not, counts as
+pending for rule 5, so an edge with pending calls of which none is consistent stays `unknown`. A
+call leaves the queue after 120 s. Projection is O(1) per call (the queue tail); matching scans
+only the entity's calls of the last 120 s. Accepted residual risks: a resident's physical
+gesture in the direction of a not-yet-confirmed call within 120 s is attributed to that call; a
+double `toggle` that the device collapses leaves both calls queued, and a physical edge within
+120 s is attributed to the first of them.
+
 The first valid observation after an observation break is a baseline under §5.1.1.1 and never
 reaches this table. Rule 5 covers wall switches on smart relays, remotes bound directly to a device,
 bridge-side dimmers and vendor apps, without any per-integration binding. Accepted residual risks:
