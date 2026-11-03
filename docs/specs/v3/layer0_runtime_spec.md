@@ -2031,6 +2031,17 @@ gesture in the direction of a not-yet-confirmed call within 120 s is attributed 
 double `toggle` that the device collapses leaves both calls queued, and a physical edge within
 120 s is attributed to the first of them.
 
+**Call-context facts for rule 3 (CA4-175).** Rule 3 applies rule 2 to the claimed call's
+context, so each queued call also records three facts derived when its `call_service` event is
+observed: `has_parent`; `first_of_context` (true when its context id had no first-call record
+yet); and an actor class, `no_user`, `system_user`, or `user` with the `UserActor` derived as in
+§5 (Person `household_role` via the HA user id, plus the HA admin flag). The HA user id is used
+only to derive the class and is then discarded; the queue never holds it, and no fact,
+diagnostic or log carries it. If deriving the class needs an asynchronous HA lookup, the user id
+may wait in process memory until the next cycle resolves it, never longer. The direct-command
+proof under rule 3 then uses these facts, the call's domain/service and explicit target, and the
+60 s bound between its `time_fired` and the edge's `last_changed`.
+
 The first valid observation after an observation break is a baseline under §5.1.1.1 and never
 reaches this table. Rule 5 covers wall switches on smart relays, remotes bound directly to a device,
 bridge-side dimmers and vendor apps, without any per-integration binding. Accepted residual risks:
