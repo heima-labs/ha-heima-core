@@ -9,3 +9,11 @@ export function healthBanner(health, roles) {
   if (health === 'degraded' && roles.includes('administrator')) return 'health_degraded';
   return null;
 }
+
+export function healthEntityState(hass) {
+  const entry = Object.entries(hass?.entities || {}).find(
+    ([, entity]) => entity.platform === 'heima' && entity.translation_key === 'health',
+  );
+  const entityId = entry?.[1].entity_id || entry?.[0];
+  return entityId ? hass?.states?.[entityId]?.state : undefined;
+}

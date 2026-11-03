@@ -5,7 +5,6 @@
   "devices": "Devices",
   "people": "People",
   "automations": "Automations",
-  "live": "Live",
   "unreachable": "Heima is not reachable",
   "retry": "Retry",
   "unconfigured_admin": "Heima is not set up yet",
@@ -22,16 +21,5 @@
   "status": "Status",
   "health_chip_ok": "Healthy",
   "health_chip_degraded": "Limited",
-  "health_chip_error": "Problem",
-  "why": "Why?",
-  "technical_detail": "Technical detail",
-  "confirm": "Confirm",
-  "cancel": "Cancel",
-  "close": "Close",
-  "warning": "Warning",
-  "automation_preview": "Automation card preview",
-  "status_pending": "No automation selected",
-  "why_placeholder": "Select an automation to see why it acts.",
-  "technical_placeholder": "Technical details appear for the selected automation.",
-  "warning_placeholder": "Warnings appear here when available."
+  "health_chip_error": "Problem"
 }

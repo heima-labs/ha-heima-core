@@ -2,7 +2,7 @@ import {LitElement, html, css} from 'lit';
 import en from '../locales/en.json';
 import it from '../locales/it.json';
 import {parseAddress, addressFor, sections} from './addresses.js';
-import {panelState, healthBanner} from './state.js';
+import {panelState, healthBanner, healthEntityState} from './state.js';
 
 const translations = {en, it};
 
@@ -12,8 +12,6 @@ class HeimaV3Panel extends LitElement {
     _session: {state: true},
     _reachable: {state: true},
     _address: {state: true},
-    _toast: {state: true},
-    _dialog: {state: true},
   };
 
   constructor() {
@@ -21,8 +19,6 @@ class HeimaV3Panel extends LitElement {
     this._session = null;
     this._reachable = false;
     this._address = parseAddress(window.location.href);
-    this._toast = null;
-    this._dialog = null;
     this._loading = false;
     this._onPopState = () => { this._address = parseAddress(window.location.href); };
     this._onOnline = () => this._loadSession();
@@ -72,25 +68,19 @@ class HeimaV3Panel extends LitElement {
     this._address = parseAddress(path);
   }
 
-  _health() {
-    const entities = this.hass?.entities || {};
-    const entry = Object.values(entities).find(item => item.unique_id === 'heima_v3_health');
-    const state = this.hass?.states?.[entry?.entity_id || 'sensor.heima_health'];
-    return state?.state;
-  }
-
   render() {
     const state = panelState(this._session, this._reachable);
     const roles = this._session?.roles || [];
     const isAdmin = roles.includes('administrator');
     const section = state === 'unconfigured' || !isAdmin ? 'overview' : this._address.section;
-    const banner = state === 'ready' ? healthBanner(this._health(), roles) : null;
+    const health = healthEntityState(this.hass);
+    const banner = state === 'ready' ? healthBanner(health, roles) : null;
     if (state === 'unreachable') return html`
       <main class="center" role="alert"><h1>${this._t('unreachable')}</h1>
         <button @click=${() => this._loadSession()}>${this._t('retry')}</button></main>`;
     return html`
-      <header><h1>${this._t('panel_title')}</h1><span class="chip">${this._t('live')}</span>
-        ${['ok', 'degraded', 'error'].includes(this._health()) ? html`<span class="chip">${this._t('status')}: ${this._t(`health_chip_${this._health()}`)}</span>` : ''}</header>
+      <header><h1>${this._t('panel_title')}</h1>
+        ${['ok', 'degraded', 'error'].includes(health) ? html`<span class="chip">${this._t('status')}: ${this._t(`health_chip_${health}`)}</span>` : ''}</header>
       ${state === 'ready' && isAdmin ? html`<nav aria-label=${this._t('panel_title')}>
         ${sections.map(item => html`<button class=${section === item ? 'selected' : ''}
           @click=${() => this._navigate(item)}>${this._t(item)}</button>`)}</nav>` : ''}
@@ -100,18 +90,7 @@ class HeimaV3Panel extends LitElement {
         ${state === 'unconfigured' ? html`<div class="empty"><p>${this._t(isAdmin ? 'unconfigured_admin' : 'unconfigured_public')}</p>
           ${isAdmin ? html`<button disabled>${this._t('start_setup')}</button><p>${this._t('setup_later')}</p>` : ''}</div>`
           : html`<div class="empty">${this._t('section_later')}</div>`}
-        ${state === 'ready' && section === 'automations' ? html`<article class="automation-card">
-          <span class="chip">${this._t('automation_preview')}</span>
-          <p>${this._t('status')}: ${this._t('status_pending')}</p>
-          <p>${this._t('why')}: ${this._t('why_placeholder')}</p>
-          ${isAdmin ? html`<small>${this._t('technical_detail')}: ${this._t('technical_placeholder')}</small>` : ''}
-        </article>` : ''}
-      </main><aside><h2>${this._t('inspector')}</h2><p>${this._t('select_item')}</p>
-        <ul class="warnings"><li>${this._t('warning_placeholder')}</li></ul></aside></div>
-      ${this._dialog ? html`<div class="scrim"><div role="dialog" aria-modal="true"><p>${this._t(this._dialog)}</p>
-        <button @click=${() => { this._dialog = null; }}>${this._t('cancel')}</button>
-        <button @click=${() => { this._dialog = null; }}>${this._t('confirm')}</button></div></div>` : ''}
-      ${this._toast ? html`<div class="toast" role="status">${this._t(this._toast)}</div>` : ''}`;
+      </main><aside><h2>${this._t('inspector')}</h2><p>${this._t('select_item')}</p></aside></div>`;
   }
 
   static styles = css`
@@ -125,11 +104,7 @@ class HeimaV3Panel extends LitElement {
     .layout { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:20px; padding:20px; }
     main, aside { min-width:0; } aside, .empty { background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:12px; padding:20px; }
     aside p, .empty p { color:var(--secondary-text-color); } .banner { margin:16px 20px 0; padding:12px; border-radius:8px; background:var(--warning-color, var(--secondary-background-color)); color:var(--primary-text-color); }
-    .automation-card { margin-top:16px; padding:20px; border:1px solid var(--divider-color); border-radius:12px; background:var(--card-background-color); }
-    .automation-card small, .warnings { color:var(--secondary-text-color); } .warnings { padding-left:18px; }
     .center { display:grid; place-content:center; text-align:center; min-height:60vh; gap:14px; }
-    .scrim { position:fixed; inset:0; display:grid; place-items:center; background:rgba(0,0,0,.45); } .scrim>div, .toast { background:var(--card-background-color); padding:20px; border-radius:12px; }
-    .toast { position:fixed; bottom:20px; right:20px; }
     @media(max-width:899px) { .layout { grid-template-columns:1fr; } }
   `;
 }

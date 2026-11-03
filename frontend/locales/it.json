@@ -5,7 +5,6 @@
   "devices": "Dispositivi",
   "people": "Persone",
   "automations": "Automazioni",
-  "live": "In tempo reale",
   "unreachable": "Heima non è raggiungibile",
   "retry": "Riprova",
   "unconfigured_admin": "Heima non è ancora configurata",
@@ -22,16 +21,5 @@
   "status": "Stato",
   "health_chip_ok": "Regolare",
   "health_chip_degraded": "Limitato",
-  "health_chip_error": "Problema",
-  "why": "Perché?",
-  "technical_detail": "Dettaglio tecnico",
-  "confirm": "Conferma",
-  "cancel": "Annulla",
-  "close": "Chiudi",
-  "warning": "Avviso",
-  "automation_preview": "Anteprima scheda automazione",
-  "status_pending": "Nessuna automazione selezionata",
-  "why_placeholder": "Seleziona un'automazione per sapere perché interviene.",
-  "technical_placeholder": "I dettagli tecnici appaiono per l'automazione selezionata.",
-  "warning_placeholder": "Gli avvisi appariranno qui quando disponibili."
+  "health_chip_error": "Problema"
 }

@@ -71,9 +71,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
     try:
         await register_panel(hass)
     except Exception:
-        await runtime.aclose()
         _LOGGER.exception("Heima V3 panel registration failed")
-        return False
     hass.data[DOMAIN] = runtime
     occupancy = OccupancyEntityFeed()
     hass.data["heima_occupancy"] = occupancy

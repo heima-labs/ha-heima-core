@@ -254,6 +254,16 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     scheduled.pop()()
     assert started == [preview]
 
+    async def panel_fail(_hass):
+        raise RuntimeError("panel registration failed")
+
+    monkeypatch.setattr(heima, "register_panel", panel_fail)
+    hass.data.clear()
+    assert await heima.async_setup(hass, {})
+    assert hass.data["heima"] is runtime
+    assert not runtime.closed
+    assert hass.data["heima_health"] is not None
+
     def fail(_hass, _runtime):
         raise RuntimeError("registration failed")
 

@@ -1,6 +1,6 @@
 """I6a public panel and CA4-178 first-start acceptance in the isolated lab."""
 
-from lab_session import lab_session
+from tests.v3.live_ha import lab_session
 
 SCENARIO = r"""
 async def scenario(args, session, connect):
@@ -24,6 +24,6 @@ async def scenario(args, session, connect):
 """
 
 if __name__ == "__main__":
-    with lab_session(prefix="heima-i6a") as lab:
+    with lab_session.lab_session(prefix="heima-i6a") as lab:
         result = lab.in_container("I6a panel acceptance", SCENARIO, lab.tokens())
         print("I6a acceptance:", result, flush=True)
