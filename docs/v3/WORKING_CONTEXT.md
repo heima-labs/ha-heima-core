@@ -2,7 +2,7 @@
 
 Current state only. Update this file before a long step or handoff; preserve accurate
 verified gates. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `abb9b9a1`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `0448a47d`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-02
@@ -24,13 +24,11 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 
 ## Next slice — I6a (approved 2026-11-03)
 
-Blocked on a specification question (2026-11-03): at first start, `session` derives the
-`resident` role from a Person in the active composition, so an unconfigured installation
-cannot identify a resident. `objects/list` exposes `composed_generation_id: null` only to
-administrators; `heima_v3_health=error` also occurs for other failures. How should the
-panel distinguish an unconfigured installation for a non-admin HA user and show the
-required resident notice without revealing an admin-only query or adding a new command?
-No I6a implementation or tests were committed; resume I6a after this is answered.
+Answered by CA4-178 (planning `0448a47d`, developer-approved 2026-11-03): the `session`
+result also carries `composed_generation_id: str | None` with CA4-167's meaning. With `None`,
+administrators get "Start setup" and every other user the §5.2 "not set up yet" notice in the
+public register (at first start no Person exists, so no one is `resident`). I6a adds the field
+to `session` (no new command, D-I6-3 holds). Acceptance: Layer 8 §16 first start.
 
 I6 slices I6a–I6e and decisions D-I6-1..5 are in `DEVELOPMENT_PLAN.md` §I6 and
 `IMPLEMENTATION_DECISIONS.md`. Spec digest for I6a: Layer 8 §4 (roles via `session`), §5.1
