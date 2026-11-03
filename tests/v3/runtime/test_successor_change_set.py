@@ -196,7 +196,7 @@ def test_unreferenced_room_sensor_fusion_removal_drops_room_occupancy_entity_key
     base, _original = _base()
     edits = [
         _edit(
-            "fusion",
+            "fusion_rule",
             "living_physical",
             base.registry.fusions.by_id["living_physical"],
             "remove",

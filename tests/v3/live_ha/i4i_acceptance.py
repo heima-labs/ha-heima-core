@@ -107,7 +107,7 @@ def first_start_change_set(person_id: str, resident_user_id: str) -> dict[str, A
     for kind, source_id in (
         ("room", "lab_room"),
         ("sensor", "lab_motion"),
-        ("fusion", "lab_room_physical"),
+        ("fusion_rule", "lab_room_physical"),
     ):
         source = next(
             item
@@ -122,7 +122,7 @@ def first_start_change_set(person_id: str, resident_user_id: str) -> dict[str, A
             added["payload"]["display_name"] = "Aux Room"
         requested["edits"].append(added)
     for item in requested["edits"]:
-        if item["object_kind"] == "fusion":
+        if item["object_kind"] == "fusion_rule":
             item["payload"]["stability"]["to_false"] = 1
         if item["object_id"] == "lab_light":
             item["payload"]["hold_duration"] = 75
@@ -175,11 +175,11 @@ def successor_change_sets(
     """
     decoded = decode_change_set(first_start)
     objects = {
-        (kind, getattr(item, kind + "_id")): item
-        for kind, items in (
-            ("room", decoded.definitions.rooms),
-            ("sensor", decoded.definitions.sensors),
-            ("fusion", decoded.definitions.fusions),
+        (kind, getattr(item, attribute)): item
+        for kind, attribute, items in (
+            ("room", "room_id", decoded.definitions.rooms),
+            ("sensor", "sensor_id", decoded.definitions.sensors),
+            ("fusion_rule", "fusion_id", decoded.definitions.fusions),
         )
         for item in items
     }
@@ -209,7 +209,7 @@ def successor_change_sets(
         "edits": [
             edit(kind, object_id, "remove", None)
             for kind, object_id in (
-                ("fusion", "lab_aux_physical"),
+                ("fusion_rule", "lab_aux_physical"),
                 ("room", "lab_aux"),
                 ("sensor", "lab_aux_motion"),
             )

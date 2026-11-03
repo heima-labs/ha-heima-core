@@ -113,7 +113,7 @@ def _change_set():
 def _physical_room_change_set(*, false_dwell=0.04):
     change_set = _change_set()
     fusion = _edit(
-        "fusion",
+        "fusion_rule",
         "living_physical",
         {
             "fusion_id": "living_physical",
@@ -167,7 +167,7 @@ def _physical_room_and_casa_change_set(*, false_dwell=0.04):
         },
     )
     casa_fusion = _edit(
-        "fusion",
+        "fusion_rule",
         "casa_physical",
         {
             **next(

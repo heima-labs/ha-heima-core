@@ -334,7 +334,7 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
             if sensor.sensor_id != object_id:
                 raise ValueError("Sensor edit id differs from its definition")
             sensors.append(sensor)
-        elif kind == "fusion":
+        elif kind == "fusion_rule":
             fusion = _physical_fusion(edit["payload"])
             if fusion.fusion_id != object_id:
                 raise ValueError("Fusion edit id differs from its definition")

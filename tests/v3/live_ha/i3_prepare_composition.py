@@ -103,7 +103,7 @@ def change_set() -> dict[str, Any]:
         where = {"scope": scope, "room_id": "lab_room" if scope == "room" else None}
         candidate["edits"].append(
             edit(
-                "fusion",
+                "fusion_rule",
                 fusion_id,
                 {
                     "fusion_id": fusion_id,

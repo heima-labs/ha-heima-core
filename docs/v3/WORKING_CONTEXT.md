@@ -30,14 +30,13 @@ requires session edits validated by `change_set/validate_edit`, with errors besi
 Decisions D-I6-2/3/4/5 govern tests, backend scope, forms and layout. CA4-179 explicitly
 adds `/heima/automations/guard_profile/<id>`; its address and Node test were added.
 
-**Spec question:** Layer 8 §6.2 lists the Layer-2 editable `object_kind` as `fusion_rule`,
-but `runtime/change_set_staging.py` and `runtime/successor_change_set.py` accept `fusion`
-for the same object, and current live/test change sets use `fusion`. Should the public
-change-set edit kind be `fusion_rule` or `fusion`? A Fusion form cannot send an edit that
-both follows §6.2 and passes `change_set/validate_edit` until this is resolved.
-`objects/list|get` already exposes `fusion_rule` as a query kind, but currently returns
-empty results for Fusion and Person; that is a separate implementation gap for I6b.
-Next: obtain the contract answer, then implement the I6b lists and forms, close the
+**Answered (no spec change):** Layer 8 §6.2 already fixes the public edit kind `fusion_rule`
+(also §5.1); Layer 2's `producer_kind="fusion"` is a different contract and stays. Claude
+renamed the change-set and successor decoders and the lab/test change sets to `fusion_rule`
+(4,818 V3 passed, Ruff, mypy, economy). `objects/list|get` already exposes `fusion_rule` as a
+query kind, but currently returns empty results for Fusion and Person; that is a separate
+implementation gap for I6b.
+Next: implement the I6b lists and forms, close the
 object-query gap, run the full gates and commit I6b. The address-only change is a
 separate completed block.
 

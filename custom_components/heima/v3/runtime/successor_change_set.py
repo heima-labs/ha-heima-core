@@ -77,7 +77,7 @@ def decode_successor_change_set(
             not in (
                 "room",
                 "sensor",
-                "fusion",
+                "fusion_rule",
             )
         ):
             raise ValueError("Unsupported successor edit kind")
