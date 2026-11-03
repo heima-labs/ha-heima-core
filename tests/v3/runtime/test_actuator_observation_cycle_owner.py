@@ -2,6 +2,7 @@
 
 import sqlite3
 from itertools import pairwise
+from types import SimpleNamespace
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -294,6 +295,30 @@ async def test_origin_property_event_iff_verified_manual(tmp_path, origin):
         state = owner.changed(_edge(origin, proof))
         assert (len(events.records(EVENT_STREAM)) == 1) == (origin == "manual")
         assert state.fact.value["control_edge_id"] == ("edge-1" if origin == "manual" else None)
+        runner.abort(lease)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", [{"control_edge_id": "other-edge"}, {}, ("not", "a", "map")])
+async def test_manual_state_without_its_edge_id_blocks_before_forwarding(tmp_path, value):
+    """The two deferred I2b forwarding mutants: a manual state must name its own edge."""
+    owner, _, queue, host, runner, lease, _, events, _, _ = _setup(tmp_path / "edge-id.sqlite3")
+    admission = owner._admission
+
+    class LosingAdmission:
+        def changed(self, lease, edge):
+            transition = admission.changed(lease, edge)
+            return SimpleNamespace(fact=SimpleNamespace(when=transition.fact.when, value=value))
+
+    owner._admission = LosingAdmission()
+    try:
+        with pytest.raises(ValueError, match="control edge id"):
+            owner.changed(_edge(), user_actor=UserActor("resident", False))
+        assert events.records(EVENT_STREAM) == ()
+        with pytest.raises(RuntimeError, match="blocked"):
+            owner.changed(_edge(edge_id="edge-2"), user_actor=UserActor("resident", False))
         runner.abort(lease)
     finally:
         await host.aclose()

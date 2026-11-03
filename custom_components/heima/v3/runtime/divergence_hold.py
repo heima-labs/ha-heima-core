@@ -14,7 +14,6 @@ from .actuator_observation_edge import (
     NormalizedActuatorObservationEdge,
     ObservationOrigin,
     ObservationOriginProof,
-    VerifiedObservationOrigin,
 )
 
 type ChannelKey = tuple[str, str]
@@ -148,14 +147,11 @@ class DivergenceHoldManager:
     def observe(
         self, edge: NormalizedActuatorObservationEdge, *, manual_actor: ControlActor | None = None
     ) -> HoldTransition | None:
-        """Apply one deduplicated physical edge after confirmation."""
-        VerifiedObservationOrigin(edge.origin, edge.origin_proof)
-        if (edge.origin == "manual") != (manual_actor is not None):
-            raise ValueError("Hold manual actor must match manual origin")
-        if edge.origin == "manual" and (
-            (edge.origin_proof == "approved_physical_control") != (manual_actor == "physical")
-        ):
-            raise ValueError("Hold manual actor differs from verified proof")
+        """Apply one deduplicated physical edge after confirmation.
+
+        The edge origin was verified when classified; the only caller derives
+        `manual_actor` from that proof (P-12: no internal re-check).
+        """
         key = edge.actuator_id, edge.controlled_channel
         target = self._targets.get(key)
         if target is None or edge.epoch_id != target.epoch_id:

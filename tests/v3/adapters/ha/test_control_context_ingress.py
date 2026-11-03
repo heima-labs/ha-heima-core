@@ -890,3 +890,20 @@ async def test_actor_lookup_skips_expired_missing_and_system_users_but_resolves_
     assert actors["ctx-missing"] == actors["ctx-system"] == ("system_user", None)
     assert actors["ctx-resident"] == ("user", UserActor("none", False))
     assert ingress._pending_users == {}
+
+
+def test_reconfiguration_keeps_queues_of_still_registered_entities(monkeypatch):
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "dashboard", 0)
+    ingress.configure_entities(frozenset({"light.lamp", "light.new"}))
+    at = (_BASE + timedelta(seconds=1)).timestamp()
+    assert [call.context_id for call in ingress.edge_evidence(None, "light.lamp", at)[1]] == [
+        "dashboard"
+    ]
+
+
+def test_non_list_entity_id_payload_has_no_explicit_target(monkeypatch):
+    """`entity_id` is a string or a list in HA; anything else targets nothing explicitly."""
+    ingress = _configured_ingress(monkeypatch)
+    _call(ingress, "dashboard", 0, service_data={"entity_id": None})
+    assert [call.explicit_targets for call in ingress._calls.values()] == [frozenset()]

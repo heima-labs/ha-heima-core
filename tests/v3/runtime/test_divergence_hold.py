@@ -293,13 +293,6 @@ def test_hold_expiry_keeps_the_last_edge_origin_without_guessing_an_actor() -> N
     )
 
 
-def test_hold_rejects_manual_origin_without_its_verified_actor() -> None:
-    holds = manager()
-    holds.confirm(target())
-    with pytest.raises(ValueError, match="manual actor"):
-        holds.observe(edge(origin="manual", proof="direct_authenticated_command"))
-
-
 def test_confirmed_target_needs_registered_channel_and_canonical_facets() -> None:
     with pytest.raises(ValueError, match="canonical expected facets"):
         ConfirmedChannelTarget(
@@ -346,3 +339,53 @@ def test_expiry_never_uses_an_obsolete_hold_id(duration: float) -> None:
     assert expired.observed_at == first.entry.expires_at
     assert holds.expire(KEY, first.entry.hold_id, first.entry.expires_at) is None
     assert holds.view().entries == ()
+
+
+def test_update_and_convergence_carry_each_edge_origin_and_expiry_keeps_the_last() -> None:
+    """Every transition reports its own edge's verified origin; expiry reuses the latest."""
+    holds = manager()
+    holds.confirm(replace(target(), expected_facets=(("vendor_mode", '"bright"'),)))
+
+    def mode(revision: int, value: str, origin: str, proof: str):
+        return replace(
+            edge(revision=revision, origin=origin, proof=proof),
+            observed_facets=(("vendor_mode", value),),
+        )
+
+    opened = holds.observe(
+        mode(3, '"dim"', "manual", "direct_authenticated_command"), manual_actor="administrator"
+    )
+    assert opened is not None
+    expired = holds.expire(KEY, opened.entry.hold_id, WHEN)
+    assert expired is not None and expired.manual_actor == "administrator"
+
+    holds.confirm(replace(target(revision=4), expected_facets=(("vendor_mode", '"bright"'),)))
+    holds.observe(mode(5, '"dim"', "external_automation", "automation_execution"))
+    updated = holds.observe(
+        mode(6, '"medium"', "manual", "direct_authenticated_command"), manual_actor="resident"
+    )
+    assert updated is not None and updated.event == "updated"
+    assert (updated.origin, updated.origin_proof, updated.manual_actor) == (
+        "manual",
+        "direct_authenticated_command",
+        "resident",
+    )
+    expired = holds.expire(KEY, updated.entry.hold_id, WHEN)
+    assert expired is not None
+    assert (expired.origin, expired.origin_proof, expired.manual_actor) == (
+        "manual",
+        "direct_authenticated_command",
+        "resident",
+    )
+
+    holds.confirm(replace(target(revision=7), expected_facets=(("vendor_mode", '"bright"'),)))
+    holds.observe(mode(8, '"dim"', "external_automation", "automation_execution"))
+    converged = holds.observe(
+        mode(9, '"bright"', "manual", "approved_physical_control"), manual_actor="physical"
+    )
+    assert converged is not None and converged.event == "converged"
+    assert (converged.origin, converged.origin_proof, converged.manual_actor) == (
+        "manual",
+        "approved_physical_control",
+        "physical",
+    )
