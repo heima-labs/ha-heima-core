@@ -170,6 +170,25 @@ Slice approvate (2026-11-02; decisioni CA4-173 nel planning `96a25d69`, D-I5-1/2
 - **Accettazione in laboratorio:** configurare da pannello, senza script, la stessa casa del
   laboratorio I4h e ottenere lo stesso comportamento.
 
+Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md`):
+
+- **I6a — scheletro del pannello.** Web component Lit compilato nel pacchetto e registrato come
+  pannello custom HA visibile a tutti; ruoli da `session` (§4); indirizzi §5.1 delle sezioni di I6;
+  stati §5.2 ridotti (backend irraggiungibile, nessuna configurazione, banner di salute
+  dall'entità `heima_v3_health`); risorse `en`/`it` (§12) con test sulle stringhe letterali;
+  struttura e componenti del mockup "Mappa Heima" (D-I6-5).
+- **I6b — elenchi e moduli.** House (stanze), Devices (sensori, luci, Fusion), People (Person),
+  Automations (`routine.actuation_bundle` e guard profile); `objects/list|get` e errori di
+  `change_set/validate_edit` accanto al campo (§6.2).
+- **I6c — change set.** Barra delle modifiche, preview a tre blocchi (§6.3), apply con
+  `operation_id` e rebase (§6.4), avviso all'uscita con modifiche non applicate.
+- **I6d — azioni immediate e primo avvio.** Promozione, `consent_authority/stage`, consenso e revoca
+  del residente con dialogo di conferma (§6.1); primo avvio (§11) ridotto agli stessi moduli in
+  ordine stanze → dispositivi → persone → automazioni, senza mappa né suggerimenti.
+- **I6e — laboratorio.** Il developer configura dal pannello la casa di I4h con una checklist;
+  Claude verifica che la composizione salvata coincida con quella di I4h e ripete la prova di
+  comportamento di I4h.
+
 ### I7. Installazione a casa e raccolta per il learning
 
 - **Decisione:** sostituzione diretta di V2 (opzione C): si disinstalla V2, nessun dato V2 viene

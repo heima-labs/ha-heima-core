@@ -71,6 +71,16 @@ in `WORKING_CONTEXT.md` under "Open decisions", not here.
 | D-I5-4 | Revises I5b D1 ("`turn_on` always expects `on`") to follow HA core `light.turn_on`: `brightness`, `brightness_pct` or `white` equal to 0 expect `off` (HA turns the light off); `brightness_step` or `brightness_step_pct` make the projection unknown (the result depends on the current brightness), hence ambiguous under CA4-174. Lab evidence: a zero-brightness `turn_on` reached the device as `turn_off`. | 2026-11-03 | developer approval after I5c lab |
 | D-I5-5 | Rule 2 for a call without a user: a parent context yields `external_automation` / `automation_execution` (an HA automation run has a parent and no user), no parent yields `external_integration` / `integration_link`. Consistent with rule 4. Lab evidence: an HA automation was labelled `external_integration`. | 2026-11-03 | developer approval after I5c lab |
 
+## Minimal admin panel (I6)
+
+| ID | Decision | Date | Source |
+|---|---|---|---|
+| D-I6-1 | Frontend build: `lit` and `esbuild` as npm devDependencies, `package-lock.json` committed, Node pinned in `.nvmrc`; the built bundle is committed under `custom_components/heima/frontend/` (no CDN, no Node in HA). The Python core stays dependency-free. | 2026-11-03 | developer approval (I6 decomposition) |
+| D-I6-2 | Frontend tests: pure logic (addresses, change-set building, rebase, form-to-payload mapping) in modules tested with `node --test`; no extra test framework, no Playwright in I6; rendering is checked in the lab. | 2026-11-03 | developer approval (I6 decomposition) |
+| D-I6-3 | No new backend command in I6: `overview`, `subscribe`, `todo`, `explain`, `history` stay out (P-13). The panel reloads objects after an apply and reads health from the `heima_v3_health` HA entity. | 2026-11-03 | developer approval (I6 decomposition) |
+| D-I6-4 | I6 forms cover only what the lab uses: rooms, sensors, lights (Actuators), Fusion rules, Persons, `routine.actuation_bundle` Reactions and guard profiles. Openings, zones, topology, Layer 3/4/6 and extensions come later. | 2026-11-03 | developer approval (I6 decomposition) |
+| D-I6-5 | The panel adopts the layout and components of the non-normative "Mappa Heima" mockup (CA4-103): header with status chips, section tabs, main area plus a 320 px inspector stacking under 900 px, automation card (status, plain "why", admin-only technical line), confirmation dialog, warning items, toast. Colours map the mockup tokens onto HA theme variables; map-only tokens wait for the map (P-13). HA's font is used, Barlow is not bundled. | 2026-11-03 | developer approval (I6 decomposition) |
+
 ## Established conventions
 
 Working practices adopted during implementation without a separate developer approval.

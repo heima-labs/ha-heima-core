@@ -22,7 +22,15 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I5 complete (I5c lab accepted 2026-11-03)
+## Next slice — I6a (approved 2026-11-03)
+
+I6 slices I6a–I6e and decisions D-I6-1..5 are in `DEVELOPMENT_PLAN.md` §I6 and
+`IMPLEMENTATION_DECISIONS.md`. Spec digest for I6a: Layer 8 §4 (roles via `session`), §5.1
+(addresses), §5.2 (panel states, reduced), §12 (translation keys, `en`/`it`, literal-string test),
+§13 (Lit custom panel served by the integration, no CDN). The mockup is the claude.ai artifact "Mappa Heima"
+(not readable from Codex); D-I6-5 is the binding summary of what I6 takes from it.
+
+## Previous slice — I5 complete (I5c lab accepted 2026-11-03)
 
 Planning HEAD `28d1623a` (CA4-174/175/176/177). I4i was finished by Claude (2026-11-02) while Codex was out
 of quota; Codex should review `144fc83f`, `d684f664`, `16c39064`, `a3035d64` and all I5 commits.
