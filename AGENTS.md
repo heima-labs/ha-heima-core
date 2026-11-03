@@ -18,6 +18,26 @@ For large code or test files, use `rg` and line ranges; never read `adapters/ha/
 
 Follow approved rules and the current user instruction. Do not treat a proposed Git/deployment rule as approved merely because it appears in `DEVELOPMENT_POLICY.md`. Do not deploy, publish, or merge as a side effect of a coding task without the required authorization.
 
+## Session token economy (approved 2026-11-03)
+
+Every request re-sends the whole session context, including all earlier tool output; on
+2026-11-03 a fresh session reached 78k tokens in its first 11 requests and 140k median over 320
+requests. Therefore:
+
+1. **One slice per session.** A prompt names one approved slice. Do not combine it with reviews
+   of earlier commits. After the slice's commit, end the session; the next slice starts in a new
+   chat from `WORKING_CONTEXT.md`.
+2. **Read by range.** Locate with `rg -n`, then read at most about 150 lines with `sed -n`. Never
+   print a whole spec section, a whole source file over about 300 lines, or a whole document such
+   as `WORKING_CONTEXT.md` plus the plan in one command. Use the Spec digest instead of rereading
+   specs; reread only the subsection a question is about.
+3. **Keep outputs small.** Run focused tests with `-q` and show only failures and the summary;
+   filter mutmut, lint and diff output to what is acted on.
+4. **Stop on a spec gap.** Record the question in `WORKING_CONTEXT.md` and end the session
+   instead of exploring alternatives; resume in a new chat after the developer answers.
+5. **Work done by Claude, not Codex:** reviews of earlier commits, answers to spec questions and
+   CA4 drafting, and mechanical repository-wide edits (formatting, renaming, test-site refactors).
+
 ## Mandatory development principles
 
 **Codex must not optimize for producing code. It must optimize for preserving contracts.** Contracts include specified behavior, invariants, state semantics, configuration, compatibility, unique IDs, entity semantics, services/actions, attributes, state transitions, and assumptions used by other modules. Apply the detailed [code rules](docs/v3/CODE_RULES.md) alongside the [testing policy](docs/v3/DEVELOPMENT_POLICY.md).
