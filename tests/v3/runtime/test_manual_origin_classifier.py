@@ -7,9 +7,13 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.contracts.fact_sources import UserActor
+from custom_components.heima.v3.runtime.actuator_observation_edge import (
+    VerifiedObservationOrigin,
+)
 from custom_components.heima.v3.runtime.manual_origin_classifier import (
     CallFact,
     EdgeContext,
+    OriginDecision,
     classify_manual_origin,
 )
 
@@ -179,3 +183,62 @@ def test_direct_proof_is_stable_inside_window(elapsed):
     result = _decide(pending=(_CALL,), at=100.0 + elapsed)
     assert result.origin.origin == "manual"
     assert result.user_actor == _ACTOR
+
+
+@pytest.mark.parametrize("where", ["context", "pending"])
+def test_call_fired_after_the_edge_never_explains_it(where):
+    """time_fired after last_changed: elapsed < 0 is outside both windows."""
+    context = EdgeContext(False, "user", _CALL) if where == "context" else _CONTEXT
+    pending = (_CALL,) if where == "pending" else ()
+    result = _decide(context=context, pending=pending, at=99.999)
+    assert result.origin.origin != "manual"
+    assert result.user_actor is None
+
+
+_CALLS = st.builds(
+    lambda call_id, fired_at, heima, direct, actor, power: replace(
+        _CALL,
+        call_id=call_id,
+        fired_at=fired_at,
+        heima=heima,
+        first_of_context=direct,
+        actor_class=actor,
+        user_actor=_ACTOR if actor == "user" else None,
+        expected_powers={"light.lamp": power},
+    ),
+    st.integers(1, 9),
+    st.floats(0.0, 300.0, allow_nan=False),
+    st.booleans(),
+    st.booleans(),
+    st.sampled_from(("no_user", "system_user", "user")),
+    st.sampled_from(("on", "off", None)),
+)
+
+
+@given(
+    heima=st.booleans(),
+    enabled=st.booleans(),
+    has_parent=st.booleans(),
+    actor=st.sampled_from(("no_user", "system_user", "user")),
+    first=st.none() | _CALLS,
+    pending=st.lists(_CALLS, max_size=3).map(tuple),
+    power=st.sampled_from(("on", "off")),
+    at=st.floats(0.0, 300.0, allow_nan=False),
+)
+def test_origin_invariants_hold_for_any_evidence(
+    heima, enabled, has_parent, actor, first, pending, power, at
+):
+    context = EdgeContext(has_parent, actor, first)
+    result = _decide(
+        heima=heima, enabled=enabled, context=context, pending=pending, power=power, at=at
+    )
+    if heima:
+        assert result == OriginDecision(VerifiedObservationOrigin("heima", "none"))
+    if not enabled:
+        assert result.origin.origin != "manual"
+    direct = result.origin.proof == "direct_authenticated_command"
+    assert (result.user_actor is not None) == direct
+    offered = {call.call_id for call in (*pending, *(() if first is None else (first,)))}
+    assert result.consumed_call_id is None or result.consumed_call_id in offered
+    if result.origin.proof == "approved_physical_control":
+        assert not pending and first is None and not has_parent

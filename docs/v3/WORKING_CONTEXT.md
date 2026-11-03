@@ -86,8 +86,8 @@ Ruff, mypy (306 files), economy --check passed. Open I5b review findings (Claude
 keeps blocking rule 5 for 120 s; (b) every `call_service` is retained 120 s, keep only
 first-call records and registered-target calls; (c) `edge_at = 0.0` fallback in
 `_classify_origin` when `last_changed` is missing; (d) internal `ValueError` guards in
-`DivergenceHold.observe` (P-12) inflate the 102 survivors. Next: I5b-2 classifier
-techniques + mutmut, I5b-3 fix (a)-(c) with queue tests, I5b-4 `resolve_actors` tests,
+`DivergenceHold.observe` (P-12) inflate the 102 survivors. I5b-2 done: classifier mutmut 89/89 killed, edge-before-call boundary and
+cross-rule Hypothesis invariants added. Next: I5b-3 fix (a)-(c) with queue tests, I5b-4 `resolve_actors` tests,
 I5b-5 hold survivors and the two deferred I2b mutants.
 Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads label resources on the event loop.
 
