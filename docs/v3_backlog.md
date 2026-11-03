@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-179 — A guard profile had no stable panel address
+
+**Status:** DONE (2026-11-03; specification readiness). **Severity:** P3, blocks I6b. **Origin:** Codex question during I6b (2026-11-03). **References:** [Layer 8 §5.1, §6.2](specs/v3/layer8_administration_spec.md), [Layer 5 `ReactionGuardProfile`](specs/v3/layer5_action_reactions_spec.md).
+
+**Problem.** §5.1 gives every section and object a stable address, and §6.2 makes `guard_profile` an editable Layer-5 object, but the `automations` row listed only `reaction` and `proposal`.
+
+**Approved resolution (2026-11-03).** Add type `guard_profile` → `guard_profile_id` to the `automations` row: `/heima/automations/guard_profile/<guard_profile_id>`; without an id it opens the list. Overlap: reuses the §5.1 scheme and Layer 5's stable `guard_profile_id`; no new type, field or command. Out of scope: `comfort_trajectory_prerequisite`, which has no stable id in Layer 5 and no I6 consumer. See the [CA4-179 review](specs/v3/reviews/CA4-179.md); no V3 runtime test ran.
+
 #### CA4-178 — A user with no role could not learn that Heima is not set up
 
 **Status:** DONE (2026-11-03; specification readiness). **Severity:** P2, blocks I6a. **Origin:** Codex question during I6a (2026-11-03). **References:** [Layer 8 §4, §5.2, §13](specs/v3/layer8_administration_spec.md).

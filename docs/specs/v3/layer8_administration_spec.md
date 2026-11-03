@@ -151,7 +151,7 @@ without calling Layer 8:
 |---|---|
 | `overview` | none |
 | `todo` | `request` → Layer 0 response-ingress `request_id` |
-| `automations` | `reaction` → `reaction_id`; `proposal` → `proposal_id` |
+| `automations` | `reaction` → `reaction_id`; `proposal` → `proposal_id`; `guard_profile` → `guard_profile_id` (CA4-179) |
 | `house` | `room` → `room_id`; `opening` → `opening_id`; `zone` → `zone_id`; `map` (no id) |
 | `people` | `person` → `ha_person_id`; `consent_authority` (no id) |
 | `devices` | `sensor` → `sensor_id`; `actuator` → `actuator_id`; `fusion_rule` → `fusion_id` |
