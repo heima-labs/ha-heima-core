@@ -22,7 +22,26 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I6a complete (2026-11-03)
+## Current slice — I6b paused on Fusion edit kind (2026-11-03)
+
+I6b scope: House rooms; Devices sensors, light Actuators and Fusion; People Persons;
+Automations routine actuation-bundle Reactions and guard profiles. Layer 8 §6.1–§6.2
+requires session edits validated by `change_set/validate_edit`, with errors beside fields.
+Decisions D-I6-2/3/4/5 govern tests, backend scope, forms and layout. CA4-179 explicitly
+adds `/heima/automations/guard_profile/<id>`; its address and Node test were added.
+
+**Spec question:** Layer 8 §6.2 lists the Layer-2 editable `object_kind` as `fusion_rule`,
+but `runtime/change_set_staging.py` and `runtime/successor_change_set.py` accept `fusion`
+for the same object, and current live/test change sets use `fusion`. Should the public
+change-set edit kind be `fusion_rule` or `fusion`? A Fusion form cannot send an edit that
+both follows §6.2 and passes `change_set/validate_edit` until this is resolved.
+`objects/list|get` already exposes `fusion_rule` as a query kind, but currently returns
+empty results for Fusion and Person; that is a separate implementation gap for I6b.
+Next: obtain the contract answer, then implement the I6b lists and forms, close the
+object-query gap, run the full gates and commit I6b. The address-only change is a
+separate completed block.
+
+## Previous slice — I6a complete (2026-11-03)
 
 CA4-178 (planning `0448a47d`) added public `composed_generation_id` to `session`.
 `None` drives first-start UI: admin sees Start setup, any other user sees the public

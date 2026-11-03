@@ -544,7 +544,7 @@ var S = Object.freeze({
   house: { room: !0, opening: !0, zone: !0, map: !1 },
   devices: { sensor: !0, actuator: !0, fusion_rule: !0 },
   people: { person: !0, consent_authority: !1 },
-  automations: { reaction: !0, proposal: !0 }
+  automations: { reaction: !0, proposal: !0, guard_profile: !0 }
 }), yt = Object.freeze(Object.keys(S));
 function j(r) {
   let t;

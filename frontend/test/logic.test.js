@@ -14,6 +14,18 @@ test('stable addresses encode identities and reject unknown routes', () => {
   assert.deepEqual(parseAddress('/heima/devices/unknown/x'), {section: 'overview'});
 });
 
+test('guard profile list and object addresses use the approved automation type', () => {
+  assert.equal(addressFor('automations', 'guard_profile'), '/heima/automations/guard_profile');
+  const path = addressFor('automations', 'guard_profile', 'living/occupancy');
+  assert.equal(path, '/heima/automations/guard_profile/living%2Foccupancy');
+  assert.deepEqual(parseAddress(path), {
+    section: 'automations', type: 'guard_profile', id: 'living/occupancy',
+  });
+  assert.deepEqual(parseAddress('/heima/automations/guard_profile'), {
+    section: 'automations', type: 'guard_profile',
+  });
+});
+
 test('health entity follows HA display registry metadata in any locale', () => {
   const hass = {
     entities: {
