@@ -86,8 +86,8 @@ Ruff, mypy (306 files), economy --check passed. Open I5b review finding (Claude)
 cross-rule Hypothesis invariants added. I5b-3 done: rule 2 consumes its context queued call; only first and
 registered-target calls retained; edge time is always `last_changed`; HA Event fields read
 directly, payload still validated; mutmut consume/on_call_service 176 killed, 7 equivalent.
-Next: I5b-4 `resolve_actors` tests,
-I5b-5 hold survivors and the two deferred I2b mutants.
+I5b-4 done: lookup skips expired/missing/system users without stopping;
+resolve_actors mutmut 30/30 killed. Next: I5b-5 hold survivors and the two deferred I2b mutants.
 Follow-up (not blocking): `ReactionAutomationFeed.__init__` reads label resources on the event loop.
 
 ## Completed slices

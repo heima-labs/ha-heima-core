@@ -209,10 +209,8 @@ class HAControlContextIngress:
         self._pending_users = {}
         for call_id, user_id in pending.items():
             user = await hass.auth.async_get_user(user_id)
-            if call_id not in self._calls:
-                continue
-            if user is None or user.system_generated:
-                self._calls[call_id] = replace(self._calls[call_id], actor_class="system_user")
+            # A missing or system-generated user keeps the capture-time "system_user" class.
+            if call_id not in self._calls or user is None or user.system_generated:
                 continue
             person = persons.by_user_id.get(user_id)
             role = "none" if person is None else person.household_role

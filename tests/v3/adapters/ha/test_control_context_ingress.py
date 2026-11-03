@@ -857,3 +857,36 @@ def test_consumption_marks_the_entity_and_keeps_other_contexts_queued(monkeypatc
     context, pending = ingress.edge_evidence(script, "light.lamp", at)
     assert context.first_call.consumed_entities == frozenset({"light.lamp"})
     assert [call.context_id for call in pending] == ["other"]
+
+
+@pytest.mark.asyncio
+async def test_actor_lookup_skips_expired_missing_and_system_users_but_resolves_the_rest(
+    monkeypatch,
+):
+    """A call expiring during the lookup, or a non-person user, never stops later lookups."""
+    ingress = _configured_ingress(monkeypatch)
+    for seconds, user_id in enumerate(("expiring", "missing", "system", "resident")):
+        _call(ingress, f"ctx-{user_id}", seconds, user_id=user_id)
+    users = {
+        "missing": None,
+        "system": SimpleNamespace(system_generated=True, is_admin=True),
+        "resident": SimpleNamespace(system_generated=False, is_admin=False),
+    }
+
+    async def get_user(user_id):
+        if user_id == "expiring":
+            _call(ingress, "late", 120.5, domain="script", entity_id="script.demo")
+            return SimpleNamespace(system_generated=False, is_admin=True)
+        return users[user_id]
+
+    persons = stage_persons((), ha_person_ids=frozenset(), ha_user_ids=frozenset())
+    await ingress.resolve_actors(
+        SimpleNamespace(auth=SimpleNamespace(async_get_user=get_user)), persons
+    )
+    actors = {
+        call.context_id: (call.actor_class, call.user_actor) for call in ingress._calls.values()
+    }
+    assert "ctx-expiring" not in actors
+    assert actors["ctx-missing"] == actors["ctx-system"] == ("system_user", None)
+    assert actors["ctx-resident"] == ("user", UserActor("none", False))
+    assert ingress._pending_users == {}
