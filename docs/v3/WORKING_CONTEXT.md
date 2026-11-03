@@ -24,6 +24,14 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 
 ## Next slice — I6a (approved 2026-11-03)
 
+Blocked on a specification question (2026-11-03): at first start, `session` derives the
+`resident` role from a Person in the active composition, so an unconfigured installation
+cannot identify a resident. `objects/list` exposes `composed_generation_id: null` only to
+administrators; `heima_v3_health=error` also occurs for other failures. How should the
+panel distinguish an unconfigured installation for a non-admin HA user and show the
+required resident notice without revealing an admin-only query or adding a new command?
+No I6a implementation or tests were committed; resume I6a after this is answered.
+
 I6 slices I6a–I6e and decisions D-I6-1..5 are in `DEVELOPMENT_PLAN.md` §I6 and
 `IMPLEMENTATION_DECISIONS.md`. Spec digest for I6a: Layer 8 §4 (roles via `session`), §5.1
 (addresses), §5.2 (panel states, reduced), §12 (translation keys, `en`/`it`, literal-string test),
