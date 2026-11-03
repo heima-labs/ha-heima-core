@@ -1024,7 +1024,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
   descriptor whose `authoring_modes` contain `admin_direct`, its `reaction_descriptor_id`,
   `version`, label key (§12), `requires_household_consent`, `direct_guard_contract`,
   `permitted_direct_envelope`, `legal_action_intents`, `delay_timer_paths` and
-  `max_actuation_members` (Layer 5 §2). Admin-direct forms are built from it; the panel holds no
+  `max_actuation_members` (Layer 5 §3 `RegisteredReactionDescriptor`). Admin-direct forms are built from it; the panel holds no
   copy of a descriptor.
 - **Consent requests in `todo` (CA4-183).** For a resident whose Person is in
   `HouseholdConsentAuthority` (Layer 5 §7.1.1), `todo` lists each current Reaction whose
