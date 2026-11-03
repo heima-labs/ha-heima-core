@@ -2,7 +2,7 @@
 
 Current state only. Update this file before a long step or handoff; preserve accurate
 verified gates. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `6f3cbac4`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `6e1b1983`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-02
@@ -22,7 +22,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I6b paused on Fusion edit kind (2026-11-03)
+## Current slice — I6b paused for spec answers (2026-11-03)
 
 I6b scope: House rooms; Devices sensors, light Actuators and Fusion; People Persons;
 Automations routine actuation-bundle Reactions and guard profiles. Layer 8 §6.1–§6.2
@@ -39,6 +39,17 @@ implementation gap for I6b.
 Next: implement the I6b lists and forms, close the
 object-query gap, run the full gates and commit I6b. The address-only change is a
 separate completed block.
+
+**Answered by CA4-180** (planning `6e1b1983`, developer-approved 2026-11-03): Layer 0 §4.7
+defines `StagingError {owner_layer, object_kind, object_id, field_path, code, params}`;
+`field_path` is an RFC 6901 pointer into the edit payload, `None` for the whole object or
+several fields (top of the form); `code` is the closed `StagingErrorCode` vocabulary
+(`required`, `invalid_type`, `invalid_value`, `out_of_range`, `unknown_reference`, `duplicate`,
+`conflict`, `unsupported`); `params` closed scalars; no `message`. Used by
+`change_set/validate_edit` and preview (preview errors today also lack the object reference);
+the panel renders `staging_error.<code>`. Layer 5 `validation_failed` stays. Every Layer-2/5
+validator used by I6 forms must report at least the first failure per edit in this form.
+Claude is checking I6b–I6d for further spec gaps before Codex resumes.
 
 ## Previous slice — I6a complete (2026-11-03)
 
