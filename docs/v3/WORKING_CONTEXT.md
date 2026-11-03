@@ -2,7 +2,7 @@
 
 Current state only. Update this file before a long step or handoff; preserve accurate
 verified gates. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `96a25d69`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `abb9b9a1`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-02
@@ -24,7 +24,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 
 ## Current slice — I5b in progress
 
-Planning HEAD `96a25d69` (CA4-173). I4i was finished by Claude (2026-11-02) while Codex was out
+Planning HEAD `abb9b9a1` (CA4-174). I4i was finished by Claude (2026-11-02) while Codex was out
 of quota; Codex should review `144fc83f`, `d684f664`, `16c39064`, `a3035d64` and all I5 commits.
 
 Spec digest (I5):
@@ -37,6 +37,9 @@ Spec digest (I5):
 - CA4-173: diagnostic `(layer0.manual_control_ingress, call_service_not_observed)` once per
   process after a completed call; first-call record per context 120 s; `time_fired` vs
   `last_changed`. Self-check failure → rules 2, 3, 5 fall back to unknown.
+- CA4-174 (rule 3): per-entity call queue; expected power from projected power (newest
+  unconsumed call, else HA state at call_service); no-op calls not queued; unknown projection →
+  ambiguous; oldest consistent call wins; rules 2 and 3 consume; any queued call blocks rule 5.
 - Decisions D-I5-1..3 in IMPLEMENTATION_DECISIONS.md; correction event out of I5.
 
 I5a: `adapters/ha/control_context_ingress.py` (process-scoped, created in `async_setup`);
