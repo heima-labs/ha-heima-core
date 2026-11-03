@@ -2,7 +2,7 @@
 
 Current state only. Update this file before a long step or handoff; preserve accurate
 verified gates. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `eed4212b`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `f51d2fab`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-02
@@ -51,7 +51,8 @@ the panel renders `staging_error.<code>`. Layer 5 `validation_failed` stays. Eve
 validator used by I6 forms must report at least the first failure per edit in this form.
 Claude's pre-check of I6b–I6d found three more gaps, answered by CA4-181 (`ObjectDiff`,
 I6c), CA4-182 (`reactions/descriptors`, I6b) and CA4-183 (`todo` consent requests, I6d);
-planning `48aa5119`/`eed4212b`. D-I6-3 is revised accordingly. Also for I6b (implementation,
+planning `48aa5119`/`eed4212b`, plus CA4-184 (`overview` automations part for resident revoke,
+I6d, planning `f51d2fab`). D-I6-3 is revised accordingly. Next: resume I6b in a fresh session. Also for I6b (implementation,
 not spec): `objects/list|get` return empty results for `fusion_rule` and `person`.
 
 ## Previous slice — I6a complete (2026-11-03)

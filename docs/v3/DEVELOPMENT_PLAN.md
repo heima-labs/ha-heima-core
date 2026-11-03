@@ -184,7 +184,7 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 - **I6c — change set.** Barra delle modifiche, preview a tre blocchi con `ObjectDiff` (§6.3, CA4-181), apply con
   `operation_id` e rebase (§6.4), avviso all'uscita con modifiche non applicate.
 - **I6d — azioni immediate e primo avvio.** Promozione, `consent_authority/stage`, consenso e revoca
-  del residente con dialogo di conferma (§6.1), richieste di consenso da `todo` (CA4-183); primo avvio (§11) ridotto agli stessi moduli in
+  del residente con dialogo di conferma (§6.1), richieste di consenso da `todo` (CA4-183) e revoca dalla parte automazioni di `overview` (CA4-184); primo avvio (§11) ridotto agli stessi moduli in
   ordine stanze → dispositivi → persone → automazioni, senza mappa né suggerimenti.
 - **I6e — laboratorio.** Il developer configura dal pannello la casa di I4h con una checklist;
   Claude verifica che la composizione salvata coincida con quella di I4h e ripete la prova di
