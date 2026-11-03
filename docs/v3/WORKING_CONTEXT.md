@@ -22,7 +22,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I6b paused for spec answers (2026-11-03)
+## Current slice — I6b-1 (2026-11-03)
 
 I6b scope: House rooms; Devices sensors, light Actuators and Fusion; People Persons;
 Automations routine actuation-bundle Reactions and guard profiles. Layer 8 §6.1–§6.2
@@ -39,6 +39,26 @@ implementation gap for I6b.
 Next: implement the I6b lists and forms, close the
 object-query gap, run the full gates and commit I6b. The address-only change is a
 separate completed block.
+
+**Answered (no spec change; Claude's prompt had limited the reading ranges):** the values are
+already fixed by Layer 5 for `routine.actuation_bundle` version `"1"`:
+- `requires_household_consent=True` — Layer 5 §3, paragraph "`requires_household_consent` is an
+  exact, frozen descriptor-version property" (`rg -n "Seven of the eight"`).
+- `authoring_modes` `admin_direct`, `learner_proposal`; `direct_guard_contract`
+  `routine.actuation_bundle.guards.v1` version `"1"`; `max_actuation_members=8` — Layer 5
+  §7.0.4 (`rg -n "#### 7.0.4"`, about 30 lines).
+- `permitted_direct_envelope`: the zero-axis empty-key envelope (§7.0.4 direct example), i.e.
+  `{"axes": [], "supported_cells": [{"axis_values": [], "support": null, "calibrated": null}]}`,
+  exactly what `routine_reaction_staging.py` already requires.
+- `delay_timer_paths`: `{"room_vacancy_return_delay": ["elapsed_if_requalified"]}` — Layer 5 §3
+  (`rg -n "room-vacancy path"`).
+- `legal_action_intents`: the intents of the registered core translation entries, today
+  `["light_state"]` (CA4-168, `light_state_translation.py`).
+- Label key `reaction_descriptor.routine.actuation_bundle.label` (Layer 8 §12).
+Representation: canonical JSON of those fields (frozensets as sorted arrays). Implementation
+rule (principle 7, one authoritative source): add one runtime descriptor registration for
+`routine.actuation_bundle` v"1" holding these values, make `routine_reaction_staging.py` read
+its limits from it instead of literals, and serve `reactions/descriptors` from the same object.
 
 **Answered by CA4-180** (planning `6e1b1983`, developer-approved 2026-11-03): Layer 0 §4.7
 defines `StagingError {owner_layer, object_kind, object_id, field_path, code, params}`;
