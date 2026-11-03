@@ -185,7 +185,7 @@ polls.
 | Backend unreachable (integration not loaded, HA restarting, websocket lost on load) | Full-page "Heima is not reachable"; retries on reconnection | Same |
 | Live subscription interrupted while open | Last values stay, dimmed, with "updated at <time>"; resynchronized on reconnection | Same |
 | `startup_recovery`, before the first committed cycle | Banner "Heima is starting"; map without live overlays | Same |
-| No active configuration yet (first start not done) | Empty Overview with "Start setup" (§11) | "Heima is not set up yet; ask an administrator" |
+| No active configuration yet (first start not done; `session` `composed_generation_id` is `None`, CA4-178) | Empty Overview with "Start setup" (§11) | "Heima is not set up yet; ask an administrator" (no Person exists yet, so every non-administrator sees it, in the public register) |
 | `power_recovery` or `degraded_recovery` | Banner naming the recovery kind (for `degraded_recovery`, also an open power episode when `FrozenRecoveryView` carries one, Layer 0 §7.1), the pending recovery confirmations and a link to System | "Heima is resuming after an interruption"; confirmations are already in To do |
 | Health `degraded` | Banner listing the active degradation diagnostics, linked to System | No banner; affected objects already show as unavailable |
 | Health `error` | Banner with the cause, linked to System | "Heima has a problem and may not act as expected" |
@@ -957,12 +957,18 @@ The integration also registers the map card (§9.14) from the same build.
   returns no objects and `objects/get` returns its ordinary "object not found" result; the null
   `composed_generation_id` alone distinguishes "not set up yet" from an object absent from an active
   generation. No new error code exists for this case.
+- **Active generation in the session (CA4-178).** The `session` result also carries
+  `composed_generation_id: str | None` with the same meaning, so a user with no role, who cannot
+  call `objects/*`, still learns whether Heima is set up. At first start no Person exists, so no
+  user is a `resident`: every non-administrator gets the §5.2 "not set up yet" notice in the
+  public register, and administrators get "Start setup". It reveals only whether a configuration
+  is active, which §5.2 already shows to everyone.
 
 Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are the §4 roles:
 
 | Message | Kind | Roles | Owner path |
 |---|---|---|---|
-| `session` | query | any HA user | §4 principal and roles |
+| `session` | query | any HA user | §4 principal and roles; active `composed_generation_id` (CA4-178) |
 | `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state, pending items (role-filtered) |
 | `objects/list`, `objects/get` | query | admin | active generation, per `object_kind` |
 | `extensions/catalog` | query | admin | Layer 7 §3 registered blueprints: roles, input slots, claims, parameter schema |
@@ -1059,9 +1065,10 @@ developer or a script.
 
 ## 16. Initial acceptance criteria
 
-- First start (CA4-167): before any apply, `objects/list` returns no objects and
-  `composed_generation_id=None`, and `objects/get` returns "not found" with
-  `composed_generation_id=None`. Health is `error` with `no_active_manifest`. A rooms change set
+- First start (CA4-167, CA4-178): before any apply, `objects/list` returns no objects and
+  `composed_generation_id=None`, `objects/get` returns "not found" with
+  `composed_generation_id=None`, and `session` returns `composed_generation_id=None` and no
+  `resident` role to a non-administrator, whose panel shows the public "not set up yet" notice. Health is `error` with `no_active_manifest`. A rooms change set
   with base `None` previews with an empty impact and applies without confirmation. Then both
   queries return the new id, health leaves `error` when no other cause holds, and a second change
   set still based on `None` is rejected without mutation and rebased.

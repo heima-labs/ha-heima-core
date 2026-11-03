@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-178 — A user with no role could not learn that Heima is not set up
+
+**Status:** DONE (2026-11-03; specification readiness). **Severity:** P2, blocks I6a. **Origin:** Codex question during I6a (2026-11-03). **References:** [Layer 8 §4, §5.2, §13](specs/v3/layer8_administration_spec.md).
+
+**Problem.** At first start no Person exists, so `session` gives no non-administrator the `resident` role, and `objects/*` (which carry CA4-167's `composed_generation_id: None`) are administrator-only. The panel had no signal to show the §5.2 "not set up yet" notice to other users; health `error` also has other causes.
+
+**Approved resolution (2026-11-03).** The `session` result carries `composed_generation_id: str | None` with CA4-167's meaning. With `None`, administrators get "Start setup" and every other user the §5.2 notice in the public register. Rejected: a health-cause entity attribute, inferring from health `error`, opening `objects/list`, implementing `overview` now. Overlap: reuses CA4-167's field; no new command, type or error code. See the [CA4-178 review](specs/v3/reviews/CA4-178.md); no V3 runtime test ran.
+
 #### CA4-177 — A late-confirmed Heima call had no normative origin
 
 **Status:** DONE (2026-11-03; specification readiness). **Severity:** P2, blocks the I5b rule-3 branch. **Origin:** Codex question during I5b (2026-11-03). **References:** [Layer 0 §5.1.1](specs/v3/layer0_runtime_spec.md), [Layer 5 §6.1](specs/v3/layer5_action_reactions_spec.md).
