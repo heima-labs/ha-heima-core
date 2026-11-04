@@ -22,7 +22,17 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — R1a complete (2026-11-04)
+## Current slice — R1b complete (2026-11-04)
+
+R1b is restricted to `actuator_staging.py`. The implementation was already typed at
+`312116a2`; canonical HA domain extraction now uses `partition`. New
+`test_r1b_error_contract.py` covers 53 direct, nested, staged and decoded-edit
+cases. Targeted mutmut: 667 generated, 558 killed, 109 message-only equivalent,
+0 other survivors. Full V3: 4,931 passed; Ruff, mypy, economy and diff checks
+passed. See `testing/R1B_STAGING_ERROR_EVIDENCE.md`. No spec gap. Next: R1c
+(`sensor_staging.py`) in a fresh session.
+
+## Previous slice — R1a complete (2026-11-04)
 
 R1a (`room_staging.py`, `person_staging.py`, `registry_candidate.py`) is complete.
 Room snapshot names now produce no edit-payload path; Room canonical identifier/name

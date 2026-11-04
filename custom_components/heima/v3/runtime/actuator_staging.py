@@ -302,7 +302,7 @@ def stage_actuators(
             )
             if (
                 resolved_binding is None
-                or actuator.entity_id.split(".", 1)[0] not in resolved_binding.ha_domains
+                or actuator.entity_id.partition(".")[0] not in resolved_binding.ha_domains
             ):
                 raise actuator_failure(
                     "unknown_reference",
