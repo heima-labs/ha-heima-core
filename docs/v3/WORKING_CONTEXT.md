@@ -15,28 +15,34 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — S1 stopped at scope gate (2026-11-04)
+## Current slice — S1a stopped at scope gate (2026-11-04)
 
-S1 implementation was not started. `decode_successor_change_set` currently supports
-Room replace and Room/Sensor/Fusion remove: 4 of the 15 requested Layer-2
-kind/operation pairs. S1 would add 11 pairs, more than twice the prompt's
-approximately 5-pair stop threshold (AGENTS.md rule 7). The existing decoder
-also has inventories only for Room, Sensor and Fusion; Actuator and Person need
-archive inventories. No source, tests or untracked files were changed. The
-planning HEAD remains `5daf408d`; the only unrelated untracked path is
-`docs/assets/heima-avatar-kit/`.
+S1a was explored but no implementation was retained. The five valid add decodes and
+the four typed rejection cases per kind passed focused tests in a temporary patch
+(10/10); the full focused run passed 45/45 after adapting affected existing tests.
+The offline rooms → devices → Person sequence also passed. The temporary patch
+was removed; these tests and code are **not** present at HEAD.
 
-Spec digest (S1 scope check): Layer 8 §6.2 requires `add`/`replace`/`remove`,
+The CA4-180/S4 coverage gate exposed a required ninth intervention point. A
+successor Fusion add with `stability.to_false <= 0` must report `out_of_range`,
+`/stability/to_false`, `params={"min": 0}`; the reused first-start `_physical_fusion`
+decoder currently reports `invalid_value` with empty params. Measured new points:
+operation dispatch, add fingerprint check, payload id check, base duplicate check,
+Actuator inventory, Person inventory, add changes, add tests/offline sequence,
+and correction of the first-start Fusion decoder (9). This crosses the prompt's
+approximately eight-point stop threshold and the explicit decoder-reuse example.
+No source or tests remain changed. Planning HEAD `5daf408d` is clean; unrelated
+untracked `docs/assets/heima-avatar-kit/` remains untouched. Next action: have
+the developer rescope the Fusion decoder correction with S1a, or split S1a;
+then resume in a new session. No specification question was found: CA4-180/S4
+already states the expected error tuple.
+
+Spec digest (S1): Layer 8 §6.2 requires `add`/`replace`/`remove`,
 one edit per object in canonical order and an RFC-8785 definition fingerprint
 from the base generation (`None` for add). §6.4 and Layer 0 §4.7 compare the
 active base even for empty impact. Layer 8 §11 applies each first-start step
-as an ordinary change set. No specification ambiguity was found in this check.
-
-Re-scoped by the developer (2026-11-04; the prompt's 5-pair threshold was Claude's error,
-it counted kinds): **S1a** = `add` for the five kinds (5 pairs) with Actuator/Person base
-inventories and the offline §11 step sequence; **S1b** = `replace` for Sensor, Fusion,
-Actuator, Person and `remove` for Actuator, Person (6 pairs). See `DEVELOPMENT_PLAN.md` §I6.
-Next: **S1a** in a fresh session.
+as an ordinary change set. CA4-180/S4 requires a typed out-of-range Fusion
+stability error; §I6 allocates replace/remove to S1b.
 
 ## Previous slice — I6b-2 complete (2026-11-04)
 
