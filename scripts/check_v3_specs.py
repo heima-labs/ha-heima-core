@@ -4,24 +4,39 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "docs/specs/v3/contract_registry.json"
 HEADING = re.compile(r"^#{1,6} (.+)$", re.MULTILINE)
 LOCAL_LINK = re.compile(r"\[[^]]+\]\(([^)]+)\)")
-ISSUE = re.compile(r"^#### (CA4-\d+)\b[^\n]*\n(?P<body>.*?)(?=^#### CA4-\d+\b|\Z)", re.MULTILINE | re.DOTALL)
+ISSUE = re.compile(
+    r"^#### (CA4-\d+)\b[^\n]*\n(?P<body>.*?)(?=^#### CA4-\d+\b|\Z)", re.MULTILINE | re.DOTALL
+)
 STATUS = re.compile(r"\*\*Status:\*\*\s*([A-Z_]+)")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--issue", help="show the mapped contract dependency closure")
-    parser.add_argument("--open", action="store_true", help="list open CA4 issues from live backlog statuses")
+    parser.add_argument(
+        "--open", action="store_true", help="list open CA4 issues from live backlog statuses"
+    )
+    parser.add_argument(
+        "--coverage", nargs="+", metavar="CA4-N", help="list scenarios no test cites (CA4-185)"
+    )
+    parser.add_argument(
+        "--spec-root", type=Path, default=ROOT, help="tree holding docs/specs/v3/reviews"
+    )
+    parser.add_argument(
+        "--tests", type=Path, default=ROOT / "tests/v3", help="test tree scanned for spec markers"
+    )
     args = parser.parse_args()
+    if args.coverage:
+        return coverage(args.coverage, args.spec_root, args.tests)
     errors: list[str] = []
     data = json.loads(REGISTRY.read_text(encoding="utf-8"))
     if data.get("schema_version") != 1:
@@ -161,10 +176,15 @@ def main() -> int:
     )
     print("Structural check only; semantic scenarios and runtime results require separate review.")
     if args.open:
-        print("Open CA4 issues: " + ", ".join(
-            sorted((key for key, value in statuses.items() if value == "TODO"),
-                   key=lambda key: int(key.split("-")[1]))
-        ))
+        print(
+            "Open CA4 issues: "
+            + ", ".join(
+                sorted(
+                    (key for key, value in statuses.items() if value == "TODO"),
+                    key=lambda key: int(key.split("-")[1]),
+                )
+            )
+        )
     if args.issue:
         slice_ = next(
             (item for item in data.get("reviewed_slices", []) if item["issue"] == args.issue),
@@ -191,6 +211,80 @@ def main() -> int:
         print(f"  decision/history: {slice_['backlog']}")
         print(f"  review: {slice_['review']}")
     return 0
+
+
+SCENARIO_ID = re.compile(r"^S\d+$")
+CITATION = re.compile(r"^(CA4-\d+)/(S\d+)$")
+
+
+def scenario_ids(review: Path) -> tuple[set[str], set[str]] | None:
+    """Return (active, withdrawn) ids of the review's `ID` table, or None without that column.
+
+    A row is withdrawn when its last cell is exactly `withdrawn`.
+    """
+    if not review.is_file():
+        return None
+    rows = [
+        line.strip().strip("|").split("|")
+        for line in review.read_text(encoding="utf-8").splitlines()
+        if line.startswith("|")
+    ]
+    if not rows or rows[0][0].strip() != "ID":
+        return None
+    active: set[str] = set()
+    withdrawn: set[str] = set()
+    for cells in rows[2:]:
+        identifier = cells[0].strip()
+        if SCENARIO_ID.match(identifier):
+            (withdrawn if cells[-1].strip().strip("`").lower() == "withdrawn" else active).add(
+                identifier
+            )
+    return active, withdrawn
+
+
+def spec_citations(tests: Path) -> list[tuple[str, str]]:
+    """Collect `(citation, location)` from every `pytest.mark.spec(...)` string argument."""
+    found: list[tuple[str, str]] = []
+    for path in sorted(tests.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), str(path))):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "spec"
+                and isinstance(node.func.value, ast.Attribute)
+                and node.func.value.attr == "mark"
+            ):
+                for argument in node.args:
+                    text = argument.value if isinstance(argument, ast.Constant) else None
+                    found.append(
+                        (text if isinstance(text, str) else repr(text), f"{path}:{node.lineno}")
+                    )
+    return found
+
+
+def coverage(issues: list[str], spec_root: Path, tests: Path) -> int:
+    """Report uncovered scenarios of `issues` and every marker naming an unknown id."""
+    reviews = spec_root / "docs/specs/v3/reviews"
+    cited: dict[str, set[str]] = {}
+    failed = False
+    for citation, location in spec_citations(tests):
+        match = CITATION.match(citation)
+        ids = scenario_ids(reviews / f"{match.group(1)}.md") if match else None
+        if match is None or ids is None or match.group(2) not in ids[0] | ids[1]:
+            print(f"ERROR: unknown scenario {citation} at {location}")
+            failed = True
+            continue
+        cited.setdefault(match.group(1), set()).add(match.group(2))
+    for issue in issues:
+        ids = scenario_ids(reviews / f"{issue}.md")
+        if ids is None:
+            print(f"ERROR: {issue} has no review with an ID scenario column")
+            failed = True
+            continue
+        missing = sorted(ids[0] - cited.get(issue, set()), key=lambda item: int(item[1:]))
+        print(f"{issue}: {len(ids[0])} scenarios, uncovered: {', '.join(missing) or 'none'}")
+        failed = failed or bool(missing)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

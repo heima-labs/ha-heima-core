@@ -47,6 +47,10 @@ requests. Therefore:
    - Gates in one command with `tail` per tool (Ruff format/check, mypy on
      `custom_components/heima/v3`, `scripts/v3_code_economy.py --check` exit code,
      `git diff --check`).
+   - Spec coverage (CA4-185): `scripts/check_v3_specs.py --coverage <CA4 ids of the slice>
+     --spec-root ../ha-heima-component-v3-planning`; tests cite scenarios with
+     `@pytest.mark.spec("CA4-<n>/S<k>")`. Each uncovered scenario needs a one-line reason in the
+     commit message. Informational for S1 and S2, a gate from S3 on.
    - mutmut (recipe from R1c/R1d), only where C-08 in `docs/v3/DEVELOPMENT_POLICY.md` applies:
      not on typed staging errors; only on the lines the slice changed; one run; unreachable
      survivors mean the code is removed, not tested artificially:

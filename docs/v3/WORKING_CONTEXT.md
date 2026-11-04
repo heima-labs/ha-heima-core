@@ -43,6 +43,10 @@ resources, built bundle, this context and I6b-2 evidence. Node 12/12, Python
 I6a panel acceptance passed: panels to both roles, bundle HTTP 200 and first-start
 session; no interactive browser form test. No specification question.
 
+**Spec coverage (CA4-185, from S1):** cite the slice's CA4 scenarios with
+`@pytest.mark.spec("CA4-<n>/S<k>")` and run `--coverage` (AGENTS.md gates); add an `ID` column to a
+touched CA4 table only through a planning commit by Claude. Informational for S1 and S2.
+
 **Next: S1** (Layer-2 successor change sets) in a fresh session. Approved order:
 S1 → S2a → S2b → S3 → I6c → I6d → I6e → CF → I7.
 
