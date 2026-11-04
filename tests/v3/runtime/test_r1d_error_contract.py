@@ -13,8 +13,13 @@ from custom_components.heima.v3.runtime.change_set_staging import (
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
-from custom_components.heima.v3.runtime.staging_error import StagingFailure, StaleChangeSetBase
-from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
+from custom_components.heima.v3.runtime.staging_error import (
+    StagingFailure,
+    StaleChangeSetBase,
+)
+from custom_components.heima.v3.runtime.successor_change_set import (
+    decode_successor_change_set,
+)
 from tests.v3.live_ha.i3_prepare_composition import change_set as lab_change_set
 from tests.v3.runtime.test_successor_change_set import _base, _edit
 
@@ -37,7 +42,11 @@ def _first_start():
             "object_id": "p",
             "operation": "add",
             "expected_fingerprint": None,
-            "payload": {"ha_person_id": "p", "household_role": "resident", "ha_user_id": "u"},
+            "payload": {
+                "ha_person_id": "p",
+                "household_role": "resident",
+                "ha_user_id": "u",
+            },
         }
     )
     request["edits"].sort(key=lambda e: (e["owner_layer"], e["object_kind"], e["object_id"]))
@@ -147,8 +156,8 @@ def test_successor_change_set_level_failures_have_no_object():
 @pytest.mark.parametrize(
     ("change", "code", "path"),
     [
-        ({"object_kind": "actuator"}, "unsupported", "/object_kind"),
-        ({"operation": "add"}, "unsupported", "/operation"),
+        ({"object_kind": "opening"}, "unsupported", "/object_kind"),
+        ({"operation": "add"}, "invalid_value", None),
         ({"object_id": "missing"}, "unknown_reference", "/object_id"),
         ({"expected_fingerprint": "0" * 64}, "conflict", "/expected_fingerprint"),
         ({"operation": "remove"}, "invalid_value", "/payload"),
@@ -161,7 +170,11 @@ def test_successor_edit_failures_are_bound_to_their_edit(change, code, path):
         lambda: decode_successor_change_set({**request, "edits": [edit]}, base),
         code,
         path,
-        ("layer2", "room" if "object_kind" not in change else "actuator", edit["object_id"]),
+        (
+            "layer2",
+            "room" if "object_kind" not in change else "opening",
+            edit["object_id"],
+        ),
     )
 
 
@@ -232,7 +245,11 @@ def _person_hass(*, items=(), entities=(), data=True, platform="person"):
         ({"items": [{"id": "p1", "device_trackers": []}]}, "/ha_person_id"),
         ({"entities": ["p1"]}, "/ha_person_id"),
         (
-            {"items": [{"id": "p1", "device_trackers": []}], "entities": ["p1"], "platform": "x"},
+            {
+                "items": [{"id": "p1", "device_trackers": []}],
+                "entities": ["p1"],
+                "platform": "x",
+            },
             "/ha_person_id",
         ),
     ],

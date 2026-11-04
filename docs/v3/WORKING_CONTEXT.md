@@ -15,35 +15,25 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — S1a stopped at scope gate (2026-11-04)
+## Current slice — S1a done (2026-11-04)
 
-S1a was explored but no implementation was retained. The five valid add decodes and
-the four typed rejection cases per kind passed focused tests in a temporary patch
-(10/10); the full focused run passed 45/45 after adapting affected existing tests.
-The offline rooms → devices → Person sequence also passed. The temporary patch
-was removed; these tests and code are **not** present at HEAD.
+Successor `add` decodes Room, Sensor, Fusion, Actuator and Person with the first-start
+decoders. It rejects non-null expected fingerprints, mismatched payload ids, ids already
+in the base and invalid payloads with typed errors bound to the edit. Actuator and Person
+inventories enter the complete candidate. Add changes use `old=None`; ObjectDiff remains I6c.
+The offline §11 sequence commits rooms, then devices, then Person against each updated base.
 
-The CA4-180/S4 coverage gate exposed a required ninth intervention point. A
-successor Fusion add with `stability.to_false <= 0` must report `out_of_range`,
-`/stability/to_false`, `params={"min": 0}`; the reused first-start `_physical_fusion`
-decoder currently reports `invalid_value` with empty params. Measured new points:
-operation dispatch, add fingerprint check, payload id check, base duplicate check,
-Actuator inventory, Person inventory, add changes, add tests/offline sequence,
-and correction of the first-start Fusion decoder (9). This crosses the prompt's
-approximately eight-point stop threshold and the explicit decoder-reuse example.
-No source or tests remain changed. Planning HEAD `5daf408d` is clean; unrelated
-untracked `docs/assets/heima-avatar-kit/` remains untouched. Next action: have
-the developer rescope the Fusion decoder correction with S1a, or split S1a;
-then resume in a new session. No specification question was found: CA4-180/S4
-already states the expected error tuple.
-
-**Resolved (Claude, 2026-11-04):** the first-start `_physical_fusion` stability decoder now
-reports `invalid_type` for a non-number and `out_of_range` with `{"min": 0}` for a non-positive
-or non-finite duration (CA4-180/S4, cited in `test_r2a_error_contract.py`). S1a resumes with its
-original scope (8 points, decoder correction excluded) in a fresh session. Also aligned with
-CA4-180/S3: a duplicate effective Room name now reports `field_path=None` (it reported
-`/display_name` for an explicit name). The stopped S1a patch is `/tmp/heima-s1a-stop.patch`; it
-applies cleanly on this HEAD.
+Measured eight intervention points: operation dispatch, add fingerprint, payload id,
+base duplicate, Actuator inventory, Person inventory, add changes and add tests/offline
+sequence. No decoder, impact rule or `commit_successor` change was needed. Changed:
+`runtime/successor_change_set.py`, `test_successor_change_set.py`,
+`test_r1d_error_contract.py`, and this context. Focused tests 37/37; full V3
+5,227/5,227; Ruff, mypy (309), economy and diff checks passed. Spec coverage
+informational with CA4-167 S4/S6/S7 and CA4-180 S1 cited. Mutmut: 45 selected decision mutants,
+40 killed; five dispatch survivors were resolved with a new operation table and all
+five were manually verified to fail. Planning HEAD `5daf408d` is clean; unrelated
+untracked `docs/assets/heima-avatar-kit/` remains untouched. No spec question.
+Next action: S1b in a fresh session, per the approved order below.
 
 Spec digest (S1): Layer 8 §6.2 requires `add`/`replace`/`remove`,
 one edit per object in canonical order and an RFC-8785 definition fingerprint

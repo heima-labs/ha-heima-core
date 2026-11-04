@@ -1,6 +1,7 @@
 """Post-install Room metadata and unreferenced occupancy removal use one composed base."""
 
 import asyncio
+import copy
 from dataclasses import replace
 from hashlib import sha256
 from types import SimpleNamespace
@@ -21,9 +22,11 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     fingerprint_change_set,
     stage_change_set,
 )
+from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
     project_registry_definition,
 )
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import (
     decode_successor_change_set,
 )
@@ -35,6 +38,7 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     _states,
     stage_first_start_change_set,
 )
+from tests.v3.live_ha.i3_prepare_composition import change_set as lab_change_set
 
 
 def _base():
@@ -62,7 +66,7 @@ def _edit(kind, object_id, previous, operation, payload):
     }
 
 
-def _stage(decoded):
+def _stage(decoded, *, with_person=False):
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
     with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
         snapshot = change_set_snapshot.snapshot_registry_ha(
@@ -70,7 +74,319 @@ def _stage(decoded):
             sensors=decoded.definitions.sensors,
             actuators=decoded.definitions.actuators,
         )
+    if with_person:
+        snapshot = replace(
+            snapshot,
+            person_sources=(HAPersonSource("p", "person.p", 0),),
+            user_ids=frozenset({"u"}),
+        )
     return stage_change_set(decoded, snapshot)
+
+
+_ID_FIELDS = {
+    "room": "room_id",
+    "sensor": "sensor_id",
+    "fusion_rule": "fusion_id",
+    "actuator": "actuator_id",
+    "person": "ha_person_id",
+}
+
+
+def _add(kind, object_id, payload):
+    return {
+        "owner_layer": "layer2",
+        "object_kind": kind,
+        "object_id": object_id,
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": {**payload, _ID_FIELDS[kind]: object_id},
+    }
+
+
+def _payload(kind, original):
+    if kind == "person":
+        return {"ha_person_id": "p", "household_role": "resident", "ha_user_id": "u"}
+    if kind == "actuator":
+        return next(e["payload"] for e in lab_change_set()["edits"] if e["object_kind"] == kind)
+    return next(e["payload"] for e in original["edits"] if e["object_kind"] == kind)
+
+
+def _assert_failure(base, edit, code, path, params=None):
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    with pytest.raises(StagingFailure) as caught:
+        decode_successor_change_set(request, base)
+    failure = caught.value
+    assert (failure.code, failure.field_path, failure.params) == (
+        code,
+        path,
+        params or {},
+    )
+    assert (failure.owner_layer, failure.object_kind, failure.object_id) == (
+        edit["owner_layer"],
+        edit["object_kind"],
+        edit["object_id"],
+    )
+
+
+@pytest.mark.parametrize("kind", tuple(_ID_FIELDS))
+def test_successor_add_accepts_each_layer2_kind(kind):
+    base, original = _base()
+    edit = _add(kind, "new_" + kind, _payload(kind, original))
+    decoded = decode_successor_change_set(
+        {
+            "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+            "edits": [edit],
+        },
+        base,
+    )
+    assert len(decoded.changes) == 1
+    change = decoded.changes[0]
+    assert (change["object_kind"], change["object_id"], change["operation"]) == (
+        kind,
+        edit["object_id"],
+        "add",
+    )
+    assert change["fields"] and all(field["old"] is None for field in change["fields"].values())
+    inventory = getattr(
+        decoded.definitions,
+        {
+            "room": "rooms",
+            "sensor": "sensors",
+            "fusion_rule": "fusions",
+            "actuator": "actuators",
+            "person": "persons",
+        }[kind],
+    )
+    assert edit["object_id"] in {getattr(item, _ID_FIELDS[kind]) for item in inventory}
+
+
+@pytest.mark.parametrize("kind", tuple(_ID_FIELDS))
+def test_successor_add_rejections_are_typed_and_bound(kind):
+    base, original = _base()
+    payload = _payload(kind, original)
+    edit = _add(kind, "new_" + kind, payload)
+    _assert_failure(base, {**edit, "expected_fingerprint": "stale"}, "invalid_value", None)
+    mismatch = {**edit, "payload": {**edit["payload"], _ID_FIELDS[kind]: "other"}}
+    _assert_failure(base, mismatch, "conflict", "/" + _ID_FIELDS[kind])
+    if kind in ("actuator", "person"):
+        # These inventories are empty in _base; stage an add as the next base.
+        from custom_components.heima.v3.runtime.change_set_staging import (
+            stage_change_set,
+        )
+        from custom_components.heima.v3.runtime.registry_candidate import (
+            RegistryHASnapshot,
+        )
+
+        if kind == "actuator":
+            edit = {
+                **edit,
+                "payload": {
+                    **edit["payload"],
+                    "where": {"scope": "room", "room_id": "living"},
+                },
+            }
+        staged = stage_change_set(
+            decode_successor_change_set(
+                {
+                    "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+                    "edits": [edit],
+                },
+                base,
+            ),
+            RegistryHASnapshot(
+                {},
+                (HAPersonSource("new_person", "person.new_person", 0),),
+                frozenset({"u"}),
+                frozenset(),
+                {"light.heima_v3_light": "Heima V3 light"},
+            ),
+        )
+        base = stage_change_set_preview(
+            staged,
+            stored_layer5=base.records[3],
+            base_composed_generation_id=base.producers.manifest.composed_generation_id,
+        )
+        present = edit
+    else:
+        present = _add(kind, payload[_ID_FIELDS[kind]], payload)
+    _assert_failure(
+        base,
+        present,
+        "duplicate",
+        None if kind == "actuator" else "/" + _ID_FIELDS[kind],
+    )
+    _assert_failure(
+        base,
+        {**edit, "payload": None},
+        "required" if kind == "actuator" else "invalid_type",
+        None,
+    )
+
+
+@pytest.mark.spec("CA4-180/S1")
+def test_successor_actuator_add_rejects_invalid_hold_scope_at_field():
+    base, original = _base()
+    edit = _add("actuator", "new_actuator", _payload("actuator", original))
+    edit["payload"]["channels"][0]["hold_scope"] = "outside"
+    _assert_failure(base, edit, "invalid_value", "/channels/0/hold_scope")
+
+
+@pytest.mark.parametrize(
+    ("kind", "operation"),
+    (
+        ("actuator", "replace"),
+        ("actuator", "remove"),
+        ("person", "replace"),
+        ("person", "remove"),
+        ("room", "unsupported_operation"),
+    ),
+)
+def test_successor_rejects_operations_outside_this_slice(kind, operation):
+    base, original = _base()
+    edit = {**_add(kind, "new_" + kind, _payload(kind, original)), "operation": operation}
+    _assert_failure(base, edit, "unsupported", "/operation")
+
+
+def _payload_pointers(value, path=""):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _payload_pointers(item, f"{path}/{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _payload_pointers(item, f"{path}/{index}")
+    if path:
+        yield path
+
+
+@pytest.mark.parametrize("kind", tuple(_ID_FIELDS))
+def test_successor_add_payload_mutations_never_escape_unbound(kind):
+    base, original = _base()
+    seed = _add(kind, "new_" + kind, _payload(kind, original))
+    tried = 0
+    for pointer in _payload_pointers(seed["payload"]):
+        for replacement in (None, 7, [], {}):
+            edit = copy.deepcopy(seed)
+            *parents, last = pointer.strip("/").split("/")
+            target = edit["payload"]
+            for part in parents:
+                target = target[int(part)] if isinstance(target, list) else target[part]
+            target[int(last) if isinstance(target, list) else last] = replacement
+            request = {
+                "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+                "edits": [edit],
+            }
+            tried += 1
+            try:
+                decode_successor_change_set(request, base)
+            except StagingFailure as failure:
+                assert (
+                    failure.owner_layer,
+                    failure.object_kind,
+                    failure.object_id,
+                ) == ("layer2", kind, edit["object_id"]), (kind, pointer, replacement)
+            except Exception as error:  # noqa: BLE001 - guard catches escaped decoder errors
+                pytest.fail(f"untyped {type(error).__name__}: {kind} {pointer} {replacement}")
+    assert tried > 10
+
+
+@pytest.mark.spec("CA4-167/S4")
+@pytest.mark.spec("CA4-167/S6")
+@pytest.mark.spec("CA4-167/S7")
+@pytest.mark.asyncio
+async def test_first_start_steps_commit_against_each_updated_base(tmp_path):
+    original = _physical_room_change_set()
+    rooms = {
+        **original,
+        "edits": [e for e in original["edits"] if e["object_kind"] == "room"],
+    }
+    first = stage_change_set_preview(
+        stage_first_start_change_set(rooms, area_names={}, states=_states())
+    )
+    runtime = await start_ha_runtime(tmp_path / "steps.sqlite3")
+    try:
+        first_manifest = await runtime.commit_first_start(
+            first,
+            actor_ref="admin",
+            operation_id="rooms",
+            change_set_fingerprint=fingerprint_change_set(rooms),
+            reviewed_fingerprint=first.impact.fingerprint,
+        )
+        assert first_manifest.previous_composed_generation_id is None
+        with pytest.raises(ValueError, match="base is no longer active"):
+            await runtime.commit_first_start(
+                first,
+                actor_ref="second-admin",
+                operation_id="second-rooms",
+                change_set_fingerprint=fingerprint_change_set(rooms),
+                reviewed_fingerprint=first.impact.fingerprint,
+            )
+        assert runtime.active_composition.producers.manifest == first_manifest
+        with pytest.raises(StagingFailure) as absent_base:
+            decode_successor_change_set(
+                {
+                    "base_composed_generation_id": None,
+                    "edits": [_add("room", "new_room", _payload("room", original))],
+                },
+                runtime.active_composition,
+            )
+        assert absent_base.value.code == "conflict"
+        device_edits = [
+            e for e in original["edits"] if e["object_kind"] in ("sensor", "fusion_rule")
+        ]
+        device_edits.append(
+            _add(
+                "actuator",
+                "lamp",
+                {
+                    **_payload("actuator", original),
+                    "actuator_id": "lamp",
+                    "entity_id": "light.lamp",
+                    "where": {"scope": "room", "room_id": "living"},
+                },
+            )
+        )
+        device_edits.sort(key=lambda e: (e["owner_layer"], e["object_kind"], e["object_id"]))
+        for index, edits in enumerate(
+            (device_edits, [_add("person", "p", _payload("person", original))]), 1
+        ):
+            active = runtime.active_composition
+            assert active is not None
+            base_id = active.producers.manifest.composed_generation_id
+            request = {"base_composed_generation_id": base_id, "edits": edits}
+            decoded = decode_successor_change_set(request, active)
+            candidate = stage_change_set_preview(
+                _stage(decoded, with_person=index == 2),
+                stored_layer5=active.records[3],
+                base_composed_generation_id=base_id,
+            )
+            committed = await runtime.commit_successor(
+                candidate,
+                base_composed_generation_id=base_id,
+                actor_ref="admin",
+                operation_id=f"step-{index}",
+                change_set_fingerprint=fingerprint_change_set(request),
+                reviewed_fingerprint=candidate.impact.fingerprint,
+            )
+            assert committed.previous_composed_generation_id == base_id
+            assert runtime.active_composition.producers.manifest == committed
+        active = runtime.active_composition
+        assert active.registry.sensors.by_id["motion"]
+        assert active.registry.actuators.by_id["lamp"]
+        assert active.registry.fusions.by_id["living_physical"]
+        assert any(person.ha_person_id == "p" for person in active.registry.persons.persons)
+        with pytest.raises(StagingFailure):
+            decode_successor_change_set(
+                {
+                    "base_composed_generation_id": first_manifest.composed_generation_id,
+                    "edits": [_add("room", "new_room", _payload("room", original))],
+                },
+                active,
+            )
+    finally:
+        await runtime.aclose()
 
 
 def test_rename_stages_successor_with_stable_room_and_empty_impact():
@@ -140,7 +456,7 @@ def test_rename_stages_successor_with_stable_room_and_empty_impact():
         (
             lambda request: {
                 **request,
-                "edits": [{**request["edits"][0], "object_kind": "actuator"}],
+                "edits": [{**request["edits"][0], "object_kind": "opening"}],
             },
             "kind",
         ),
@@ -149,7 +465,7 @@ def test_rename_stages_successor_with_stable_room_and_empty_impact():
                 **request,
                 "edits": [{**request["edits"][0], "operation": "add"}],
             },
-            "operation",
+            "fingerprint",
         ),
         (
             lambda request: {
@@ -400,7 +716,10 @@ async def test_cancelled_successor_commit_publishes_durable_generation_before_re
         assert runtime.active_composition.registry.rooms.by_id["living"].display_name == "Lounge"
         assert (
             runtime.replay_successor(
-                "rename-cancelled", "rename-request", "admin", candidate.impact.fingerprint
+                "rename-cancelled",
+                "rename-request",
+                "admin",
+                candidate.impact.fingerprint,
             )
             == manifest
         )
