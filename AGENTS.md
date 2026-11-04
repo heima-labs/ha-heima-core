@@ -54,6 +54,11 @@ requests. Therefore:
    - Diagnose a live defect with one temporary targeted log line rather than broad code
      reading; remove it before the commit and confirm with `git diff --stat`.
 
+7. **No shortcut past a contract.** Never derive a public contract (codes, paths, ids, origins)
+   from free text such as exception messages or logs. If a slice turns out larger than its
+   prompt implies (for example many more call sites), stop, record the measured size in
+   `WORKING_CONTEXT.md` and end the session instead of narrowing the solution.
+
 ## Mandatory development principles
 
 **Codex must not optimize for producing code. It must optimize for preserving contracts.** Contracts include specified behavior, invariants, state semantics, configuration, compatibility, unique IDs, entity semantics, services/actions, attributes, state transitions, and assumptions used by other modules. Apply the detailed [code rules](docs/v3/CODE_RULES.md) alongside the [testing policy](docs/v3/DEVELOPMENT_POLICY.md).

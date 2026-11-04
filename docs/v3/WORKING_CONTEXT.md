@@ -24,6 +24,27 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 
 ## Current slice — I6b-1 (2026-11-03)
 
+**Claude review of `70bca554` (2026-11-04): not accepted.** `runtime/staging_error.py` derives
+`code` and `field_path` from substrings of English `ValueError` messages and, in preview, falls
+back to the first edit; this violates CA4-180 ("each owning layer's validator reports … in this
+form") and AGENTS.md rule 7. Mutmut was not run (P-14 applies: public codes are decision
+logic). The commit lacks the Co-Authored-By trailer. Kept: `reaction_descriptors.py`,
+`reactions/descriptors`, `objects/*` for Fusion and Person.
+
+**Repair (two sessions).** Acceptance for both: each check in the listed validators raises a
+typed `StagingFailure(ValueError)` carrying `code`, `field_path` (RFC 6901 with array indexes,
+e.g. `/bundle/0/actuator_id`; `None` only for whole-object or multi-field failures) and closed
+`params`; the decode loop that knows the edit adds `owner_layer`/`object_kind`/`object_id`; no
+code, path or edit attribution is read from exception text; any untyped `ValueError` left in
+these validators fails a test. `staging_error.py` keeps only the type and its `as_dict`.
+- **R1:** `change_set_staging.py` (29 raise sites), `room_staging.py` (12), `sensor_staging.py`
+  (33), `person_staging.py` (7), `actuator_staging.py` (24), `registry_candidate.py` (6);
+  `validate_edit` and preview read the typed failure.
+- **R2:** `fusion_staging.py` (46), `routine_reaction_staging.py` (23, including the guard
+  profile); preview attributes every failure to its edit from the typed failure; remove the
+  text heuristics from `staging_error.py`.
+Tests per code and path; mutmut on the changed validator functions; gates as in AGENTS.md.
+
 I6b scope: House rooms; Devices sensors, light Actuators and Fusion; People Persons;
 Automations routine actuation-bundle Reactions and guard profiles. Layer 8 §6.1–§6.2
 requires session edits validated by `change_set/validate_edit`, with errors beside fields.
