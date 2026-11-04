@@ -115,7 +115,7 @@ async def test_room_add_uses_real_stager_and_ha_area_snapshot(monkeypatch):
             "object_id": "living",
             "field_path": "/ha_area_id",
             "code": "unknown_reference",
-            "params": {},
+            "params": {"reference_kind": "ha_area"},
         }
     ]
 

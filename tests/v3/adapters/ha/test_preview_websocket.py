@@ -125,6 +125,21 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
     await api.handler(hass, admin, {"id": 4, "change_set": two_rooms})
     assert admin.results[2][1]["errors"][0]["object_id"] == "study"
 
+    other["payload"]["floor"] = 0
+    other["payload"]["ha_area_id"] = "missing"
+    other["payload"]["display_name"] = None
+    await api.handler(hass, admin, {"id": 5, "change_set": two_rooms})
+    assert admin.results[3][1]["errors"] == [
+        {
+            "owner_layer": "layer2",
+            "object_kind": "room",
+            "object_id": "study",
+            "field_path": "/ha_area_id",
+            "code": "unknown_reference",
+            "params": {"reference_kind": "ha_area"},
+        }
+    ]
+
     user = _Connection(admin=False)
     await api.handler(hass, user, {"id": 2, "change_set": _room_change_set()})
     assert user.errors[0][:2] == (2, "unauthorized")

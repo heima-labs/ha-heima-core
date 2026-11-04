@@ -12,6 +12,7 @@ from ..contracts.location import Location
 from ..contracts.timing import Window
 from .recovery_generation_handoff import ResolvedRecoveryChannel
 from .room_staging import StagedRoomInventory, presentation_name_key
+from .staging_error import StagingErrorCode, StagingFailure
 from .topology_staging import StagedTopology
 from .zone_staging import StagedZoneInventory
 
@@ -19,10 +20,13 @@ type PowerRecoveryPolicy = Literal["reconcile", "never", "require_confirmation"]
 type HoldScope = Literal["channel", "changed_facets"]
 
 
-def _identifier(value: str, label: str) -> None:
+def _identifier(value: str, label: str, path: str | None = None) -> None:
     if not value:
-        raise ValueError(f"{label} must be nonempty")
-    canonical_json_bytes(value)
+        raise StagingFailure("required", path, f"{label} must be nonempty")
+    try:
+        canonical_json_bytes(value)
+    except (TypeError, ValueError) as error:
+        raise StagingFailure("invalid_value", path, f"{label} is invalid") from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,15 +38,19 @@ class ActuatorChannel:
     hold_scope: HoldScope = "channel"
 
     def __post_init__(self) -> None:
-        for value, label in (
-            (self.controlled_channel, "Controlled channel"),
-            (self.channel_kind, "Channel kind"),
-            (self.observable_state_contract_id, "Observable state contract"),
-            (self.actuation_adapter_id, "Actuation adapter"),
+        for value, label, path in (
+            (self.controlled_channel, "Controlled channel", "/controlled_channel"),
+            (self.channel_kind, "Channel kind", "/channel_kind"),
+            (
+                self.observable_state_contract_id,
+                "Observable state contract",
+                "/observable_state_contract_id",
+            ),
+            (self.actuation_adapter_id, "Actuation adapter", "/actuation_adapter_id"),
         ):
-            _identifier(value, label)
+            _identifier(value, label, path)
         if self.hold_scope not in ("channel", "changed_facets"):
-            raise ValueError("Unknown channel hold scope")
+            raise StagingFailure("invalid_value", "/hold_scope", "Unknown channel hold scope")
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,27 +68,48 @@ class ActuatorDefinition:
     power_recovery_policy: PowerRecoveryPolicy = "never"
 
     def __post_init__(self) -> None:
-        _identifier(self.actuator_id, "Actuator id")
+        _identifier(self.actuator_id, "Actuator id", "/actuator_id")
         if fullmatch("[a-z_]+\\.[a-z0-9_]+", self.entity_id) is None:
-            raise ValueError("Actuator requires a canonical HA entity id")
-        Location.__post_init__(self.where)
-        for value, label in (
-            (self.opening_id, "Actuator Opening id"),
-            (self.device_id, "Actuator device id"),
-            (self.actuator_role, "Actuator role"),
+            raise StagingFailure(
+                "invalid_value", "/entity_id", "Actuator requires a canonical HA entity id"
+            )
+        try:
+            Location.__post_init__(self.where)
+        except (TypeError, ValueError) as error:
+            raise StagingFailure(
+                "invalid_value", "/where", "Actuator Location is invalid"
+            ) from error
+        for value, label, path in (
+            (self.opening_id, "Actuator Opening id", "/opening_id"),
+            (self.device_id, "Actuator device id", "/device_id"),
+            (self.actuator_role, "Actuator role", "/actuator_role"),
         ):
             if value is not None:
-                _identifier(value, label)
+                _identifier(value, label, path)
         if self.is_external is not None and type(self.is_external) is not bool:
-            raise TypeError("Actuator exterior property must be boolean or absent")
+            raise StagingFailure(
+                "invalid_type",
+                "/is_external",
+                "Actuator exterior property must be boolean or absent",
+            )
         if self.display_name is not None:
             presentation_name_key(self.display_name, explicit=True)
-        for channel in self.channels:
-            channel.__post_init__()
+        for index, channel in enumerate(self.channels):
+            try:
+                channel.__post_init__()
+            except StagingFailure as failure:
+                raise failure.prefix(f"/channels/{index}") from failure
         if self.hold_duration is not None:
-            Window.__post_init__(self.hold_duration)
+            try:
+                Window.__post_init__(self.hold_duration)
+            except (TypeError, ValueError) as error:
+                raise StagingFailure(
+                    "invalid_value", "/hold_duration", "Actuator hold duration is invalid"
+                ) from error
         if self.power_recovery_policy not in ("reconcile", "never", "require_confirmation"):
-            raise ValueError("Unknown Actuator power recovery policy")
+            raise StagingFailure(
+                "invalid_value", "/power_recovery_policy", "Unknown Actuator power recovery policy"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,10 +130,12 @@ class CoreChannelBinding:
         ):
             _identifier(value, "Core channel binding id")
         if not self.ha_domains:
-            raise ValueError("Core channel binding requires HA domains")
+            raise StagingFailure("required", None, "Core channel binding requires HA domains")
         for domain in self.ha_domains:
             if fullmatch("[a-z_]+", domain) is None:
-                raise ValueError("Core channel binding has an invalid HA domain")
+                raise StagingFailure(
+                    "invalid_value", None, "Core channel binding has an invalid HA domain"
+                )
 
     @property
     def key(self) -> tuple[str, str, str]:
@@ -134,13 +165,28 @@ class StagedActuatorInventory:
 
 def _resolve_location(where: Location, rooms: frozenset[str], zones: frozenset[str]) -> None:
     if where.scope == "room" and where.room_id not in rooms:
-        raise ValueError("Actuator Room is not registered")
+        raise StagingFailure(
+            "unknown_reference",
+            "/where/room_id",
+            "Actuator Room is not registered",
+            {"reference_kind": "room"},
+        )
     if where.scope == "zone" and where.zone_id not in zones:
-        raise ValueError("Actuator Zone is not registered")
+        raise StagingFailure(
+            "unknown_reference",
+            "/where/zone_id",
+            "Actuator Zone is not registered",
+            {"reference_kind": "zone"},
+        )
     if where.scope == "rooms":
         assert where.room_ids is not None
         if not where.room_ids.issubset(rooms):
-            raise ValueError("Actuator Rooms are not all registered")
+            raise StagingFailure(
+                "unknown_reference",
+                "/where/room_ids",
+                "Actuator Rooms are not all registered",
+                {"reference_kind": "room"},
+            )
 
 
 def stage_actuators(
@@ -154,14 +200,18 @@ def stage_actuators(
 ) -> StagedActuatorInventory:
     """Resolve candidate identities; no command or generation activation occurs."""
     if zones.rooms is not rooms or topology.rooms is not rooms:
-        raise ValueError("Actuator staging requires one shared spatial candidate")
+        raise StagingFailure(
+            "conflict", None, "Actuator staging requires one shared spatial candidate"
+        )
     if not isinstance(ha_entity_names, Mapping):
-        raise TypeError("Actuator staging requires an HA entity-name snapshot")
+        raise StagingFailure(
+            "invalid_type", None, "Actuator staging requires an HA entity-name snapshot"
+        )
     bindings: dict[tuple[str, str, str], CoreChannelBinding] = {}
     for binding in core_bindings:
         binding.__post_init__()
         if binding.key in bindings:
-            raise ValueError("Duplicate core channel binding")
+            raise StagingFailure("duplicate", None, "Duplicate core channel binding")
         bindings[binding.key] = binding
     by_id: dict[str, ActuatorDefinition] = {}
     entities: set[str] = set()
@@ -170,26 +220,54 @@ def stage_actuators(
     fingerprints: dict[str, str] = {}
     recovery: list[ResolvedRecoveryChannel] = []
     for actuator in actuators:
-        actuator.__post_init__()
+
+        def actuator_failure(
+            code: StagingErrorCode, path: str | None, message: str
+        ) -> StagingFailure:
+            return StagingFailure(code, path, message).bind(
+                "layer2", "actuator", actuator.actuator_id
+            )
+
+        try:
+            actuator.__post_init__()
+        except StagingFailure as failure:
+            raise failure.bind("layer2", "actuator", actuator.actuator_id) from failure
         if actuator.actuator_id in by_id or actuator.entity_id in entities:
-            raise ValueError("Duplicate Actuator id or HA entity ownership")
+            raise actuator_failure(
+                "duplicate", None, "Duplicate Actuator id or HA entity ownership"
+            )
         if actuator.entity_id not in ha_entity_names:
-            raise ValueError("Actuator HA entity is absent from staging snapshot")
-        _resolve_location(actuator.where, rooms.room_ids, zones.zone_ids)
+            raise actuator_failure(
+                "unknown_reference",
+                "/entity_id",
+                "Actuator HA entity is absent from staging snapshot",
+            )
+        try:
+            _resolve_location(actuator.where, rooms.room_ids, zones.zone_ids)
+        except StagingFailure as failure:
+            raise failure.bind("layer2", "actuator", actuator.actuator_id) from failure
         opening = None
         if actuator.opening_id is not None:
             opening = topology.by_opening_id.get(actuator.opening_id)
             if opening is None or opening.type == "passage":
-                raise ValueError("Actuator Opening is missing or is a passage")
+                raise actuator_failure(
+                    "unknown_reference",
+                    "/opening_id",
+                    "Actuator Opening is missing or is a passage",
+                )
             if actuator.where != Location("room", room_id=opening.room_id):
-                raise ValueError("Actuator Opening must belong to its Room")
+                raise actuator_failure(
+                    "conflict", "/opening_id", "Actuator Opening must belong to its Room"
+                )
         room_id = actuator.where.room_id
         room_exterior = room_id is not None and topology.enclosure_by_room[room_id] == "exterior"
         opening_exterior = opening is not None and topology.opening_faces_exterior(
             opening.opening_id
         )
         if actuator.is_external is True and not (room_exterior or opening_exterior):
-            raise ValueError("Exterior Actuator must face an exterior side")
+            raise actuator_failure(
+                "invalid_value", "/is_external", "Exterior Actuator must face an exterior side"
+            )
         exposed[actuator.actuator_id] = bool(
             actuator.is_external is True
             or room_exterior
@@ -201,13 +279,19 @@ def stage_actuators(
                 presentation_name_key(actuator.display_name, explicit=True),
             )
             if key in names:
-                raise ValueError("Duplicate explicit Actuator name within Location")
+                raise actuator_failure(
+                    "duplicate", "/display_name", "Duplicate explicit Actuator name within Location"
+                )
             names.add(key)
         seen_channels: set[str] = set()
         channel_fingerprint: list[tuple[object, ...]] = []
-        for channel in actuator.channels:
+        for index, channel in enumerate(actuator.channels):
             if channel.controlled_channel in seen_channels:
-                raise ValueError("Duplicate controlled channel within Actuator")
+                raise actuator_failure(
+                    "duplicate",
+                    f"/channels/{index}/controlled_channel",
+                    "Duplicate controlled channel within Actuator",
+                )
             seen_channels.add(channel.controlled_channel)
             resolved_binding = bindings.get(
                 (
@@ -220,12 +304,24 @@ def stage_actuators(
                 resolved_binding is None
                 or actuator.entity_id.split(".", 1)[0] not in resolved_binding.ha_domains
             ):
-                raise ValueError("Actuator channel has no compatible core binding")
+                raise actuator_failure(
+                    "unknown_reference",
+                    f"/channels/{index}",
+                    "Actuator channel has no compatible core binding",
+                )
             if channel.hold_scope == "changed_facets":
                 if resolved_binding.key == INITIAL_CORE_CHANNEL_BINDINGS[0].key:
-                    raise ValueError("Initial core light channel requires channel hold scope")
+                    raise actuator_failure(
+                        "invalid_value",
+                        f"/channels/{index}/hold_scope",
+                        "Initial core light channel requires channel hold scope",
+                    )
                 if not resolved_binding.complete_changed_facets:
-                    raise ValueError("Changed-facet hold needs a complete adapter proof")
+                    raise actuator_failure(
+                        "invalid_value",
+                        f"/channels/{index}/hold_scope",
+                        "Changed-facet hold needs a complete adapter proof",
+                    )
             channel_fingerprint.append(
                 (
                     *resolved_binding.key,

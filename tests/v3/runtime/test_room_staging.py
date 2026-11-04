@@ -5,6 +5,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
 
 
 def test_explicit_room_without_ha_area_and_linked_room_stage_together():
@@ -63,7 +64,7 @@ def test_explicit_name_length_uses_nfc_characters_after_trim():
 
 @pytest.mark.parametrize("floor", [True, 1.0, "0"])
 def test_floor_must_be_a_nonboolean_integer(floor):
-    with pytest.raises(TypeError, match="floor"):
+    with pytest.raises(StagingFailure, match="floor"):
         Room("room", None, "Room", floor)
 
 

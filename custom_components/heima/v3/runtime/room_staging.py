@@ -7,11 +7,12 @@ from typing import Literal
 from unicodedata import normalize
 
 from ..contracts.canonical_json import canonical_json_bytes
+from .staging_error import StagingFailure
 
 
-def _identifier(value: str, label: str) -> None:
+def _identifier(value: str, label: str, path: str | None = None) -> None:
     if not value:
-        raise ValueError(f"{label} must be nonempty")
+        raise StagingFailure("required", path, f"{label} must be nonempty")
     canonical_json_bytes(value)
 
 
@@ -19,10 +20,17 @@ def presentation_name_key(value: str, *, explicit: bool) -> str:
     canonical_json_bytes(value)
     trimmed = value.strip()
     if not trimmed:
-        raise ValueError("Presentation name must not be empty after trimming")
+        raise StagingFailure(
+            "required", "/display_name", "Presentation name must not be empty after trimming"
+        )
     nfc = normalize("NFC", trimmed)
     if explicit and len(nfc) > 64:
-        raise ValueError("Explicit presentation name exceeds 64 Unicode characters")
+        raise StagingFailure(
+            "out_of_range",
+            "/display_name",
+            "Explicit presentation name exceeds 64 Unicode characters",
+            {"max": 64},
+        )
     return nfc.casefold()
 
 
@@ -41,17 +49,23 @@ class Room:
     enclosure: Literal["interior", "exterior"] = "interior"
 
     def __post_init__(self) -> None:
-        _identifier(self.room_id, "Room id")
+        _identifier(self.room_id, "Room id", "/room_id")
         if self.ha_area_id is not None:
-            _identifier(self.ha_area_id, "HA area id")
+            _identifier(self.ha_area_id, "HA area id", "/ha_area_id")
         if self.display_name is not None:
             presentation_name_key(self.display_name, explicit=True)
         elif self.ha_area_id is None:
-            raise ValueError("Room without an HA area needs an explicit name")
+            raise StagingFailure(
+                "required", "/display_name", "Room without an HA area needs an explicit name"
+            )
         if type(self.floor) is not int:
-            raise TypeError("Room floor must be a non-boolean integer")
+            raise StagingFailure(
+                "invalid_type", "/floor", "Room floor must be a non-boolean integer"
+            )
         if type(self.enclosure) is not str or self.enclosure not in ("interior", "exterior"):
-            raise ValueError("Room enclosure must be interior or exterior")
+            raise StagingFailure(
+                "invalid_value", "/enclosure", "Room enclosure must be interior or exterior"
+            )
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -72,7 +86,7 @@ def stage_rooms(
 ) -> StagedRoomInventory:
     """Validate one immutable candidate without consulting live HA later."""
     if not isinstance(ha_area_names, Mapping):
-        raise TypeError("HA area snapshot must be a mapping")
+        raise StagingFailure("invalid_type", None, "HA area snapshot must be a mapping")
     for snapshot_area_id, snapshot_name in ha_area_names.items():
         _identifier(snapshot_area_id, "HA area id")
         presentation_name_key(snapshot_name, explicit=False)
@@ -80,15 +94,27 @@ def stage_rooms(
     areas: set[str] = set()
     names: set[str] = set()
     for room in rooms:
-        room.__post_init__()
+        try:
+            room.__post_init__()
+        except StagingFailure as failure:
+            raise failure.bind("layer2", "room", room.room_id) from failure
         if room.room_id in ids:
-            raise ValueError("Duplicate Room id")
+            raise StagingFailure("duplicate", "/room_id", "Duplicate Room id").bind(
+                "layer2", "room", room.room_id
+            )
         area_id = room.ha_area_id
         if area_id is not None:
             if area_id not in ha_area_names:
-                raise ValueError("Room HA area is absent from staging snapshot")
+                raise StagingFailure(
+                    "unknown_reference",
+                    "/ha_area_id",
+                    "Room HA area is absent from staging snapshot",
+                    {"reference_kind": "ha_area"},
+                ).bind("layer2", "room", room.room_id)
             if area_id in areas:
-                raise ValueError("Duplicate Room HA area")
+                raise StagingFailure("duplicate", "/ha_area_id", "Duplicate Room HA area").bind(
+                    "layer2", "room", room.room_id
+                )
             areas.add(area_id)
         display = room.display_name
         if display is None:
@@ -96,7 +122,9 @@ def stage_rooms(
             display = ha_area_names[area_id]
         name_key = presentation_name_key(display, explicit=room.display_name is not None)
         if name_key in names:
-            raise ValueError("Duplicate effective Room name")
+            raise StagingFailure(
+                "duplicate", "/display_name", "Duplicate effective Room name"
+            ).bind("layer2", "room", room.room_id)
         names.add(name_key)
         ids[room.room_id] = room
     result = object.__new__(StagedRoomInventory)

@@ -7,12 +7,16 @@ from types import MappingProxyType
 from typing import Literal
 
 from ..contracts.canonical_json import canonical_json_bytes
+from .staging_error import StagingFailure
 
 
-def _id(value: str, label: str) -> None:
+def _id(value: str, label: str, path: str | None = None) -> None:
     if not value:
-        raise ValueError(f"{label} must be nonempty primitive text")
-    canonical_json_bytes(value)
+        raise StagingFailure("required", path, f"{label} must be nonempty primitive text")
+    try:
+        canonical_json_bytes(value)
+    except (TypeError, ValueError) as error:
+        raise StagingFailure("invalid_value", path, f"{label} is invalid") from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,11 +26,13 @@ class Person:
     ha_user_id: str | None
 
     def __post_init__(self) -> None:
-        _id(self.ha_person_id, "HA person id")
+        _id(self.ha_person_id, "HA person id", "/ha_person_id")
         if self.household_role not in ("resident", "guest"):
-            raise ValueError("Person needs a resident or guest role")
+            raise StagingFailure(
+                "invalid_value", "/household_role", "Person needs a resident or guest role"
+            )
         if self.ha_user_id is not None:
-            _id(self.ha_user_id, "HA user id")
+            _id(self.ha_user_id, "HA user id", "/ha_user_id")
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -55,16 +61,33 @@ def stage_persons(
     by_user: dict[str, Person] = {}
     fingerprints: dict[str, str] = {}
     for person in persons:
-        person.__post_init__()
+        try:
+            person.__post_init__()
+        except StagingFailure as failure:
+            raise failure.bind("layer2", "person", person.ha_person_id) from failure
         if person.ha_person_id not in ha_person_ids:
-            raise ValueError("Person is absent from the HA person registry")
+            raise StagingFailure(
+                "unknown_reference",
+                "/ha_person_id",
+                "Person is absent from the HA person registry",
+                {"reference_kind": "ha_person"},
+            ).bind("layer2", "person", person.ha_person_id)
         if person.ha_person_id in by_person:
-            raise ValueError("Duplicate HA person classification")
+            raise StagingFailure(
+                "duplicate", "/ha_person_id", "Duplicate HA person classification"
+            ).bind("layer2", "person", person.ha_person_id)
         if person.ha_user_id is not None:
             if person.ha_user_id not in ha_user_ids:
-                raise ValueError("Linked user is absent from the HA user registry")
+                raise StagingFailure(
+                    "unknown_reference",
+                    "/ha_user_id",
+                    "Linked user is absent from the HA user registry",
+                    {"reference_kind": "ha_user"},
+                ).bind("layer2", "person", person.ha_person_id)
             if person.ha_user_id in by_user:
-                raise ValueError("Duplicate HA user link")
+                raise StagingFailure("duplicate", "/ha_user_id", "Duplicate HA user link").bind(
+                    "layer2", "person", person.ha_person_id
+                )
             by_user[person.ha_user_id] = person
         by_person[person.ha_person_id] = person
         fingerprints[person.ha_person_id] = sha256(

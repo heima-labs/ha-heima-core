@@ -5,7 +5,7 @@ from typing import Protocol, TypedDict, cast
 
 from ...runtime.change_set_preview import stage_change_set_preview
 from ...runtime.change_set_staging import decode_change_set, stage_change_set
-from ...runtime.staging_error import failing_edit, staging_error_for_failure
+from ...runtime.staging_error import StagingFailure, failing_edit, staging_error_for_failure
 from ...runtime.successor_change_set import decode_successor_change_set
 from ...storage.read_composed_generation import StoredLayerDefinition
 from .binding_reader import HAStateRegistry
@@ -81,6 +81,15 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                     stored_layer5=cast(StoredLayerDefinition, active.records[3]),
                     base_composed_generation_id=active.producers.manifest.composed_generation_id,
                 )
+        except StagingFailure as failure:
+            failure.bind_edit(message["edit"])
+            if failure.owner_layer is None:
+                connection.send_error(
+                    message["id"], "invalid_format", "Edit has no object reference"
+                )
+                return
+            connection.send_result(message["id"], {"errors": [failure.as_error().as_dict()]})
+            return
         except (TypeError, ValueError) as error:
             edit = failing_edit(message["change_set"], error) or message["edit"]
             connection.send_result(

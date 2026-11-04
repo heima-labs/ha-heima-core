@@ -32,6 +32,7 @@ from .read_binding_inventory import (
 from .room_staging import StagedRoomInventory, presentation_name_key
 from .sensor_input_staging import StagedSensorInput
 from .sensor_value_contract import derive_sensor_value_contract
+from .staging_error import StagingErrorCode, StagingFailure
 from .topology_staging import StagedTopology
 from .zone_staging import StagedZoneInventory
 
@@ -43,10 +44,13 @@ type RecoveryObservation = Literal["none", "observed", "power_evidence"]
 _SENSOR_OWNER = "layer2.registry"
 
 
-def _identifier(value: str, label: str) -> None:
+def _identifier(value: str, label: str, path: str | None = None) -> None:
     if not value:
-        raise ValueError(f"{label} must be nonempty")
-    canonical_json_bytes(value)
+        raise StagingFailure("required", path, f"{label} must be nonempty")
+    try:
+        canonical_json_bytes(value)
+    except (TypeError, ValueError) as error:
+        raise StagingFailure("invalid_value", path, f"{label} is invalid") from error
 
 
 def _finite_number(value: object) -> bool:
@@ -80,20 +84,30 @@ class SensorDefinition:
         return self.sensor_input.read.sensor_id
 
     def __post_init__(self) -> None:
-        Location.__post_init__(self.where)
-        validate_fact_type(self.fact_type)
-        for value, label in (
-            (self.device_id, "Device id"),
-            (self.related_opening_id, "Related opening id"),
-            (self.expected_device_class, "Expected device class"),
-            (self.expected_state_class, "Expected state class"),
+        try:
+            Location.__post_init__(self.where)
+        except (TypeError, ValueError) as error:
+            raise StagingFailure("invalid_value", "/where", "Sensor Location is invalid") from error
+        try:
+            validate_fact_type(self.fact_type)
+        except (TypeError, ValueError) as error:
+            raise StagingFailure(
+                "invalid_value", "/fact_type", "Sensor fact type is invalid"
+            ) from error
+        for value, label, path in (
+            (self.device_id, "Device id", "/device_id"),
+            (self.related_opening_id, "Related opening id", "/related_opening_id"),
+            (self.expected_device_class, "Expected device class", "/expected_device_class"),
+            (self.expected_state_class, "Expected state class", "/expected_state_class"),
         ):
             if value is not None:
-                _identifier(value, label)
+                _identifier(value, label, path)
         if self.display_name is not None:
             presentation_name_key(self.display_name, explicit=True)
         if self.recovery_observation not in ("none", "observed", "power_evidence"):
-            raise ValueError("Unknown Sensor recovery observation role")
+            raise StagingFailure(
+                "invalid_value", "/recovery_observation", "Unknown Sensor recovery observation role"
+            )
         if self.recovery_observation == "power_evidence":
             interpretation = self.sensor_input.interpretation
             boolean_default = type(interpretation) is MappingInterpretation and (
@@ -111,27 +125,59 @@ class SensorDefinition:
                 or any(type(value.value) is not bool for value in interpretation.mapping.values())
                 or not boolean_default
             ):
-                raise ValueError("Power-evidence Sensor requires a boolean state at casa")
+                raise StagingFailure(
+                    "invalid_value",
+                    "/recovery_observation",
+                    "Power-evidence Sensor requires a boolean state at casa",
+                )
         if not _finite_number(self.reliability):
-            raise ValueError("Sensor reliability must be a finite non-boolean number")
+            raise StagingFailure(
+                "invalid_type",
+                "/reliability",
+                "Sensor reliability must be a finite non-boolean number",
+            )
         if not 0 <= self.reliability <= 1:
-            raise ValueError("Sensor reliability must be within [0, 1]")
+            raise StagingFailure(
+                "out_of_range",
+                "/reliability",
+                "Sensor reliability must be within [0, 1]",
+                {"min": 0, "max": 1},
+            )
         if self.max_source_age is not None:
-            Window.__post_init__(self.max_source_age)
+            try:
+                Window.__post_init__(self.max_source_age)
+            except (TypeError, ValueError) as error:
+                raise StagingFailure(
+                    "invalid_value", "/max_source_age", "Sensor source age is invalid"
+                ) from error
             if type(self.sensor_input.read.binding) not in (StateReadBinding, AttributeReadBinding):
-                raise ValueError("Source age gate requires a state or attribute binding")
+                raise StagingFailure(
+                    "invalid_value",
+                    "/max_source_age",
+                    "Source age gate requires a state or attribute binding",
+                )
         if self.numeric_bounds is not None:
             if type(self.sensor_input.interpretation) is not NumericInterpretation:
-                raise ValueError("Numeric bounds require NumericInterpretation")
+                raise StagingFailure(
+                    "invalid_value",
+                    "/numeric_bounds",
+                    "Numeric bounds require NumericInterpretation",
+                )
             bounds = self.numeric_bounds
             if (
                 type(bounds) is not tuple
                 or len(bounds) != 2
                 or any(not _finite_number(number) for number in bounds)
             ):
-                raise ValueError("Numeric bounds require two finite non-boolean numbers")
+                raise StagingFailure(
+                    "invalid_type",
+                    "/numeric_bounds",
+                    "Numeric bounds require two finite non-boolean numbers",
+                )
             if bounds[0] > bounds[1]:
-                raise ValueError("Numeric bounds must be ordered")
+                raise StagingFailure(
+                    "out_of_range", "/numeric_bounds", "Numeric bounds must be ordered"
+                )
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -241,32 +287,54 @@ def _sensor_semantic_fingerprint(
 def _physical_evidence(sensor: SensorDefinition, *, core_person: bool) -> None:
     parts = sensor.fact_type.split(".")
     if len(parts) >= 2 and parts[:2] == ["presence", "evidence"]:
-        raise ValueError("Household person evidence is core-derived")
+        raise StagingFailure(
+            "unsupported", "/fact_type", "Household person evidence is core-derived"
+        )
     reserved = len(parts) >= 2 and parts[:2] == ["occupancy", "evidence"]
     if not reserved:
         if sensor.physical_evidence_admission is not None or sensor.correlation_group is not None:
-            raise ValueError("Non-evidence Sensor cannot declare physical evidence policy")
+            raise StagingFailure(
+                "invalid_value", None, "Non-evidence Sensor cannot declare physical evidence policy"
+            )
         return
     if len(parts) != 4 or parts[3] != sensor.sensor_id or "." in sensor.sensor_id:
-        raise ValueError("Physical evidence namespace must end in the stable Sensor id")
+        raise StagingFailure(
+            "invalid_value",
+            "/fact_type",
+            "Physical evidence namespace must end in the stable Sensor id",
+        )
     if sensor.where.scope not in ("room", "casa"):
-        raise ValueError("Physical evidence has the wrong Location scope")
+        raise StagingFailure(
+            "invalid_value", "/where", "Physical evidence has the wrong Location scope"
+        )
     if parts[2] == "person":
         if not core_person:
-            raise ValueError("HA Person evidence is core-derived")
+            raise StagingFailure("unsupported", "/fact_type", "HA Person evidence is core-derived")
     elif core_person:
-        raise ValueError("Core Person Sensor has the wrong evidence namespace")
+        raise StagingFailure(
+            "invalid_value", "/fact_type", "Core Person Sensor has the wrong evidence namespace"
+        )
     elif (
         sensor.where.scope == "casa" and type(sensor.sensor_input.read.binding) is StateReadBinding
     ):
         entity_id = sensor.sensor_input.read.binding.entity_id
         if entity_id.startswith(("person.", "device_tracker.")):
-            raise ValueError("Casa physical evidence cannot read an identity tracker")
+            raise StagingFailure(
+                "unsupported",
+                "/entity_id",
+                "Casa physical evidence cannot read an identity tracker",
+            )
     if sensor.physical_evidence_admission not in ("immediate", "corroborating"):
-        raise ValueError("Physical evidence needs explicit admission")
+        raise StagingFailure(
+            "required", "/physical_evidence_admission", "Physical evidence needs explicit admission"
+        )
     if sensor.correlation_group is None:
-        raise ValueError("Physical evidence correlation group must be nonempty")
-    _identifier(sensor.correlation_group, "Physical evidence correlation group")
+        raise StagingFailure(
+            "required", "/correlation_group", "Physical evidence correlation group must be nonempty"
+        )
+    _identifier(
+        sensor.correlation_group, "Physical evidence correlation group", "/correlation_group"
+    )
 
 
 def stage_sensor_candidates(
@@ -282,11 +350,15 @@ def stage_sensor_candidates(
     from .person_producers import PersonProducerPlan
 
     if person_plan is not None and type(person_plan) is not PersonProducerPlan:
-        raise TypeError("Core Person Sensors need a derived producer plan")
+        raise StagingFailure(
+            "invalid_type", None, "Core Person Sensors need a derived producer plan"
+        )
     core_sensors = person_plan.sensors if person_plan is not None else ()
     if core_solar_sensors is None:
         if solar_observer_fingerprint is not None:
-            raise ValueError("Solar observer fingerprint needs core Sun Sensors")
+            raise StagingFailure(
+                "conflict", None, "Solar observer fingerprint needs core Sun Sensors"
+            )
         solar_sensors: tuple[SensorDefinition, ...] = ()
     else:
         if (
@@ -295,17 +367,25 @@ def stage_sensor_candidates(
             or tuple(sensor.sensor_id for sensor in core_solar_sensors)
             != ("solar_elevation", "solar_azimuth")
         ):
-            raise ValueError("Core Sun Sensors need the exact reserved pair")
+            raise StagingFailure(
+                "invalid_value", None, "Core Sun Sensors need the exact reserved pair"
+            )
         if (
             type(solar_observer_fingerprint) is not str
             or len(solar_observer_fingerprint) != 64
             or any(character not in "0123456789abcdef" for character in solar_observer_fingerprint)
         ):
-            raise ValueError("Core Sun Sensors need an HA observer-location SHA-256 fingerprint")
+            raise StagingFailure(
+                "invalid_value",
+                None,
+                "Core Sun Sensors need an HA observer-location SHA-256 fingerprint",
+            )
         solar_sensors = core_solar_sensors
     sensors = (*sensors, *core_sensors, *solar_sensors)
     if zones.rooms is not rooms or topology.rooms is not rooms:
-        raise ValueError("Sensor spatial candidates must share one Room inventory")
+        raise StagingFailure(
+            "conflict", None, "Sensor spatial candidates must share one Room inventory"
+        )
     by_id: dict[str, SensorDefinition] = {}
     seen_paths: set[ReadBinding] = set()
     name_keys: set[tuple[Location, str]] = set()
@@ -313,26 +393,44 @@ def stage_sensor_candidates(
     value_contracts: dict[tuple[str, Location], FactValueContract] = {}
     power_evidence_seen = False
     for sensor in sensors:
-        sensor.__post_init__()
+
+        def sensor_failure(
+            code: StagingErrorCode, path: str | None, message: str
+        ) -> StagingFailure:
+            return StagingFailure(code, path, message).bind("layer2", "sensor", sensor.sensor_id)
+
+        try:
+            sensor.__post_init__()
+        except StagingFailure as failure:
+            raise failure.bind("layer2", "sensor", sensor.sensor_id) from failure
         if sensor.fact_type == "presence.household":
-            raise ValueError("Household presence is core-derived")
+            raise sensor_failure("unsupported", "/fact_type", "Household presence is core-derived")
         if sensor.recovery_observation == "power_evidence":
             if power_evidence_seen:
-                raise ValueError("Generation permits one power-evidence Sensor")
+                raise sensor_failure(
+                    "duplicate",
+                    "/recovery_observation",
+                    "Generation permits one power-evidence Sensor",
+                )
             power_evidence_seen = True
         if sensor.sensor_id in by_id:
-            raise ValueError("Duplicate Sensor id")
+            raise sensor_failure("duplicate", "/sensor_id", "Duplicate Sensor id")
         read_path = sensor.sensor_input.read.binding
         if read_path in seen_paths:
-            raise ValueError("Duplicate Sensor read path")
+            raise sensor_failure("duplicate", "/entity_id", "Duplicate Sensor read path")
         seen_paths.add(read_path)
         core_person = any(sensor is generated for generated in core_sensors)
         if (
             type(sensor.sensor_input.interpretation) is PersonStateInterpretation
             and not core_person
         ):
-            raise ValueError("Person state interpretation is core-derived")
-        _physical_evidence(sensor, core_person=core_person)
+            raise sensor_failure(
+                "unsupported", "/mapping", "Person state interpretation is core-derived"
+            )
+        try:
+            _physical_evidence(sensor, core_person=core_person)
+        except StagingFailure as failure:
+            raise failure.bind("layer2", "sensor", sensor.sensor_id) from failure
         value_contract = derive_sensor_value_contract(sensor.sensor_input)
         validate_cooking_heat_source_contract(
             sensor.fact_type, sensor.sensor_id, sensor.where, value_contract
@@ -340,15 +438,25 @@ def stage_sensor_candidates(
         if sensor.related_opening_id is not None:
             matched_opening = topology.by_opening_id.get(sensor.related_opening_id)
             if matched_opening is None:
-                raise ValueError("Related Opening is not registered")
+                raise sensor_failure(
+                    "unknown_reference", "/related_opening_id", "Related Opening is not registered"
+                )
             if matched_opening.type == "passage":
-                raise ValueError("A passage has no state to observe")
+                raise sensor_failure(
+                    "invalid_value", "/related_opening_id", "A passage has no state to observe"
+                )
             if sensor.where != Location("room", room_id=matched_opening.room_id):
-                raise ValueError("Related Opening must belong to the Sensor room")
+                raise sensor_failure(
+                    "conflict",
+                    "/related_opening_id",
+                    "Related Opening must belong to the Sensor room",
+                )
         if sensor.display_name is not None:
             key = (sensor.where, presentation_name_key(sensor.display_name, explicit=True))
             if key in name_keys:
-                raise ValueError("Duplicate Sensor display name within Location")
+                raise sensor_failure(
+                    "duplicate", "/display_name", "Duplicate Sensor display name within Location"
+                )
             name_keys.add(key)
         by_id[sensor.sensor_id] = sensor
         claims.append(StaticStateClaim(sensor.fact_type, sensor.where, _SENSOR_OWNER))

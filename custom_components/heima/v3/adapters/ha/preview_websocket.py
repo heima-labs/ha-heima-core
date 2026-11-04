@@ -7,7 +7,7 @@ from typing import Protocol, TypedDict, cast
 from ...contracts.canonical_json import canonical_json_bytes
 from ...runtime.change_set_preview import stage_change_set_preview
 from ...runtime.change_set_staging import decode_change_set, stage_change_set
-from ...runtime.staging_error import failing_edit, staging_error_for_failure
+from ...runtime.staging_error import StagingFailure, failing_edit, staging_error_for_failure
 from ...runtime.successor_change_set import decode_successor_change_set
 from ...storage.read_composed_generation import StoredLayerDefinition
 from .binding_reader import HAStateRegistry
@@ -76,6 +76,18 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                     base_composed_generation_id=active.producers.manifest.composed_generation_id,
                 )
             )
+        except StagingFailure as failure:
+            if failure.owner_layer is None:
+                edits = message["change_set"].get("edits")
+                if isinstance(edits, list) and len(edits) == 1:
+                    failure.bind_edit(edits[0])
+            if failure.owner_layer is None:
+                connection.send_error(
+                    message["id"], "invalid_format", "Candidate has no edit reference"
+                )
+                return
+            connection.send_result(message["id"], {"errors": [failure.as_error().as_dict()]})
+            return
         except (TypeError, ValueError) as error:
             connection.send_result(
                 message["id"],

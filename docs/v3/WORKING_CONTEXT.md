@@ -45,27 +45,37 @@ these validators fails a test. `staging_error.py` keeps only the type and its `a
   text heuristics from `staging_error.py`.
 Tests per code and path; mutmut on the changed validator functions; gates as in AGENTS.md.
 
-I6b scope: House rooms; Devices sensors, light Actuators and Fusion; People Persons;
-Automations routine actuation-bundle Reactions and guard profiles. Layer 8 §6.1–§6.2
-requires session edits validated by `change_set/validate_edit`, with errors beside fields.
-Decisions D-I6-2/3/4/5 govern tests, backend scope, forms and layout. CA4-179 explicitly
-adds `/heima/automations/guard_profile/<id>`; its address and Node test were added.
+**R1 partial state (2026-11-04).** Codex converted every direct `raise ValueError` in the six R1
+validators to `StagingFailure(code, field_path, message, params)` (with `prefix` for nested paths
+and `bind_edit` in the decode loop; no text parsing) and stopped under rule 7 when mutmut on two
+Room functions alone gave 251 mutants (159 killed, 92 survived). Claude committed this partial
+block as an intermediate commit (not accepted): 4,839 V3 passed, Ruff (2 import-order fixes by
+Claude), mypy (309). Not yet done: tests per code and path, the "no untyped ValueError" guard
+test, propagated errors from called validators, mutation evidence. The text heuristics in
+`staging_error.py` remain until R2.
 
-**Answered (no spec change):** Layer 8 §6.2 already fixes the public edit kind `fusion_rule`
-(also §5.1); Layer 2's `producer_kind="fusion"` is a different contract and stays. Claude
-renamed the change-set and successor decoders and the lab/test change sets to `fusion_rule`
-(4,818 V3 passed, Ruff, mypy, economy). `objects/list|get` already exposes `fusion_rule` as a
-query kind, but currently returns empty results for Fusion and Person; that is a separate
-implementation gap for I6b.
-I6b-1 backend complete: `objects/list|get` now reads Fusion and Person from the active
+**Mutation rule for R1/R2:** after CA4-180 the `StagingFailure` message is log-only, not a public
+contract; a survivor that only changes the message text is equivalent. Survivors that change
+`code`, `field_path`, `params` or the bound edit reference need a killing test.
+
+**Remaining R1 slices (one per session, in order):**
+- **R1a:** `room_staging.py`, `person_staging.py`, `registry_candidate.py` (25 sites): tests per
+  code/path, kill the non-message Room survivors, mutmut on the changed functions only.
+- **R1b:** `actuator_staging.py` (24 sites), same acceptance.
+- **R1c:** `sensor_staging.py` (33 sites), same acceptance.
+- **R1d:** `change_set_staging.py` (29 sites) and both websocket adapters; the guard test that
+  fails on any untyped `ValueError` reaching `validate_edit`/preview from the R1 validators.
+Then R2 (Fusion; then Routine, preview attribution and removal of the text heuristics).
+
+Commit `70bca554` added `objects/list|get` for Fusion and Person from the active
 registry; the `routine.actuation_bundle` v"1" registration feeds routine staging and the admin
 `reactions/descriptors` query. Both change-set validation commands serialize closed
 `StagingError` fields without `message`. Focused tests (25) and full V3 suite (4,819) pass;
 Ruff with `ruff-v3.toml`, mypy and economy check pass. A targeted mutmut attempt was stopped
 after the runner's missing frontend asset was fixed; the changed descriptor and query paths
 are registration/data wiring, while the existing routine decision function is unchanged in
-behavior. Next: build the I6b forms in a separate slice. The address-only change is a separate
-completed block.
+behavior. Claude review rejected the staging-error portion, as recorded above. The address-only
+change is a separate completed block.
 
 **Answered (no spec change; Claude's prompt had limited the reading ranges):** the values are
 already fixed by Layer 5 for `routine.actuation_bundle` version `"1"`:

@@ -35,6 +35,67 @@ class StagingError:
         }
 
 
+class StagingFailure(ValueError):
+    """A validator failure with explicit public semantics and optional edit identity."""
+
+    def __init__(
+        self,
+        code: StagingErrorCode,
+        field_path: str | None,
+        message: str,
+        params: dict[str, str | int | float | bool] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.field_path = field_path
+        self.params = {} if params is None else dict(params)
+        self.owner_layer: Literal["layer2", "layer3", "layer4", "layer5", "layer6"] | None = None
+        self.object_kind: str | None = None
+        self.object_id: str | None = None
+
+    def bind(
+        self,
+        owner_layer: Literal["layer2", "layer3", "layer4", "layer5", "layer6"],
+        object_kind: str,
+        object_id: str,
+    ) -> "StagingFailure":
+        self.owner_layer = owner_layer
+        self.object_kind = object_kind
+        self.object_id = object_id
+        return self
+
+    def bind_edit(self, edit: object) -> "StagingFailure":
+        if self.owner_layer is not None:
+            return self
+        if isinstance(edit, dict):
+            layer = edit.get("owner_layer")
+            kind = edit.get("object_kind")
+            object_id = edit.get("object_id")
+            if (
+                layer in ("layer2", "layer3", "layer4", "layer5", "layer6")
+                and isinstance(kind, str)
+                and isinstance(object_id, str)
+            ):
+                return self.bind(layer, kind, object_id)
+        return self
+
+    def prefix(self, path: str) -> "StagingFailure":
+        self.field_path = path + (self.field_path or "")
+        return self
+
+    def as_error(self) -> StagingError:
+        if self.owner_layer is None or self.object_kind is None or self.object_id is None:
+            raise RuntimeError("Staging failure lacks its edit identity")
+        return StagingError(
+            self.owner_layer,
+            self.object_kind,
+            self.object_id,
+            self.field_path,
+            self.code,
+            self.params,
+        )
+
+
 _FIELD_HINTS: tuple[tuple[str, str], ...] = (
     ("Room HA area", "/ha_area_id"),
     ("Room floor", "/floor"),

@@ -44,6 +44,7 @@ from .recovery_generation_handoff import (
 from .registry_definition_fingerprint import canonical_registry_definition
 from .room_staging import Room, StagedRoomInventory, stage_rooms
 from .sensor_staging import SensorCandidate, SensorDefinition, stage_sensor_candidates
+from .staging_error import StagingFailure
 from .topology_staging import Opening, StagedTopology, stage_topology
 from .zone_staging import StagedZoneInventory, Zone, ZoneRoleBinding, stage_zones
 
@@ -107,7 +108,7 @@ def stage_registry_candidate(
 ) -> RegistryCandidate:
     """Resolve one candidate without installing pointers, running HA I/O or persisting."""
     if not generation_id:
-        raise ValueError("Registry candidate needs a nonempty generation id")
+        raise StagingFailure("required", None, "Registry candidate needs a nonempty generation id")
     context_types = ("household.guest_stay", "household.planned_absence")
     if any(
         type(sensor) is SensorDefinition and sensor.fact_type in context_types
@@ -115,7 +116,9 @@ def stage_registry_candidate(
     ) or any(
         type(rule) is FusionRule and rule.produces in context_types for rule in definitions.fusions
     ):
-        raise ValueError("Declared household context is core-derived")
+        raise StagingFailure(
+            "unsupported", "/fact_type", "Declared household context is core-derived"
+        )
     rooms = stage_rooms(definitions.rooms, ha_area_names=snapshot.area_names)
     zones = stage_zones(definitions.zones, definitions.zone_roles, rooms=rooms)
     topology = stage_topology(definitions.openings, rooms=rooms)
@@ -139,7 +142,9 @@ def stage_registry_candidate(
     )
     if solar_required:
         if type(core_unit_registry) is not CoreUnitConversionRegistry:
-            raise ValueError("Solar Formula needs the current core unit registry")
+            raise StagingFailure(
+                "unknown_reference", None, "Solar Formula needs the current core unit registry"
+            )
         solar_sensors = core_solar_sensor_definitions(core_unit_registry)
     else:
         solar_sensors = None
@@ -160,9 +165,13 @@ def stage_registry_candidate(
             continue
         binding = sensor.sensor_input.read.binding
         if type(binding) is not StateReadBinding:
-            raise ValueError("HA state unit contract needs a state Sensor binding")
+            raise StagingFailure(
+                "invalid_value", "/entity_id", "HA state unit contract needs a state Sensor binding"
+            ).bind("layer2", "sensor", sensor.sensor_id)
         if snapshot.sensor_state_units.get(binding.entity_id) != unit.source_unit:
-            raise ValueError("Sensor HA source unit differs from candidate snapshot")
+            raise StagingFailure(
+                "conflict", "/entity_id", "Sensor HA source unit differs from candidate snapshot"
+            ).bind("layer2", "sensor", sensor.sensor_id)
     fusions = stage_fusion_candidates(
         definitions.fusions,
         sensors=sensors,
