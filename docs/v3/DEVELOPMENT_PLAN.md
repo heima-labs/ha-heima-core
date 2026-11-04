@@ -189,14 +189,24 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
   - **S1a — aggiunte** (5 coppie): `add` per Room, Sensor, Fusion, Actuator e Person, con gli
     inventari Actuator/Person della base; test offline della sequenza §11 stanze → dispositivi →
     persone con `commit_successor`.
-  - **S1b — sostituzioni e rimozioni** (6 coppie): `replace` per Sensor, Fusion, Actuator e
-    Person, `remove` per Actuator e Person; `expected_fingerprint` scaduto e impatto delle
-    rimozioni.
+  - **S1b — sostituzioni e rimozioni** (4 coppie, divisa il 2026-11-04): `replace` per Sensor,
+    Fusion e Actuator, `remove` per Actuator; `expected_fingerprint` scaduto. Un dipendente di
+    Layer 2 rifiuta il candidato (Layer 2 §2.5); un dipendente di Layer 5 resta rifiutato dal
+    restage finché IM non esiste.
+  - **S1c — Person** (2 coppie): `replace` e `remove` per Person con il rifiuto CA4-136 di una
+    Person in `HouseholdConsentAuthority` (D-S1-1), letto da `consent_authority_person_ids` nei
+    tre adapter e ricontrollato al commit.
 - **S2a — change set successiva, Layer 5: aggiunte.** Reaction e guard profile aggiunti dopo
   l'installazione: generazione zero, `notification_only` (Layer 5 §4.2).
 - **S2b — change set successiva, Layer 5: modifiche.** `replace` con generazione successiva e
   ritorno in trial, rivalidazione con configurazione identica, rinomina senza nuova generazione,
   rimozione con radice conservata ed entità HA tolta (Layer 5 §4.2, Layer 8 §10.2).
+- **IMa — indice d'impatto, classificazione** (approvata 2026-11-04, dopo S2b): indice delle
+  dipendenze di Layer 0 §4.7 per i consumatori di Layer 4/5, voci `breaking`/`semantic_only`,
+  record e fingerprint d'impatto, conferma; misura prima dell'avvio.
+- **IMb — `configuration_invalid`**: effetti di Layer 5 §4.2 su una Reaction `breaking`
+  (transizione di autorità disabilitata, job futuri cancellati, fatto di decisione non
+  disponibile), riusando gli effetti della rimozione di S2b.
 - **S3 — laboratorio della sequenza guidata.** Nell'HA isolato, via websocket: stanze → dispositivi
   → Person e Reaction → promozione e consenso → rinomina e rimozione, ogni passo applicato.
 - **I6c — change set.** Barra delle modifiche, preview a tre blocchi con `ObjectDiff` (§6.3, CA4-181), apply con
@@ -212,7 +222,7 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 l'integrazione (Layer 8 §2 L8-C1, §11); l'avvio passa da `async_setup` (YAML) a
 `async_setup_entry`; laboratorio e script aggiornati.
 
-**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S2a → S2b → S3 → I6c → I6d → I6e →
+**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → S2b → IMa → IMb → S3 → I6c → I6d → I6e →
 CF → I7.
 
 ### I7. Installazione a casa e raccolta per il learning

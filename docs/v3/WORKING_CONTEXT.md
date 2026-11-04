@@ -33,7 +33,10 @@ informational with CA4-167 S4/S6/S7 and CA4-180 S1 cited. Mutmut: 45 selected de
 40 killed; five dispatch survivors were resolved with a new operation table and all
 five were manually verified to fail. Planning HEAD `5daf408d` is clean; unrelated
 untracked `docs/assets/heima-avatar-kit/` remains untouched. No spec question.
-Next action: S1b in a fresh session, per the approved order below.
+Next action: S1b in a fresh session, per the approved order below. Developer decisions
+(2026-11-04): S1b is 4 pairs (Sensor/Fusion/Actuator replace, Actuator remove); Person
+replace/remove move to S1c with the CA4-136 consent-authority rejection (D-S1-1); the impact
+index IMa/IMb follows S2b (`DEVELOPMENT_PLAN.md` §I6).
 
 Spec digest (S1): Layer 8 §6.2 requires `add`/`replace`/`remove`,
 one edit per object in canonical order and an RFC-8785 definition fingerprint
@@ -82,7 +85,7 @@ developer.
 touched CA4 table only through a planning commit by Claude. Informational for S1 and S2.
 
 **Approved order:**
-S1a → S1b → S2a → S2b → S3 → I6c → I6d → I6e → CF → I7.
+S1a → S1b → S1c → S2a → S2b → IMa → IMb → S3 → I6c → I6d → I6e → CF → I7.
 
 ## Relevant decisions and limits
 
