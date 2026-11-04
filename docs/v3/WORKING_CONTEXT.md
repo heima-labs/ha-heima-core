@@ -15,7 +15,28 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — I6b-2 complete (2026-11-04)
+## Current slice — S1 stopped at scope gate (2026-11-04)
+
+S1 implementation was not started. `decode_successor_change_set` currently supports
+Room replace and Room/Sensor/Fusion remove: 4 of the 15 requested Layer-2
+kind/operation pairs. S1 would add 11 pairs, more than twice the prompt's
+approximately 5-pair stop threshold (AGENTS.md rule 7). The existing decoder
+also has inventories only for Room, Sensor and Fusion; Actuator and Person need
+archive inventories. No source, tests or untracked files were changed. The
+planning HEAD remains `5daf408d`; the only unrelated untracked path is
+`docs/assets/heima-avatar-kit/`.
+
+Spec digest (S1 scope check): Layer 8 §6.2 requires `add`/`replace`/`remove`,
+one edit per object in canonical order and an RFC-8785 definition fingerprint
+from the base generation (`None` for add). §6.4 and Layer 0 §4.7 compare the
+active base even for empty impact. Layer 8 §11 applies each first-start step
+as an ordinary change set. No specification ambiguity was found in this check.
+
+Next action: have Claude/developer re-scope S1 into reviewable slices or
+explicitly approve the measured 11-pair scope in a new session; then resume
+implementation and the full gates. S2a follows completed S1.
+
+## Previous slice — I6b-2 complete (2026-11-04)
 
 Seven D-I6-4 kinds have admin lists and first-start add forms in the Lit panel.
 The forms build full payloads, keep edits in the browser session and call
@@ -54,7 +75,7 @@ developer.
 `@pytest.mark.spec("CA4-<n>/S<k>")` and run `--coverage` (AGENTS.md gates); add an `ID` column to a
 touched CA4 table only through a planning commit by Claude. Informational for S1 and S2.
 
-**Next: S1** (Layer-2 successor change sets) in a fresh session. Approved order:
+**Approved order:**
 S1 → S2a → S2b → S3 → I6c → I6d → I6e → CF → I7.
 
 ## Relevant decisions and limits
