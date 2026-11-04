@@ -22,7 +22,14 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — R1b complete (2026-11-04)
+## Current slice — R2a complete (2026-11-04)
+
+R2a typed the Fusion staging checks (`fusion_staging.py`, `physical_evidence_formula.py`,
+`freeze_formula_configuration`); see the R2a entry below and
+`testing/R2A_STAGING_ERROR_EVIDENCE.md`. Full V3: 5,107 passed; gates green. No spec gap. Next:
+R2b (Routine, guard profile, preview attribution, removal of the text heuristics).
+
+## Previous slice — R1b complete (2026-11-04)
 
 R1b is restricted to `actuator_staging.py`. The implementation was already typed at
 `312116a2`; canonical HA domain extraction now uses `partition`. New
@@ -85,6 +92,23 @@ contract; a survivor that only changes the message text is equivalent. Survivors
 - **R1d:** done (Claude, see `docs/v3/testing/R1D_STAGING_ERROR_EVIDENCE.md`): successor
   decoding and the HA Person snapshot typed; stale base answers websocket `conflict`; fuzz guard
   over every R1 payload pointer. **R1 complete.**
+- **R2 measured (Claude, 2026-11-04, rule 7 stop before code):** the R1d mutation guard applied
+  to the lab change set's two `fusion_rule` edits gives 336 cases, 146 untyped: 122 from
+  `physical_evidence_formula.py` (configuration compile/declare/binding checks reached through
+  the Fusion `/configuration`), 2 from `fusion_staging.py`, 2 from `validate_fact_type` in
+  `_physical_fusion`. So R2 also needs the 21 staging checks of `physical_evidence_formula.py`
+  (pointers under `/configuration/...`) and, for Routine, the propagated
+  `light_state_translation.py` and `Window`/`LearnedWindow` failures: about 69 + 30 sites.
+  Proposed split: **R2a** Fusion (`fusion_staging.py`, physical-evidence formula checks, decode
+  fact type, cooking pointers `("/fusion_id", "/where", "/configuration")`, guard on
+  `fusion_rule`); **R2b** Routine and guard profile (incl. restage binding), propagated light
+  translation, guard on `reaction`/`guard_profile`, preview attribution only from the typed
+  failure, removal of `staging_error_for_failure`/`failing_edit` and the adapters'
+  `except (TypeError, ValueError)`. Split approved by the developer (2026-11-04).
+- **R2a:** done (Claude, see `docs/v3/testing/R2A_STAGING_ERROR_EVIDENCE.md`): Fusion,
+  physical-evidence formula and formula configuration checks typed with Fusion payload pointers;
+  cooking pointers `("/fusion_id", "/where", "/configuration")`; guard over every `fusion_rule`
+  payload pointer (failures already bound to the edit). Next: **R2b** in a fresh session.
 
 **Open for I6c/I6d (implementation gap, not spec):** `decode_successor_change_set` supports only
 Room `replace` and Room/Sensor/Fusion `remove`. The §11 guided first start applies one step at a

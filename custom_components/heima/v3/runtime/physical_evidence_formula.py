@@ -16,6 +16,10 @@ from .formula_registry import (
 )
 from .formula_topology_view import FrozenTopologyView
 from .fusion_staging import FormulaStrategy, FusionRule, Stability
+from .staging_error import StagingFailure
+
+# Staging failures carry Fusion payload pointers; the configuration lives at `/configuration`.
+_CONFIGURATION = "/configuration"
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,15 +52,24 @@ class ResolvedPhysicalEvidencePlan:
     false_threshold: float
 
 
-def _weight(value: object, *, positive: bool) -> float:
+def _weight(value: object, path: str, *, positive: bool) -> float:
     if type(value) not in (int, float):
-        raise ValueError("Physical evidence weight or threshold must be numeric")
+        raise StagingFailure(
+            "invalid_type", path, "Physical evidence weight or threshold must be numeric"
+        )
     try:
         number = float(cast(int | float, value))
     except OverflowError as error:
-        raise ValueError("Physical evidence number must be finite") from error
+        raise StagingFailure(
+            "out_of_range", path, "Physical evidence number must be finite"
+        ) from error
     if not isfinite(number) or (number <= 0 if positive else number < 0):
-        raise ValueError("Physical evidence number is outside its positive range")
+        raise StagingFailure(
+            "out_of_range",
+            path,
+            "Physical evidence number is outside its positive range",
+            {"min": 0},
+        )
     return number
 
 
@@ -69,13 +82,20 @@ def compile_physical_evidence_configuration(
         "true_threshold",
         "false_threshold",
     }:
-        raise ValueError("Physical evidence configuration has the wrong fields")
+        raise StagingFailure(
+            "required", _CONFIGURATION, "Physical evidence configuration has the wrong fields"
+        )
     raw_bindings = payload["bindings"]
     if type(raw_bindings) not in (list, tuple) or not raw_bindings:
-        raise ValueError("Physical evidence needs nonempty binding entries")
+        raise StagingFailure(
+            "required",
+            f"{_CONFIGURATION}/bindings",
+            "Physical evidence needs nonempty binding entries",
+        )
     bindings = []
     seen: set[int] = set()
-    for raw in cast(list[object] | tuple[object, ...], raw_bindings):
+    for position, raw in enumerate(cast(list[object] | tuple[object, ...], raw_bindings)):
+        path = f"{_CONFIGURATION}/bindings/{position}"
         if not isinstance(raw, Mapping) or set(raw) != {
             "input_index",
             "role",
@@ -83,20 +103,46 @@ def compile_physical_evidence_configuration(
             "false_weight",
             "required_for_false",
         }:
-            raise ValueError("Physical evidence binding has the wrong fields")
+            raise StagingFailure("required", path, "Physical evidence binding has the wrong fields")
         index = raw["input_index"]
         role = raw["role"]
         required = raw["required_for_false"]
-        if type(index) is not int or index < 0 or index in seen:
-            raise ValueError("Physical evidence binding index must be unique and nonnegative")
-        if role not in ("primary", "supporting") or type(role) is not str:
-            raise ValueError("Physical evidence binding has an unknown role")
+        if type(index) is not int:
+            raise StagingFailure(
+                "invalid_type",
+                f"{path}/input_index",
+                "Physical evidence binding index is no integer",
+            )
+        if index < 0:
+            raise StagingFailure(
+                "out_of_range",
+                f"{path}/input_index",
+                "Physical evidence binding index must be nonnegative",
+                {"min": 0},
+            )
+        if index in seen:
+            raise StagingFailure(
+                "duplicate", f"{path}/input_index", "Physical evidence binding index must be unique"
+            )
+        if type(role) is not str or role not in ("primary", "supporting"):
+            raise StagingFailure(
+                "invalid_value", f"{path}/role", "Physical evidence binding has an unknown role"
+            )
         if type(required) is not bool:
-            raise ValueError("Physical evidence false requirement must be boolean")
-        true_weight = _weight(raw["true_weight"], positive=True)
-        false_weight = _weight(raw["false_weight"], positive=False)
+            raise StagingFailure(
+                "invalid_type",
+                f"{path}/required_for_false",
+                "Physical evidence false requirement must be boolean",
+            )
+        true_weight = _weight(raw["true_weight"], f"{path}/true_weight", positive=True)
+        false_weight = _weight(raw["false_weight"], f"{path}/false_weight", positive=False)
         if required and false_weight <= 0:
-            raise ValueError("Required false evidence needs positive false weight")
+            raise StagingFailure(
+                "out_of_range",
+                f"{path}/false_weight",
+                "Required false evidence needs positive false weight",
+                {"min": 0},
+            )
         seen.add(index)
         bindings.append(
             PhysicalEvidenceBinding(
@@ -107,14 +153,34 @@ def compile_physical_evidence_configuration(
                 required,
             )
         )
-    true_threshold = _weight(payload["true_threshold"], positive=True)
-    false_threshold = _weight(payload["false_threshold"], positive=True)
+    true_threshold = _weight(
+        payload["true_threshold"], f"{_CONFIGURATION}/true_threshold", positive=True
+    )
+    false_threshold = _weight(
+        payload["false_threshold"], f"{_CONFIGURATION}/false_threshold", positive=True
+    )
     true_total = sum(item.true_weight for item in bindings)
     false_total = sum(item.false_weight for item in bindings)
     if not isfinite(true_total) or not isfinite(false_total):
-        raise ValueError("Physical evidence configured weight total must be finite")
-    if true_threshold > true_total or false_threshold > false_total:
-        raise ValueError("Physical evidence threshold exceeds configured weight")
+        raise StagingFailure(
+            "out_of_range",
+            f"{_CONFIGURATION}/bindings",
+            "Physical evidence configured weight total must be finite",
+        )
+    if true_threshold > true_total:
+        raise StagingFailure(
+            "out_of_range",
+            f"{_CONFIGURATION}/true_threshold",
+            "Physical evidence threshold exceeds configured weight",
+            {"max": true_total},
+        )
+    if false_threshold > false_total:
+        raise StagingFailure(
+            "out_of_range",
+            f"{_CONFIGURATION}/false_threshold",
+            "Physical evidence threshold exceeds configured weight",
+            {"max": false_total},
+        )
     return PhysicalEvidenceWeightedConfig(tuple(bindings), true_threshold, false_threshold)
 
 
@@ -123,13 +189,28 @@ def declare_physical_evidence_output(
 ) -> FactValueContract:
     """Declare the fixed boolean output before binding staged Sensor profiles."""
     if type(compiled) is not PhysicalEvidenceWeightedConfig:
-        raise TypeError("Physical evidence needs its compiled configuration")
-    if len(partial_contracts) != len(compiled.bindings) or any(
-        (type(contract) is not FactValueContract for contract in partial_contracts)
-    ):
-        raise ValueError("Physical evidence needs exact non-self input contracts")
-    if any(contract != FactValueContract("boolean") for contract in partial_contracts):
-        raise ValueError("Physical evidence inputs must be boolean")
+        raise StagingFailure(
+            "invalid_type", _CONFIGURATION, "Physical evidence needs its compiled configuration"
+        )
+    if len(partial_contracts) != len(compiled.bindings):
+        raise StagingFailure(
+            "conflict",
+            f"{_CONFIGURATION}/bindings",
+            "Physical evidence needs one binding per input",
+        )
+    for index, contract in enumerate(partial_contracts):
+        if type(contract) is not FactValueContract:
+            raise StagingFailure(
+                "unsupported",
+                f"/inputs/{index}",
+                "Physical evidence needs non-self input contracts",
+            )
+        if contract != FactValueContract("boolean"):
+            raise StagingFailure(
+                "invalid_value",
+                f"/inputs/{index}/fact_type",
+                "Physical evidence inputs must be boolean",
+            )
     return FactValueContract("boolean")
 
 
@@ -145,18 +226,38 @@ def validate_physical_evidence_binding(
         strategy.formula_id != "physical_evidence.weighted_evidence"
         or type(compiled) is not PhysicalEvidenceWeightedConfig
     ):
-        raise ValueError("Physical evidence needs its registered staged Formula binding")
+        raise StagingFailure(
+            "unknown_reference",
+            _CONFIGURATION,
+            "Physical evidence needs its registered staged Formula binding",
+        )
     if (
         len(inputs) != len(rule.inputs)
         or len(inputs) != len(compiled.bindings)
         or any((type(item) is not StagedFormulaInput for item in inputs))
     ):
-        raise ValueError("Physical evidence needs one staged input per binding")
-    if rule.produces != "occupancy.physical" or rule.where.scope not in ("room", "casa"):
-        raise ValueError("Physical evidence output must be occupancy.physical at room or casa")
+        raise StagingFailure(
+            "conflict",
+            f"{_CONFIGURATION}/bindings",
+            "Physical evidence needs one staged input per binding",
+        )
+    if rule.produces != "occupancy.physical":
+        raise StagingFailure(
+            "invalid_value", "/produces", "Physical evidence output must be occupancy.physical"
+        )
+    if rule.where.scope not in ("room", "casa"):
+        raise StagingFailure(
+            "invalid_value", "/where", "Physical evidence output must be at room or casa"
+        )
     by_index = {binding.input_index: binding for binding in compiled.bindings}
-    if set(by_index) != set(range(len(inputs))):
-        raise ValueError("Physical evidence binding indices must cover every input once")
+    for position, binding in enumerate(compiled.bindings):
+        if binding.input_index >= len(inputs):
+            raise StagingFailure(
+                "out_of_range",
+                f"{_CONFIGURATION}/bindings/{position}/input_index",
+                "Physical evidence binding index is outside input count",
+                {"min": 0, "max": len(inputs) - 1},
+            )
     resolved: list[ResolvedPhysicalEvidenceBinding] = []
     corroborating_weight_by_group: dict[str, float] = {}
     for index, (ref, item) in enumerate(zip(rule.inputs, inputs, strict=True)):
@@ -173,7 +274,11 @@ def validate_physical_evidence_binding(
             or item.physical_evidence_admission not in ("immediate", "corroborating")
             or item.correlation_group is None
         ):
-            raise ValueError("Physical evidence needs same-scope profiled Sensor inputs")
+            raise StagingFailure(
+                "invalid_value",
+                f"/inputs/{index}",
+                "Physical evidence needs same-scope profiled Sensor inputs",
+            )
         assert item.physical_evidence_admission is not None
         assert item.correlation_group is not None
         binding = by_index[index]
@@ -194,7 +299,11 @@ def validate_physical_evidence_binding(
     if no_true_dwell and any(
         weight >= compiled.true_threshold for weight in corroborating_weight_by_group.values()
     ):
-        raise ValueError("One corroborating group cannot meet an instant true threshold")
+        raise StagingFailure(
+            "conflict",
+            f"{_CONFIGURATION}/true_threshold",
+            "One corroborating group cannot meet an instant true threshold",
+        )
     plan = ResolvedPhysicalEvidencePlan(
         tuple(resolved), compiled.true_threshold, compiled.false_threshold
     )

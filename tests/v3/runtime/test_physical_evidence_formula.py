@@ -37,6 +37,7 @@ from custom_components.heima.v3.runtime.physical_evidence_formula import (
     validate_physical_evidence_binding,
 )
 from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 
 _ROOM = Location("room", room_id="living")
@@ -120,23 +121,38 @@ def test_registered_physical_formula_resolves_exact_sensor_profiles():
     ).output_contract == FactValueContract("boolean")
 
 
+_ZONE = Location("zone", zone_id="ground")
+
+
+def _moved(rule, index, where):
+    refs = list(rule.inputs)
+    refs[index] = FactRef(refs[index].fact_type, where)
+    return FusionRule(rule.fusion_id, tuple(refs), rule.strategy, rule.produces, rule.where)
+
+
+def _renamed(rule, index, fact_type):
+    refs = list(rule.inputs)
+    refs[index] = FactRef(fact_type, refs[index].where)
+    return FusionRule(rule.fusion_id, tuple(refs), rule.strategy, rule.produces, rule.where)
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        (lambda rule, inputs: (rule, inputs[:1]), "one staged input"),
+        (lambda rule, inputs: (rule, inputs[:1]), ("conflict", "/configuration/bindings")),
         (
             lambda rule, inputs: (
                 rule,
                 (StagedFormulaInput(inputs[0].contract, "fusion", "s0"), inputs[1]),
             ),
-            "profiled Sensor",
+            ("invalid_value", "/inputs/0"),
         ),
         (
             lambda rule, inputs: (
                 rule,
                 (StagedFormulaInput(inputs[0].contract, "sensor", "s0"), inputs[1]),
             ),
-            "profiled Sensor",
+            ("invalid_value", "/inputs/0"),
         ),
         (
             lambda rule, inputs: (
@@ -152,7 +168,7 @@ def test_registered_physical_formula_resolves_exact_sensor_profiles():
                     inputs[1],
                 ),
             ),
-            "profiled Sensor",
+            ("invalid_value", "/inputs/0"),
         ),
         (
             lambda rule, inputs: (
@@ -165,7 +181,7 @@ def test_registered_physical_formula_resolves_exact_sensor_profiles():
                 ),
                 inputs,
             ),
-            "profiled Sensor",
+            ("invalid_value", "/inputs/0"),
         ),
         (
             lambda rule, inputs: (
@@ -178,7 +194,7 @@ def test_registered_physical_formula_resolves_exact_sensor_profiles():
                 ),
                 inputs,
             ),
-            "profiled Sensor",
+            ("invalid_value", "/inputs/0"),
         ),
         (
             lambda rule, inputs: (
@@ -187,17 +203,52 @@ def test_registered_physical_formula_resolves_exact_sensor_profiles():
                 ),
                 inputs,
             ),
-            "occupancy.physical",
+            ("invalid_value", "/produces"),
+        ),
+        (
+            lambda rule, inputs: (
+                FusionRule(
+                    rule.fusion_id, rule.inputs, rule.strategy, rule.produces, _ROOM, rule.stability
+                ),
+                inputs,
+            ),
+            None,
+        ),
+        (lambda rule, inputs: (_moved(rule, 1, _CASA), inputs), ("invalid_value", "/inputs/1")),
+        (
+            lambda rule, inputs: (_renamed(rule, 1, "occupancy.evidence.motion.s1.x"), inputs),
+            ("invalid_value", "/inputs/1"),
+        ),
+        (
+            lambda rule, inputs: (_renamed(rule, 1, "other.evidence.motion.s1"), inputs),
+            ("invalid_value", "/inputs/1"),
+        ),
+        (
+            lambda rule, inputs: (_renamed(rule, 1, "occupancy.other.motion.s1"), inputs),
+            ("invalid_value", "/inputs/1"),
+        ),
+        (
+            lambda rule, inputs: (
+                FusionRule(rule.fusion_id, rule.inputs, rule.strategy, rule.produces, _ZONE),
+                inputs,
+            ),
+            ("invalid_value", "/where"),
         ),
     ],
 )
 def test_binding_rejects_nonhomogeneous_or_unprofiled_sources(change, message):
     rule, compiled, inputs = _binding_case()
     altered_rule, altered_inputs = change(rule, inputs)
-    with pytest.raises(ValueError, match=message):
+    if message is None:
         validate_physical_evidence_binding(
             altered_rule, altered_rule.strategy, compiled, altered_inputs, _TOPOLOGY
         )
+        return
+    with pytest.raises(StagingFailure) as caught:
+        validate_physical_evidence_binding(
+            altered_rule, altered_rule.strategy, compiled, altered_inputs, _TOPOLOGY
+        )
+    assert (caught.value.code, caught.value.field_path) == message
 
 
 def test_binding_indices_and_instant_corroborating_threshold():
@@ -219,8 +270,13 @@ def test_binding_indices_and_instant_corroborating_threshold():
     missing_index = PhysicalEvidenceWeightedConfig(
         (PhysicalEvidenceBinding(1, "primary", 2.0, 1.0, True),), 1.0, 1.0
     )
-    with pytest.raises(ValueError, match="indices"):
+    with pytest.raises(StagingFailure) as caught:
         validate_physical_evidence_binding(rule, rule.strategy, missing_index, inputs, _TOPOLOGY)
+    assert (caught.value.code, caught.value.field_path, caught.value.params) == (
+        "out_of_range",
+        "/configuration/bindings/0/input_index",
+        {"min": 0, "max": 0},
+    )
 
 
 @given(
@@ -246,42 +302,108 @@ def test_compiles_detached_exact_configuration():
     payload = _payload()
     compiled = compile_physical_evidence_configuration(payload)
     assert type(compiled) is PhysicalEvidenceWeightedConfig
-    assert tuple(item.input_index for item in compiled.bindings) == (0, 1)
+    assert compiled == PhysicalEvidenceWeightedConfig(
+        (
+            PhysicalEvidenceBinding(0, "primary", 2.0, 1.0, True),
+            PhysicalEvidenceBinding(1, "supporting", 1.0, 0.0, False),
+        ),
+        2.5,
+        1.0,
+    )
     payload["bindings"][0]["true_weight"] = 99
     assert compiled.bindings[0].true_weight == 2.0
     with pytest.raises(FrozenInstanceError):
         compiled.true_threshold = 1.0
 
 
+def _bindings_update(position, **changes):
+    return lambda item: item["bindings"][position].update(**changes)
+
+
 @pytest.mark.parametrize(
-    ("change", "message"),
+    ("change", "expected"),
     [
-        (lambda item: item.update(extra=1), "wrong fields"),
-        (lambda item: item.update(bindings=[]), "nonempty"),
-        (lambda item: item["bindings"][1].update(input_index=0), "unique"),
-        (lambda item: item["bindings"][0].update(input_index=True), "unique"),
-        (lambda item: item["bindings"][0].update(role="observer"), "unknown role"),
-        (lambda item: item["bindings"][0].update(required_for_false=1), "boolean"),
-        (lambda item: item["bindings"][0].update(true_weight=0), "positive range"),
-        (lambda item: item["bindings"][0].update(false_weight=-1), "positive range"),
-        (lambda item: item["bindings"][0].update(false_weight=0), "positive false weight"),
-        (lambda item: item.update(true_threshold=3.1), "exceeds configured"),
-        (lambda item: item.update(false_threshold=1.1), "exceeds configured"),
+        (lambda item: item.update(extra=1), ("required", "/configuration", {})),
+        (lambda item: item.update(bindings=[]), ("required", "/configuration/bindings", {})),
+        (lambda item: item.update(bindings=[1]), ("required", "/configuration/bindings/0", {})),
+        (_bindings_update(1, extra=1), ("required", "/configuration/bindings/1", {})),
+        (
+            _bindings_update(1, input_index=0),
+            ("duplicate", "/configuration/bindings/1/input_index", {}),
+        ),
+        (
+            _bindings_update(0, input_index=True),
+            ("invalid_type", "/configuration/bindings/0/input_index", {}),
+        ),
+        (
+            _bindings_update(1, input_index=-1),
+            ("out_of_range", "/configuration/bindings/1/input_index", {"min": 0}),
+        ),
+        (
+            _bindings_update(0, role="observer"),
+            ("invalid_value", "/configuration/bindings/0/role", {}),
+        ),
+        (_bindings_update(1, role=7), ("invalid_value", "/configuration/bindings/1/role", {})),
+        (
+            _bindings_update(0, required_for_false=1),
+            ("invalid_type", "/configuration/bindings/0/required_for_false", {}),
+        ),
+        (
+            _bindings_update(0, true_weight=0),
+            ("out_of_range", "/configuration/bindings/0/true_weight", {"min": 0}),
+        ),
+        (
+            _bindings_update(1, true_weight="x"),
+            ("invalid_type", "/configuration/bindings/1/true_weight", {}),
+        ),
+        (
+            _bindings_update(0, false_weight=-1),
+            ("out_of_range", "/configuration/bindings/0/false_weight", {"min": 0}),
+        ),
+        (
+            _bindings_update(0, false_weight=0),
+            ("out_of_range", "/configuration/bindings/0/false_weight", {"min": 0}),
+        ),
+        (
+            _bindings_update(1, false_weight=10**400),
+            ("out_of_range", "/configuration/bindings/1/false_weight", {}),
+        ),
+        (
+            lambda item: item.update(true_threshold=True),
+            ("invalid_type", "/configuration/true_threshold", {}),
+        ),
+        (
+            lambda item: item.update(true_threshold=0),
+            ("out_of_range", "/configuration/true_threshold", {"min": 0}),
+        ),
+        (
+            lambda item: item.update(true_threshold=3.1),
+            ("out_of_range", "/configuration/true_threshold", {"max": 3.0}),
+        ),
+        (
+            lambda item: item.update(false_threshold=0),
+            ("out_of_range", "/configuration/false_threshold", {"min": 0}),
+        ),
+        (
+            lambda item: item.update(false_threshold=1.1),
+            ("out_of_range", "/configuration/false_threshold", {"max": 1.0}),
+        ),
         (
             lambda item: (
                 item["bindings"][0].update(true_weight=1e308),
                 item["bindings"][1].update(true_weight=1e308),
                 item.update(true_threshold=1e308),
             ),
-            "total must be finite",
+            ("out_of_range", "/configuration/bindings", {}),
         ),
     ],
 )
-def test_rejects_invalid_shape_and_bounds(change, message):
+def test_rejects_invalid_shape_and_bounds(change, expected):
     payload = _payload()
     change(payload)
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(StagingFailure) as caught:
         compile_physical_evidence_configuration(payload)
+    assert (caught.value.code, caught.value.field_path, caught.value.params) == expected
 
 
 @settings(max_examples=20)
@@ -367,3 +489,96 @@ def test_available_non_boolean_is_formula_contract_violation():
         formula, (_fact("yes"),), ResolvedFormulaPlan(_plan("g", true_threshold=1.0), contract)
     )
     assert not result.available and result.contract_violation
+
+
+def _corroborating(weights, threshold, groups=None, stability=None):
+    payload = {
+        "bindings": [
+            {
+                "input_index": index,
+                "role": "supporting",
+                "true_weight": weight,
+                "false_weight": 1.0,
+                "required_for_false": False,
+            }
+            for index, weight in enumerate(weights)
+        ],
+        "true_threshold": threshold,
+        "false_threshold": 1.0,
+    }
+    compiled = compile_physical_evidence_configuration(payload)
+    rule = FusionRule(
+        "physical",
+        tuple(
+            FactRef(f"occupancy.evidence.motion.s{index}", _ROOM) for index in range(len(weights))
+        ),
+        FormulaStrategy("physical_evidence.weighted_evidence", payload),
+        "occupancy.physical",
+        _ROOM,
+        stability,
+    )
+    inputs = tuple(
+        StagedFormulaInput(
+            FactValueContract("boolean"),
+            "sensor",
+            f"s{index}",
+            "corroborating",
+            "g" if groups is None else groups[index],
+        )
+        for index in range(len(weights))
+    )
+    return lambda: validate_physical_evidence_binding(
+        rule, rule.strategy, compiled, inputs, _TOPOLOGY
+    )
+
+
+@pytest.mark.parametrize(
+    ("weights", "threshold", "groups", "stability", "rejected"),
+    [
+        ((1.0,), 1.0, None, None, True),
+        ((0.6, 0.5), 0.55, None, None, True),
+        ((0.5, 0.5), 0.9, ("g0", "g1"), None, False),
+        ((1.0,), 1.0, None, Stability(to_false=Window(5)), True),
+        ((1.0,), 1.0, None, Window(5), False),
+        ((1.0,), 1.0, None, Stability(to_true=Window(5)), False),
+    ],
+)
+def test_corroborating_group_weight_against_instant_threshold(
+    weights, threshold, groups, stability, rejected
+):
+    validate = _corroborating(weights, threshold, groups, stability)
+    if not rejected:
+        validate()
+        return
+    with pytest.raises(StagingFailure) as caught:
+        validate()
+    assert (caught.value.code, caught.value.field_path) == (
+        "conflict",
+        "/configuration/true_threshold",
+    )
+
+
+def test_staged_inputs_must_be_staged_formula_inputs():
+    rule, compiled, inputs = _binding_case()
+    with pytest.raises(StagingFailure) as caught:
+        validate_physical_evidence_binding(
+            rule, rule.strategy, compiled, (inputs[0], "x"), _TOPOLOGY
+        )
+    assert (caught.value.code, caught.value.field_path) == ("conflict", "/configuration/bindings")
+
+
+@pytest.mark.parametrize(
+    ("second", "expected"),
+    [
+        (None, ("unsupported", "/inputs/1")),
+        (
+            FactValueContract("numeric", canonical_unit="1"),
+            ("invalid_value", "/inputs/1/fact_type"),
+        ),
+    ],
+)
+def test_declare_names_the_offending_input(second, expected):
+    _rule, compiled, _inputs = _binding_case()
+    with pytest.raises(StagingFailure) as caught:
+        declare_physical_evidence_output(compiled, (FactValueContract("boolean"), second))
+    assert (caught.value.code, caught.value.field_path) == expected

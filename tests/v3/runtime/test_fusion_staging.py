@@ -45,6 +45,7 @@ from custom_components.heima.v3.runtime.sensor_staging import (
     SensorDefinition,
     stage_sensor_candidates,
 )
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
 from custom_components.heima.v3.runtime.zone_staging import Zone, stage_zones
 
@@ -853,8 +854,9 @@ def test_formula_registration_and_compilation_fail_closed():
             ),
             formulas=_formulas(),
         )
-    with pytest.raises(TypeError, match="resolved plan"):
+    with pytest.raises(StagingFailure) as caught:
         _stage(rule, formulas=_formulas(validator=lambda *_args: None))
+    assert (caught.value.code, caught.value.object_id) == ("invalid_type", "f")
 
 
 def test_stability_paths_sum_directional_delays_and_keep_instant_on():

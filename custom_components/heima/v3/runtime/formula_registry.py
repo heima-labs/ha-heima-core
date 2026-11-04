@@ -13,6 +13,7 @@ from ..contracts.confidence import categorical_confidence, continuous_confidence
 from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.house_facts import HouseFact
 from ..contracts.payloads import freeze_house_fact_value
+from .staging_error import StagingFailure
 
 if TYPE_CHECKING:
     from .formula_topology_view import FrozenTopologyView
@@ -175,33 +176,57 @@ class RegisteredFormula:
             raise ValueError("Noncontinuous formula prohibits scale and floor")
 
 
-def _freeze(value: object, depth: int) -> object:
+def _freeze(value: object, depth: int, path: str) -> object:
     if value is None or type(value) in (str, int, float, bool):
         return value
     if depth > 8:
-        raise ValueError("Formula configuration exceeds nesting depth eight")
+        raise StagingFailure(
+            "out_of_range", path, "Formula configuration exceeds nesting depth eight", {"max": 8}
+        )
     if type(value) in (dict, MappingProxyType):
         value = cast(Mapping[object, object], value)
         if any(type(key) is not str for key in value):
-            raise ValueError("Formula configuration keys must be text")
-        return MappingProxyType({key: _freeze(item, depth + 1) for key, item in value.items()})
+            raise StagingFailure("invalid_type", path, "Formula configuration keys must be text")
+        return MappingProxyType(
+            {
+                key: _freeze(item, depth + 1, f"{path}/{key}")
+                for key, item in cast(Mapping[str, object], value).items()
+            }
+        )
     if type(value) in (list, tuple):
         return tuple(
-            _freeze(item, depth + 1) for item in cast(list[object] | tuple[object, ...], value)
+            _freeze(item, depth + 1, f"{path}/{index}")
+            for index, item in enumerate(cast(list[object] | tuple[object, ...], value))
         )
-    raise ValueError("Formula configuration has an unsupported value")
+    raise StagingFailure("invalid_type", path, "Formula configuration has an unsupported value")
 
 
 def freeze_formula_configuration(value: object) -> Mapping[str, object] | None:
-    """Enforce the formula-specific JSON shape/size before core compilation."""
+    """Enforce the formula-specific JSON shape/size before core compilation.
+
+    Failure pointers are those of the Fusion payload, whose formula configuration is
+    `/configuration`.
+    """
     if value is None:
         return None
     if type(value) not in (dict, MappingProxyType):
-        raise TypeError("Formula configuration must be an object or None")
-    encoded = canonical_json_bytes(value)
+        raise StagingFailure(
+            "invalid_type", "/configuration", "Formula configuration must be an object or None"
+        )
+    frozen = _freeze(value, 1, "/configuration")
+    try:
+        encoded = canonical_json_bytes(value)
+    except (TypeError, ValueError) as error:
+        raise StagingFailure(
+            "invalid_value", "/configuration", "Formula configuration is not canonical JSON"
+        ) from error
     if len(encoded) > 16 * 1024:
-        raise ValueError("Formula configuration exceeds 16 KiB")
-    frozen = _freeze(value, 1)
+        raise StagingFailure(
+            "out_of_range",
+            "/configuration",
+            "Formula configuration exceeds 16 KiB",
+            {"max": 16 * 1024},
+        )
     return cast(Mapping[str, object], frozen)
 
 

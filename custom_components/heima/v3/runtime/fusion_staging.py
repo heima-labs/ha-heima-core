@@ -29,11 +29,49 @@ from .producer_staging import (
 )
 from .room_staging import StagedRoomInventory
 from .sensor_staging import SensorCandidate
+from .staging_error import StagingErrorCode, StagingFailure
 from .topology_staging import StagedTopology
 from .zone_staging import StagedZoneInventory
 
 if TYPE_CHECKING:
     from .person_producers import PersonProducerPlan
+
+
+def _identifier(value: object, label: str, path: str) -> None:
+    if type(value) is not str:
+        raise StagingFailure("invalid_type", path, f"{label} needs a string")
+    if not value:
+        raise StagingFailure("required", path, f"{label} must be nonempty")
+    try:
+        canonical_json_bytes(value)
+    except (TypeError, ValueError) as error:
+        raise StagingFailure("invalid_value", path, f"{label} is invalid") from error
+
+
+def _location(value: object, path: str, message: str) -> None:
+    if type(value) is not Location:
+        raise StagingFailure("invalid_type", path, message)
+    try:
+        Location.__post_init__(value)
+    except (TypeError, ValueError) as error:
+        raise StagingFailure("invalid_value", path, message) from error
+
+
+def _window(value: Window, path: str) -> None:
+    try:
+        Window.__post_init__(value)
+    except (TypeError, ValueError) as error:
+        raise StagingFailure("out_of_range", path, "Fusion stability Window is invalid") from error
+
+
+def _rule_failure(
+    rule: "FusionRule",
+    code: StagingErrorCode,
+    path: str | None,
+    message: str,
+    params: dict[str, str | int | float | bool] | None = None,
+) -> StagingFailure:
+    return StagingFailure(code, path, message, params).bind("layer2", "fusion_rule", rule.fusion_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,8 +81,13 @@ class FactRef:
     previous_cycle: bool = False
 
     def __post_init__(self) -> None:
-        validate_fact_type(self.fact_type)
-        Location.__post_init__(self.where)
+        try:
+            validate_fact_type(self.fact_type)
+        except (TypeError, ValueError) as error:
+            raise StagingFailure(
+                "invalid_value", "/fact_type", "Fusion input fact type is invalid"
+            ) from error
+        _location(self.where, "/where", "Fusion input Location is invalid")
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +108,7 @@ class WeightedQuorumStrategy:
 
     def __post_init__(self) -> None:
         if not isinstance(self.weights, Mapping):
-            raise TypeError("Quorum weights require a mapping")
+            raise StagingFailure("invalid_type", "/weights", "Quorum weights require a mapping")
         if not isinstance(self.weights, MappingProxyType):
             object.__setattr__(self, "weights", MappingProxyType(dict(self.weights)))
 
@@ -81,9 +124,7 @@ class FormulaStrategy:
     configuration: object = None
 
     def __post_init__(self) -> None:
-        if not self.formula_id:
-            raise ValueError("Formula needs a nonempty core id")
-        canonical_json_bytes(self.formula_id)
+        _identifier(self.formula_id, "Formula core id", "/formula_id")
         object.__setattr__(self, "configuration", freeze_formula_configuration(self.configuration))
 
 
@@ -103,11 +144,17 @@ class Stability:
     unavailable_grace: Window | None = None
 
     def __post_init__(self) -> None:
-        for value in (self.to_true, self.to_false, self.unavailable_grace):
+        for name, value in (
+            ("to_true", self.to_true),
+            ("to_false", self.to_false),
+            ("unavailable_grace", self.unavailable_grace),
+        ):
             if value is not None:
                 if type(value) is not Window:
-                    raise TypeError("Fusion stability needs positive Windows")
-                Window.__post_init__(value)
+                    raise StagingFailure(
+                        "invalid_type", f"/{name}", "Fusion stability needs positive Windows"
+                    )
+                _window(value, f"/{name}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,15 +167,24 @@ class FusionRule:
     stability: Window | Stability | None = None
 
     def __post_init__(self) -> None:
-        if not self.fusion_id:
-            raise ValueError("Fusion id must be nonempty")
-        canonical_json_bytes(self.fusion_id)
+        _identifier(self.fusion_id, "Fusion id", "/fusion_id")
         if not self.inputs:
-            raise ValueError("Fusion needs nonempty immutable inputs")
-        for ref in self.inputs:
-            ref.__post_init__()
-        if len(set(self.inputs)) != len(self.inputs):
-            raise ValueError("Fusion has a repeated logical FactRef")
+            raise StagingFailure("required", "/inputs", "Fusion needs nonempty immutable inputs")
+        seen: set[FactRef] = set()
+        for index, ref in enumerate(self.inputs):
+            if type(ref) is not FactRef:
+                raise StagingFailure(
+                    "invalid_type", f"/inputs/{index}", "Fusion input is no FactRef"
+                )
+            try:
+                ref.__post_init__()
+            except StagingFailure as failure:
+                raise failure.prefix(f"/inputs/{index}") from failure
+            if ref in seen:
+                raise StagingFailure(
+                    "duplicate", f"/inputs/{index}", "Fusion has a repeated logical FactRef"
+                )
+            seen.add(ref)
         if type(self.strategy) not in (
             DirectStrategy,
             UnanimityStrategy,
@@ -136,22 +192,38 @@ class FusionRule:
             PrecedenceStrategy,
             FormulaStrategy,
         ):
-            raise TypeError("Fusion needs one closed core strategy")
-        validate_fact_type(self.produces)
-        Location.__post_init__(self.where)
+            raise StagingFailure(
+                "invalid_type", "/strategy", "Fusion needs one closed core strategy"
+            )
+        try:
+            validate_fact_type(self.produces)
+        except (TypeError, ValueError) as error:
+            raise StagingFailure(
+                "invalid_value", "/produces", "Fusion output fact type is invalid"
+            ) from error
+        _location(self.where, "/where", "Fusion Location is invalid")
         if self.stability is not None:
             if type(self.stability) is Window:
-                Window.__post_init__(self.stability)
+                _window(self.stability, "/stability")
             elif type(self.stability) is Stability:
-                Stability.__post_init__(self.stability)
+                try:
+                    Stability.__post_init__(self.stability)
+                except StagingFailure as failure:
+                    raise failure.prefix("/stability") from failure
                 if type(self.strategy) not in (
                     UnanimityStrategy,
                     WeightedQuorumStrategy,
                     FormulaStrategy,
                 ):
-                    raise ValueError("Directional Stability requires a boolean strategy")
+                    raise StagingFailure(
+                        "invalid_value",
+                        "/stability",
+                        "Directional Stability requires a boolean strategy",
+                    )
             else:
-                raise TypeError("Fusion stability requires a Window or Stability")
+                raise StagingFailure(
+                    "invalid_type", "/stability", "Fusion stability requires a Window or Stability"
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,7 +339,9 @@ def _fusion_semantic_fingerprint(
         strategy_projection = ("precedence",)
     else:
         if formula_plan is None:
-            raise ValueError("Formula fingerprint requires its staged binding")
+            raise _rule_failure(
+                rule, "unknown_reference", None, "Formula fingerprint requires its staged binding"
+            )
         strategy_projection = (
             "formula",
             formula_plan.formula_id,
@@ -316,43 +390,85 @@ def _validate_strategy(
     strategy = rule.strategy
     if type(strategy) is DirectStrategy:
         if len(rule.inputs) != 1 or rule.where != rule.inputs[0].where:
-            raise ValueError("Direct Fusion requires one same-location input")
+            raise _rule_failure(
+                rule, "invalid_value", None, "Direct Fusion requires one same-location input"
+            )
     elif type(strategy) is UnanimityStrategy:
         if type(strategy.min_available) is not int or not 1 <= strategy.min_available <= len(
             rule.inputs
         ):
-            raise ValueError("Unanimity min_available is outside input count")
+            raise _rule_failure(
+                rule,
+                "out_of_range",
+                "/min_available",
+                "Unanimity min_available is outside input count",
+                {"min": 1, "max": len(rule.inputs)},
+            )
     elif type(strategy) is WeightedQuorumStrategy:
-        WeightedQuorumStrategy.__post_init__(strategy)
+        try:
+            WeightedQuorumStrategy.__post_init__(strategy)
+        except StagingFailure as failure:
+            raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure
         if any(
             ref not in rule.inputs or not _positive_number(weight)
             for ref, weight in strategy.weights.items()
         ):
-            raise ValueError("Quorum has an unknown input or invalid weight")
+            raise _rule_failure(
+                rule, "invalid_value", "/weights", "Quorum has an unknown input or invalid weight"
+            )
         total = sum(strategy.weights.get(ref, 1.0) for ref in rule.inputs)
         if not isfinite(total):
-            raise ValueError("Quorum total configured weight must be finite")
+            raise _rule_failure(
+                rule, "invalid_value", "/weights", "Quorum total configured weight must be finite"
+            )
         if not _positive_number(strategy.threshold) or strategy.threshold > total:
-            raise ValueError("Quorum threshold is outside configured weight")
+            raise _rule_failure(
+                rule,
+                "out_of_range",
+                "/threshold",
+                "Quorum threshold is outside configured weight",
+                {"max": total},
+            )
         if (
             not _nonnegative_number(strategy.min_available_weight)
             or strategy.min_available_weight > total
         ):
-            raise ValueError("Quorum available-weight floor is outside configured weight")
+            raise _rule_failure(
+                rule,
+                "out_of_range",
+                "/min_available_weight",
+                "Quorum available-weight floor is outside configured weight",
+                {"min": 0, "max": total},
+            )
     if type(strategy) is FormulaStrategy and formula_plan is None:
-        raise ValueError("Formula Fusion requires a registered core formula binding")
+        raise _rule_failure(
+            rule,
+            "unknown_reference",
+            None,
+            "Formula Fusion requires a registered core formula binding",
+        )
     if (
         type(strategy) is FormulaStrategy
         and formula_plan is not None
         and formula_plan.binding.destination_rule == "first_input"
     ):
         if rule.where != rule.inputs[0].where:
-            raise ValueError("Formula destination must equal its first input Location")
+            raise _rule_failure(
+                rule,
+                "invalid_value",
+                "/where",
+                "Formula destination must equal its first input Location",
+            )
     elif type(strategy) in (UnanimityStrategy, WeightedQuorumStrategy, FormulaStrategy):
         destination = _covered_rooms(rule.where, rooms, zones)
-        for ref in rule.inputs:
+        for index, ref in enumerate(rule.inputs):
             if not _covered_rooms(ref.where, rooms, zones) <= destination:
-                raise ValueError("Fusion destination does not cover every input source")
+                raise _rule_failure(
+                    rule,
+                    "invalid_value",
+                    f"/inputs/{index}/where",
+                    "Fusion destination does not cover every input source",
+                )
 
 
 def _own_delay(rule: FusionRule, *, to_true: bool) -> float:
@@ -392,7 +508,12 @@ def _summarize_stability_paths(
             parent = min(path for delay, path in upstream if delay == largest)
             total = largest + _own_delay(rule, to_true=to_true)
             if not isfinite(total):
-                raise ValueError("Fusion cumulative stability delay is unrepresentable")
+                raise _rule_failure(
+                    rule,
+                    "out_of_range",
+                    "/stability",
+                    "Fusion cumulative stability delay is unrepresentable",
+                )
             directions.append((Window(total) if total > 0 else None, (*parent, fusion_id)))
         paths[fusion_id] = StabilityPathSummary(
             directions[0][0], directions[0][1], directions[1][0], directions[1][1]
@@ -432,20 +553,24 @@ def stage_fusion_candidates(
     from .person_producers import PersonProducerPlan
 
     if person_plan is not None and type(person_plan) is not PersonProducerPlan:
-        raise TypeError("Household presence needs a derived Person producer plan")
+        raise StagingFailure(
+            "invalid_type", None, "Household presence needs a derived Person producer plan"
+        )
     if person_plan is not None:
         if not all(
             any(sensor is staged for staged in sensors.sensors) for sensor in person_plan.sensors
         ):
-            raise ValueError("Person Fusion requires its core Sensors in the same candidate")
+            raise StagingFailure(
+                "conflict", None, "Person Fusion requires its core Sensors in the same candidate"
+            )
         if person_plan.household_rule is not None:
             rules = (*rules, person_plan.household_rule)
     if zones.rooms is not rooms:
-        raise ValueError("Fusion spatial candidate does not share Rooms")
+        raise StagingFailure("conflict", None, "Fusion spatial candidate does not share Rooms")
     if topology is not None and (
         type(topology) is not StagedTopology or topology.rooms is not rooms
     ):
-        raise ValueError("Fusion Topology must share the staged Rooms")
+        raise StagingFailure("conflict", None, "Fusion Topology must share the staged Rooms")
     by_id: dict[str, FusionRule] = {}
     output_by_key: dict[tuple[str, Location], str | None] = {}
     for sensor in sensors.sensors:
@@ -458,10 +583,12 @@ def stage_fusion_candidates(
             or claim.where != Location("casa")
             or claim.owner_id != "layer2.registry"
         ):
-            raise ValueError("Fusion core context claim has the wrong identity")
+            raise StagingFailure(
+                "invalid_value", None, "Fusion core context claim has the wrong identity"
+            )
         key = (claim.fact_type, claim.where)
         if key in output_by_key:
-            raise ValueError("Duplicate core context state producer")
+            raise StagingFailure("duplicate", None, "Duplicate core context state producer")
         output_by_key[key] = None
         structured_core_keys.add(key)
         claims.append(claim)
@@ -472,16 +599,23 @@ def stage_fusion_candidates(
         output_by_key[empty_presence] = None
         claims.append(claim)
     for rule in rules:
-        rule.__post_init__()
+        try:
+            rule.__post_init__()
+        except StagingFailure as failure:
+            raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure
         if rule.produces == "presence.household" and (
             person_plan is None or rule is not person_plan.household_rule
         ):
-            raise ValueError("Household presence Fusion is core-derived")
+            raise _rule_failure(
+                rule, "unsupported", "/produces", "Household presence Fusion is core-derived"
+            )
         if rule.fusion_id in by_id:
-            raise ValueError("Duplicate Fusion id")
+            raise _rule_failure(rule, "duplicate", "/fusion_id", "Duplicate Fusion id")
         output = (rule.produces, rule.where)
         if output in output_by_key:
-            raise ValueError("Duplicate Sensor/Fusion state producer")
+            raise _rule_failure(
+                rule, "duplicate", "/where", "Duplicate Sensor/Fusion state producer"
+            )
         by_id[rule.fusion_id] = rule
         output_by_key[output] = rule.fusion_id
         claims.append(StaticStateClaim(rule.produces, rule.where, "layer2.registry"))
@@ -489,25 +623,57 @@ def stage_fusion_candidates(
     indegree = {fusion_id: 0 for fusion_id in by_id}
     formula_plans: dict[str, StagedFormulaPlan] = {}
     for rule in rules:
-        if any((ref.fact_type, ref.where) in structured_core_keys for ref in rule.inputs):
-            raise ValueError("Fusion cannot bind a structured input")
+        for index, ref in enumerate(rule.inputs):
+            if (ref.fact_type, ref.where) in structured_core_keys:
+                raise _rule_failure(
+                    rule,
+                    "unsupported",
+                    f"/inputs/{index}/fact_type",
+                    "Fusion cannot bind a structured input",
+                )
         if type(rule.strategy) is FormulaStrategy:
             if type(formulas) is not CoreFormulaRegistry:
-                raise ValueError("Formula Fusion requires a registered core formula binding")
+                raise _rule_failure(
+                    rule,
+                    "unknown_reference",
+                    None,
+                    "Formula Fusion requires a registered core formula binding",
+                )
             if topology is None:
-                raise ValueError("Formula Fusion requires frozen candidate Topology")
+                raise _rule_failure(
+                    rule,
+                    "unknown_reference",
+                    None,
+                    "Formula Fusion requires frozen candidate Topology",
+                )
         else:
             _validate_strategy(rule, rooms, zones, None)
-        for ref in rule.inputs:
+        for index, ref in enumerate(rule.inputs):
             if ref.previous_cycle:
                 if type(rule.strategy) is not FormulaStrategy:
-                    raise ValueError("Previous-cycle Fusion needs a registered formula self-memory")
+                    raise _rule_failure(
+                        rule,
+                        "unsupported",
+                        f"/inputs/{index}",
+                        "Previous-cycle Fusion needs a registered formula self-memory",
+                    )
                 if ref.fact_type != rule.produces or ref.where != rule.where:
-                    raise ValueError("Previous-cycle Fusion must be authorized exact self-memory")
+                    raise _rule_failure(
+                        rule,
+                        "invalid_value",
+                        f"/inputs/{index}",
+                        "Previous-cycle Fusion must be authorized exact self-memory",
+                    )
                 continue
             key = (ref.fact_type, ref.where)
             if key not in output_by_key:
-                raise ValueError("Fusion input has no staged state producer")
+                raise _rule_failure(
+                    rule,
+                    "unknown_reference",
+                    f"/inputs/{index}/fact_type",
+                    "Fusion input has no staged state producer",
+                    {"reference_kind": "state_producer"},
+                )
             producer = output_by_key[key]
             if producer is not None and rule.fusion_id not in edges[producer]:
                 edges[producer].add(rule.fusion_id)
@@ -525,7 +691,12 @@ def stage_fusion_candidates(
             if indegree[dependent] == 0:
                 heappush(ready, dependent)
     if len(order) != len(by_id):
-        raise ValueError("Fusion current-cycle dependency graph has a cycle")
+        raise _rule_failure(
+            by_id[min(set(by_id) - set(order))],
+            "conflict",
+            "/inputs",
+            "Fusion current-cycle dependency graph has a cycle",
+        )
     from .declared_context_staging import declared_context_value_contracts
     from .fusion_value_contract import resolve_nonformula_value_contract
 
@@ -538,31 +709,70 @@ def stage_fusion_candidates(
     for fusion_id in order:
         rule = by_id[fusion_id]
         partial: list[FactValueContract | None] = []
-        for ref in rule.inputs:
+        for index, ref in enumerate(rule.inputs):
             if ref.previous_cycle:
                 partial.append(None)
             else:
                 key = (ref.fact_type, ref.where)
                 if key not in contracts:
-                    raise ValueError("Fusion input value contract is unavailable in DAG order")
+                    raise _rule_failure(
+                        rule,
+                        "unknown_reference",
+                        f"/inputs/{index}/fact_type",
+                        "Fusion input value contract is unavailable in DAG order",
+                        {"reference_kind": "value_contract"},
+                    )
                 partial.append(contracts[key])
         strategy = rule.strategy
         if type(strategy) is FormulaStrategy:
             assert formulas is not None
-            registered: RegisteredFormula = formulas.resolve(strategy.formula_id)
+            try:
+                registered: RegisteredFormula = formulas.resolve(strategy.formula_id)
+            except ValueError as error:
+                raise _rule_failure(
+                    rule,
+                    "unknown_reference",
+                    "/formula_id",
+                    "Formula id is not registered by core",
+                    {"reference_kind": "formula"},
+                ) from error
             if registered.min_inputs > len(rule.inputs):
-                raise ValueError("Formula available-input floor exceeds configured inputs")
-            configuration = freeze_formula_configuration(strategy.configuration)
-            compiled = registered.compile_configuration(configuration)
-            declared = registered.declare_output_contract(compiled, tuple(partial))
+                raise _rule_failure(
+                    rule,
+                    "out_of_range",
+                    "/inputs",
+                    "Formula available-input floor exceeds configured inputs",
+                    {"min": registered.min_inputs},
+                )
+            try:
+                configuration = freeze_formula_configuration(strategy.configuration)
+                compiled = registered.compile_configuration(configuration)
+                declared = registered.declare_output_contract(compiled, tuple(partial))
+            except StagingFailure as failure:
+                raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure
             if type(declared) is not FactValueContract:
-                raise TypeError("Formula declarer must return a value contract")
-            declared.__post_init__()
+                raise _rule_failure(
+                    rule, "invalid_type", None, "Formula declarer must return a value contract"
+                )
+            try:
+                declared.__post_init__()
+            except (TypeError, ValueError) as error:
+                raise _rule_failure(
+                    rule, "invalid_value", None, "Formula declared an invalid value contract"
+                ) from error
             if declared.kind == "structured":
-                raise ValueError("Formula cannot declare a structured output")
+                raise _rule_failure(
+                    rule, "unsupported", None, "Formula cannot declare a structured output"
+                )
             input_contracts = tuple(declared if item is None else item for item in partial)
-            if any(item.kind == "structured" for item in input_contracts):
-                raise ValueError("Formula cannot bind a structured input")
+            for index, item in enumerate(input_contracts):
+                if item.kind == "structured":
+                    raise _rule_failure(
+                        rule,
+                        "unsupported",
+                        f"/inputs/{index}/fact_type",
+                        "Formula cannot bind a structured input",
+                    )
             assert topology is not None
             sensor_by_key = {(sensor.fact_type, sensor.where): sensor for sensor in sensors.sensors}
             staged_inputs: list[StagedFormulaInput] = []
@@ -585,19 +795,43 @@ def stage_fusion_candidates(
                     staged_inputs.append(StagedFormulaInput(contract, "fusion", producer_id))
                 else:
                     staged_inputs.append(StagedFormulaInput(contract, "core", ref.fact_type))
-            binding = registered.validate_binding(
-                rule, strategy, compiled, tuple(staged_inputs), freeze_formula_topology(topology)
-            )
+            try:
+                binding = registered.validate_binding(
+                    rule,
+                    strategy,
+                    compiled,
+                    tuple(staged_inputs),
+                    freeze_formula_topology(topology),
+                )
+            except StagingFailure as failure:
+                raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure
             if type(binding) is not ResolvedFormulaPlan:
-                raise TypeError("Core Formula validator must return a resolved plan")
-            binding.__post_init__()
+                raise _rule_failure(
+                    rule, "invalid_type", None, "Core Formula validator must return a resolved plan"
+                )
+            try:
+                binding.__post_init__()
+            except (TypeError, ValueError) as error:
+                raise _rule_failure(
+                    rule, "invalid_value", None, "Core Formula validator returned an invalid plan"
+                ) from error
             if binding.output_contract != declared:
-                raise ValueError("Formula validator changed its declared output contract")
+                raise _rule_failure(
+                    rule,
+                    "conflict",
+                    None,
+                    "Formula validator changed its declared output contract",
+                )
             actual_previous = frozenset(
                 index for index, ref in enumerate(rule.inputs) if ref.previous_cycle
             )
             if binding.permitted_previous_positions != actual_previous:
-                raise ValueError("Core formula did not authorize exact previous-cycle positions")
+                raise _rule_failure(
+                    rule,
+                    "invalid_value",
+                    "/inputs",
+                    "Core formula did not authorize exact previous-cycle positions",
+                )
             plan = StagedFormulaPlan(
                 registered.formula_id,
                 registered.implementation_version,
@@ -612,10 +846,22 @@ def stage_fusion_candidates(
                 strategy, tuple(item for item in partial if item is not None)
             )
         if type(rule.stability) is Stability and output_contract.kind != "boolean":
-            raise ValueError("Directional Stability requires a boolean output contract")
-        validate_cooking_heat_source_contract(  # exact Fusion pointers are set in R2
-            rule.produces, rule.fusion_id, rule.where, output_contract, paths=(None, "/where", None)
-        )
+            raise _rule_failure(
+                rule,
+                "invalid_value",
+                "/stability",
+                "Directional Stability requires a boolean output contract",
+            )
+        try:
+            validate_cooking_heat_source_contract(
+                rule.produces,
+                rule.fusion_id,
+                rule.where,
+                output_contract,
+                paths=("/fusion_id", "/where", "/configuration"),
+            )
+        except StagingFailure as failure:
+            raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure
         contracts[(rule.produces, rule.where)] = output_contract
     type_claims = tuple(
         FactTypeClaim(fact_type, "layer2.registry", "state")
