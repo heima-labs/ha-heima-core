@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-185 — Traceable scenario coverage
+
+**Status:** DONE (2026-11-04; specification readiness). **Severity:** P2, before I6b-2. **Origin:** developer question on spec-driven development (2026-11-04). **References:** [spec workflow](specs/v3/spec_workflow.md).
+
+**Problem.** Scenario rows have no stable id and no test cites them; `runtime_test` is hand-written and stale for all 153 mapped slices; the R1 drift from CA4-180 surfaced only in a review.
+
+**Approved resolution (2026-11-04).** Scenario tables gain an `ID` column; tests cite `@pytest.mark.spec("CA4-<n>/S<k>")`; `check_v3_specs.py --coverage` computes uncovered scenarios and rejects unknown ids; slice acceptance requires coverage or a reason per uncovered scenario (informational for two slices, then a gate). Overlap: reuses the scenario tables, the registry and the checker. See the [CA4-185 review](specs/v3/reviews/CA4-185.md); no V3 runtime test ran.
+
 #### CA4-184 — Revocable consents readable by a resident
 
 **Status:** DONE (2026-11-03; specification readiness). **Severity:** P2, blocks I6d. **Origin:** Claude pre-check of I6b–I6d (2026-11-03). **References:** [Layer 8 §5, §13](specs/v3/layer8_administration_spec.md).

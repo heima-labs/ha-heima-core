@@ -29,6 +29,14 @@ each issue's status. For a mapped issue, `--issue CA4-18` prints its contract cl
 
 ## Evidence and status
 
+**Scenario coverage (CA4-185).** Each CA4 scenario table starts with an `ID` column (`S1`, …);
+ids are never renumbered or reused, and a withdrawn scenario keeps its row. A V3 test covering a
+scenario carries `@pytest.mark.spec("CA4-<n>/S<k>")`. `check_v3_specs.py --coverage CA4-<n>`
+computes the uncovered scenarios and rejects markers naming unknown ids; coverage is never
+written by hand, and `runtime_test` stays as history. An implementing slice is accepted when its
+issues' scenarios are covered or each uncovered one has a reason in the commit message. Applies
+to new issues and to those an implementation slice touches.
+
 `DONE (specification readiness)` means the normative rule, dependent references and
 acceptance scenarios have been reviewed. It does not mean V3 code exists or runtime tests
 passed. Every review record must say which evidence exists and which has not been run.
