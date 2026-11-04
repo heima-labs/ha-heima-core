@@ -37,6 +37,11 @@ the developer rescope the Fusion decoder correction with S1a, or split S1a;
 then resume in a new session. No specification question was found: CA4-180/S4
 already states the expected error tuple.
 
+**Resolved (Claude, 2026-11-04):** the first-start `_physical_fusion` stability decoder now
+reports `invalid_type` for a non-number and `out_of_range` with `{"min": 0}` for a non-positive
+or non-finite duration (CA4-180/S4, cited in `test_r2a_error_contract.py`). S1a resumes with its
+original scope (8 points, decoder correction excluded) in a fresh session.
+
 Spec digest (S1): Layer 8 §6.2 requires `add`/`replace`/`remove`,
 one edit per object in canonical order and an RFC-8785 definition fingerprint
 from the base generation (`None` for add). §6.4 and Layer 0 §4.7 compare the

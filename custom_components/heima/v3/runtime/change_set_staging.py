@@ -342,11 +342,14 @@ def _physical_fusion(value: object) -> FusionRule:
         seconds = raw_stability[name]
         if seconds is None:
             return None
+        path = f"/stability/{name}"
+        if type(seconds) not in (int, float):
+            raise StagingFailure("invalid_type", path, "Fusion stability duration needs a number")
         try:
             return Window(validate_duration(seconds))
-        except (TypeError, ValueError) as error:
+        except ValueError as error:
             raise StagingFailure(
-                "invalid_value", f"/stability/{name}", "Invalid Fusion stability duration"
+                "out_of_range", path, "Fusion stability duration must be positive", {"min": 0}
             ) from error
 
     configuration = row["configuration"]
