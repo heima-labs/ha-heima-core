@@ -116,9 +116,7 @@ def stage_registry_candidate(
     ) or any(
         type(rule) is FusionRule and rule.produces in context_types for rule in definitions.fusions
     ):
-        raise StagingFailure(
-            "unsupported", "/fact_type", "Declared household context is core-derived"
-        )
+        raise StagingFailure("unsupported", None, "Declared household context is core-derived")
     rooms = stage_rooms(definitions.rooms, ha_area_names=snapshot.area_names)
     zones = stage_zones(definitions.zones, definitions.zone_roles, rooms=rooms)
     topology = stage_topology(definitions.openings, rooms=rooms)

@@ -13,21 +13,29 @@ from .staging_error import StagingFailure
 def _identifier(value: str, label: str, path: str | None = None) -> None:
     if not value:
         raise StagingFailure("required", path, f"{label} must be nonempty")
-    canonical_json_bytes(value)
+    try:
+        canonical_json_bytes(value)
+    except (TypeError, ValueError) as error:
+        raise StagingFailure("invalid_value", path, f"{label} is invalid") from error
 
 
-def presentation_name_key(value: str, *, explicit: bool) -> str:
-    canonical_json_bytes(value)
+def _normalized_name(value: str, path: str | None) -> str:
+    try:
+        canonical_json_bytes(value)
+    except (TypeError, ValueError) as error:
+        raise StagingFailure("invalid_value", path, "Presentation name is invalid") from error
     trimmed = value.strip()
     if not trimmed:
-        raise StagingFailure(
-            "required", "/display_name", "Presentation name must not be empty after trimming"
-        )
-    nfc = normalize("NFC", trimmed)
+        raise StagingFailure("required", path, "Presentation name must not be empty after trimming")
+    return normalize("NFC", trimmed)
+
+
+def presentation_name_key(value: str, *, explicit: bool, path: str | None = "/display_name") -> str:
+    nfc = _normalized_name(value, path)
     if explicit and len(nfc) > 64:
         raise StagingFailure(
             "out_of_range",
-            "/display_name",
+            path,
             "Explicit presentation name exceeds 64 Unicode characters",
             {"max": 64},
         )
@@ -89,7 +97,7 @@ def stage_rooms(
         raise StagingFailure("invalid_type", None, "HA area snapshot must be a mapping")
     for snapshot_area_id, snapshot_name in ha_area_names.items():
         _identifier(snapshot_area_id, "HA area id")
-        presentation_name_key(snapshot_name, explicit=False)
+        _normalized_name(snapshot_name, None)
     ids: dict[str, Room] = {}
     areas: set[str] = set()
     names: set[str] = set()
@@ -120,10 +128,12 @@ def stage_rooms(
         if display is None:
             assert area_id is not None
             display = ha_area_names[area_id]
-        name_key = presentation_name_key(display, explicit=room.display_name is not None)
+        name_key = _normalized_name(display, None).casefold()
         if name_key in names:
             raise StagingFailure(
-                "duplicate", "/display_name", "Duplicate effective Room name"
+                "duplicate",
+                "/display_name" if room.display_name is not None else None,
+                "Duplicate effective Room name",
             ).bind("layer2", "room", room.room_id)
         names.add(name_key)
         ids[room.room_id] = room

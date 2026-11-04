@@ -22,7 +22,15 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — I6b-1 (2026-11-03)
+## Current slice — R1a complete (2026-11-04)
+
+R1a (`room_staging.py`, `person_staging.py`, `registry_candidate.py`) is complete.
+Room snapshot names now produce no edit-payload path; Room canonical identifier/name
+failures are typed. `test_r1a_error_contract.py` covers codes, paths, params, nested
+edit identity and propagated candidate errors. Full V3: 4,878 passed; Ruff,
+mypy (309), economy check and diff checks passed. Targeted mutmut: 809 killed,
+73 message-only equivalent, 0 surviving. See `testing/R1A_STAGING_ERROR_EVIDENCE.md`.
+No new specification decision. Next: R1b (`actuator_staging.py`) in a fresh session.
 
 **Claude review of `70bca554` (2026-11-04): not accepted.** `runtime/staging_error.py` derives
 `code` and `field_path` from substrings of English `ValueError` messages and, in preview, falls
@@ -59,8 +67,6 @@ contract; a survivor that only changes the message text is equivalent. Survivors
 `code`, `field_path`, `params` or the bound edit reference need a killing test.
 
 **Remaining R1 slices (one per session, in order):**
-- **R1a:** `room_staging.py`, `person_staging.py`, `registry_candidate.py` (25 sites): tests per
-  code/path, kill the non-message Room survivors, mutmut on the changed functions only.
 - **R1b:** `actuator_staging.py` (24 sites), same acceptance.
 - **R1c:** `sensor_staging.py` (33 sites), same acceptance.
 - **R1d:** `change_set_staging.py` (29 sites) and both websocket adapters; the guard test that
