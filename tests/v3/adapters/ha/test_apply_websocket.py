@@ -8,6 +8,7 @@ import pytest
 
 from custom_components.heima.v3.adapters.ha import apply_websocket
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
+from custom_components.heima.v3.runtime.staging_error import StaleChangeSetBase
 
 
 class _Connection:
@@ -47,6 +48,44 @@ class _WebsocketAPI:
 
     def async_register_command(self, hass, handler):
         self.handler = handler
+
+
+@pytest.mark.asyncio
+async def test_successor_apply_passes_current_consent_authority_to_decoder(monkeypatch):
+    api = _WebsocketAPI()
+    monkeypatch.setattr(apply_websocket, "import_module", lambda _name: api)
+
+    def stale(_change_set, _active, *, consent_authority_person_ids):
+        assert consent_authority_person_ids == ("p",)
+        raise StaleChangeSetBase()
+
+    async def authority_ids():
+        return ("p",)
+
+    monkeypatch.setattr(apply_websocket, "decode_successor_change_set", stale)
+    runtime = SimpleNamespace(
+        stored_composition=object(),
+        active_composition=object(),
+        replay_first_start=lambda *_args: None,
+        replay_successor=lambda *_args: None,
+        consent_authority_person_ids=authority_ids,
+    )
+    hass = SimpleNamespace(states=SimpleNamespace(get=lambda _entity_id: None))
+    apply_websocket.register_apply_websocket(hass, runtime)
+    admin = _Connection(admin=True)
+    api.handler(
+        hass,
+        admin,
+        {
+            "id": 5,
+            "change_set": {"base_composed_generation_id": "base", "edits": []},
+            "impact_fingerprint": None,
+            "operation_id": "op-successor",
+        },
+    )
+    await asyncio.sleep(0)
+    assert [error[:2] for error in admin.errors] == [(5, "conflict")]
+    assert admin.results == []
 
 
 @pytest.mark.asyncio

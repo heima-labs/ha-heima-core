@@ -21,6 +21,7 @@ from .change_set_staging import (
     fingerprint_change_set,
     room_from_edit,
 )
+from .person_staging import Person
 from .registry_candidate import RegistryDefinitions
 from .registry_definition_fingerprint import project_registry_definition
 from .staging_error import StagingFailure, StaleChangeSetBase
@@ -30,14 +31,38 @@ def _fingerprint(value: object) -> str:
     return sha256(canonical_json_bytes(project_registry_definition(value))).hexdigest()
 
 
+def consent_authority_person_failure(
+    previous: Person, replacement: Person | None
+) -> StagingFailure | None:
+    """Reject authority-holder removal, reclassification, or loss of its HA user."""
+    if replacement is None:
+        path = None
+    elif replacement.household_role != previous.household_role:
+        path = "/household_role"
+    elif previous.ha_user_id is not None and replacement.ha_user_id is None:
+        path = "/ha_user_id"
+    else:
+        return None
+    return StagingFailure(
+        "conflict",
+        path,
+        "Remove the Person from household consent authority first",
+        {"reference_kind": "household_consent_authority"},
+    )
+
+
 def decode_successor_change_set(
-    change_set: object, active: ChangeSetPreview, *, target_edit: object | None = None
+    change_set: object,
+    active: ChangeSetPreview,
+    *,
+    target_edit: object | None = None,
+    consent_authority_person_ids: tuple[str, ...] = (),
 ) -> DecodedChangeSet:
     """Decode supported Layer-2 adds, replacements, and removals.
 
     The complete candidate still passes every Layer-2 and composed-generation
-    validator. Unsupported edits are rejected instead of silently dropping a
-    dependent or reusing an old staged object.
+    validator. A Person holding consent authority cannot be removed, reclassified,
+    or lose its HA user until the immediate authority command removes that holder.
     """
     if type(change_set) is not dict or change_set.keys() != {
         "base_composed_generation_id",
@@ -102,9 +127,7 @@ def decode_successor_change_set(
             raise StagingFailure(
                 "unsupported", "/object_kind", "Unsupported successor edit kind"
             ).bind_edit(raw)
-        if operation not in ("add", "remove", "replace") or (
-            operation != "add" and kind == "person"
-        ):
+        if operation not in ("add", "remove", "replace"):
             raise StagingFailure(
                 "unsupported", "/operation", "Unsupported successor edit operation"
             ).bind_edit(raw)
@@ -172,14 +195,22 @@ def decode_successor_change_set(
                     )
             except StagingFailure as failure:
                 raise failure.bind_edit(raw) from failure
-            inventory[object_id] = replacement
         else:
             replacement = None
             if raw["payload"] is not None:
                 raise StagingFailure(
                     "invalid_value", "/payload", "Remove edit must have a null payload"
                 ).bind_edit(raw)
+        if kind == "person" and operation != "add" and object_id in consent_authority_person_ids:
+            authority_failure = consent_authority_person_failure(
+                cast(Person, previous), cast(Person | None, replacement)
+            )
+            if authority_failure is not None:
+                raise authority_failure.bind_edit(raw)
+        if replacement is None:
             del inventory[object_id]
+        else:
+            inventory[object_id] = replacement
         before = (
             {}
             if previous is None

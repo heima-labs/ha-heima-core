@@ -50,7 +50,11 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
             decoded = (
                 decode_change_set(change_set)
                 if active is None
-                else decode_successor_change_set(change_set, active)
+                else decode_successor_change_set(
+                    change_set,
+                    active,
+                    consent_authority_person_ids=await runtime.consent_authority_person_ids(),
+                )
             )
             snapshot = (
                 await snapshot_registry_ha_with_persons(

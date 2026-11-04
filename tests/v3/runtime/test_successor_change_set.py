@@ -121,6 +121,24 @@ def _base_with_actuator():
     ), original
 
 
+def _base_with_person():
+    base, original = _base()
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [_add("person", "p", _payload("person", original))],
+    }
+    decoded = decode_successor_change_set(request, base)
+    return stage_change_set_preview(
+        _stage(decoded, with_person=True),
+        stored_layer5=base.records[3],
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+
+
+def _person(base):
+    return next(person for person in base.registry.persons.persons if person.ha_person_id == "p")
+
+
 def _s1b_case(kind, operation):
     base, original = _base_with_actuator() if kind == "actuator" else _base()
     object_id = {
@@ -147,13 +165,15 @@ def _s1b_case(kind, operation):
     return base, original, _edit(kind, object_id, previous, operation, payload)
 
 
-def _assert_failure(base, edit, code, path, params=None):
+def _assert_failure(base, edit, code, path, params=None, *, consent_authority_person_ids=()):
     request = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
         "edits": [edit],
     }
     with pytest.raises(StagingFailure) as caught:
-        decode_successor_change_set(request, base)
+        decode_successor_change_set(
+            request, base, consent_authority_person_ids=consent_authority_person_ids
+        )
     failure = caught.value
     assert (failure.code, failure.field_path, failure.params) == (
         code,
@@ -272,11 +292,7 @@ def test_successor_actuator_add_rejects_invalid_hold_scope_at_field():
 
 @pytest.mark.parametrize(
     ("kind", "operation"),
-    (
-        ("person", "replace"),
-        ("person", "remove"),
-        ("room", "unsupported_operation"),
-    ),
+    (("room", "unsupported_operation"),),
 )
 def test_successor_rejects_operations_outside_this_slice(kind, operation):
     base, original = _base()
@@ -423,9 +439,20 @@ def test_successor_s1b_rejections_are_typed_and_bound(kind, operation):
         )
 
 
-@pytest.mark.parametrize("kind", ("sensor", "fusion_rule", "actuator"))
+@pytest.mark.parametrize("kind", ("sensor", "fusion_rule", "actuator", "person"))
 def test_successor_replace_payload_mutations_never_escape_unbound(kind):
-    base, _original, seed = _s1b_case(kind, "replace")
+    if kind == "person":
+        base = _base_with_person()
+        person = _person(base)
+        seed = _edit(
+            kind,
+            "p",
+            person,
+            "replace",
+            {"ha_person_id": "p", "household_role": "resident", "ha_user_id": "other"},
+        )
+    else:
+        base, _original, seed = _s1b_case(kind, "replace")
     tried = 0
     for pointer in _payload_pointers(seed["payload"]):
         for replacement in (None, 7, [], {}):
@@ -453,6 +480,176 @@ def test_successor_replace_payload_mutations_never_escape_unbound(kind):
             except Exception as error:  # noqa: BLE001 - guard catches escaped decoder errors
                 pytest.fail(f"untyped {type(error).__name__}: {kind} {pointer} {replacement}")
     assert tried > 10
+
+
+@pytest.mark.spec("CA4-136/S1")
+@pytest.mark.spec("CA4-136/S5")
+@pytest.mark.parametrize(
+    ("operation", "role", "user", "authority", "path"),
+    (
+        ("replace", "guest", "u", ("p",), "/household_role"),
+        ("replace", "guest", None, ("p",), "/household_role"),
+        ("replace", "resident", None, ("p",), "/ha_user_id"),
+        ("remove", None, None, ("p",), None),
+    ),
+)
+def test_authority_holder_person_edit_rejected_with_full_identity(
+    operation, role, user, authority, path
+):
+    base = _base_with_person()
+    previous = _person(base)
+    payload = (
+        {"ha_person_id": "p", "household_role": role, "ha_user_id": user}
+        if operation == "replace"
+        else None
+    )
+    edit = _edit("person", "p", previous, operation, payload)
+    _assert_failure(
+        base,
+        edit,
+        "conflict",
+        path,
+        {"reference_kind": "household_consent_authority"},
+        consent_authority_person_ids=authority,
+    )
+
+
+@pytest.mark.spec("CA4-136/S4")
+@pytest.mark.parametrize(
+    ("operation", "role", "user"),
+    (
+        ("replace", "guest", "u"),
+        ("replace", "resident", None),
+        ("remove", None, None),
+    ),
+)
+def test_person_edit_without_authority_is_decoded(operation, role, user):
+    base = _base_with_person()
+    previous = _person(base)
+    payload = (
+        {"ha_person_id": "p", "household_role": role, "ha_user_id": user}
+        if operation == "replace"
+        else None
+    )
+    edit = _edit("person", "p", previous, operation, payload)
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    decoded = decode_successor_change_set(request, base)
+    assert decoded.changes[0]["operation"] == operation
+    assert (
+        decoded.definitions.persons[0].household_role if decoded.definitions.persons else None
+    ) == role
+
+
+def test_authority_holder_can_change_to_another_non_null_ha_user():
+    base = _base_with_person()
+    edit = _edit(
+        "person",
+        "p",
+        _person(base),
+        "replace",
+        {"ha_person_id": "p", "household_role": "resident", "ha_user_id": "u2"},
+    )
+    decoded = decode_successor_change_set(
+        {
+            "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+            "edits": [edit],
+        },
+        base,
+        consent_authority_person_ids=("p",),
+    )
+    assert decoded.definitions.persons[0].ha_user_id == "u2"
+
+
+def test_person_authority_rejection_follows_fingerprint_and_payload_validation():
+    base = _base_with_person()
+    previous = _person(base)
+    edit = _edit(
+        "person",
+        "p",
+        previous,
+        "replace",
+        {"ha_person_id": "p", "household_role": "guest", "ha_user_id": "u"},
+    )
+    _assert_failure(
+        base,
+        {**edit, "expected_fingerprint": "old"},
+        "conflict",
+        "/expected_fingerprint",
+        consent_authority_person_ids=("p",),
+    )
+    _assert_failure(
+        base, {**edit, "payload": None}, "invalid_type", None, consent_authority_person_ids=("p",)
+    )
+    _assert_failure(
+        base,
+        {**edit, "object_id": "missing"},
+        "unknown_reference",
+        "/object_id",
+        consent_authority_person_ids=("p",),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-136/S1")
+async def test_commit_rechecks_authority_added_after_person_preview(tmp_path):
+    base = _base_with_person()
+    previous = _person(base)
+    edit = _edit(
+        "person",
+        "p",
+        previous,
+        "replace",
+        {"ha_person_id": "p", "household_role": "guest", "ha_user_id": "u"},
+    )
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    decoded = decode_successor_change_set(request, base)
+    candidate = stage_change_set_preview(
+        _stage(decoded, with_person=True),
+        stored_layer5=base.records[3],
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+    runtime = await start_ha_runtime(tmp_path / "s1c.sqlite3")
+    try:
+        runtime._active_composition = base
+        runtime._consent_authority_person_ids = ("p",)
+        with pytest.raises(StagingFailure) as caught:
+            await runtime.commit_successor(
+                candidate,
+                base_composed_generation_id=request["base_composed_generation_id"],
+                actor_ref="admin",
+                operation_id="s1c-recheck",
+                change_set_fingerprint=fingerprint_change_set(request),
+                reviewed_fingerprint=candidate.impact.fingerprint,
+            )
+        failure = caught.value
+        assert (failure.code, failure.field_path, failure.params) == (
+            "conflict",
+            "/household_role",
+            {"reference_kind": "household_consent_authority"},
+        )
+        assert (failure.owner_layer, failure.object_kind, failure.object_id) == (
+            "layer2",
+            "person",
+            "p",
+        )
+        assert runtime.active_composition is base
+        assert (
+            runtime.replay_successor(
+                "s1c-recheck",
+                fingerprint_change_set(request),
+                "admin",
+                candidate.impact.fingerprint,
+            )
+            is None
+        )
+    finally:
+        await runtime.aclose()
 
 
 def test_successor_sensor_remove_leaves_fusion_failure_bound_to_fusion():

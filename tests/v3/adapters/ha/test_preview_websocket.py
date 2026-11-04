@@ -153,11 +153,19 @@ async def test_preview_on_a_stale_base_answers_conflict(monkeypatch):
     api = _WebsocketAPI()
     monkeypatch.setattr(preview_websocket, "import_module", lambda _name: api)
 
-    def stale(_change_set, _active):
+    def stale(_change_set, _active, *, consent_authority_person_ids):
+        assert consent_authority_person_ids == ("p",)
         raise StaleChangeSetBase()
 
+    async def authority_ids():
+        return ("p",)
+
     monkeypatch.setattr(preview_websocket, "decode_successor_change_set", stale)
-    runtime = SimpleNamespace(stored_composition=object(), active_composition=object())
+    runtime = SimpleNamespace(
+        stored_composition=object(),
+        active_composition=object(),
+        consent_authority_person_ids=authority_ids,
+    )
     preview_websocket.register_preview_websocket(SimpleNamespace(), runtime)
     admin = _Connection()
     await api.handler(SimpleNamespace(), admin, {"id": 9, "change_set": _room_change_set()})

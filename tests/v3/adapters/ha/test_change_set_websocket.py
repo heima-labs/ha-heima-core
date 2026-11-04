@@ -196,13 +196,21 @@ async def test_validate_edit_on_a_stale_base_answers_conflict(monkeypatch):
     api = _WebsocketAPI()
     monkeypatch.setattr(change_set_websocket, "import_module", lambda _name: api)
 
-    def stale(_change_set, _active, *, target_edit):
+    def stale(_change_set, _active, *, target_edit, consent_authority_person_ids):
+        assert consent_authority_person_ids == ("p",)
         raise StaleChangeSetBase()
+
+    async def authority_ids():
+        return ("p",)
 
     monkeypatch.setattr(change_set_websocket, "decode_successor_change_set", stale)
     change_set_websocket.register_validate_edit_websocket(
         SimpleNamespace(),
-        SimpleNamespace(stored_composition=object(), active_composition=object()),
+        SimpleNamespace(
+            stored_composition=object(),
+            active_composition=object(),
+            consent_authority_person_ids=authority_ids,
+        ),
     )
     connection = _Connection()
     await api.handler(SimpleNamespace(), connection, _request(9, _room_edit()))

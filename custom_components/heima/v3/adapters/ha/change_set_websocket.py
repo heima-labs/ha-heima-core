@@ -55,7 +55,10 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                 decode_change_set(message["change_set"], target_edit=message["edit"])
                 if active is None
                 else decode_successor_change_set(
-                    message["change_set"], active, target_edit=message["edit"]
+                    message["change_set"],
+                    active,
+                    target_edit=message["edit"],
+                    consent_authority_person_ids=await runtime.consent_authority_person_ids(),
                 )
             )
             snapshot = (

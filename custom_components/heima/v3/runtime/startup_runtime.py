@@ -54,6 +54,7 @@ from .reaction_authority import (
     freeze_reaction_authority,
 )
 from .recovery_confirmation import PendingRecoveryTransition
+from .successor_change_set import consent_authority_person_failure
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +194,21 @@ class StartupRuntimeCore:
                 validate_composed_impact_confirmation(
                     base_composed_generation_id, preview.impact, reviewed_fingerprint
                 )
+                current_persons = {
+                    person.ha_person_id: person for person in active.registry.persons.persons
+                }
+                proposed_persons = {
+                    person.ha_person_id: person for person in preview.registry.persons.persons
+                }
+                for person_id in self._consent_authority_person_ids:
+                    previous = current_persons.get(person_id)
+                    if previous is None:
+                        continue
+                    failure = consent_authority_person_failure(
+                        previous, proposed_persons.get(person_id)
+                    )
+                    if failure is not None:
+                        raise failure.bind("layer2", "person", person_id)
                 manifest = ComposedGenerationManifest(
                     "composed-" + sha256(canonical_json_bytes(operation_id)).hexdigest(),
                     base_composed_generation_id,
@@ -372,7 +388,10 @@ class StartupRuntimeCore:
         )
 
     async def _governance_write(
-        self, operation: Callable[[Connection], tuple[GovernanceCommandResult, bool]]
+        self,
+        operation: Callable[[Connection], tuple[GovernanceCommandResult, bool]],
+        *,
+        consent_authority_person_ids: tuple[str, ...] | None = None,
     ) -> GovernanceCommandResult:
         async with self._host.exclusive():
             async with self._composition_lock:
@@ -398,6 +417,11 @@ class StartupRuntimeCore:
                     self._reaction_authority_revision += 1
                     for listener in tuple(self._authority_listeners):
                         listener()
+                if consent_authority_person_ids is not None and completion.value.outcome in (
+                    "applied",
+                    "idempotent_replay",
+                ):
+                    self._consent_authority_person_ids = consent_authority_person_ids
                 return completion.value
 
     @property
@@ -461,10 +485,9 @@ class StartupRuntimeCore:
             links,
             format_instant(datetime.now(UTC)),
         )
-        result = await self._governance_write(operation)
-        if result.outcome in ("applied", "idempotent_replay"):
-            self._consent_authority_person_ids = request.person_ids
-        return result
+        return await self._governance_write(
+            operation, consent_authority_person_ids=request.person_ids
+        )
 
     async def consent_authority_person_ids(self) -> tuple[str, ...]:
         """Serve the committed current projection without SQLite on a panel query."""

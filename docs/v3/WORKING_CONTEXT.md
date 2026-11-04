@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `5daf408d`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `0cf9ac07`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-04
@@ -15,7 +15,29 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — S1b done (2026-11-04)
+## Current slice — S1c done (2026-11-04)
+
+Person replace/remove now decode after exact base and fingerprint checks. A Person in
+`HouseholdConsentAuthority` cannot be removed, reclassified, or have `ha_user_id` cleared;
+changing that ID to another non-null value remains allowed. All three successor websocket
+paths pass the authority projection. `commit_successor` rechecks the active and proposed
+Person registries under `_composition_lock`, and governance updates that projection under the
+same lock. CA4-136/S1, S4 and S5 have focused tests; S2 is existing command 7, while S3's
+dependent impact entries await IMa. Planning `0cf9ac07` only changed the CA4-136 review
+since the prior context. Next: **S2a** in a fresh session.
+
+Spec digest (S1c): Layer 2 §2.8 and §9 reject removal or reclassification of a Person
+still in consent authority; Layer 5 §7.1.1 removes authority immediately via command 7.
+D-S1-1 fixes `conflict`, field paths and `reference_kind`. Layer 8 §6.2 supplies the
+successor edit and exact-base contract. CA4-136/S3 needs the later impact index (IMa).
+Changed: successor decoder, startup runtime, three websocket adapters, four test modules,
+and this context. Focused successor tests 57/57; full V3 5,248/5,248; Ruff format/check,
+mypy (309), economy and diff checks passed. CA4-136 coverage cites S1/S4/S5; S2/S3
+remain informational gaps for the reasons above. Mutmut on decoder and commit: 482 selected,
+438 killed, 34 message-only and 10 other survivors; changed-line survivors are two
+unreachable add-condition variants and two runtime-no-op `cast` variants. No spec question.
+
+## Previous slice — S1b done (2026-11-04)
 
 S1b adds Sensor, Fusion and Actuator replace and Actuator remove; Person replace/remove stay
 `unsupported` until S1c. Replace reuses the first-start decoders with the payload id check, base
