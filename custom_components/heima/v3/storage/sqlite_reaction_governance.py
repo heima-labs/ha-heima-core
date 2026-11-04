@@ -108,10 +108,17 @@ def append_initial_reactions(
     connection: Connection,
     manifest: ComposedGenerationManifest,
     layer5: StagedLayerRecord,
+    *,
+    added_ids: frozenset[tuple[str, str]] | None = None,
 ) -> None:
     """Persist root, generation zero and guard profile with the apply actor/time."""
     archive = json.loads(layer5.definition_bytes)
     for profile in archive.get("guard_profiles", ()):
+        if (
+            added_ids is not None
+            and ("guard_profile", profile["guard_profile_id"]) not in added_ids
+        ):
+            continue
         definition_bytes = canonical_json_bytes(profile["definition"])
         fingerprint = sha256(definition_bytes).hexdigest()
         profile_id = profile["guard_profile_id"]
@@ -129,6 +136,8 @@ def append_initial_reactions(
             ),
         ).close()
     for definition in archive["definitions"]:
+        if added_ids is not None and ("reaction", definition["reaction_id"]) not in added_ids:
+            continue
         reaction_id = definition["reaction_id"]
         configuration = definition["configuration"]
         plan_fingerprint = definition["plan_fingerprint"]

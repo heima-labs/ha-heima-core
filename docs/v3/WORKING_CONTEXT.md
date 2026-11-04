@@ -15,7 +15,29 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — S1c done (2026-11-04)
+## Current slice — S2a done (2026-11-04)
+
+Successor Layer-5 `add` now stages saved Reaction and guard-profile definitions with
+new edits in one generation, preserving each saved definition byte for byte. Governance
+inserts generation zero only for added ids in the composed-generation transaction.
+The three websocket paths and `commit_successor` pass both saved archive and additions;
+the active composition listener refreshes the Reaction catalog. Focused tests 64/64,
+full V3 5,255/5,255; Ruff format/check, mypy (309), economy and diff checks passed.
+CA4-180 coverage cites S2; S5 remains for proposal work (I9). One mutmut run on
+decoder, restage, preview, commit and governance: 1,236 selected, 1,060 killed,
+102 message-only and 74 other survivors. Changed-line decision survivors were
+resolved by targeted tests and manual mutant checks; remaining changed-line
+survivors are typed-error mutations (C-08), runtime-no-op `cast` changes or a
+no-op empty governance hook. No spec question.
+Planning HEAD `0cf9ac07` is clean; unrelated untracked avatar kit remains untouched.
+Next: **S2b** in a fresh session.
+
+Spec digest (S2a): Layer 5 §4.2 gives every added Reaction generation zero and
+`notification_only`; Layer 8 §6.2 requires exact-base successor adds with a null
+expected fingerprint. Stored Layer-5 definitions must restage byte-identically.
+CA4-180/S2 covers an absent guard profile in a later add; CA4-180/S5 concerns proposals (I9).
+
+## Previous slice — S1c done (2026-11-04)
 
 Person replace/remove now decode after exact base and fingerprint checks. A Person in
 `HouseholdConsentAuthority` cannot be removed, reclassified, or have `ha_user_id` cleared;

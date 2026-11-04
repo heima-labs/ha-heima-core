@@ -423,13 +423,14 @@ def restage_routine_reactions(
     stored: StoredLayerDefinition,
     registry: RegistryCandidate,
     semantic: StagedSemanticStaticCandidate,
+    additions: tuple[dict[str, object], ...] = (),
 ) -> StagedRoutineReactions:
     """Recompile stored direct plans under the current frozen core contracts."""
     from ..storage.empty_layer_generation import stage_empty_layer_generation
 
     empty = stage_empty_layer_generation("layer5")
     if stored.ref == empty.ref and stored.definition_bytes == empty.definition_bytes:
-        return StagedRoutineReactions(empty, ())
+        return stage_routine_reactions(additions, registry, semantic)
     try:
         raw = json.loads(stored.definition_bytes)
         if canonical_json_bytes(raw) != stored.definition_bytes:
@@ -484,12 +485,32 @@ def restage_routine_reactions(
             }
         )
     try:
-        result = stage_routine_reactions(tuple(edits), registry, semantic)
+        result = stage_routine_reactions((*edits, *additions), registry, semantic)
     except StagingFailure as failure:
+        if (failure.object_kind, failure.object_id) in {
+            (edit["object_kind"], edit["object_id"]) for edit in additions
+        }:
+            raise
         raise StagingFailure(
             failure.code, None, "Stored Layer-5 Reaction cannot be restaged", failure.params
         ) from failure
-    if result.record.ref != stored.ref or result.record.definition_bytes != stored.definition_bytes:
+    candidate = json.loads(result.record.definition_bytes)
+    retained = {
+        "layer": "layer5",
+        "definitions": candidate["definitions"][: len(root["definitions"])],
+        "guard_profiles": [
+            profile
+            for profile in candidate["guard_profiles"]
+            if profile["guard_profile_id"]
+            in {item["guard_profile_id"] for item in root["guard_profiles"]}
+        ],
+    }
+    stored_fingerprint = sha256(stored.definition_bytes).hexdigest()
+    if canonical_json_bytes(
+        retained
+    ) != stored.definition_bytes or stored.ref != LayerGenerationRef(
+        "layer5", f"layer5-{stored_fingerprint}", stored_fingerprint
+    ):
         raise StagingFailure(
             "conflict", None, "Stored Layer-5 Reaction differs from current core staging"
         )

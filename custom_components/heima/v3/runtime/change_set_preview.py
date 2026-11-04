@@ -103,7 +103,7 @@ def stage_change_set_preview(
     if stored_layer5 is None:
         layer5 = stage_routine_reactions(layer5_edits, registry, semantic).record
     else:
-        layer5 = restage_routine_reactions(stored_layer5, registry, semantic).record
+        layer5 = restage_routine_reactions(stored_layer5, registry, semantic, layer5_edits).record
     layer6 = stage_empty_layer_generation("layer6")
     records = (layer2, layer3, layer4, layer5, layer6)
     refs = tuple(record.ref for record in records)

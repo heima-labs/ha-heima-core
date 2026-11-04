@@ -222,9 +222,27 @@ class StartupRuntimeCore:
                     preview.registry,
                     manifest=manifest,
                     stored_layer5=cast(StoredLayerDefinition, active.records[3]),
+                    layer5_edits=preview.layer5_edits,
+                )
+                added_ids = frozenset(
+                    (cast(str, edit["object_kind"]), cast(str, edit["object_id"]))
+                    for edit in preview.layer5_edits
                 )
                 operation = ConfirmedComposedGenerationWrite(
-                    ComposedGenerationWrite(manifest, committed.records, ()),
+                    ComposedGenerationWrite(
+                        manifest,
+                        committed.records,
+                        (
+                            lambda connection: append_initial_reactions(
+                                connection,
+                                manifest,
+                                committed.records[3],
+                                added_ids=added_ids,
+                            ),
+                        )
+                        if added_ids
+                        else (),
+                    ),
                     committed.impact,
                     reviewed_fingerprint,
                 )

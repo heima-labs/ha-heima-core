@@ -105,6 +105,7 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                 else stage_change_set_preview(
                     registry,
                     stored_layer5=cast(StoredLayerDefinition, active.records[3]),
+                    layer5_edits=decoded.layer5_edits,
                     base_composed_generation_id=active.producers.manifest.composed_generation_id,
                 )
             )

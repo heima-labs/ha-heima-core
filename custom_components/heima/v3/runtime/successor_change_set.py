@@ -1,5 +1,6 @@
 """Small supported post-install Layer-2 edits against an exact active base."""
 
+import json
 from hashlib import sha256
 from typing import cast
 
@@ -92,8 +93,17 @@ def decode_successor_change_set(
     fusions_by_id = {rule.fusion_id: rule for rule in fusions.rules}
     actuators_by_id = {actuator.actuator_id: actuator for actuator in actuators.actuators}
     persons_by_id = {person.ha_person_id: person for person in context.persons}
+    stored_layer5 = cast(StoredLayerDefinition, active.records[3])
+    layer5_archive = json.loads(stored_layer5.definition_bytes)
+    layer5_ids = {
+        "reaction": {item["reaction_id"] for item in layer5_archive["definitions"]},
+        "guard_profile": {
+            item["guard_profile_id"] for item in layer5_archive.get("guard_profiles", ())
+        },
+    }
     keys: list[tuple[str, str, str]] = []
     changes: list[dict[str, object]] = []
+    layer5_edits: list[dict[str, object]] = []
     for raw in edits:
         if type(raw) is not dict or raw.keys() != {
             "owner_layer",
@@ -112,11 +122,12 @@ def decode_successor_change_set(
             raw["object_id"],
         )
         operation = raw["operation"]
-        if (
-            layer != "layer2"
-            or type(object_id) is not str
-            or kind
-            not in (
+        layer5_add = layer == "layer5" and kind in ("reaction", "guard_profile")
+        if type(object_id) is not str or not (
+            layer5_add
+            or layer == "layer2"
+            and kind
+            in (
                 "room",
                 "sensor",
                 "fusion_rule",
@@ -132,6 +143,36 @@ def decode_successor_change_set(
                 "unsupported", "/operation", "Unsupported successor edit operation"
             ).bind_edit(raw)
         keys.append((layer, kind, object_id))
+        if layer5_add:
+            if operation != "add":
+                raise StagingFailure(
+                    "unsupported", "/operation", "Layer-5 successor edits only support add"
+                ).bind_edit(raw)
+            if raw["expected_fingerprint"] is not None:
+                raise StagingFailure(
+                    "invalid_value", None, "An add has no expected fingerprint"
+                ).bind_edit(raw)
+            if object_id in layer5_ids[cast(str, kind)]:
+                raise StagingFailure(
+                    "duplicate", None, "Definition id already exists in the base"
+                ).bind_edit(raw)
+            if type(raw["payload"]) is not dict:
+                raise StagingFailure(
+                    "invalid_type", None, "Layer-5 edit payload needs an object"
+                ).bind_edit(raw)
+            layer5_edits.append(raw)
+            changes.append(
+                {
+                    "object_kind": kind,
+                    "object_id": object_id,
+                    "operation": "add",
+                    "fields": {
+                        field: {"old": None, "new": value}
+                        for field, value in raw["payload"].items()
+                    },
+                }
+            )
+            continue
         inventory = cast(
             dict[str, object],
             {
@@ -266,4 +307,5 @@ def decode_successor_change_set(
         "layer2-" + digest,
         definitions,
         tuple(changes),
+        tuple(layer5_edits),
     )

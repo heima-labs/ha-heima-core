@@ -2,19 +2,25 @@
 
 import asyncio
 import copy
+import json
+import sqlite3
 from dataclasses import replace
 from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from custom_components.heima.v3.adapters.ha import change_set_snapshot
+from custom_components.heima.v3.adapters.ha.reaction_entities import ReactionAutomationFeed
 from custom_components.heima.v3.adapters.ha.restart_composition import (
     restage_first_start_composition,
 )
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
+from custom_components.heima.v3.contracts.generations import LayerGenerationRef
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
 )
@@ -23,6 +29,7 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     stage_change_set,
 )
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
+from custom_components.heima.v3.runtime.reaction_authority import ReactionAuthorityRequest
 from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
     project_registry_definition,
 )
@@ -30,6 +37,7 @@ from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import (
     decode_successor_change_set,
 )
+from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     ConfirmedComposedGenerationWrite,
 )
@@ -51,6 +59,325 @@ def _base():
     return stage_change_set_preview(
         stage_first_start_change_set(original, area_names={}, states=_states())
     ), original
+
+
+def _layer5_add(edit, object_id=None):
+    return {
+        **copy.deepcopy(edit),
+        "object_id": object_id or edit["object_id"],
+    }
+
+
+def _successor_layer5(active, edits):
+    request = {
+        "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+        "edits": sorted(
+            edits, key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+        ),
+    }
+    decoded = decode_successor_change_set(request, active)
+    candidate = stage_change_set_preview(
+        _stage(decoded),
+        stored_layer5=active.records[3],
+        layer5_edits=decoded.layer5_edits,
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+    return request, candidate
+
+
+def _layer5_error(call, edit, code, path, params):
+    with pytest.raises(StagingFailure) as caught:
+        call()
+    assert (
+        caught.value.code,
+        caught.value.field_path,
+        caught.value.params,
+        caught.value.owner_layer,
+        caught.value.object_kind,
+        caught.value.object_id,
+    ) == (code, path, params, "layer5", edit["object_kind"], edit["object_id"])
+
+
+@pytest.mark.spec("CA4-180/S2")
+@pytest.mark.asyncio
+async def test_successor_layer5_adds_guard_then_reaction_and_publishes_catalog(tmp_path):
+    source = _routine_change_set()
+    initial = {
+        **source,
+        "edits": [edit for edit in source["edits"] if edit["owner_layer"] == "layer2"],
+    }
+    first = stage_change_set_preview(
+        stage_first_start_change_set(initial, area_names={}, states=_states())
+    )
+    runtime = await start_ha_runtime(tmp_path / "layer5-add.sqlite3")
+    feed = ReactionAutomationFeed()
+    runtime.listen_active_composition(feed.activate)
+    try:
+        await runtime.commit_first_start(
+            first,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint=fingerprint_change_set(initial),
+            reviewed_fingerprint=first.impact.fingerprint,
+        )
+        for number, kind in enumerate(("guard_profile", "reaction"), 1):
+            edit = _layer5_add(next(e for e in source["edits"] if e["object_kind"] == kind))
+            request, candidate = _successor_layer5(runtime.active_composition, [edit])
+            await runtime.commit_successor(
+                candidate,
+                base_composed_generation_id=request["base_composed_generation_id"],
+                actor_ref="admin",
+                operation_id=f"layer5-{number}",
+                change_set_fingerprint=fingerprint_change_set(request),
+                reviewed_fingerprint=candidate.impact.fingerprint,
+            )
+        assert "heima_v3_automation_living_lights" in feed.definitions
+        archive = json.loads(runtime.active_composition.records[3].definition_bytes)
+        assert archive["definitions"][0]["execution_mode"] == "notification_only"
+        with sqlite3.connect(tmp_path / "layer5-add.sqlite3") as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM reaction_guard_profiles_v1"
+            ).fetchone() == (1,)
+            assert connection.execute("SELECT COUNT(*) FROM reaction_roots_v1").fetchone() == (1,)
+            assert connection.execute(
+                "SELECT generation_index FROM reaction_configurations_v1"
+            ).fetchone() == (0,)
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-180/S2")
+@pytest.mark.asyncio
+async def test_successor_reaction_reuses_saved_guard_and_preserves_existing_generation(tmp_path):
+    source = _routine_change_set()
+    first = _stage_routine(source)
+    runtime = await start_ha_runtime(tmp_path / "layer5-existing.sqlite3")
+    try:
+        await runtime.commit_first_start(
+            first,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint=fingerprint_change_set(source),
+            reviewed_fingerprint=first.impact.fingerprint,
+        )
+        old_archive = json.loads(runtime.active_composition.records[3].definition_bytes)
+        with sqlite3.connect(tmp_path / "layer5-existing.sqlite3") as connection:
+            old_generation = connection.execute(
+                "SELECT configuration_generation_id FROM reaction_configurations_v1 "
+                "WHERE reaction_id='living_lights'"
+            ).fetchone()[0]
+        promotion = await runtime.command_reaction_authority(
+            ReactionAuthorityRequest(
+                "promote",
+                "promote-old",
+                "correlation",
+                "admin",
+                "living_lights",
+                old_generation,
+                None,
+            ),
+            is_admin=True,
+        )
+        assert promotion.outcome == "applied"
+        new_profile = _layer5_add(
+            next(e for e in source["edits"] if e["object_kind"] == "guard_profile"),
+            "z_extra_profile",
+        )
+        profile_request, profile_candidate = _successor_layer5(
+            runtime.active_composition, [new_profile]
+        )
+        await runtime.commit_successor(
+            profile_candidate,
+            base_composed_generation_id=profile_request["base_composed_generation_id"],
+            actor_ref="admin",
+            operation_id="extra-profile",
+            change_set_fingerprint=fingerprint_change_set(profile_request),
+            reviewed_fingerprint=profile_candidate.impact.fingerprint,
+        )
+        new_edit = _layer5_add(
+            next(e for e in source["edits"] if e["object_kind"] == "reaction"),
+            "new_lights",
+        )
+        request, candidate = _successor_layer5(runtime.active_composition, [new_edit])
+        await runtime.commit_successor(
+            candidate,
+            base_composed_generation_id=request["base_composed_generation_id"],
+            actor_ref="admin",
+            operation_id="new-reaction",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=candidate.impact.fingerprint,
+        )
+        new_archive = json.loads(runtime.active_composition.records[3].definition_bytes)
+        assert new_archive["definitions"][0] == old_archive["definitions"][0]
+        assert new_archive["definitions"][1]["execution_mode"] == "notification_only"
+        with sqlite3.connect(tmp_path / "layer5-existing.sqlite3") as connection:
+            rows = connection.execute(
+                "SELECT reaction_id, configuration_generation_id FROM reaction_configurations_v1 "
+                "ORDER BY reaction_id"
+            ).fetchall()
+            assert {row[0] for row in rows} == {"living_lights", "new_lights"}
+            assert connection.execute(
+                "SELECT COUNT(*) FROM reaction_configurations_v1 WHERE reaction_id='living_lights'"
+            ).fetchone() == (1,)
+            assert connection.execute(
+                "SELECT COUNT(*) FROM reaction_guard_profiles_v1"
+            ).fetchone() == (2,)
+            assert next(row[1] for row in rows if row[0] == "living_lights") == old_generation
+            assert connection.execute(
+                "SELECT authority_transition_id FROM reaction_authority_transitions_v1 "
+                "WHERE reaction_id='living_lights'"
+            ).fetchone() == (promotion.resulting_ref,)
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-180/S2")
+def test_successor_layer5_add_error_quadruples():
+    source = _routine_change_set()
+    base = _stage_routine(source)
+    reaction = next(e for e in source["edits"] if e["object_kind"] == "reaction")
+    duplicate = _layer5_add(reaction)
+    _layer5_error(
+        lambda: decode_successor_change_set(
+            {
+                "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+                "edits": [duplicate],
+            },
+            base,
+        ),
+        duplicate,
+        "duplicate",
+        None,
+        {},
+    )
+    saved_profile = _layer5_add(
+        next(e for e in source["edits"] if e["object_kind"] == "guard_profile")
+    )
+    _layer5_error(
+        lambda: decode_successor_change_set(
+            {
+                "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+                "edits": [saved_profile],
+            },
+            base,
+        ),
+        saved_profile,
+        "duplicate",
+        None,
+        {},
+    )
+    fingerprinted = {**_layer5_add(reaction, "new_lights"), "expected_fingerprint": "old"}
+    _layer5_error(
+        lambda: decode_successor_change_set(
+            {
+                "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+                "edits": [fingerprinted],
+            },
+            base,
+        ),
+        fingerprinted,
+        "invalid_value",
+        None,
+        {},
+    )
+    missing = _layer5_add(reaction, "new_lights")
+    missing["payload"]["guard_profile_id"] = "absent"
+    _layer5_error(
+        lambda: _successor_layer5(base, [missing]),
+        missing,
+        "unknown_reference",
+        "/guard_profile_id",
+        {"reference_kind": "guard_profile"},
+    )
+
+
+@pytest.mark.spec("CA4-180/S2")
+def test_successor_layer5_rejects_recompiled_saved_bytes_with_valid_archive_ref():
+    source = _routine_change_set()
+    base = _stage_routine(source)
+    archive = json.loads(base.records[3].definition_bytes)
+    archive["definitions"][0]["plan_fingerprint"] = "wrong"
+    encoded = canonical_json_bytes(archive)
+    digest = sha256(encoded).hexdigest()
+    stored = StoredLayerDefinition(
+        LayerGenerationRef("layer5", f"layer5-{digest}", digest), encoded
+    )
+    edit = _layer5_add(
+        next(e for e in source["edits"] if e["object_kind"] == "reaction"),
+        "new_lights",
+    )
+    with pytest.raises(StagingFailure) as caught:
+        stage_change_set_preview(base.registry, stored_layer5=stored, layer5_edits=(edit,))
+    assert (caught.value.code, caught.value.field_path) == ("conflict", None)
+
+
+@pytest.mark.spec("CA4-180/S2")
+def test_successor_layer5_add_preview_change_summary():
+    source = _routine_change_set()
+    base = _stage_routine(source)
+    edit = _layer5_add(
+        next(e for e in source["edits"] if e["object_kind"] == "guard_profile"),
+        "fresh_profile",
+    )
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    decoded = decode_successor_change_set(request, base)
+    assert decoded.changes == (
+        {
+            "object_kind": "guard_profile",
+            "object_id": "fresh_profile",
+            "operation": "add",
+            "fields": {
+                "subject": {
+                    "old": None,
+                    "new": {"scope": "room", "room_id": "living"},
+                },
+                "bindings": {"old": None, "new": edit["payload"]["bindings"]},
+            },
+        },
+    )
+
+
+@pytest.mark.spec("CA4-180/S2")
+def test_successor_layer5_add_guard_and_reaction_in_one_change_set():
+    source = _routine_change_set()
+    initial = {
+        **source,
+        "edits": [edit for edit in source["edits"] if edit["owner_layer"] == "layer2"],
+    }
+    base = stage_change_set_preview(
+        stage_first_start_change_set(initial, area_names={}, states=_states())
+    )
+    edits = [edit for edit in source["edits"] if edit["owner_layer"] == "layer5"]
+    request, candidate = _successor_layer5(base, edits)
+    assert len(request["edits"]) == 2
+    archive = json.loads(candidate.records[3].definition_bytes)
+    assert [item["guard_profile_id"] for item in archive["guard_profiles"]] == ["living_occupancy"]
+    assert [item["reaction_id"] for item in archive["definitions"]] == ["living_lights"]
+
+
+@pytest.mark.spec("CA4-180/S2")
+@given(st.text(max_size=12), st.text(max_size=12))
+def test_successor_layer5_add_edit_pointer_fuzz(kind, object_id):
+    source = _routine_change_set()
+    base = _stage_routine(source)
+    edit = _layer5_add(next(e for e in source["edits"] if e["object_kind"] == "reaction"))
+    edit["object_kind"] = kind
+    edit["object_id"] = object_id
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    if kind not in ("reaction", "guard_profile"):
+        _layer5_error(
+            lambda: decode_successor_change_set(request, base),
+            edit,
+            "unsupported",
+            "/object_kind",
+            {},
+        )
 
 
 def _fingerprint(value):
