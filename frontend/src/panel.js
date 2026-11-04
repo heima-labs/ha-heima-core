@@ -4,7 +4,7 @@ import it from '../locales/it.json';
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
 import {formKinds, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
-  fieldErrors, setPayloadField, numericNullableFields, commonGeneration} from './forms.js';
+  fieldErrors, topErrors, setPayloadField, numericNullableFields, commonGeneration} from './forms.js';
 
 const translations = {en, it};
 
@@ -133,11 +133,10 @@ class HeimaV3Panel extends LitElement {
     }
   }
 
-  _startDraft(kind) {
-    const descriptor = kind === 'reaction' ? this._descriptors[0] : null;
+  _startDraft(kind, descriptor = null) {
     const payload = newPayload(kind, descriptor);
     if (!payload) return;
-    this._draft = {kind, id: '', payload};
+    this._draft = {kind, id: '', payload, descriptor};
     this._errors = [];
     this._validationUnavailable = false;
   }
@@ -200,10 +199,13 @@ class HeimaV3Panel extends LitElement {
   }
 
   _renderErrors(path) {
-    return fieldErrors(this._errors, path).map(error => html`
-      <span class="field-error" role="alert">${this._t(`staging_error.${error.code}`, error.params)}
-        ${error.code === 'out_of_range' && error.params?.min !== undefined && error.params?.max !== undefined
-          ? this._t('staging_error.range_bounds', error.params) : ''}</span>`);
+    return fieldErrors(this._errors, path).map(error => this._renderError(error));
+  }
+
+  _renderError(error) {
+    return html`<span class="field-error" role="alert">${this._t(`staging_error.${error.code}`, error.params)}
+      ${error.code === 'out_of_range' && error.params?.min !== undefined && error.params?.max !== undefined
+        ? this._t('staging_error.range_bounds', error.params) : ''}</span>`;
   }
 
   _renderField(key, value, path) {
@@ -213,7 +215,7 @@ class HeimaV3Panel extends LitElement {
         ${this._renderErrors(`${path}/${index}`)}
         ${this._renderFields(item, `${path}/${index}`)}
         ${value.length > 1 ? html`<button @click=${() => this._changeArray(path, index)}>${this._t('remove_item')}</button>` : ''}</div>`)}
-      ${value.length && (path !== '/bundle' || value.length < this._descriptors[0]?.max_actuation_members)
+      ${value.length && (path !== '/bundle' || value.length < this._draft?.descriptor?.max_actuation_members)
         ? html`<button @click=${() => this._changeArray(path, null)}>${this._t('add_item')}</button>` : ''}
     </fieldset>`;
     if (key === 'canonical_envelope') return html`<fieldset><legend>${this._t(`field.${key}`)}</legend>
@@ -226,12 +228,12 @@ class HeimaV3Panel extends LitElement {
         ? html`<input .value=${String(value)} readonly>`
         : key === 'action_intent' ? html`<select .value=${value}
           @change=${event => this._setField(path, event.target.value)}>
-          ${(this._descriptors[0]?.legal_action_intents || []).map(intent => html`
+          ${(this._draft?.descriptor?.legal_action_intents || []).map(intent => html`
             <option value=${intent}>${this._t(`action_intent.${intent}`)}</option>`)}</select>`
         : key === 'timing_path_id' ? html`<select .value=${value || ''}
         @change=${event => this._setField(path, event.target.value)}>
         <option value="">${this._t('timing_path.none')}</option>
-        ${Object.keys(this._descriptors[0]?.delay_timer_paths || {}).map(id => html`
+        ${Object.keys(this._draft?.descriptor?.delay_timer_paths || {}).map(id => html`
           <option value=${id}>${this._t(`timing_path.${id}`)}</option>`)}</select>`
         : key === 'scope' ? html`<select .value=${value}
           @change=${event => this._setField(path, event.target.value)}>
@@ -259,19 +261,23 @@ class HeimaV3Panel extends LitElement {
       <h3>${this._t(`kind.${kind}`)}</h3>
       ${(this._items[kind] || []).map(item => html`<button
         @click=${() => this._navigate(section, kind, item.object_id)}>${item.object_id}</button>`)}
-      <button ?disabled=${this._loadingData || this._baseGeneration === undefined
-          || kind === 'reaction' && !this._descriptors.length}
-        @click=${() => this._startDraft(kind)}>${this._t('add_object', {kind: this._t(`kind.${kind}`)})}</button>
+      ${kind === 'reaction' ? this._descriptors.map(descriptor => html`<button
+        ?disabled=${this._loadingData || this._baseGeneration === undefined}
+        @click=${() => this._startDraft(kind, descriptor)}>${this._t('add_object',
+          {kind: this._t(descriptor.label_key)})}</button>`)
+        : html`<button ?disabled=${this._loadingData || this._baseGeneration === undefined}
+        @click=${() => this._startDraft(kind)}>${this._t('add_object', {kind: this._t(`kind.${kind}`)})}</button>`}
     </section>`)}`;
   }
 
   _renderInspector() {
     if (this._draft) return html`<h2>${this._t('new_object', {kind: this._t(`kind.${this._draft.kind}`)})}</h2>
-      ${this._draft.kind === 'reaction' ? html`<p>${this._t(this._descriptors[0].label_key)}</p>` : ''}
+      ${this._draft.kind === 'reaction' ? html`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ''}
       ${this._draft.kind === 'reaction' || this._draft.kind === 'guard_profile' ? html`
         <label>${this._t('object_id')}<input .value=${this._draft.id} @input=${this._setId}></label>` : ''}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
-      ${this._renderErrors(null)}${this._renderFields(this._draft.payload)}
+      ${topErrors(this._errors, this._draft.payload).map(error => this._renderError(error))}
+      ${this._renderFields(this._draft.payload)}
       <button @click=${() => this._stageDraft()}>${this._t('stage_edit')}</button>`;
     if (this._address.id && !this._selected) return html`<h2>${this._t('inspector')}</h2>
       <p>${this._t(this._loadingData ? 'loading' : 'unavailable_item')}</p>`;

@@ -126,3 +126,25 @@ export function commonGeneration(responses) {
 export function fieldErrors(errors, path) {
   return errors.filter(error => error.field_path === path);
 }
+
+// Pointers the form renders an error slot for; the descriptor-provided envelope is opaque.
+export function renderedPointers(payload, prefix = '', pointers = new Set()) {
+  for (const [key, value] of Object.entries(payload)) {
+    const path = `${prefix}/${key}`;
+    pointers.add(path);
+    if (key === 'canonical_envelope' || value === null || typeof value !== 'object') continue;
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => {
+        pointers.add(`${path}/${index}`);
+        if (item !== null && typeof item === 'object') renderedPointers(item, `${path}/${index}`, pointers);
+      });
+    } else renderedPointers(value, path, pointers);
+  }
+  return pointers;
+}
+
+// Errors without a field slot are shown at the form top (Layer 8 §6.2), never dropped.
+export function topErrors(errors, payload) {
+  const pointers = renderedPointers(payload);
+  return errors.filter(error => error.field_path === null || !pointers.has(error.field_path));
+}

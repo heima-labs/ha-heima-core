@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `f51d2fab`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `5daf408d`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-04
@@ -42,6 +42,13 @@ resources, built bundle, this context and I6b-2 evidence. Node 12/12, Python
 5,187/5,187, Ruff, mypy (309), economy and diff checks passed. Isolated lab
 I6a panel acceptance passed: panels to both roles, bundle HTTP 200 and first-start
 session; no interactive browser form test. No specification question.
+
+**I6b-2r (Claude, 2026-11-04):** errors whose `field_path` has no rendered field now show at
+the form top (they were dropped and blocked staging silently); a Reaction draft carries its own
+descriptor (was always `descriptors[0]`). Open: interactive browser rendering of the forms has
+never run; the panel hard-codes guard-profile bindings, the Routine trigger and Actuator channel
+defaults because `reactions/descriptors` (CA4-182) does not carry them — spec gap awaiting the
+developer.
 
 **Spec coverage (CA4-185, from S1):** cite the slice's CA4 scenarios with
 `@pytest.mark.spec("CA4-<n>/S<k>")` and run `--coverage` (AGENTS.md gates); add an `ID` column to a

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
-  changeSet, fieldErrors, setPayloadField, commonGeneration} from '../src/forms.js';
+  changeSet, fieldErrors, topErrors, renderedPointers, setPayloadField, commonGeneration} from '../src/forms.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 
@@ -105,4 +105,27 @@ test('delayed Reaction exposes its required fields only when a descriptor timing
   assert.equal(immediate.timing_path_id, null);
   assert.equal(immediate.minimum_delay_seconds, undefined);
   assert.equal(immediate.seed_delay_seconds, undefined);
+});
+
+test('errors without a rendered field go to the form top instead of being dropped', () => {
+  const payload = newPayload('reaction', descriptor);
+  const errors = [
+    {field_path: null, code: 'duplicate'},
+    {field_path: '/bundle/0/actuator_id', code: 'unknown_reference'},
+    {field_path: '/bundle/0', code: 'invalid_value'},
+    {field_path: '/minimum_delay_seconds', code: 'required'},
+    {field_path: '/canonical_envelope/axes', code: 'invalid_value'},
+    {field_path: '/canonical_envelope', code: 'invalid_value'},
+  ];
+  assert.deepEqual(topErrors(errors, payload), [errors[0], errors[3], errors[4]]);
+});
+
+test('rendered pointers cover nested objects and array items, not the opaque envelope', () => {
+  const pointers = renderedPointers(newPayload('fusion_rule'));
+  for (const path of ['/fusion_id', '/inputs', '/inputs/0', '/inputs/0/where/room_id',
+    '/configuration/bindings/0/role', '/stability/to_false']) {
+    assert.ok(pointers.has(path), path);
+  }
+  assert.ok(!renderedPointers(newPayload('reaction', descriptor)).has('/canonical_envelope/axes'));
+  assert.ok(!pointers.has('/produces'));
 });
