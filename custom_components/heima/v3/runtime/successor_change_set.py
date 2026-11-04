@@ -201,7 +201,7 @@ def decode_successor_change_set(
                 raise StagingFailure(
                     "invalid_value", "/payload", "Remove edit must have a null payload"
                 ).bind_edit(raw)
-        if kind == "person" and operation != "add" and object_id in consent_authority_person_ids:
+        if kind == "person" and object_id in consent_authority_person_ids:
             authority_failure = consent_authority_person_failure(
                 cast(Person, previous), cast(Person | None, replacement)
             )
