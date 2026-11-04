@@ -83,6 +83,8 @@ test, propagated errors from called validators, mutation evidence. The text heur
 **Mutation rule for R1/R2:** after CA4-180 the `StagingFailure` message is log-only, not a public
 contract; a survivor that only changes the message text is equivalent. Survivors that change
 `code`, `field_path`, `params` or the bound edit reference need a killing test.
+Superseded on 2026-11-04 by C-08 (`DEVELOPMENT_POLICY.md`): typed staging errors are covered by
+a full-quadruple test helper, one table case per check and a fuzz guard, without mutmut.
 
 **Remaining R1 slices (one per session, in order):**
 - **R1b:** `actuator_staging.py` (24 sites), same acceptance.
