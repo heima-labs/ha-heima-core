@@ -181,6 +181,17 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
   Automations (`routine.actuation_bundle` e guard profile); `objects/list|get` (anche Fusion e
   Person), `reactions/descriptors` (CA4-182) ed errori tipizzati `StagingError` (CA4-180) accanto
   al campo (§6.2).
+- **S1 — change set successiva, Layer 2** (approvata 2026-11-04). `add`/`replace`/`remove` dopo
+  il primo avvio per Room, Sensor, Fusion, Actuator e Person (Layer 8 §6.2), riusando i decoder del
+  primo avvio, con `expected_fingerprint` ed errori tipizzati (CA4-180); test offline della
+  sequenza a passi di §11 con `commit_successor`; mutmut.
+- **S2a — change set successiva, Layer 5: aggiunte.** Reaction e guard profile aggiunti dopo
+  l'installazione: generazione zero, `notification_only` (Layer 5 §4.2).
+- **S2b — change set successiva, Layer 5: modifiche.** `replace` con generazione successiva e
+  ritorno in trial, rivalidazione con configurazione identica, rinomina senza nuova generazione,
+  rimozione con radice conservata ed entità HA tolta (Layer 5 §4.2, Layer 8 §10.2).
+- **S3 — laboratorio della sequenza guidata.** Nell'HA isolato, via websocket: stanze → dispositivi
+  → Person e Reaction → promozione e consenso → rinomina e rimozione, ogni passo applicato.
 - **I6c — change set.** Barra delle modifiche, preview a tre blocchi con `ObjectDiff` (§6.3, CA4-181), apply con
   `operation_id` e rebase (§6.4), avviso all'uscita con modifiche non applicate.
 - **I6d — azioni immediate e primo avvio.** Promozione, `consent_authority/stage`, consenso e revoca
@@ -189,6 +200,13 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 - **I6e — laboratorio.** Il developer configura dal pannello la casa di I4h con una checklist;
   Claude verifica che la composizione salvata coincida con quella di I4h e ripete la prova di
   comportamento di I4h.
+
+**CF — config flow minimo (prima di I7, approvato 2026-11-04).** Il config flow crea solo
+l'integrazione (Layer 8 §2 L8-C1, §11); l'avvio passa da `async_setup` (YAML) a
+`async_setup_entry`; laboratorio e script aggiornati.
+
+**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1 → S2a → S2b → S3 → I6c → I6d → I6e →
+CF → I7.
 
 ### I7. Installazione a casa e raccolta per il learning
 

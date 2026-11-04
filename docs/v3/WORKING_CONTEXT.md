@@ -89,7 +89,9 @@ contract; a survivor that only changes the message text is equivalent. Survivors
 **Open for I6c/I6d (implementation gap, not spec):** `decode_successor_change_set` supports only
 Room `replace` and Room/Sensor/Fusion `remove`. The §11 guided first start applies one step at a
 time, so from the second step it needs `add`/`replace` for every I6 kind (Layer 8 §6.2 allows
-`add`, `replace`, `remove` for each). To be sized before I6c.
+`add`, `replace`, `remove` for each). Sized and approved 2026-11-04 as S1 (Layer 2), S2a/S2b (Layer 5), S3 (lab) in
+`DEVELOPMENT_PLAN.md` §I6; a minimal config flow (CF) precedes I7. Approved order: R2 → I6b-2 →
+S1 → S2a → S2b → S3 → I6c → I6d → I6e → CF → I7.
 Then R2 (Fusion; then Routine, preview attribution and removal of the text heuristics).
 
 Commit `70bca554` added `objects/list|get` for Fusion and Person from the active
