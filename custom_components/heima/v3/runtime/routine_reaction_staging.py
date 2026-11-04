@@ -15,6 +15,7 @@ from .light_state_translation import light_delay_permission, translate_light_sta
 from .reaction_descriptors import ROUTINE_ACTUATION_BUNDLE
 from .registry_candidate import RegistryCandidate
 from .semantic_static_candidate import StagedSemanticStaticCandidate
+from .staging_error import StagingFailure
 
 _PROFILE_FIELDS = frozenset({"subject", "bindings"})
 _REACTION_FIELDS = frozenset(
@@ -44,17 +45,55 @@ _OCCUPANCY_BINDING = {
 }
 
 
-def _record(value: object, fields: frozenset[str], label: str) -> dict[str, object]:
-    if type(value) is not dict or value.keys() != fields:
-        raise ValueError(f"{label} needs its complete field set")
+def _record(
+    value: object, fields: frozenset[str], label: str, path: str | None = None
+) -> dict[str, object]:
+    if type(value) is not dict:
+        raise StagingFailure("invalid_type", path or None, f"{label} needs an object")
+    missing = fields - value.keys()
+    if missing:
+        field_path = (
+            f"{path}/{next(iter(missing))}"
+            if len(missing) == 1 and path is not None
+            else path or None
+        )
+        raise StagingFailure("required", field_path, f"{label} needs its complete field set")
+    if value.keys() != fields:
+        raise StagingFailure("invalid_value", path or None, f"{label} has unexpected fields")
     return cast(dict[str, object], value)
 
 
-def _room(value: object, label: str) -> Location:
-    row = _record(value, frozenset({"scope", "room_id"}), label)
-    if row["scope"] != "room" or type(row["room_id"]) is not str:
-        raise ValueError(f"{label} must name one Room")
-    return Location("room", room_id=row["room_id"])
+def _room(value: object, label: str, path: str | None = None) -> Location:
+    row = _record(value, frozenset({"scope", "room_id"}), label, path)
+    if type(row["scope"]) is not str:
+        raise StagingFailure(
+            "invalid_type", f"{path}/scope" if path else None, f"{label} scope needs a string"
+        )
+    if row["scope"] != "room":
+        raise StagingFailure(
+            "invalid_value", f"{path}/scope" if path else None, f"{label} must name one Room"
+        )
+    if type(row["room_id"]) is not str:
+        raise StagingFailure(
+            "invalid_type", f"{path}/room_id" if path else None, f"{label} must name one Room"
+        )
+    try:
+        return Location("room", room_id=row["room_id"])
+    except (TypeError, ValueError) as error:
+        raise StagingFailure(
+            "invalid_value", f"{path}/room_id" if path else None, f"{label} must name one Room"
+        ) from error
+
+
+def _window(value: object, path: str) -> Window:
+    try:
+        return Window(cast(float, value))
+    except TypeError as error:
+        raise StagingFailure("invalid_type", path, "Delay needs a number") from error
+    except ValueError as error:
+        raise StagingFailure(
+            "out_of_range", path, "Delay needs a positive finite value", {"min": 0}
+        ) from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,145 +118,291 @@ def stage_routine_reactions(
     for edit in edits:
         kind = edit["object_kind"]
         object_id = cast(str, edit["object_id"])
-        if kind == "guard_profile":
-            row = _record(edit["payload"], _PROFILE_FIELDS, "Guard profile")
-            subject = _room(row["subject"], "Guard profile subject")
-            if subject.room_id not in registry.rooms.by_id:
-                raise ValueError("Guard profile Room is not staged")
-            bindings = row["bindings"]
-            if type(bindings) is not list or bindings != [_OCCUPANCY_BINDING]:
-                raise ValueError("Routine guard profile needs the exact casa occupancy binding")
-            if ("occupancy", ("casa",)) not in claims:
-                raise ValueError("Routine occupancy guard needs a staged casa occupancy claim")
-            profiles[object_id] = (subject, row)
-        elif kind == "reaction":
-            reactions.append(edit)
+        try:
+            if kind == "guard_profile":
+                row = _record(edit["payload"], _PROFILE_FIELDS, "Guard profile", "")
+                subject = _room(row["subject"], "Guard profile subject", "/subject")
+                if subject.room_id not in registry.rooms.by_id:
+                    raise StagingFailure(
+                        "unknown_reference",
+                        "/subject/room_id",
+                        "Guard profile Room is not staged",
+                        {"reference_kind": "room"},
+                    )
+                bindings = row["bindings"]
+                if type(bindings) is not list or bindings != [_OCCUPANCY_BINDING]:
+                    raise StagingFailure(
+                        "invalid_value",
+                        "/bindings",
+                        "Routine guard profile needs the exact casa occupancy binding",
+                    )
+                if ("occupancy", ("casa",)) not in claims:
+                    raise StagingFailure(
+                        "unknown_reference",
+                        "/bindings",
+                        "Routine occupancy guard needs a staged casa occupancy claim",
+                        {"reference_kind": "occupancy_claim"},
+                    )
+                profiles[object_id] = (subject, row)
+            elif kind == "reaction":
+                reactions.append(edit)
+        except StagingFailure as failure:
+            raise failure.bind("layer5", cast(str, kind), object_id) from failure
     definitions: list[dict[str, object]] = []
     for edit in reactions:
         reaction_id = cast(str, edit["object_id"])
-        payload = edit["payload"]
-        row = _record(
-            payload,
-            _DELAYED_REACTION_FIELDS
-            if isinstance(payload, dict) and payload.get("timing_path_id") is not None
-            else _REACTION_FIELDS,
-            "Direct routine Reaction",
-        )
-        if (row["reaction_descriptor_id"], row["reaction_descriptor_version"]) != (
-            ROUTINE_ACTUATION_BUNDLE.reaction_descriptor_id,
-            ROUTINE_ACTUATION_BUNDLE.version,
-        ):
-            raise ValueError("Unsupported direct Reaction descriptor")
-        subject = _room(row["subject"], "Reaction subject")
-        if subject.room_id not in registry.rooms.by_id:
-            raise ValueError("Reaction Room is not staged")
-        profile_id = row["guard_profile_id"]
-        if type(profile_id) is not str or profile_id not in profiles:
-            raise ValueError("Routine Reaction needs a staged guard profile")
-        if profiles[profile_id][0] != subject:
-            raise ValueError("Routine guard profile subject differs from Reaction")
-        if row["canonical_envelope"] != ROUTINE_ACTUATION_BUNDLE.permitted_direct_envelope:
-            raise ValueError("Routine needs the zero-axis empty-key envelope")
-        trigger = _record(row["trigger"], _TRIGGER_FIELDS, "Routine trigger")
-        trigger_where = _room(trigger["where"], "Routine trigger Location")
-        if (
-            trigger["kind"] != "state_transition"
-            or trigger["fact_type"] != "occupancy"
-            or trigger_where != subject
-            or (trigger["from_value"], trigger["to_value"])
-            not in (("present", "absent"), ("absent", "present"))
-            or ("occupancy", subject.key) not in claims
-        ):
-            raise ValueError("Routine trigger needs a staged room occupancy transition")
-        members = row["bundle"]
-        if (
-            type(members) is not list
-            or not 1 <= len(members) <= ROUTINE_ACTUATION_BUNDLE.max_actuation_members
-        ):
-            raise ValueError("Routine bundle needs between one and eight members")
-        path = row["timing_path_id"]
-        maximum = row["maximum_delay_seconds"]
-        if path is None:
-            if maximum is not None:
-                raise ValueError("Immediate routine cannot declare a delay maximum")
-        elif (
-            path not in ROUTINE_ACTUATION_BUNDLE.delay_timer_paths
-            or len(members) != 1
-            or (trigger["from_value"], trigger["to_value"]) != ("present", "absent")
-            or type(maximum) not in (int, float)
-        ):
-            raise ValueError("Invalid room-vacancy delay configuration")
-        if path is not None:
-            minimum = row["minimum_delay_seconds"]
-            seed = row["seed_delay_seconds"]
-            if type(minimum) not in (int, float) or type(seed) not in (int, float):
-                raise ValueError("Room-vacancy delay needs numeric minimum and seed")
-            window = LearnedWindow(
-                Window(cast(float, seed)),
-                "occupancy",
-                subject,
-                Window(cast(float, minimum)),
-                Window(cast(float, maximum)),
+        try:
+            payload = edit["payload"]
+            row = _record(
+                payload,
+                _DELAYED_REACTION_FIELDS
+                if isinstance(payload, dict) and payload.get("timing_path_id") is not None
+                else _REACTION_FIELDS,
+                "Direct routine Reaction",
+                "",
             )
-            if window.minimum.seconds < 60 or any(
-                not (value.seconds * 1000).is_integer()
-                for value in (window.minimum, window.seed, window.maximum)
+            if (row["reaction_descriptor_id"], row["reaction_descriptor_version"]) != (
+                ROUTINE_ACTUATION_BUNDLE.reaction_descriptor_id,
+                ROUTINE_ACTUATION_BUNDLE.version,
             ):
-                raise ValueError("Room-vacancy delay needs whole milliseconds and 60s minimum")
-        compiled: list[dict[str, object]] = []
-        for raw_member in members:
-            member = _record(raw_member, _MEMBER_FIELDS, "Routine member")
-            actuator_id = member["actuator_id"]
-            if type(actuator_id) is not str or actuator_id not in registry.actuators.by_id:
-                raise ValueError("Routine member needs a staged Actuator")
-            actuator = registry.actuators.by_id[actuator_id]
-            if actuator.where != subject or actuator.hold_duration is None:
-                raise ValueError("Routine Actuator needs the same Room and a hold duration")
-            channel_id = member["controlled_channel"]
-            channel = next(
-                (item for item in actuator.channels if item.controlled_channel == channel_id),
-                None,
-            )
-            if channel is None:
-                raise ValueError("Routine member needs a staged channel")
-            parameters = _record(member["parameters"], frozenset({"power"}), "Light target")
-            if type(parameters["power"]) is not bool:
-                raise ValueError("Light-state target power must be boolean")
-            translated = translate_light_state(
-                cast(str, member["action_intent"]),
-                channel.channel_kind,
-                channel.actuation_adapter_id,
-                parameters["power"],
-            )
-            permission = (
-                None
-                if path is None
-                else light_delay_permission(
-                    translated,
-                    timing_path_id=path,
-                    maximum_seconds=cast(float, maximum),
+                raise StagingFailure("unsupported", None, "Unsupported direct Reaction descriptor")
+            subject = _room(row["subject"], "Reaction subject", "/subject")
+            if subject.room_id not in registry.rooms.by_id:
+                raise StagingFailure(
+                    "unknown_reference",
+                    "/subject/room_id",
+                    "Reaction Room is not staged",
+                    {"reference_kind": "room"},
                 )
-            )
-            compiled.append(
-                {
-                    "member": member,
-                    "target_contract_id": translated.target_contract_id,
-                    "target": translated.values,
-                    "targeted_facets": translated.targeted_facets,
-                    "expected_channel_state": translated.expected_channel_state,
-                    "delay_permission_id": permission,
-                }
-            )
-        profile_fingerprint = sha256(canonical_json_bytes(profiles[profile_id][1])).hexdigest()
-        definition: dict[str, object] = {
-            "reaction_id": reaction_id,
-            "configuration": row,
-            "compiled_bundle": compiled,
-            "guard_profile_definition_fingerprint": profile_fingerprint,
-            "execution_mode": "notification_only",
-        }
-        definition["plan_fingerprint"] = sha256(canonical_json_bytes(definition)).hexdigest()
-        definitions.append(definition)
+            profile_id = row["guard_profile_id"]
+            if type(profile_id) is not str:
+                raise StagingFailure(
+                    "invalid_type", "/guard_profile_id", "Guard profile id needs a string"
+                )
+            if profile_id not in profiles:
+                raise StagingFailure(
+                    "unknown_reference",
+                    "/guard_profile_id",
+                    "Routine Reaction needs a staged guard profile",
+                    {"reference_kind": "guard_profile"},
+                )
+            if profiles[profile_id][0] != subject:
+                raise StagingFailure(
+                    "conflict",
+                    "/guard_profile_id",
+                    "Routine guard profile subject differs from Reaction",
+                )
+            if row["canonical_envelope"] != ROUTINE_ACTUATION_BUNDLE.permitted_direct_envelope:
+                raise StagingFailure(
+                    "invalid_value",
+                    "/canonical_envelope",
+                    "Routine needs the zero-axis empty-key envelope",
+                )
+            trigger = _record(row["trigger"], _TRIGGER_FIELDS, "Routine trigger", "/trigger")
+            trigger_where = _room(trigger["where"], "Routine trigger Location", "/trigger/where")
+            if trigger["kind"] != "state_transition":
+                raise StagingFailure(
+                    "invalid_value", "/trigger/kind", "Routine needs a state transition"
+                )
+            if trigger["fact_type"] != "occupancy":
+                raise StagingFailure(
+                    "invalid_value", "/trigger/fact_type", "Routine needs occupancy"
+                )
+            if trigger_where != subject:
+                raise StagingFailure(
+                    "conflict", "/trigger/where", "Routine trigger Room differs from Reaction"
+                )
+            if (trigger["from_value"], trigger["to_value"]) not in (
+                ("present", "absent"),
+                ("absent", "present"),
+            ):
+                raise StagingFailure(
+                    "invalid_value", "/trigger", "Routine needs an occupancy transition"
+                )
+            if ("occupancy", subject.key) not in claims:
+                raise StagingFailure(
+                    "unknown_reference",
+                    "/trigger/where",
+                    "Routine needs a staged room occupancy claim",
+                    {"reference_kind": "occupancy_claim"},
+                )
+            members = row["bundle"]
+            if type(members) is not list:
+                raise StagingFailure("invalid_type", "/bundle", "Routine bundle needs an array")
+            if not 1 <= len(members) <= ROUTINE_ACTUATION_BUNDLE.max_actuation_members:
+                raise StagingFailure(
+                    "out_of_range",
+                    "/bundle",
+                    "Routine bundle needs between one and eight members",
+                    {"min": 1, "max": 8},
+                )
+            path = row["timing_path_id"]
+            maximum = row["maximum_delay_seconds"]
+            if path is None:
+                if maximum is not None:
+                    raise StagingFailure(
+                        "invalid_value",
+                        "/maximum_delay_seconds",
+                        "Immediate routine cannot declare a delay maximum",
+                    )
+            elif type(path) is not str:
+                raise StagingFailure("invalid_type", "/timing_path_id", "Delay path needs a string")
+            elif path not in ROUTINE_ACTUATION_BUNDLE.delay_timer_paths:
+                raise StagingFailure(
+                    "unsupported", "/timing_path_id", "Invalid room-vacancy delay path"
+                )
+            elif len(members) != 1:
+                raise StagingFailure("invalid_value", "/bundle", "Delayed routine needs one member")
+            elif (trigger["from_value"], trigger["to_value"]) != ("present", "absent"):
+                raise StagingFailure(
+                    "invalid_value", "/trigger", "Delayed routine needs a vacancy trigger"
+                )
+            elif type(maximum) not in (int, float):
+                raise StagingFailure(
+                    "invalid_type", "/maximum_delay_seconds", "Room-vacancy maximum needs a number"
+                )
+            if path is not None:
+                minimum = row["minimum_delay_seconds"]
+                seed = row["seed_delay_seconds"]
+                if type(minimum) not in (int, float):
+                    raise StagingFailure(
+                        "invalid_type",
+                        "/minimum_delay_seconds",
+                        "Room-vacancy minimum needs a number",
+                    )
+                if type(seed) not in (int, float):
+                    raise StagingFailure(
+                        "invalid_type", "/seed_delay_seconds", "Room-vacancy seed needs a number"
+                    )
+                try:
+                    window = LearnedWindow(
+                        _window(seed, "/seed_delay_seconds"),
+                        "occupancy",
+                        subject,
+                        _window(minimum, "/minimum_delay_seconds"),
+                        _window(maximum, "/maximum_delay_seconds"),
+                    )
+                except StagingFailure:
+                    raise
+                except ValueError as error:
+                    raise StagingFailure(
+                        "out_of_range",
+                        "/seed_delay_seconds",
+                        "Room-vacancy seed must be within its bounds",
+                    ) from error
+                for field, value in (
+                    ("minimum_delay_seconds", window.minimum),
+                    ("seed_delay_seconds", window.seed),
+                    ("maximum_delay_seconds", window.maximum),
+                ):
+                    if field == "minimum_delay_seconds" and value.seconds < 60:
+                        raise StagingFailure(
+                            "out_of_range",
+                            f"/{field}",
+                            "Room-vacancy delay needs 60s minimum",
+                            {"min": 60},
+                        )
+                    if not (value.seconds * 1000).is_integer():
+                        raise StagingFailure(
+                            "invalid_value",
+                            f"/{field}",
+                            "Room-vacancy delay needs whole milliseconds",
+                        )
+            compiled: list[dict[str, object]] = []
+            for index, raw_member in enumerate(members):
+                member_path = f"/bundle/{index}"
+                member = _record(raw_member, _MEMBER_FIELDS, "Routine member", member_path)
+                actuator_id = member["actuator_id"]
+                if type(actuator_id) is not str:
+                    raise StagingFailure(
+                        "invalid_type",
+                        f"{member_path}/actuator_id",
+                        "Routine member Actuator id needs a string",
+                    )
+                if actuator_id not in registry.actuators.by_id:
+                    raise StagingFailure(
+                        "unknown_reference",
+                        f"{member_path}/actuator_id",
+                        "Routine member needs a staged Actuator",
+                        {"reference_kind": "actuator"},
+                    )
+                actuator = registry.actuators.by_id[actuator_id]
+                if actuator.where != subject or actuator.hold_duration is None:
+                    raise StagingFailure(
+                        "invalid_value",
+                        f"{member_path}/actuator_id",
+                        "Routine Actuator needs the same Room and a hold duration",
+                    )
+                channel_id = member["controlled_channel"]
+                if type(channel_id) is not str:
+                    raise StagingFailure(
+                        "invalid_type",
+                        f"{member_path}/controlled_channel",
+                        "Routine member channel id needs a string",
+                    )
+                channel = next(
+                    (item for item in actuator.channels if item.controlled_channel == channel_id),
+                    None,
+                )
+                if channel is None:
+                    raise StagingFailure(
+                        "unknown_reference",
+                        f"{member_path}/controlled_channel",
+                        "Routine member needs a staged channel",
+                        {"reference_kind": "channel"},
+                    )
+                parameters = _record(
+                    member["parameters"],
+                    frozenset({"power"}),
+                    "Light target",
+                    f"{member_path}/parameters",
+                )
+                if type(parameters["power"]) is not bool:
+                    raise StagingFailure(
+                        "invalid_type",
+                        f"{member_path}/parameters/power",
+                        "Light-state target power must be boolean",
+                    )
+                try:
+                    translated = translate_light_state(
+                        cast(str, member["action_intent"]),
+                        channel.channel_kind,
+                        channel.actuation_adapter_id,
+                        parameters["power"],
+                    )
+                except StagingFailure as failure:
+                    raise failure.prefix(member_path) from failure
+                permission = (
+                    None
+                    if path is None
+                    else light_delay_permission(
+                        translated,
+                        timing_path_id=path,
+                        maximum_seconds=cast(float, maximum),
+                    )
+                )
+                compiled.append(
+                    {
+                        "member": member,
+                        "target_contract_id": translated.target_contract_id,
+                        "target": translated.values,
+                        "targeted_facets": translated.targeted_facets,
+                        "expected_channel_state": translated.expected_channel_state,
+                        "delay_permission_id": permission,
+                    }
+                )
+            profile_fingerprint = sha256(canonical_json_bytes(profiles[profile_id][1])).hexdigest()
+            definition: dict[str, object] = {
+                "reaction_id": reaction_id,
+                "configuration": row,
+                "compiled_bundle": compiled,
+                "guard_profile_definition_fingerprint": profile_fingerprint,
+                "execution_mode": "notification_only",
+            }
+            definition["plan_fingerprint"] = sha256(canonical_json_bytes(definition)).hexdigest()
+            definitions.append(definition)
+        except StagingFailure as failure:
+            raise failure.bind("layer5", "reaction", reaction_id) from failure
     archive = {
         "layer": "layer5",
         "definitions": definitions,
@@ -245,21 +430,28 @@ def restage_routine_reactions(
     empty = stage_empty_layer_generation("layer5")
     if stored.ref == empty.ref and stored.definition_bytes == empty.definition_bytes:
         return StagedRoutineReactions(empty, ())
-    raw = json.loads(stored.definition_bytes)
-    if canonical_json_bytes(raw) != stored.definition_bytes:
-        raise ValueError("Layer-5 archive is not canonical")
+    try:
+        raw = json.loads(stored.definition_bytes)
+        if canonical_json_bytes(raw) != stored.definition_bytes:
+            raise StagingFailure("invalid_value", None, "Layer-5 archive is not canonical")
+    except (TypeError, ValueError) as error:
+        if isinstance(error, StagingFailure):
+            raise
+        raise StagingFailure("invalid_value", None, "Layer-5 archive is invalid") from error
     root = _record(raw, frozenset({"layer", "definitions", "guard_profiles"}), "Layer-5 archive")
     if (
         root["layer"] != "layer5"
         or type(root["definitions"]) is not list
         or type(root["guard_profiles"]) is not list
     ):
-        raise ValueError("Layer-5 archive has invalid definitions")
+        raise StagingFailure("invalid_value", None, "Layer-5 archive has invalid definitions")
     edits: list[dict[str, object]] = []
     for item in root["guard_profiles"]:
         profile = _record(
             item, frozenset({"guard_profile_id", "definition"}), "Stored guard profile"
         )
+        if type(profile["guard_profile_id"]) is not str:
+            raise StagingFailure("invalid_type", None, "Stored guard profile id needs a string")
         edits.append(
             {
                 "object_kind": "guard_profile",
@@ -282,6 +474,8 @@ def restage_routine_reactions(
             ),
             "Stored routine Reaction",
         )
+        if type(definition["reaction_id"]) is not str:
+            raise StagingFailure("invalid_type", None, "Stored routine Reaction id needs a string")
         edits.append(
             {
                 "object_kind": "reaction",
@@ -289,7 +483,14 @@ def restage_routine_reactions(
                 "payload": definition["configuration"],
             }
         )
-    result = stage_routine_reactions(tuple(edits), registry, semantic)
+    try:
+        result = stage_routine_reactions(tuple(edits), registry, semantic)
+    except StagingFailure as failure:
+        raise StagingFailure(
+            failure.code, None, "Stored Layer-5 Reaction cannot be restaged", failure.params
+        ) from failure
     if result.record.ref != stored.ref or result.record.definition_bytes != stored.definition_bytes:
-        raise ValueError("Stored Layer-5 Reaction differs from current core staging")
+        raise StagingFailure(
+            "conflict", None, "Stored Layer-5 Reaction differs from current core staging"
+        )
     return result

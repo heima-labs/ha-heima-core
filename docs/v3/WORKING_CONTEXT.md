@@ -22,12 +22,13 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   Two I2b manual-forwarding mutants stay deferred until manual ingress exists.
   `clarifications/I4D_TRUSTED_MANUAL_ORIGIN.md` is closed for I4.
 
-## Current slice — R2a complete (2026-11-04)
+## Current slice — R2b complete (2026-11-04)
 
-R2a typed the Fusion staging checks (`fusion_staging.py`, `physical_evidence_formula.py`,
-`freeze_formula_configuration`); see the R2a entry below and
-`testing/R2A_STAGING_ERROR_EVIDENCE.md`. Full V3: 5,107 passed; gates green. No spec gap. Next:
-R2b (Routine, guard profile, preview attribution, removal of the text heuristics).
+R2b typed Routine, guard-profile, light-state and saved Layer-5 staging errors; removed text
+heuristics and adapter fallbacks. Layer-5 payload shape and a Sensor Room reference were typed
+where the fallback removal exposed untyped errors. See the R2b entry and
+`testing/R2B_STAGING_ERROR_EVIDENCE.md`. Full V3: 5,187 passed; gates green.
+**R2 complete. Next: I6b-2** in a fresh session.
 
 ## Previous slice — R1b complete (2026-11-04)
 
@@ -109,6 +110,13 @@ contract; a survivor that only changes the message text is equivalent. Survivors
   physical-evidence formula and formula configuration checks typed with Fusion payload pointers;
   cooking pointers `("/fusion_id", "/where", "/configuration")`; guard over every `fusion_rule`
   payload pointer (failures already bound to the edit). Next: **R2b** in a fresh session.
+- **R2b: done** (Codex, see `docs/v3/testing/R2B_STAGING_ERROR_EVIDENCE.md`): Routine and
+  guard-profile checks and propagated light/window failures are typed and bound to Layer-5 edits;
+  saved archive failures stay unbound. Preview and validate-edit use only typed attribution;
+  text heuristics and adapter `TypeError`/`ValueError` fallbacks are removed. Reaction and
+  guard-profile payload mutation guard and per-control error tables pass. Developer removed the
+  mutmut requirement on 2026-11-04; AGENTS.md and the Mutation rule await Claude's update.
+  **R2 complete; next I6b-2.**
 
 **Open for I6c/I6d (implementation gap, not spec):** `decode_successor_change_set` supports only
 Room `replace` and Room/Sensor/Fusion `remove`. The §11 guided first start applies one step at a

@@ -163,3 +163,22 @@ async def test_preview_on_a_stale_base_answers_conflict(monkeypatch):
     await api.handler(SimpleNamespace(), admin, {"id": 9, "change_set": _room_change_set()})
     assert [error[:2] for error in admin.errors] == [(9, "conflict")]
     assert admin.results == []
+
+
+@pytest.mark.asyncio
+async def test_preview_unbound_typed_failure_is_invalid_format(monkeypatch):
+    from custom_components.heima.v3.runtime.staging_error import StagingFailure
+
+    api = _WebsocketAPI()
+    monkeypatch.setattr(preview_websocket, "import_module", lambda _name: api)
+
+    def fail(_request):
+        raise StagingFailure("invalid_value", None, "candidate failure")
+
+    monkeypatch.setattr(preview_websocket, "decode_change_set", fail)
+    runtime = SimpleNamespace(stored_composition=None, active_composition=None)
+    preview_websocket.register_preview_websocket(SimpleNamespace(), runtime)
+    admin = _Connection()
+    await api.handler(SimpleNamespace(), admin, {"id": 10, "change_set": _room_change_set()})
+    assert [error[:2] for error in admin.errors] == [(10, "invalid_format")]
+    assert admin.results == []

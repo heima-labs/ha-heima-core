@@ -1,5 +1,6 @@
 """One first-install edit set stages cross-referenced Layer-2 declarations."""
 
+import copy
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -17,6 +18,7 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
     stage_change_set,
 )
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
 
 
 def stage_first_start_change_set(change_set, *, area_names, states):
@@ -431,7 +433,7 @@ def test_routine_light_translation_and_delay_permission_are_exact():
         ("seed_delay_seconds", 59, "within its bounds"),
         ("seed_delay_seconds", 120, "within its bounds"),
         ("maximum_delay_seconds", 60.0001, "whole milliseconds"),
-        ("seed_delay_seconds", True, "numeric minimum and seed"),
+        ("seed_delay_seconds", True, "seed needs a number"),
     ],
 )
 def test_vacancy_delay_rejects_invalid_window(field, value, message):
@@ -453,3 +455,583 @@ def test_routine_rejects_wrong_target_and_adapter():
     actuator["payload"]["channels"][0]["actuation_adapter_id"] = "other"
     with pytest.raises(ValueError, match="compatible core binding"):
         _stage_routine(adapter)
+
+
+def _isolated_routine(*, maximum=None, member_count=1):
+    request = _routine_change_set(maximum=maximum, member_count=member_count)
+    for edit in request["edits"]:
+        if edit["object_kind"] in ("guard_profile", "reaction"):
+            edit["payload"] = copy.deepcopy(edit["payload"])
+            if edit["object_kind"] == "reaction":
+                edit["payload"]["trigger"]["where"] = copy.deepcopy(
+                    edit["payload"]["trigger"]["where"]
+                )
+    return request
+
+
+def _routine_edit(request, kind):
+    return next(edit for edit in request["edits"] if edit["object_kind"] == kind)
+
+
+def _replace_pointer(payload, pointer, value):
+    parts = pointer.strip("/").split("/")
+    parent = payload
+    for part in parts[:-1]:
+        parent = parent[int(part)] if isinstance(parent, list) else parent[part]
+    key = int(parts[-1]) if isinstance(parent, list) else parts[-1]
+    if value is _DELETE:
+        parent.pop(key)
+    else:
+        parent[key] = value
+
+
+_DELETE = object()
+
+
+def _assert_staging_failure(action, code, path, params, identity):
+    with pytest.raises(StagingFailure) as caught:
+        action()
+    failure = caught.value
+    assert (
+        failure.code,
+        failure.field_path,
+        failure.params,
+        failure.owner_layer,
+        failure.object_kind,
+        failure.object_id,
+    ) == (code, path, params, *identity)
+
+
+@pytest.mark.parametrize(
+    ("kind", "maximum", "pointer", "value", "code", "path", "params"),
+    [
+        (
+            "guard_profile",
+            None,
+            "/subject/room_id",
+            "missing",
+            "unknown_reference",
+            "/subject/room_id",
+            {"reference_kind": "room"},
+        ),
+        ("guard_profile", None, "/subject/scope", "casa", "invalid_value", "/subject/scope", {}),
+        ("guard_profile", None, "/bindings", [], "invalid_value", "/bindings", {}),
+        ("reaction", None, "/reaction_descriptor_id", "other", "unsupported", None, {}),
+        (
+            "reaction",
+            None,
+            "/guard_profile_id",
+            "missing",
+            "unknown_reference",
+            "/guard_profile_id",
+            {"reference_kind": "guard_profile"},
+        ),
+        ("reaction", None, "/guard_profile_id", 7, "invalid_type", "/guard_profile_id", {}),
+        ("reaction", None, "/canonical_envelope", {}, "invalid_value", "/canonical_envelope", {}),
+        ("reaction", None, "/trigger/kind", "other", "invalid_value", "/trigger/kind", {}),
+        ("reaction", None, "/bundle", [], "out_of_range", "/bundle", {"min": 1, "max": 8}),
+        ("reaction", None, "/bundle", 7, "invalid_type", "/bundle", {}),
+        (
+            "reaction",
+            None,
+            "/bundle/0/actuator_id",
+            "missing",
+            "unknown_reference",
+            "/bundle/0/actuator_id",
+            {"reference_kind": "actuator"},
+        ),
+        (
+            "reaction",
+            None,
+            "/bundle/0/controlled_channel",
+            "missing",
+            "unknown_reference",
+            "/bundle/0/controlled_channel",
+            {"reference_kind": "channel"},
+        ),
+        (
+            "reaction",
+            None,
+            "/bundle/0/parameters/power",
+            7,
+            "invalid_type",
+            "/bundle/0/parameters/power",
+            {},
+        ),
+        ("reaction", None, "/bundle/0/action_intent", "other", "unsupported", "/bundle/0", {}),
+        (
+            "reaction",
+            60,
+            "/minimum_delay_seconds",
+            59,
+            "out_of_range",
+            "/minimum_delay_seconds",
+            {"min": 60},
+        ),
+        ("reaction", 60, "/seed_delay_seconds", 61, "out_of_range", "/seed_delay_seconds", {}),
+        (
+            "reaction",
+            60,
+            "/maximum_delay_seconds",
+            3601,
+            "out_of_range",
+            "/maximum_delay_seconds",
+            {"min": 0, "max": 3600},
+        ),
+        (
+            "reaction",
+            60,
+            "/maximum_delay_seconds",
+            60.0001,
+            "invalid_value",
+            "/maximum_delay_seconds",
+            {},
+        ),
+        ("reaction", 60, "/seed_delay_seconds", True, "invalid_type", "/seed_delay_seconds", {}),
+        (
+            "reaction",
+            None,
+            "/bundle/0/parameters/power",
+            _DELETE,
+            "required",
+            "/bundle/0/parameters/power",
+            {},
+        ),
+        ("guard_profile", None, "/subject", [], "invalid_type", "/subject", {}),
+        ("guard_profile", None, "/subject/scope", 7, "invalid_type", "/subject/scope", {}),
+        ("guard_profile", None, "/subject/room_id", 7, "invalid_type", "/subject/room_id", {}),
+        ("guard_profile", None, "/subject/room_id", "", "invalid_value", "/subject/room_id", {}),
+        ("guard_profile", None, "/bindings", _DELETE, "required", "/bindings", {}),
+        ("reaction", None, "/reaction_descriptor_version", "other", "unsupported", None, {}),
+        (
+            "reaction",
+            None,
+            "/subject/room_id",
+            "missing",
+            "unknown_reference",
+            "/subject/room_id",
+            {"reference_kind": "room"},
+        ),
+        ("reaction", None, "/trigger", [], "invalid_type", "/trigger", {}),
+        (
+            "reaction",
+            None,
+            "/trigger/fact_type",
+            "other",
+            "invalid_value",
+            "/trigger/fact_type",
+            {},
+        ),
+        ("reaction", None, "/trigger/where", [], "invalid_type", "/trigger/where", {}),
+        (
+            "reaction",
+            None,
+            "/trigger/where/scope",
+            "casa",
+            "invalid_value",
+            "/trigger/where/scope",
+            {},
+        ),
+        ("reaction", None, "/trigger/from_value", "other", "invalid_value", "/trigger", {}),
+        ("reaction", None, "/bundle", [{}] * 9, "out_of_range", "/bundle", {"min": 1, "max": 8}),
+        (
+            "reaction",
+            None,
+            "/maximum_delay_seconds",
+            60,
+            "invalid_value",
+            "/maximum_delay_seconds",
+            {},
+        ),
+        ("reaction", 60, "/timing_path_id", [], "invalid_type", "/timing_path_id", {}),
+        (
+            "reaction",
+            60,
+            "/minimum_delay_seconds",
+            True,
+            "invalid_type",
+            "/minimum_delay_seconds",
+            {},
+        ),
+        (
+            "reaction",
+            60,
+            "/maximum_delay_seconds",
+            True,
+            "invalid_type",
+            "/maximum_delay_seconds",
+            {},
+        ),
+        (
+            "reaction",
+            60,
+            "/seed_delay_seconds",
+            0,
+            "out_of_range",
+            "/seed_delay_seconds",
+            {"min": 0},
+        ),
+        (
+            "reaction",
+            60,
+            "/minimum_delay_seconds",
+            0,
+            "out_of_range",
+            "/minimum_delay_seconds",
+            {"min": 0},
+        ),
+        (
+            "reaction",
+            60,
+            "/maximum_delay_seconds",
+            0,
+            "out_of_range",
+            "/maximum_delay_seconds",
+            {"min": 0},
+        ),
+        ("reaction", None, "/bundle/0", [], "invalid_type", "/bundle/0", {}),
+        (
+            "reaction",
+            None,
+            "/bundle/0/action_intent",
+            _DELETE,
+            "required",
+            "/bundle/0/action_intent",
+            {},
+        ),
+        ("reaction", None, "/bundle/0/actuator_id", 7, "invalid_type", "/bundle/0/actuator_id", {}),
+        (
+            "reaction",
+            None,
+            "/bundle/0/controlled_channel",
+            7,
+            "invalid_type",
+            "/bundle/0/controlled_channel",
+            {},
+        ),
+        ("reaction", None, "/bundle/0/parameters", [], "invalid_type", "/bundle/0/parameters", {}),
+        (
+            "reaction",
+            None,
+            "/bundle/0/parameters",
+            {"power": False, "other": 1},
+            "invalid_value",
+            "/bundle/0/parameters",
+            {},
+        ),
+        ("reaction", 60, "/bundle/0/parameters/power", True, "unsupported", None, {}),
+    ],
+)
+def test_r2b_routine_error_contract(kind, maximum, pointer, value, code, path, params):
+    request = _isolated_routine(maximum=maximum)
+    edit = _routine_edit(request, kind)
+    _replace_pointer(edit["payload"], pointer, value)
+    _assert_staging_failure(
+        lambda: _stage_routine(request),
+        code,
+        path,
+        params,
+        ("layer5", kind, edit["object_id"]),
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "code"),
+    [
+        ("guard_profile", [], "invalid_type"),
+        ("guard_profile", {}, "required"),
+        ("reaction", [], "invalid_type"),
+        ("reaction", {}, "required"),
+    ],
+)
+def test_r2b_whole_payload_controls(kind, value, code):
+    request = _isolated_routine()
+    edit = _routine_edit(request, kind)
+    edit["payload"] = value
+    _assert_staging_failure(
+        lambda: _stage_routine(request),
+        code,
+        None,
+        {},
+        ("layer5", kind, edit["object_id"]),
+    )
+
+
+def test_r2b_member_index_pointer():
+    request = _isolated_routine(member_count=2)
+    edit = _routine_edit(request, "reaction")
+    edit["payload"]["bundle"][1]["actuator_id"] = "missing"
+    _assert_staging_failure(
+        lambda: _stage_routine(request),
+        "unknown_reference",
+        "/bundle/1/actuator_id",
+        {"reference_kind": "actuator"},
+        ("layer5", "reaction", edit["object_id"]),
+    )
+
+
+@pytest.mark.parametrize(
+    ("pointer", "value", "code", "path"),
+    [
+        ("/timing_path_id", "other", "unsupported", "/timing_path_id"),
+        (
+            "/bundle",
+            [
+                {
+                    "actuator_id": "lamp",
+                    "controlled_channel": "on_off",
+                    "action_intent": "light_state",
+                    "parameters": {"power": False},
+                }
+            ]
+            * 2,
+            "invalid_value",
+            "/bundle",
+        ),
+        ("/trigger/from_value", "absent", "invalid_value", "/trigger"),
+        ("/maximum_delay_seconds", "bad", "invalid_type", "/maximum_delay_seconds"),
+    ],
+)
+def test_r2b_delayed_configuration_conditions_are_independent(pointer, value, code, path):
+    request = _isolated_routine(maximum=60)
+    edit = _routine_edit(request, "reaction")
+    _replace_pointer(edit["payload"], pointer, value)
+    _assert_staging_failure(
+        lambda: _stage_routine(request),
+        code,
+        path,
+        {},
+        ("layer5", "reaction", edit["object_id"]),
+    )
+
+
+@pytest.mark.parametrize(
+    ("minimum", "seed", "maximum", "path"),
+    [
+        (60.0001, 60.001, 61, "/minimum_delay_seconds"),
+        (60, 60.0001, 61, "/seed_delay_seconds"),
+        (60, 60, 60.0001, "/maximum_delay_seconds"),
+    ],
+)
+def test_r2b_millisecond_controls(minimum, seed, maximum, path):
+    request = _isolated_routine(maximum=maximum)
+    payload = _routine_edit(request, "reaction")["payload"]
+    payload["minimum_delay_seconds"] = minimum
+    payload["seed_delay_seconds"] = seed
+    _assert_staging_failure(
+        lambda: _stage_routine(request),
+        "invalid_value",
+        path,
+        {},
+        ("layer5", "reaction", _routine_edit(request, "reaction")["object_id"]),
+    )
+
+
+def _stage_routine_without_claim(request, where_key):
+    from custom_components.heima.v3.runtime.routine_reaction_staging import (
+        stage_routine_reactions,
+    )
+
+    preview = _stage_routine(request)
+    semantic = copy.copy(preview.semantic)
+    object.__setattr__(
+        semantic,
+        "state_claims",
+        tuple(claim for claim in semantic.state_claims if claim.where.key != where_key),
+    )
+    stage_routine_reactions(decode_change_set(request).layer5_edits, preview.registry, semantic)
+
+
+@pytest.mark.parametrize(
+    ("case", "kind", "code", "path", "params"),
+    [
+        (
+            "guard_claim",
+            "guard_profile",
+            "unknown_reference",
+            "/bindings",
+            {"reference_kind": "occupancy_claim"},
+        ),
+        ("profile_subject", "reaction", "conflict", "/guard_profile_id", {}),
+        ("trigger_where", "reaction", "conflict", "/trigger/where", {}),
+        (
+            "trigger_claim",
+            "reaction",
+            "unknown_reference",
+            "/trigger/where",
+            {"reference_kind": "occupancy_claim"},
+        ),
+        ("actuator_hold", "reaction", "invalid_value", "/bundle/0/actuator_id", {}),
+    ],
+)
+def test_r2b_candidate_dependent_controls(case, kind, code, path, params):
+    request = _isolated_routine()
+    action = None
+    if case in ("guard_claim", "trigger_claim"):
+        claim_key = ("casa",) if case == "guard_claim" else ("room", "living")
+
+        def stage_without_claim(request):
+            _stage_routine_without_claim(request, claim_key)
+
+        action = stage_without_claim
+    elif case == "profile_subject":
+        room = copy.deepcopy(_routine_edit(request, "room"))
+        room["object_id"] = "other"
+        room["payload"]["room_id"] = "other"
+        room["payload"]["display_name"] = "Other"
+        request["edits"].append(room)
+        request["edits"].sort(
+            key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+        )
+        _routine_edit(request, "guard_profile")["payload"]["subject"]["room_id"] = "other"
+    elif case == "trigger_where":
+        _routine_edit(request, "reaction")["payload"]["trigger"]["where"]["room_id"] = "other"
+    else:
+        _routine_edit(request, "actuator")["payload"]["hold_duration"] = None
+    _assert_staging_failure(
+        lambda: (action or _stage_routine)(request),
+        code,
+        path,
+        params,
+        ("layer5", kind, _routine_edit(request, kind)["object_id"]),
+    )
+
+
+def _routine_pointers(value, path=""):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _routine_pointers(item, f"{path}/{key}")
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _routine_pointers(item, f"{path}/{index}")
+    if path:
+        yield path
+
+
+def test_every_r2b_payload_mutation_fails_typed_and_bound():
+    tried = 0
+    for maximum in (None, 60):
+        for kind in ("guard_profile", "reaction"):
+            for pointer in _routine_pointers(
+                _routine_edit(_isolated_routine(maximum=maximum), kind)["payload"]
+            ):
+                for value in (_DELETE, None, 7, -1, "", [], {}, True, "x"):
+                    request = _isolated_routine(maximum=maximum)
+                    edit = _routine_edit(request, kind)
+                    _replace_pointer(edit["payload"], pointer, value)
+                    tried += 1
+                    try:
+                        _stage_routine(request)
+                    except StagingFailure as failure:
+                        assert (failure.owner_layer, failure.object_kind, failure.object_id) == (
+                            "layer5",
+                            kind,
+                            edit["object_id"],
+                        ), (pointer, value)
+                    except Exception as error:  # noqa: BLE001 - report any untyped failure
+                        pytest.fail(f"untyped {type(error).__name__} at {pointer}: {error}")
+    assert tried > 600
+
+
+def test_r2b_light_translation_and_permission_errors_are_typed():
+    from custom_components.heima.v3.runtime.light_state_translation import (
+        light_delay_permission,
+        translate_light_state,
+    )
+
+    _assert_staging_failure(
+        lambda: translate_light_state("other", "light", "ha_light_v1", False),
+        "unsupported",
+        None,
+        {},
+        (None, None, None),
+    )
+    off = translate_light_state("light_state", "light", "ha_light_v1", False)
+    on = translate_light_state("light_state", "light", "ha_light_v1", True)
+    for translated, path, maximum, code, pointer, params in (
+        (off, "other", 60, "unsupported", "/timing_path_id", {}),
+        (on, "room_vacancy_return_delay", 60, "unsupported", None, {}),
+        (
+            off,
+            "room_vacancy_return_delay",
+            3601,
+            "out_of_range",
+            "/maximum_delay_seconds",
+            {"min": 0, "max": 3600},
+        ),
+    ):
+        _assert_staging_failure(
+            lambda: light_delay_permission(
+                translated, timing_path_id=path, maximum_seconds=maximum
+            ),
+            code,
+            pointer,
+            params,
+            (None, None, None),
+        )
+
+
+@pytest.mark.parametrize(
+    ("case", "code", "params"),
+    [
+        ("invalid_json", "invalid_value", {}),
+        ("noncanonical", "invalid_value", {}),
+        ("root_type", "invalid_type", {}),
+        ("root_layer", "invalid_value", {}),
+        ("definitions_type", "invalid_value", {}),
+        ("profiles_type", "invalid_value", {}),
+        ("profile_shape", "required", {}),
+        ("profile_id", "invalid_type", {}),
+        ("reaction_shape", "required", {}),
+        ("reaction_id", "invalid_type", {}),
+        ("reaction_payload", "unknown_reference", {"reference_kind": "guard_profile"}),
+        ("fingerprint", "conflict", {}),
+    ],
+)
+def test_r2b_restaged_archive_failure_has_no_edit_reference(case, code, params):
+    import json
+
+    from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
+    from custom_components.heima.v3.runtime.routine_reaction_staging import (
+        restage_routine_reactions,
+    )
+    from custom_components.heima.v3.storage.read_composed_generation import (
+        StoredLayerDefinition,
+    )
+
+    preview = _stage_routine(_routine_change_set())
+    archived = json.loads(preview.records[3].definition_bytes)
+    if case == "invalid_json":
+        data = b"invalid json"
+    elif case == "noncanonical":
+        data = preview.records[3].definition_bytes + b" "
+    else:
+        if case == "root_type":
+            archived = []
+        elif case == "root_layer":
+            archived["layer"] = "other"
+        elif case == "definitions_type":
+            archived["definitions"] = {}
+        elif case == "profiles_type":
+            archived["guard_profiles"] = {}
+        elif case == "profile_shape":
+            archived["guard_profiles"][0].pop("definition")
+        elif case == "profile_id":
+            archived["guard_profiles"][0]["guard_profile_id"] = []
+        elif case == "reaction_shape":
+            archived["definitions"][0].pop("compiled_bundle")
+        elif case == "reaction_id":
+            archived["definitions"][0]["reaction_id"] = []
+        elif case == "reaction_payload":
+            archived["definitions"][0]["configuration"]["guard_profile_id"] = "missing"
+        else:
+            archived["definitions"][0]["plan_fingerprint"] = "wrong"
+        data = canonical_json_bytes(archived)
+    stored = StoredLayerDefinition(preview.records[3].ref, data)
+    _assert_staging_failure(
+        lambda: restage_routine_reactions(stored, preview.registry, preview.semantic),
+        code,
+        None,
+        params,
+        (None, None, None),
+    )

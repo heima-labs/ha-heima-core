@@ -169,6 +169,24 @@ async def test_sensor_edit_is_validated_with_room_added_in_same_session(monkeypa
     await handler(hass, connection, _request(7, sensor, edits=[sensor]))
     assert connection.results[1][1]["errors"][0]["code"] == "unknown_reference"
     assert connection.results[1][1]["errors"][0]["object_kind"] == "sensor"
+    assert connection.results[1][1]["errors"][0]["object_id"] == "motion"
+    assert connection.results[1][1]["errors"][0]["field_path"] == "/where/room_id"
+
+
+@pytest.mark.asyncio
+async def test_unbound_typed_failure_is_invalid_format(monkeypatch):
+    from custom_components.heima.v3.runtime.staging_error import StagingFailure
+
+    handler, hass = _registered(monkeypatch)
+
+    def fail(_request, **_kwargs):
+        raise StagingFailure("invalid_value", None, "candidate failure")
+
+    monkeypatch.setattr(change_set_websocket, "decode_change_set", fail)
+    connection = _Connection()
+    await handler(hass, connection, _request(12, _room_edit()))
+    assert connection.errors[0][:2] == (12, "invalid_format")
+    assert connection.results == []
 
 
 @pytest.mark.asyncio

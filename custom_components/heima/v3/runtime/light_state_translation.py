@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from ..contracts.timing import Window
+from .staging_error import StagingFailure
 
 LIGHT_POWER_OFF_DELAY_PERMISSION = "light_state.power_off.room_vacancy_return_delay.v1"
 LIGHT_STATE_ACTION_INTENT = "light_state"
@@ -31,7 +32,9 @@ def translate_light_state(
         "light",
         "ha_light_v1",
     ):
-        raise ValueError("No core translation for this intent, channel and adapter")
+        raise StagingFailure(
+            "unsupported", None, "No core translation for this intent, channel and adapter"
+        )
     values = {"power": power}
     return LightStateTranslation(
         "light_state_target_v1",
@@ -47,7 +50,7 @@ def light_delay_permission(
 ) -> str:
     """Authorize only the reviewed power-off target for at most 60 minutes."""
     if timing_path_id != ROOM_VACANCY_RETURN_DELAY:
-        raise ValueError("Unknown light-state delay path")
+        raise StagingFailure("unsupported", "/timing_path_id", "Unknown light-state delay path")
     if (
         translated.target_contract_id != "light_state_target_v1"
         or translated.targeted_facets != ("power",)
@@ -55,7 +58,14 @@ def light_delay_permission(
         or translated.expected_channel_state != {"power": False}
         or translated.service != "light.turn_off"
     ):
-        raise ValueError("Light delay permission applies only to power off")
+        raise StagingFailure(
+            "unsupported", None, "Light delay permission applies only to power off"
+        )
     if not 0 < maximum_seconds <= MAX_LIGHT_POWER_OFF_DELAY.seconds:
-        raise ValueError("Light delay maximum exceeds the core permission")
+        raise StagingFailure(
+            "out_of_range",
+            "/maximum_delay_seconds",
+            "Light delay maximum exceeds the core permission",
+            {"min": 0, "max": 3600},
+        )
     return LIGHT_POWER_OFF_DELAY_PERMISSION

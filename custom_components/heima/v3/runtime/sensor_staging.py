@@ -431,6 +431,22 @@ def stage_sensor_candidates(
             _physical_evidence(sensor, core_person=core_person)
         except StagingFailure as failure:
             raise failure.bind("layer2", "sensor", sensor.sensor_id) from failure
+        if sensor.where.scope == "room" and sensor.where.room_id not in rooms.room_ids:
+            raise sensor_failure(
+                "unknown_reference", "/where/room_id", "Producer room is not registered"
+            )
+        if (
+            sensor.where.scope == "rooms"
+            and sensor.where.room_ids is not None
+            and not sensor.where.room_ids.issubset(rooms.room_ids)
+        ):
+            raise sensor_failure(
+                "unknown_reference", "/where/room_ids", "Sensor Rooms are not staged"
+            )
+        if sensor.where.scope == "zone" and sensor.where.zone_id not in zones.zone_ids:
+            raise sensor_failure(
+                "unknown_reference", "/where/zone_id", "Producer zone is not registered"
+            )
         try:
             value_contract = derive_sensor_value_contract(sensor.sensor_input)
             validate_cooking_heat_source_contract(

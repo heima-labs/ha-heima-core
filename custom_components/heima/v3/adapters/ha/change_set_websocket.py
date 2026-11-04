@@ -5,12 +5,7 @@ from typing import Protocol, TypedDict, cast
 
 from ...runtime.change_set_preview import stage_change_set_preview
 from ...runtime.change_set_staging import decode_change_set, stage_change_set
-from ...runtime.staging_error import (
-    StagingFailure,
-    StaleChangeSetBase,
-    failing_edit,
-    staging_error_for_failure,
-)
+from ...runtime.staging_error import StagingFailure, StaleChangeSetBase
 from ...runtime.successor_change_set import decode_successor_change_set
 from ...storage.read_composed_generation import StoredLayerDefinition
 from .binding_reader import HAStateRegistry
@@ -90,20 +85,12 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
             connection.send_error(message["id"], "conflict", str(stale))
             return
         except StagingFailure as failure:
-            failure.bind_edit(message["edit"])
             if failure.owner_layer is None:
                 connection.send_error(
                     message["id"], "invalid_format", "Edit has no object reference"
                 )
                 return
             connection.send_result(message["id"], {"errors": [failure.as_error().as_dict()]})
-            return
-        except (TypeError, ValueError) as error:
-            edit = failing_edit(message["change_set"], error) or message["edit"]
-            connection.send_result(
-                message["id"],
-                {"errors": [staging_error_for_failure(error, edit).as_dict()]},
-            )
             return
         connection.send_result(message["id"], {"errors": []})
 

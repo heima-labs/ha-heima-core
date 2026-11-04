@@ -411,6 +411,10 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
                     raise StagingFailure(
                         "unsupported", None, "First-install Layer-5 edit kind is not supported"
                     )
+                if type(edit["payload"]) is not dict:
+                    raise StagingFailure(
+                        "invalid_type", None, "Layer-5 edit payload needs an object"
+                    )
                 layer5_edits.append(edit)
             elif kind == "room":
                 rooms.append(room_from_edit(raw_edit))
