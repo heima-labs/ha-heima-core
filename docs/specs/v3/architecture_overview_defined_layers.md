@@ -4,7 +4,8 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-177 (planning `b740bedd` + CA4-177).
+**Reconciled through:** CA4-185 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+Layer 8/Layer 0 §4.7 details or process rules and need no map change).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
