@@ -613,8 +613,8 @@ def stage_fusion_candidates(
             )
         if type(rule.stability) is Stability and output_contract.kind != "boolean":
             raise ValueError("Directional Stability requires a boolean output contract")
-        validate_cooking_heat_source_contract(
-            rule.produces, rule.fusion_id, rule.where, output_contract
+        validate_cooking_heat_source_contract(  # exact Fusion pointers are set in R2
+            rule.produces, rule.fusion_id, rule.where, output_contract, paths=(None, "/where", None)
         )
         contracts[(rule.produces, rule.where)] = output_contract
     type_claims = tuple(

@@ -431,10 +431,17 @@ def stage_sensor_candidates(
             _physical_evidence(sensor, core_person=core_person)
         except StagingFailure as failure:
             raise failure.bind("layer2", "sensor", sensor.sensor_id) from failure
-        value_contract = derive_sensor_value_contract(sensor.sensor_input)
-        validate_cooking_heat_source_contract(
-            sensor.fact_type, sensor.sensor_id, sensor.where, value_contract
-        )
+        try:
+            value_contract = derive_sensor_value_contract(sensor.sensor_input)
+            validate_cooking_heat_source_contract(
+                sensor.fact_type,
+                sensor.sensor_id,
+                sensor.where,
+                value_contract,
+                paths=("/fact_type", "/where", "/mapping"),
+            )
+        except StagingFailure as failure:
+            raise failure.bind("layer2", "sensor", sensor.sensor_id) from failure
         if sensor.related_opening_id is not None:
             matched_opening = topology.by_opening_id.get(sensor.related_opening_id)
             if matched_opening is None:

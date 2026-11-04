@@ -9,6 +9,7 @@ from .mapping_interpretation import NO_DEFAULT, MappingInterpretation
 from .numeric_interpretation import BucketInterpretation, NumericInterpretation
 from .person_state_interpretation import PersonStateInterpretation
 from .sensor_input_staging import StagedSensorInput
+from .staging_error import StagingFailure
 
 
 def _categories(values: set[str]) -> FactValueContract:
@@ -23,7 +24,7 @@ def derive_sensor_value_contract(staged: StagedSensorInput) -> FactValueContract
     if type(interpretation) is NumericInterpretation:
         contract = staged.unit_contract
         if contract is None:
-            raise ValueError("Numeric Sensor has no staged unit contract")
+            raise StagingFailure("required", None, "Numeric Sensor has no staged unit contract")
         return FactValueContract("numeric", canonical_unit=contract.canonical_unit)
     if type(interpretation) is BucketInterpretation:
         return _categories({bucket.label for bucket in interpretation.buckets})
@@ -39,5 +40,7 @@ def derive_sensor_value_contract(staged: StagedSensorInput) -> FactValueContract
             return FactValueContract("boolean")
         if outputs and all(type(value) is str and value for value in outputs):
             return _categories(set(cast(list[str], outputs)))
-        raise ValueError("Mapping Sensor output has no valid CA4-154 value contract")
-    raise TypeError("Sensor has an unknown interpretation")
+        raise StagingFailure(
+            "invalid_value", "/mapping", "Mapping Sensor output has no valid CA4-154 value contract"
+        )
+    raise StagingFailure("unsupported", None, "Sensor has an unknown interpretation")

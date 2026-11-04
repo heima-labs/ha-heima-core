@@ -78,7 +78,10 @@ contract; a survivor that only changes the message text is equivalent. Survivors
 
 **Remaining R1 slices (one per session, in order):**
 - **R1b:** `actuator_staging.py` (24 sites), same acceptance.
-- **R1c:** `sensor_staging.py` (33 sites), same acceptance.
+- **R1c:** done (Claude, see `docs/v3/testing/R1C_STAGING_ERROR_EVIDENCE.md`). Found for R1d:
+  `stage_mapping_interpretation` still raises an untyped `ValueError`. For R2: the cooking
+  check's Fusion pointers are temporary `(None, "/where", None)`. Out of R1:
+  `_sensor_semantic_fingerprint`/`_categories` mutation gaps (28 survivors).
 - **R1d:** `change_set_staging.py` (29 sites) and both websocket adapters; the guard test that
   fails on any untyped `ValueError` reaching `validate_edit`/preview from the R1 validators.
 Then R2 (Fusion; then Routine, preview attribution and removal of the text heuristics).
