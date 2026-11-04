@@ -130,11 +130,9 @@ def stage_rooms(
             display = ha_area_names[area_id]
         name_key = _normalized_name(display, None).casefold()
         if name_key in names:
-            raise StagingFailure(
-                "duplicate",
-                "/display_name" if room.display_name is not None else None,
-                "Duplicate effective Room name",
-            ).bind("layer2", "room", room.room_id)
+            raise StagingFailure("duplicate", None, "Duplicate effective Room name").bind(
+                "layer2", "room", room.room_id
+            )  # CA4-180/S3: the form top, whether the name is explicit or from the HA area
         names.add(name_key)
         ids[room.room_id] = room
     result = object.__new__(StagedRoomInventory)

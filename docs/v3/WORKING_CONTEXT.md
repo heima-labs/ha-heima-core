@@ -40,7 +40,10 @@ already states the expected error tuple.
 **Resolved (Claude, 2026-11-04):** the first-start `_physical_fusion` stability decoder now
 reports `invalid_type` for a non-number and `out_of_range` with `{"min": 0}` for a non-positive
 or non-finite duration (CA4-180/S4, cited in `test_r2a_error_contract.py`). S1a resumes with its
-original scope (8 points, decoder correction excluded) in a fresh session.
+original scope (8 points, decoder correction excluded) in a fresh session. Also aligned with
+CA4-180/S3: a duplicate effective Room name now reports `field_path=None` (it reported
+`/display_name` for an explicit name). The stopped S1a patch is `/tmp/heima-s1a-stop.patch`; it
+applies cleanly on this HEAD.
 
 Spec digest (S1): Layer 8 §6.2 requires `add`/`replace`/`remove`,
 one edit per object in canonical order and an RFC-8785 definition fingerprint

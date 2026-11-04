@@ -79,11 +79,20 @@ def assert_failure(action, code, path, params=None, identity=None):
                 (Room("a", None, "A", 0), Room("b", None, "a", 0)), ha_area_names={}
             ),
             "duplicate",
-            "/display_name",
+            None,
+            {},
+        ),
+        (
+            lambda: stage_rooms(
+                (Room("a", "x", None, 0), Room("b", None, "x", 0)), ha_area_names={"x": "X"}
+            ),
+            "duplicate",
+            None,
             {},
         ),
     ],
 )
+@pytest.mark.spec("CA4-180/S3")
 def test_room_codes_paths_and_params(action, code, path, params):
     assert_failure(action, code, path, params)
 
@@ -193,7 +202,7 @@ def test_every_room_stage_failure_binds_the_offending_room():
             "/ha_area_id",
             "b",
         ),
-        ((Room("a", None, "A", 0), Room("b", None, "a", 0)), {}, "duplicate", "/display_name", "b"),
+        ((Room("a", None, "A", 0), Room("b", None, "a", 0)), {}, "duplicate", None, "b"),
         (
             (Room("a", "x", None, 0), Room("b", "y", None, 0)),
             {"x": "A", "y": "a"},
