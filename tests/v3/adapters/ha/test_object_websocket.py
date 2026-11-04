@@ -4,9 +4,16 @@ import json
 from types import SimpleNamespace
 
 from custom_components.heima.v3.adapters.ha import object_websocket
+from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview as stage_first_start_preview,
 )
+from custom_components.heima.v3.runtime.fusion_staging import (
+    DirectStrategy,
+    FactRef,
+    FusionRule,
+)
+from custom_components.heima.v3.runtime.person_staging import Person
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _routine_change_set,
     _stage_routine,
@@ -78,7 +85,11 @@ def _commands(monkeypatch, stored_composition=None, active_composition=None):
             stored_composition=stored_composition, active_composition=active_composition
         ),
     )
-    assert set(api.commands) == {"heima/v3/objects/list", "heima/v3/objects/get"}
+    assert set(api.commands) == {
+        "heima/v3/objects/list",
+        "heima/v3/objects/get",
+        "heima/v3/reactions/descriptors",
+    }
     return {name: handler for name, (_, handler) in api.commands.items()}, hass
 
 
@@ -179,3 +190,45 @@ def test_active_object_queries_read_staged_room_and_manifest_id(monkeypatch):
     sensor_definition = admin.results[2][1]["object"]["definition"]
     assert sensor_definition["$fields"]["fact_type"] == "occupancy.evidence.motion.motion"
     json.dumps(sensor_definition)
+
+
+def test_fusion_person_and_registered_descriptor_queries(monkeypatch):
+    living = Location("room", room_id="living")
+    fusion = FusionRule(
+        "physical_living",
+        (FactRef("occupancy.evidence.motion.motion", living),),
+        DirectStrategy(),
+        "occupancy.physical",
+        living,
+    )
+    person = Person("ha-person", "resident", "ha-user")
+    active = SimpleNamespace(
+        records=(),
+        registry=SimpleNamespace(
+            fusions=SimpleNamespace(by_id={"physical_living": fusion}),
+            persons=SimpleNamespace(by_person_id={"ha-person": person}),
+        ),
+        producers=SimpleNamespace(manifest=SimpleNamespace(composed_generation_id="generation")),
+    )
+    commands, hass = _commands(monkeypatch, active_composition=active)
+    admin = _Connection()
+    commands["heima/v3/objects/list"](hass, admin, {"id": 30, "object_kind": "fusion_rule"})
+    commands["heima/v3/objects/get"](
+        hass, admin, {"id": 31, "object_kind": "person", "object_id": "ha-person"}
+    )
+    commands["heima/v3/reactions/descriptors"](hass, admin, {"id": 32})
+    assert admin.results[0][1]["objects"][0]["object_id"] == "physical_living"
+    assert admin.results[1][1]["object"]["definition"]["$fields"]["household_role"] == "resident"
+    descriptors = admin.results[2][1]["descriptors"]
+    assert len(descriptors) == 1
+    assert descriptors[0]["reaction_descriptor_id"] == "routine.actuation_bundle"
+    assert descriptors[0]["version"] == "1"
+    assert descriptors[0]["max_actuation_members"] == 8
+    assert descriptors[0]["legal_action_intents"] == ["light_state"]
+    json.dumps(descriptors)
+    descriptors[0]["permitted_direct_envelope"]["axes"].append("tampered")
+    commands["heima/v3/reactions/descriptors"](hass, admin, {"id": 34})
+    assert admin.results[3][1]["descriptors"][0]["permitted_direct_envelope"]["axes"] == []
+    user = _Connection(admin=False)
+    commands["heima/v3/reactions/descriptors"](hass, user, {"id": 33})
+    assert user.errors[0][:2] == (33, "unauthorized")

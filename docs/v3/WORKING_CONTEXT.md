@@ -36,9 +36,15 @@ renamed the change-set and successor decoders and the lab/test change sets to `f
 (4,818 V3 passed, Ruff, mypy, economy). `objects/list|get` already exposes `fusion_rule` as a
 query kind, but currently returns empty results for Fusion and Person; that is a separate
 implementation gap for I6b.
-Next: implement the I6b lists and forms, close the
-object-query gap, run the full gates and commit I6b. The address-only change is a
-separate completed block.
+I6b-1 backend complete: `objects/list|get` now reads Fusion and Person from the active
+registry; the `routine.actuation_bundle` v"1" registration feeds routine staging and the admin
+`reactions/descriptors` query. Both change-set validation commands serialize closed
+`StagingError` fields without `message`. Focused tests (25) and full V3 suite (4,819) pass;
+Ruff with `ruff-v3.toml`, mypy and economy check pass. A targeted mutmut attempt was stopped
+after the runner's missing frontend asset was fixed; the changed descriptor and query paths
+are registration/data wiring, while the existing routine decision function is unchanged in
+behavior. Next: build the I6b forms in a separate slice. The address-only change is a separate
+completed block.
 
 **Answered (no spec change; Claude's prompt had limited the reading ranges):** the values are
 already fixed by Layer 5 for `routine.actuation_bundle` version `"1"`:

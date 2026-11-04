@@ -4,7 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from custom_components.heima.v3.adapters.ha import change_set_snapshot, change_set_websocket
+from custom_components.heima.v3.adapters.ha import (
+    change_set_snapshot,
+    change_set_websocket,
+)
 
 
 class _Connection:
@@ -105,7 +108,16 @@ async def test_room_add_uses_real_stager_and_ha_area_snapshot(monkeypatch):
     )
     assert connection.results == [(1, {"errors": []})]
     await handler(hass, connection, _request(2, _room_edit(ha_area_id="missing")))
-    assert "absent" in connection.results[1][1]["errors"][0]["message"]
+    assert connection.results[1][1]["errors"] == [
+        {
+            "owner_layer": "layer2",
+            "object_kind": "room",
+            "object_id": "living",
+            "field_path": "/ha_area_id",
+            "code": "unknown_reference",
+            "params": {},
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -113,7 +125,8 @@ async def test_invalid_room_shape_and_non_admin_reject_before_staging(monkeypatc
     handler, hass = _registered(monkeypatch)
     admin = _Connection()
     await handler(hass, admin, _request(3, _room_edit(floor=True)))
-    assert "field type" in admin.results[0][1]["errors"][0]["message"]
+    assert admin.results[0][1]["errors"][0]["code"] == "invalid_type"
+    assert admin.results[0][1]["errors"][0]["field_path"] == "/floor"
     user = _Connection(admin=False)
     await handler(hass, user, _request(4, _room_edit()))
     assert user.errors[0][:2] == (4, "unauthorized")
@@ -154,4 +167,5 @@ async def test_sensor_edit_is_validated_with_room_added_in_same_session(monkeypa
     await handler(hass, connection, _request(6, sensor, edits=[room, sensor]))
     assert connection.results == [(6, {"errors": []})]
     await handler(hass, connection, _request(7, sensor, edits=[sensor]))
-    assert "room is not registered" in connection.results[1][1]["errors"][0]["message"]
+    assert connection.results[1][1]["errors"][0]["code"] == "unknown_reference"
+    assert connection.results[1][1]["errors"][0]["object_kind"] == "sensor"

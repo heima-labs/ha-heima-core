@@ -5,6 +5,7 @@ from typing import Protocol, TypedDict, cast
 
 from ...runtime.change_set_preview import stage_change_set_preview
 from ...runtime.change_set_staging import decode_change_set, stage_change_set
+from ...runtime.staging_error import failing_edit, staging_error_for_failure
 from ...runtime.successor_change_set import decode_successor_change_set
 from ...storage.read_composed_generation import StoredLayerDefinition
 from .binding_reader import HAStateRegistry
@@ -43,7 +44,9 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
     async def validate_edit(_hass: object, connection: _Connection, message: _Message) -> None:
         if runtime.stored_composition is not None and runtime.active_composition is None:
             connection.send_error(
-                message["id"], "not_ready", "Committed configuration has not been restaged"
+                message["id"],
+                "not_ready",
+                "Committed configuration has not been restaged",
             )
             return
         try:
@@ -79,14 +82,10 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                     base_composed_generation_id=active.producers.manifest.composed_generation_id,
                 )
         except (TypeError, ValueError) as error:
-            edit = message["edit"]
-            reference = (
-                {"object_kind": edit.get("object_kind"), "object_id": edit.get("object_id")}
-                if type(edit) is dict
-                else {}
-            )
+            edit = failing_edit(message["change_set"], error) or message["edit"]
             connection.send_result(
-                message["id"], {"errors": [{**reference, "message": str(error)}]}
+                message["id"],
+                {"errors": [staging_error_for_failure(error, edit).as_dict()]},
             )
             return
         connection.send_result(message["id"], {"errors": []})
@@ -94,6 +93,10 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
     websocket_api.async_register_command(
         hass,
         websocket_api.websocket_command(
-            {"type": "heima/v3/change_set/validate_edit", "edit": dict, "change_set": dict}
+            {
+                "type": "heima/v3/change_set/validate_edit",
+                "edit": dict,
+                "change_set": dict,
+            }
         )(websocket_api.require_admin(websocket_api.async_response(validate_edit))),
     )

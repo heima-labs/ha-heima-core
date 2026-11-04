@@ -7,6 +7,7 @@ from typing import Protocol, TypedDict, cast
 from ...contracts.canonical_json import canonical_json_bytes
 from ...runtime.change_set_preview import stage_change_set_preview
 from ...runtime.change_set_staging import decode_change_set, stage_change_set
+from ...runtime.staging_error import failing_edit, staging_error_for_failure
 from ...runtime.successor_change_set import decode_successor_change_set
 from ...storage.read_composed_generation import StoredLayerDefinition
 from .binding_reader import HAStateRegistry
@@ -38,7 +39,9 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
     async def preview(_hass: object, connection: _Connection, message: _Message) -> None:
         if runtime.stored_composition is not None and runtime.active_composition is None:
             connection.send_error(
-                message["id"], "not_ready", "Committed configuration has not been restaged"
+                message["id"],
+                "not_ready",
+                "Committed configuration has not been restaged",
             )
             return
         try:
@@ -74,7 +77,16 @@ def register_preview_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                 )
             )
         except (TypeError, ValueError) as error:
-            connection.send_result(message["id"], {"errors": [{"message": str(error)}]})
+            connection.send_result(
+                message["id"],
+                {
+                    "errors": [
+                        staging_error_for_failure(
+                            error, failing_edit(message["change_set"], error)
+                        ).as_dict()
+                    ]
+                },
+            )
             return
         connection.send_result(
             message["id"],

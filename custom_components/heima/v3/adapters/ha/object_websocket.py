@@ -3,9 +3,10 @@
 import json
 from collections.abc import Mapping
 from importlib import import_module
-from typing import Protocol, TypedDict
+from typing import Protocol, TypedDict, cast
 
 from ...runtime.change_set_preview import ChangeSetPreview
+from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
 from ...runtime.registry_definition_fingerprint import project_registry_definition
 from .startup import HAStartupRuntime
 
@@ -76,6 +77,10 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
         definitions = registry.topology.by_opening_id
     elif kind == "sensor":
         definitions = registry.sensors.by_id
+    elif kind == "fusion_rule":
+        definitions = registry.fusions.by_id
+    elif kind == "person":
+        definitions = registry.persons.by_person_id
     elif kind == "actuator":
         definitions = registry.actuators.by_id
     else:
@@ -149,6 +154,20 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             },
         )
 
+    def reaction_descriptors(
+        _hass: object, connection: _Connection, message: dict[str, object]
+    ) -> None:
+        connection.send_result(
+            cast(int, message["id"]),
+            {
+                "descriptors": [
+                    descriptor.admin_projection()
+                    for descriptor in REGISTERED_REACTION_DESCRIPTORS
+                    if "admin_direct" in descriptor.authoring_modes
+                ]
+            },
+        )
+
     websocket_api.async_register_command(
         hass,
         websocket_api.websocket_command({"type": "heima/v3/objects/list", "object_kind": str})(
@@ -160,4 +179,10 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         websocket_api.websocket_command(
             {"type": "heima/v3/objects/get", "object_kind": str, "object_id": str}
         )(websocket_api.require_admin(get_object)),
+    )
+    websocket_api.async_register_command(
+        hass,
+        websocket_api.websocket_command({"type": "heima/v3/reactions/descriptors"})(
+            websocket_api.require_admin(reaction_descriptors)
+        ),
     )

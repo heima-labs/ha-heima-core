@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from ..contracts.timing import Window
 
 LIGHT_POWER_OFF_DELAY_PERMISSION = "light_state.power_off.room_vacancy_return_delay.v1"
+LIGHT_STATE_ACTION_INTENT = "light_state"
 ROOM_VACANCY_RETURN_DELAY = "room_vacancy_return_delay"
 MAX_LIGHT_POWER_OFF_DELAY = Window(3600)
 
@@ -26,7 +27,7 @@ def translate_light_state(
 ) -> LightStateTranslation:
     """Compile one semantic intent without accepting a caller-supplied HA command."""
     if (action_intent, channel_kind, actuation_adapter_id) != (
-        "light_state",
+        LIGHT_STATE_ACTION_INTENT,
         "light",
         "ha_light_v1",
     ):

@@ -12,6 +12,7 @@ from ..contracts.timing import LearnedWindow, Window
 from ..storage.read_composed_generation import StoredLayerDefinition
 from ..storage.sqlite_composed_generation import StagedLayerRecord, stage_layer_record
 from .light_state_translation import light_delay_permission, translate_light_state
+from .reaction_descriptors import ROUTINE_ACTUATION_BUNDLE
 from .registry_candidate import RegistryCandidate
 from .semantic_static_candidate import StagedSemanticStaticCandidate
 
@@ -103,8 +104,8 @@ def stage_routine_reactions(
             "Direct routine Reaction",
         )
         if (row["reaction_descriptor_id"], row["reaction_descriptor_version"]) != (
-            "routine.actuation_bundle",
-            "1",
+            ROUTINE_ACTUATION_BUNDLE.reaction_descriptor_id,
+            ROUTINE_ACTUATION_BUNDLE.version,
         ):
             raise ValueError("Unsupported direct Reaction descriptor")
         subject = _room(row["subject"], "Reaction subject")
@@ -115,10 +116,7 @@ def stage_routine_reactions(
             raise ValueError("Routine Reaction needs a staged guard profile")
         if profiles[profile_id][0] != subject:
             raise ValueError("Routine guard profile subject differs from Reaction")
-        if row["canonical_envelope"] != {
-            "axes": [],
-            "supported_cells": [{"axis_values": [], "support": None, "calibrated": None}],
-        }:
+        if row["canonical_envelope"] != ROUTINE_ACTUATION_BUNDLE.permitted_direct_envelope:
             raise ValueError("Routine needs the zero-axis empty-key envelope")
         trigger = _record(row["trigger"], _TRIGGER_FIELDS, "Routine trigger")
         trigger_where = _room(trigger["where"], "Routine trigger Location")
@@ -132,7 +130,10 @@ def stage_routine_reactions(
         ):
             raise ValueError("Routine trigger needs a staged room occupancy transition")
         members = row["bundle"]
-        if type(members) is not list or not 1 <= len(members) <= 8:
+        if (
+            type(members) is not list
+            or not 1 <= len(members) <= ROUTINE_ACTUATION_BUNDLE.max_actuation_members
+        ):
             raise ValueError("Routine bundle needs between one and eight members")
         path = row["timing_path_id"]
         maximum = row["maximum_delay_seconds"]
@@ -140,7 +141,7 @@ def stage_routine_reactions(
             if maximum is not None:
                 raise ValueError("Immediate routine cannot declare a delay maximum")
         elif (
-            path != "room_vacancy_return_delay"
+            path not in ROUTINE_ACTUATION_BUNDLE.delay_timer_paths
             or len(members) != 1
             or (trigger["from_value"], trigger["to_value"]) != ("present", "absent")
             or type(maximum) not in (int, float)
@@ -192,7 +193,9 @@ def stage_routine_reactions(
                 None
                 if path is None
                 else light_delay_permission(
-                    translated, timing_path_id=path, maximum_seconds=cast(float, maximum)
+                    translated,
+                    timing_path_id=path,
+                    maximum_seconds=cast(float, maximum),
                 )
             )
             compiled.append(

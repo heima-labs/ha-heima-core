@@ -4,7 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from custom_components.heima.v3.adapters.ha import change_set_snapshot, preview_websocket
+from custom_components.heima.v3.adapters.ha import (
+    change_set_snapshot,
+    preview_websocket,
+)
 
 
 class _Connection:
@@ -67,7 +70,9 @@ def _room_change_set():
 
 
 @pytest.mark.asyncio
-async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(monkeypatch):
+async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
+    monkeypatch,
+):
     api = _WebsocketAPI()
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
 
@@ -90,6 +95,35 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(m
     assert len(result["impact"]["candidate_layers"]) == 5
     assert len(result["impact_fingerprint"]) == 64
     assert result["changes"][0]["fields"]["floor"] == {"old": None, "new": 0}
+
+    invalid = _room_change_set()
+    invalid["edits"][0]["payload"]["floor"] = True
+    await api.handler(hass, admin, {"id": 3, "change_set": invalid})
+    assert admin.results[1] == (
+        3,
+        {
+            "errors": [
+                {
+                    "owner_layer": "layer2",
+                    "object_kind": "room",
+                    "object_id": "living",
+                    "field_path": "/floor",
+                    "code": "invalid_type",
+                    "params": {},
+                }
+            ]
+        },
+    )
+
+    two_rooms = _room_change_set()
+    other = _room_change_set()["edits"][0]
+    other["object_id"] = "study"
+    other["payload"]["room_id"] = "study"
+    other["payload"]["display_name"] = "Study"
+    other["payload"]["floor"] = True
+    two_rooms["edits"].append(other)
+    await api.handler(hass, admin, {"id": 4, "change_set": two_rooms})
+    assert admin.results[2][1]["errors"][0]["object_id"] == "study"
 
     user = _Connection(admin=False)
     await api.handler(hass, user, {"id": 2, "change_set": _room_change_set()})
