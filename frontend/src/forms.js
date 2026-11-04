@@ -1,0 +1,128 @@
+export const formKinds = Object.freeze({
+  house: ['room'],
+  devices: ['sensor', 'actuator', 'fusion_rule'],
+  people: ['person'],
+  automations: ['guard_profile', 'reaction'],
+});
+
+const identityField = Object.freeze({
+  room: 'room_id', sensor: 'sensor_id', actuator: 'actuator_id',
+  fusion_rule: 'fusion_id', person: 'ha_person_id',
+});
+
+export const numericNullableFields = Object.freeze(['to_true', 'to_false',
+  'unavailable_grace', 'maximum_delay_seconds', 'minimum_delay_seconds',
+  'seed_delay_seconds', 'support']);
+
+export function ownerLayer(kind) {
+  return kind === 'reaction' || kind === 'guard_profile' ? 'layer5' : 'layer2';
+}
+
+export function newPayload(kind, descriptor) {
+  const room = {scope: 'room', room_id: ''};
+  switch (kind) {
+    case 'room': return {room_id: '', ha_area_id: null, display_name: '', floor: 0, enclosure: 'interior'};
+    case 'sensor': return {
+      sensor_id: '', entity_id: '', where: room, fact_type: '', mapping: {on: true, off: false},
+      default: false, physical_evidence_admission: 'immediate', correlation_group: '',
+      recovery_observation: 'observed',
+    };
+    case 'actuator': return {
+      actuator_id: '', entity_id: '', where: room,
+      hold_duration: 1800,
+      channels: [{controlled_channel: 'on_off', channel_kind: 'light',
+        observable_state_contract_id: 'light_state_v1', actuation_adapter_id: 'ha_light_v1',
+        hold_scope: 'channel'}],
+    };
+    case 'fusion_rule': return {
+      fusion_id: '', inputs: [{fact_type: '', where: room}],
+      configuration: {bindings: [{input_index: 0, role: 'primary', true_weight: 1,
+        false_weight: 1, required_for_false: true}], true_threshold: 1, false_threshold: 1},
+      where: room, stability: {to_true: null, to_false: null, unavailable_grace: null},
+    };
+    case 'person': return {ha_person_id: '', household_role: 'resident', ha_user_id: null};
+    case 'guard_profile': return {subject: room, bindings: [{capability_id: 'occupancy',
+      version: '1', fact_type: 'occupancy', where: {scope: 'casa', room_id: null},
+      pass_value: 'present'}]};
+    case 'reaction':
+      if (!descriptor) return null;
+      return {
+        reaction_descriptor_id: descriptor.reaction_descriptor_id,
+        reaction_descriptor_version: descriptor.version,
+        subject: room,
+        trigger: {kind: 'state_transition', fact_type: 'occupancy', where: structuredClone(room),
+          from_value: 'absent', to_value: 'present'},
+        canonical_envelope: structuredClone(descriptor.permitted_direct_envelope),
+        bundle: [{actuator_id: '', controlled_channel: 'on_off',
+          action_intent: descriptor.legal_action_intents[0], parameters: {power: true}}],
+        guard_profile_id: '', timing_path_id: null, maximum_delay_seconds: null,
+      };
+    default: return null;
+  }
+}
+
+export function makeEdit(kind, objectId, payload) {
+  return {owner_layer: ownerLayer(kind), object_kind: kind, object_id: objectId,
+    operation: 'add', expected_fingerprint: null, payload};
+}
+
+export function objectIdFor(kind, payload, requestedId = '') {
+  return identityField[kind] ? payload[identityField[kind]] : requestedId;
+}
+
+export function setPayloadField(payload, path, raw) {
+  const result = structuredClone(payload);
+  const parts = path.slice(1).split('/');
+  let parent = result;
+  for (const part of parts.slice(0, -1)) parent = parent[part];
+  const key = parts.at(-1);
+  const previous = parent[key];
+  parent[key] = typeof previous === 'boolean' ? raw === 'true'
+    : typeof previous === 'number' ? raw === '' ? null : Number(raw)
+      : previous === null ? raw === '' ? null : numericNullableFields.includes(key) ? Number(raw) : raw
+        : raw;
+  if (key === 'scope' && Object.hasOwn(parent, 'room_id')) {
+    if (raw === 'casa') parent.room_id = null;
+    else if (raw === 'room' && parent.room_id === null) parent.room_id = '';
+  }
+  if (parts[0] === 'subject' && result.trigger) {
+    result.trigger.where = structuredClone(result.subject);
+  }
+  if (path === '/timing_path_id') {
+    if (raw) {
+      result.minimum_delay_seconds ??= null;
+      result.seed_delay_seconds ??= null;
+      result.trigger.from_value = 'present';
+      result.trigger.to_value = 'absent';
+    } else {
+      result.timing_path_id = null;
+      delete result.minimum_delay_seconds;
+      delete result.seed_delay_seconds;
+      result.maximum_delay_seconds = null;
+    }
+  }
+  return result;
+}
+
+export function putEdit(edits, edit) {
+  const key = item => [item.owner_layer, item.object_kind, item.object_id].join('\0');
+  return [...edits.filter(item => key(item) !== key(edit)), edit]
+    .sort((left, right) => key(left) < key(right) ? -1 : key(left) > key(right) ? 1 : 0);
+}
+
+export function changeSet(base, edits) {
+  return {base_composed_generation_id: base, edits};
+}
+
+export function commonGeneration(responses) {
+  const generation = responses[0]?.composed_generation_id;
+  if (generation === undefined || responses.some(response =>
+    response.composed_generation_id !== generation)) {
+    throw new Error('Inconsistent object query generation');
+  }
+  return generation;
+}
+
+export function fieldErrors(errors, path) {
+  return errors.filter(error => error.field_path === path);
+}
