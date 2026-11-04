@@ -32,9 +32,11 @@ from the base generation (`None` for add). §6.4 and Layer 0 §4.7 compare the
 active base even for empty impact. Layer 8 §11 applies each first-start step
 as an ordinary change set. No specification ambiguity was found in this check.
 
-Next action: have Claude/developer re-scope S1 into reviewable slices or
-explicitly approve the measured 11-pair scope in a new session; then resume
-implementation and the full gates. S2a follows completed S1.
+Re-scoped by the developer (2026-11-04; the prompt's 5-pair threshold was Claude's error,
+it counted kinds): **S1a** = `add` for the five kinds (5 pairs) with Actuator/Person base
+inventories and the offline §11 step sequence; **S1b** = `replace` for Sensor, Fusion,
+Actuator, Person and `remove` for Actuator, Person (6 pairs). See `DEVELOPMENT_PLAN.md` §I6.
+Next: **S1a** in a fresh session.
 
 ## Previous slice — I6b-2 complete (2026-11-04)
 
@@ -76,7 +78,7 @@ developer.
 touched CA4 table only through a planning commit by Claude. Informational for S1 and S2.
 
 **Approved order:**
-S1 → S2a → S2b → S3 → I6c → I6d → I6e → CF → I7.
+S1a → S1b → S2a → S2b → S3 → I6c → I6d → I6e → CF → I7.
 
 ## Relevant decisions and limits
 
