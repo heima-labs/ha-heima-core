@@ -15,7 +15,19 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — S1a done (2026-11-04)
+## Current slice — S1b done (2026-11-04)
+
+S1b adds Sensor, Fusion and Actuator replace and Actuator remove; Person replace/remove stay
+`unsupported` until S1c. Replace reuses the first-start decoders with the payload id check, base
+existence and exact expected fingerprint. A Layer-2 dependent rejects the candidate bound to the
+dependent (Layer 2 §2.5; Sensor removal under a Fusion gives `unknown_reference`
+`/inputs/0/fact_type` with `reference_kind=state_producer`); a Layer-5 Reaction using an Actuator
+stays rejected by the unbound restage failure until IMa/IMb. Codex wrote the change; Claude
+finished it (formatting with `ruff-v3.toml`, gates, mutation). Known pre-existing inconsistency:
+a null payload gives `required` from the Actuator decoder and `invalid_type` from Sensor/Fusion.
+Next: **S1c** (Person replace/remove with the D-S1-1 consent-authority rejection).
+
+## Previous slice — S1a done (2026-11-04)
 
 Successor `add` decodes Room, Sensor, Fusion, Actuator and Person with the first-start
 decoders. It rejects non-null expected fingerprints, mismatched payload ids, ids already

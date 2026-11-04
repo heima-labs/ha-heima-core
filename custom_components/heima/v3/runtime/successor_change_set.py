@@ -33,7 +33,7 @@ def _fingerprint(value: object) -> str:
 def decode_successor_change_set(
     change_set: object, active: ChangeSetPreview, *, target_edit: object | None = None
 ) -> DecodedChangeSet:
-    """Support five Layer-2 adds, Room replace, and Room/Sensor/Fusion removal.
+    """Decode supported Layer-2 adds, replacements, and removals.
 
     The complete candidate still passes every Layer-2 and composed-generation
     validator. Unsupported edits are rejected instead of silently dropping a
@@ -102,10 +102,8 @@ def decode_successor_change_set(
             raise StagingFailure(
                 "unsupported", "/object_kind", "Unsupported successor edit kind"
             ).bind_edit(raw)
-        if (
-            operation not in ("add", "remove", "replace")
-            or (operation != "add" and kind in ("actuator", "person"))
-            or (operation == "replace" and kind != "room")
+        if operation not in ("add", "remove", "replace") or (
+            operation != "add" and kind == "person"
         ):
             raise StagingFailure(
                 "unsupported", "/operation", "Unsupported successor edit operation"
@@ -128,9 +126,24 @@ def decode_successor_change_set(
                 raise StagingFailure(
                     "invalid_value", None, "An add has no expected fingerprint"
                 ).bind_edit(raw)
+        elif previous is None:
+            raise StagingFailure(
+                "unknown_reference",
+                "/object_id",
+                "Successor edit targets an absent object",
+            ).bind_edit(raw)
+        if operation != "add" and raw["expected_fingerprint"] != _fingerprint(previous):
+            raise StagingFailure(
+                "conflict",
+                "/expected_fingerprint",
+                "Successor edit has a stale object fingerprint",
+            ).bind_edit(raw)
+        if operation in ("add", "replace"):
             try:
                 if kind == "room":
-                    replacement = room_from_edit(raw)
+                    replacement = room_from_edit(
+                        {**raw, "operation": "add", "expected_fingerprint": None}
+                    )
                 else:
                     replacement = {
                         "sensor": _sensor,
@@ -151,7 +164,7 @@ def decode_successor_change_set(
                         "/" + id_field,
                         "Edit id differs from its definition",
                     )
-                if previous is not None:
+                if operation == "add" and previous is not None:
                     raise StagingFailure(
                         "duplicate",
                         None if kind == "actuator" else "/" + id_field,
@@ -160,22 +173,7 @@ def decode_successor_change_set(
             except StagingFailure as failure:
                 raise failure.bind_edit(raw) from failure
             inventory[object_id] = replacement
-        elif previous is None:
-            raise StagingFailure(
-                "unknown_reference",
-                "/object_id",
-                "Successor edit targets an absent object",
-            ).bind_edit(raw)
-        if operation != "add" and raw["expected_fingerprint"] != _fingerprint(previous):
-            raise StagingFailure(
-                "conflict",
-                "/expected_fingerprint",
-                "Successor edit has a stale object fingerprint",
-            ).bind_edit(raw)
-        if operation == "replace":
-            replacement = room_from_edit({**raw, "operation": "add", "expected_fingerprint": None})
-            inventory[object_id] = replacement
-        elif operation == "remove":
+        else:
             replacement = None
             if raw["payload"] is not None:
                 raise StagingFailure(

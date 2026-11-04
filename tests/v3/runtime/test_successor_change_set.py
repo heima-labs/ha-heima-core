@@ -35,6 +35,8 @@ from custom_components.heima.v3.storage.sqlite_composed_generation import (
 )
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _physical_room_change_set,
+    _routine_change_set,
+    _stage_routine,
     _states,
     stage_first_start_change_set,
 )
@@ -109,6 +111,40 @@ def _payload(kind, original):
     if kind == "actuator":
         return next(e["payload"] for e in lab_change_set()["edits"] if e["object_kind"] == kind)
     return next(e["payload"] for e in original["edits"] if e["object_kind"] == kind)
+
+
+def _base_with_actuator():
+    original = _physical_room_change_set()
+    original["edits"] = [item for item in original["edits"] if item["object_kind"] != "opening"]
+    return stage_change_set_preview(
+        stage_first_start_change_set(original, area_names={}, states=_states())
+    ), original
+
+
+def _s1b_case(kind, operation):
+    base, original = _base_with_actuator() if kind == "actuator" else _base()
+    object_id = {
+        "sensor": "motion",
+        "fusion_rule": "living_physical",
+        "actuator": "lamp",
+    }[kind]
+    previous = getattr(
+        base.registry,
+        {"sensor": "sensors", "fusion_rule": "fusions", "actuator": "actuators"}[kind],
+    ).by_id[object_id]
+    payload = copy.deepcopy(
+        next(e["payload"] for e in original["edits"] if e["object_kind"] == kind)
+    )
+    if operation == "replace":
+        if kind == "sensor":
+            payload["correlation_group"] = "pir-updated"
+        elif kind == "fusion_rule":
+            payload["stability"]["to_false"] = 0.08
+        else:
+            payload["hold_duration"] = 60
+    else:
+        payload = None
+    return base, original, _edit(kind, object_id, previous, operation, payload)
 
 
 def _assert_failure(base, edit, code, path, params=None):
@@ -237,8 +273,6 @@ def test_successor_actuator_add_rejects_invalid_hold_scope_at_field():
 @pytest.mark.parametrize(
     ("kind", "operation"),
     (
-        ("actuator", "replace"),
-        ("actuator", "remove"),
         ("person", "replace"),
         ("person", "remove"),
         ("room", "unsupported_operation"),
@@ -246,7 +280,10 @@ def test_successor_actuator_add_rejects_invalid_hold_scope_at_field():
 )
 def test_successor_rejects_operations_outside_this_slice(kind, operation):
     base, original = _base()
-    edit = {**_add(kind, "new_" + kind, _payload(kind, original)), "operation": operation}
+    edit = {
+        **_add(kind, "new_" + kind, _payload(kind, original)),
+        "operation": operation,
+    }
     _assert_failure(base, edit, "unsupported", "/operation")
 
 
@@ -290,6 +327,182 @@ def test_successor_add_payload_mutations_never_escape_unbound(kind):
             except Exception as error:  # noqa: BLE001 - guard catches escaped decoder errors
                 pytest.fail(f"untyped {type(error).__name__}: {kind} {pointer} {replacement}")
     assert tried > 10
+
+
+_S1B_PAIRS = (
+    ("sensor", "replace"),
+    ("fusion_rule", "replace"),
+    ("actuator", "replace"),
+    ("actuator", "remove"),
+)
+
+
+@pytest.mark.parametrize(("kind", "operation"), _S1B_PAIRS)
+@pytest.mark.asyncio
+async def test_successor_s1b_commits_updated_inventory(kind, operation, tmp_path):
+    base, original, edit = _s1b_case(kind, operation)
+    runtime = await start_ha_runtime(tmp_path / "s1b.sqlite3")
+    try:
+        first = await runtime.commit_first_start(
+            base,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint=fingerprint_change_set(original),
+            reviewed_fingerprint=base.impact.fingerprint,
+        )
+        request = {
+            "base_composed_generation_id": first.composed_generation_id,
+            "edits": [edit],
+        }
+        decoded = decode_successor_change_set(request, runtime.active_composition)
+        candidate = stage_change_set_preview(
+            _stage(decoded),
+            stored_layer5=base.records[3],
+            base_composed_generation_id=first.composed_generation_id,
+        )
+        committed = await runtime.commit_successor(
+            candidate,
+            base_composed_generation_id=first.composed_generation_id,
+            actor_ref="admin",
+            operation_id="s1b-" + kind + "-" + operation,
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=candidate.impact.fingerprint,
+        )
+        assert committed.previous_composed_generation_id == first.composed_generation_id
+        inventory = getattr(
+            runtime.active_composition.registry,
+            {"sensor": "sensors", "fusion_rule": "fusions", "actuator": "actuators"}[kind],
+        ).by_id
+        if operation == "remove":
+            assert edit["object_id"] not in inventory
+        else:
+            expected = getattr(
+                candidate.registry,
+                {
+                    "sensor": "sensors",
+                    "fusion_rule": "fusions",
+                    "actuator": "actuators",
+                }[kind],
+            ).by_id[edit["object_id"]]
+            assert inventory[edit["object_id"]] == expected
+            assert _fingerprint(inventory[edit["object_id"]]) != edit["expected_fingerprint"]
+        assert decoded.changes[0]["operation"] == operation
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.parametrize(("kind", "operation"), _S1B_PAIRS)
+def test_successor_s1b_rejections_are_typed_and_bound(kind, operation):
+    base, _original, edit = _s1b_case(kind, operation)
+    _assert_failure(
+        base,
+        {**edit, "expected_fingerprint": "stale"},
+        "conflict",
+        "/expected_fingerprint",
+    )
+    absent = {**edit, "object_id": "absent"}
+    _assert_failure(base, absent, "unknown_reference", "/object_id")
+    if operation == "replace":
+        mismatch = {
+            **edit,
+            "payload": {**edit["payload"], _ID_FIELDS[kind]: "different"},
+        }
+        _assert_failure(base, mismatch, "conflict", "/" + _ID_FIELDS[kind])
+        _assert_failure(
+            base,
+            {**edit, "payload": None},
+            "required" if kind == "actuator" else "invalid_type",
+            None,
+        )
+    else:
+        _assert_failure(
+            base,
+            {**edit, "payload": {"actuator_id": "lamp"}},
+            "invalid_value",
+            "/payload",
+        )
+
+
+@pytest.mark.parametrize("kind", ("sensor", "fusion_rule", "actuator"))
+def test_successor_replace_payload_mutations_never_escape_unbound(kind):
+    base, _original, seed = _s1b_case(kind, "replace")
+    tried = 0
+    for pointer in _payload_pointers(seed["payload"]):
+        for replacement in (None, 7, [], {}):
+            edit = copy.deepcopy(seed)
+            *parents, last = pointer.strip("/").split("/")
+            target = edit["payload"]
+            for part in parents:
+                target = target[int(part)] if isinstance(target, list) else target[part]
+            target[int(last) if isinstance(target, list) else last] = replacement
+            tried += 1
+            try:
+                decode_successor_change_set(
+                    {
+                        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+                        "edits": [edit],
+                    },
+                    base,
+                )
+            except StagingFailure as failure:
+                assert (
+                    failure.owner_layer,
+                    failure.object_kind,
+                    failure.object_id,
+                ) == ("layer2", kind, edit["object_id"]), (kind, pointer, replacement)
+            except Exception as error:  # noqa: BLE001 - guard catches escaped decoder errors
+                pytest.fail(f"untyped {type(error).__name__}: {kind} {pointer} {replacement}")
+    assert tried > 10
+
+
+def test_successor_sensor_remove_leaves_fusion_failure_bound_to_fusion():
+    base, _original = _base()
+    edit = _edit("sensor", "motion", base.registry.sensors.by_id["motion"], "remove", None)
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    decoded = decode_successor_change_set(request, base)
+    with pytest.raises(StagingFailure) as caught:
+        _stage(decoded)
+    failure = caught.value
+    assert (failure.code, failure.field_path, failure.params) == (
+        "unknown_reference",
+        "/inputs/0/fact_type",
+        {"reference_kind": "state_producer"},
+    )
+    assert (failure.owner_layer, failure.object_kind, failure.object_id) == (
+        "layer2",
+        "fusion_rule",
+        "living_physical",
+    )
+
+
+def test_successor_actuator_remove_leaves_reaction_restage_failure_unbound():
+    base = _stage_routine(_routine_change_set())
+    edit = _edit("actuator", "lamp", base.registry.actuators.by_id["lamp"], "remove", None)
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    decoded = decode_successor_change_set(request, base)
+    with pytest.raises(StagingFailure) as caught:
+        stage_change_set_preview(
+            _stage(decoded),
+            stored_layer5=base.records[3],
+            base_composed_generation_id=request["base_composed_generation_id"],
+        )
+    failure = caught.value
+    assert (failure.code, failure.field_path, failure.params) == (
+        "unknown_reference",
+        None,
+        {"reference_kind": "actuator"},
+    )
+    assert (failure.owner_layer, failure.object_kind, failure.object_id) == (
+        None,
+        None,
+        None,
+    )
 
 
 @pytest.mark.spec("CA4-167/S4")
@@ -504,8 +717,7 @@ def test_successor_requires_canonical_unique_edits_and_null_remove_payload():
         decode_successor_change_set(request, base)
     sensor = base.registry.sensors.by_id["motion"]
     request["edits"] = [_edit("sensor", "motion", sensor, "replace", None)]
-    with pytest.raises(ValueError, match="operation"):
-        decode_successor_change_set(request, base)
+    _assert_failure(base, request["edits"][0], "invalid_type", None)
 
 
 def test_unreferenced_room_sensor_fusion_removal_drops_room_occupancy_entity_key():
