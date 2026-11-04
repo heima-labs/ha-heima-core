@@ -15,6 +15,7 @@ from .change_set_preview import ChangeSetPreview
 from .change_set_staging import DecodedChangeSet, fingerprint_change_set, room_from_edit
 from .registry_candidate import RegistryDefinitions
 from .registry_definition_fingerprint import project_registry_definition
+from .staging_error import StagingFailure, StaleChangeSetBase
 
 
 def _fingerprint(value: object) -> str:
@@ -34,15 +35,17 @@ def decode_successor_change_set(
         "base_composed_generation_id",
         "edits",
     }:
-        raise ValueError("Successor change set needs its complete field set")
+        raise StagingFailure("required", None, "Successor change set needs its complete field set")
     base = active.producers.manifest.composed_generation_id
     if change_set["base_composed_generation_id"] != base:
-        raise ValueError("Change set base is no longer active")
+        raise StaleChangeSetBase()
     edits = change_set["edits"]
     if type(edits) is not list or not edits:
-        raise ValueError("Successor change set needs edits")
+        raise StagingFailure("required", None, "Successor change set needs edits")
     if target_edit is not None and target_edit not in edits:
-        raise ValueError("Edited object is absent from the session change set")
+        raise StagingFailure(
+            "unknown_reference", None, "Edited object is absent from the session change set"
+        )
     archive = read_layer2_definition_archive(cast(StoredLayerDefinition, active.records[0]))
     spatial = decode_layer2_spatial_definitions(archive)
     context = decode_layer2_context_definitions(archive)
@@ -63,7 +66,9 @@ def decode_successor_change_set(
             "expected_fingerprint",
             "payload",
         }:
-            raise ValueError("Successor edit needs its complete field set")
+            raise StagingFailure(
+                "required", None, "Successor edit needs its complete field set"
+            ).bind_edit(raw)
         layer, kind, object_id = (
             raw["owner_layer"],
             raw["object_kind"],
@@ -80,24 +85,36 @@ def decode_successor_change_set(
                 "fusion_rule",
             )
         ):
-            raise ValueError("Unsupported successor edit kind")
+            raise StagingFailure(
+                "unsupported", "/object_kind", "Unsupported successor edit kind"
+            ).bind_edit(raw)
         if operation not in ("remove", "replace") or (operation == "replace" and kind != "room"):
-            raise ValueError("Unsupported successor edit operation")
+            raise StagingFailure(
+                "unsupported", "/operation", "Unsupported successor edit operation"
+            ).bind_edit(raw)
         keys.append((layer, kind, object_id))
         inventory = cast(
             dict[str, object],
             rooms_by_id if kind == "room" else sensors_by_id if kind == "sensor" else fusions_by_id,
         )
         previous = inventory.get(object_id)
-        if previous is None or raw["expected_fingerprint"] != _fingerprint(previous):
-            raise ValueError("Successor edit has a stale object fingerprint")
+        if previous is None:
+            raise StagingFailure(
+                "unknown_reference", "/object_id", "Successor edit targets an absent object"
+            ).bind_edit(raw)
+        if raw["expected_fingerprint"] != _fingerprint(previous):
+            raise StagingFailure(
+                "conflict", "/expected_fingerprint", "Successor edit has a stale object fingerprint"
+            ).bind_edit(raw)
         replacement = None
         if operation == "replace":
             replacement = room_from_edit({**raw, "operation": "add", "expected_fingerprint": None})
             inventory[object_id] = replacement
         else:
             if raw["payload"] is not None:
-                raise ValueError("Remove edit must have a null payload")
+                raise StagingFailure(
+                    "invalid_value", "/payload", "Remove edit must have a null payload"
+                ).bind_edit(raw)
             del inventory[object_id]
         before = cast(
             dict[str, object],
@@ -123,8 +140,16 @@ def decode_successor_change_set(
                 },
             }
         )
-    if keys != sorted(set(keys)):
-        raise ValueError("Successor edits need canonical unique order")
+    canonical_keys = sorted(set(keys))
+    if keys != canonical_keys:
+        offending = next(
+            index
+            for index, key in enumerate(keys)
+            if index >= len(canonical_keys) or key != canonical_keys[index]
+        )
+        raise StagingFailure(
+            "duplicate", None, "Successor edits need canonical unique order"
+        ).bind_edit(edits[offending])
     definitions = RegistryDefinitions(
         tuple(rooms_by_id.values()),
         spatial.zones,

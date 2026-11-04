@@ -169,3 +169,24 @@ async def test_sensor_edit_is_validated_with_room_added_in_same_session(monkeypa
     await handler(hass, connection, _request(7, sensor, edits=[sensor]))
     assert connection.results[1][1]["errors"][0]["code"] == "unknown_reference"
     assert connection.results[1][1]["errors"][0]["object_kind"] == "sensor"
+
+
+@pytest.mark.asyncio
+async def test_validate_edit_on_a_stale_base_answers_conflict(monkeypatch):
+    from custom_components.heima.v3.runtime.staging_error import StaleChangeSetBase
+
+    api = _WebsocketAPI()
+    monkeypatch.setattr(change_set_websocket, "import_module", lambda _name: api)
+
+    def stale(_change_set, _active, *, target_edit):
+        raise StaleChangeSetBase()
+
+    monkeypatch.setattr(change_set_websocket, "decode_successor_change_set", stale)
+    change_set_websocket.register_validate_edit_websocket(
+        SimpleNamespace(),
+        SimpleNamespace(stored_composition=object(), active_composition=object()),
+    )
+    connection = _Connection()
+    await api.handler(SimpleNamespace(), connection, _request(9, _room_edit()))
+    assert [error[:2] for error in connection.errors] == [(9, "conflict")]
+    assert connection.results == []

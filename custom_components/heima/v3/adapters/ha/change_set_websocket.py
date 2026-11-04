@@ -5,7 +5,12 @@ from typing import Protocol, TypedDict, cast
 
 from ...runtime.change_set_preview import stage_change_set_preview
 from ...runtime.change_set_staging import decode_change_set, stage_change_set
-from ...runtime.staging_error import StagingFailure, failing_edit, staging_error_for_failure
+from ...runtime.staging_error import (
+    StagingFailure,
+    StaleChangeSetBase,
+    failing_edit,
+    staging_error_for_failure,
+)
 from ...runtime.successor_change_set import decode_successor_change_set
 from ...storage.read_composed_generation import StoredLayerDefinition
 from .binding_reader import HAStateRegistry
@@ -81,6 +86,9 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
                     stored_layer5=cast(StoredLayerDefinition, active.records[3]),
                     base_composed_generation_id=active.producers.manifest.composed_generation_id,
                 )
+        except StaleChangeSetBase as stale:
+            connection.send_error(message["id"], "conflict", str(stale))
+            return
         except StagingFailure as failure:
             failure.bind_edit(message["edit"])
             if failure.owner_layer is None:

@@ -96,6 +96,13 @@ class StagingFailure(ValueError):
         )
 
 
+class StaleChangeSetBase(StagingFailure):
+    """The change set's base is no longer the active generation; the panel rebases (§6.4)."""
+
+    def __init__(self) -> None:
+        super().__init__("conflict", None, "Change set base is no longer active")
+
+
 _FIELD_HINTS: tuple[tuple[str, str], ...] = (
     ("Room HA area", "/ha_area_id"),
     ("Room floor", "/floor"),

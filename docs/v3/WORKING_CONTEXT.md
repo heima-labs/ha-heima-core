@@ -82,8 +82,14 @@ contract; a survivor that only changes the message text is equivalent. Survivors
   `stage_mapping_interpretation` still raises an untyped `ValueError`. For R2: the cooking
   check's Fusion pointers are temporary `(None, "/where", None)`. Out of R1:
   `_sensor_semantic_fingerprint`/`_categories` mutation gaps (28 survivors).
-- **R1d:** `change_set_staging.py` (29 sites) and both websocket adapters; the guard test that
-  fails on any untyped `ValueError` reaching `validate_edit`/preview from the R1 validators.
+- **R1d:** done (Claude, see `docs/v3/testing/R1D_STAGING_ERROR_EVIDENCE.md`): successor
+  decoding and the HA Person snapshot typed; stale base answers websocket `conflict`; fuzz guard
+  over every R1 payload pointer. **R1 complete.**
+
+**Open for I6c/I6d (implementation gap, not spec):** `decode_successor_change_set` supports only
+Room `replace` and Room/Sensor/Fusion `remove`. The §11 guided first start applies one step at a
+time, so from the second step it needs `add`/`replace` for every I6 kind (Layer 8 §6.2 allows
+`add`, `replace`, `remove` for each). To be sized before I6c.
 Then R2 (Fusion; then Routine, preview attribution and removal of the text heuristics).
 
 Commit `70bca554` added `objects/list|get` for Fusion and Person from the active

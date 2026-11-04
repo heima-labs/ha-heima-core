@@ -144,3 +144,22 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
     await api.handler(hass, user, {"id": 2, "change_set": _room_change_set()})
     assert user.errors[0][:2] == (2, "unauthorized")
     assert user.results == []
+
+
+@pytest.mark.asyncio
+async def test_preview_on_a_stale_base_answers_conflict(monkeypatch):
+    from custom_components.heima.v3.runtime.staging_error import StaleChangeSetBase
+
+    api = _WebsocketAPI()
+    monkeypatch.setattr(preview_websocket, "import_module", lambda _name: api)
+
+    def stale(_change_set, _active):
+        raise StaleChangeSetBase()
+
+    monkeypatch.setattr(preview_websocket, "decode_successor_change_set", stale)
+    runtime = SimpleNamespace(stored_composition=object(), active_composition=object())
+    preview_websocket.register_preview_websocket(SimpleNamespace(), runtime)
+    admin = _Connection()
+    await api.handler(SimpleNamespace(), admin, {"id": 9, "change_set": _room_change_set()})
+    assert [error[:2] for error in admin.errors] == [(9, "conflict")]
+    assert admin.results == []

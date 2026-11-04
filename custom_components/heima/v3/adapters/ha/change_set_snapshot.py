@@ -8,6 +8,7 @@ from ...runtime.person_producers import HAPersonSource
 from ...runtime.person_staging import Person
 from ...runtime.registry_candidate import RegistryHASnapshot
 from ...runtime.sensor_staging import SensorDefinition
+from ...runtime.staging_error import StagingFailure
 from .binding_reader import HAStateRegistry
 from .sensor_unit_snapshot import snapshot_quantitative_state_units
 
@@ -73,7 +74,9 @@ async def snapshot_registry_ha_with_persons(
     person_hass = cast(_HassWithPersons, hass)
     collections = person_hass.data.get("person")
     if collections is None:
-        raise ValueError("HA Person registry is unavailable")
+        raise StagingFailure("unknown_reference", None, "HA Person registry is unavailable").bind(
+            "layer2", "person", persons[0].ha_person_id
+        )
     items = {
         cast(str, item["id"]): item
         for collection in collections[:2]
@@ -86,11 +89,13 @@ async def snapshot_registry_ha_with_persons(
         for entry in registered
         if entry.domain == "person" and entry.platform == "person"
     }
-    if any(
-        person.ha_person_id not in items or person.ha_person_id not in entities
-        for person in persons
-    ):
-        raise ValueError("Classified Person is absent from HA Person/entity registry")
+    for person in persons:
+        if person.ha_person_id not in items or person.ha_person_id not in entities:
+            raise StagingFailure(
+                "unknown_reference",
+                "/ha_person_id",
+                "Classified Person is absent from HA Person/entity registry",
+            ).bind("layer2", "person", person.ha_person_id)
     sources = tuple(
         HAPersonSource(
             person.ha_person_id,
