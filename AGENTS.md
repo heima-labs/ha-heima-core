@@ -4,7 +4,7 @@ This worktree is for implementing Heima V3 on branch `feat/v3-implementation`. I
 
 ## Resume bootstrap and contract reading
 
-At the start of a resumed session, read `docs/v3/WORKING_CONTEXT.md`, Git status and diff, and the code being changed. Read `docs/v3/IMPLEMENTATION_DECISIONS.md`, `docs/v3/CODE_RULES.md`, `docs/v3/DEVELOPMENT_POLICY.md`, and the planning architecture map once per phase or when changed. Check the planning worktree HEAD and status; read `docs/v3/CA4_RECONCILIATION.md` only when that HEAD changes. The map gives orientation; layer specs govern behavior. Do not read the archive as bootstrap.
+At the start of a resumed session, load the `v3-slice-start` skill (`.agents/skills/`); it is the procedure for this section. Read `docs/v3/WORKING_CONTEXT.md`, Git status and diff, and the code being changed. Read `docs/v3/IMPLEMENTATION_DECISIONS.md`, `docs/v3/CODE_RULES.md`, `docs/v3/DEVELOPMENT_POLICY.md`, and the planning architecture map once per phase or when changed. Check the planning worktree HEAD and status; read `docs/v3/CA4_RECONCILIATION.md` only when that HEAD changes. The map gives orientation; layer specs govern behavior. Do not read the archive as bootstrap.
 
 For implemented behavior, look up contract ids in the planning worktree's `docs/specs/v3/contract_registry.json` and read the owning sections and direct dependencies that define the behavior. Planning commit `6726a51d` re-anchored large Layer-5 contracts to subsections. When an owning section is over about 15 KB, list its subsection headings and read only the subsections that define the behavior. Go deeper into dependencies only when their behavior is in question. Keep a `Spec digest` of references and key rules, at most about 15 lines, in the Current slice of `docs/v3/WORKING_CONTEXT.md` and use it on resume. If a needed rule is unmapped, record that fact there.
 
@@ -12,7 +12,7 @@ For implemented behavior, look up contract ids in the planning worktree's `docs/
 
 The V3-planning section of this checkout's `CLAUDE.md` predates the authoritative Layer 0–6 specs and describes historical drafts. Use the current planning worktree for V3 decisions; retain `CLAUDE.md` and `CONTRIBUTING.md` only for applicable repository conventions.
 
-Before acting, compare this worktree's Git status with the context file. If they disagree, inspect the files and report the mismatch rather than assuming the context is current. Keep implementation design choices distinguishable from approved specification decisions. Do not invent definitive behavior for an open CA4 issue. Do not write a mechanism without a consumer in the same slice (P-13), and do not add internal runtime type guards (P-12). When a task ends or is interrupted, update `docs/v3/WORKING_CONTEXT.md` following its "How to update" rules: overwrite the current state in place (never append dated checkpoint sections), keep it under ~200 lines, and put per-slice detail in the slice's evidence record. Record changed files, tests and results, unresolved decisions, and the exact next action. Move a newly approved implementation decision to `docs/v3/IMPLEMENTATION_DECISIONS.md` and update `docs/v3/CA4_RECONCILIATION.md` when a CA4 row changes. Keep it concise and factual; do not claim a test ran when it did not.
+Before acting, compare this worktree's Git status with the context file. If they disagree, inspect the files and report the mismatch rather than assuming the context is current. Keep implementation design choices distinguishable from approved specification decisions. Do not invent definitive behavior for an open CA4 issue. Do not write a mechanism without a consumer in the same slice (P-13), and do not add internal runtime type guards (P-12). When a task ends or is interrupted, load the `v3-slice-close` skill and update `docs/v3/WORKING_CONTEXT.md` following its update rules: overwrite the current state in place (never append dated checkpoint sections), keep it under ~200 lines, and put per-slice detail in the slice's evidence record. Record changed files, tests and results, unresolved decisions, and the exact next action. Move a newly approved implementation decision to `docs/v3/IMPLEMENTATION_DECISIONS.md` and update `docs/v3/CA4_RECONCILIATION.md` when a CA4 row changes. Keep it concise and factual; do not claim a test ran when it did not.
 
 For large code or test files, use `rg` and line ranges; never read `adapters/ha/active_cycle.py` or `test_active_cycle.py` whole. Update Current slice notes before a likely long step.
 
@@ -42,31 +42,15 @@ requests. Therefore:
    report, not on *whether*:
    - Do not reread a file you just edited, and do not reprint a diff you already know; use
      `git diff --stat` to confirm scope.
-   - Full suite: `.venv-v3/bin/python -m pytest -c pytest-v3.ini -q tests/v3 | tail -1`; on
-     failure rerun only the failing ids with `--tb=short`.
-   - Gates in one command with `tail` per tool (Ruff format/check, mypy on
-     `custom_components/heima/v3`, `scripts/v3_code_economy.py --check` exit code,
-     `git diff --check`).
-   - Spec coverage (CA4-185): `scripts/check_v3_specs.py --coverage <CA4 ids of the slice>
-     --spec-root ../ha-heima-component-v3-planning`; tests cite scenarios with
-     `@pytest.mark.spec("CA4-<n>/S<k>")`. Each uncovered scenario needs a one-line reason in the
-     commit message. Informational for S1 and S2, a gate from S3 on.
-   - mutmut (recipe from R1c/R1d), only where C-08 in `docs/v3/DEVELOPMENT_POLICY.md` applies:
-     not on typed staging errors; only on the lines the slice changed; one run; unreachable
-     survivors mean the code is removed, not tested artificially:
-     1. Delete `mutants/mutmut-stats.json`, and copy every test file you changed or added into
-        `mutants/tests/...` (mutmut does not refresh an existing copy; or remove `mutants/`).
-     2. Select by name glob: a function `custom_components.heima.v3.runtime.<module>.x_<name>*`,
-        a method `...<module>.xǁ<Class>ǁ<method>*`, a whole module `...<module>.*`.
-     3. Run in the background with the output redirected to a file; never print the progress
-        output (its counters include cached results of the whole project).
-     4. Triage with `.venv-v3/bin/python scripts/v3_mutmut_triage.py <module-or-function>`: true
-        status counts, message-only survivors counted, every other survivor printed.
-     5. Usual equivalents: `cast(None, …)` and `cast` type arguments (runtime no-op), a label
-        used only in the message, `None` for a falsy default. Explain each in the evidence.
-     6. To check one mutant by hand: `cd mutants && MUTANT_UNDER_TEST=<full mutant name>
-        ../.venv-v3/bin/python -m pytest -c pytest-v3.ini -p no:randomly <test file>`;
-        `mutmut show` also needs the full mutant name.
+   - Gates: load the `v3-slice-gates` skill and run `bash scripts/v3_gates.sh <CA4 ids of the
+     slice>` (full suite, Ruff format/check, mypy on `custom_components/heima/v3`,
+     `scripts/v3_code_economy.py --check`, `git diff --check`, spec coverage). On failure rerun
+     only the failing ids with `--tb=short`.
+   - Spec coverage (CA4-185): tests cite scenarios with `@pytest.mark.spec("CA4-<n>/S<k>")`.
+     Each uncovered scenario needs a one-line reason in the commit message. Informational for S1
+     and S2, a gate from S3 on (`--coverage-gate`).
+   - mutmut: only where C-08 in `docs/v3/DEVELOPMENT_POLICY.md` applies; load the `v3-mutmut`
+     skill for the recipe (R1c/R1d).
    - Live lab: redirect `lab_session` runs to a file and print one summary line per case;
      grep container logs by pattern with `cut -c1-200`, never dump them.
    - Diagnose a live defect with one temporary targeted log line rather than broad code
