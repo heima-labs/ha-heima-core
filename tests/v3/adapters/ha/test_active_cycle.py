@@ -15,10 +15,14 @@ from custom_components.heima.v3.adapters.ha.active_cycle import (
 )
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
+from custom_components.heima.v3.contracts.deadlines import Unrepresentable
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import AtJob, Window
+from custom_components.heima.v3.runtime.active_cycle_configuration import (
+    build_active_cycle_configuration,
+)
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
 )
@@ -27,6 +31,7 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     fingerprint_change_set,
     stage_change_set,
 )
+from custom_components.heima.v3.runtime.fusion_stability import FusionDeadline
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
@@ -38,6 +43,7 @@ from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionAuthorityRequest,
 )
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
+from custom_components.heima.v3.runtime.registry_impact import plan_layer2_cutover
 from custom_components.heima.v3.runtime.retry_queue_policy import queued_fact_bytes
 from custom_components.heima.v3.runtime.sensor_assessment import AssessedSensorReading
 from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
@@ -98,8 +104,23 @@ async def _commit_added_sensor(runtime):
     return runtime.active_composition
 
 
+def test_previous_keys_include_fusion_self_memory():
+    where = Location("room", room_id="living")
+    rule = FusionRule(
+        "memory",
+        (FactRef("occupancy.direct.motion", where, previous_cycle=True),),
+        DirectStrategy(),
+        "occupancy.direct.motion",
+        where,
+    )
+    config = SimpleNamespace(fusion_rules=(rule,), routine_plans=())
+    assert HAActiveCycle._previous_keys(config) == (
+        state_identity_key("occupancy.direct.motion", where),
+    )
+
+
 @pytest.mark.asyncio
-async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monkeypatch):
+async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monkeypatch, caplog):
     runtime = await start_ha_runtime(tmp_path / "swap.sqlite3")
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
@@ -187,7 +208,9 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
         )
         owner._scheduler.register(old_fusion_job, owner._clock.read_execution(), lambda _job: None)
         old_fusion = owner._fusion
+        old_fusion_state = old_fusion.runtime_state["swap_fusion"]
         old_runner = owner._runner
+        old_previous = owner._previous_cycle
         old_coordinator = owner._coordinator
         with connect(tmp_path / "swap.sqlite3") as connection:
             before = connection.execute(
@@ -200,6 +223,23 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
         continuity = owner._continuity
         holds = owner._holds
         successor = await _commit_added_sensor(runtime)
+        plan = plan_layer2_cutover(owner._preview.registry, successor.registry)
+        activations = []
+        original_activate = old_previous.activate
+
+        def observed_activate(declared, impacted):
+            activations.append((declared, impacted))
+            original_activate(declared, impacted)
+
+        monkeypatch.setattr(old_previous, "activate", observed_activate)
+        original_cutover = active_cycle.apply_fusion_stability_cutover
+        unrepresentable = Unrepresentable(format_instant(datetime.now(UTC)), Window(1.0))
+
+        def observed_cutover(*args, **kwargs):
+            result = original_cutover(*args, **kwargs)
+            return replace(result, unrepresentable=(("swap_fusion", unrepresentable),))
+
+        monkeypatch.setattr(active_cycle, "apply_fusion_stability_cutover", observed_cutover)
         swapped = []
         cycle_deadlines = []
         original_run_once = owner.run_once
@@ -216,17 +256,46 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
         owner.set_pending_composition(
             successor,
             lambda: swapped.append(
-                (owner._preview, owner._active_generation, owner._fusion, len(cycle_deadlines))
+                (
+                    owner._preview,
+                    owner._active_generation,
+                    owner._fusion,
+                    len(cycle_deadlines),
+                    owner._fusion.runtime_state.get("swap_fusion"),
+                )
             ),
         )
         owner._write_lock.release()
         await owner._task
         assert owner._preview is successor
         assert cycle_deadlines and cycle_deadlines[0] is None
-        assert swapped == [(successor, successor, owner._fusion, 0)]
+        assert swapped == [
+            (
+                successor,
+                successor,
+                owner._fusion,
+                0,
+                replace(
+                    old_fusion_state,
+                    generation_id=successor.producers.manifest.composed_generation_id,
+                ),
+            )
+        ]
         assert owner._fusion is not old_fusion
-        assert owner._runner is not old_runner
-        assert owner._runner._previous is not old_runner._previous
+        assert owner._fusion.runtime_state["swap_fusion"].generation_id == (
+            successor.producers.manifest.composed_generation_id
+        )
+        assert owner._runner is old_runner
+        assert owner._runner._previous is old_previous
+        assert owner._previous_cycle is old_previous
+        assert activations == [
+            (
+                owner._previous_keys(build_active_cycle_configuration(successor)),
+                plan.invalidated_previous_keys,
+            )
+        ]
+        assert "cutover.unrepresentable" in caplog.text
+        assert str(unrepresentable) in caplog.text
         assert owner._runner._clock is old_runner._clock
         assert owner._coordinator is old_coordinator
         assert old_fusion_job not in owner._scheduler.pending_jobs
@@ -271,6 +340,52 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
             for fact in facts
         )
     finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_queued_deadline_popped_before_swap_is_not_delivered(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "popped-deadline.sqlite3")
+    states = _states()
+    first = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        first,
+        actor_ref="admin",
+        operation_id="popped-deadline-install",
+        change_set_fingerprint="popped-deadline-edit",
+        reviewed_fingerprint=first.impact.fingerprint,
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    delivered = []
+
+    async def observed_run_once(*, deadline=None):
+        delivered.append(deadline)
+
+    monkeypatch.setattr(owner, "run_once", observed_run_once)
+    try:
+        await owner._write_lock.acquire()
+        owner._request_deadline("old", FusionDeadline("dwell", 1.0, 1, "old"))
+        await asyncio.sleep(0)
+        assert not owner._pending
+        assert not owner._deadlines
+        successor = await _commit_added_sensor(runtime)
+        owner.set_pending_composition(successor)
+        owner._write_lock.release()
+        await owner._task
+        assert owner._preview is successor
+        assert delivered[0] is None
+        assert not owner._blocked
+    finally:
+        if owner._write_lock.locked():
+            owner._write_lock.release()
         await owner.aclose()
         await runtime.aclose()
 

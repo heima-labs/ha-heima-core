@@ -395,7 +395,8 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             last_cycle_id=durable_cycle_id_floor,
         )
         self.committed_states = CommittedStateObservers()
-        self._runner = self._new_runner(config)
+        self._previous_cycle = PreviousCycleOwner(self._previous_keys(config))
+        self._runner = self._new_runner()
         self._cycle_batch: ActiveCycleQueueOwner | None = None
         self._deadlines: list[tuple[str, FusionDeadline]] = []
         self._fusion: FusionCycleOwner | None = None
@@ -406,8 +407,9 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         self._casa_episodes = self._new_casa_episodes()
         self._initialize_fusion(config)
 
-    def _new_runner(self, config: ActiveCycleConfiguration) -> Layer01CycleRunner:
-        previous_keys = tuple(
+    @staticmethod
+    def _previous_keys(config: ActiveCycleConfiguration) -> tuple[FactIdentityKey, ...]:
+        return tuple(
             dict.fromkeys(
                 [
                     *(
@@ -415,14 +417,16 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                         for rule in config.fusion_rules
                         if any(ref.previous_cycle for ref in rule.inputs)
                     ),
-                    *(plan.trigger_key for plan in self._routine_plans),
+                    *(plan.trigger_key for plan in config.routine_plans),
                 ]
             )
         )
+
+    def _new_runner(self) -> Layer01CycleRunner:
         return Layer01CycleRunner(
             self._clock,
             self._coordinator,
-            PreviousCycleOwner(previous_keys),
+            self._previous_cycle,
             self._finish_clock,
         )
 

@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from importlib import import_module
+from time import monotonic
 from typing import Any, cast
 
 from ...contracts.fact_sources import UserActor
@@ -32,6 +33,7 @@ from ...runtime.cycle_runner import CycleLease
 from ...runtime.divergence_hold import (
     ChannelKey,
 )
+from ...runtime.fusion_cutover import apply_fusion_stability_cutover
 from ...runtime.fusion_stability import FusionDeadline
 from ...runtime.health_projection import HealthProjection
 from ...runtime.interval_recurrences import IntervalRecurrences
@@ -41,6 +43,7 @@ from ...runtime.read_binding_inventory import (
     StagedReadBindingInventory,
     StagedSensorRead,
 )
+from ...runtime.registry_impact import Layer2CutoverPlan, plan_layer2_cutover
 from ...runtime.routine_apply import (
     RoutineApplyStep,
 )
@@ -101,7 +104,9 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self._close_interruption = runtime.close_interruption
         self._preview = preview
         self._active_generation = preview
-        self._pending_composition: tuple[ChangeSetPreview, Callable[[], None] | None] | None = None
+        self._pending_composition: (
+            tuple[ChangeSetPreview, Layer2CutoverPlan, Callable[[], None] | None] | None
+        ) = None
         config = build_active_cycle_configuration(preview)
         self._initialize_cycle_state(
             config,
@@ -213,22 +218,41 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
     def set_pending_composition(
         self, composition: ChangeSetPreview, on_swapped: Callable[[], None] | None = None
     ) -> None:
-        self._pending_composition = (composition, on_swapped)
+        plan = plan_layer2_cutover(self._preview.registry, composition.registry)
+        self._pending_composition = (composition, plan, on_swapped)
         self.request_cycle()
 
     def _swap_composition(
-        self, composition: ChangeSetPreview, on_swapped: Callable[[], None] | None
+        self,
+        composition: ChangeSetPreview,
+        plan: Layer2CutoverPlan,
+        on_swapped: Callable[[], None] | None,
     ) -> None:
-        for rule in self._preview.registry.fusions.rules:
-            self._scheduler.cancel("layer2.fusion", rule.fusion_id)
+        cutover = apply_fusion_stability_cutover(
+            {} if self._fusion is None else self._fusion.runtime_state,
+            plan,
+            self._scheduler,
+            composition.producers.manifest.composed_generation_id,
+            now_seconds=monotonic(),
+            clock=self._clock.read_execution(),
+            on_deadline=self._request_deadline,
+        )
+        if cutover.unrepresentable:
+            _LOGGER.warning(
+                "Heima V3 Fusion diagnostics: cutover.unrepresentable %s", cutover.unrepresentable
+            )
         self._deadlines.clear()
         self._preview = composition
         config = build_active_cycle_configuration(composition)
         self._reconfigure_cycle_state(config)
-        self._runner = self._new_runner(config)
+        self._previous_cycle.activate(self._previous_keys(config), plan.invalidated_previous_keys)
         self._casa_episodes = self._new_casa_episodes()
         self._fusion = None
         self._initialize_fusion(config)
+        if self._fusion is not None:
+            self._fusion.install_cutover_state(
+                cutover, composition.producers.manifest.composed_generation_id
+            )
         self._actuator_entities = {
             actuator.actuator_id: actuator.entity_id
             for actuator in composition.registry.actuators.actuators
@@ -313,9 +337,9 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             try:
                 async with self._write_lock:
                     if self._pending_composition is not None:
-                        composition, on_swapped = self._pending_composition
+                        composition, plan, on_swapped = self._pending_composition
                         self._pending_composition = None
-                        self._swap_composition(composition, on_swapped)
+                        self._swap_composition(composition, plan, on_swapped)
                         deadline = None
                 await self.run_once(deadline=deadline)
             except Exception:

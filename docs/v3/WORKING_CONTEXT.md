@@ -4,7 +4,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 `feat/v3-planning` HEAD `0cf9ac07`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
-## Verified state — 2026-11-04
+## Verified state — 2026-11-05
 
 - Branch `feat/v3-implementation`. I1–I3 and I4a–I4i accepted in the isolated HA
   V3 lab; I5a–I5c and I6a accepted. I4h covers the two-Reaction lab house.
@@ -15,29 +15,30 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSa-3 done (2026-11-05)
+## Current slice — LSb-1 done (2026-11-05)
 
-Four intervention points: the HA owner now swaps Fusion owner/deadlines, runner and
-previous-cycle owner, and Casa episodes; delayed Reaction occurrences are retired
-by the authority guard; production keeps the same HA owner and activates occupancy
-in `on_swapped`. The coordinator and scheduler survive the swap. A deadline popped
-before a swap is discarded. Existing process-state holders remain as in LSa-2.
+The HA owner computes a Layer-2 cutover plan when a composition is queued, then
+applies it at the swap. Unaffected Fusion runtime state is rebased and installed
+on the new owner; the runner and previous-cycle owner survive, with impacted
+previous keys invalidated. A deadline popped before the swap is discarded.
 
-Changed: `active_cycle.py`, `active_cycle_execution.py`, `routine_delay.py`,
-`custom_components/heima/__init__.py`, and focused tests in four modules.
-Focused swap, authority and hook tests passed. Full gates: 5,275 passed;
-Ruff format/check, mypy (309), economy and diff check passed. No CA4 id applies.
-C-08 one run: 99 killed, 23 survivors, two timeouts across selected methods;
-all surviving and timed-out mutations were on unchanged lines except Casa
-rebuild, whose mutant failed the new Casa swap test when checked manually.
+Changed: `active_cycle.py`, `active_cycle_execution.py`, `fusion_cycle.py`,
+focused tests in `test_active_cycle.py` and `test_fusion_cycle.py`.
+Focused tests passed. Full gates: 5,278 passed; Ruff format/check, mypy
+(309 files), economy and diff check passed. No CA4 id applies.
+C-08 one run: 52 killed, 12 survivors on selected methods. Four survivors are
+message-only; eight changed-line survivors prompted stronger Fusion retention,
+self-memory key, and diagnostic assertions. No second mutation run (C-08).
 Planning HEAD `0cf9ac07` is unchanged and clean; unrelated untracked avatar kit
-remains untouched. No spec question. Next: LSb in a fresh session.
+remains untouched. No spec question. Next: LSb-2 in a fresh session.
 
-Spec digest (LSa): Layer 0 §4.7 swaps all layer pointers at a cycle boundary;
-Layer 5 §4.2 cancels predecessor and removed Reaction future jobs at commit;
-Layer 2 §9 rejects superseded Fusion dwell/grace callbacks; Layer 0 §4.8
-re-declares committed-state subscriptions at the swap. Layer 2 §2.5 retains
-unchanged producer state in LSb. D-LS-1/2/3 govern holder reconfiguration.
+Spec digest (LSb): Layer 2 §2.5 computes a direct/transitive impact set once
+before evaluation; only impacted Fusion stability/grace and previous-cycle
+output keys reset. Unaffected rules retain state. Layer 4 §262–263 gives an
+impacted Reaction trigger or fingerprint mismatch `previous=None`. D-LS-4 puts
+plan computation in `set_pending_composition`; LSb-2 owns producer writes,
+terminal unavailable claims, initial unavailable presence, Actuator recovery
+snapshots and open Casa episodes.
 
 ## Previous slice — LSa-1 done (2026-11-05)
 

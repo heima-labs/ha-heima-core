@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from ..contracts.deadlines import Unrepresentable
 from ..contracts.fact_state import (
@@ -93,6 +94,11 @@ class FusionCycleOwner:
         self._runtime: dict[str, FusionStabilityState] = {}
         self._started = False
         self._installed_generation_id: str | None = None
+
+    @property
+    def runtime_state(self) -> Mapping[str, FusionStabilityState]:
+        """Expose a read-only view of the current stability state for cutover."""
+        return MappingProxyType(self._runtime)
 
     def install_cutover_state(self, cutover: FusionCutoverState, generation_id: str) -> None:
         """Install prepared retained state before this owner runs any cycle."""

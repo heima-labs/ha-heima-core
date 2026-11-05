@@ -259,6 +259,18 @@ def test_cutover_install_rejects_wrong_generation_rule_and_late_replacement():
         owner.install_cutover_state(empty, "new")
 
 
+def test_runtime_state_accessor_is_read_only_and_tracks_installed_state():
+    owner, *_ = _setup(generation_id="new")
+    view = owner.runtime_state
+    assert dict(view) == {}
+    state = FusionStabilityState("new")
+    owner.install_cutover_state(FusionCutoverState(MappingProxyType({"a": state}), ()), "new")
+    view = owner.runtime_state
+    assert view["a"] is state
+    with pytest.raises(TypeError):
+        view["a"] = FusionStabilityState("other")
+
+
 def test_cutover_generation_mismatch_rejects_cycle_before_evaluation():
     owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(generation_id="new")
     owner.install_cutover_state(FusionCutoverState(MappingProxyType({}), ()), "other")
