@@ -215,8 +215,14 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
     generazione e rimozione, aggancio in `on_active_composition`. L'aggancio è stato spostato da
     LSa-2 il 2026-11-05 perché le porte vecchie sollevano `InactiveProducerGeneration`; fino a
     LSa-3 resta temporaneamente la ricreazione del proprietario a ogni commit.
-- **LSb — stato dei producer:** dwell, grace e memoria del ciclo precedente di Sensor e Fusion con
-  fingerprint semantico invariato non si azzerano; quelli cambiati ripartono (Layer 2 §2.5).
+- **LSb — cutover di Layer 2 allo swap** (Layer 2 §2.5; divisa il 2026-11-05 in LSb-1/LSb-2):
+  - **LSb-1 — conservazione** (4 punti): piano `plan_layer2_cutover` calcolato in
+    `set_pending_composition` (D-LS-4); stabilità e grace delle Fusion non impattate conservate con
+    `apply_fusion_stability_cutover` e `install_cutover_state`; memoria del ciclo precedente
+    conservata con `PreviousCycleOwner.activate` tranne le chiavi invalidate; test.
+  - **LSb-2 — scritture del cutover:** scrittura forzata dei producer impattati, `available=False`
+    terminale dei claim rimossi o rilocati, presenza iniziale non disponibile, snapshot di recovery
+    degli Actuator con fingerprint cambiato (Layer 2 §2.5); episodi Casa aperti (domanda da LSa-3).
 - **S2b — change set successiva, Layer 5: modifiche** (divisa il 2026-11-04, Layer 5 §4.2):
   - **S2b-1 — replace e rivalidazione:** generazione di configurazione successiva sulla stessa
     radice, ritorno in `notification_only`, job futuri cancellati, Reaction non toccate intatte.
