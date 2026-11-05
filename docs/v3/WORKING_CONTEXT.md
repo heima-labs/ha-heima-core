@@ -28,8 +28,11 @@ streams; and continuity stream/generation ownership. The last four are construct
 from the first composition and expose no reconfiguration path; replacing them
 would discard in-memory state. No tests or gates were run because no code changed.
 The unrelated untracked `docs/assets/heima-avatar-kit/` was left untouched.
-Next: developer/Claude should split or resize LSa into approved slices, then
-resume in a fresh session. LSb still follows the completed boundary swap.
+Split approved by the developer (2026-11-05) along the 13 measured points: **LSa-1** (retry
+queue, state buffer, event buffer, continuity, hold manager: 5), **LSa-2** (installation,
+`_drain` boundary, configuration/inventory, ports, HA subscriptions/control entities: 5),
+**LSa-3** (Fusion owner and deadlines, coordinator/runner/previous-cycle memory,
+RoutineDelayOwner: 3). See `DEVELOPMENT_PLAN.md` §I6. Next: **LSa-1** in a fresh session.
 
 Spec digest (LSa): Layer 0 §4.7 activates all layer pointers at the next cycle
 boundary; Layer 5 §4.2 cancels predecessor-generation future jobs while unchanged
@@ -167,7 +170,7 @@ developer.
 touched CA4 table only through a planning commit by Claude. Informational for S1 and S2.
 
 **Approved order:**
-S1a → S1b → S1c → S2a → LSa → LSb → S2b-1 → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e → CF → I7.
+S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e → CF → I7.
 
 ## Relevant decisions and limits
 
