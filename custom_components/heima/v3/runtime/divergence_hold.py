@@ -135,6 +135,22 @@ class DivergenceHoldManager:
         self._targets: dict[ChannelKey, ConfirmedChannelTarget] = {}
         self._holds: dict[ChannelKey, _LiveHold] = {}
 
+    def reconfigure(
+        self,
+        registered_channels: frozenset[ChannelKey],
+        actuator_generation_fingerprint: str,
+    ) -> None:
+        """Update channel inventory while retaining live hold deadlines."""
+        if not actuator_generation_fingerprint:
+            raise ValueError("Hold manager needs an Actuator generation")
+        if self._holds.keys() - registered_channels:
+            raise ValueError("Cannot remove a channel with a live hold")
+        self._targets = {
+            key: target for key, target in self._targets.items() if key in registered_channels
+        }
+        self._channels = registered_channels
+        self._generation_fingerprint = actuator_generation_fingerprint
+
     def confirm(self, target: ConfirmedChannelTarget) -> None:
         """Install only a physically confirmed, current-generation expectation."""
         target.__post_init__()

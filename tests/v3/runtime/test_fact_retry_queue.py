@@ -52,6 +52,48 @@ def bindings():
     )
 
 
+def test_reconfigure_retains_old_binding_for_pending_overflow_and_drain():
+    old = item(1)
+    other = item(2, key="b")
+    q = FactRetryQueue(
+        (LossStreamBinding("state.a", "state", "signal.a", WHERE),),
+        capacity_bytes=RESERVE + old.byte_size + other.byte_size + marker_size(),
+    )
+    q.admit(old)
+    q.reconfigure((LossStreamBinding("state.b", "state", "signal.b", WHERE),))
+    q.admit(other)
+    q.admit(item(3))
+    assert q.stream_losses == (StreamQueueLoss("state.a", instant(1), instant(1)),)
+    attempt = q.lease_through(AppendOrder(3, 1))
+    assert attempt.lease is not None
+    assert attempt.lease.items == (other, item(3))
+    q.acknowledge(attempt)
+    assert q.pending_orders == ()
+
+
+def test_reconfigure_rejects_conflicting_binding_without_changing_inventory():
+    q = FactRetryQueue(
+        (LossStreamBinding("state.a", "state", "signal.a", WHERE),),
+        capacity_bytes=100_000,
+    )
+    with pytest.raises(ValueError, match="conflicting"):
+        q.reconfigure((LossStreamBinding("other-ref", "state", "signal.a", WHERE),))
+    with pytest.raises(ValueError, match="different streams"):
+        q.reconfigure((LossStreamBinding("state.a", "state", "signal.b", WHERE),))
+    q.admit(item(1))
+    assert q.pending_orders == orders(1)
+
+
+def test_reconfigure_keeps_unchanged_binding_and_adds_new_one():
+    same = LossStreamBinding("state.a", "state", "signal.a", WHERE)
+    added = LossStreamBinding("state.b", "state", "signal.b", WHERE)
+    q = FactRetryQueue((same,), capacity_bytes=100_000)
+    q.reconfigure((same, added))
+    q.admit(item(1))
+    q.admit(item(2, key="b"))
+    assert q.pending_orders == orders(1, 2)
+
+
 def queue(capacity=100_000):
     return FactRetryQueue(bindings(), capacity_bytes=capacity)
 

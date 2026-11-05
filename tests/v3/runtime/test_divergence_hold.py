@@ -67,6 +67,43 @@ def edge(
     )
 
 
+def test_reconfigure_keeps_live_hold_deadline_and_updates_view_fingerprint():
+    added = ("light-2", "on_off")
+    removed = ("light-3", "on_off")
+    holds = DivergenceHoldManager(frozenset({KEY, removed}), "old-generation")
+    holds.confirm(target())
+    opened = holds.observe(edge())
+    assert opened is not None
+    old_view = holds.view()
+    holds.reconfigure(frozenset({KEY, added}), "new-generation")
+    view = holds.view()
+    assert view.entries == (opened.entry,)
+    assert view.entries[0].expires_at == opened.entry.expires_at
+    assert view.actuator_generation_fingerprint == "new-generation"
+    assert view.fingerprint != old_view.fingerprint
+    holds.confirm(replace(target(), actuator_id=added[0]))
+    with pytest.raises(ValueError, match="live hold"):
+        holds.reconfigure(frozenset({added}), "later-generation")
+    assert holds.view() == view
+
+
+def test_reconfigure_forgets_target_on_removed_channel():
+    removed = ("light-3", "on_off")
+    holds = DivergenceHoldManager(frozenset({KEY, removed}), "old-generation")
+    holds.confirm(replace(target(), actuator_id=removed[0]))
+    holds.reconfigure(frozenset({KEY}), "new-generation")
+    holds.reconfigure(frozenset({KEY, removed}), "later-generation")
+    assert holds.observe(replace(edge(), actuator_id=removed[0])) is None
+
+
+def test_reconfigure_preserves_target_on_unchanged_channel():
+    holds = manager()
+    holds.confirm(target())
+    holds.reconfigure(frozenset({KEY}), "new-generation")
+    opened = holds.observe(edge())
+    assert opened is not None and opened.event == "activated"
+
+
 @pytest.mark.parametrize(
     ("confirmed", "epoch", "revision", "origin", "value", "opens"),
     [

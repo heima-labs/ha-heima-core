@@ -86,6 +86,14 @@ class FactRetryQueue:
         self._closing: tuple[CompletedCycleBoundary, GlobalQueueLoss] | None = None
         self._opening_required = False
 
+    def reconfigure(self, bindings: tuple[LossStreamBinding, ...]) -> None:
+        """Add staged bindings while retaining refs needed by pending facts."""
+        combined = (*self._bindings.values(), *bindings)
+        validate_loss_stream_bindings(combined)
+        self._bindings.update(
+            {(binding.kind, binding.fact_type, binding.where): binding for binding in bindings}
+        )
+
     @staticmethod
     def _validate_capacity(capacity_bytes: int) -> None:
         if capacity_bytes < GLOBAL_LOSS_RESERVE_BYTES:

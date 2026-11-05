@@ -48,6 +48,34 @@ def event(
     return prepare_pending_fact(fact, AppendOrder(cycle, ordinal), "event")
 
 
+def test_reconfigure_keeps_unchanged_history_horizon_and_global_order():
+    added = EventBufferStream("actuator.manual_control", Location("room", room_id="c"))
+    buffer = EventOccurrenceBuffer({KEY: Window(3600), OTHER_KEY: Window(900)})
+    old, removed = event(), event(where=OTHER, ordinal=2)
+    buffer.append(old)
+    buffer.append(removed)
+    buffer.reconfigure({KEY: Window(900), added: Window(1200)})
+    assert buffer.records(KEY) == (old,)
+    assert buffer.effective_horizon(KEY) == Window(3600)
+    assert buffer.records(added) == ()
+    assert buffer.effective_horizon(added) == Window(1200)
+    with pytest.raises(KeyError):
+        buffer.records(OTHER_KEY)
+    new = event(where=added.where, ordinal=3)
+    with pytest.raises(ValueError, match="order"):
+        buffer.append(event(where=added.where, ordinal=2))
+    buffer.append(new)
+    assert buffer.records(added) == (new,)
+
+
+def test_reconfigure_keeps_maintenance_clock():
+    buffer = EventOccurrenceBuffer({KEY: Window(900)})
+    buffer.maintain(at(10))
+    buffer.reconfigure({OTHER_KEY: Window(1)})
+    with pytest.raises(ValueError, match="maintenance"):
+        buffer.append(event(9, where=OTHER))
+
+
 @pytest.mark.parametrize(
     ("declared", "expected"),
     [(0.0000001, 900), (899.999999, 900), (900, 900), (900.000001, 900.000001), (3600, 3600)],

@@ -15,29 +15,28 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSa stopped at scope gate (2026-11-05)
+## Current slice — LSa-1 done (2026-11-05)
 
-No implementation was started. The requested boundary swap needs at least 13
-intervention points, above AGENTS.md session-token rule 7's limit of 10:
-`on_active_composition` installation; `_drain` boundary; active configuration and
-inventory; producer/decision ports; HA state subscriptions and control entities;
-Fusion owner and deadline cancellation; coordinator/runner and previous-cycle
-memory; RoutineDelayOwner retention and generation/removal cancellation; hold
-manager channel inventory; retry-queue bindings; state-buffer keys; event-buffer
-streams; and continuity stream/generation ownership. The last four are constructed
-from the first composition and expose no reconfiguration path; replacing them
-would discard in-memory state. No tests or gates were run because no code changed.
-The unrelated untracked `docs/assets/heima-avatar-kit/` was left untouched.
-Split approved by the developer (2026-11-05) along the 13 measured points: **LSa-1** (retry
-queue, state buffer, event buffer, continuity, hold manager: 5), **LSa-2** (installation,
-`_drain` boundary, configuration/inventory, ports, HA subscriptions/control entities: 5),
-**LSa-3** (Fusion owner and deadlines, coordinator/runner/previous-cycle memory,
-RoutineDelayOwner: 3). See `DEVELOPMENT_PLAN.md` §I6. Next: **LSa-1** in a fresh session.
+The five Layer-0 holders now have `reconfigure` methods for staged composition swaps.
+The retry queue retains old loss bindings; state and event buffers keep unchanged
+history, horizons and append clocks; continuity keeps process observation, unchanged
+trust and every gap boundary, including removed-stream boundaries; the hold manager
+keeps live expiry and rejects removing a held channel. Tests cover added, removed
+and unchanged entries, including lifetime uniqueness of removed-stream boundary IDs.
+LSa-2 calls these methods at the cycle boundary. No other production function changed.
+Focused tests: 146 passed. Full V3: 5,267 passed. Ruff format/check, source mypy
+(309), economy (683 guards against baseline 688), and diff checks passed.
+One mutmut run on the five new methods (no new helpers): 81 generated, 67 killed,
+14 message-only survivors, no other survivors.
+CA4-185 coverage: S5 uncovered, unrelated to this slice; no scenario with an ID
+applies. Planning HEAD `0cf9ac07` stayed clean; unrelated untracked avatar kit
+untouched. Next: **LSa-2** in a fresh session.
 
-Spec digest (LSa): Layer 0 §4.7 activates all layer pointers at the next cycle
-boundary; Layer 5 §4.2 cancels predecessor-generation future jobs while unchanged
-Reaction jobs persist; Layer 2 §2.5 preserves unchanged producer state in LSb.
-No CA4 scenario with an ID applies to LSa. No specification question was found.
+Spec digest (LSa): Layer 0 §4.4 retains a stream-gap boundary until no supported
+read can require it; §4.7 activates all layer pointers at the next cycle boundary.
+Layer 5 §4.2 cancels predecessor-generation future jobs while unchanged Reaction
+jobs persist; Layer 2 §2.5 preserves unchanged producer state in LSb. D-LS-1,
+D-LS-2 and D-LS-3 govern the five holder swaps. No CA4 scenario with an ID applies.
 
 ## Previous slice — S2a done (2026-11-04)
 

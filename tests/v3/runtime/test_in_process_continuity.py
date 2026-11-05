@@ -17,6 +17,44 @@ START = datetime(2026, 10, 26, tzinfo=UTC)
 STREAM = EventBufferStream("actuator.manual_control", Location("room", room_id="kitchen"))
 
 
+def test_reconfigure_keeps_observation_and_unchanged_gaps_without_new_intake():
+    removed = EventBufferStream("actuator.manual_control", Location("room", room_id="office"))
+    added = EventBufferStream("actuator.manual_control", Location("room", room_id="hall"))
+    untrusted = EventBufferStream("actuator.manual_control", Location("room", room_id="attic"))
+    continuity = InProcessContinuity((STREAM, removed, untrusted), generation_id="active")
+    continuity.establish_intake(intake(0))
+    continuity.open_gap("process", at(1), "queue_overflow")
+    continuity.open_gap("kept", at(2), "queue_overflow", stream=STREAM)
+    continuity.open_gap("gone", at(3), "queue_overflow", stream=removed)
+    continuity.invalidate_metadata(stream=STREAM)
+    continuity.invalidate_metadata(stream=removed)
+    continuity.invalidate_metadata(stream=untrusted)
+    continuity.reconfigure((STREAM, added, untrusted), generation_id="next")
+    view = continuity.snapshot(barrier(10), (STREAM, added, untrusted))
+    assert view.observing_since == at(0)
+    assert len(view.process_gaps) == 1
+    assert len(view.stream_gaps[STREAM]) == 1
+    assert view.stream_gaps[added] == ()
+    assert view.stream_metadata_trustworthy == {STREAM: False, added: True, untrusted: False}
+    with pytest.raises(ValueError, match="already used"):
+        continuity.open_gap("gone", at(11), "queue_overflow", stream=added)
+    continuity.close_gap("gone", at(11))
+    with pytest.raises(ValueError, match="registered"):
+        continuity.snapshot(barrier(10), (removed,))
+    with pytest.raises(ValueError, match="generation"):
+        InProcessContinuity((added,), generation_id="next").establish_intake(intake(0))
+    with pytest.raises(RuntimeError, match="already established"):
+        continuity.establish_intake(intake(11, generation="next"))
+
+
+def test_reconfigure_rejects_noncanonical_generation_without_mutation():
+    continuity = owner()
+    with pytest.raises(ValueError, match="RFC-8785"):
+        continuity.reconfigure((STREAM,), generation_id="\ud800")
+    continuity.establish_intake(intake(0))
+    assert continuity.snapshot(barrier(1), (STREAM,)).observing_since == at(0)
+
+
 def at(seconds: int) -> str:
     return format_instant(START + timedelta(seconds=seconds))
 

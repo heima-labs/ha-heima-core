@@ -42,6 +42,33 @@ def key(room="a"):
     return fact_identity_key(transition(room=room).fact)
 
 
+def test_reconfigure_keeps_unchanged_history_horizon_and_global_order():
+    buffer = StateTransitionBuffer({key(): Window(3600), key("b"): Window(900)})
+    old = transition()
+    removed = transition(room="b", ordinal=2)
+    buffer.append(old)
+    buffer.append(removed)
+    buffer.reconfigure({key(): Window(900), key("c"): Window(1200)})
+    assert buffer.records(key()) == (old,)
+    assert buffer.effective_horizon(key()) == Window(3600)
+    assert buffer.records(key("c")) == ()
+    assert buffer.effective_horizon(key("c")) == Window(1200)
+    with pytest.raises(KeyError):
+        buffer.records(key("b"))
+    with pytest.raises(ValueError, match="order"):
+        buffer.append(transition(room="c", ordinal=2))
+    buffer.append(transition(room="c", ordinal=3))
+    assert len(buffer.records(key("c"))) == 1
+
+
+def test_reconfigure_keeps_maintenance_clock():
+    buffer = StateTransitionBuffer({key(): Window(900)})
+    buffer.maintain(at(10))
+    buffer.reconfigure({key("b"): Window(1)})
+    with pytest.raises(ValueError, match="maintenance"):
+        buffer.append(transition(9, room="b"))
+
+
 @pytest.mark.parametrize(
     "declared,expected",
     [(1e-7, 900), (899.999999, 900), (900, 900), (900.000001, 900.000001), (3600, 3600)],

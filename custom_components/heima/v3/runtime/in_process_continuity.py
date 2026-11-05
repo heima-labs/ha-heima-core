@@ -55,6 +55,21 @@ class InProcessContinuity:
         self._process_trustworthy = True
         self._stream_trustworthy = {stream: True for stream in selected}
 
+    def reconfigure(self, streams: Iterable[BufferStream], *, generation_id: str) -> None:
+        """Move to a generation without restarting process observation."""
+        if not generation_id:
+            raise ValueError("Continuity generation id must be nonempty")
+        canonical_json_bytes(generation_id)
+        selected = tuple(streams)
+        if len(set(selected)) != len(selected):
+            raise ValueError("Continuity streams must be unique")
+        current = frozenset(selected)
+        self._stream_trustworthy = {
+            stream: self._stream_trustworthy.get(stream, True) for stream in selected
+        }
+        self._streams = current
+        self._generation_id = generation_id
+
     def establish_intake(self, intake: CompleteIntakeEvidence) -> None:
         """Anchor observation to one complete current-generation intake."""
         if intake.generation_id != self._generation_id:

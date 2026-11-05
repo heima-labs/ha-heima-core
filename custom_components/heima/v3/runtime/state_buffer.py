@@ -39,6 +39,17 @@ class StateTransitionBuffer:
         self._last: AcceptedStateTransition | None = None
         self._maintenance_when: EvidenceInstant | None = None
 
+    def reconfigure(self, horizons: Mapping[FactIdentityKey, Window]) -> None:
+        """Replace the registered keys while retaining unchanged history and horizon."""
+        owned: dict[FactIdentityKey, Window] = {}
+        for key, horizon in horizons.items():
+            validated = Window(horizon.seconds)
+            owned[key] = self._horizons.get(
+                key, Window(max(_DEFAULT_HORIZON_SECONDS, validated.seconds))
+            )
+        self._horizons = MappingProxyType(owned)
+        self._streams = {key: self._streams.get(key, deque()) for key in owned}
+
     def _stream(self, key: FactIdentityKey) -> deque[AcceptedStateTransition]:
         return self._streams[key]
 

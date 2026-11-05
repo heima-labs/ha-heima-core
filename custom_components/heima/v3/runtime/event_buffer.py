@@ -38,6 +38,19 @@ class EventOccurrenceBuffer:
         self._last: PreparedPendingFact | None = None
         self._maintenance_when: EvidenceInstant | None = None
 
+    def reconfigure(self, horizons: Mapping[EventBufferStream, Window]) -> None:
+        """Replace registered streams while retaining unchanged history and horizon."""
+        owned: dict[EventBufferStream, Window] = {}
+        for stream, horizon in horizons.items():
+            EventBufferStream.__post_init__(stream)
+            validated = Window(horizon.seconds)
+            owned[stream] = self._horizons.get(
+                stream,
+                Window(max(_DEFAULT_HORIZON_SECONDS, validated.seconds)),
+            )
+        self._horizons = MappingProxyType(owned)
+        self._streams = {stream: self._streams.get(stream, deque()) for stream in owned}
+
     def _stream(self, stream: EventBufferStream) -> deque[PreparedPendingFact]:
         return self._streams[stream]
 
