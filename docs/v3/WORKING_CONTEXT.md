@@ -15,26 +15,27 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSb-2a done (2026-11-05)
+## Current slice — LSb-2b scope stop (2026-11-05)
 
-The swap reasserts impacted Fusion outputs and changed Actuator channels once;
-Sensor source changes write automatically. The first non-deadline cycle after
-owner start or swap admits unavailable `presence.household` through its registered
-producer. Horizon, baseline and loss-stream registrations support buffering and
-queue-loss recovery. The unused builder was removed. See
-`testing/LSB2A_CUTOVER_WRITES_EVIDENCE.md`.
+No implementation code changed or gates run. Measured size: **three distinct
+behaviors**: (1) terminal unavailable facts for removed/relocated claims at
+composition swap, (2) bootstrap reconciliation of available durable orphans,
+and (3) durable loss-stream identity resolution across relocation and restart.
+The handoff named only the first two. Existing sensor refs use sensor id alone,
+so moving a Sensor to a new location reuses its old ref and fails queue binding
+validation. A new ref also has to be recovered from persisted bindings on restart.
+See `testing/LSB2B_SCOPE_EVIDENCE.md` for the code paths and proof.
 
-Changed: `active_cycle.py`, `active_cycle_configuration.py`,
-`active_cycle_execution.py`, `fusion_cycle.py`, `person_producers.py`, three test
-modules, evidence and this context. Full V3 gates: 5,283 passed; Ruff, mypy,
-economy and diff check passed. One C-08 run: 408 killed, 123 survivors; changed-line
-triage drove focused tests and manual mutant checks. No CA4 id or spec question.
-Planning HEAD `9063fe4c` is clean; unrelated avatar kit untouched. Next: **LSb-2b**
-in a fresh session (terminal facts and bootstrap orphan reconciliation).
+Changed: this context and scope evidence only. Planning HEAD `9063fe4c` is clean;
+unrelated untracked avatar kit untouched. No spec question or CA4 row change.
+Next: developer sizes/approves an expanded LSb-2b including all three behaviors;
+resume in a fresh session from this handoff. Do not silently omit relocation or
+bootstrap.
 
-Spec digest (LSb-2b): Layer 2 §2.5 and CA4-186 terminal facts of removed or relocated
-claims carry the removed producer's source and predecessor fingerprint. Layer 0
-§4.7 and CA4-187 reconcile available orphaned durable claims at bootstrap.
+Spec digest (LSb-2b): Layer 2 §2.5 and CA4-186 require a terminal fact for each
+removed/relocated claim, with predecessor `FactSource` and fingerprint. Layer 0
+§4.7 and CA4-187 reconcile available durable orphans once at bootstrap. Loss
+bindings preserve a bijection of stream ref and kind/WHAT/WHERE across generations.
 
 ## Previous slice — LSb-1 done (2026-11-05)
 
@@ -136,18 +137,6 @@ mypy (309), economy and diff checks passed. CA4-136 coverage cites S1/S4/S5; S2/
 remain informational gaps for the reasons above. Mutmut on decoder and commit: 482 selected,
 438 killed, 34 message-only and 10 other survivors; changed-line survivors are two
 unreachable add-condition variants and two runtime-no-op `cast` variants. No spec question.
-
-## Previous slice — S1b done (2026-11-04)
-
-S1b adds Sensor, Fusion and Actuator replace and Actuator remove; Person replace/remove stay
-`unsupported` until S1c. Replace reuses the first-start decoders with the payload id check, base
-existence and exact expected fingerprint. A Layer-2 dependent rejects the candidate bound to the
-dependent (Layer 2 §2.5; Sensor removal under a Fusion gives `unknown_reference`
-`/inputs/0/fact_type` with `reference_kind=state_producer`); a Layer-5 Reaction using an Actuator
-stays rejected by the unbound restage failure until IMa/IMb. Codex wrote the change; Claude
-finished it (formatting with `ruff-v3.toml`, gates, mutation). Known pre-existing inconsistency:
-a null payload gives `required` from the Actuator decoder and `invalid_type` from Sensor/Fusion.
-Next: **S1c** (Person replace/remove with the D-S1-1 consent-authority rejection).
 
 ## Previous slice — I6b-2 complete (2026-11-04)
 
