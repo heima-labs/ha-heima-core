@@ -30,7 +30,11 @@ resolved by targeted tests and manual mutant checks; remaining changed-line
 survivors are typed-error mutations (C-08), runtime-no-op `cast` changes or a
 no-op empty governance hook. No spec question.
 Planning HEAD `0cf9ac07` is clean; unrelated untracked avatar kit remains untouched.
-Next: **S2b-1** (Reaction replace and revalidation) in a fresh session. S2b was split by the
+Next: **LSa** in a fresh session (approved 2026-11-05). Found by Claude: every successor commit
+closes the HA cycle owner (`scheduler.cancel_all()`) and builds a new one, losing every job and the
+in-memory cycle state, against Layer 0 §4.7, Layer 5 §4.2 and Layer 2 §2.5. LSa (pointer swap at
+the cycle boundary, job retention per Reaction generation) and LSb (producer state carried by
+semantic fingerprint) precede S2b-1. S2b was split by the
 developer on 2026-11-04 into S2b-1, S2b-2 (rename) and S2b-3 (removal effects; reused by IMb).
 
 Spec digest (S2a): Layer 5 §4.2 gives every added Reaction generation zero and
@@ -142,7 +146,7 @@ developer.
 touched CA4 table only through a planning commit by Claude. Informational for S1 and S2.
 
 **Approved order:**
-S1a → S1b → S1c → S2a → S2b-1 → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e → CF → I7.
+S1a → S1b → S1c → S2a → LSa → LSb → S2b-1 → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e → CF → I7.
 
 ## Relevant decisions and limits
 

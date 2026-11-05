@@ -198,6 +198,13 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
     tre adapter e ricontrollato al commit.
 - **S2a — change set successiva, Layer 5: aggiunte.** Reaction e guard profile aggiunti dopo
   l'installazione: generazione zero, `notification_only` (Layer 5 §4.2).
+- **LSa — sostituzione della composizione al confine di ciclo** (approvata 2026-11-05): oggi ogni
+  commit chiude il proprietario del ciclo (`cancel_all`) e ne crea uno nuovo, contro Layer 0 §4.7
+  e Layer 5 §4.2. Lo stesso proprietario cambia puntatore al confine di ciclo; i job delle
+  generazioni di Reaction ancora correnti restano, quelli delle generazioni superate o rimosse
+  sono cancellati.
+- **LSb — stato dei producer:** dwell, grace e memoria del ciclo precedente di Sensor e Fusion con
+  fingerprint semantico invariato non si azzerano; quelli cambiati ripartono (Layer 2 §2.5).
 - **S2b — change set successiva, Layer 5: modifiche** (divisa il 2026-11-04, Layer 5 §4.2):
   - **S2b-1 — replace e rivalidazione:** generazione di configurazione successiva sulla stessa
     radice, ritorno in `notification_only`, job futuri cancellati, Reaction non toccate intatte.
@@ -227,7 +234,7 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 l'integrazione (Layer 8 §2 L8-C1, §11); l'avvio passa da `async_setup` (YAML) a
 `async_setup_entry`; laboratorio e script aggiornati.
 
-**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → S2b-1 → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e →
+**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa → LSb → S2b-1 → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e →
 CF → I7.
 
 ### I7. Installazione a casa e raccolta per il learning
