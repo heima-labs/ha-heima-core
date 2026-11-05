@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `0cf9ac07`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `9063fe4c`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-05
@@ -15,7 +15,26 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSb-1 done (2026-11-05)
+## Current slice — LSb-2a stopped at SIZE gate (2026-11-05)
+
+No implementation changes retained. A focused run of the provisional presence path
+failed in `test_composition_swap_keeps_owner_and_admits_new_sensor`: forwarding
+`presence.household` raises `KeyError` in `StateTransitionBuffer._stream`. The claim
+is absent from both `baseline_keys` in `runtime/active_cycle_configuration.py` and
+the buffer horizons in `runtime/active_cycle_execution.py`. Measured size: six
+intervention points (the four scoped items plus those two registrations), above the
+four-point limit. Provisional edits restored. No gates or mutation run; no spec
+question. Planning HEAD `9063fe4c` is clean; CA4-186/187 are reconciled for LSb-2b.
+The unrelated untracked avatar kit remains untouched. Next: approve six-point
+LSb-2a scope and restart this slice in a fresh session.
+
+Spec digest (LSb-2a): Layer 2 §2.5 force-writes retained impacted producers at
+swap, including transitively impacted Fusion rules. Layer 0 §4.7 requires the
+activation cycle's initial unavailable household presence fact. Its registered
+producer is `layer2.presence_household.untracked`; cycle configuration and the
+buffer need the claim registered before `_forward_cycle_state` can admit it.
+
+## Previous slice — LSb-1 done (2026-11-05)
 
 The HA owner computes a Layer-2 cutover plan when a composition is queued, then
 applies it at the swap. Unaffected Fusion runtime state is rebased and installed
