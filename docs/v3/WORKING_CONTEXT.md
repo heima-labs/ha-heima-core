@@ -15,7 +15,26 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSa-1 done (2026-11-05)
+## Current slice — LSa-2 stopped at concurrent-commit condition (2026-11-05)
+
+No LSa-2 production or repository test code was changed. A focused temporary probe
+using `_change_set()` committed a successor that adds `new_motion` while the existing
+owner's cycle was paused in `resolve_actors` under `_write_lock`. The commit completed;
+after release, the cycle failed with `No producer generation is installed`, and `_drain`
+set `_blocked = True` (1 probe passed). This confirms a successor can complete while
+a cycle runs and can block its owner. The failure occurs before `_current_inventory` in
+this probe; that inventory guard is another stale-generation failure path. Per the
+LSa-2 stop condition, no fix was selected. Full gates and mutmut were not run because
+implementation stopped before edits. Planning HEAD `0cf9ac07` remained clean; the
+unrelated avatar kit was untouched. Next: developer decides how active-composition
+publication is serialized with a running cycle, then resume LSa-2 in a fresh session.
+
+Spec digest (LSa): Layer 0 §4.7 activates all layer pointers at the next cycle
+boundary; work admitted under an older generation stops at its owner's guard. A
+producer port bound to an old generation raises `InactiveProducerGeneration`.
+D-LS-1, D-LS-2 and D-LS-3 govern the five holder swaps. No CA4 scenario ID applies.
+
+## Previous slice — LSa-1 done (2026-11-05)
 
 The five Layer-0 holders now have `reconfigure` methods for staged composition swaps.
 The retry queue retains old loss bindings; state and event buffers keep unchanged
