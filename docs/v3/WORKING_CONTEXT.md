@@ -15,7 +15,28 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — S2a done (2026-11-04)
+## Current slice — LSa stopped at scope gate (2026-11-05)
+
+No implementation was started. The requested boundary swap needs at least 13
+intervention points, above AGENTS.md session-token rule 7's limit of 10:
+`on_active_composition` installation; `_drain` boundary; active configuration and
+inventory; producer/decision ports; HA state subscriptions and control entities;
+Fusion owner and deadline cancellation; coordinator/runner and previous-cycle
+memory; RoutineDelayOwner retention and generation/removal cancellation; hold
+manager channel inventory; retry-queue bindings; state-buffer keys; event-buffer
+streams; and continuity stream/generation ownership. The last four are constructed
+from the first composition and expose no reconfiguration path; replacing them
+would discard in-memory state. No tests or gates were run because no code changed.
+The unrelated untracked `docs/assets/heima-avatar-kit/` was left untouched.
+Next: developer/Claude should split or resize LSa into approved slices, then
+resume in a fresh session. LSb still follows the completed boundary swap.
+
+Spec digest (LSa): Layer 0 §4.7 activates all layer pointers at the next cycle
+boundary; Layer 5 §4.2 cancels predecessor-generation future jobs while unchanged
+Reaction jobs persist; Layer 2 §2.5 preserves unchanged producer state in LSb.
+No CA4 scenario with an ID applies to LSa. No specification question was found.
+
+## Previous slice — S2a done (2026-11-04)
 
 Successor Layer-5 `add` now stages saved Reaction and guard-profile definitions with
 new edits in one generation, preserving each saved definition byte for byte. Governance
