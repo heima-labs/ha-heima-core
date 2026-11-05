@@ -48,7 +48,7 @@ def event(
     return prepare_pending_fact(fact, AppendOrder(cycle, ordinal), "event")
 
 
-def test_reconfigure_keeps_unchanged_history_horizon_and_global_order():
+def test_reconfigure_keeps_unchanged_history_takes_new_horizon_and_global_order():
     added = EventBufferStream("actuator.manual_control", Location("room", room_id="c"))
     buffer = EventOccurrenceBuffer({KEY: Window(3600), OTHER_KEY: Window(900)})
     old, removed = event(), event(where=OTHER, ordinal=2)
@@ -56,7 +56,7 @@ def test_reconfigure_keeps_unchanged_history_horizon_and_global_order():
     buffer.append(removed)
     buffer.reconfigure({KEY: Window(900), added: Window(1200)})
     assert buffer.records(KEY) == (old,)
-    assert buffer.effective_horizon(KEY) == Window(3600)
+    assert buffer.effective_horizon(KEY) == Window(900)
     assert buffer.records(added) == ()
     assert buffer.effective_horizon(added) == Window(1200)
     with pytest.raises(KeyError):
@@ -210,3 +210,12 @@ def test_generated_retention_is_exact_open_window(times, elapsed, horizon):
     assert buffer.records(KEY) == expected
     assert removed == len(records) - len(expected)
     assert buffer.maintain(now) == 0
+
+
+def test_reconfigure_extends_an_unchanged_stream_horizon_without_losing_history():
+    buffer = EventOccurrenceBuffer({KEY: Window(900)})
+    old = event()
+    buffer.append(old)
+    buffer.reconfigure({KEY: Window(7200)})
+    assert buffer.effective_horizon(KEY) == Window(7200)
+    assert buffer.records(KEY) == (old,)

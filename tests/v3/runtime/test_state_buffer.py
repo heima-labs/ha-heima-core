@@ -42,7 +42,7 @@ def key(room="a"):
     return fact_identity_key(transition(room=room).fact)
 
 
-def test_reconfigure_keeps_unchanged_history_horizon_and_global_order():
+def test_reconfigure_keeps_unchanged_history_takes_new_horizon_and_global_order():
     buffer = StateTransitionBuffer({key(): Window(3600), key("b"): Window(900)})
     old = transition()
     removed = transition(room="b", ordinal=2)
@@ -50,7 +50,7 @@ def test_reconfigure_keeps_unchanged_history_horizon_and_global_order():
     buffer.append(removed)
     buffer.reconfigure({key(): Window(900), key("c"): Window(1200)})
     assert buffer.records(key()) == (old,)
-    assert buffer.effective_horizon(key()) == Window(3600)
+    assert buffer.effective_horizon(key()) == Window(900)
     assert buffer.records(key("c")) == ()
     assert buffer.effective_horizon(key("c")) == Window(1200)
     with pytest.raises(KeyError):
@@ -295,3 +295,12 @@ def test_append_order_is_global_across_streams_and_failed_append_does_not_consum
     buffer.append(b)
     assert buffer.records(key()) == (a,)
     assert buffer.records(key("b")) == (b,)
+
+
+def test_reconfigure_extends_an_unchanged_key_horizon_without_losing_history():
+    buffer = StateTransitionBuffer({key(): Window(900)})
+    old = transition()
+    buffer.append(old)
+    buffer.reconfigure({key(): Window(7200)})
+    assert buffer.effective_horizon(key()) == Window(7200)
+    assert buffer.records(key()) == (old,)
