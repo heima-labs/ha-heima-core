@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-187 — Terminal fact missing after a restart before the first new-generation cycle
+
+**Status:** DONE (2026-11-05; specification readiness). **Severity:** P2, blocks LSb-2. **Origin:** CA4-186 review, uncovered case (2026-11-05). **References:** [Layer 0 §4.7](specs/v3/layer0_runtime_spec.md), [Layer 2 §2.5](specs/v3/layer2_registries_spec.md).
+
+**Problem.** If the process stops between a commit that removes or relocates a producer and the first cycle under the new generation, nobody writes the terminal `available=False` fact; bootstrap loads only the new manifest, so the removed claim's latest durable record stays available, against the CA4-27 closure (no orphaned available historical claim).
+
+**Approved resolution (2026-11-05).** Option A: bootstrap orphan reconciliation (Layer 0 §4.7). After loading the latest manifest, bootstrap compares each state key's latest durable record with the active generation's state claims; each available latest record that no active claim owns gets one terminal `available=False` fact in the first cycle, carrying the record's `FactSource` (CA4-186). Idempotent; reads only latest records; once at startup, outside the engine path. Rejected: a durable pending-terminal list written at commit (new durable record; covers only the commit-to-first-cycle window, not code-upgrade orphans). See the [CA4-187 review](specs/v3/reviews/CA4-187.md); no V3 runtime test ran.
+
 #### CA4-186 — Source of the terminal unavailable fact of a removed producer
 
 **Status:** DONE (2026-11-05; specification readiness). **Severity:** P2, blocks LSb-2. **Origin:** Claude pre-check of implementation slice LSb-2 (2026-11-05). **References:** [Layer 2 §2.5](specs/v3/layer2_registries_spec.md), [Layer 4 §8](specs/v3/layer4_domain_spec.md), [Layer 0 §4.7](specs/v3/layer0_runtime_spec.md).

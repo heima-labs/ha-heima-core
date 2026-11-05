@@ -304,7 +304,8 @@ for that set:
   removed producer's `FactSource` with its last execution semantic `configuration_fingerprint` from
   the predecessor generation, so attribution stays with the producer that owned the address (Layer 0
   §4.7). It is written once, in the first cycle under the new generation, with that cycle's instant
-  and `correlation_id`; no producer of the new generation owns it (CA4-186).
+  and `correlation_id`; no producer of the new generation owns it (CA4-186). After a restart before that
+  cycle, Layer 0 §4.7 bootstrap orphan reconciliation writes it (CA4-187).
 
 Rules outside the impact set retain their pending stability and prior-cycle memory. An Actuator with a
 changed **execution semantic** fingerprint is handled in the same transaction:

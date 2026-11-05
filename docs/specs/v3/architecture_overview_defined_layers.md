@@ -4,9 +4,9 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-186 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-187 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
-fact's source to §6.5).
+fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -221,7 +221,8 @@ validated against it at staging. It is never read from a runtime value and adds 
   [L3-AVAILABILITY-SUPPRESSION, L6-AVAILABILITY-PUBLICATION].
 - A removed, disabled or invalidated state producer emits one terminal unavailable fact so no
   stale available conclusion stays latest; the fact carries the removed producer's source and
-  predecessor-generation fingerprint (L2 §2.5; L4 §8; L5 §5.2).
+  predecessor-generation fingerprint (L2 §2.5; L4 §8; L5 §5.2). After a restart, bootstrap writes
+  any terminal fact still missing for an orphaned available claim (L0 §4.7).
 
 ### 6.6 Provenance and causality
 

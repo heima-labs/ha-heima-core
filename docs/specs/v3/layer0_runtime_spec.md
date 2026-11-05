@@ -1751,6 +1751,17 @@ invalidated dependent as a diagnostic; there is no administrator to confirm at b
 If that manifest cannot be written, the invalid consumers are still excluded from evaluation in
 memory, the write is retried, and a persistence diagnostic is raised; no invalid consumer runs.
 
+**Bootstrap orphan reconciliation (CA4-187).** A process can stop between a commit and the first
+cycle under the new generation, so the terminal facts of Layer 2 §2.5 and Layer 4 §8 may be
+missing. After it loads the latest manifest, bootstrap compares the latest durable record of each
+state `FactIdentityKey` with the state claims of the active composed generation (§4, "Fact emission semantics and claims").
+Each latest record that is `available=True` and whose key no active state claim owns receives one
+terminal `available=False` fact in the first cycle. That fact carries the record's `FactSource`
+unchanged (Layer 2 §2.5, CA4-186) and the cycle's instant and `correlation_id`. A latest record that
+is already unavailable is not rewritten, so the rule is idempotent across repeated restarts. The
+comparison reads only latest records, never history, runs once at startup and is outside the engine
+path. It covers a stop after a commit, a code-upgrade invalidation and any other orphaned claim.
+
 ### 4.8 Committed-state observers
 
 A core component outside the evaluation DAG that must react when a house state changes (for
@@ -3736,6 +3747,10 @@ concrete checklist rather than re-deriving one:
 - A configuration-generation swap assigns a new non-forgeable `configuration_fingerprint` to every
   impacted source, forcing an otherwise unchanged state fact to persist; an Actuator recovery snapshot
   whose fingerprint no longer matches is discarded before recovery can propose or apply it (§5/§7.4).
+- Bootstrap orphan reconciliation (CA4-187): after a stop between the commit that removes a producer
+  and the first cycle under the new generation, the first cycle after restart writes one terminal
+  `available=False` fact with the removed producer's `FactSource` for its latest available record; a
+  second restart writes nothing more; a key that an active claim owns is never written by this rule.
 - Every non-fact durable payload is checked as a copied Layer-1 `PersistedProjection`, and every
   outbox record, recovery-target snapshot and checkpoint entry as a typed storage envelope within
   the §4.1 bound whose nested target values are canonical JSON text: an oversized recovery target leaves its
