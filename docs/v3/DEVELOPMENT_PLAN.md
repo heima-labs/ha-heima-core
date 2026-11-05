@@ -220,9 +220,14 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
     `set_pending_composition` (D-LS-4); stabilità e grace delle Fusion non impattate conservate con
     `apply_fusion_stability_cutover` e `install_cutover_state`; memoria del ciclo precedente
     conservata con `PreviousCycleOwner.activate` tranne le chiavi invalidate; test.
-  - **LSb-2 — scritture del cutover:** scrittura forzata dei producer impattati, `available=False`
-    terminale dei claim rimossi o rilocati, presenza iniziale non disponibile, snapshot di recovery
-    degli Actuator con fingerprint cambiato (Layer 2 §2.5); episodi Casa aperti (domanda da LSa-3).
+  - **LSb-2 — scritture del cutover** (divisa il 2026-11-05 in LSb-2a/2b/2c, tutte decise):
+    - **LSb-2a — scrittura forzata e presenza iniziale:** scrittura forzata dei producer impattati
+      conservati (Layer 2 §2.5); presenza iniziale non disponibile all'attivazione con la sorgente
+      `layer2.presence_household.untracked` (Layer 2 §2.8.1, CA4-158/165).
+    - **LSb-2b — fatti terminali:** `available=False` terminale dei claim rimossi o rilocati allo
+      swap (CA4-186) e riconciliazione degli orfani all'avvio (Layer 0 §4.7, CA4-187).
+    - **LSb-2c — recovery ed episodi:** snapshot di recovery degli Actuator allo swap (Layer 2 §2.5,
+      Layer 0 §7.4); episodi Casa conservati per i resolver non impattati (Layer 4 §8, §9.3).
 - **S2b — change set successiva, Layer 5: modifiche** (divisa il 2026-11-04, Layer 5 §4.2):
   - **S2b-1 — replace e rivalidazione:** generazione di configurazione successiva sulla stessa
     radice, ritorno in `notification_only`, job futuri cancellati, Reaction non toccate intatte.
