@@ -198,9 +198,14 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
     tre adapter e ricontrollato al commit.
 - **S2a — change set successiva, Layer 5: aggiunte.** Reaction e guard profile aggiunti dopo
   l'installazione: generazione zero, `notification_only` (Layer 5 §4.2).
-- **S2b — change set successiva, Layer 5: modifiche.** `replace` con generazione successiva e
-  ritorno in trial, rivalidazione con configurazione identica, rinomina senza nuova generazione,
-  rimozione con radice conservata ed entità HA tolta (Layer 5 §4.2, Layer 8 §10.2).
+- **S2b — change set successiva, Layer 5: modifiche** (divisa il 2026-11-04, Layer 5 §4.2):
+  - **S2b-1 — replace e rivalidazione:** generazione di configurazione successiva sulla stessa
+    radice, ritorno in `notification_only`, job futuri cancellati, Reaction non toccate intatte.
+  - **S2b-2 — rinomina:** `display_name` nel payload, nell'archivio e nel catalogo, escluso dai
+    fingerprint, stessa generazione, unicità dei nomi effettivi (Layer 2 §2.7).
+  - **S2b-3 — rimozione:** radice conservata; autorità disabilitata, job cancellati, avvisi e
+    richieste di consenso chiusi (`authorization_disabled`), hold invalidati (`authority_revoked`),
+    fatto finale `available=False`, entità HA tolta (Layer 8 §10.2). IMb riusa questi effetti.
 - **IMa — indice d'impatto, classificazione** (approvata 2026-11-04, dopo S2b): indice delle
   dipendenze di Layer 0 §4.7 per i consumatori di Layer 4/5, voci `breaking`/`semantic_only`,
   record e fingerprint d'impatto, conferma; misura prima dell'avvio.
@@ -222,7 +227,7 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 l'integrazione (Layer 8 §2 L8-C1, §11); l'avvio passa da `async_setup` (YAML) a
 `async_setup_entry`; laboratorio e script aggiornati.
 
-**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → S2b → IMa → IMb → S3 → I6c → I6d → I6e →
+**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → S2b-1 → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e →
 CF → I7.
 
 ### I7. Installazione a casa e raccolta per il learning
