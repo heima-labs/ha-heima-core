@@ -112,6 +112,30 @@ def test_present_cancels_and_new_absence_gets_new_full_wait():
     assert observe(delay, routine, 120) is not None
 
 
+def test_retain_automatic_cancels_obsolete_pair_and_keeps_current_pair():
+    delay, timer, requests = owner()
+    routine = plan()
+    observe(delay, routine, 0)
+    delay.observe(
+        routine,
+        "successor",
+        state="absent",
+        available=True,
+        now=instant(0),
+        signature=("same",),
+    )
+    old = delay._occurrences[("routine", "generation")]
+    current = delay._occurrences[("routine", "successor")]
+    delay.retain_automatic(frozenset({("routine", "successor")}))
+    assert ("routine", "generation") not in delay._occurrences
+    assert delay._occurrences[("routine", "successor")] is current
+    assert {job.job_id for job in delay._scheduler.pending_jobs} == {current.job_id}
+    delay._due(("routine", "generation"), old.action_id, old.due, old.revision)
+    assert requests == []
+    timer.advance(60)
+    assert requests == ["due"]
+
+
 def test_action_identity_changes_for_a_new_absence_occurrence():
     delay, timer, _ = owner()
     routine = plan()

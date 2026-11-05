@@ -47,6 +47,13 @@ class RoutineDelayOwner:
         if current is not None:
             self._scheduler.cancel(_OWNER, current.job_id)
 
+    def retain_automatic(self, current_pairs: frozenset[tuple[str, str]]) -> None:
+        """Retire occurrences without current automatic authority."""
+        for key, occurrence in tuple(self._occurrences.items()):
+            if key not in current_pairs:
+                self._scheduler.cancel(_OWNER, occurrence.job_id)
+                del self._occurrences[key]
+
     def observe(
         self,
         plan: RoutinePlan,

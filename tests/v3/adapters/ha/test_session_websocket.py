@@ -220,23 +220,35 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     monkeypatch.setattr(heima, "register_panel", panel)
     scheduled = []
     started = []
+    created = []
+    closed = []
+    activated = []
 
     class FakeCycle:
         def __init__(self, _hass, _runtime, preview, *, control):
             assert control is control_ingress
             self.preview = preview
             self.committed_states = object()
+            self.pending = None
+            created.append(self)
+
+        def set_pending_composition(self, preview, on_swapped):
+            self.pending = (preview, on_swapped)
 
         def start(self):
             started.append(self.preview)
 
         async def aclose(self):
-            pass
+            closed.append(self)
 
     monkeypatch.setattr(heima, "HAActiveCycle", FakeCycle)
     control_ingress = _ControlIngress()
     monkeypatch.setattr(heima.HAControlContextIngress, "for_hass", lambda _hass: control_ingress)
-    monkeypatch.setattr(heima.OccupancyEntityFeed, "activate", lambda *_args: None)
+    monkeypatch.setattr(
+        heima.OccupancyEntityFeed,
+        "activate",
+        lambda _self, preview, states: activated.append((preview, states)),
+    )
     monkeypatch.setattr(heima.ReactionAutomationFeed, "activate", lambda *_args: None)
     hass = SimpleNamespace(
         config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
@@ -253,6 +265,18 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     assert started == []
     scheduled.pop()()
     assert started == [preview]
+    successor = object()
+    runtime.active_listener(successor)
+    scheduled.pop()()
+    assert created == [created[0]]
+    assert closed == []
+    assert started == [preview]
+    assert activated == [(preview, created[0].committed_states)]
+    assert created[0].pending is not None
+    pending_preview, on_swapped = created[0].pending
+    assert pending_preview is successor
+    on_swapped()
+    assert activated[-1] == (successor, created[0].committed_states)
 
     async def panel_fail(_hass):
         raise RuntimeError("panel registration failed")

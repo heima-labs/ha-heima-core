@@ -108,8 +108,21 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
     states.get = lambda entity_id: (
         new_state if entity_id == "binary_sensor.new_motion" else old_get(entity_id)
     )
+    decoded = decode_change_set(_change_set())
+    where = Location("room", room_id="living")
+    rule = FusionRule(
+        "swap_fusion",
+        (FactRef("occupancy.evidence.motion.motion", where),),
+        DirectStrategy(),
+        "occupancy.direct.motion",
+        where,
+    )
+    decoded = replace(decoded, definitions=replace(decoded.definitions, fusions=(rule,)))
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_change_set(
+            decoded,
+            RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
+        )
     )
     await runtime.commit_first_start(
         first,
@@ -164,15 +177,64 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
             "wall_clock",
         )
         owner._scheduler.register(sentinel, owner._clock.read_execution(), lambda _job: None)
+        fusion_id = owner._preview.registry.fusions.rules[0].fusion_id
+        old_fusion_job = AtJob(
+            fusion_id,
+            "layer2.fusion",
+            format_instant(datetime.now(UTC) + timedelta(hours=1)),
+            "fusion",
+            "elapsed",
+        )
+        owner._scheduler.register(old_fusion_job, owner._clock.read_execution(), lambda _job: None)
+        old_fusion = owner._fusion
+        old_runner = owner._runner
+        old_coordinator = owner._coordinator
+        with connect(tmp_path / "swap.sqlite3") as connection:
+            before = connection.execute(
+                "SELECT run_id, MAX(cycle_id) FROM cycle_commit_markers_v1 GROUP BY run_id"
+            ).fetchone()
+        assert before is not None
         scheduler = owner._scheduler
         queue = owner._queue
         buffer = owner._buffer
         continuity = owner._continuity
         holds = owner._holds
         successor = await _commit_added_sensor(runtime)
-        owner.set_pending_composition(successor)
+        swapped = []
+        cycle_deadlines = []
+        original_run_once = owner.run_once
+
+        async def observed_run_once(*, deadline=None):
+            cycle_deadlines.append(deadline)
+            await original_run_once(deadline=deadline)
+
+        monkeypatch.setattr(owner, "run_once", observed_run_once)
+        await owner._write_lock.acquire()
+        owner._deadlines.append((fusion_id, object()))
+        owner._task = asyncio.create_task(owner._drain())
+        await asyncio.sleep(0)
+        owner.set_pending_composition(
+            successor,
+            lambda: swapped.append(
+                (owner._preview, owner._active_generation, owner._fusion, len(cycle_deadlines))
+            ),
+        )
+        owner._write_lock.release()
         await owner._task
         assert owner._preview is successor
+        assert cycle_deadlines and cycle_deadlines[0] is None
+        assert swapped == [(successor, successor, owner._fusion, 0)]
+        assert owner._fusion is not old_fusion
+        assert owner._runner is not old_runner
+        assert owner._runner._previous is not old_runner._previous
+        assert owner._runner._clock is old_runner._clock
+        assert owner._coordinator is old_coordinator
+        assert old_fusion_job not in owner._scheduler.pending_jobs
+        with connect(tmp_path / "swap.sqlite3") as connection:
+            after = connection.execute(
+                "SELECT run_id, MAX(cycle_id) FROM cycle_commit_markers_v1 GROUP BY run_id"
+            ).fetchone()
+        assert after is not None and after[0] == before[0] and after[1] > before[1]
         assert configured[-1] == (frozenset({"light.lamp"}), owner.request_cycle)
         assert len(configured) == 2
         assert owner._scheduler is scheduler
@@ -208,6 +270,51 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
             fact["fact_type"] == "occupancy.evidence.motion.new_motion" and fact["value"] is True
             for fact in facts
         )
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_composition_swap_rebuilds_casa_episode_owner(tmp_path):
+    runtime = await start_ha_runtime(tmp_path / "casa-swap.sqlite3")
+    states = _states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(
+            _physical_room_and_casa_change_set(), area_names={}, states=states
+        )
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="casa-swap-install",
+        change_set_fingerprint="casa-swap-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    try:
+        await owner.run_once()
+        old_episodes = owner._casa_episodes
+        assert old_episodes is not None
+        old_get = states.get
+        states.get = lambda entity_id: (
+            SimpleNamespace(state="off", attributes={}, last_reported=datetime.now(UTC))
+            if entity_id == "binary_sensor.new_motion"
+            else old_get(entity_id)
+        )
+        successor = await _commit_added_sensor(runtime)
+        owner.set_pending_composition(successor)
+        await owner._task
+        assert owner._casa_episodes is not None
+        assert owner._casa_episodes is not old_episodes
+        assert owner._casa_episodes._resolvers == old_episodes._resolvers
     finally:
         await owner.aclose()
         await runtime.aclose()

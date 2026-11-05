@@ -946,6 +946,151 @@ async def test_vacancy_restart_requalifies_with_full_location_sql_fact(tmp_path)
 
 
 @pytest.mark.asyncio
+async def test_authority_retires_armed_vacancy_delay_on_next_cycle(tmp_path):
+    runtime = await start_ha_runtime(tmp_path / "vacancy-revoke.sqlite3")
+    states = _states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = _routine_change_set(maximum=60)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="vacancy-revoke-install",
+        change_set_fingerprint="vacancy-revoke-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    initial = await runtime.frozen_reaction_authority()
+    reaction_id, generation_id, _ = initial.active_modes[0]
+    automatic = freeze_reaction_authority(
+        (
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            ),
+        ),
+        initial.layer5_generation_fingerprint,
+    )
+    authority_state = {"view": automatic}
+
+    async def authority_view():
+        return authority_state["view"]
+
+    runtime.frozen_reaction_authority = authority_view
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    try:
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        assert owner._routine_delay._occurrences
+        assert any(job.owner == "layer5.delayed_action" for job in owner._scheduler.pending_jobs)
+        authority_state["view"] = initial
+        await owner.run_once()
+        assert owner._routine_delay._occurrences == {}
+        assert not any(
+            job.owner == "layer5.delayed_action" for job in owner._scheduler.pending_jobs
+        )
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_authority_retires_pending_apply_and_ignores_late_deadline(tmp_path, monkeypatch):
+    monkeypatch.setattr(active_cycle_execution, "LIGHT_CONFIRMATION_WINDOW", Window(10))
+    path = tmp_path / "apply-revoke.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = _routine_change_set(power=True)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="apply-revoke-install",
+        change_set_fingerprint="apply-revoke-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    initial = await runtime.frozen_reaction_authority()
+    reaction_id, generation_id, _ = initial.active_modes[0]
+    automatic = freeze_reaction_authority(
+        (
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            ),
+        ),
+        initial.layer5_generation_fingerprint,
+    )
+    authority_state = {"view": automatic}
+
+    async def authority_view():
+        return authority_state["view"]
+
+    runtime.frozen_reaction_authority = authority_view
+
+    class Services:
+        async def async_call(
+            self, domain, service, data, *, blocking, return_response, context=None
+        ):
+            return None
+
+    owner = HAActiveCycle(
+        SimpleNamespace(
+            states=states, services=Services(), loop=asyncio.get_running_loop(), is_running=True
+        ),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    try:
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await owner.run_once()
+        pending = owner._apply.pending_steps()
+        assert len(pending) == 1
+        job = owner._scheduler._pending[("layer5.pending_apply", pending[0].apply_step_id)]
+        authority_state["view"] = initial
+        await owner.run_once()
+        assert owner._apply.pending_steps() == ()
+        assert not any(
+            item.owner == "layer5.pending_apply" for item in owner._scheduler.pending_jobs
+        )
+        job.callback(job.job)
+        await owner.run_once()
+        with connect(path) as connection:
+            outcomes = [
+                fact["value"]
+                for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
+                if (fact := json.loads(data)["fact"])["fact_type"] == "actuator.apply_outcome"
+            ]
+        assert [(item["physical_outcome"], item["reason"]) for item in outcomes] == [
+            ("unconfirmed", "authority_revoked")
+        ]
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
 async def test_restart_drops_live_hold_and_first_light_observation_is_only_baseline(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)

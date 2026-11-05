@@ -101,7 +101,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self._close_interruption = runtime.close_interruption
         self._preview = preview
         self._active_generation = preview
-        self._pending_composition: ChangeSetPreview | None = None
+        self._pending_composition: tuple[ChangeSetPreview, Callable[[], None] | None] | None = None
         config = build_active_cycle_configuration(preview)
         self._initialize_cycle_state(
             config,
@@ -210,14 +210,25 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             self._hass, entity_ids, on_state_changed
         )
 
-    def set_pending_composition(self, composition: ChangeSetPreview) -> None:
-        self._pending_composition = composition
+    def set_pending_composition(
+        self, composition: ChangeSetPreview, on_swapped: Callable[[], None] | None = None
+    ) -> None:
+        self._pending_composition = (composition, on_swapped)
         self.request_cycle()
 
-    def _swap_composition(self, composition: ChangeSetPreview) -> None:
+    def _swap_composition(
+        self, composition: ChangeSetPreview, on_swapped: Callable[[], None] | None
+    ) -> None:
+        for rule in self._preview.registry.fusions.rules:
+            self._scheduler.cancel("layer2.fusion", rule.fusion_id)
+        self._deadlines.clear()
         self._preview = composition
         config = build_active_cycle_configuration(composition)
         self._reconfigure_cycle_state(config)
+        self._runner = self._new_runner(config)
+        self._casa_episodes = self._new_casa_episodes()
+        self._fusion = None
+        self._initialize_fusion(config)
         self._actuator_entities = {
             actuator.actuator_id: actuator.entity_id
             for actuator in composition.registry.actuators.actuators
@@ -229,6 +240,8 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             self._unsubscribe()
             self._subscribe_states()
         self._active_generation = composition
+        if on_swapped is not None:
+            on_swapped()
 
     def _classify_origin(
         self, state: HAActuatorState, observation: CanonicalChannelObservation
@@ -300,9 +313,10 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             try:
                 async with self._write_lock:
                     if self._pending_composition is not None:
-                        composition = self._pending_composition
+                        composition, on_swapped = self._pending_composition
                         self._pending_composition = None
-                        self._swap_composition(composition)
+                        self._swap_composition(composition, on_swapped)
+                        deadline = None
                 await self.run_once(deadline=deadline)
             except Exception:
                 self._blocked = True

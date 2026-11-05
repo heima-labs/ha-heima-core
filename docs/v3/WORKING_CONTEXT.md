@@ -15,32 +15,29 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSa-3 stopped at scheduler-owner preflight (2026-11-05)
+## Current slice — LSa-3 done (2026-11-05)
 
-The requested stop condition applies before implementation: the shared
-`AtJobScheduler` can hold `layer5.pending_apply` jobs for a superseded or removed
-Reaction configuration. `RoutineApplyStep` carries `reaction_id` and
-`configuration_generation_id`; `active_cycle_execution.py` registers its
-`apply_step_id` as a physical-confirmation job. The LSa-2 swap does not cancel
-these jobs. `_reconcile_authority` cancels them later during a cycle, which does
-not establish cancellation at the swap boundary. Scheduler owners found in
-the active cycle: `layer0.continuity`, `layer0.divergence_hold`,
-`layer2.fusion`, `layer5.delayed_action`, `layer5.pending_apply`.
-The pending-apply owner is outside the four authorized LSa-3 intervention
-points. No runtime or test changes were made; C-08 mutmut was not run.
-Full gates: 5,271 passed, Ruff format/check, mypy (309), economy and diff
-check passed. No CA4 scenario ID applies.
-Planning HEAD `0cf9ac07` is unchanged and clean; unrelated untracked avatar
-kit remains untouched. Next: decide how pending-apply jobs and their callbacks
-are retired atomically for a superseded or removed Reaction generation, then
-rescope LSa-3 in a fresh session. Production still recreates the cycle owner.
+Four intervention points: the HA owner now swaps Fusion owner/deadlines, runner and
+previous-cycle owner, and Casa episodes; delayed Reaction occurrences are retired
+by the authority guard; production keeps the same HA owner and activates occupancy
+in `on_swapped`. The coordinator and scheduler survive the swap. A deadline popped
+before a swap is discarded. Existing process-state holders remain as in LSa-2.
+
+Changed: `active_cycle.py`, `active_cycle_execution.py`, `routine_delay.py`,
+`custom_components/heima/__init__.py`, and focused tests in four modules.
+Focused swap, authority and hook tests passed. Full gates: 5,275 passed;
+Ruff format/check, mypy (309), economy and diff check passed. No CA4 id applies.
+C-08 one run: 99 killed, 23 survivors, two timeouts across selected methods;
+all surviving and timed-out mutations were on unchanged lines except Casa
+rebuild, whose mutant failed the new Casa swap test when checked manually.
+Planning HEAD `0cf9ac07` is unchanged and clean; unrelated untracked avatar kit
+remains untouched. No spec question. Next: LSb in a fresh session.
 
 Spec digest (LSa): Layer 0 §4.7 swaps all layer pointers at a cycle boundary;
-Layer 5 §4.2 cancels predecessor and removed Reaction future jobs at commit,
-while unchanged configuration generation jobs remain. Layer 2 §9 rejects
-superseded Fusion dwell/grace callbacks. Layer 0 §4.8 atomically re-declares
-committed-state subscriptions at the swap. Layer 2 §2.5 retains unchanged
-producer state in LSb. D-LS-1/2/3 govern holder reconfiguration.
+Layer 5 §4.2 cancels predecessor and removed Reaction future jobs at commit;
+Layer 2 §9 rejects superseded Fusion dwell/grace callbacks; Layer 0 §4.8
+re-declares committed-state subscriptions at the swap. Layer 2 §2.5 retains
+unchanged producer state in LSb. D-LS-1/2/3 govern holder reconfiguration.
 
 ## Previous slice — LSa-1 done (2026-11-05)
 
@@ -129,36 +126,6 @@ stays rejected by the unbound restage failure until IMa/IMb. Codex wrote the cha
 finished it (formatting with `ruff-v3.toml`, gates, mutation). Known pre-existing inconsistency:
 a null payload gives `required` from the Actuator decoder and `invalid_type` from Sensor/Fusion.
 Next: **S1c** (Person replace/remove with the D-S1-1 consent-authority rejection).
-
-## Previous slice — S1a done (2026-11-04)
-
-Successor `add` decodes Room, Sensor, Fusion, Actuator and Person with the first-start
-decoders. It rejects non-null expected fingerprints, mismatched payload ids, ids already
-in the base and invalid payloads with typed errors bound to the edit. Actuator and Person
-inventories enter the complete candidate. Add changes use `old=None`; ObjectDiff remains I6c.
-The offline §11 sequence commits rooms, then devices, then Person against each updated base.
-
-Measured eight intervention points: operation dispatch, add fingerprint, payload id,
-base duplicate, Actuator inventory, Person inventory, add changes and add tests/offline
-sequence. No decoder, impact rule or `commit_successor` change was needed. Changed:
-`runtime/successor_change_set.py`, `test_successor_change_set.py`,
-`test_r1d_error_contract.py`, and this context. Focused tests 37/37; full V3
-5,227/5,227; Ruff, mypy (309), economy and diff checks passed. Spec coverage
-informational with CA4-167 S4/S6/S7 and CA4-180 S1 cited. Mutmut: 45 selected decision mutants,
-40 killed; five dispatch survivors were resolved with a new operation table and all
-five were manually verified to fail. Planning HEAD `5daf408d` is clean; unrelated
-untracked `docs/assets/heima-avatar-kit/` remains untouched. No spec question.
-Next action: S1b in a fresh session, per the approved order below. Developer decisions
-(2026-11-04): S1b is 4 pairs (Sensor/Fusion/Actuator replace, Actuator remove); Person
-replace/remove move to S1c with the CA4-136 consent-authority rejection (D-S1-1); the impact
-index IMa/IMb follows S2b (`DEVELOPMENT_PLAN.md` §I6).
-
-Spec digest (S1): Layer 8 §6.2 requires `add`/`replace`/`remove`,
-one edit per object in canonical order and an RFC-8785 definition fingerprint
-from the base generation (`None` for add). §6.4 and Layer 0 §4.7 compare the
-active base even for empty impact. Layer 8 §11 applies each first-start step
-as an ordinary change set. CA4-180/S4 requires a typed out-of-range Fusion
-stability error; §I6 allocates replace/remove to S1b.
 
 ## Previous slice — I6b-2 complete (2026-11-04)
 

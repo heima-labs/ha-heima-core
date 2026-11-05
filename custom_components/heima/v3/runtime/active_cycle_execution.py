@@ -388,8 +388,6 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         durable_clock_floor: EvidenceInstant | None,
         durable_cycle_id_floor: int,
     ) -> None:
-        sensors = config.sensors
-        fusion_rules = config.fusion_rules
         self._coordinator = StateAcceptanceCoordinator(
             self._read_active,
             lambda errors: _LOGGER.warning("Heima V3 state admission diagnostics: %s", errors),
@@ -397,24 +395,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             last_cycle_id=durable_cycle_id_floor,
         )
         self.committed_states = CommittedStateObservers()
-        previous_keys = tuple(
-            dict.fromkeys(
-                [
-                    *(
-                        state_identity_key(rule.produces, rule.where)
-                        for rule in fusion_rules
-                        if any(ref.previous_cycle for ref in rule.inputs)
-                    ),
-                    *(plan.trigger_key for plan in self._routine_plans),
-                ]
-            )
-        )
-        self._runner = Layer01CycleRunner(
-            self._clock,
-            self._coordinator,
-            PreviousCycleOwner(previous_keys),
-            self._finish_clock,
-        )
+        self._runner = self._new_runner(config)
         self._cycle_batch: ActiveCycleQueueOwner | None = None
         self._deadlines: list[tuple[str, FusionDeadline]] = []
         self._fusion: FusionCycleOwner | None = None
@@ -422,11 +403,39 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         self._routine_delay = RoutineDelayOwner(
             self._scheduler, self._clock.read_execution, self.request_cycle
         )
-        self._casa_episodes = (
+        self._casa_episodes = self._new_casa_episodes()
+        self._initialize_fusion(config)
+
+    def _new_runner(self, config: ActiveCycleConfiguration) -> Layer01CycleRunner:
+        previous_keys = tuple(
+            dict.fromkeys(
+                [
+                    *(
+                        state_identity_key(rule.produces, rule.where)
+                        for rule in config.fusion_rules
+                        if any(ref.previous_cycle for ref in rule.inputs)
+                    ),
+                    *(plan.trigger_key for plan in self._routine_plans),
+                ]
+            )
+        )
+        return Layer01CycleRunner(
+            self._clock,
+            self._coordinator,
+            PreviousCycleOwner(previous_keys),
+            self._finish_clock,
+        )
+
+    def _new_casa_episodes(self) -> CasaTransitionEpisodeOwner | None:
+        return (
             CasaTransitionEpisodeOwner(self._preview.semantic)
             if self._preview.semantic.transition_adapters
             else None
         )
+
+    def _initialize_fusion(self, config: ActiveCycleConfiguration) -> None:
+        sensors = config.sensors
+        fusion_rules = config.fusion_rules
         if fusion_rules:
             input_ports: dict[tuple[str, Location], InputProducer] = {
                 (sensor.fact_type, sensor.where): self._preview.producers.bind(
@@ -601,6 +610,13 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 reaction_id: (generation_id, mode)
                 for reaction_id, generation_id, mode in authority_view.active_modes
             }
+            self._routine_delay.retain_automatic(
+                frozenset(
+                    (reaction_id, generation_id)
+                    for reaction_id, (generation_id, mode) in modes.items()
+                    if mode == "automatic"
+                )
+            )
             for key, anchor in tuple(sorted(self._target_anchors.items())):
                 if modes.get(anchor.reaction_id) == (
                     anchor.configuration_generation_id,
