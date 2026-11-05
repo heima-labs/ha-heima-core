@@ -82,6 +82,7 @@ in `WORKING_CONTEXT.md` under "Open decisions", not here.
 | D-S1-1 | CA4-136 rejection of a Person still in `HouseholdConsentAuthority`: `conflict`, `field_path` of the changed field (`/household_role`, `/ha_user_id`), `None` for a removal, `params={"reference_kind": "household_consent_authority"}`; the spec fixes the rejection, not its code | 2026-11-04 | Developer |
 | D-LS-1 | At a composition swap (every successor commit) `InProcessContinuity` takes the new generation id without a new intake and keeps its one `observing_since`; added streams join it, removed streams and their gap boundaries leave, gaps of unchanged streams stay. What happened before an object entered Heima is not tracked. No V3 consumer reads history today (`freeze_history_view(barrier, {}, ())`) | 2026-11-05 | Developer |
 | D-LS-2 | At a composition swap a live divergence hold keeps its original expiry when its Actuator's semantic fingerprint changes; the hold view takes the new fingerprint. A live hold on a removed channel raises an error (unreachable today: S1b rejects removing an Actuator a Reaction uses) | 2026-11-05 | Developer |
+| D-LS-3 | At a composition swap `StateTransitionBuffer` and `EventOccurrenceBuffer` follow the Layer 0 subscription rule (planning `layer0_runtime_spec.md` line 1777) by analogy: added keys/streams start empty, removed ones lose their history, unchanged ones keep it; append-order state (`_last`, `_maintenance_when`) is kept. No V3 consumer reads the buffers today | 2026-11-05 | Developer |
 
 ## Established conventions
 
