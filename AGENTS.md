@@ -60,6 +60,10 @@ requests. Therefore:
    from free text such as exception messages or logs. If a slice turns out larger than its
    prompt implies (for example many more call sites), stop, record the measured size in
    `WORKING_CONTEXT.md` and end the session instead of narrowing the solution.
+   Count size as distinct behaviors, not files or registries (approved 2026-11-05): registering
+   a key, stream or binding in an existing family (buffer horizons, baseline keys, loss-stream
+   bindings, ports, subscriptions) follows that family's pattern, belongs to the behavior that
+   needs it, and is not a reason to stop.
 
 ## Mandatory development principles
 

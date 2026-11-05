@@ -25,8 +25,9 @@ the buffer horizons in `runtime/active_cycle_execution.py`. Measured size: six
 intervention points (the four scoped items plus those two registrations), above the
 four-point limit. Provisional edits restored. No gates or mutation run; no spec
 question. Planning HEAD `9063fe4c` is clean; CA4-186/187 are reconciled for LSb-2b.
-The unrelated untracked avatar kit remains untouched. Next: approve six-point
-LSb-2a scope and restart this slice in a fresh session.
+The unrelated untracked avatar kit remains untouched. Next: **LSb-2a**
+as now defined in `DEVELOPMENT_PLAN.md` (merged slice, `ee5e85ab`) and D-LS-5, in a fresh
+session. Registrations in existing families do not count as size (AGENTS.md item 7).
 
 Spec digest (LSb-2a): Layer 2 §2.5 force-writes retained impacted producers at
 swap, including transitively impacted Fusion rules. Layer 0 §4.7 requires the
