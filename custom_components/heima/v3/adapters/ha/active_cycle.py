@@ -104,6 +104,9 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self._close_interruption = runtime.close_interruption
         self._preview = preview
         self._active_generation = preview
+        self._pending_force_fusions: frozenset[str] = frozenset()
+        self._pending_force_channels: frozenset[FactIdentityKey] = frozenset()
+        self._pending_initial_unavailable_presence = True
         self._pending_composition: (
             tuple[ChangeSetPreview, Layer2CutoverPlan, Callable[[], None] | None] | None
         ) = None
@@ -242,7 +245,27 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
                 "Heima V3 Fusion diagnostics: cutover.unrepresentable %s", cutover.unrepresentable
             )
         self._deadlines.clear()
+        changed_actuators = {
+            actuator_id
+            for actuator_id, fingerprint in composition.registry.actuators.semantic_fingerprints.items()
+            if self._preview.registry.actuators.semantic_fingerprints.get(actuator_id)
+            != fingerprint
+        }
         self._preview = composition
+        self._pending_force_fusions = frozenset(
+            rule.fusion_id
+            for rule in composition.registry.fusions.rules
+            if state_identity_key(rule.produces, rule.where) in plan.force_rewrite_keys
+        )
+        self._pending_force_channels = frozenset(
+            state_identity_key(
+                actuator_channel_state_claim(actuator, channel).fact_type, actuator.where
+            )
+            for actuator in composition.registry.actuators.actuators
+            if actuator.actuator_id in changed_actuators
+            for channel in actuator.channels
+        )
+        self._pending_initial_unavailable_presence = True
         config = build_active_cycle_configuration(composition)
         self._reconfigure_cycle_state(config)
         self._previous_cycle.activate(self._previous_keys(config), plan.invalidated_previous_keys)

@@ -2,10 +2,7 @@
 
 from dataclasses import dataclass
 from re import fullmatch
-from typing import Literal
 
-from ..contracts.house_facts import FactBuildResult
-from ..contracts.instants import EvidenceInstant
 from ..contracts.location import Location
 from ..contracts.timing import Window
 from .fusion_staging import FactRef, FusionRule, Stability, WeightedQuorumStrategy
@@ -15,7 +12,6 @@ from .producer_staging import StaticStateClaim
 from .read_binding_inventory import StagedSensorRead, StateReadBinding
 from .sensor_input_staging import stage_sensor_input
 from .sensor_staging import SensorDefinition
-from .state_producers import FixedSourceStateProducer, PreparedStateProducerGeneration
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,37 +102,3 @@ def derive_person_producers(
     )
     object.__setattr__(result, "untracked_resident_ids", tuple(untracked))
     return result
-
-
-@dataclass(frozen=True, slots=True)
-class InitialUnavailablePresence:
-    built: FactBuildResult
-    diagnostic: Literal["no_tracked_resident"] = "no_tracked_resident"
-
-
-def build_initial_unavailable_presence(
-    plan: PersonProducerPlan,
-    producer: FixedSourceStateProducer,
-    generation: PreparedStateProducerGeneration,
-    *,
-    when: EvidenceInstant,
-    correlation_id: str,
-) -> InitialUnavailablePresence:
-    """Build once at activation; the lifecycle owner admits the returned fact."""
-    if plan.initial_unavailable_claim is None:
-        raise ValueError("Initial unavailable presence requires no tracked resident")
-    if producer.registration.claim != plan.initial_unavailable_claim:
-        raise ValueError("Initial unavailable presence producer has the wrong claim")
-    source = producer.registration.source
-    if source.kind != "system" or source.source_id != "presence.household":
-        raise ValueError("Initial unavailable presence needs its system source")
-    producer.require_generation(generation)
-    return InitialUnavailablePresence(
-        producer.build(
-            value=None,
-            when=when,
-            correlation_id=correlation_id,
-            confidence=None,
-            available=False,
-        )
-    )

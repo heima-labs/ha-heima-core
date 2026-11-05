@@ -130,6 +130,7 @@ class FusionCycleOwner:
         fusion_id: str | None = None,
         baseline_target: FactIdentityKey | None = None,
         can_admit_baseline: Callable[[HouseFact, AppendOrder], bool] | None = None,
+        force_reassert: frozenset[str] = frozenset(),
     ) -> FusionCycleResult:
         """Run all rules or one checked callback root and its dependents."""
         self._states.require_input_barrier(cycle)
@@ -208,7 +209,14 @@ class FusionCycleOwner:
                     baseline_rule_id = current_id
                 committed = step.stability.commit
                 if committed is None:
-                    continue
+                    if (
+                        current_id not in force_reassert
+                        or step.stability.arm is not None
+                        or settlement.state.pending is not None
+                        or settlement.state.grace is not None
+                    ):
+                        continue
+                    committed = step.candidate.built.fact
                 route = committed.how.source.route_fingerprint
                 if route is None:
                     raise ValueError("Fusion commit requires a source route")
@@ -219,6 +227,7 @@ class FusionCycleOwner:
                     confidence=committed.how.confidence,
                     route_fingerprint=route,
                     available=committed.how.available,
+                    force_assertion=current_id in force_reassert,
                 )
                 if transition is not None:
                     self._forward(transition)

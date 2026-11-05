@@ -1,18 +1,11 @@
 """Person producer generation follows committed roles and frozen HA tracker data."""
 
-from dataclasses import replace
-
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from custom_components.heima.v3.contracts.fact_sources import FactSource, FactSourceFingerprint
-from custom_components.heima.v3.contracts.generations import (
-    ComposedGenerationManifest,
-    LayerGenerationRef,
-)
+from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
-from custom_components.heima.v3.contracts.instants import EvidenceInstant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.fusion_evaluation import evaluate_generic_fusion
 from custom_components.heima.v3.runtime.fusion_staging import (
@@ -24,7 +17,6 @@ from custom_components.heima.v3.runtime.fusion_staging import (
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
 from custom_components.heima.v3.runtime.person_producers import (
     HAPersonSource,
-    build_initial_unavailable_presence,
     derive_person_producers,
 )
 from custom_components.heima.v3.runtime.person_staging import Person, stage_persons
@@ -40,11 +32,6 @@ from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor
 from custom_components.heima.v3.runtime.sensor_staging import (
     SensorDefinition,
     stage_sensor_candidates,
-)
-from custom_components.heima.v3.runtime.state_producers import (
-    FixedStateProducerRegistration,
-    InactiveProducerGeneration,
-    prepare_state_producer_generation,
 )
 from custom_components.heima.v3.runtime.topology_staging import stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
@@ -138,81 +125,6 @@ def test_empty_person_registry_still_reserves_household_presence_claim():
         fusion.producers.resolve_type("presence.household", "layer2.registry").emission_kind
         == "state"
     )
-
-
-def test_zero_tracked_activation_builds_one_unavailable_household_fact():
-    plan = _stage((), ())
-    rooms, zones, topology = _spatial()
-    sensors = stage_sensor_candidates(
-        (), rooms=rooms, zones=zones, topology=topology, person_plan=plan
-    )
-    fusion = stage_fusion_candidates(
-        (), sensors=sensors, rooms=rooms, zones=zones, person_plan=plan
-    )
-    claim = plan.initial_unavailable_claim
-    assert claim is not None
-    instant = EvidenceInstant("2026-10-23T10:00:00.000000+00:00")
-    manifest = ComposedGenerationManifest(
-        "g1",
-        None,
-        tuple(
-            LayerGenerationRef(layer, layer + "-id", layer + "-fp")
-            for layer in ("layer2", "layer3", "layer4", "layer5", "layer6")
-        ),
-        "impact",
-        (),
-        "system",
-        instant,
-    )
-    source = FactSourceFingerprint("system", "presence.household", None, "system", "semantic", None)
-    prepared = prepare_state_producer_generation(
-        manifest,
-        fusion.producers,
-        (FixedStateProducerRegistration(claim, source),),
-    )
-    active = {"generation": None}
-    port = prepared.bind(claim, lambda: active["generation"])
-    with pytest.raises(InactiveProducerGeneration):
-        build_initial_unavailable_presence(
-            plan, port, prepared, when=instant, correlation_id="activation"
-        )
-    active["generation"] = prepared
-    result = build_initial_unavailable_presence(
-        plan, port, prepared, when=instant, correlation_id="activation"
-    )
-    fact = result.built.fact
-    assert (fact.fact_type, fact.where, fact.value, fact.how.available, fact.how.confidence) == (
-        "presence.household",
-        Location("casa"),
-        None,
-        False,
-        None,
-    )
-    assert fact.how.source.kind == "system"
-    assert result.diagnostic == "no_tracked_resident"
-    assert result.built.diagnostics == ()
-    with pytest.raises(ValueError, match="no tracked resident"):
-        build_initial_unavailable_presence(
-            _stage((("p1", "resident"),), (HAPersonSource("p1", "person.alex", 1),)),
-            port,
-            prepared,
-            when=instant,
-            correlation_id="activation",
-        )
-    for wrong_source in (
-        replace(source, kind="analyzer"),
-        replace(source, source_id="other"),
-    ):
-        wrong_prepared = prepare_state_producer_generation(
-            manifest,
-            fusion.producers,
-            (FixedStateProducerRegistration(claim, wrong_source),),
-        )
-        wrong_port = wrong_prepared.bind(claim, lambda: wrong_prepared)
-        with pytest.raises(ValueError, match="system source"):
-            build_initial_unavailable_presence(
-                plan, wrong_port, wrong_prepared, when=instant, correlation_id="activation"
-            )
 
 
 def test_household_quorum_waits_for_every_tracked_resident_before_resolving():

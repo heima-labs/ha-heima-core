@@ -15,25 +15,26 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSb-2a stopped at SIZE gate (2026-11-05)
+## Current slice — LSb-2a done (2026-11-05)
 
-No implementation changes retained. A focused run of the provisional presence path
-failed in `test_composition_swap_keeps_owner_and_admits_new_sensor`: forwarding
-`presence.household` raises `KeyError` in `StateTransitionBuffer._stream`. The claim
-is absent from both `baseline_keys` in `runtime/active_cycle_configuration.py` and
-the buffer horizons in `runtime/active_cycle_execution.py`. Measured size: six
-intervention points (the four scoped items plus those two registrations), above the
-four-point limit. Provisional edits restored. No gates or mutation run; no spec
-question. Planning HEAD `9063fe4c` is clean; CA4-186/187 are reconciled for LSb-2b.
-The unrelated untracked avatar kit remains untouched. Next: **LSb-2a**
-as now defined in `DEVELOPMENT_PLAN.md` (merged slice, `ee5e85ab`) and D-LS-5, in a fresh
-session. Registrations in existing families do not count as size (AGENTS.md item 7).
+The swap reasserts impacted Fusion outputs and changed Actuator channels once;
+Sensor source changes write automatically. The first non-deadline cycle after
+owner start or swap admits unavailable `presence.household` through its registered
+producer. Horizon, baseline and loss-stream registrations support buffering and
+queue-loss recovery. The unused builder was removed. See
+`testing/LSB2A_CUTOVER_WRITES_EVIDENCE.md`.
 
-Spec digest (LSb-2a): Layer 2 §2.5 force-writes retained impacted producers at
-swap, including transitively impacted Fusion rules. Layer 0 §4.7 requires the
-activation cycle's initial unavailable household presence fact. Its registered
-producer is `layer2.presence_household.untracked`; cycle configuration and the
-buffer need the claim registered before `_forward_cycle_state` can admit it.
+Changed: `active_cycle.py`, `active_cycle_configuration.py`,
+`active_cycle_execution.py`, `fusion_cycle.py`, `person_producers.py`, three test
+modules, evidence and this context. Full V3 gates: 5,283 passed; Ruff, mypy,
+economy and diff check passed. One C-08 run: 408 killed, 123 survivors; changed-line
+triage drove focused tests and manual mutant checks. No CA4 id or spec question.
+Planning HEAD `9063fe4c` is clean; unrelated avatar kit untouched. Next: **LSb-2b**
+in a fresh session (terminal facts and bootstrap orphan reconciliation).
+
+Spec digest (LSb-2b): Layer 2 §2.5 and CA4-186 terminal facts of removed or relocated
+claims carry the removed producer's source and predecessor fingerprint. Layer 0
+§4.7 and CA4-187 reconcile available orphaned durable claims at bootstrap.
 
 ## Previous slice — LSb-1 done (2026-11-05)
 

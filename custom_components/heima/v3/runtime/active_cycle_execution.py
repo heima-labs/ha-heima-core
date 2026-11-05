@@ -178,6 +178,9 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     _decision_claims: dict[str, StaticStateClaim]
     _layer2_keys: tuple[FactIdentityKey, ...]
     _semantic_keys: tuple[FactIdentityKey, ...]
+    _pending_force_channels: frozenset[FactIdentityKey]
+    _pending_force_fusions: frozenset[str]
+    _pending_initial_unavailable_presence: bool
     _closed: bool
 
     @staticmethod
@@ -193,6 +196,15 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 state_identity_key(claim.fact_type, claim.where): Window(900)
                 for claim in config.channel_claims
             }
+            | (
+                {
+                    state_identity_key(
+                        config.initial_presence_claim.fact_type, config.initial_presence_claim.where
+                    ): Window(900)
+                }
+                if config.initial_presence_claim is not None
+                else {}
+            )
             | {
                 state_identity_key(rule.produces, rule.where): Window(900)
                 for rule in config.fusion_rules
@@ -505,10 +517,32 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             self._fusion_phase(ctx, deadline)
             self._semantic_phase(ctx, deadline)
             self._decision_phase(ctx, intake.hold_view)
+            if deadline is None and self._pending_force_channels:
+                for key in self._pending_force_channels:
+                    current = self._coordinator.current(key)
+                    if current is None or current.order.cycle_id != lease.state.cycle_id:
+                        intake.reads.reassert_baseline(key, lease.state, batch.can_admit_baseline)
+                self._pending_force_channels = frozenset()
             if baseline_target is not None and baseline_target not in batch.pending_seed_keys:
-                intake.reads.reassert_baseline(
-                    baseline_target, lease.state, batch.can_admit_baseline
-                )
+                claim = self._preview.registry.person_producers.initial_unavailable_claim
+                if claim is not None and baseline_target == state_identity_key(
+                    claim.fact_type, claim.where
+                ):
+                    transition = self._coordinator.accept(
+                        lease.state,
+                        self._preview.producers.bind(claim, self._read_active),
+                        value=None,
+                        confidence=None,
+                        available=False,
+                        force_assertion=True,
+                        can_admit_baseline=batch.can_admit_baseline,
+                    )
+                    if transition is not None:
+                        self._forward_cycle_state(ctx, transition)
+                else:
+                    intake.reads.reassert_baseline(
+                        baseline_target, lease.state, batch.can_admit_baseline
+                    )
             completed = self._runner.complete(lease, self._runner.final_state_facts(lease))
             self.committed_states.publish(completed.input_barrier.when, self._coordinator.current)
         except Exception:
@@ -794,6 +828,20 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         lease = ctx.lease
         batch = ctx.batch
         baseline_target = ctx.baseline_target
+        if deadline is None and self._pending_initial_unavailable_presence:
+            claim = self._preview.registry.person_producers.initial_unavailable_claim
+            if claim is not None:
+                port = self._preview.producers.bind(claim, self._read_active)
+                transition = self._coordinator.accept(
+                    lease.state, port, value=None, confidence=None, available=False
+                )
+                if transition is not None:
+                    self._forward_cycle_state(ctx, transition)
+                _LOGGER.warning(
+                    "Heima V3 Person diagnostics: no_tracked_resident %s",
+                    self._preview.registry.person_producers.untracked_resident_ids,
+                )
+            self._pending_initial_unavailable_presence = False
         fusion = self._fusion
         if fusion is not None:
             reading = lease.tick.comparison.execution_clock
@@ -807,7 +855,10 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 fusion_id=None if deadline is None else deadline[0],
                 baseline_target=baseline_target if deadline is None else None,
                 can_admit_baseline=batch.can_admit_baseline,
+                force_reassert=self._pending_force_fusions if deadline is None else frozenset(),
             )
+            if deadline is None:
+                self._pending_force_fusions = frozenset()
             if result.unrepresentable or result.producer_contract_violations:
                 _LOGGER.warning("Heima V3 Fusion diagnostics: %s", result)
 

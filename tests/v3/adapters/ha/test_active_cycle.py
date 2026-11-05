@@ -66,6 +66,7 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     _states,
     stage_first_start_change_set,
 )
+from tests.v3.runtime.test_successor_change_set import _edit
 from tests.v3.support.no_bus_control import NoBusControlIngress
 
 
@@ -102,6 +103,39 @@ async def _commit_added_sensor(runtime):
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     return runtime.active_composition
+
+
+def _replacement_preview(active, kind, changes):
+    original = _change_set()
+    object_id = "motion" if kind == "sensor" else "lamp"
+    previous = getattr(active.registry, "sensors" if kind == "sensor" else "actuators").by_id[
+        object_id
+    ]
+    payload = dict(
+        next(item["payload"] for item in original["edits"] if item["object_kind"] == kind)
+    )
+    payload.update(changes)
+    request = {
+        "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+        "edits": [_edit(kind, object_id, previous, "replace", payload)],
+    }
+    decoded = decode_successor_change_set(request, active)
+    return stage_change_set_preview(
+        stage_change_set(
+            decoded,
+            RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
+        ),
+        stored_layer5=active.records[3],
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+
+
+def _recorded_facts(path):
+    with connect(path) as connection:
+        rows = connection.execute(
+            "SELECT cycle_id, fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+        ).fetchall()
+    return [(cycle, json.loads(data)["fact"]) for cycle, data in rows]
 
 
 def test_previous_keys_include_fusion_self_memory():
@@ -341,6 +375,189 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
         )
     finally:
         await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_swap_force_writes_sensor_and_transitive_fusion_once(tmp_path, monkeypatch):
+    path = tmp_path / "force-fusion.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    decoded = decode_change_set(_change_set())
+    where = Location("room", room_id="living")
+    rule = FusionRule(
+        "swap_fusion",
+        (FactRef("occupancy.evidence.motion.motion", where),),
+        DirectStrategy(),
+        "occupancy.direct.motion",
+        where,
+    )
+    decoded = replace(decoded, definitions=replace(decoded.definitions, fusions=(rule,)))
+    preview = stage_change_set_preview(
+        stage_change_set(
+            decoded, RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"})
+        )
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="force-fusion-install",
+        change_set_fingerprint="force-fusion-install",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    try:
+        await owner.run_once()
+        successor = _replacement_preview(
+            owner._preview, "sensor", {"correlation_group": "pir-updated"}
+        )
+        plan = plan_layer2_cutover(owner._preview.registry, successor.registry)
+        assert state_identity_key(rule.produces, rule.where) in plan.force_rewrite_keys
+        owner._swap_composition(successor, plan, None)
+        calls = []
+        original_run = owner._fusion.run
+
+        def observed_run(*args, **kwargs):
+            calls.append(kwargs["force_reassert"])
+            return original_run(*args, **kwargs)
+
+        monkeypatch.setattr(owner._fusion, "run", observed_run)
+        await owner.run_once()
+        await owner.run_once()
+        assert calls == [frozenset({"swap_fusion"}), frozenset()]
+        facts = _recorded_facts(path)
+        assert (
+            sum(fact["fact_type"].startswith("actuator.channel_state.") for _, fact in facts) == 1
+        )
+        for fact_type, source_id in (
+            ("occupancy.evidence.motion.motion", "motion"),
+            ("occupancy.direct.motion", "swap_fusion"),
+        ):
+            selected = [(cycle, fact) for cycle, fact in facts if fact["fact_type"] == fact_type]
+            assert len(selected) == 2
+            assert selected[0][0] != selected[1][0]
+            assert selected[0][1]["value"] == selected[1][1]["value"]
+            assert all(fact["how"]["source"]["source_id"] == source_id for _, fact in selected)
+            fingerprints = [
+                fact["how"]["source"]["configuration_fingerprint"] for _, fact in selected
+            ]
+            assert (fingerprints[0] != fingerprints[1]) is (source_id == "motion")
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("edge_at_swap", [False, True])
+async def test_swap_reasserts_changed_actuator_channel_once(tmp_path, edge_at_swap):
+    path = tmp_path / "force-channel.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="force-channel-install",
+        change_set_fingerprint="force-channel-install",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+    try:
+        await owner.run_once()
+        successor = _replacement_preview(owner._preview, "actuator", {"hold_duration": 60})
+        assert (
+            owner._preview.registry.actuators.semantic_fingerprints["lamp"]
+            != successor.registry.actuators.semantic_fingerprints["lamp"]
+        )
+        if edge_at_swap:
+            states.get("light.lamp").state = "on"
+        plan = plan_layer2_cutover(owner._preview.registry, successor.registry)
+        owner._swap_composition(successor, plan, None)
+        await owner.run_once()
+        await owner.run_once()
+        channel = [
+            (cycle, fact)
+            for cycle, fact in _recorded_facts(path)
+            if fact["fact_type"].startswith("actuator.channel_state.")
+        ]
+        assert len(channel) == 2
+        assert channel[0][0] != channel[1][0]
+        assert (channel[0][1]["value"] == channel[1][1]["value"]) is (not edge_at_swap)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_untracked_presence_writes_at_activation_and_restart(tmp_path, caplog):
+    path = tmp_path / "presence.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="presence-install",
+        change_set_fingerprint="presence-install",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
+    try:
+        await owner.run_once()
+        first = [
+            fact for _, fact in _recorded_facts(path) if fact["fact_type"] == "presence.household"
+        ]
+        assert len(first) == 1
+        fact = first[0]
+        assert fact["how"]["available"] is False
+        assert fact["how"]["source"]["source_id"] == "layer2.presence_household.untracked"
+        assert fact["how"]["source"]["actor_type"] == "heima"
+        sensor = next(
+            fact
+            for _, fact in _recorded_facts(path)
+            if fact["fact_type"] == "occupancy.evidence.motion.motion"
+        )
+        assert fact["how"]["source"]["correlation_id"] == sensor["how"]["source"]["correlation_id"]
+        await owner.run_once()
+        plan = plan_layer2_cutover(owner._preview.registry, owner._preview.registry)
+        owner._swap_composition(owner._preview, plan, None)
+        await owner.run_once()
+        assert (
+            sum(fact["fact_type"] == "presence.household" for _, fact in _recorded_facts(path)) == 1
+        )
+        assert caplog.text.count("no_tracked_resident") == 2
+        assert "no_tracked_resident ()" in caplog.text
+    finally:
+        await owner.aclose()
+    restarted = HAActiveCycle(
+        hass, runtime, runtime.active_composition, control=NoBusControlIngress()
+    )
+    try:
+        await restarted.run_once()
+        assert (
+            sum(fact["fact_type"] == "presence.household" for _, fact in _recorded_facts(path)) == 2
+        )
+        assert caplog.text.count("no_tracked_resident") == 3
+    finally:
+        await restarted.aclose()
         await runtime.aclose()
 
 
@@ -818,7 +1035,7 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
             intake = connection.execute(
                 "SELECT binding_count, cycle_id FROM process_interruption_closures_v1"
             ).fetchone()
-        assert [kind for kind, _ in records] == ["state", "state", "state"]
+        assert [kind for kind, _ in records] == ["state"] * 4
         assert len(markers) == 3
         assert closure == (markers[0][0], None)
         assert intake == (2, markers[0][0])
@@ -891,7 +1108,9 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path, m
             ).fetchall()
         facts = [(cycle, json.loads(data)["fact"]) for cycle, _, data in rows]
         assert facts[0][1]["fact_type"].startswith("actuator.channel_state.")
-        assert [fact["fact_type"] for _, fact in facts[1:]] == [
+        assert [
+            fact["fact_type"] for _, fact in facts[1:] if fact["fact_type"] != "presence.household"
+        ] == [
             "occupancy.evidence.motion.motion",
             "occupancy.direct.motion",
         ]
@@ -1080,7 +1299,7 @@ async def test_observation_only_actuator_without_channel_does_not_need_manual_st
                 json.loads(data)["fact"]["fact_type"]
                 for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
             ]
-        assert facts == ["occupancy.evidence.motion.motion"]
+        assert facts == ["occupancy.evidence.motion.motion", "presence.household"]
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -1235,7 +1454,7 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
             assert connection.execute(
                 "SELECT intake_cycle_id, binding_count, accounted_through "
                 "FROM global_queue_loss_closures_v1"
-            ).fetchone() == (2, 2, 7)
+            ).fetchone() == (2, 2, 9)
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await owner.run_once()
         with connect(path) as connection:
@@ -1353,15 +1572,16 @@ async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await owner.run_once()
         owner._queue.publish_capacity(32 * 1024 * 1024)
-        for _ in range(3):
+        for _ in range(5):
             await owner.run_once()
         with connect(path) as connection:
             rows = connection.execute(
                 "SELECT fact_type FROM state_baseline_seeds_v1 ORDER BY fact_type"
             ).fetchall()
-        assert len(rows) == 3
+        assert len(rows) == 4
         assert ("occupancy.direct.motion",) in rows
-        assert len(owner._seeded_keys) == 3
+        assert ("presence.household",) in rows
+        assert len(owner._seeded_keys) == 4
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -1864,7 +2084,7 @@ async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(tmp_path, 
         captured["callback"](object())
         await owner._task
         with connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (3,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (4,)
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -2147,7 +2367,7 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
         assert calls == 2
         assert runtime.writer_host.active is None
         with connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (2,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (3,)
         with pytest.raises(RuntimeError, match="closed or blocked"):
             await owner.run_once()
     finally:

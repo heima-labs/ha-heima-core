@@ -27,6 +27,7 @@ class ActiveCycleConfiguration:
     fusion_rules: tuple[FusionRule, ...]
     semantic_nodes: tuple[SemanticDAGNode, ...]
     channel_claims: tuple[StaticStateClaim, ...]
+    initial_presence_claim: StaticStateClaim | None
     event_streams: tuple[EventBufferStream, ...]
     routine_plans: tuple[RoutinePlan, ...]
     decision_claims: dict[str, StaticStateClaim]
@@ -65,6 +66,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
         for claim in preview.registry.producers.state_claims
     )
     channel_claims = actuator_channel_state_claims(preview.registry.actuators)
+    initial_presence_claim = preview.registry.person_producers.initial_unavailable_claim
     channel_binding_ids = tuple(
         "actuator:" + actuator.actuator_id + ":" + channel.controlled_channel
         for actuator in actuators
@@ -81,6 +83,15 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
             [
                 *(state_identity_key(sensor.fact_type, sensor.where) for sensor in sensors),
                 *(state_identity_key(claim.fact_type, claim.where) for claim in channel_claims),
+                *(
+                    (
+                        state_identity_key(
+                            initial_presence_claim.fact_type, initial_presence_claim.where
+                        ),
+                    )
+                    if initial_presence_claim is not None
+                    else ()
+                ),
                 *(state_identity_key(rule.produces, rule.where) for rule in fusion_rules),
                 *(
                     state_identity_key(node.output.fact_type, node.output.where)
@@ -202,6 +213,18 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
             for rule in fusion_rules
         ),
         *(
+            (
+                LossStreamBinding(
+                    "layer2.presence_household.untracked",
+                    "state",
+                    initial_presence_claim.fact_type,
+                    initial_presence_claim.where,
+                ),
+            )
+            if initial_presence_claim is not None
+            else ()
+        ),
+        *(
             LossStreamBinding(
                 "semantic." + node.resolver_id,
                 "state",
@@ -235,6 +258,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
         fusion_rules,
         semantic_nodes,
         channel_claims,
+        initial_presence_claim,
         event_streams,
         routine_plans,
         decision_claims,

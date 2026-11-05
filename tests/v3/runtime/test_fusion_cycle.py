@@ -183,7 +183,9 @@ def _setup(
     return owner, states, cycle, timer, forwarded, deadlines, fixed
 
 
-def _run(owner, cycle, *, when=WHEN, now=0.0, callback=None, fusion_id=None):
+def _run(
+    owner, cycle, *, when=WHEN, now=0.0, callback=None, fusion_id=None, force_reassert=frozenset()
+):
     return owner.run(
         cycle,
         PreviousCycleOwner(()).snapshot(),
@@ -191,6 +193,7 @@ def _run(owner, cycle, *, when=WHEN, now=0.0, callback=None, fusion_id=None):
         clock=ExecutionClockReading(when, when),
         callback=callback,
         fusion_id=fusion_id,
+        force_reassert=force_reassert,
     )
 
 
@@ -205,6 +208,36 @@ def test_full_dag_forwards_ancestor_before_descendant_in_one_cycle():
     assert states.current(state_identity_key("fusion.b", WHERE)).fact.value is True
     assert timer.handles == []
     assert result.unrepresentable == result.producer_contract_violations == ()
+
+
+def test_force_reasserts_unchanged_fusion_candidate_once():
+    owner, states, cycle, _, forwarded, _, _ = _setup()
+    first = _run(owner, cycle)
+    states.complete_cycle(cycle)
+    next_cycle = states.begin_cycle(NEXT, "next")
+    states.capture_input_barrier(next_cycle)
+    forced = _run(owner, next_cycle, when=NEXT, force_reassert=frozenset({"b"}))
+    assert [item.fact.fact_type for item in forced.transitions] == ["fusion.b"]
+    assert forced.transitions[0].fact.value == first.transitions[1].fact.value
+    assert (
+        forced.transitions[0].fact.how.source.configuration_fingerprint
+        == first.transitions[1].fact.how.source.configuration_fingerprint
+    )
+    assert forced.transitions[0] == forwarded[-1]
+    assert _run(owner, next_cycle, when=NEXT).transitions == ()
+
+
+def test_force_waits_for_pending_fusion_deadline():
+    owner, states, cycle, timer, _, _, _ = _setup(dwell=Window(10))
+    initial = _run(owner, cycle, force_reassert=frozenset({"a"}))
+    assert all(item.fact.fact_type != "fusion.a" for item in initial.transitions)
+    assert len(timer.handles) == 1
+    states.complete_cycle(cycle)
+    next_cycle = states.begin_cycle(NEXT, "next")
+    states.capture_input_barrier(next_cycle)
+    waiting = _run(owner, next_cycle, when=NEXT, now=5.0, force_reassert=frozenset({"a"}))
+    assert all(item.fact.fact_type != "fusion.a" for item in waiting.transitions)
+    assert len(timer.handles) == 1
 
 
 def test_cutover_installs_retained_dwell_for_new_generation_callback():
