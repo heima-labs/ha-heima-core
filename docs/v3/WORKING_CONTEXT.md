@@ -15,26 +15,32 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSa-2 done (2026-11-05)
+## Current slice — LSa-3 stopped at scheduler-owner preflight (2026-11-05)
 
-`HAActiveCycle` now records a pending composition and swaps it under `_write_lock`
-at the next `_drain` boundary. Its own generation pointer governs producer,
-inventory and accounting reads. Configuration fields, five LSa-1 holders, claims,
-ports, HA subscription and control entities refresh at the swap; the scheduler
-and unchanged holder state persist. Production still recreates the owner at each
-commit until LSa-3. Changed: `active_cycle.py`, `active_cycle_execution.py`,
-`test_active_cycle.py`. Focused tests: 3 passed. Full gates: 5,271 passed,
-Ruff format/check, mypy (309), economy and diff check passed. C-08 mutmut:
-33 selected, 20 killed, 4 message-only, 4 changed-line survivors killed by
-targeted test and direct mutant checks; 3 unchanged-line survivors and 2
-unchanged-line timeouts. No CA4 scenario ID applies. Planning HEAD `0cf9ac07`
-clean; unrelated avatar kit untouched. No open spec question. Next: **LSa-3**
-in a fresh session; add the active-composition hook as scoped there.
+The requested stop condition applies before implementation: the shared
+`AtJobScheduler` can hold `layer5.pending_apply` jobs for a superseded or removed
+Reaction configuration. `RoutineApplyStep` carries `reaction_id` and
+`configuration_generation_id`; `active_cycle_execution.py` registers its
+`apply_step_id` as a physical-confirmation job. The LSa-2 swap does not cancel
+these jobs. `_reconcile_authority` cancels them later during a cycle, which does
+not establish cancellation at the swap boundary. Scheduler owners found in
+the active cycle: `layer0.continuity`, `layer0.divergence_hold`,
+`layer2.fusion`, `layer5.delayed_action`, `layer5.pending_apply`.
+The pending-apply owner is outside the four authorized LSa-3 intervention
+points. No runtime or test changes were made; C-08 mutmut was not run.
+Full gates: 5,271 passed, Ruff format/check, mypy (309), economy and diff
+check passed. No CA4 scenario ID applies.
+Planning HEAD `0cf9ac07` is unchanged and clean; unrelated untracked avatar
+kit remains untouched. Next: decide how pending-apply jobs and their callbacks
+are retired atomically for a superseded or removed Reaction generation, then
+rescope LSa-3 in a fresh session. Production still recreates the cycle owner.
 
 Spec digest (LSa): Layer 0 §4.7 swaps all layer pointers at a cycle boundary;
-a running cycle keeps its captured generation. An old-generation producer port
-raises `InactiveProducerGeneration` at its owner's guard. Layer 2 §2.5 keeps
-unchanged producer state in LSb. D-LS-1/2/3 govern holder reconfiguration.
+Layer 5 §4.2 cancels predecessor and removed Reaction future jobs at commit,
+while unchanged configuration generation jobs remain. Layer 2 §9 rejects
+superseded Fusion dwell/grace callbacks. Layer 0 §4.8 atomically re-declares
+committed-state subscriptions at the swap. Layer 2 §2.5 retains unchanged
+producer state in LSb. D-LS-1/2/3 govern holder reconfiguration.
 
 ## Previous slice — LSa-1 done (2026-11-05)
 
