@@ -56,6 +56,7 @@ from .frozen_history_view import freeze_history_view
 from .fusion_cycle import FusionCycleOwner
 from .fusion_stability import FusionDeadline
 from .fusion_step import InputProducer
+from .history_view_requirement_staging import EventBufferStream
 from .in_process_continuity import InProcessContinuity
 from .intake_evidence import CompleteIntakeEvidence
 from .light_state_translation import light_delay_permission, translate_light_state
@@ -115,7 +116,8 @@ class ActiveCycleReadBindings:
     read_sensor: Callable[[StagedSensorRead], bool]
     channel_results: tuple[tuple[str, bool], ...]
     reassert_baseline: Callable[
-        [FactIdentityKey, StateCycleContext, Callable[[HouseFact, AppendOrder], bool]], None
+        [FactIdentityKey, StateCycleContext, Callable[[HouseFact, AppendOrder], bool]],
+        None,
     ]
 
 
@@ -178,6 +180,91 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     _semantic_keys: tuple[FactIdentityKey, ...]
     _closed: bool
 
+    @staticmethod
+    def _state_horizons(
+        config: ActiveCycleConfiguration,
+    ) -> dict[FactIdentityKey, Window]:
+        return (
+            {
+                state_identity_key(sensor.fact_type, sensor.where): Window(900)
+                for sensor in config.sensors
+            }
+            | {
+                state_identity_key(claim.fact_type, claim.where): Window(900)
+                for claim in config.channel_claims
+            }
+            | {
+                state_identity_key(rule.produces, rule.where): Window(900)
+                for rule in config.fusion_rules
+            }
+            | {
+                state_identity_key(node.output.fact_type, node.output.where): Window(900)
+                for node in config.semantic_nodes
+            }
+            | {key: Window(900) for key in config.decision_keys}
+        )
+
+    @staticmethod
+    def _event_horizons(
+        config: ActiveCycleConfiguration,
+    ) -> dict[EventBufferStream, Window]:
+        return {stream: Window(900) for stream in config.event_streams}
+
+    @staticmethod
+    def _channels(config: ActiveCycleConfiguration) -> frozenset[ChannelKey]:
+        return frozenset(
+            (actuator.actuator_id, channel.controlled_channel)
+            for actuator in config.actuators
+            for channel in actuator.channels
+        )
+
+    @staticmethod
+    def _actuator_fingerprint(preview: ChangeSetPreview) -> str:
+        return sha256(
+            canonical_json_bytes(
+                tuple(sorted(preview.registry.actuators.semantic_fingerprints.items()))
+            )
+        ).hexdigest()
+
+    def _configure_cycle_fields(self, config: ActiveCycleConfiguration) -> None:
+        self._routine_plans = config.routine_plans
+        self._decision_claims = config.decision_claims
+        self._decision_keys = config.decision_keys
+        self._semantic_keys = config.semantic_keys
+        self._layer2_keys = config.layer2_keys
+        self._channel_binding_ids = config.channel_binding_ids
+        self._baseline_keys = config.baseline_keys
+        self._inventory = config.inventory
+        self._bindings = config.bindings
+
+    def _reconfigure_cycle_state(self, config: ActiveCycleConfiguration) -> None:
+        self._configure_cycle_fields(config)
+        self._queue.reconfigure(config.bindings)
+        self._buffer.reconfigure(self._state_horizons(config))
+        self._event_buffer.reconfigure(self._event_horizons(config))
+        self._continuity.reconfigure(
+            config.event_streams,
+            generation_id=self._preview.producers.manifest.composed_generation_id,
+        )
+        self._actuator_generation_fingerprint = self._actuator_fingerprint(self._preview)
+        self._holds.reconfigure(self._channels(config), self._actuator_generation_fingerprint)
+        self._event_claims = EventClaimAdmission(
+            self._preview.producers.composition, self._event_diagnostics
+        )
+        self._bind_cycle_ports(config)
+
+    def _bind_cycle_ports(self, config: ActiveCycleConfiguration) -> None:
+        self._semantic_ports = {
+            (node.output.fact_type, node.output.where): self._preview.producers.bind(
+                node.output, self._read_active
+            )
+            for node in config.semantic_nodes
+        }
+        self._decision_ports = {
+            reaction_id: self._preview.producers.bind(claim, self._read_active)
+            for reaction_id, claim in self._decision_claims.items()
+        }
+
     @abstractmethod
     def _finish_clock(self, tick) -> None: ...
 
@@ -226,21 +313,8 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         latest_global_epoch: tuple[str, GlobalQueueLoss] | None,
         current_baseline_identity_keys: frozenset[tuple[str, str]],
     ) -> None:
-        sensors = config.sensors
-        actuators = config.actuators
-        fusion_rules = config.fusion_rules
-        semantic_nodes = config.semantic_nodes
-        channel_claims = config.channel_claims
         event_streams = config.event_streams
-        self._routine_plans = config.routine_plans
-        self._decision_claims = config.decision_claims
-        self._decision_keys = config.decision_keys
-        self._semantic_keys = config.semantic_keys
-        self._layer2_keys = config.layer2_keys
-        self._channel_binding_ids = config.channel_binding_ids
-        self._baseline_keys = config.baseline_keys
-        self._inventory = config.inventory
-        self._bindings = config.bindings
+        self._configure_cycle_fields(config)
         self._queue = FactRetryQueue(
             self._bindings,
             capacity_bytes=32 * 1024 * 1024,
@@ -248,22 +322,8 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 open_global_epoch[1] if open_global_epoch is not None else None
             ),
         )
-        self._buffer = StateTransitionBuffer(
-            {state_identity_key(sensor.fact_type, sensor.where): Window(900) for sensor in sensors}
-            | {
-                state_identity_key(claim.fact_type, claim.where): Window(900)
-                for claim in channel_claims
-            }
-            | {state_identity_key(rule.produces, rule.where): Window(900) for rule in fusion_rules}
-            | {
-                state_identity_key(node.output.fact_type, node.output.where): Window(900)
-                for node in semantic_nodes
-            }
-            | {key: Window(900) for key in self._decision_keys}
-        )
-        self._event_buffer = EventOccurrenceBuffer(
-            {stream: Window(900) for stream in event_streams}
-        )
+        self._buffer = StateTransitionBuffer(self._state_horizons(config))
+        self._event_buffer = EventOccurrenceBuffer(self._event_horizons(config))
         self._continuity = InProcessContinuity(
             event_streams,
             generation_id=self._preview.producers.manifest.composed_generation_id,
@@ -273,17 +333,9 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             self._preview.producers.composition, self._event_diagnostics
         )
         self._normalizer = ActuatorObservationEdgeNormalizer()
-        self._actuator_generation_fingerprint = sha256(
-            canonical_json_bytes(
-                tuple(sorted(self._preview.registry.actuators.semantic_fingerprints.items()))
-            )
-        ).hexdigest()
+        self._actuator_generation_fingerprint = self._actuator_fingerprint(self._preview)
         self._holds = DivergenceHoldManager(
-            frozenset(
-                (actuator.actuator_id, channel.controlled_channel)
-                for actuator in actuators
-                for channel in actuator.channels
-            ),
+            self._channels(config),
             self._actuator_generation_fingerprint,
         )
         self._hold_due: list[tuple[ChannelKey, str]] = []
@@ -338,7 +390,6 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     ) -> None:
         sensors = config.sensors
         fusion_rules = config.fusion_rules
-        semantic_nodes = config.semantic_nodes
         self._coordinator = StateAcceptanceCoordinator(
             self._read_active,
             lambda errors: _LOGGER.warning("Heima V3 state admission diagnostics: %s", errors),
@@ -367,16 +418,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         self._cycle_batch: ActiveCycleQueueOwner | None = None
         self._deadlines: list[tuple[str, FusionDeadline]] = []
         self._fusion: FusionCycleOwner | None = None
-        self._semantic_ports = {
-            (node.output.fact_type, node.output.where): self._preview.producers.bind(
-                node.output, self._read_active
-            )
-            for node in semantic_nodes
-        }
-        self._decision_ports = {
-            reaction_id: self._preview.producers.bind(claim, self._read_active)
-            for reaction_id, claim in self._decision_claims.items()
-        }
+        self._bind_cycle_ports(config)
         self._routine_delay = RoutineDelayOwner(
             self._scheduler, self._clock.read_execution, self.request_cycle
         )

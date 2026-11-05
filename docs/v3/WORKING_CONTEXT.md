@@ -15,24 +15,26 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSa-2 stopped at concurrent-commit condition (2026-11-05)
+## Current slice — LSa-2 done (2026-11-05)
 
-No LSa-2 production or repository test code was changed. A focused temporary probe
-using `_change_set()` committed a successor that adds `new_motion` while the existing
-owner's cycle was paused in `resolve_actors` under `_write_lock`. The commit completed;
-after release, the cycle failed with `No producer generation is installed`, and `_drain`
-set `_blocked = True` (1 probe passed). This confirms a successor can complete while
-a cycle runs and can block its owner. The failure occurs before `_current_inventory` in
-this probe; that inventory guard is another stale-generation failure path. Per the
-LSa-2 stop condition, no fix was selected. Full gates and mutmut were not run because
-implementation stopped before edits. Planning HEAD `0cf9ac07` remained clean; the
-unrelated avatar kit was untouched. Next: developer decides how active-composition
-publication is serialized with a running cycle, then resume LSa-2 in a fresh session.
+`HAActiveCycle` now records a pending composition and swaps it under `_write_lock`
+at the next `_drain` boundary. Its own generation pointer governs producer,
+inventory and accounting reads. Configuration fields, five LSa-1 holders, claims,
+ports, HA subscription and control entities refresh at the swap; the scheduler
+and unchanged holder state persist. Production still recreates the owner at each
+commit until LSa-3. Changed: `active_cycle.py`, `active_cycle_execution.py`,
+`test_active_cycle.py`. Focused tests: 3 passed. Full gates: 5,271 passed,
+Ruff format/check, mypy (309), economy and diff check passed. C-08 mutmut:
+33 selected, 20 killed, 4 message-only, 4 changed-line survivors killed by
+targeted test and direct mutant checks; 3 unchanged-line survivors and 2
+unchanged-line timeouts. No CA4 scenario ID applies. Planning HEAD `0cf9ac07`
+clean; unrelated avatar kit untouched. No open spec question. Next: **LSa-3**
+in a fresh session; add the active-composition hook as scoped there.
 
-Spec digest (LSa): Layer 0 §4.7 activates all layer pointers at the next cycle
-boundary; work admitted under an older generation stops at its owner's guard. A
-producer port bound to an old generation raises `InactiveProducerGeneration`.
-D-LS-1, D-LS-2 and D-LS-3 govern the five holder swaps. No CA4 scenario ID applies.
+Spec digest (LSa): Layer 0 §4.7 swaps all layer pointers at a cycle boundary;
+a running cycle keeps its captured generation. An old-generation producer port
+raises `InactiveProducerGeneration` at its owner's guard. Layer 2 §2.5 keeps
+unchanged producer state in LSb. D-LS-1/2/3 govern holder reconfiguration.
 
 ## Previous slice — LSa-1 done (2026-11-05)
 

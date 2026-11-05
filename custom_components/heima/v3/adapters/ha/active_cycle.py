@@ -72,7 +72,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class HAActiveCycle(ActiveCycleExecutionOwner):
-    """One active generation's serialized, fail-closed HA cycle owner.
+    """Serialized, fail-closed HA cycle owner.
 
     The startup interruption remains open until the complete continuity owner
     introduced by I2d can acknowledge it. A failed batch blocks later cycles,
@@ -100,6 +100,8 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self._writer_host = runtime.writer_host
         self._close_interruption = runtime.close_interruption
         self._preview = preview
+        self._active_generation = preview
+        self._pending_composition: ChangeSetPreview | None = None
         config = build_active_cycle_configuration(preview)
         self._initialize_cycle_state(
             config,
@@ -110,7 +112,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         if control.failure is not None:
             apply_step_id, when = control.failure
             super()._record_manual_ingress_failure(apply_step_id, when)
-        # A configuration swap replaces this owner, not the process: inherit its closure.
+        # A composition swap retains the process interruption closure.
         self._interruption_closed = runtime.process_interruption_closed
         self._light_service = (
             HALightApplyService(hass.services, control) if hasattr(hass, "services") else None
@@ -150,11 +152,10 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self._retry_timer: asyncio.TimerHandle | None = None
 
     def _read_active(self):
-        active = self._runtime.active_composition
-        return active.producers if active is self._preview else None
+        return self._active_generation.producers
 
     def _current_inventory(self) -> StagedReadBindingInventory:
-        if self._runtime.active_composition is not self._preview:
+        if self._active_generation is not self._preview:
             raise RuntimeError("Active Sensor inventory changed during intake")
         return self._inventory
 
@@ -167,7 +168,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
     def _read_producer_accounting(self, _observed_at) -> ProducerAccountingState:
         return ProducerAccountingState(
             self._last_complete_intake is not None
-            and self._runtime.active_composition is self._preview
+            and self._active_generation is self._preview
             and self._hass.is_running
             and not self._blocked
             and not self._closed
@@ -188,6 +189,10 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self._publish_health_diagnostics()
         if self._clock_recurrence.start() is not None:
             raise RuntimeError("V3 continuity clock cannot be scheduled")
+        self._subscribe_states()
+        self.request_cycle()
+
+    def _subscribe_states(self) -> None:
         event = import_module("homeassistant.helpers.event")
         ha_core = import_module("homeassistant.core")
         entity_ids = tuple(
@@ -204,7 +209,26 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self._unsubscribe = event.async_track_state_change_event(
             self._hass, entity_ids, on_state_changed
         )
+
+    def set_pending_composition(self, composition: ChangeSetPreview) -> None:
+        self._pending_composition = composition
         self.request_cycle()
+
+    def _swap_composition(self, composition: ChangeSetPreview) -> None:
+        self._preview = composition
+        config = build_active_cycle_configuration(composition)
+        self._reconfigure_cycle_state(config)
+        self._actuator_entities = {
+            actuator.actuator_id: actuator.entity_id
+            for actuator in composition.registry.actuators.actuators
+        }
+        self._control.configure_entities(
+            frozenset(self._actuator_entities.values()), self.request_cycle
+        )
+        if self._unsubscribe is not None:
+            self._unsubscribe()
+            self._subscribe_states()
+        self._active_generation = composition
 
     def _classify_origin(
         self, state: HAActuatorState, observation: CanonicalChannelObservation
@@ -274,6 +298,11 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             else:
                 deadline = self._deadlines.pop(0)
             try:
+                async with self._write_lock:
+                    if self._pending_composition is not None:
+                        composition = self._pending_composition
+                        self._pending_composition = None
+                        self._swap_composition(composition)
                 await self.run_once(deadline=deadline)
             except Exception:
                 self._blocked = True

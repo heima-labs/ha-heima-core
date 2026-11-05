@@ -15,14 +15,16 @@ from custom_components.heima.v3.adapters.ha.active_cycle import (
 )
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
+from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
-from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.contracts.timing import AtJob, Window
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
 )
 from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
+    fingerprint_change_set,
     stage_change_set,
 )
 from custom_components.heima.v3.runtime.fusion_staging import (
@@ -39,6 +41,7 @@ from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnap
 from custom_components.heima.v3.runtime.retry_queue_policy import queued_fact_bytes
 from custom_components.heima.v3.runtime.sensor_assessment import AssessedSensorReading
 from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
+from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
 from custom_components.heima.v3.runtime.timing_clock import ClockSample
 from custom_components.heima.v3.storage.active_cycle_queue_owner import (
     ActiveCycleQueueOwner,
@@ -58,6 +61,214 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     stage_first_start_change_set,
 )
 from tests.v3.support.no_bus_control import NoBusControlIngress
+
+
+async def _commit_added_sensor(runtime):
+    active = runtime.active_composition
+    base = active.producers.manifest.composed_generation_id
+    sensor = next(edit for edit in _change_set()["edits"] if edit["object_kind"] == "sensor")
+    payload = dict(sensor["payload"])
+    payload.update(
+        sensor_id="new_motion",
+        entity_id="binary_sensor.new_motion",
+        fact_type="occupancy.evidence.motion.new_motion",
+        correlation_group="pir-new",
+    )
+    request = {
+        "base_composed_generation_id": base,
+        "edits": [{**sensor, "object_id": "new_motion", "payload": payload}],
+    }
+    decoded = decode_successor_change_set(request, active)
+    preview = stage_change_set_preview(
+        stage_change_set(
+            decoded,
+            RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
+        ),
+        stored_layer5=active.records[3],
+        base_composed_generation_id=base,
+    )
+    await runtime.commit_successor(
+        preview,
+        base_composed_generation_id=base,
+        actor_ref="admin",
+        operation_id="add-new-motion",
+        change_set_fingerprint=fingerprint_change_set(request),
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    return runtime.active_composition
+
+
+@pytest.mark.asyncio
+async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "swap.sqlite3")
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    new_state = SimpleNamespace(state="off", attributes={}, last_reported=datetime.now(UTC))
+    old_get = states.get
+    states.get = lambda entity_id: (
+        new_state if entity_id == "binary_sensor.new_motion" else old_get(entity_id)
+    )
+    first = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        first,
+        actor_ref="admin",
+        operation_id="swap-install",
+        change_set_fingerprint="swap-install-edit",
+        reviewed_fingerprint=first.impact.fingerprint,
+    )
+    subscriptions = []
+
+    def track(_hass, entity_ids, _callback):
+        subscription = {"entities": entity_ids, "closed": False}
+        subscriptions.append(subscription)
+        return lambda: subscription.update(closed=True)
+
+    monkeypatch.setattr(
+        active_cycle,
+        "import_module",
+        lambda name: (
+            SimpleNamespace(async_track_state_change_event=track)
+            if name == "homeassistant.helpers.event"
+            else SimpleNamespace(callback=lambda handler: handler)
+        ),
+    )
+    control = NoBusControlIngress()
+    configured = []
+    monkeypatch.setattr(
+        control,
+        "configure_entities",
+        lambda entity_ids, callback: configured.append((entity_ids, callback)),
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=control,
+    )
+    try:
+        owner.start()
+        await owner._task
+        motion_key = state_identity_key(
+            "occupancy.evidence.motion.motion", Location("room", room_id="living")
+        )
+        motion_history = owner._buffer.records(motion_key)
+        assert motion_history
+        observing_since = owner._continuity._observing_since
+        sentinel = AtJob(
+            "swap-sentinel",
+            "test",
+            format_instant(datetime.now(UTC) + timedelta(hours=1)),
+            "sentinel",
+            "wall_clock",
+        )
+        owner._scheduler.register(sentinel, owner._clock.read_execution(), lambda _job: None)
+        scheduler = owner._scheduler
+        queue = owner._queue
+        buffer = owner._buffer
+        continuity = owner._continuity
+        holds = owner._holds
+        successor = await _commit_added_sensor(runtime)
+        owner.set_pending_composition(successor)
+        await owner._task
+        assert owner._preview is successor
+        assert configured[-1] == (frozenset({"light.lamp"}), owner.request_cycle)
+        assert len(configured) == 2
+        assert owner._scheduler is scheduler
+        assert sentinel in owner._scheduler.pending_jobs
+        assert owner._buffer.records(motion_key)[: len(motion_history)] == motion_history
+        assert owner._continuity._observing_since == observing_since
+        assert (owner._queue, owner._buffer, owner._continuity, owner._holds) == (
+            queue,
+            buffer,
+            continuity,
+            holds,
+        )
+        assert {sensor.sensor_id for sensor in owner._inventory.sensors} == {
+            "motion",
+            "new_motion",
+        }
+        assert subscriptions[0]["closed"]
+        assert subscriptions[-1]["entities"] == (
+            "binary_sensor.motion",
+            "binary_sensor.new_motion",
+            "light.lamp",
+        )
+        new_state.state = "on"
+        new_state.last_reported = datetime.now(UTC)
+        owner.request_cycle()
+        await owner._task
+        with connect(tmp_path / "swap.sqlite3") as connection:
+            facts = [
+                json.loads(row[0])["fact"]
+                for row in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
+            ]
+        assert any(
+            fact["fact_type"] == "occupancy.evidence.motion.new_motion" and fact["value"] is True
+            for fact in facts
+        )
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_successor_commit_and_swap_wait_for_cycle_boundary(tmp_path, monkeypatch):
+    runtime = await start_ha_runtime(tmp_path / "boundary.sqlite3")
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    first = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        first,
+        actor_ref="admin",
+        operation_id="boundary-install",
+        change_set_fingerprint="boundary-install-edit",
+        reviewed_fingerprint=first.impact.fingerprint,
+    )
+    control = NoBusControlIngress()
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        runtime.active_composition,
+        control=control,
+    )
+    old_composition = owner._preview
+    entered, release = asyncio.Event(), asyncio.Event()
+    original_resolve = control.resolve_actors
+
+    async def held_resolve(*args):
+        entered.set()
+        await release.wait()
+        await original_resolve(*args)
+
+    monkeypatch.setattr(control, "resolve_actors", held_resolve)
+    seen = []
+    original_run = owner._run_once_locked
+
+    async def observed_run(*, deadline=None):
+        seen.append(owner._preview)
+        await original_run(deadline=deadline)
+
+    monkeypatch.setattr(owner, "_run_once_locked", observed_run)
+    try:
+        old_cycle = asyncio.create_task(owner.run_once())
+        await asyncio.wait_for(entered.wait(), 5)
+        successor = await asyncio.wait_for(_commit_added_sensor(runtime), 5)
+        assert not old_cycle.done()
+        owner.set_pending_composition(successor)
+        assert owner._preview is old_composition
+        release.set()
+        await asyncio.wait_for(old_cycle, 5)
+        await asyncio.wait_for(owner._task, 5)
+        assert seen == [old_composition, successor]
+        assert not owner._blocked
+    finally:
+        release.set()
+        await owner.aclose()
+        await runtime.aclose()
 
 
 @pytest.mark.asyncio
@@ -1638,7 +1849,7 @@ async def test_active_periodic_clock_advances_accounted_watermark(tmp_path, monk
 
 
 @pytest.mark.asyncio
-async def test_periodic_watermark_inventory_fails_closed_for_inactive_owner(tmp_path):
+async def test_periodic_watermark_inventory_uses_owner_generation(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
@@ -1667,7 +1878,7 @@ async def test_periodic_watermark_inventory_fails_closed_for_inactive_owner(tmp_
         assert not owner._read_producer_accounting(observed_at).inventory_complete
         owner._blocked = False
         runtime._active_composition = None
-        assert not owner._read_producer_accounting(observed_at).inventory_complete
+        assert owner._read_producer_accounting(observed_at).inventory_complete
         runtime._active_composition = preview
         owner._closed = True
         assert not owner._read_producer_accounting(observed_at).inventory_complete
