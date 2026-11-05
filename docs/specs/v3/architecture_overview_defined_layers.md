@@ -4,8 +4,9 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-185 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
-Layer 8/Layer 0 §4.7 details or process rules and need no map change).
+**Reconciled through:** CA4-186 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
+fact's source to §6.5).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -219,7 +220,8 @@ validated against it at staging. It is never read from a runtime value and adds 
   or it ends. Layer 6 decides visibility and delivery (L3 §6.3.1; L6 §9.2)
   [L3-AVAILABILITY-SUPPRESSION, L6-AVAILABILITY-PUBLICATION].
 - A removed, disabled or invalidated state producer emits one terminal unavailable fact so no
-  stale available conclusion stays latest (L4 §8; L5 §5.2).
+  stale available conclusion stays latest; the fact carries the removed producer's source and
+  predecessor-generation fingerprint (L2 §2.5; L4 §8; L5 §5.2).
 
 ### 6.6 Provenance and causality
 

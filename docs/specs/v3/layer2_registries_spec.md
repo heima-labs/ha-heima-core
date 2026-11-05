@@ -300,7 +300,11 @@ for that set:
 - re-evaluate and force-write each retained impacted producer even when its value is unchanged, with
   its new `FactSource.configuration_fingerprint` so write-on-change and audit see the semantic change;
 - emit one terminal `available=False` state fact for each removed or relocated producer claim, so no
-  old current value remains visible under an address no new producer owns.
+  old current value remains visible under an address no new producer owns. That fact carries the
+  removed producer's `FactSource` with its last execution semantic `configuration_fingerprint` from
+  the predecessor generation, so attribution stays with the producer that owned the address (Layer 0
+  §4.7). It is written once, in the first cycle under the new generation, with that cycle's instant
+  and `correlation_id`; no producer of the new generation owns it (CA4-186).
 
 Rules outside the impact set retain their pending stability and prior-cycle memory. An Actuator with a
 changed **execution semantic** fingerprint is handled in the same transaction:
@@ -2873,7 +2877,9 @@ this layer.
   only between cycles, resets `Stability` and prior-cycle output memory only for its full
   direct/transitive current-cycle impact set, force-emits retained
   impacted facts with their new semantic configuration fingerprint, and emits `available=False` for a
-  removed producer claim; an unrelated FusionRule retains its pending stability and prior-cycle input.
+  removed producer claim, carrying the removed producer's `FactSource` and its predecessor-generation
+  configuration fingerprint in the first cycle under the new generation (CA4-186); an unrelated
+  FusionRule retains its pending stability and prior-cycle input.
   A display-name-only change preserves that unrelated runtime state and produces no forced fact write
   (§2.5).
 - A Layer-2 registration attempting to use a fact type claimed by another layer — specifically

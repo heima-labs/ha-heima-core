@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-186 — Source of the terminal unavailable fact of a removed producer
+
+**Status:** DONE (2026-11-05; specification readiness). **Severity:** P2, blocks LSb-2. **Origin:** Claude pre-check of implementation slice LSb-2 (2026-11-05). **References:** [Layer 2 §2.5](specs/v3/layer2_registries_spec.md), [Layer 4 §8](specs/v3/layer4_domain_spec.md), [Layer 0 §4.7](specs/v3/layer0_runtime_spec.md).
+
+**Problem.** Layer 2 §2.5 and Layer 4 §8 require one terminal `available=False` fact for a removed or relocated producer claim at the swap, but no section states which `FactSource` and generation that fact carries; the removed producer belongs to the predecessor generation, which is inactive after the swap.
+
+**Approved resolution (2026-11-05).** Option A: the fact carries the removed producer's `FactSource` with its last execution semantic `configuration_fingerprint` from the predecessor generation (Layer 0 §4.7: attribution never depends on `effective_at`); it is written once in the first cycle under the new generation, with that cycle's instant and `correlation_id`, and no new-generation producer owns it. Rejected: a fixed core system producer (as for untracked presence, Layer 2 §2.8.1), because the fact would no longer name the producer that owned the address. Overlap: reuses the existing terminal-unavailable rule (CA4-27, CA4-90) and `FactSource`; no new construct. See the [CA4-186 review](specs/v3/reviews/CA4-186.md); no V3 runtime test ran.
+
 #### CA4-185 — Traceable scenario coverage
 
 **Status:** DONE (2026-11-04; specification readiness). **Severity:** P2, before I6b-2. **Origin:** developer question on spec-driven development (2026-11-04). **References:** [spec workflow](specs/v3/spec_workflow.md).

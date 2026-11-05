@@ -565,6 +565,12 @@
       "depends_on": ["L1-EVIDENCE-INSTANT", "L0-CYCLE-INSTANT", "L0-FACT-CLAIMS"]
     },
     {
+      "id": "L2-ATOMIC-RELOAD",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "2.5 Atomic configuration reload",
+      "depends_on": ["L0-COMPOSED-GENERATION", "L1-EVIDENCE-INSTANT"]
+    },
+    {
       "id": "L4-RELOAD",
       "owner": "docs/specs/v3/layer4_domain_spec.md",
       "heading": "8. Reload, Recovery, and Performance",
@@ -2743,6 +2749,17 @@
       "contracts": ["L0-MANUAL-CONTROL", "L0-CHANNEL-STATE", "L0-HOLD-ORIGIN"],
       "design_constraints": [],
       "orientation": [],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-186",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-186.md",
+      "contracts": ["L2-ATOMIC-RELOAD", "L4-RELOAD", "L0-COMPOSED-GENERATION"],
+      "design_constraints": [],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
       "evidence": "textual_contract_and_scenario_review",
       "runtime_test": "not_run_v3_not_implemented"
     }
