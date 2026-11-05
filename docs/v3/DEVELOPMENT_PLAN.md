@@ -221,11 +221,13 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
     `apply_fusion_stability_cutover` e `install_cutover_state`; memoria del ciclo precedente
     conservata con `PreviousCycleOwner.activate` tranne le chiavi invalidate; test.
   - **LSb-2 — scritture del cutover** (divisa il 2026-11-05 in LSb-2a/2b/2c, tutte decise):
-    - **LSb-2a — scrittura forzata e presenza iniziale** (riunita il 2026-11-05: le scritture
-      forzate sono automatiche, servono solo test): test delle riscritture di Sensor, Fusion
-      transitive e canali (Layer 2 §2.5); presenza iniziale non disponibile all'avvio e allo swap
-      con la sorgente `layer2.presence_household.untracked` (Layer 2 §2.8.1, CA4-158/165),
-      registrata in horizon, `baseline_keys` e loss-stream binding; rimozione del builder.
+    - **LSb-2a — scrittura forzata e presenza iniziale** (riunita il 2026-11-05; D-LS-5):
+      riscrittura dei canali degli Actuator con fingerprint semantico cambiato, riasserendo la
+      baseline al primo ciclo dopo lo swap (Layer 0 §5.1.1.1); test delle riscritture automatiche di
+      Sensor e Fusion transitive (Layer 2 §2.5); presenza iniziale non disponibile all'avvio e allo
+      swap con la sorgente `layer2.presence_household.untracked` (Layer 2 §2.8.1, CA4-158/165),
+      registrata in horizon, `baseline_keys` e loss-stream binding; rimozione del builder; i test
+      che contano i fatti del primo ciclo vedono il fatto di presenza.
     - **LSb-2b — fatti terminali:** `available=False` terminale dei claim rimossi o rilocati allo
       swap (CA4-186) e riconciliazione degli orfani all'avvio (Layer 0 §4.7, CA4-187).
     - **LSb-2c — recovery ed episodi:** snapshot di recovery degli Actuator allo swap (Layer 2 §2.5,
