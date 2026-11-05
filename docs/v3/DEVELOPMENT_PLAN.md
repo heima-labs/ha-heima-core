@@ -207,11 +207,14 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
   - **LSa-1 — contenitori di Layer 0 riconfigurabili** (5 punti): `FactRetryQueue`,
     `StateTransitionBuffer`, `EventOccurrenceBuffer`, `InProcessContinuity`,
     `DivergenceHoldManager`.
-  - **LSa-2 — sostituzione al confine di ciclo** (5 punti): installazione, confine in `_drain`,
-    configurazione e inventario, porte, sottoscrizioni HA ed entità di controllo.
-  - **LSa-3 — job e ricostruzioni** (3 punti): owner delle Fusion e scadenze, coordinatore/runner e
-    memoria del ciclo precedente, `RoutineDelayOwner` con le cancellazioni per generazione e
-    rimozione.
+  - **LSa-2 — sostituzione al confine di ciclo** (4 punti): confine in `_drain`, configurazione e
+    inventario, porte dei producer e delle decisioni, sottoscrizioni HA ed entità di controllo;
+    provata sul proprietario, non ancora agganciata (consumatore: LSa-3).
+  - **LSa-3 — job, ricostruzioni e aggancio** (4 punti): owner delle Fusion e scadenze,
+    coordinatore/runner e memoria del ciclo precedente, `RoutineDelayOwner` con le cancellazioni per
+    generazione e rimozione, aggancio in `on_active_composition`. L'aggancio è stato spostato da
+    LSa-2 il 2026-11-05 perché le porte vecchie sollevano `InactiveProducerGeneration`; fino a
+    LSa-3 resta temporaneamente la ricreazione del proprietario a ogni commit.
 - **LSb — stato dei producer:** dwell, grace e memoria del ciclo precedente di Sensor e Fusion con
   fingerprint semantico invariato non si azzerano; quelli cambiati ripartono (Layer 2 §2.5).
 - **S2b — change set successiva, Layer 5: modifiche** (divisa il 2026-11-04, Layer 5 §4.2):

@@ -30,7 +30,11 @@ One mutmut run on the five new methods (no new helpers): 81 generated, 67 killed
 14 message-only survivors, no other survivors.
 CA4-185 coverage: S5 uncovered, unrelated to this slice; no scenario with an ID
 applies. Planning HEAD `0cf9ac07` stayed clean; unrelated untracked avatar kit
-untouched. Next: **LSa-2** in a fresh session.
+untouched. Claude fix `539f3849`: reconfigured buffers take the newly declared horizon
+(D-LS-3). Developer decision (2026-11-05): the `on_active_composition` hook moves from LSa-2
+to LSa-3, because a port bound to the old generation raises `InactiveProducerGeneration`;
+until LSa-3 the owner is still recreated at each commit (temporary). Next: **LSa-2** (4
+points, tested on the owner, not hooked) in a fresh session.
 
 Spec digest (LSa): Layer 0 §4.4 retains a stream-gap boundary until no supported
 read can require it; §4.7 activates all layer pointers at the next cycle boundary.
