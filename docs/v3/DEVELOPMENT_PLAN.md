@@ -221,9 +221,13 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
     `apply_fusion_stability_cutover` e `install_cutover_state`; memoria del ciclo precedente
     conservata con `PreviousCycleOwner.activate` tranne le chiavi invalidate; test.
   - **LSb-2 — scritture del cutover** (divisa il 2026-11-05 in LSb-2a/2b/2c, tutte decise):
-    - **LSb-2a — scrittura forzata e presenza iniziale:** scrittura forzata dei producer impattati
-      conservati (Layer 2 §2.5); presenza iniziale non disponibile all'attivazione con la sorgente
-      `layer2.presence_household.untracked` (Layer 2 §2.8.1, CA4-158/165).
+    - **LSb-2a — scrittura forzata e presenza iniziale** (divisa il 2026-11-05 dopo lo stop SIZE di
+      `7caefb80`):
+      - **LSb-2a-1 — scrittura forzata:** riasserzione forzata delle Fusion impattate
+        transitivamente; test sulle riscritture automatiche di Sensor, Fusion e canali (Layer 2 §2.5).
+      - **LSb-2a-2 — presenza iniziale:** chiave dei producer core registrata in horizon del buffer,
+        `baseline_keys` e loss-stream binding; emissione all'avvio e allo swap con la sorgente
+        `layer2.presence_household.untracked` (Layer 2 §2.8.1, CA4-158/165); rimozione del builder.
     - **LSb-2b — fatti terminali:** `available=False` terminale dei claim rimossi o rilocati allo
       swap (CA4-186) e riconciliazione degli orfani all'avvio (Layer 0 §4.7, CA4-187).
     - **LSb-2c — recovery ed episodi:** snapshot di recovery degli Actuator allo swap (Layer 2 §2.5,
