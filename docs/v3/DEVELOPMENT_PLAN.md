@@ -237,6 +237,17 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
       per gli Actuator cambiati e per `emit_initial_unavailable_presence` (review di `3ab6bb18`).
     - **LSb-2c — recovery ed episodi:** snapshot di recovery degli Actuator allo swap (Layer 2 §2.5,
       Layer 0 §7.4); episodi Casa conservati per i resolver non impattati (Layer 4 §8, §9.3).
+    - **LSb-2d — correzioni dalla review di `ad894155`/`1171b0d1`** (approvata 2026-11-06, dopo
+      S2b-1): (1) `stream_ref` senza famiglia del producer, come da D-LS-6 corretta;
+      `terminal_loss_binding` usa la stessa funzione e non mappa più `FactSource` su una famiglia;
+      test: aggiunta della prima Person tracciata con swap di `presence.household` da presenza non
+      tracciata a Fusion, e riavvio con lo stesso store. (2) Una sola fonte per i fatti terminali:
+      `Layer2CutoverPlan.terminal_unavailable_keys` calcolato una volta dagli state claim composti;
+      rimossi il campo non letto di `compare_layer2_candidates` e i parametri opzionali con
+      fallback; nessun default per `changed_actuators` e `latest_state_headers`. (3) Episodi Casa:
+      conservati per resolver con stesso id e stesso execution fingerprint, senza filtro sugli
+      input di Layer 2 (Layer 4 §8: una modifica upstream solo semantica mantiene il resolver;
+      §9.3: il baseline si azzera solo al restart o a un reload impattato).
 - **S2b — change set successiva, Layer 5: modifiche** (divisa il 2026-11-04, Layer 5 §4.2):
   - **S2b-1 — replace e rivalidazione:** generazione di configurazione successiva sulla stessa
     radice, ritorno in `notification_only`, job futuri cancellati, Reaction non toccate intatte.
@@ -266,7 +277,7 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 l'integrazione (Layer 8 §2 L8-C1, §11); l'avvio passa da `async_setup` (YAML) a
 `async_setup_entry`; laboratorio e script aggiornati.
 
-**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e →
+**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e →
 CF → I7.
 
 ### I7. Installazione a casa e raccolta per il learning
