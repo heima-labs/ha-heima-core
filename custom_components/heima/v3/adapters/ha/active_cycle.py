@@ -7,14 +7,18 @@ from importlib import import_module
 from time import monotonic
 from typing import Any, cast
 
-from ...contracts.fact_sources import UserActor
+from ...contracts.fact_sources import FactSource, UserActor
 from ...contracts.fact_state import FactIdentityKey, state_identity_key
 from ...contracts.house_facts import HouseFact
 from ...contracts.instants import EvidenceInstant
-from ...runtime.active_cycle_configuration import build_active_cycle_configuration
+from ...runtime.active_cycle_configuration import (
+    build_active_cycle_configuration,
+    terminal_loss_binding,
+)
 from ...runtime.active_cycle_execution import (
     ActiveCycleExecutionOwner,
     ActiveCycleReadBindings,
+    PendingTerminal,
 )
 from ...runtime.actuator_channel_state_claims import (
     actuator_channel_state_claim,
@@ -107,6 +111,17 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self._pending_force_fusions: frozenset[str] = frozenset()
         self._pending_force_channels: frozenset[FactIdentityKey] = frozenset()
         self._pending_initial_unavailable_presence = True
+        active_keys = frozenset(
+            state_identity_key(claim.fact_type, claim.where)
+            for claim in preview.producers.composition.state_claims
+        )
+        self._pending_terminals = tuple(
+            PendingTerminal(
+                header.key, header.source, terminal_loss_binding(header.key, header.source)
+            )
+            for header in runtime.latest_state_headers
+            if header.available and header.key not in active_keys
+        )
         self._pending_composition: (
             tuple[ChangeSetPreview, Layer2CutoverPlan, Callable[[], None] | None] | None
         ) = None
@@ -221,7 +236,12 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
     def set_pending_composition(
         self, composition: ChangeSetPreview, on_swapped: Callable[[], None] | None = None
     ) -> None:
-        plan = plan_layer2_cutover(self._preview.registry, composition.registry)
+        plan = plan_layer2_cutover(
+            self._preview.registry,
+            composition.registry,
+            previous_state_claims=self._preview.producers.composition.state_claims,
+            candidate_state_claims=composition.producers.composition.state_claims,
+        )
         self._pending_composition = (composition, plan, on_swapped)
         self.request_cycle()
 
@@ -245,12 +265,36 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
                 "Heima V3 Fusion diagnostics: cutover.unrepresentable %s", cutover.unrepresentable
             )
         self._deadlines.clear()
-        changed_actuators = {
-            actuator_id
-            for actuator_id, fingerprint in composition.registry.actuators.semantic_fingerprints.items()
-            if self._preview.registry.actuators.semantic_fingerprints.get(actuator_id)
-            != fingerprint
+        old_generation = self._preview.producers
+        terminals: dict[FactIdentityKey, PendingTerminal] = {
+            item.key: item for item in self._pending_terminals
         }
+        new_claims = frozenset(
+            state_identity_key(claim.fact_type, claim.where)
+            for claim in composition.producers.composition.state_claims
+        )
+        terminals = {key: item for key, item in terminals.items() if key not in new_claims}
+        for key in plan.terminal_unavailable_keys:
+            source = old_generation.source_for_claim(key)
+            current = self._coordinator.current(key)
+            route = (
+                current.fact.how.source.route_fingerprint
+                if current is not None and current.fact.how.source.source_id == source.source_id
+                else source.route_fingerprint
+            )
+            predecessor = FactSource(
+                source.kind,
+                source.source_id,
+                source.source_type,
+                source.configuration_fingerprint,
+                route,
+                source.actor_type,
+                "terminal-staging",
+            )
+            terminals[key] = PendingTerminal(
+                key, predecessor, terminal_loss_binding(key, predecessor)
+            )
+        self._pending_terminals = tuple(terminals.values())
         self._preview = composition
         self._pending_force_fusions = frozenset(
             rule.fusion_id
@@ -262,10 +306,10 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
                 actuator_channel_state_claim(actuator, channel).fact_type, actuator.where
             )
             for actuator in composition.registry.actuators.actuators
-            if actuator.actuator_id in changed_actuators
+            if actuator.actuator_id in plan.changed_actuators
             for channel in actuator.channels
         )
-        self._pending_initial_unavailable_presence = True
+        self._pending_initial_unavailable_presence = plan.emit_initial_unavailable_presence
         config = build_active_cycle_configuration(composition)
         self._reconfigure_cycle_state(config)
         self._previous_cycle.activate(self._previous_keys(config), plan.invalidated_previous_keys)

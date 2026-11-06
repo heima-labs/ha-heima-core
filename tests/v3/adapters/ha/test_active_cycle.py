@@ -4,6 +4,7 @@ import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from sqlite3 import connect
 from types import SimpleNamespace
 
@@ -14,14 +15,18 @@ from custom_components.heima.v3.adapters.ha.active_cycle import (
     HAActiveCycle,
 )
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
 from custom_components.heima.v3.contracts.deadlines import Unrepresentable
+from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
+from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import AtJob, Window
 from custom_components.heima.v3.runtime.active_cycle_configuration import (
     build_active_cycle_configuration,
+    terminal_loss_binding,
 )
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
@@ -46,7 +51,10 @@ from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnap
 from custom_components.heima.v3.runtime.registry_impact import plan_layer2_cutover
 from custom_components.heima.v3.runtime.retry_queue_policy import queued_fact_bytes
 from custom_components.heima.v3.runtime.sensor_assessment import AssessedSensorReading
-from custom_components.heima.v3.runtime.state_acceptance import AppendOrder
+from custom_components.heima.v3.runtime.state_acceptance import (
+    AppendOrder,
+    StateAcceptanceCoordinator,
+)
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
 from custom_components.heima.v3.runtime.timing_clock import ClockSample
 from custom_components.heima.v3.storage.active_cycle_queue_owner import (
@@ -59,6 +67,7 @@ from custom_components.heima.v3.storage.sqlite_global_queue_closure import (
 from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import (
     QueueAttemptBatchWrite,
 )
+from custom_components.heima.v3.storage.sqlite_queue_loss import LossBindingWrite
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
     _physical_room_and_casa_change_set,
@@ -136,6 +145,493 @@ def _recorded_facts(path):
             "SELECT cycle_id, fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
         ).fetchall()
     return [(cycle, json.loads(data)["fact"]) for cycle, data in rows]
+
+
+def test_every_active_loss_stream_ref_uses_its_exact_stream_identity():
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=_states())
+    )
+    bindings = build_active_cycle_configuration(preview).bindings
+    assert len({binding.stream_ref for binding in bindings}) == len(bindings)
+    for binding in bindings:
+        digest = sha256(
+            canonical_json_bytes([binding.kind, binding.fact_type, binding.where.key])
+        ).hexdigest()
+        assert binding.stream_ref.endswith("." + digest)
+    assert build_active_cycle_configuration(preview).bindings == bindings
+
+
+@pytest.mark.parametrize(
+    "source,fact_type,family",
+    [
+        (FactSource("sensor", "motion"), "occupancy.motion", "sensor"),
+        (FactSource("analyzer", "fusion"), "occupancy.direct", "fusion"),
+        (FactSource("semantic_resolver", "resolver"), "occupancy.room", "semantic"),
+        (FactSource("system", "layer0.channel_observation"), "actuator.channel_state.a", "channel"),
+        (
+            FactSource("system", "layer2.presence_household.untracked"),
+            "presence.household",
+            "layer2.presence_household.untracked",
+        ),
+        (
+            FactSource("system", "layer5.reaction_decision"),
+            "reaction.decision.a",
+            "reaction_decision",
+        ),
+    ],
+)
+def test_terminal_binding_uses_predecessor_stream_family(source, fact_type, family):
+    key = state_identity_key(fact_type, Location("casa"))
+    digest = sha256(canonical_json_bytes(["state", fact_type, key.where.key])).hexdigest()
+    assert terminal_loss_binding(key, source).stream_ref == family + "." + digest
+
+
+def test_terminal_binding_rejects_an_unregistered_source_family():
+    with pytest.raises(ValueError, match="loss-stream family"):
+        terminal_loss_binding(
+            state_identity_key("unknown.state", Location("casa")),
+            FactSource("system", "unknown-owner"),
+        )
+
+
+async def _commit_terminal_successor(runtime, edits, operation_id):
+    active = runtime.active_composition
+    base = active.producers.manifest.composed_generation_id
+    request = {"base_composed_generation_id": base, "edits": edits}
+    decoded = decode_successor_change_set(request, active)
+    preview = stage_change_set_preview(
+        stage_change_set(
+            decoded,
+            RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
+        ),
+        stored_layer5=active.records[3],
+        base_composed_generation_id=base,
+    )
+    await runtime.commit_successor(
+        preview,
+        base_composed_generation_id=base,
+        actor_ref="admin",
+        operation_id=operation_id,
+        change_set_fingerprint=fingerprint_change_set(request),
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    return runtime.active_composition
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-186/S1")
+@pytest.mark.spec("CA4-186/S3")
+@pytest.mark.spec("CA4-186/S5")
+async def test_removed_sensor_and_actuator_channels_write_one_predecessor_terminal(tmp_path):
+    path = tmp_path / "terminals.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    first = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        first,
+        actor_ref="admin",
+        operation_id="terminal-install",
+        change_set_fingerprint="terminal-install",
+        reviewed_fingerprint=first.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, first, control=NoBusControlIngress())
+    try:
+        await owner.run_once()
+        sensor = first.registry.sensors.by_id["motion"]
+        actuator = first.registry.actuators.by_id["lamp"]
+        successor = await _commit_terminal_successor(
+            runtime,
+            [
+                _edit("actuator", "lamp", actuator, "remove", None),
+                _edit("sensor", "motion", sensor, "remove", None),
+            ],
+            "terminal-remove",
+        )
+        plan = plan_layer2_cutover(first.registry, successor.registry)
+        assert state_identity_key(sensor.fact_type, sensor.where) in plan.terminal_unavailable_keys
+        assert "lamp" in plan.changed_actuators
+        assert all(key.fact_type != "presence.household" for key in plan.terminal_unavailable_keys)
+        assert any(
+            key.fact_type.startswith("actuator.channel_state.")
+            for key in plan.terminal_unavailable_keys
+        )
+        owner._swap_composition(successor, plan, None)
+        await owner.run_once()
+        after = _recorded_facts(path)
+        for key in plan.terminal_unavailable_keys:
+            matches = [
+                fact
+                for _, fact in after
+                if fact["fact_type"] == key.fact_type
+                and fact["where"]["scope"] == key.where.scope
+                and fact["how"]["available"] is False
+            ]
+            assert len(matches) == 1
+            assert matches[0]["how"]["source"]["configuration_fingerprint"] == (
+                first.producers.source_for_claim(key).configuration_fingerprint
+            )
+        await owner.run_once()
+        assert _recorded_facts(path) == after
+        owner._swap_composition(
+            successor, plan_layer2_cutover(successor.registry, successor.registry), None
+        )
+        await owner.run_once()
+        assert _recorded_facts(path) == after
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-186/S2")
+async def test_relocated_sensor_uses_new_stream_and_terminals_old_address(tmp_path):
+    path = tmp_path / "relocation.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    first = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        first,
+        actor_ref="admin",
+        operation_id="relocation-install",
+        change_set_fingerprint="relocation-install",
+        reviewed_fingerprint=first.impact.fingerprint,
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        first,
+        control=NoBusControlIngress(),
+    )
+    try:
+        await owner.run_once()
+        original = next(
+            item["payload"] for item in _change_set()["edits"] if item["object_kind"] == "sensor"
+        )
+        successor = await _commit_terminal_successor(
+            runtime,
+            [
+                _edit(
+                    "sensor",
+                    "motion",
+                    first.registry.sensors.by_id["motion"],
+                    "replace",
+                    {
+                        **original,
+                        "where": {"scope": "casa", "room_id": None},
+                    },
+                )
+            ],
+            "relocation-move",
+        )
+        old_binding = next(
+            binding
+            for binding in owner._bindings
+            if binding.fact_type == "occupancy.evidence.motion.motion"
+        )
+        plan = plan_layer2_cutover(first.registry, successor.registry)
+        assert state_identity_key(old_binding.fact_type, Location("casa")) not in (
+            plan.terminal_unavailable_keys
+        )
+        owner._swap_composition(successor, plan, None)
+        new_binding = next(
+            binding
+            for binding in owner._bindings
+            if binding.fact_type == old_binding.fact_type and binding.where.scope == "casa"
+        )
+        assert old_binding.stream_ref != new_binding.stream_ref
+        await owner.run_once()
+        facts = [
+            fact
+            for _, fact in _recorded_facts(path)
+            if fact["fact_type"] == "occupancy.evidence.motion.motion"
+        ]
+        assert any(
+            fact["where"]["scope"] == "room" and not fact["how"]["available"] for fact in facts
+        )
+        assert any(fact["where"]["scope"] == "casa" and fact["how"]["available"] for fact in facts)
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-186/S4")
+def test_removed_state_resolver_claim_uses_predecessor_source():
+    old = stage_change_set_preview(
+        stage_first_start_change_set(_physical_room_change_set(), area_names={}, states=_states())
+    )
+    new = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=_states())
+    )
+    resolver = old.semantic.state_claims[0]
+    key = state_identity_key(resolver.fact_type, resolver.where)
+    plan = plan_layer2_cutover(
+        old.registry,
+        new.registry,
+        previous_state_claims=old.producers.composition.state_claims,
+        candidate_state_claims=new.producers.composition.state_claims,
+    )
+    assert key in plan.terminal_unavailable_keys
+    source = old.producers.source_for_claim(key)
+    coordinator = StateAcceptanceCoordinator(lambda: new.producers, lambda _errors: None)
+    cycle = coordinator.begin_cycle(format_instant(datetime.now(UTC)), "resolver-terminal")
+    terminal = coordinator.accept_terminal(
+        cycle,
+        key,
+        FactSource(
+            source.kind,
+            source.source_id,
+            source.source_type,
+            source.configuration_fingerprint,
+            source.route_fingerprint,
+            source.actor_type,
+            "previous-cycle",
+        ),
+    )
+    assert terminal.fact.how.available is False
+    assert terminal.fact.how.source.source_id == source.source_id
+    assert terminal.fact.how.source.configuration_fingerprint == source.configuration_fingerprint
+    assert terminal.fact.how.source.correlation_id == "resolver-terminal"
+    coordinator.end_cycle(cycle)
+    repeat = coordinator.begin_cycle(
+        format_instant(datetime.now(UTC) + timedelta(seconds=1)), "resolver-terminal-again"
+    )
+    again = coordinator.accept_terminal(repeat, key, terminal.fact.how.source)
+    assert again.order.cycle_id == terminal.order.cycle_id + 1
+    retained = plan_layer2_cutover(
+        old.registry,
+        old.registry,
+        previous_state_claims=old.producers.composition.state_claims,
+        candidate_state_claims=old.producers.composition.state_claims,
+    )
+    assert key not in retained.terminal_unavailable_keys
+
+
+@pytest.mark.asyncio
+async def test_removed_fusion_terminal_keeps_last_route_and_predecessor_fingerprint(tmp_path):
+    path = tmp_path / "fusion-terminal.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    decoded = decode_change_set(_change_set())
+    where = Location("room", room_id="living")
+    rule = FusionRule(
+        "terminal_fusion",
+        (FactRef("occupancy.evidence.motion.motion", where),),
+        DirectStrategy(),
+        "occupancy.direct.motion",
+        where,
+    )
+    decoded = replace(decoded, definitions=replace(decoded.definitions, fusions=(rule,)))
+    first = stage_change_set_preview(
+        stage_change_set(
+            decoded,
+            RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
+        )
+    )
+    await runtime.commit_first_start(
+        first,
+        actor_ref="admin",
+        operation_id="fusion-terminal-install",
+        change_set_fingerprint="fusion-terminal-install",
+        reviewed_fingerprint=first.impact.fingerprint,
+    )
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        runtime,
+        first,
+        control=NoBusControlIngress(),
+    )
+    try:
+        await owner.run_once()
+        key = state_identity_key(rule.produces, rule.where)
+        prior = owner._coordinator.current(key)
+        assert prior is not None
+        assert prior.fact.how.source.route_fingerprint is not None
+        successor = await _commit_terminal_successor(
+            runtime,
+            [_edit("fusion_rule", rule.fusion_id, rule, "remove", None)],
+            "fusion-terminal-remove",
+        )
+        plan = plan_layer2_cutover(first.registry, successor.registry)
+        owner._swap_composition(successor, plan, None)
+        await owner.run_once()
+        terminal = owner._coordinator.current(key)
+        assert terminal is not None
+        assert terminal.fact.how.available is False
+        assert terminal.fact.how.source.route_fingerprint == (
+            prior.fact.how.source.route_fingerprint
+        )
+        assert terminal.fact.how.source.configuration_fingerprint == (
+            first.producers.source_for_claim(key).configuration_fingerprint
+        )
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-187/S1")
+@pytest.mark.spec("CA4-187/S2")
+@pytest.mark.spec("CA4-187/S4")
+@pytest.mark.spec("CA4-187/S5")
+async def test_restart_reconciles_available_orphan_once(tmp_path):
+    path = tmp_path / "bootstrap-orphan.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    first = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        first,
+        actor_ref="admin",
+        operation_id="orphan-install",
+        change_set_fingerprint="orphan-install",
+        reviewed_fingerprint=first.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, first, control=NoBusControlIngress())
+    try:
+        await owner.run_once()
+        sensor = first.registry.sensors.by_id["motion"]
+        successor = await _commit_terminal_successor(
+            runtime,
+            [_edit("sensor", "motion", sensor, "remove", None)],
+            "orphan-remove",
+        )
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+    original = next(
+        fact
+        for _, fact in _recorded_facts(path)
+        if fact["fact_type"] == "occupancy.evidence.motion.motion"
+    )
+    restarted = await start_ha_runtime(path)
+    try:
+        orphan_key = state_identity_key(sensor.fact_type, sensor.where)
+        assert any(
+            header.key == orphan_key and header.available
+            for header in restarted.latest_state_headers
+        )
+        new_owner = HAActiveCycle(hass, restarted, successor, control=NoBusControlIngress())
+        try:
+            assert [item.key for item in new_owner._pending_terminals] == [orphan_key]
+            await new_owner.run_once(
+                deadline=(
+                    "unused",
+                    FusionDeadline(
+                        "dwell",
+                        1.0,
+                        1,
+                        successor.producers.manifest.composed_generation_id,
+                    ),
+                )
+            )
+            facts = [
+                fact for _, fact in _recorded_facts(path) if fact["fact_type"] == sensor.fact_type
+            ]
+            assert len(facts) == 2
+            assert facts[-1]["how"]["available"] is False
+            assert {
+                key: value
+                for key, value in facts[-1]["how"]["source"].items()
+                if key != "correlation_id"
+            } == {
+                key: value
+                for key, value in original["how"]["source"].items()
+                if key != "correlation_id"
+            }
+        finally:
+            await new_owner.aclose()
+    finally:
+        await restarted.aclose()
+    again = await start_ha_runtime(path)
+    try:
+        final_owner = HAActiveCycle(hass, again, successor, control=NoBusControlIngress())
+        try:
+            assert final_owner._pending_terminals == ()
+            await final_owner.run_once()
+            assert (
+                sum(fact["fact_type"] == sensor.fact_type for _, fact in _recorded_facts(path)) == 2
+            )
+        finally:
+            await final_owner.aclose()
+    finally:
+        await again.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-187/S3")
+async def test_bootstrap_terminals_code_invalidated_resolver_without_value_decoder(tmp_path):
+    path = tmp_path / "invalidated-resolver.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    first = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        first,
+        actor_ref="admin",
+        operation_id="resolver-install",
+        change_set_fingerprint="resolver-install",
+        reviewed_fingerprint=first.impact.fingerprint,
+    )
+    await runtime.aclose()
+    old_source = FactSource(
+        "semantic_resolver",
+        "removed-kind",
+        configuration_fingerprint="old-execution",
+        correlation_id="old-cycle",
+    )
+    fact = build_house_fact(
+        fact_type="occupancy.removed_kind",
+        value={"old_schema_field": ["no-current-decoder"]},
+        where=Location("casa"),
+        when=format_instant(datetime.now(UTC) - timedelta(seconds=5)),
+        source=old_source,
+        confidence=1,
+    ).fact
+    with connect(path) as connection:
+        connection.execute("BEGIN")
+        LossBindingWrite(
+            (terminal_loss_binding(state_identity_key(fact.fact_type, fact.where), old_source),)
+        )(connection)
+        connection.execute(
+            "INSERT INTO cycle_commit_markers_v1 VALUES (?, ?, ?)",
+            ("old-run", 1, fact.when),
+        )
+        connection.execute(
+            "INSERT INTO cycle_facts_v1 VALUES (?, ?, ?, ?, ?)",
+            ("old-run", 1, 1, "state", queued_fact_bytes(fact, AppendOrder(1, 1))),
+        )
+    restarted = await start_ha_runtime(path)
+    owner = HAActiveCycle(
+        SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True),
+        restarted,
+        first,
+        control=NoBusControlIngress(),
+    )
+    try:
+        assert len(owner._pending_terminals) == 1
+        await owner.run_once()
+        terminal = [
+            record for _, record in _recorded_facts(path) if record["fact_type"] == fact.fact_type
+        ][-1]
+        assert terminal["how"]["available"] is False
+        assert terminal["how"]["source"]["source_id"] == "removed-kind"
+        assert terminal["how"]["source"]["configuration_fingerprint"] == "old-execution"
+    finally:
+        await owner.aclose()
+        await restarted.aclose()
 
 
 def test_previous_keys_include_fusion_self_memory():

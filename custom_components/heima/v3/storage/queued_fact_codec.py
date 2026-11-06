@@ -13,6 +13,7 @@ from ..contracts.fact_sources import (
     HouseholdRole,
     UserActor,
 )
+from ..contracts.fact_state import FactIdentityKey, state_identity_key
 from ..contracts.house_facts import HouseFact, build_house_fact
 from ..contracts.instants import validate_instant
 from ..contracts.location import Location, ScopeKind
@@ -26,6 +27,79 @@ type FactValueDecoder = Callable[[str, object], object]
 class DecodedQueuedFact:
     fact: HouseFact
     order: AppendOrder
+
+
+@dataclass(frozen=True, slots=True)
+class LatestStateHeader:
+    """Only the identity, availability and source needed for bootstrap reconciliation."""
+
+    key: FactIdentityKey
+    available: bool
+    source: FactSource
+
+
+def decode_latest_state_header(encoded: bytes) -> LatestStateHeader:
+    """Project a canonical persisted state without decoding its historical value."""
+    if type(encoded) is not bytes:
+        raise TypeError("Persisted state requires bytes")
+    decoded = json.loads(encoded, object_pairs_hook=_unique_object)
+    if canonical_json_bytes(decoded) != encoded:
+        raise ValueError("Persisted state is not canonical JSON")
+    envelope = _fields(decoded, {"fact", "order"}, "envelope")
+    order_fields = _fields(envelope["order"], {"cycle_id", "ordinal"}, "order")
+    AppendOrder(_integer(order_fields["cycle_id"]), _integer(order_fields["ordinal"]))
+    fact = _fields(envelope["fact"], {"fact_type", "value", "where", "when", "how"}, "fact")
+    where = _fields(fact["where"], {"scope", "room_id", "zone_id", "room_ids"}, "Location")
+    room_ids = where["room_ids"]
+    if room_ids is not None:
+        if type(room_ids) is not list:
+            raise TypeError("Persisted room set must be an array")
+        room_ids = frozenset(_string(item) for item in room_ids)
+    location = Location(
+        cast(ScopeKind, _string(where["scope"])),
+        _optional_string(where["room_id"]),
+        _optional_string(where["zone_id"]),
+        room_ids,
+    )
+    validate_instant(fact["when"])
+    how = _fields(fact["how"], {"confidence", "source", "available", "evidence"}, "provenance")
+    source_fields = _fields(
+        how["source"],
+        {
+            "kind",
+            "source_id",
+            "source_type",
+            "configuration_fingerprint",
+            "route_fingerprint",
+            "actor_type",
+            "correlation_id",
+            "user_actor",
+        },
+        "source",
+    )
+    actor_fields = source_fields["user_actor"]
+    actor = None
+    if actor_fields is not None:
+        actor_value = _fields(actor_fields, {"household_role", "ha_admin"}, "user actor")
+        actor = UserActor(
+            cast(HouseholdRole, _string(actor_value["household_role"])),
+            _boolean(actor_value["ha_admin"]),
+        )
+    source = FactSource(
+        cast(FactSourceKind, _string(source_fields["kind"])),
+        _string(source_fields["source_id"]),
+        _optional_string(source_fields["source_type"]),
+        _optional_string(source_fields["configuration_fingerprint"]),
+        _optional_string(source_fields["route_fingerprint"]),
+        cast(FactSourceActorType, _string(source_fields["actor_type"])),
+        _string(source_fields["correlation_id"]),
+        actor,
+    )
+    return LatestStateHeader(
+        state_identity_key(_string(fact["fact_type"]), location),
+        _boolean(how["available"]),
+        source,
+    )
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:

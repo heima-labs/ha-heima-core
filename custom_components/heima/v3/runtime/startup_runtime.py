@@ -13,7 +13,7 @@ from ..contracts.generations import ComposedGenerationManifest
 from ..contracts.instants import EvidenceInstant, format_instant
 from ..contracts.recovery_view import RecoveryTargetSnapshot
 from ..storage.composed_generation_writer import ComposedGenerationWriter
-from ..storage.queued_fact_codec import FactValueDecoder
+from ..storage.queued_fact_codec import FactValueDecoder, LatestStateHeader
 from ..storage.read_composed_generation import (
     StoredLayerDefinition,
     UnvalidatedComposition,
@@ -85,6 +85,7 @@ class StartupRuntimeCore:
         latest_global_epoch: tuple[str, GlobalQueueLoss] | None,
         current_baseline_identity_keys: frozenset[tuple[str, str]],
         consent_authority_person_ids: tuple[str, ...],
+        latest_state_headers: tuple[LatestStateHeader, ...] = (),
     ) -> None:
         self._host = host
         self._gate = gate
@@ -95,6 +96,7 @@ class StartupRuntimeCore:
         self._latest_global_epoch = latest_global_epoch
         self._current_baseline_identity_keys = current_baseline_identity_keys
         self._consent_authority_person_ids = consent_authority_person_ids
+        self._latest_state_headers = latest_state_headers
         self._reaction_authorities: (
             tuple[tuple[ReactionIdentity, ReactionAuthorityState], ...] | None
         ) = None
@@ -530,6 +532,10 @@ class StartupRuntimeCore:
     @property
     def current_baseline_identity_keys(self) -> frozenset[tuple[str, str]]:
         return self._current_baseline_identity_keys
+
+    @property
+    def latest_state_headers(self) -> tuple[LatestStateHeader, ...]:
+        return self._latest_state_headers
 
     @property
     def cycle_clock(self) -> CycleClock:

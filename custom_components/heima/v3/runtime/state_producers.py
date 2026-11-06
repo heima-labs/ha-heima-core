@@ -10,6 +10,7 @@ from ..contracts.fact_sources import (
     FactSourceFingerprint,
     validate_runtime_source_shape,
 )
+from ..contracts.fact_state import FactIdentityKey
 from ..contracts.generations import ComposedGenerationManifest
 from ..contracts.house_facts import FactBuildResult, build_house_fact
 from ..contracts.instants import EvidenceInstant
@@ -69,6 +70,17 @@ class PreparedStateProducerGeneration:
 
     def __init__(self) -> None:
         raise TypeError("Use prepare_state_producer_generation")
+
+    def source_for_claim(self, key: FactIdentityKey) -> FactSourceFingerprint:
+        """Return predecessor staging authority for a terminal state claim."""
+        identity = (key.fact_type, key.where)
+        registration = self._producers.get(identity)
+        if registration is not None:
+            return registration.source
+        variable = self._variable_producers.get(identity)
+        if variable is not None:
+            return variable.source
+        raise ValueError("Terminal claim was not prepared in the predecessor generation")
 
     def bind(
         self, claim: StaticStateClaim, read_active: ActiveStateGeneration

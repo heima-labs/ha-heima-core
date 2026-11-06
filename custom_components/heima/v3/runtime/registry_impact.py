@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ..contracts.fact_state import FactIdentityKey, state_identity_key
+from .producer_staging import StaticStateClaim
 from .registry_candidate import RegistryCandidate
 
 type ProducerKind = Literal["sensor", "fusion", "core"]
@@ -31,6 +32,7 @@ class Layer2CutoverPlan:
     force_rewrite_keys: frozenset[FactIdentityKey]
     terminal_unavailable_keys: frozenset[FactIdentityKey]
     emit_initial_unavailable_presence: bool
+    changed_actuators: frozenset[str] = frozenset()
 
 
 def _producers(
@@ -96,7 +98,11 @@ def compare_layer2_candidates(
         state_identity_key(claim.fact_type, claim.where)
         for claim in candidate.producers.state_claims
     )
-    terminal = frozenset(record[0] for record in old.values() if record[0] not in new_claims)
+    terminal = frozenset(
+        state_identity_key(claim.fact_type, claim.where)
+        for claim in (active.producers.state_claims if active is not None else ())
+        if state_identity_key(claim.fact_type, claim.where) not in new_claims
+    )
     old_actuators = active.actuators.semantic_fingerprints if active is not None else {}
     new_actuators = candidate.actuators.semantic_fingerprints
     changed_actuators = frozenset(
@@ -116,10 +122,30 @@ def compare_layer2_candidates(
 
 
 def plan_layer2_cutover(
-    active: RegistryCandidate | None, candidate: RegistryCandidate
+    active: RegistryCandidate | None,
+    candidate: RegistryCandidate,
+    *,
+    previous_state_claims: tuple[StaticStateClaim, ...] | None = None,
+    candidate_state_claims: tuple[StaticStateClaim, ...] | None = None,
 ) -> Layer2CutoverPlan:
     """Prepare cycle-boundary actions; the committed lifecycle owner applies them."""
     impact = compare_layer2_candidates(active, candidate)
+    old_claims = (
+        previous_state_claims
+        if previous_state_claims is not None
+        else (active.producers.state_claims if active is not None else ())
+    )
+    new_claims = (
+        candidate_state_claims
+        if candidate_state_claims is not None
+        else candidate.producers.state_claims
+    )
+    new_keys = frozenset(state_identity_key(claim.fact_type, claim.where) for claim in new_claims)
+    terminal_keys = frozenset(
+        key
+        for claim in old_claims
+        if (key := state_identity_key(claim.fact_type, claim.where)) not in new_keys
+    )
     declarations = tuple(
         dict.fromkeys(
             state_identity_key(ref.fact_type, ref.where)
@@ -148,6 +174,7 @@ def plan_layer2_cutover(
         new_fusion_ids - impact.impacted_fusions,
         (impact.impacted_fusions & old_fusion_ids) | (old_fusion_ids - new_fusion_ids),
         impact.force_rewrite_keys,
-        impact.terminal_unavailable_keys,
+        terminal_keys,
         impact.emit_initial_unavailable_presence,
+        impact.changed_actuators,
     )

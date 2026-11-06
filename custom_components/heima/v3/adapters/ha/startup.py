@@ -21,6 +21,7 @@ from ...storage.read_durable_clock_floor import (
     read_durable_cycle_id_floor,
 )
 from ...storage.read_historical_result import ReadHistoricalResult
+from ...storage.read_latest_state_headers import read_latest_state_headers
 from ...storage.sqlite_baseline_validity import (
     prepare_baseline_validity_schema,
     read_current_baseline_identity_keys,
@@ -316,6 +317,7 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
                             connection, read_latest_global_epoch(connection)
                         ),
                         read_consent_authority(connection)[1],
+                        read_latest_state_headers(connection),
                     ),
                     False,
                 ),
@@ -335,6 +337,7 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
                 latest_epoch,
                 current_baseline_identity_keys,
                 consent_authority_person_ids,
+                latest_state_headers,
             ) = read_completion.value
             return HAStartupRuntime(
                 host,
@@ -346,6 +349,7 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
                 latest_epoch,
                 current_baseline_identity_keys,
                 consent_authority_person_ids,
+                latest_state_headers,
             )
     except BaseException:
         active = host.active

@@ -12,7 +12,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from ..contracts.canonical_json import canonical_json_bytes
-from ..contracts.fact_sources import ControlActor, UserActor, control_actor_for_user
+from ..contracts.fact_sources import ControlActor, FactSource, UserActor, control_actor_for_user
 from ..contracts.fact_state import FactIdentityKey, state_identity_key
 from ..contracts.house_facts import HouseFact
 from ..contracts.instants import EvidenceInstant, format_instant, parse_instant
@@ -147,6 +147,13 @@ class _IntakePhaseResult:
     hold_view: HoldAdmissionView
 
 
+@dataclass(frozen=True, slots=True)
+class PendingTerminal:
+    key: FactIdentityKey
+    source: FactSource
+    binding: LossStreamBinding
+
+
 class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     """Own non-HA cycle ordering and admission using explicit read/apply ports."""
 
@@ -181,6 +188,8 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     _pending_force_channels: frozenset[FactIdentityKey]
     _pending_force_fusions: frozenset[str]
     _pending_initial_unavailable_presence: bool
+    _pending_terminals: tuple[PendingTerminal, ...]
+    _active_state_horizons: dict[FactIdentityKey, Window]
     _closed: bool
 
     @staticmethod
@@ -247,12 +256,20 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         self._channel_binding_ids = config.channel_binding_ids
         self._baseline_keys = config.baseline_keys
         self._inventory = config.inventory
-        self._bindings = config.bindings
+        self._active_state_horizons = self._state_horizons(config)
+        self._bindings = tuple(
+            dict.fromkeys((*config.bindings, *(item.binding for item in self._pending_terminals)))
+        )
 
     def _reconfigure_cycle_state(self, config: ActiveCycleConfiguration) -> None:
         self._configure_cycle_fields(config)
-        self._queue.reconfigure(config.bindings)
-        self._buffer.reconfigure(self._state_horizons(config))
+        self._queue.reconfigure(self._bindings)
+        self._buffer.reconfigure(self._active_state_horizons)
+        if self._pending_terminals:
+            self._buffer.reconfigure(
+                self._active_state_horizons
+                | {item.key: Window(900) for item in self._pending_terminals}
+            )
         self._event_buffer.reconfigure(self._event_horizons(config))
         self._continuity.reconfigure(
             config.event_streams,
@@ -334,7 +351,10 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 open_global_epoch[1] if open_global_epoch is not None else None
             ),
         )
-        self._buffer = StateTransitionBuffer(self._state_horizons(config))
+        self._buffer = StateTransitionBuffer(
+            self._active_state_horizons
+            | {item.key: Window(900) for item in self._pending_terminals}
+        )
         self._event_buffer = EventOccurrenceBuffer(self._event_horizons(config))
         self._continuity = InProcessContinuity(
             event_streams,
@@ -512,6 +532,16 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 {},
                 [],
             )
+            emitted_terminals = bool(self._pending_terminals)
+            if emitted_terminals:
+                for terminal in self._pending_terminals:
+                    self._forward_cycle_state(
+                        ctx,
+                        self._coordinator.accept_terminal(
+                            lease.state, terminal.key, terminal.source
+                        ),
+                    )
+                self._pending_terminals = ()
             self._reconcile_authority(ctx)
             intake = self._intake_phase(ctx, deadline)
             self._fusion_phase(ctx, deadline)
@@ -544,6 +574,8 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                         baseline_target, lease.state, batch.can_admit_baseline
                     )
             completed = self._runner.complete(lease, self._runner.final_state_facts(lease))
+            if emitted_terminals:
+                self._buffer.reconfigure(self._active_state_horizons)
             self.committed_states.publish(completed.input_barrier.when, self._coordinator.current)
         except Exception:
             self._runner.abort(lease)

@@ -2,19 +2,20 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.cycle_barrier import CycleInputBarrier
+from ..contracts.fact_sources import FactSource
 from ..contracts.fact_state import (
     FactChangeFingerprint,
     FactIdentityKey,
     fact_change_fingerprint,
     fact_identity_key,
 )
-from ..contracts.house_facts import FactBuildResult, HouseFact
+from ..contracts.house_facts import FactBuildResult, HouseFact, build_house_fact
 from ..contracts.instants import EvidenceInstant, format_instant, parse_instant
 from ..contracts.payloads import PayloadDiagnostic
 from .state_producers import (
@@ -350,6 +351,31 @@ class StateAcceptanceCoordinator:
                 if not can_admit_baseline(built.fact, next_order):
                     return None
             return self._accept_built(cycle, built, force_assertion=force_assertion)
+
+    def accept_terminal(
+        self, cycle: StateCycleContext, key: FactIdentityKey, source: FactSource
+    ) -> AcceptedStateTransition:
+        """Admit a trusted predecessor/durable orphan through the active cycle order."""
+        with self._mutation():
+            self._require_current(cycle)
+            self._require_fact_instant(cycle, cycle.when)
+            if any(
+                claim.fact_type == key.fact_type and claim.where == key.where
+                for claim in cycle.generation.composition.state_claims
+            ):
+                raise ValueError("An active producer still owns the terminal claim")
+            built = build_house_fact(
+                fact_type=key.fact_type,
+                where=key.where,
+                value=None,
+                when=cycle.when,
+                source=replace(source, correlation_id=cycle.correlation_id),
+                confidence=None,
+                available=False,
+            )
+            accepted = self._accept_built(cycle, built, force_assertion=True)
+            assert accepted is not None
+            return accepted
 
     def _accept_built(
         self,

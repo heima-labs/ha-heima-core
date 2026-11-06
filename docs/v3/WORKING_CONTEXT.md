@@ -15,30 +15,28 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSb-2b scope stop (2026-11-05)
+## Current slice — LSb-2b done (2026-11-06)
 
-No implementation code changed or gates run. Measured size: **three distinct
-behaviors**: (1) terminal unavailable facts for removed/relocated claims at
-composition swap, (2) bootstrap reconciliation of available durable orphans,
-and (3) durable loss-stream identity resolution across relocation and restart.
-The handoff named only the first two. Existing sensor refs use sensor id alone,
-so moving a Sensor to a new location reuses its old ref and fails queue binding
-validation. A new ref also has to be recovered from persisted bindings on restart.
-See `testing/LSB2B_SCOPE_EVIDENCE.md` for the code paths and proof.
+Removed or relocated state claims now emit one terminal unavailable fact in the
+first new-generation cycle with predecessor source/fingerprint. This includes
+Sensor, Fusion, Actuator channel and semantic resolver claims. Bootstrap reads
+only latest committed state metadata per durable stream and reconciles available
+unowned keys once; it needs no old value decoder. D-LS-6 stream refs derive from
+`[kind, fact_type, where.key]`. The cutover plan supplies changed Actuators and
+initial-presence policy. See `testing/LSB2B_TERMINAL_FACTS_EVIDENCE.md`.
 
-Changed: this context and scope evidence only. Planning HEAD `9063fe4c` is clean;
-unrelated untracked avatar kit untouched. No spec question or CA4 row change.
-Next (developer decision 2026-11-06): behavior (3) is not a behavior. D-LS-6 makes
-every `stream_ref` a pure function of `[kind, fact_type, where.key]`, so relocation
-and restart need no durable binding read. Implement LSb-2b as written in
-`DEVELOPMENT_PLAN.md`: behaviors (1) and (2), plus the D-LS-6 ref derivation and
-the plan-as-single-source fix from the `3ab6bb18` review. Do not omit relocation
-or bootstrap.
+Changed: active cycle/configuration, producer impact/admission, startup runtime,
+latest-state storage projection/reader, focused HA/storage tests, CA4 rows,
+evidence and this context. Full gates: 5,302 passed; Ruff, mypy (310), economy,
+diff check and CA4-186/187 coverage passed.
+One C-08 mutation run: 572 killed, 156 survivors, 27 message-only; changed-line
+triage and manual mutant checks in evidence. Planning HEAD `9063fe4c` clean;
+unrelated avatar kit untouched. No spec question. Next: **LSb-2c** in a fresh
+session after the signed LSb-2b commit.
 
-Spec digest (LSb-2b): Layer 2 §2.5 and CA4-186 require a terminal fact for each
-removed/relocated claim, with predecessor `FactSource` and fingerprint. Layer 0
-§4.7 and CA4-187 reconcile available durable orphans once at bootstrap. Loss
-bindings preserve a bijection of stream ref and kind/WHAT/WHERE across generations.
+Spec digest (LSb-2c): Layer 2 §2.5 and Layer 0 §7.4 govern Actuator recovery
+snapshot invalidation at swap; Layer 4 §8 and §9.3 retain unaffected Casa
+episodes. D-LS-6 governs loss refs. Consult owning sections before editing.
 
 ## Previous slice — LSb-1 done (2026-11-05)
 
