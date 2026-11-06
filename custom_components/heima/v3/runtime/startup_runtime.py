@@ -35,6 +35,7 @@ from ..storage.sqlite_reaction_governance import (
 )
 from ..storage.sqlite_recovery_checkpoint import (
     StoredCriticalCheckpointEntries,
+    invalidate_recovery_targets_for_generation,
 )
 from ..storage.startup_interruption_gate import StartupInterruptionGate
 from ..storage.writer_host import SQLiteWriterHost, TransactionResult
@@ -235,15 +236,22 @@ class StartupRuntimeCore:
                         manifest,
                         committed.records,
                         (
-                            lambda connection: append_initial_reactions(
-                                connection,
-                                manifest,
-                                committed.records[3],
-                                added_ids=added_ids,
+                            lambda connection: invalidate_recovery_targets_for_generation(
+                                connection, dict(committed.registry.recovery.active_channels)
                             ),
                         )
-                        if added_ids
-                        else (),
+                        + (
+                            (
+                                lambda connection: append_initial_reactions(
+                                    connection,
+                                    manifest,
+                                    committed.records[3],
+                                    added_ids=added_ids,
+                                ),
+                            )
+                            if added_ids
+                            else ()
+                        ),
                     ),
                     committed.impact,
                     reviewed_fingerprint,

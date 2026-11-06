@@ -441,3 +441,23 @@ def read_recovery_target_snapshots(connection: Connection) -> tuple[RecoveryTarg
             raise ValueError("Recovery target envelope is not canonical JSON")
         result.append(snapshot)
     return tuple(result)
+
+
+def invalidate_recovery_targets_for_generation(
+    connection: Connection,
+    active_channels: dict[
+        tuple[str, str], tuple[str, Literal["reconcile", "require_confirmation"]]
+    ],
+) -> None:
+    """Discard incompatible durable targets in the composed-generation transaction."""
+    for snapshot in read_recovery_target_snapshots(connection):
+        key = (snapshot.actuator_id, snapshot.controlled_channel)
+        if active_channels.get(key) == (
+            snapshot.actuator_configuration_fingerprint,
+            snapshot.policy,
+        ):
+            continue
+        connection.execute(
+            "DELETE FROM recovery_checkpoint_targets_v1 WHERE actuator_id = ? AND controlled_channel = ?",
+            key,
+        ).close()

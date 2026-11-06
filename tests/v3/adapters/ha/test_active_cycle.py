@@ -21,8 +21,12 @@ from custom_components.heima.v3.contracts.deadlines import Unrepresentable
 from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
-from custom_components.heima.v3.contracts.instants import format_instant
+from custom_components.heima.v3.contracts.instants import EvidenceInstant, format_instant
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.recovery_view import (
+    RecoveryFacetBaseline,
+    RecoveryTargetSnapshot,
+)
 from custom_components.heima.v3.contracts.timing import AtJob, Window
 from custom_components.heima.v3.runtime.active_cycle_configuration import (
     build_active_cycle_configuration,
@@ -50,6 +54,9 @@ from custom_components.heima.v3.runtime.reaction_authority import (
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.registry_impact import plan_layer2_cutover
 from custom_components.heima.v3.runtime.retry_queue_policy import queued_fact_bytes
+from custom_components.heima.v3.runtime.semantic_casa_transition_cycle import (
+    CasaTransitionEpisodeOwner,
+)
 from custom_components.heima.v3.runtime.sensor_assessment import AssessedSensorReading
 from custom_components.heima.v3.runtime.state_acceptance import (
     AppendOrder,
@@ -68,6 +75,10 @@ from custom_components.heima.v3.storage.sqlite_queue_attempt_batch import (
     QueueAttemptBatchWrite,
 )
 from custom_components.heima.v3.storage.sqlite_queue_loss import LossBindingWrite
+from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
+    prepare_recovery_target_checkpoint,
+)
+from custom_components.heima.v3.storage.writer_host import TransactionResult
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
     _physical_room_and_casa_change_set,
@@ -112,6 +123,72 @@ async def _commit_added_sensor(runtime):
         reviewed_fingerprint=preview.impact.fingerprint,
     )
     return runtime.active_composition
+
+
+@pytest.mark.asyncio
+async def test_successor_commit_discards_incompatible_durable_recovery_target(tmp_path):
+    path = tmp_path / "recovery-swap.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    try:
+        await runtime.commit_first_start(
+            preview,
+            actor_ref="admin",
+            operation_id="recovery-swap-install",
+            change_set_fingerprint="recovery-swap-install",
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        target = RecoveryTargetSnapshot(
+            "lamp",
+            "main",
+            "light.lamp",
+            "light.state.v1",
+            (
+                RecoveryFacetBaseline(
+                    "on",
+                    "true",
+                    EvidenceInstant("2026-11-06T12:00:00.000000+00:00"),
+                    "direct",
+                    None,
+                    None,
+                    "admin_command",
+                ),
+            ),
+            "reconcile",
+            "old-fingerprint",
+        )
+        host = runtime.writer_host
+
+        def seed_target(connection):
+            connection.execute(
+                "INSERT INTO recovery_checkpoint_v2 VALUES (1, ?, ?, ?)",
+                ("2026-11-06T12:00:00.000000+00:00", "old", "old"),
+            ).close()
+            connection.execute(
+                "INSERT INTO recovery_checkpoint_targets_v1 VALUES (?, ?, ?)",
+                ("lamp", "main", prepare_recovery_target_checkpoint(target).envelope_bytes),
+            ).close()
+            return TransactionResult(None, True)
+
+        async with host.exclusive():
+            attempt = host.dispatch(
+                "recovery_checkpoint",
+                seed_target,
+                write_pending=True,
+            )
+            completion = await host.wait(attempt)
+            host.settle(attempt, completion, retained=False)
+            assert completion.error is None
+        await _commit_added_sensor(runtime)
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM recovery_checkpoint_targets_v1"
+            ).fetchone() == (0,)
+    finally:
+        await runtime.aclose()
 
 
 def _replacement_preview(active, kind, changes):
@@ -1131,6 +1208,12 @@ async def test_composition_swap_rebuilds_casa_episode_owner(tmp_path):
         await owner.run_once()
         old_episodes = owner._casa_episodes
         assert old_episodes is not None
+        resolver_id = next(iter(old_episodes._resolvers))
+        old_episodes._last_available[resolver_id] = (
+            "present",
+            EvidenceInstant("2020-01-01T00:00:00.000000+00:00"),
+        )
+        old_episodes._gap.add(resolver_id)
         old_get = states.get
         states.get = lambda entity_id: (
             SimpleNamespace(state="off", attributes={}, last_reported=datetime.now(UTC))
@@ -1143,6 +1226,20 @@ async def test_composition_swap_rebuilds_casa_episode_owner(tmp_path):
         assert owner._casa_episodes is not None
         assert owner._casa_episodes is not old_episodes
         assert owner._casa_episodes._resolvers == old_episodes._resolvers
+        assert owner._casa_episodes._last_available == old_episodes._last_available
+        assert owner._casa_episodes._gap == old_episodes._gap
+        impacted = CasaTransitionEpisodeOwner(successor.semantic)
+        impacted.retain_unimpacted(
+            old_episodes,
+            frozenset({state_identity_key("occupancy.physical", Location("casa"))}),
+        )
+        assert impacted._last_available == {}
+        redefined = CasaTransitionEpisodeOwner(successor.semantic)
+        redefined._resolvers[resolver_id] = replace(
+            redefined._resolvers[resolver_id], execution_fingerprint="changed"
+        )
+        redefined.retain_unimpacted(old_episodes, frozenset())
+        assert redefined._last_available == {}
     finally:
         await owner.aclose()
         await runtime.aclose()

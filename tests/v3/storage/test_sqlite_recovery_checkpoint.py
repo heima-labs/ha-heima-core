@@ -1,6 +1,7 @@
 """Critical-entity checkpoint replacement is bounded, selective and atomic."""
 
 import sqlite3
+from dataclasses import replace
 
 import pytest
 from hypothesis import given, settings
@@ -11,13 +12,20 @@ from custom_components.heima.v3.contracts.recovery_observations import (
     RecoveryObservationMember,
     build_recovery_observation_set,
 )
+from custom_components.heima.v3.contracts.recovery_view import (
+    RecoveryFacetBaseline,
+    RecoveryTargetSnapshot,
+)
 from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
     PreparedCriticalCheckpointEntries,
     ReplaceCriticalCheckpointEntries,
+    invalidate_recovery_targets_for_generation,
     prepare_critical_checkpoint_entries,
     prepare_critical_entity_checkpoint,
     prepare_recovery_checkpoint_schema,
+    prepare_recovery_target_checkpoint,
     read_critical_checkpoint_entries,
+    read_recovery_target_snapshots,
 )
 from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
 
@@ -54,6 +62,56 @@ def stored(path):
         return connection.execute(
             "SELECT member_key, envelope_bytes FROM recovery_checkpoint_entities_v2 ORDER BY member_key"
         ).fetchall()
+
+
+@pytest.mark.parametrize(
+    ("candidate", "retained"),
+    [
+        ({("light.a", "main"): ("fp-old", "reconcile")}, True),
+        ({("light.a", "main"): ("fp-new", "reconcile")}, False),
+        ({("light.a", "main"): ("fp-old", "require_confirmation")}, False),
+        ({}, False),
+    ],
+)
+def test_generation_commit_invalidates_only_incompatible_durable_targets(
+    tmp_path, candidate, retained
+):
+    path = tmp_path / "checkpoint.db"
+    durable = writer(path)
+    target = RecoveryTargetSnapshot(
+        "light.a",
+        "main",
+        "light.kitchen",
+        "light.state.v1",
+        (RecoveryFacetBaseline("on", "true", WHEN, "direct", None, None, "admin_command"),),
+        "reconcile",
+        "fp-old",
+    )
+    stale_other_channel = replace(target, actuator_id="light.b", entity_id="light.bedroom")
+    try:
+        durable.run(ReplaceCriticalCheckpointEntries(WHEN, make_prepared((), {})))
+        durable.run(
+            lambda connection: connection.execute(
+                "INSERT INTO recovery_checkpoint_targets_v1 VALUES (?, ?, ?)",
+                ("light.a", "main", prepare_recovery_target_checkpoint(target).envelope_bytes),
+            ).close()
+        )
+        durable.run(
+            lambda connection: connection.execute(
+                "INSERT INTO recovery_checkpoint_targets_v1 VALUES (?, ?, ?)",
+                (
+                    "light.b",
+                    "main",
+                    prepare_recovery_target_checkpoint(stale_other_channel).envelope_bytes,
+                ),
+            ).close()
+        )
+        durable.run(
+            lambda connection: invalidate_recovery_targets_for_generation(connection, candidate)
+        )
+        assert durable.run(read_recovery_target_snapshots) == ((target,) if retained else ())
+    finally:
+        durable.close()
 
 
 def test_prepared_entry_is_detached_and_bounded():

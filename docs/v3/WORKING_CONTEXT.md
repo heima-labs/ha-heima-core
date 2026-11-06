@@ -15,28 +15,24 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSb-2b done (2026-11-06)
+## Current slice — LSb-2c done (2026-11-06)
 
-Removed or relocated state claims now emit one terminal unavailable fact in the
-first new-generation cycle with predecessor source/fingerprint. This includes
-Sensor, Fusion, Actuator channel and semantic resolver claims. Bootstrap reads
-only latest committed state metadata per durable stream and reconciles available
-unowned keys once; it needs no old value decoder. D-LS-6 stream refs derive from
-`[kind, fact_type, where.key]`. The cutover plan supplies changed Actuators and
-initial-presence policy. See `testing/LSB2B_TERMINAL_FACTS_EVIDENCE.md`.
+The successor composition transaction deletes durable Actuator recovery targets
+whose channel, policy or semantic fingerprint differs from the candidate. Casa
+episode baselines and gaps survive a swap only for unchanged resolver semantics
+and unimpacted Layer-2 inputs. See `testing/LSB2C_RECOVERY_EPISODES_EVIDENCE.md`.
 
-Changed: active cycle/configuration, producer impact/admission, startup runtime,
-latest-state storage projection/reader, focused HA/storage tests, CA4 rows,
-evidence and this context. Full gates: 5,302 passed; Ruff, mypy (310), economy,
-diff check and CA4-186/187 coverage passed.
-One C-08 mutation run: 572 killed, 156 survivors, 27 message-only; changed-line
-triage and manual mutant checks in evidence. Planning HEAD `9063fe4c` clean;
-unrelated avatar kit untouched. No spec question. Next: **LSb-2c** in a fresh
-session after the signed LSb-2b commit.
+Changed: startup runtime, Recovery checkpoint SQL, Casa episode owner, HA cycle
+swap, focused HA/storage tests, evidence and this context. Final gates: 5,307
+passed; Ruff, mypy (310), economy and diff check passed. C-08: 31 killed,
+3 survived (2 message-only); a new two-channel test killed the decision survivor
+manually. No CA4 id assigned. Planning HEAD `9063fe4c` clean; unrelated avatar
+kit untouched. No spec question. Next: **S2b-1** in a fresh session after the
+signed LSb-2c commit.
 
-Spec digest (LSb-2c): Layer 2 §2.5 and Layer 0 §7.4 govern Actuator recovery
-snapshot invalidation at swap; Layer 4 §8 and §9.3 retain unaffected Casa
-episodes. D-LS-6 governs loss refs. Consult owning sections before editing.
+Spec digest (S2b-1): Layer 5 §4.2 governs successor replace, `notification_only`
+return, future-job cancellation and unchanged Reaction retention. Read its
+owning subsections and direct dependencies before editing.
 
 ## Previous slice — LSb-1 done (2026-11-05)
 

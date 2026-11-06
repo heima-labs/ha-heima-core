@@ -313,7 +313,13 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         config = build_active_cycle_configuration(composition)
         self._reconfigure_cycle_state(config)
         self._previous_cycle.activate(self._previous_keys(config), plan.invalidated_previous_keys)
+        previous_episodes = self._casa_episodes
         self._casa_episodes = self._new_casa_episodes()
+        if self._casa_episodes is not None:
+            self._casa_episodes.retain_unimpacted(
+                previous_episodes,
+                plan.force_rewrite_keys | plan.terminal_unavailable_keys,
+            )
         self._fusion = None
         self._initialize_fusion(config)
         if self._fusion is not None:
