@@ -116,9 +116,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             for claim in preview.producers.composition.state_claims
         )
         self._pending_terminals = tuple(
-            PendingTerminal(
-                header.key, header.source, terminal_loss_binding(header.key, header.source)
-            )
+            PendingTerminal(header.key, header.source, terminal_loss_binding(header.key))
             for header in runtime.latest_state_headers
             if header.available and header.key not in active_keys
         )
@@ -291,9 +289,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
                 source.actor_type,
                 "terminal-staging",
             )
-            terminals[key] = PendingTerminal(
-                key, predecessor, terminal_loss_binding(key, predecessor)
-            )
+            terminals[key] = PendingTerminal(key, predecessor, terminal_loss_binding(key))
         self._pending_terminals = tuple(terminals.values())
         self._routine_delay.cancel_reactions(
             frozenset(
@@ -323,10 +319,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         previous_episodes = self._casa_episodes
         self._casa_episodes = self._new_casa_episodes()
         if self._casa_episodes is not None:
-            self._casa_episodes.retain_unimpacted(
-                previous_episodes,
-                plan.force_rewrite_keys | plan.terminal_unavailable_keys,
-            )
+            self._casa_episodes.retain_unimpacted(previous_episodes)
         self._fusion = None
         self._initialize_fusion(config)
         if self._fusion is not None:

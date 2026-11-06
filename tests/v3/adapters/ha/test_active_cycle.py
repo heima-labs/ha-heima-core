@@ -47,6 +47,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FusionRule,
 )
 from custom_components.heima.v3.runtime.health_projection import HealthProjection
+from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.queue_loss import GLOBAL_LOSS_RESERVE_BYTES
 from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionAuthorityRequest,
@@ -88,6 +89,15 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
 )
 from tests.v3.runtime.test_successor_change_set import _edit
 from tests.v3.support.no_bus_control import NoBusControlIngress
+
+
+def _plan_layer2(active, candidate):
+    return plan_layer2_cutover(
+        active,
+        candidate,
+        previous_state_claims=active.producers.state_claims,
+        candidate_state_claims=candidate.producers.state_claims,
+    )
 
 
 async def _commit_added_sensor(runtime):
@@ -234,41 +244,145 @@ def test_every_active_loss_stream_ref_uses_its_exact_stream_identity():
         digest = sha256(
             canonical_json_bytes([binding.kind, binding.fact_type, binding.where.key])
         ).hexdigest()
-        assert binding.stream_ref.endswith("." + digest)
+        assert binding.stream_ref == binding.kind + "." + digest
     assert build_active_cycle_configuration(preview).bindings == bindings
 
 
 @pytest.mark.parametrize(
-    "source,fact_type,family",
+    "fact_type",
     [
-        (FactSource("sensor", "motion"), "occupancy.motion", "sensor"),
-        (FactSource("analyzer", "fusion"), "occupancy.direct", "fusion"),
-        (FactSource("semantic_resolver", "resolver"), "occupancy.room", "semantic"),
-        (FactSource("system", "layer0.channel_observation"), "actuator.channel_state.a", "channel"),
-        (
-            FactSource("system", "layer2.presence_household.untracked"),
-            "presence.household",
-            "layer2.presence_household.untracked",
-        ),
-        (
-            FactSource("system", "layer5.reaction_decision"),
-            "reaction.decision.a",
-            "reaction_decision",
-        ),
+        "occupancy.motion",
+        "occupancy.direct",
+        "occupancy.room",
+        "actuator.channel_state.a",
+        "presence.household",
+        "reaction.decision.a",
     ],
 )
-def test_terminal_binding_uses_predecessor_stream_family(source, fact_type, family):
+def test_terminal_binding_uses_only_stream_identity(fact_type):
     key = state_identity_key(fact_type, Location("casa"))
     digest = sha256(canonical_json_bytes(["state", fact_type, key.where.key])).hexdigest()
-    assert terminal_loss_binding(key, source).stream_ref == family + "." + digest
+    assert terminal_loss_binding(key).stream_ref == "state." + digest
 
 
-def test_terminal_binding_rejects_an_unregistered_source_family():
-    with pytest.raises(ValueError, match="loss-stream family"):
-        terminal_loss_binding(
-            state_identity_key("unknown.state", Location("casa")),
-            FactSource("system", "unknown-owner"),
+def test_terminal_binding_accepts_an_unregistered_fact_type():
+    key = state_identity_key("unknown.state", Location("casa"))
+    binding = terminal_loss_binding(key)
+    assert (
+        binding.stream_ref
+        == "state."
+        + sha256(canonical_json_bytes(["state", key.fact_type, key.where.key])).hexdigest()
+    )
+
+
+@pytest.mark.asyncio
+async def test_first_tracked_person_keeps_presence_stream_ref_across_swap_and_restart(tmp_path):
+    path = tmp_path / "presence-producer-swap.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    first = stage_change_set_preview(
+        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    )
+    await runtime.commit_first_start(
+        first,
+        actor_ref="admin",
+        operation_id="presence-install",
+        change_set_fingerprint="presence-install",
+        reviewed_fingerprint=first.impact.fingerprint,
+    )
+    active = runtime.active_composition
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, active, control=NoBusControlIngress())
+    try:
+        await owner.run_once()
+        old_ref = next(
+            binding.stream_ref
+            for binding in owner._bindings
+            if binding.fact_type == "presence.household"
         )
+        request = {
+            "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+            "edits": [
+                {
+                    "owner_layer": "layer2",
+                    "object_kind": "person",
+                    "object_id": "p",
+                    "operation": "add",
+                    "expected_fingerprint": None,
+                    "payload": {
+                        "ha_person_id": "p",
+                        "household_role": "resident",
+                        "ha_user_id": "u",
+                    },
+                }
+            ],
+        }
+        decoded = decode_successor_change_set(request, active)
+        successor = stage_change_set_preview(
+            stage_change_set(
+                decoded,
+                RegistryHASnapshot(
+                    {},
+                    (HAPersonSource("p", "person.p", 1),),
+                    frozenset({"u"}),
+                    frozenset(),
+                    {"light.lamp": "Lamp"},
+                ),
+            ),
+            stored_layer5=active.records[3],
+            base_composed_generation_id=request["base_composed_generation_id"],
+        )
+        await runtime.commit_successor(
+            successor,
+            base_composed_generation_id=request["base_composed_generation_id"],
+            actor_ref="admin",
+            operation_id="presence-add-person",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=successor.impact.fingerprint,
+        )
+        owner._swap_composition(
+            successor,
+            plan_layer2_cutover(
+                active.registry,
+                successor.registry,
+                previous_state_claims=active.producers.composition.state_claims,
+                candidate_state_claims=successor.producers.composition.state_claims,
+            ),
+            None,
+        )
+        new_ref = next(
+            binding.stream_ref
+            for binding in owner._bindings
+            if binding.fact_type == "presence.household"
+        )
+        assert new_ref == old_ref
+        await owner.run_once()
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+    restarted = await start_ha_runtime(path)
+    try:
+        new_owner = HAActiveCycle(hass, restarted, successor, control=NoBusControlIngress())
+        try:
+            assert (
+                next(
+                    binding.stream_ref
+                    for binding in new_owner._bindings
+                    if binding.fact_type == "presence.household"
+                )
+                == old_ref
+            )
+            await new_owner.run_once()
+            with connect(path) as connection:
+                assert connection.execute(
+                    "SELECT stream_ref FROM loss_stream_bindings_v1 "
+                    "WHERE kind='state' AND fact_type='presence.household'"
+                ).fetchall() == [(old_ref,)]
+        finally:
+            await new_owner.aclose()
+    finally:
+        await restarted.aclose()
 
 
 async def _commit_terminal_successor(runtime, edits, operation_id):
@@ -328,7 +442,7 @@ async def test_removed_sensor_and_actuator_channels_write_one_predecessor_termin
             ],
             "terminal-remove",
         )
-        plan = plan_layer2_cutover(first.registry, successor.registry)
+        plan = _plan_layer2(first.registry, successor.registry)
         assert state_identity_key(sensor.fact_type, sensor.where) in plan.terminal_unavailable_keys
         assert "lamp" in plan.changed_actuators
         assert all(key.fact_type != "presence.household" for key in plan.terminal_unavailable_keys)
@@ -354,7 +468,7 @@ async def test_removed_sensor_and_actuator_channels_write_one_predecessor_termin
         await owner.run_once()
         assert _recorded_facts(path) == after
         owner._swap_composition(
-            successor, plan_layer2_cutover(successor.registry, successor.registry), None
+            successor, _plan_layer2(successor.registry, successor.registry), None
         )
         await owner.run_once()
         assert _recorded_facts(path) == after
@@ -412,7 +526,7 @@ async def test_relocated_sensor_uses_new_stream_and_terminals_old_address(tmp_pa
             for binding in owner._bindings
             if binding.fact_type == "occupancy.evidence.motion.motion"
         )
-        plan = plan_layer2_cutover(first.registry, successor.registry)
+        plan = _plan_layer2(first.registry, successor.registry)
         assert state_identity_key(old_binding.fact_type, Location("casa")) not in (
             plan.terminal_unavailable_keys
         )
@@ -536,7 +650,7 @@ async def test_removed_fusion_terminal_keeps_last_route_and_predecessor_fingerpr
             [_edit("fusion_rule", rule.fusion_id, rule, "remove", None)],
             "fusion-terminal-remove",
         )
-        plan = plan_layer2_cutover(first.registry, successor.registry)
+        plan = _plan_layer2(first.registry, successor.registry)
         owner._swap_composition(successor, plan, None)
         await owner.run_once()
         terminal = owner._coordinator.current(key)
@@ -679,9 +793,9 @@ async def test_bootstrap_terminals_code_invalidated_resolver_without_value_decod
     ).fact
     with connect(path) as connection:
         connection.execute("BEGIN")
-        LossBindingWrite(
-            (terminal_loss_binding(state_identity_key(fact.fact_type, fact.where), old_source),)
-        )(connection)
+        LossBindingWrite((terminal_loss_binding(state_identity_key(fact.fact_type, fact.where)),))(
+            connection
+        )
         connection.execute(
             "INSERT INTO cycle_commit_markers_v1 VALUES (?, ?, ?)",
             ("old-run", 1, fact.when),
@@ -830,7 +944,7 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
         continuity = owner._continuity
         holds = owner._holds
         successor = await _commit_added_sensor(runtime)
-        plan = plan_layer2_cutover(owner._preview.registry, successor.registry)
+        plan = _plan_layer2(owner._preview.registry, successor.registry)
         activations = []
         original_activate = old_previous.activate
 
@@ -990,7 +1104,7 @@ async def test_swap_force_writes_sensor_and_transitive_fusion_once(tmp_path, mon
         successor = _replacement_preview(
             owner._preview, "sensor", {"correlation_group": "pir-updated"}
         )
-        plan = plan_layer2_cutover(owner._preview.registry, successor.registry)
+        plan = _plan_layer2(owner._preview.registry, successor.registry)
         assert state_identity_key(rule.produces, rule.where) in plan.force_rewrite_keys
         owner._swap_composition(successor, plan, None)
         calls = []
@@ -1058,7 +1172,7 @@ async def test_swap_reasserts_changed_actuator_channel_once(tmp_path, edge_at_sw
         )
         if edge_at_swap:
             states.get("light.lamp").state = "on"
-        plan = plan_layer2_cutover(owner._preview.registry, successor.registry)
+        plan = _plan_layer2(owner._preview.registry, successor.registry)
         owner._swap_composition(successor, plan, None)
         await owner.run_once()
         await owner.run_once()
@@ -1110,7 +1224,7 @@ async def test_untracked_presence_writes_at_activation_and_restart(tmp_path, cap
         )
         assert fact["how"]["source"]["correlation_id"] == sensor["how"]["source"]["correlation_id"]
         await owner.run_once()
-        plan = plan_layer2_cutover(owner._preview.registry, owner._preview.registry)
+        plan = _plan_layer2(owner._preview.registry, owner._preview.registry)
         owner._swap_composition(owner._preview, plan, None)
         await owner.run_once()
         assert (
@@ -1221,24 +1335,31 @@ async def test_composition_swap_rebuilds_casa_episode_owner(tmp_path):
             else old_get(entity_id)
         )
         successor = await _commit_added_sensor(runtime)
-        owner.set_pending_composition(successor)
-        await owner._task
+        predecessor = owner._preview
+        owner._swap_composition(
+            successor,
+            plan_layer2_cutover(
+                predecessor.registry,
+                successor.registry,
+                previous_state_claims=predecessor.producers.composition.state_claims,
+                candidate_state_claims=successor.producers.composition.state_claims,
+            ),
+            None,
+        )
         assert owner._casa_episodes is not None
         assert owner._casa_episodes is not old_episodes
         assert owner._casa_episodes._resolvers == old_episodes._resolvers
         assert owner._casa_episodes._last_available == old_episodes._last_available
         assert owner._casa_episodes._gap == old_episodes._gap
         impacted = CasaTransitionEpisodeOwner(successor.semantic)
-        impacted.retain_unimpacted(
-            old_episodes,
-            frozenset({state_identity_key("occupancy.physical", Location("casa"))}),
-        )
-        assert impacted._last_available == {}
+        impacted.retain_unimpacted(old_episodes)
+        assert impacted._last_available == old_episodes._last_available
+        assert impacted._gap == old_episodes._gap
         redefined = CasaTransitionEpisodeOwner(successor.semantic)
         redefined._resolvers[resolver_id] = replace(
             redefined._resolvers[resolver_id], execution_fingerprint="changed"
         )
-        redefined.retain_unimpacted(old_episodes, frozenset())
+        redefined.retain_unimpacted(old_episodes)
         assert redefined._last_available == {}
     finally:
         await owner.aclose()

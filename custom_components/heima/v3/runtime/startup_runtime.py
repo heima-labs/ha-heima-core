@@ -87,7 +87,7 @@ class StartupRuntimeCore:
         latest_global_epoch: tuple[str, GlobalQueueLoss] | None,
         current_baseline_identity_keys: frozenset[tuple[str, str]],
         consent_authority_person_ids: tuple[str, ...],
-        latest_state_headers: tuple[LatestStateHeader, ...] = (),
+        latest_state_headers: tuple[LatestStateHeader, ...],
     ) -> None:
         self._host = host
         self._gate = gate

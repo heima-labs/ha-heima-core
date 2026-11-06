@@ -55,6 +55,15 @@ from tests.v3.support.registry_candidate import snapshot as _snapshot
 from tests.v3.support.registry_candidate import stage as _stage
 
 
+def _plan_layer2(active, candidate):
+    return plan_layer2_cutover(
+        active,
+        candidate,
+        previous_state_claims=active.producers.state_claims if active is not None else (),
+        candidate_state_claims=candidate.producers.state_claims,
+    )
+
+
 def test_empty_candidate_reserves_three_household_claims_without_activation():
     candidate = _stage()
     claims = {(claim.fact_type, claim.where) for claim in candidate.producers.state_claims}
@@ -238,7 +247,7 @@ def test_layer2_impact_propagates_changed_sensor_through_fusion_dag():
         state_identity_key(fact_type, where)
         for fact_type in ("lab.status", "lab.derived_0", "lab.derived_1")
     )
-    assert impact.terminal_unavailable_keys == frozenset()
+    assert _plan_layer2(active, candidate).terminal_unavailable_keys == frozenset()
 
 
 def test_layer2_impact_ignores_display_change_and_marks_removed_claims_terminal():
@@ -251,9 +260,10 @@ def test_layer2_impact_ignores_display_change_and_marks_removed_claims_terminal(
     assert unchanged.directly_impacted == frozenset()
     assert unchanged.impacted_fusions == frozenset()
     assert unchanged.force_rewrite_keys == frozenset()
-    removed = compare_layer2_candidates(active, _stage())
+    removed_candidate = _stage()
+    removed = compare_layer2_candidates(active, removed_candidate)
     where = Location("room", room_id="living")
-    assert removed.terminal_unavailable_keys == frozenset(
+    assert _plan_layer2(active, removed_candidate).terminal_unavailable_keys == frozenset(
         {state_identity_key("lab.status", where), state_identity_key("lab.derived_0", where)}
     )
     assert removed.impacted_fusions == frozenset({"f0"})
@@ -293,13 +303,13 @@ def test_layer2_impact_bootstrap_and_zero_tracked_presence_handoff():
     assert ("fusion", "presence.household") in later.directly_impacted
     assert (
         state_identity_key("presence.household", Location("casa"))
-        not in later.terminal_unavailable_keys
+        not in _plan_layer2(empty, tracked).terminal_unavailable_keys
     )
     reverse = compare_layer2_candidates(tracked, empty)
     assert reverse.emit_initial_unavailable_presence
     assert (
         state_identity_key("presence.household", Location("casa"))
-        not in reverse.terminal_unavailable_keys
+        not in _plan_layer2(tracked, empty).terminal_unavailable_keys
     )
 
 
@@ -331,7 +341,7 @@ def test_layer2_impact_replaced_claim_has_no_terminal_and_actuator_delta_is_sepa
     )
     impact = compare_layer2_candidates(active, candidate)
     assert impact.directly_impacted == frozenset({("sensor", "status"), ("sensor", "replacement")})
-    assert impact.terminal_unavailable_keys == frozenset()
+    assert _plan_layer2(active, candidate).terminal_unavailable_keys == frozenset()
     assert impact.changed_actuators == frozenset({"lamp"})
 
 
@@ -344,7 +354,7 @@ def test_property_layer2_impact_reaches_every_current_cycle_descendant(length):
     impact = compare_layer2_candidates(active, candidate)
     assert impact.impacted_fusions == frozenset(rule.fusion_id for rule in rules)
     assert len(impact.force_rewrite_keys) == length + 1
-    plan = plan_layer2_cutover(active, candidate)
+    plan = _plan_layer2(active, candidate)
     assert plan.previous_cycle_declarations == ()
     assert plan.reset_fusion_ids == impact.impacted_fusions
     assert plan.retain_fusion_ids == frozenset()
@@ -380,7 +390,7 @@ def test_layer2_cutover_declares_self_memory_and_invalidates_only_impacted_key()
     definitions = _definitions(sensors=(sensor,), fusions=(rule,))
     active = _stage(definitions, formulas=formulas)
     unchanged = _stage(definitions, formulas=formulas)
-    retained = plan_layer2_cutover(active, unchanged)
+    retained = _plan_layer2(active, unchanged)
     memory_key = state_identity_key("lab.memory", where)
     assert retained.previous_cycle_declarations == (memory_key,)
     assert retained.invalidated_previous_keys == frozenset()
@@ -390,11 +400,11 @@ def test_layer2_cutover_declares_self_memory_and_invalidates_only_impacted_key()
         _definitions(sensors=(replace(sensor, reliability=0.5),), fusions=(rule,)),
         formulas=formulas,
     )
-    reset = plan_layer2_cutover(active, changed)
+    reset = _plan_layer2(active, changed)
     assert reset.invalidated_previous_keys == frozenset({memory_key})
     assert reset.reset_fusion_ids == frozenset({"memory"})
     assert reset.cancel_old_fusion_ids == frozenset({"memory"})
-    removed = plan_layer2_cutover(active, _stage(_definitions(sensors=(sensor,))))
+    removed = _plan_layer2(active, _stage(_definitions(sensors=(sensor,))))
     assert removed.previous_cycle_declarations == ()
     assert removed.invalidated_previous_keys == frozenset({memory_key})
     assert removed.cancel_old_fusion_ids == frozenset({"memory"})

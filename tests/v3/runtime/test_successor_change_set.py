@@ -413,7 +413,14 @@ async def test_reaction_replace_swap_cancels_predecessor_jobs(tmp_path, monkeypa
 
             monkeypatch.setattr(owner._routine_delay, "cancel_reactions", observed)
             owner._swap_composition(
-                successor, plan_layer2_cutover(active.registry, successor.registry), None
+                successor,
+                plan_layer2_cutover(
+                    active.registry,
+                    successor.registry,
+                    previous_state_claims=active.producers.composition.state_claims,
+                    candidate_state_claims=successor.producers.composition.state_claims,
+                ),
+                None,
             )
             assert calls == [frozenset({"living_lights"})]
         finally:

@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from ..contracts.canonical_json import canonical_json_bytes
-from ..contracts.fact_sources import FactSource
 from ..contracts.fact_state import FactIdentityKey, state_identity_key
 from ..contracts.fact_types import FactEmissionKind
 from ..contracts.location import Location
@@ -43,28 +42,14 @@ class ActiveCycleConfiguration:
     bindings: tuple[LossStreamBinding, ...]
 
 
-def _stream_ref(family: str, kind: FactEmissionKind, fact_type: str, where: Location) -> str:
-    return family + "." + sha256(canonical_json_bytes([kind, fact_type, where.key])).hexdigest()
+def _stream_ref(kind: FactEmissionKind, fact_type: str, where: Location) -> str:
+    return kind + "." + sha256(canonical_json_bytes([kind, fact_type, where.key])).hexdigest()
 
 
-def terminal_loss_binding(key: FactIdentityKey, source: FactSource) -> LossStreamBinding:
-    """Resolve a former stream using the same D-LS-6 family as its producer."""
-    if source.kind == "sensor":
-        family = "sensor"
-    elif source.kind == "analyzer":
-        family = "fusion"
-    elif source.kind == "semantic_resolver":
-        family = "semantic"
-    elif source.source_id == "layer0.channel_observation":
-        family = "channel"
-    elif source.source_id == "layer2.presence_household.untracked":
-        family = "layer2.presence_household.untracked"
-    elif source.source_id == "layer5.reaction_decision":
-        family = "reaction_decision"
-    else:
-        raise ValueError("Terminal state has no registered loss-stream family")
+def terminal_loss_binding(key: FactIdentityKey) -> LossStreamBinding:
+    """Resolve a former state stream from its identity alone (D-LS-6)."""
     return LossStreamBinding(
-        _stream_ref(family, "state", key.fact_type, key.where), "state", key.fact_type, key.where
+        _stream_ref("state", key.fact_type, key.where), "state", key.fact_type, key.where
     )
 
 
@@ -179,7 +164,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
     bindings = (
         *(
             LossStreamBinding(
-                _stream_ref("sensor", "state", sensor.fact_type, sensor.where),
+                _stream_ref("state", sensor.fact_type, sensor.where),
                 "state",
                 sensor.fact_type,
                 sensor.where,
@@ -188,7 +173,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
         ),
         *(
             LossStreamBinding(
-                _stream_ref("channel", "state", claim.fact_type, claim.where),
+                _stream_ref("state", claim.fact_type, claim.where),
                 "state",
                 claim.fact_type,
                 claim.where,
@@ -197,7 +182,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
         ),
         *(
             LossStreamBinding(
-                _stream_ref("manual", "event", stream.fact_type, stream.where),
+                _stream_ref("event", stream.fact_type, stream.where),
                 "event",
                 stream.fact_type,
                 stream.where,
@@ -206,7 +191,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
         ),
         *(
             LossStreamBinding(
-                _stream_ref("hold", "event", stream.fact_type, stream.where),
+                _stream_ref("event", stream.fact_type, stream.where),
                 "event",
                 stream.fact_type,
                 stream.where,
@@ -215,7 +200,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
         ),
         *(
             LossStreamBinding(
-                _stream_ref("target", "event", stream.fact_type, stream.where),
+                _stream_ref("event", stream.fact_type, stream.where),
                 "event",
                 stream.fact_type,
                 stream.where,
@@ -224,7 +209,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
         ),
         *(
             LossStreamBinding(
-                _stream_ref("apply", "event", stream.fact_type, stream.where),
+                _stream_ref("event", stream.fact_type, stream.where),
                 "event",
                 stream.fact_type,
                 stream.where,
@@ -233,7 +218,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
         ),
         *(
             LossStreamBinding(
-                _stream_ref("fusion", "state", rule.produces, rule.where),
+                _stream_ref("state", rule.produces, rule.where),
                 "state",
                 rule.produces,
                 rule.where,
@@ -244,10 +229,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
             (
                 LossStreamBinding(
                     _stream_ref(
-                        "layer2.presence_household.untracked",
-                        "state",
-                        initial_presence_claim.fact_type,
-                        initial_presence_claim.where,
+                        "state", initial_presence_claim.fact_type, initial_presence_claim.where
                     ),
                     "state",
                     initial_presence_claim.fact_type,
@@ -259,7 +241,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
         ),
         *(
             LossStreamBinding(
-                _stream_ref("semantic", "state", node.output.fact_type, node.output.where),
+                _stream_ref("state", node.output.fact_type, node.output.where),
                 "state",
                 node.output.fact_type,
                 node.output.where,
@@ -269,7 +251,6 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
         *(
             LossStreamBinding(
                 _stream_ref(
-                    "reaction_decision",
                     "state",
                     decision_claims[plan.reaction_id].fact_type,
                     plan.subject,
@@ -282,7 +263,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
         ),
         *(
             LossStreamBinding(
-                _stream_ref("semantic_event", "event", event.fact_type, event.where),
+                _stream_ref("event", event.fact_type, event.where),
                 "event",
                 event.fact_type,
                 event.where,

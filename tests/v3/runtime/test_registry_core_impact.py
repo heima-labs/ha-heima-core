@@ -17,7 +17,10 @@ from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryHASnapshot,
     stage_registry_candidate,
 )
-from custom_components.heima.v3.runtime.registry_impact import compare_layer2_candidates
+from custom_components.heima.v3.runtime.registry_impact import (
+    compare_layer2_candidates,
+    plan_layer2_cutover,
+)
 from custom_components.heima.v3.runtime.registry_producer_signatures import (
     registry_producer_signatures,
 )
@@ -76,7 +79,15 @@ def test_guest_configuration_change_impacts_only_its_core_producer():
     assert impact.force_rewrite_keys == frozenset(
         {state_identity_key("household.guest_stay", HOUSE)}
     )
-    assert impact.terminal_unavailable_keys == frozenset()
+    assert (
+        plan_layer2_cutover(
+            active,
+            changed,
+            previous_state_claims=active.producers.state_claims,
+            candidate_state_claims=changed.producers.state_claims,
+        ).terminal_unavailable_keys
+        == frozenset()
+    )
     assert (
         registry_producer_signatures(active)[("household.planned_absence", HOUSE)]
         == (registry_producer_signatures(changed)[("household.planned_absence", HOUSE)])
@@ -105,4 +116,12 @@ def test_first_tracked_resident_replaces_fixed_presence_producer():
     impact = compare_layer2_candidates(active, tracked)
     assert ("core", "layer2.presence_household.untracked") in impact.directly_impacted
     assert ("fusion", "presence.household") in impact.directly_impacted
-    assert state_identity_key("presence.household", HOUSE) not in impact.terminal_unavailable_keys
+    assert (
+        state_identity_key("presence.household", HOUSE)
+        not in plan_layer2_cutover(
+            active,
+            tracked,
+            previous_state_claims=active.producers.state_claims,
+            candidate_state_claims=tracked.producers.state_claims,
+        ).terminal_unavailable_keys
+    )

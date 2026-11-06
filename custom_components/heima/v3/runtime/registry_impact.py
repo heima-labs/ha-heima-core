@@ -17,7 +17,6 @@ class Layer2ProducerImpact:
     impacted_fusions: frozenset[str]
     impacted_state_keys: frozenset[FactIdentityKey]
     force_rewrite_keys: frozenset[FactIdentityKey]
-    terminal_unavailable_keys: frozenset[FactIdentityKey]
     changed_actuators: frozenset[str]
     emit_initial_unavailable_presence: bool
 
@@ -32,7 +31,7 @@ class Layer2CutoverPlan:
     force_rewrite_keys: frozenset[FactIdentityKey]
     terminal_unavailable_keys: frozenset[FactIdentityKey]
     emit_initial_unavailable_presence: bool
-    changed_actuators: frozenset[str] = frozenset()
+    changed_actuators: frozenset[str]
 
 
 def _producers(
@@ -94,15 +93,6 @@ def compare_layer2_candidates(
         for producer_id in impacted_ids & retained
         if old[producer_id][0] == new[producer_id][0]
     )
-    new_claims = frozenset(
-        state_identity_key(claim.fact_type, claim.where)
-        for claim in candidate.producers.state_claims
-    )
-    terminal = frozenset(
-        state_identity_key(claim.fact_type, claim.where)
-        for claim in (active.producers.state_claims if active is not None else ())
-        if state_identity_key(claim.fact_type, claim.where) not in new_claims
-    )
     old_actuators = active.actuators.semantic_fingerprints if active is not None else {}
     new_actuators = candidate.actuators.semantic_fingerprints
     changed_actuators = frozenset(
@@ -115,7 +105,6 @@ def compare_layer2_candidates(
         frozenset(impacted_fusions),
         frozenset(affected_keys),
         force_rewrite,
-        terminal,
         changed_actuators,
         candidate.person_producers.initial_unavailable_claim is not None,
     )
@@ -125,25 +114,17 @@ def plan_layer2_cutover(
     active: RegistryCandidate | None,
     candidate: RegistryCandidate,
     *,
-    previous_state_claims: tuple[StaticStateClaim, ...] | None = None,
-    candidate_state_claims: tuple[StaticStateClaim, ...] | None = None,
+    previous_state_claims: tuple[StaticStateClaim, ...],
+    candidate_state_claims: tuple[StaticStateClaim, ...],
 ) -> Layer2CutoverPlan:
     """Prepare cycle-boundary actions; the committed lifecycle owner applies them."""
     impact = compare_layer2_candidates(active, candidate)
-    old_claims = (
-        previous_state_claims
-        if previous_state_claims is not None
-        else (active.producers.state_claims if active is not None else ())
+    new_keys = frozenset(
+        state_identity_key(claim.fact_type, claim.where) for claim in candidate_state_claims
     )
-    new_claims = (
-        candidate_state_claims
-        if candidate_state_claims is not None
-        else candidate.producers.state_claims
-    )
-    new_keys = frozenset(state_identity_key(claim.fact_type, claim.where) for claim in new_claims)
     terminal_keys = frozenset(
         key
-        for claim in old_claims
+        for claim in previous_state_claims
         if (key := state_identity_key(claim.fact_type, claim.where)) not in new_keys
     )
     declarations = tuple(

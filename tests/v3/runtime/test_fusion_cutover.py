@@ -57,6 +57,7 @@ def _plan(*, retain=(), cancel=()):
         frozenset(),
         frozenset(),
         False,
+        frozenset(),
     )
 
 

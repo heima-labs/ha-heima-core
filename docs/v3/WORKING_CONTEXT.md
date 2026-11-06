@@ -15,50 +15,31 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — S2b-1 done (2026-11-06)
+## Current slice — LSb-2d done (2026-11-06)
 
-Layer-5 Reaction `replace` checks the exact archived fingerprint, recompiles the
-candidate and appends an immutable generation under the same durable root in the
-composed transaction. It starts `notification_only`; the swap cancels its old
-delayed jobs. Untouched Reactions retain generation, authority and jobs.
-Changed: `successor_change_set.py`, `routine_reaction_staging.py`,
-`sqlite_reaction_governance.py`, `startup_runtime.py`, `routine_delay.py`,
-`active_cycle.py`, three focused test files and S2b-1 evidence. Full gates:
-5,316 passed; Ruff, mypy (310 files), economy and diff check passed. CA4-180/S5
-informationally uncovered (later UI slice). C-08 one run: 384/466 killed;
-see `testing/S2B1_REACTION_REPLACE_EVIDENCE.md` for survivor triage. Planning
-HEAD `9063fe4c` clean; avatar kit untouched. No open S2b-1 spec question.
-Next: LSb-2d in a fresh session, per corrected `DEVELOPMENT_PLAN.md` and D-LS-6.
+`stream_ref` now depends only on stream identity for active, terminal and orphan
+bindings. Terminal keys come once from composed claims; Casa episodes retain
+baseline/gap for unchanged resolver id and execution fingerprint. Changed:
+`active_cycle_configuration.py`, `registry_impact.py`, `semantic_casa_transition_cycle.py`,
+`active_cycle.py`, `startup_runtime.py` and five test files. The first tracked
+Person swap and same-store restart test passes. Full gates: 5,317 tests, Ruff,
+mypy (310 files), economy, diff check and CA4-186/187 coverage pass. C-08:
+98/102 killed, four survivors outside changed lines; details in
+`testing/LSB2D_REVIEW_FIXES_EVIDENCE.md`. Planning HEAD `9063fe4c` clean; avatar
+kit untouched. Existing V3 lab stores need a one-time binding-table reset per
+D-LS-6 before reuse; none was opened here. No open spec question.
+Next: S2b-2 in a fresh session.
 
-Spec digest (LSb-2d): stream refs depend only on stream identity, including
-terminal/orphan bindings; terminal keys come from one composed-claim cutover
-plan; Casa episodes persist for unchanged resolver id and execution fingerprint
-despite semantic-only upstream changes. See plan §LSb-2d and D-LS-6.
+Spec digest (S2b-2): Layer 5 §4.2 and plan §S2b-2 add `display_name` to payload,
+archive and catalog without changing execution fingerprints or configuration
+generation. Layer 2 §2.7 requires unique effective names.
 
-## Previous slice — LSb-1 done (2026-11-05)
+## Previous slice — S2b-1 done (2026-11-06)
 
-The HA owner computes a Layer-2 cutover plan when a composition is queued, then
-applies it at the swap. Unaffected Fusion runtime state is rebased and installed
-on the new owner; the runner and previous-cycle owner survive, with impacted
-previous keys invalidated. A deadline popped before the swap is discarded.
-
-Changed: `active_cycle.py`, `active_cycle_execution.py`, `fusion_cycle.py`,
-focused tests in `test_active_cycle.py` and `test_fusion_cycle.py`.
-Focused tests passed. Full gates: 5,278 passed; Ruff format/check, mypy
-(309 files), economy and diff check passed. No CA4 id applies.
-C-08 one run: 52 killed, 12 survivors on selected methods. Four survivors are
-message-only; eight changed-line survivors prompted stronger Fusion retention,
-self-memory key, and diagnostic assertions. No second mutation run (C-08).
-Planning HEAD `0cf9ac07` is unchanged and clean; unrelated untracked avatar kit
-remains untouched. No spec question. Next: LSb-2 in a fresh session.
-
-Spec digest (LSb): Layer 2 §2.5 computes a direct/transitive impact set once
-before evaluation; only impacted Fusion stability/grace and previous-cycle
-output keys reset. Unaffected rules retain state. Layer 4 §262–263 gives an
-impacted Reaction trigger or fingerprint mismatch `previous=None`. D-LS-4 puts
-plan computation in `set_pending_composition`; LSb-2 owns producer writes,
-terminal unavailable claims, initial unavailable presence, Actuator recovery
-snapshots and open Casa episodes.
+Commit `d9cdf8e8`: Reaction replacement appends a configuration under the
+same root, starts `notification_only`, and cancels predecessor jobs at swap.
+Full gates: 5,316 tests, Ruff, mypy, economy and diff check passed. C-08:
+384/466 killed; see `testing/S2B1_REACTION_REPLACE_EVIDENCE.md`.
 
 ## Previous slice — LSa-1 done (2026-11-05)
 

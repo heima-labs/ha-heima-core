@@ -4,7 +4,6 @@ from hashlib import sha256
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_sources import FactSource
-from ..contracts.fact_state import FactIdentityKey, state_identity_key
 from ..contracts.house_facts import build_house_fact
 from ..contracts.instants import EvidenceInstant
 from ..contracts.location import Location
@@ -31,20 +30,13 @@ class CasaTransitionEpisodeOwner:
     def retain_unimpacted(
         self,
         previous: "CasaTransitionEpisodeOwner | None",
-        impacted_layer2_keys: frozenset[FactIdentityKey],
     ) -> None:
-        """Carry baselines and gaps only for unchanged resolver meaning and inputs."""
+        """Carry baselines and gaps for unchanged resolver identity and meaning."""
         if previous is None:
             return
         for resolver_id, resolved in self._resolvers.items():
             old = previous._resolvers.get(resolver_id)
             if old is None or old.execution_fingerprint != resolved.execution_fingerprint:
-                continue
-            if any(
-                binding.origin == "layer2"
-                and state_identity_key(binding.fact_type, binding.where) in impacted_layer2_keys
-                for binding in resolved.definition.input_bindings
-            ):
                 continue
             if resolver_id in previous._last_available:
                 self._last_available[resolver_id] = previous._last_available[resolver_id]
