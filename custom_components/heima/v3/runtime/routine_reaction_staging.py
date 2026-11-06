@@ -447,6 +447,11 @@ def restage_routine_reactions(
     ):
         raise StagingFailure("invalid_value", None, "Layer-5 archive has invalid definitions")
     edits: list[dict[str, object]] = []
+    replacements = {
+        cast(str, edit["object_id"]): edit
+        for edit in additions
+        if edit.get("operation") == "replace"
+    }
     for item in root["guard_profiles"]:
         profile = _record(
             item, frozenset({"guard_profile_id", "definition"}), "Stored guard profile"
@@ -461,31 +466,47 @@ def restage_routine_reactions(
             }
         )
     for item in root["definitions"]:
-        definition = _record(
-            item,
-            frozenset(
-                {
-                    "reaction_id",
-                    "configuration",
-                    "compiled_bundle",
-                    "guard_profile_definition_fingerprint",
-                    "execution_mode",
-                    "plan_fingerprint",
-                }
-            ),
-            "Stored routine Reaction",
+        fields = frozenset(
+            {
+                "reaction_id",
+                "configuration",
+                "compiled_bundle",
+                "guard_profile_definition_fingerprint",
+                "execution_mode",
+                "plan_fingerprint",
+            }
         )
+        if type(item) is not dict:
+            raise StagingFailure("invalid_type", None, "Stored routine Reaction needs an object")
+        if not fields <= item.keys():
+            raise StagingFailure("required", None, "Stored routine Reaction is missing fields")
+        if item.keys() - fields not in (set(), {"configuration_generation_id"}):
+            raise StagingFailure(
+                "invalid_value", None, "Stored routine Reaction has invalid fields"
+            )
+        definition = cast(dict[str, object], item)
+        if "configuration_generation_id" in definition and (
+            type(definition["configuration_generation_id"]) is not str
+            or not definition["configuration_generation_id"]
+        ):
+            raise StagingFailure("invalid_value", None, "Stored Reaction generation id is invalid")
         if type(definition["reaction_id"]) is not str:
             raise StagingFailure("invalid_type", None, "Stored routine Reaction id needs a string")
         edits.append(
             {
                 "object_kind": "reaction",
                 "object_id": definition["reaction_id"],
-                "payload": definition["configuration"],
+                "payload": replacements.get(definition["reaction_id"], {}).get(
+                    "payload", definition["configuration"]
+                ),
             }
         )
     try:
-        result = stage_routine_reactions((*edits, *additions), registry, semantic)
+        result = stage_routine_reactions(
+            (*edits, *(edit for edit in additions if edit.get("operation") == "add")),
+            registry,
+            semantic,
+        )
     except StagingFailure as failure:
         if (failure.object_kind, failure.object_id) in {
             (edit["object_kind"], edit["object_id"]) for edit in additions
@@ -495,9 +516,36 @@ def restage_routine_reactions(
             failure.code, None, "Stored Layer-5 Reaction cannot be restaged", failure.params
         ) from failure
     candidate = json.loads(result.record.definition_bytes)
+    for original, compiled in zip(
+        root["definitions"],
+        candidate["definitions"][: len(root["definitions"])],
+    ):
+        reaction_id = original["reaction_id"]
+        if reaction_id in replacements:
+            compiled["configuration_generation_id"] = (
+                "reaction-config-"
+                + sha256(
+                    canonical_json_bytes(
+                        (
+                            reaction_id,
+                            stored.ref.generation_id,
+                            compiled["configuration"],
+                            compiled["plan_fingerprint"],
+                        )
+                    )
+                ).hexdigest()
+            )
+        elif "configuration_generation_id" in original:
+            compiled["configuration_generation_id"] = original["configuration_generation_id"]
     retained = {
         "layer": "layer5",
-        "definitions": candidate["definitions"][: len(root["definitions"])],
+        "definitions": [
+            original if original["reaction_id"] in replacements else compiled
+            for original, compiled in zip(
+                root["definitions"],
+                candidate["definitions"][: len(root["definitions"])],
+            )
+        ],
         "guard_profiles": [
             profile
             for profile in candidate["guard_profiles"]
@@ -513,5 +561,16 @@ def restage_routine_reactions(
     ):
         raise StagingFailure(
             "conflict", None, "Stored Layer-5 Reaction differs from current core staging"
+        )
+    if replacements or any(
+        "configuration_generation_id" in definition for definition in root["definitions"]
+    ):
+        encoded = canonical_json_bytes(candidate)
+        fingerprint = sha256(encoded).hexdigest()
+        return StagedRoutineReactions(
+            stage_layer_record(
+                LayerGenerationRef("layer5", f"layer5-{fingerprint}", fingerprint), candidate
+            ),
+            result.reaction_ids,
         )
     return result

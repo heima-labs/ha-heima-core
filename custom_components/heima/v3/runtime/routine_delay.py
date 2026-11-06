@@ -54,6 +54,13 @@ class RoutineDelayOwner:
                 self._scheduler.cancel(_OWNER, occurrence.job_id)
                 del self._occurrences[key]
 
+    def cancel_reactions(self, reaction_ids: frozenset[str]) -> None:
+        """Cancel predecessor jobs at a committed Reaction configuration swap."""
+        for key, occurrence in tuple(self._occurrences.items()):
+            if key[0] in reaction_ids:
+                self._scheduler.cancel(_OWNER, occurrence.job_id)
+                del self._occurrences[key]
+
     def observe(
         self,
         plan: RoutinePlan,

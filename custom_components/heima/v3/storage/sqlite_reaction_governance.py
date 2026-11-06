@@ -141,17 +141,7 @@ def append_initial_reactions(
         reaction_id = definition["reaction_id"]
         configuration = definition["configuration"]
         plan_fingerprint = definition["plan_fingerprint"]
-        fingerprint = sha256(
-            canonical_json_bytes(
-                (
-                    configuration["reaction_descriptor_id"],
-                    configuration["reaction_descriptor_version"],
-                    configuration["subject"],
-                    configuration,
-                    plan_fingerprint,
-                )
-            )
-        ).hexdigest()
+        fingerprint = _reaction_configuration_fingerprint(definition)
         generation_id = (
             "reaction-config-"
             + sha256(canonical_json_bytes((reaction_id, fingerprint))).hexdigest()
@@ -170,6 +160,61 @@ def append_initial_reactions(
                 configuration["reaction_descriptor_version"],
                 fingerprint,
                 plan_fingerprint,
+                manifest.actor_ref,
+                manifest.effective_at,
+            ),
+        ).close()
+
+
+def _reaction_configuration_fingerprint(definition: dict[str, object]) -> str:
+    configuration = cast(dict[str, object], definition["configuration"])
+    return sha256(
+        canonical_json_bytes(
+            (
+                configuration["reaction_descriptor_id"],
+                configuration["reaction_descriptor_version"],
+                configuration["subject"],
+                configuration,
+                definition["plan_fingerprint"],
+            )
+        )
+    ).hexdigest()
+
+
+def append_reaction_successors(
+    connection: Connection,
+    manifest: ComposedGenerationManifest,
+    layer5: StagedLayerRecord,
+    replaced_ids: frozenset[str],
+) -> None:
+    """Append one contiguous configuration generation per replaced Reaction."""
+    definitions = {
+        item["reaction_id"]: item for item in json.loads(layer5.definition_bytes)["definitions"]
+    }
+    for reaction_id in sorted(replaced_ids):
+        definition = definitions[reaction_id]
+        previous = connection.execute(
+            "SELECT generation_index FROM reaction_configurations_v1 "
+            "WHERE reaction_id = ? ORDER BY generation_index DESC LIMIT 1",
+            (reaction_id,),
+        ).fetchone()
+        if previous is None:
+            raise ValueError("Replacement Reaction has no durable root")
+        index = previous[0] + 1
+        configuration = definition["configuration"]
+        fingerprint = _reaction_configuration_fingerprint(definition)
+        generation_id = definition["configuration_generation_id"]
+        connection.execute(
+            """INSERT INTO reaction_configurations_v1 VALUES
+               (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                generation_id,
+                reaction_id,
+                index,
+                configuration["reaction_descriptor_id"],
+                configuration["reaction_descriptor_version"],
+                fingerprint,
+                definition["plan_fingerprint"],
                 manifest.actor_ref,
                 manifest.effective_at,
             ),

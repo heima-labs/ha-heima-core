@@ -4,7 +4,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 `feat/v3-planning` HEAD `9063fe4c`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
-## Verified state — 2026-11-05
+## Verified state — 2026-11-06
 
 - Branch `feat/v3-implementation`. I1–I3 and I4a–I4i accepted in the isolated HA
   V3 lab; I5a–I5c and I6a accepted. I4h covers the two-Reaction lab house.
@@ -15,24 +15,25 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSb-2c done (2026-11-06)
+## Current slice — S2b-1 done (2026-11-06)
 
-The successor composition transaction deletes durable Actuator recovery targets
-whose channel, policy or semantic fingerprint differs from the candidate. Casa
-episode baselines and gaps survive a swap only for unchanged resolver semantics
-and unimpacted Layer-2 inputs. See `testing/LSB2C_RECOVERY_EPISODES_EVIDENCE.md`.
+Layer-5 Reaction `replace` checks the exact archived fingerprint, recompiles the
+candidate and appends an immutable generation under the same durable root in the
+composed transaction. It starts `notification_only`; the swap cancels its old
+delayed jobs. Untouched Reactions retain generation, authority and jobs.
+Changed: `successor_change_set.py`, `routine_reaction_staging.py`,
+`sqlite_reaction_governance.py`, `startup_runtime.py`, `routine_delay.py`,
+`active_cycle.py`, three focused test files and S2b-1 evidence. Full gates:
+5,316 passed; Ruff, mypy (310 files), economy and diff check passed. CA4-180/S5
+informationally uncovered (later UI slice). C-08 one run: 384/466 killed;
+see `testing/S2B1_REACTION_REPLACE_EVIDENCE.md` for survivor triage. Planning
+HEAD `9063fe4c` clean; avatar kit untouched. No open S2b-1 spec question.
+Next: LSb-2d in a fresh session, per corrected `DEVELOPMENT_PLAN.md` and D-LS-6.
 
-Changed: startup runtime, Recovery checkpoint SQL, Casa episode owner, HA cycle
-swap, focused HA/storage tests, evidence and this context. Final gates: 5,307
-passed; Ruff, mypy (310), economy and diff check passed. C-08: 31 killed,
-3 survived (2 message-only); a new two-channel test killed the decision survivor
-manually. No CA4 id assigned. Planning HEAD `9063fe4c` clean; unrelated avatar
-kit untouched. No spec question. Next: **S2b-1** in a fresh session after the
-signed LSb-2c commit.
-
-Spec digest (S2b-1): Layer 5 §4.2 governs successor replace, `notification_only`
-return, future-job cancellation and unchanged Reaction retention. Read its
-owning subsections and direct dependencies before editing.
+Spec digest (LSb-2d): stream refs depend only on stream identity, including
+terminal/orphan bindings; terminal keys come from one composed-claim cutover
+plan; Casa episodes persist for unchanged resolver id and execution fingerprint
+despite semantic-only upstream changes. See plan §LSb-2d and D-LS-6.
 
 ## Previous slice — LSb-1 done (2026-11-05)
 
@@ -175,7 +176,7 @@ developer.
 touched CA4 table only through a planning commit by Claude. Informational for S1 and S2.
 
 **Approved order:**
-S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e → CF → I7.
+S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e → CF → I7.
 
 ## Relevant decisions and limits
 

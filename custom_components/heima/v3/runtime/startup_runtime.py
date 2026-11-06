@@ -31,6 +31,7 @@ from ..storage.sqlite_reaction_governance import (
     WriteConsentAuthority,
     WriteReactionAuthority,
     append_initial_reactions,
+    append_reaction_successors,
     read_current_reaction_authorities,
 )
 from ..storage.sqlite_recovery_checkpoint import (
@@ -230,6 +231,12 @@ class StartupRuntimeCore:
                 added_ids = frozenset(
                     (cast(str, edit["object_kind"]), cast(str, edit["object_id"]))
                     for edit in preview.layer5_edits
+                    if edit.get("operation") == "add"
+                )
+                replaced_reactions = frozenset(
+                    cast(str, edit["object_id"])
+                    for edit in preview.layer5_edits
+                    if edit.get("operation") == "replace" and edit["object_kind"] == "reaction"
                 )
                 operation = ConfirmedComposedGenerationWrite(
                     ComposedGenerationWrite(
@@ -250,6 +257,15 @@ class StartupRuntimeCore:
                                 ),
                             )
                             if added_ids
+                            else ()
+                        )
+                        + (
+                            (
+                                lambda connection: append_reaction_successors(
+                                    connection, manifest, committed.records[3], replaced_reactions
+                                ),
+                            )
+                            if replaced_reactions
                             else ()
                         ),
                     ),

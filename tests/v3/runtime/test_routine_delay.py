@@ -1,5 +1,6 @@
 """Process-local room-vacancy delay: cancellation, suspension and single delivery."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -94,6 +95,19 @@ def test_due_is_single_delivery_and_veto_needs_relevant_fresh_change():
     delay.consume(routine, "generation")
     assert observe(delay, routine, 62, signature=("another",)) is None
     timer.advance(100)
+    assert requests == ["due"]
+
+
+def test_reaction_successor_cancels_only_predecessor_future_job():
+    delay, timer, requests = owner()
+    changed = plan()
+    untouched = replace(changed, reaction_id="other")
+    assert observe(delay, changed, 0) is None
+    assert observe(delay, untouched, 0) is None
+    delay.cancel_reactions(frozenset({"routine"}))
+    assert ("routine", "generation") not in delay._occurrences
+    assert ("other", "generation") in delay._occurrences
+    timer.advance(60)
     assert requests == ["due"]
 
 

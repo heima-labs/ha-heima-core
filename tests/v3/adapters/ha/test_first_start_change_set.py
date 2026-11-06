@@ -983,6 +983,10 @@ def test_r2b_light_translation_and_permission_errors_are_typed():
         ("profile_shape", "required", {}),
         ("profile_id", "invalid_type", {}),
         ("reaction_shape", "required", {}),
+        ("reaction_type", "invalid_type", {}),
+        ("reaction_extra", "invalid_value", {}),
+        ("generation_id_type", "invalid_value", {}),
+        ("generation_id_empty", "invalid_value", {}),
         ("reaction_id", "invalid_type", {}),
         ("reaction_payload", "unknown_reference", {"reference_kind": "guard_profile"}),
         ("fingerprint", "conflict", {}),
@@ -1020,6 +1024,14 @@ def test_r2b_restaged_archive_failure_has_no_edit_reference(case, code, params):
             archived["guard_profiles"][0]["guard_profile_id"] = []
         elif case == "reaction_shape":
             archived["definitions"][0].pop("compiled_bundle")
+        elif case == "reaction_type":
+            archived["definitions"][0] = []
+        elif case == "reaction_extra":
+            archived["definitions"][0]["extra"] = True
+        elif case == "generation_id_type":
+            archived["definitions"][0]["configuration_generation_id"] = []
+        elif case == "generation_id_empty":
+            archived["definitions"][0]["configuration_generation_id"] = ""
         elif case == "reaction_id":
             archived["definitions"][0]["reaction_id"] = []
         elif case == "reaction_payload":

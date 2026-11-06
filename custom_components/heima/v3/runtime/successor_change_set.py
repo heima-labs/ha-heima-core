@@ -95,10 +95,10 @@ def decode_successor_change_set(
     persons_by_id = {person.ha_person_id: person for person in context.persons}
     stored_layer5 = cast(StoredLayerDefinition, active.records[3])
     layer5_archive = json.loads(stored_layer5.definition_bytes)
-    layer5_ids = {
-        "reaction": {item["reaction_id"] for item in layer5_archive["definitions"]},
+    layer5_objects = {
+        "reaction": {item["reaction_id"]: item for item in layer5_archive["definitions"]},
         "guard_profile": {
-            item["guard_profile_id"] for item in layer5_archive.get("guard_profiles", ())
+            item["guard_profile_id"]: item for item in layer5_archive.get("guard_profiles", ())
         },
     }
     keys: list[tuple[str, str, str]] = []
@@ -144,31 +144,51 @@ def decode_successor_change_set(
             ).bind_edit(raw)
         keys.append((layer, kind, object_id))
         if layer5_add:
-            if operation != "add":
+            if operation not in (("add", "replace") if kind == "reaction" else ("add",)):
                 raise StagingFailure(
-                    "unsupported", "/operation", "Layer-5 successor edits only support add"
+                    "unsupported", "/operation", "Unsupported Layer-5 successor operation"
                 ).bind_edit(raw)
-            if raw["expected_fingerprint"] is not None:
-                raise StagingFailure(
-                    "invalid_value", None, "An add has no expected fingerprint"
-                ).bind_edit(raw)
-            if object_id in layer5_ids[cast(str, kind)]:
-                raise StagingFailure(
-                    "duplicate", None, "Definition id already exists in the base"
-                ).bind_edit(raw)
+            previous_layer5 = layer5_objects[cast(str, kind)].get(object_id)
+            if operation == "add":
+                if raw["expected_fingerprint"] is not None:
+                    raise StagingFailure(
+                        "invalid_value", None, "An add has no expected fingerprint"
+                    ).bind_edit(raw)
+                if previous_layer5 is not None:
+                    raise StagingFailure(
+                        "duplicate", None, "Definition id already exists in the base"
+                    ).bind_edit(raw)
+            else:
+                if previous_layer5 is None:
+                    raise StagingFailure(
+                        "unknown_reference", "/object_id", "Reaction is absent from the base"
+                    ).bind_edit(raw)
+                if (
+                    raw["expected_fingerprint"]
+                    != sha256(canonical_json_bytes(previous_layer5)).hexdigest()
+                ):
+                    raise StagingFailure(
+                        "conflict", "/expected_fingerprint", "Reaction definition is stale"
+                    ).bind_edit(raw)
             if type(raw["payload"]) is not dict:
                 raise StagingFailure(
                     "invalid_type", None, "Layer-5 edit payload needs an object"
                 ).bind_edit(raw)
             layer5_edits.append(raw)
+            before_layer5 = (
+                {}
+                if previous_layer5 is None
+                else cast(dict[str, object], previous_layer5["configuration"])
+            )
             changes.append(
                 {
                     "object_kind": kind,
                     "object_id": object_id,
-                    "operation": "add",
+                    "operation": operation,
                     "fields": {
-                        field: {"old": None, "new": value}
-                        for field, value in raw["payload"].items()
+                        field: {"old": before_layer5.get(field), "new": raw["payload"].get(field)}
+                        for field in before_layer5.keys() | raw["payload"].keys()
+                        if before_layer5.get(field) != raw["payload"].get(field)
                     },
                 }
             )

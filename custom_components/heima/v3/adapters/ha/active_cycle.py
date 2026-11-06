@@ -295,6 +295,13 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
                 key, predecessor, terminal_loss_binding(key, predecessor)
             )
         self._pending_terminals = tuple(terminals.values())
+        self._routine_delay.cancel_reactions(
+            frozenset(
+                cast(str, edit["object_id"])
+                for edit in composition.layer5_edits
+                if edit.get("operation") == "replace" and edit["object_kind"] == "reaction"
+            )
+        )
         self._preview = composition
         self._pending_force_fusions = frozenset(
             rule.fusion_id
