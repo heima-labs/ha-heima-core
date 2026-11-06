@@ -228,8 +228,13 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
       swap con la sorgente `layer2.presence_household.untracked` (Layer 2 §2.8.1, CA4-158/165),
       registrata in horizon, `baseline_keys` e loss-stream binding; rimozione del builder; i test
       che contano i fatti del primo ciclo vedono il fatto di presenza.
-    - **LSb-2b — fatti terminali:** `available=False` terminale dei claim rimossi o rilocati allo
-      swap (CA4-186) e riconciliazione degli orfani all'avvio (Layer 0 §4.7, CA4-187).
+    - **LSb-2b — fatti terminali** (dimensionata il 2026-11-06, 2 comportamenti; D-LS-6):
+      `available=False` terminale dei claim rimossi o rilocati allo swap, inclusi i canali degli
+      Actuator rimossi (CA4-186), e riconciliazione degli orfani all'avvio con una proiezione
+      dell'ultimo record durevole che non richiede il decoder del valore (Layer 0 §4.7, CA4-187).
+      Registrazioni nella stessa slice: `stream_ref` derivato dall'identità dello stream (D-LS-6);
+      `Layer2CutoverPlan` trasporta `changed_actuators` e l'adapter usa il piano come unica fonte
+      per gli Actuator cambiati e per `emit_initial_unavailable_presence` (review di `3ab6bb18`).
     - **LSb-2c — recovery ed episodi:** snapshot di recovery degli Actuator allo swap (Layer 2 §2.5,
       Layer 0 §7.4); episodi Casa conservati per i resolver non impattati (Layer 4 §8, §9.3).
 - **S2b — change set successiva, Layer 5: modifiche** (divisa il 2026-11-04, Layer 5 §4.2):

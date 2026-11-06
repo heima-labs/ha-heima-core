@@ -28,9 +28,12 @@ See `testing/LSB2B_SCOPE_EVIDENCE.md` for the code paths and proof.
 
 Changed: this context and scope evidence only. Planning HEAD `9063fe4c` is clean;
 unrelated untracked avatar kit untouched. No spec question or CA4 row change.
-Next: developer sizes/approves an expanded LSb-2b including all three behaviors;
-resume in a fresh session from this handoff. Do not silently omit relocation or
-bootstrap.
+Next (developer decision 2026-11-06): behavior (3) is not a behavior. D-LS-6 makes
+every `stream_ref` a pure function of `[kind, fact_type, where.key]`, so relocation
+and restart need no durable binding read. Implement LSb-2b as written in
+`DEVELOPMENT_PLAN.md`: behaviors (1) and (2), plus the D-LS-6 ref derivation and
+the plan-as-single-source fix from the `3ab6bb18` review. Do not omit relocation
+or bootstrap.
 
 Spec digest (LSb-2b): Layer 2 §2.5 and CA4-186 require a terminal fact for each
 removed/relocated claim, with predecessor `FactSource` and fingerprint. Layer 0
