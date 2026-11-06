@@ -256,6 +256,10 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
   - **S2b-3 — rimozione:** radice conservata; autorità disabilitata, job cancellati, avvisi e
     richieste di consenso chiusi (`authorization_disabled`), hold invalidati (`authority_revoked`),
     fatto finale `available=False`, entità HA tolta (Layer 8 §10.2). IMb riusa questi effetti.
+    Nella stessa slice (review di `d9cdf8e8`, AGENTS.md principio 7): gli id delle Reaction
+    sostituite e rimosse sono calcolati una sola volta dalle edit di Layer 5 e trasportati nella
+    composizione; `active_cycle.py` (cancellazione job), `startup_runtime.py` (generazioni
+    successive) e `restage_routine_reactions` li leggono da lì invece di rifiltrare le edit grezze.
 - **IMa — indice d'impatto, classificazione** (approvata 2026-11-04, dopo S2b): indice delle
   dipendenze di Layer 0 §4.7 per i consumatori di Layer 4/5, voci `breaking`/`semantic_only`,
   record e fingerprint d'impatto, conferma; misura prima dell'avvio.
