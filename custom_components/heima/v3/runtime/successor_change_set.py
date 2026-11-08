@@ -144,7 +144,9 @@ def decode_successor_change_set(
             ).bind_edit(raw)
         keys.append((layer, kind, object_id))
         if layer5_add:
-            if operation not in (("add", "replace", "rename") if kind == "reaction" else ("add",)):
+            if operation not in (
+                ("add", "replace", "rename", "remove") if kind == "reaction" else ("add",)
+            ):
                 raise StagingFailure(
                     "unsupported", "/operation", "Unsupported Layer-5 successor operation"
                 ).bind_edit(raw)
@@ -170,7 +172,11 @@ def decode_successor_change_set(
                     raise StagingFailure(
                         "conflict", "/expected_fingerprint", "Reaction definition is stale"
                     ).bind_edit(raw)
-            if type(raw["payload"]) is not dict:
+            if operation == "remove" and raw["payload"] is not None:
+                raise StagingFailure(
+                    "invalid_value", "/payload", "Reaction removal has no payload"
+                ).bind_edit(raw)
+            if operation != "remove" and type(raw["payload"]) is not dict:
                 raise StagingFailure(
                     "invalid_type", None, "Layer-5 edit payload needs an object"
                 ).bind_edit(raw)
@@ -186,15 +192,16 @@ def decode_successor_change_set(
             )
             if operation == "rename" and previous_layer5 is not None:
                 before_layer5 = {"display_name": previous_layer5.get("display_name")}
+            payload = {} if operation == "remove" else cast(dict[str, object], raw["payload"])
             changes.append(
                 {
                     "object_kind": kind,
                     "object_id": object_id,
                     "operation": operation,
                     "fields": {
-                        field: {"old": before_layer5.get(field), "new": raw["payload"].get(field)}
-                        for field in before_layer5.keys() | raw["payload"].keys()
-                        if before_layer5.get(field) != raw["payload"].get(field)
+                        field: {"old": before_layer5.get(field), "new": payload.get(field)}
+                        for field in before_layer5.keys() | payload.keys()
+                        if before_layer5.get(field) != payload.get(field)
                     },
                 }
             )

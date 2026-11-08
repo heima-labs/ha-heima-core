@@ -221,6 +221,37 @@ def append_reaction_successors(
         ).close()
 
 
+def disable_removed_reactions(
+    connection: Connection,
+    manifest: ComposedGenerationManifest,
+    removed_ids: frozenset[str],
+) -> None:
+    """Retain each root and append a disabled authority head in the same commit."""
+    for reaction_id in sorted(removed_ids):
+        identity = read_reaction_identity(connection, reaction_id)
+        if identity is None:
+            raise ValueError("Removed Reaction has no durable root")
+        transition_id = (
+            "reaction-authority-"
+            + sha256(
+                canonical_json_bytes((manifest.composed_generation_id, reaction_id, "remove"))
+            ).hexdigest()
+        )
+        _append_transition(
+            connection,
+            ReactionAuthorityTransition(
+                transition_id,
+                reaction_id,
+                identity.configuration_generation_id,
+                False,
+                False if identity.requires_household_consent else None,
+                None,
+                manifest.actor_ref,
+                manifest.effective_at,
+            ),
+        )
+
+
 def read_reaction_identity(connection: Connection, reaction_id: str) -> ReactionIdentity | None:
     row = connection.execute(
         """SELECT c.configuration_generation_id, c.reaction_descriptor_id

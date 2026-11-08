@@ -50,6 +50,8 @@ class ChangeSetPreview:
     impact: ComposedImpactRecord
     producers: PreparedStateProducerGeneration
     layer5_edits: tuple[dict[str, object], ...] = ()
+    replaced_reaction_ids: frozenset[str] = frozenset()
+    removed_reaction_ids: frozenset[str] = frozenset()
 
 
 CORE_OCCUPANCY_VERSIONS = {"room_occupancy": 1, "casa_occupancy": 1}
@@ -100,10 +102,27 @@ def stage_change_set_preview(
     layer2 = stage_layer2_registry_record(registry)
     layer3 = stage_empty_layer_generation("layer3")
     layer4 = stage_layer4_semantic_record(f"layer4-{semantic.generation_fingerprint}", semantic)
+    replaced_reaction_ids = frozenset(
+        str(edit["object_id"])
+        for edit in layer5_edits
+        if edit.get("object_kind") == "reaction" and edit.get("operation") == "replace"
+    )
+    removed_reaction_ids = frozenset(
+        str(edit["object_id"])
+        for edit in layer5_edits
+        if edit.get("object_kind") == "reaction" and edit.get("operation") == "remove"
+    )
     if stored_layer5 is None:
         layer5 = stage_routine_reactions(layer5_edits, registry, semantic).record
     else:
-        layer5 = restage_routine_reactions(stored_layer5, registry, semantic, layer5_edits).record
+        layer5 = restage_routine_reactions(
+            stored_layer5,
+            registry,
+            semantic,
+            layer5_edits,
+            replaced_reaction_ids,
+            removed_reaction_ids,
+        ).record
     layer6 = stage_empty_layer_generation("layer6")
     records = (layer2, layer3, layer4, layer5, layer6)
     refs = tuple(record.ref for record in records)
@@ -151,4 +170,13 @@ def stage_change_set_preview(
     producers = assemble_composed_semantic_state_generation(
         staged_semantic, fixed, layer2_variable=layer2_fusion_registrations(registry)
     )
-    return ChangeSetPreview(registry, semantic, records, impact, producers, layer5_edits)
+    return ChangeSetPreview(
+        registry,
+        semantic,
+        records,
+        impact,
+        producers,
+        layer5_edits,
+        replaced_reaction_ids,
+        removed_reaction_ids,
+    )

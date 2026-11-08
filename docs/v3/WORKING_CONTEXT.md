@@ -15,7 +15,30 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — S2b-2 done (2026-11-08)
+## Current slice — S2b-3 done (2026-11-08)
+
+Reaction remove drops the Layer-5 catalog entry while retaining the durable root,
+configuration history and prior authority transitions. The same commit appends a
+disabled authority transition; the active cycle cancels jobs, invalidates held
+targets under `authority_revoked` and schedules the decision's terminal
+`available=False` fact. Existing HA catalog reconciliation removes the entity.
+Replacement and removal ID sets are computed once in composition staging and
+carried to runtime consumers. Advisory and consent-request event types currently
+have no live owner, so there are no open requests at this phase. Changed: successor
+decoder, Layer-5 staging/preview, governance, active owner, tests, evidence and
+this context. Planning HEAD `9063fe4c` clean; avatar kit untouched. No open spec
+question. Next: IMa in a fresh session; do not start it here.
+Final gates: 5,337 tests; Ruff, mypy (310 files), economy and diff passed.
+CA4-180/S5 remains informational (proposal/adoption UI in I9). C-08:
+546 selected mutants, 464 killed before triage; a surviving constant-hash
+mutant was killed by the added two-removal test. See
+`testing/S2B3_REACTION_REMOVAL_EVIDENCE.md`.
+
+Spec digest (IMa): Layer 0 §4.7 provides the dependency index and impact
+classification; Layer 5 §4.2 distinguishes `breaking` from `semantic_only` for
+Reaction consumers. See plan §IMa and recheck contract IDs before editing.
+
+## Previous slice — S2b-2 done (2026-11-08)
 
 Reaction `display_name` is accepted in the direct payload, archived as catalog
 metadata and shown by the HA entity feed. A `rename` successor edit changes only
@@ -29,13 +52,6 @@ CA4-180/S5 remains informational (proposal/adoption UI). C-08: 360 changed-line
 mutants run, 256 killed; survivors triaged and behavioral gaps addressed in
 `testing/S2B2_REACTION_RENAME_EVIDENCE.md`. Planning HEAD
 `9063fe4c` clean; avatar kit untouched. No open spec question.
-Next: S2b-3 in a fresh session.
-
-Spec digest (S2b-3): Layer 5 §4.2 removes a Reaction while retaining its root,
-disabling authority and cancelling jobs; closes notices and consent requests
-(`authorization_disabled`), invalidates holds (`authority_revoked`) and publishes
-terminal `available=False`. Layer 8 §10.2 removes its HA entity. IMb reuses the
-removal effects. See plan §S2b-3; recheck contract IDs before editing.
 
 ## Previous slice — S2b-1 done (2026-11-06)
 

@@ -32,6 +32,7 @@ from ..storage.sqlite_reaction_governance import (
     WriteReactionAuthority,
     append_initial_reactions,
     append_reaction_successors,
+    disable_removed_reactions,
     read_current_reaction_authorities,
 )
 from ..storage.sqlite_recovery_checkpoint import (
@@ -56,6 +57,7 @@ from .reaction_authority import (
     freeze_reaction_authority,
 )
 from .recovery_confirmation import PendingRecoveryTransition
+from .routine_decision import load_routine_plans
 from .successor_change_set import consent_authority_person_failure
 
 
@@ -233,11 +235,8 @@ class StartupRuntimeCore:
                     for edit in preview.layer5_edits
                     if edit.get("operation") == "add"
                 )
-                replaced_reactions = frozenset(
-                    cast(str, edit["object_id"])
-                    for edit in preview.layer5_edits
-                    if edit.get("operation") == "replace" and edit["object_kind"] == "reaction"
-                )
+                replaced_reactions = preview.replaced_reaction_ids
+                removed_reactions = preview.removed_reaction_ids
                 operation = ConfirmedComposedGenerationWrite(
                     ComposedGenerationWrite(
                         manifest,
@@ -266,6 +265,15 @@ class StartupRuntimeCore:
                                 ),
                             )
                             if replaced_reactions
+                            else ()
+                        )
+                        + (
+                            (
+                                lambda connection: disable_removed_reactions(
+                                    connection, manifest, removed_reactions
+                                ),
+                            )
+                            if removed_reactions
                             else ()
                         ),
                     ),
@@ -501,8 +509,13 @@ class StartupRuntimeCore:
                     self._reaction_authorities = completion.value
                     self._reaction_authorities_dirty = False
                 assert self._reaction_authorities is not None
+                active_ids = {plan.reaction_id for plan in load_routine_plans(active.records[3])}
                 return freeze_reaction_authority(
-                    self._reaction_authorities,
+                    tuple(
+                        entry
+                        for entry in self._reaction_authorities
+                        if entry[0].reaction_id in active_ids
+                    ),
                     active.records[3].ref.definition_fingerprint,
                 )
 

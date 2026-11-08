@@ -489,6 +489,8 @@ def restage_routine_reactions(
     registry: RegistryCandidate,
     semantic: StagedSemanticStaticCandidate,
     additions: tuple[dict[str, object], ...] = (),
+    replaced_reaction_ids: frozenset[str] | None = None,
+    removed_reaction_ids: frozenset[str] = frozenset(),
 ) -> StagedRoutineReactions:
     """Recompile stored direct plans under the current frozen core contracts."""
     from ..storage.empty_layer_generation import stage_empty_layer_generation
@@ -512,10 +514,12 @@ def restage_routine_reactions(
     ):
         raise StagingFailure("invalid_value", None, "Layer-5 archive has invalid definitions")
     edits: list[dict[str, object]] = []
+    if replaced_reaction_ids is None:
+        replaced_reaction_ids = frozenset(
+            cast(str, edit["object_id"]) for edit in additions if edit.get("operation") == "replace"
+        )
     replacements = {
-        cast(str, edit["object_id"]): edit
-        for edit in additions
-        if edit.get("operation") == "replace"
+        edit["object_id"]: edit for edit in additions if edit["object_id"] in replaced_reaction_ids
     }
     renames = {
         cast(str, edit["object_id"]): edit
@@ -567,6 +571,8 @@ def restage_routine_reactions(
             raise StagingFailure("invalid_value", None, "Stored Reaction generation id is invalid")
         if type(definition["reaction_id"]) is not str:
             raise StagingFailure("invalid_type", None, "Stored routine Reaction id needs a string")
+        if definition["reaction_id"] in removed_reaction_ids:
+            continue
         rename = renames.get(definition["reaction_id"])
         payload = replacements.get(definition["reaction_id"], {}).get(
             "payload", definition["configuration"]
@@ -601,9 +607,12 @@ def restage_routine_reactions(
             failure.code, None, "Stored Layer-5 Reaction cannot be restaged", failure.params
         ) from failure
     candidate = json.loads(result.record.definition_bytes)
+    retained_originals = [
+        item for item in root["definitions"] if item["reaction_id"] not in removed_reaction_ids
+    ]
     for original, compiled in zip(
-        root["definitions"],
-        candidate["definitions"][: len(root["definitions"])],
+        retained_originals,
+        candidate["definitions"][: len(retained_originals)],
     ):
         reaction_id = original["reaction_id"]
         if reaction_id in replacements:
@@ -631,8 +640,8 @@ def restage_routine_reactions(
             if original["reaction_id"] in replacements or original["reaction_id"] in renames
             else compiled
             for original, compiled in zip(
-                root["definitions"],
-                candidate["definitions"][: len(root["definitions"])],
+                retained_originals,
+                candidate["definitions"][: len(retained_originals)],
             )
         ],
         "guard_profiles": [
@@ -643,15 +652,19 @@ def restage_routine_reactions(
         ],
     }
     stored_fingerprint = sha256(stored.definition_bytes).hexdigest()
-    if canonical_json_bytes(
-        retained
-    ) != stored.definition_bytes or stored.ref != LayerGenerationRef(
+    expected_retained = {
+        **root,
+        "definitions": retained_originals,
+    }
+    if canonical_json_bytes(retained) != canonical_json_bytes(
+        expected_retained
+    ) or stored.ref != LayerGenerationRef(
         "layer5", f"layer5-{stored_fingerprint}", stored_fingerprint
     ):
         raise StagingFailure(
             "conflict", None, "Stored Layer-5 Reaction differs from current core staging"
         )
-    if not additions:
+    if not additions and not removed_reaction_ids:
         return StagedRoutineReactions(stage_layer_record(stored.ref, raw), result.reaction_ids)
     if replacements or any(
         "configuration_generation_id" in definition for definition in root["definitions"]
