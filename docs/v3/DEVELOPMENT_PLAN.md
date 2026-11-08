@@ -263,6 +263,12 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 - **IMa — indice d'impatto, classificazione** (approvata 2026-11-04, dopo S2b): indice delle
   dipendenze di Layer 0 §4.7 per i consumatori di Layer 4/5, voci `breaking`/`semantic_only`,
   record e fingerprint d'impatto, conferma; misura prima dell'avvio.
+  Nella stessa slice (review di `a27ddb71`/`05788e6a`, registrazioni): (1) le label dei
+  descriptor di Reaction sono caricate una volta nell'adapter e passate allo staging come
+  parametro; `stage_routine_reactions` non legge file (AGENTS.md principi 4-5); (2) gli id
+  sostituiti, rimossi e rinominati sono calcolati una volta in `stage_change_set_preview`;
+  niente default sui campi di `ChangeSetPreview`, niente parametro opzionale con fallback in
+  `restage_routine_reactions`, nessun rifiltro delle edit grezze (AGENTS.md principio 7).
 - **IMb — `configuration_invalid`**: effetti di Layer 5 §4.2 su una Reaction `breaking`
   (transizione di autorità disabilitata, job futuri cancellati, fatto di decisione non
   disponibile), riusando gli effetti della rimozione di S2b.
