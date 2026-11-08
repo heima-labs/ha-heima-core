@@ -14,6 +14,7 @@ _MODE_STATES = {
     "notification_only": "trial",
     "authorized_awaiting_household_consent": "awaiting_consent",
     "automatic": "automatic",
+    "configuration_invalid": "invalid",
 }
 
 

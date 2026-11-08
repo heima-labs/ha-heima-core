@@ -292,7 +292,13 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             terminals[key] = PendingTerminal(key, predecessor, terminal_loss_binding(key))
         self._pending_terminals = tuple(terminals.values())
         self._routine_delay.cancel_reactions(
-            composition.replaced_reaction_ids | composition.removed_reaction_ids
+            composition.replaced_reaction_ids
+            | composition.removed_reaction_ids
+            | frozenset(
+                item.removeprefix("layer5:")
+                for item in composition.producers.manifest.invalidated_dependents
+                if item.startswith("layer5:") and not item.startswith("layer5:guard_profile:")
+            )
         )
         self._preview = composition
         self._pending_force_fusions = frozenset(

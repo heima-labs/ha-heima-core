@@ -37,6 +37,7 @@ from custom_components.heima.v3.runtime.reaction_authority import ReactionAuthor
 from custom_components.heima.v3.runtime.reaction_consumer_impact import (
     compare_reaction_consumer_impacts,
 )
+from custom_components.heima.v3.runtime.reaction_decision_claims import reaction_decision_claims
 from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
     project_registry_definition,
 )
@@ -53,6 +54,7 @@ from custom_components.heima.v3.runtime.successor_change_set import (
 from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     ConfirmedComposedGenerationWrite,
+    stage_layer_record,
 )
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _physical_room_change_set,
@@ -1040,7 +1042,7 @@ def test_reaction_channel_removal_is_breaking_and_requires_exact_confirmation():
 
 
 @pytest.mark.asyncio
-async def test_breaking_reaction_preview_cannot_activate_before_invalidation_owner(tmp_path):
+async def test_breaking_reaction_commit_disables_authority_and_decision(tmp_path):
     source, base, request, candidate = _breaking_reaction_preview()
     runtime = await start_ha_runtime(tmp_path / "breaking-reaction.sqlite3")
     try:
@@ -1060,18 +1062,216 @@ async def test_breaking_reaction_preview_cannot_activate_before_invalidation_own
             stored_layer5=active.records[3],
             base_composed_generation_id=first.composed_generation_id,
         )
-        with pytest.raises(ValueError, match="Affected Reaction cannot be committed"):
+        with sqlite3.connect(tmp_path / "breaking-reaction.sqlite3") as connection:
+            generation_id = connection.execute(
+                "SELECT configuration_generation_id FROM reaction_configurations_v1"
+            ).fetchone()[0]
+        await runtime.command_reaction_authority(
+            ReactionAuthorityRequest(
+                "promote",
+                "promote-before-break",
+                "correlation",
+                "admin",
+                "living_lights",
+                generation_id,
+                None,
+            ),
+            is_admin=True,
+        )
+        owner = HAActiveCycle(
+            SimpleNamespace(states=_states(), loop=asyncio.get_running_loop(), is_running=True),
+            runtime,
+            active,
+            control=NoBusControlIngress(),
+        )
+        cancellations = []
+        original_cancel = owner._routine_delay.cancel_reactions
+
+        def observe_cancel(ids):
+            cancellations.append(ids)
+            original_cancel(ids)
+
+        owner._routine_delay.cancel_reactions = observe_cancel
+        await runtime.commit_successor(
+            candidate,
+            base_composed_generation_id=request["base_composed_generation_id"],
+            actor_ref="admin",
+            operation_id="remove-channel",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=candidate.impact.fingerprint,
+        )
+        committed = runtime.active_composition
+        assert committed.producers.manifest.invalidated_dependents == ("layer5:living_lights",)
+        assert len(json.loads(committed.records[3].definition_bytes)["definitions"]) == 1
+        owner._swap_composition(
+            committed,
+            plan_layer2_cutover(
+                active.registry,
+                committed.registry,
+                previous_state_claims=active.producers.composition.state_claims,
+                candidate_state_claims=committed.producers.composition.state_claims,
+            ),
+            None,
+        )
+        assert cancellations == [frozenset({"living_lights"})]
+        assert (
+            sum(
+                item.key.fact_type.startswith("reaction.decision.")
+                for item in owner._pending_terminals
+            )
+            == 1
+        )
+        assert owner._routine_plans == ()
+        await owner.aclose()
+        with sqlite3.connect(tmp_path / "breaking-reaction.sqlite3") as connection:
+            assert connection.execute(
+                "SELECT administrative_action_authorized, household_consent "
+                "FROM reaction_authority_transitions_v1 ORDER BY sequence DESC LIMIT 1"
+            ).fetchone() == (0, 0)
+        feed = ReactionAutomationFeed()
+        feed.activate(committed)
+        assert list(feed.states.values()) == ["invalid"]
+        assert (await runtime.frozen_reaction_authority()).active_modes[0][
+            2
+        ] == "configuration_invalid"
+    finally:
+        await runtime.aclose()
+
+
+@given(st.sets(st.sampled_from(["living_lights", "spare_lights"])))
+def test_invalid_reactions_exclude_exactly_their_decision_claims(invalidated):
+    base = _stage_routine(_routine_change_set())
+    archive = json.loads(base.records[3].definition_bytes)
+    later = copy.deepcopy(archive["definitions"][0])
+    later["reaction_id"] = "spare_lights"
+    archive["definitions"].append(later)
+    layer5 = stage_layer_record(base.records[3].ref, archive)
+    claims = reaction_decision_claims(layer5, frozenset(invalidated))
+    assert {claim.fact_type for claim in claims} == {
+        "reaction.decision." + sha256(canonical_json_bytes([reaction_id])).hexdigest()
+        for reaction_id in ("living_lights", "spare_lights")
+        if reaction_id not in invalidated
+    }
+
+
+@pytest.mark.asyncio
+async def test_invalid_reaction_survives_unrelated_commit_restart_and_revalidation(tmp_path):
+    source, base, _, _ = _breaking_reaction_preview()
+    path = tmp_path / "invalid-reaction-lifecycle.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        await runtime.commit_first_start(
+            base,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint=fingerprint_change_set(source),
+            reviewed_fingerprint=base.impact.fingerprint,
+        )
+
+        async def commit(edits, operation_id):
+            active = runtime.active_composition
+            request = {
+                "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+                "edits": edits,
+            }
+            decoded = decode_successor_change_set(request, active)
+            preview = stage_change_set_preview(
+                _stage(decoded),
+                labels=reaction_descriptor_labels(),
+                active=active,
+                stored_layer5=active.records[3],
+                layer5_edits=decoded.layer5_edits,
+                base_composed_generation_id=request["base_composed_generation_id"],
+            )
             await runtime.commit_successor(
-                candidate,
+                preview,
                 base_composed_generation_id=request["base_composed_generation_id"],
                 actor_ref="admin",
-                operation_id="remove-channel",
+                operation_id=operation_id,
                 change_set_fingerprint=fingerprint_change_set(request),
-                reviewed_fingerprint=candidate.impact.fingerprint,
+                reviewed_fingerprint=preview.impact.fingerprint,
             )
-        assert (
-            runtime.active_composition.producers.manifest.composed_generation_id
-            == request["base_composed_generation_id"]
+            return preview
+
+        await commit(
+            [
+                _edit(
+                    "actuator",
+                    "lamp",
+                    runtime.active_composition.registry.actuators.by_id["lamp"],
+                    "remove",
+                    None,
+                )
+            ],
+            "break",
+        )
+        invalid = runtime.active_composition
+        room = invalid.registry.rooms.by_id["living"]
+        room_payload = next(
+            edit["payload"] for edit in source["edits"] if edit["object_kind"] == "room"
+        )
+        await commit(
+            [_edit("room", "living", room, "replace", {**room_payload, "display_name": "Lounge"})],
+            "unrelated",
+        )
+        assert runtime.active_composition.producers.manifest.invalidated_dependents == (
+            "layer5:living_lights",
+        )
+    finally:
+        await runtime.aclose()
+
+    runtime = await start_ha_runtime(path)
+    try:
+        area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+        with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
+            await restage_first_start_composition(SimpleNamespace(states=_states()), runtime)
+        active = runtime.active_composition
+        assert active.producers.manifest.invalidated_dependents == ("layer5:living_lights",)
+        assert len(json.loads(active.records[3].definition_bytes)["definitions"]) == 1
+        assert (await runtime.frozen_reaction_authority()).active_modes[0][
+            2
+        ] == "configuration_invalid"
+
+        lamp_payload = next(
+            edit["payload"] for edit in source["edits"] if edit["object_kind"] == "actuator"
+        )
+        restore = {
+            "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+            "edits": [_add("actuator", "lamp", lamp_payload)],
+        }
+        decoded = decode_successor_change_set(restore, active)
+        preview = stage_change_set_preview(
+            _stage(decoded),
+            labels=reaction_descriptor_labels(),
+            active=active,
+            stored_layer5=active.records[3],
+            layer5_edits=decoded.layer5_edits,
+            base_composed_generation_id=restore["base_composed_generation_id"],
+        )
+        await runtime.commit_successor(
+            preview,
+            base_composed_generation_id=restore["base_composed_generation_id"],
+            actor_ref="admin",
+            operation_id="restore-lamp",
+            change_set_fingerprint=fingerprint_change_set(restore),
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        active = runtime.active_composition
+        request, preview = _successor_layer5(
+            active, [_layer5_replace_reaction(active, "living_lights")]
+        )
+        assert preview.producers.manifest.invalidated_dependents == ()
+        await runtime.commit_successor(
+            preview,
+            base_composed_generation_id=request["base_composed_generation_id"],
+            actor_ref="admin",
+            operation_id="revalidate",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        assert runtime.active_composition.producers.manifest.invalidated_dependents == ()
+        assert len(runtime.active_composition.producers.composition.state_claims) > len(
+            active.producers.composition.state_claims
         )
     finally:
         await runtime.aclose()
@@ -1113,6 +1313,85 @@ def test_reaction_upstream_execution_change_is_semantic_only():
         ("layer5", "living_lights", "semantic_only"),
     }
     assert candidate.records[3].definition_bytes == base.records[3].definition_bytes
+
+
+@pytest.mark.asyncio
+async def test_semantic_only_commit_retains_reaction_generation_and_authority(tmp_path):
+    source = _routine_change_set()
+    base = _stage_routine(source)
+    path = tmp_path / "semantic-reaction.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        await runtime.commit_first_start(
+            base,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint=fingerprint_change_set(source),
+            reviewed_fingerprint=base.impact.fingerprint,
+        )
+        active = runtime.active_composition
+        with sqlite3.connect(path) as connection:
+            generation_id = connection.execute(
+                "SELECT configuration_generation_id FROM reaction_configurations_v1"
+            ).fetchone()[0]
+        await runtime.command_reaction_authority(
+            ReactionAuthorityRequest(
+                "promote",
+                "promote-semantic",
+                "correlation",
+                "admin",
+                "living_lights",
+                generation_id,
+                None,
+            ),
+            is_admin=True,
+        )
+        before = await runtime.frozen_reaction_authority()
+        sensor = active.registry.sensors.by_id["motion"]
+        payload = copy.deepcopy(
+            next(edit["payload"] for edit in source["edits"] if edit["object_id"] == "motion")
+        )
+        payload["correlation_group"] = "new-pir-group"
+        request = {
+            "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+            "edits": [_edit("sensor", "motion", sensor, "replace", payload)],
+        }
+        decoded = decode_successor_change_set(request, active)
+        preview = stage_change_set_preview(
+            _stage(decoded),
+            labels=reaction_descriptor_labels(),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=request["base_composed_generation_id"],
+        )
+        assert any(
+            entry.classification == "semantic_only" and entry.consumer_id == "living_lights"
+            for entry in preview.impact.entries
+        )
+        await runtime.commit_successor(
+            preview,
+            base_composed_generation_id=request["base_composed_generation_id"],
+            actor_ref="admin",
+            operation_id="semantic",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        assert runtime.active_composition.producers.manifest.invalidated_dependents == ()
+        assert (
+            runtime.active_composition.records[3].definition_bytes
+            == active.records[3].definition_bytes
+        )
+        after = await runtime.frozen_reaction_authority()
+        assert after.active_modes == before.active_modes
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM reaction_configurations_v1"
+            ).fetchone() == (1,)
+            assert connection.execute(
+                "SELECT COUNT(*) FROM reaction_authority_transitions_v1"
+            ).fetchone() == (1,)
+    finally:
+        await runtime.aclose()
 
 
 def test_casa_upstream_change_impacts_guard_profile_and_reaction_semantically():

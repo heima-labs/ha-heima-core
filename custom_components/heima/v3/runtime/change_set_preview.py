@@ -1,6 +1,5 @@
 """Stage one complete composition candidate for change-set preview."""
 
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -17,7 +16,6 @@ from ..storage.sqlite_composed_generation import (
     StagedLayerRecord,
     stage_layer2_registry_record,
     stage_layer4_semantic_record,
-    stage_layer_record,
 )
 from .composed_impact import ComposedImpactEntry, ComposedImpactRecord, stage_composed_impact
 from .composed_semantic_state_generation import (
@@ -131,6 +129,13 @@ def stage_change_set_preview(
         for edit in layer5_edits
         if edit.get("object_kind") == "reaction" and edit.get("operation") == "rename"
     )
+    previous_invalidated = (
+        frozenset(active.producers.manifest.invalidated_dependents)
+        if active is not None
+        else frozenset(manifest.invalidated_dependents)
+        if manifest is not None
+        else frozenset()
+    )
     impact_entries: tuple[ComposedImpactEntry, ...] = ()
     if active is not None:
         layer4_impacts = compare_semantic_input_impacts(
@@ -148,21 +153,24 @@ def stage_change_set_preview(
                     replaced_reaction_ids | removed_reaction_ids | renamed_reaction_ids
                 ),
                 impacted_layer4_ids=frozenset(entry.consumer_id for entry in layer4_impacts),
+                invalidated_ids=previous_invalidated,
             ),
         )
+    invalidated = frozenset(
+        ("layer5:" + entry.consumer_id)
+        for entry in impact_entries
+        if entry.layer == "layer5" and entry.classification == "breaking"
+    ) | (
+        previous_invalidated
+        - frozenset(
+            "layer5:" + reaction_id for reaction_id in replaced_reaction_ids | removed_reaction_ids
+        )
+    )
     if stored_layer5 is None:
         layer5 = stage_routine_reactions(layer5_edits, registry, semantic, labels).record
-    elif not layer5_edits and any(
-        entry.layer == "layer5" and entry.classification == "breaking" for entry in impact_entries
-    ):
-        layer5 = stage_layer_record(stored_layer5.ref, json.loads(stored_layer5.definition_bytes))
-    elif layer5_edits and any(
-        entry.layer == "layer5" and entry.classification == "breaking" for entry in impact_entries
-    ):
-        invalidated = frozenset(
-            entry.consumer_id
-            for entry in impact_entries
-            if entry.layer == "layer5" and entry.classification == "breaking"
+    elif invalidated:
+        invalidated_consumers = frozenset(
+            item.removeprefix("layer5:") for item in invalidated if item.startswith("layer5:")
         )
         layer5 = restage_routine_reactions_with_invalidated(
             stored_layer5,
@@ -173,10 +181,12 @@ def stage_change_set_preview(
             replaced_reaction_ids,
             removed_reaction_ids,
             renamed_reaction_ids,
-            frozenset(item for item in invalidated if not item.startswith("guard_profile:")),
+            frozenset(
+                item for item in invalidated_consumers if not item.startswith("guard_profile:")
+            ),
             frozenset(
                 item.removeprefix("guard_profile:")
-                for item in invalidated
+                for item in invalidated_consumers
                 if item.startswith("guard_profile:")
             ),
         ).record
@@ -215,14 +225,24 @@ def stage_change_set_preview(
             base,
             refs,
             impact.fingerprint,
-            (),
+            tuple(sorted(invalidated)),
             "heima.preview",
             format_instant(datetime.now(UTC)),
         )
-    elif manifest.layers != refs or manifest.impact_fingerprint != impact.fingerprint:
+    elif (
+        manifest.layers != refs
+        or manifest.impact_fingerprint != impact.fingerprint
+        or (active is not None and manifest.invalidated_dependents != tuple(sorted(invalidated)))
+    ):
         raise ValueError("Commit manifest differs from composed preview")
     staged_semantic = stage_semantic_state_generation(
-        registry, semantic, manifest, reaction_decision_claims(layer5)
+        registry,
+        semantic,
+        manifest,
+        reaction_decision_claims(
+            layer5,
+            frozenset(item.removeprefix("layer5:") for item in manifest.invalidated_dependents),
+        ),
     )
     core = tuple(
         FixedStateProducerRegistration(

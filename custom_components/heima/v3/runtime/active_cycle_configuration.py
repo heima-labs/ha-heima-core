@@ -57,8 +57,17 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
     """Freeze exact state/event streams and baseline identities before HA activation."""
     sensors = preview.registry.sensors.sensors
     actuators = preview.registry.actuators.actuators
-    routine_plans = load_routine_plans(preview.records[3])
-    staged_decision_claims = reaction_decision_claims(preview.records[3])
+    invalidated = frozenset(
+        item.removeprefix("layer5:")
+        for item in preview.producers.manifest.invalidated_dependents
+        if item.startswith("layer5:")
+    )
+    routine_plans = tuple(
+        plan
+        for plan in load_routine_plans(preview.records[3])
+        if plan.reaction_id not in invalidated
+    )
+    staged_decision_claims = reaction_decision_claims(preview.records[3], invalidated)
     decision_claims = {
         plan.reaction_id: next(
             claim

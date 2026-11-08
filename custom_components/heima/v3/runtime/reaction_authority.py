@@ -23,7 +23,10 @@ type GovernanceRejection = Literal[
     "consent_disposition_incomplete",
 ]
 type ReactionMode = Literal[
-    "notification_only", "authorized_awaiting_household_consent", "automatic"
+    "notification_only",
+    "authorized_awaiting_household_consent",
+    "automatic",
+    "configuration_invalid",
 ]
 
 
@@ -102,6 +105,7 @@ class FrozenReactionAuthorityView:
 def freeze_reaction_authority(
     current: tuple[tuple[ReactionIdentity, ReactionAuthorityState], ...],
     layer5_generation_fingerprint: str,
+    invalidated_ids: frozenset[str] = frozenset(),
 ) -> FrozenReactionAuthorityView:
     """Project current committed configuration and authority into one immutable view."""
     if not layer5_generation_fingerprint:
@@ -111,7 +115,9 @@ def freeze_reaction_authority(
             (
                 identity.reaction_id,
                 identity.configuration_generation_id,
-                projected_mode(identity, state),
+                "configuration_invalid"
+                if identity.reaction_id in invalidated_ids
+                else projected_mode(identity, state),
             )
             for identity, state in current
         )

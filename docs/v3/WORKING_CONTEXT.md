@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `fd10b842`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `6186cf6b`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-08
@@ -12,36 +12,35 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   `testing/R2B_STAGING_ERROR_EVIDENCE.md`. Full V3 at R2b: 5,187 passed.
   C-08 (commit `28d1bb6a`) replaces typed-error mutmut with full-quadruple
   table checks and fuzz guards; do not restart mutmut for those errors.
-- Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
-  before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
+- Preserve the unrelated untracked `docs/assets/heima-avatar-kit/`; IMb left it untouched.
 
-## Current slice — IMa done (2026-11-08)
+## Current slice — IMb done (2026-11-08)
 
-IMa followed S2b-3 `05788e6a`; checkpoint `63dc21d2` implemented the Layer-4/5
-impact index, classification, canonical record, persistence and reviewed-fingerprint
-confirmation. The `76f7bc70` plan review added item (4). This continuation uses
-`RoutinePlan.trigger_key`/`guard_key` and staged guard-profile bindings, and shares
-Layer-5 channel validation with the impact index. Combined Layer-2 breaking edits
-and Layer-5 edits retain invalidated active definitions while validating direct
-edits against the candidate; catalog name validation includes retained definitions.
-Behavioral tests cover combined add, remove and rename, candidate rejection and
-name collision. See `testing/IMA_IMPACT_EVIDENCE.md`.
+IMb applies confirmed Layer-5 `breaking` impacts. The composed manifest retains
+invalidated Reaction ids; the SQL commit disables administrative authority and
+household consent. The cycle cancels future jobs and stages the decision's terminal
+`available=False` fact. Authority projects `configuration_invalid`; the HA feed
+shows `invalid`. Invalid definitions remain archived, skip evaluation and survive
+unrelated commits and restart. A valid `replace` ends invalidation with a successor
+in `notification_only`; `semantic_only` preserves generation and authority.
+Changed: preview/impact, decision claims, authority, startup and cycle owners,
+entity feed, behavioral tests and `testing/IMB_CONFIGURATION_INVALID_EVIDENCE.md`.
+Final gates: 5,376 passed; Ruff format/check, mypy (312 files), economy and diff-check
+passed. C-08: 117 selected, 115 killed, 2 message-only. CA4-180/S5 is informational
+for I9 proposal UI. Planning HEAD `6186cf6b` clean; its only new contract CA4-189
+belongs to I6f. No open spec question. Next action: start S3 in a new chat.
 
-The Layer-5 breaking apply fence remains before SQL until IMb implements authority,
-job and unavailable-fact invalidation; no IMb behavior was started. Planning HEAD
-`fd10b842` was clean. The only unrelated untracked path is
-`docs/assets/heima-avatar-kit/`, untouched. No spec question is open.
-Final V3 gates: 5,373 passed; Ruff format/check, mypy (312 files), economy,
-diff-check and CA4-188 coverage passed. C-08 results are in
-`testing/IMA_IMPACT_EVIDENCE.md`. Next action: start IMb in a new chat; do
-not begin it here.
+Spec digest (IMb): Layer 0 §4.7 indexes active consumer declarations, excluding
+direct edits, and requires reviewed confirmation for `breaking`/`semantic_only`.
+Layer 5 §4.2 derives `configuration_invalid` until a validating successor,
+disables authority and consent and cancels future jobs in the invalidating commit;
+§5.2 writes one terminal `available=False` decision fact at the next cycle.
+`semantic_only` retains Reaction generation and authority.
 
-Spec digest (IMa): Layer 0 §4.7 indexes active consumer declarations against
-candidate producers, excludes directly edited objects, emits `breaking` for lost
-or changed bindings and `semantic_only` for changed upstream execution meaning;
-the record hashes base, candidate layer fingerprints and ordered entries. Any
-entry requires reviewed-fingerprint confirmation, while every commit checks base.
-Layer 5 §4.2 keeps authority for `semantic_only`; IMb owns invalidation effects.
+## Previous slice — IMa done (2026-11-08)
+
+IMa committed Layer-4/5 impact classification, persistence and confirmation.
+See `testing/IMA_IMPACT_EVIDENCE.md`. Gates: 5,373 passed; CA4-188 covered.
 
 ## Previous slice — S2b-3 done (2026-11-08)
 

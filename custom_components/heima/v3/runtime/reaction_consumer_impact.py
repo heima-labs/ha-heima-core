@@ -38,6 +38,7 @@ def compare_reaction_consumer_impacts(
     *,
     directly_edited_ids: frozenset[str],
     impacted_layer4_ids: frozenset[str],
+    invalidated_ids: frozenset[str] = frozenset(),
 ) -> tuple[ComposedImpactEntry, ...]:
     """Index the exact trigger, guard and channel uses of active Reactions."""
     old_claims = _semantic_signatures(active_semantic)
@@ -50,6 +51,8 @@ def compare_reaction_consumer_impacts(
     definitions = archive["definitions"]
     entries: list[ComposedImpactEntry] = []
     for profile in archive.get("guard_profiles", ()):
+        if "layer5:guard_profile:" + profile["guard_profile_id"] in invalidated_ids:
+            continue
         binding = profile["definition"]["bindings"][0]
         where = binding["where"]
         guard_key = (binding["fact_type"], Location(where["scope"], room_id=where["room_id"]))
@@ -77,7 +80,7 @@ def compare_reaction_consumer_impacts(
     plans = load_routine_plans(stage_layer_record(active_layer5.ref, archive))
     for plan, item in zip(plans, sorted(definitions, key=lambda row: row["reaction_id"])):
         reaction_id = plan.reaction_id
-        if reaction_id in directly_edited_ids:
+        if reaction_id in directly_edited_ids or "layer5:" + reaction_id in invalidated_ids:
             continue
         keys = (
             (plan.trigger_key.fact_type, plan.trigger_key.where),

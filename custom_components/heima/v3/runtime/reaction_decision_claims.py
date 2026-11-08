@@ -9,11 +9,15 @@ from ..storage.sqlite_composed_generation import StagedLayerRecord
 from .producer_staging import StaticStateClaim
 
 
-def reaction_decision_claims(layer5: StagedLayerRecord) -> tuple[StaticStateClaim, ...]:
+def reaction_decision_claims(
+    layer5: StagedLayerRecord, invalidated_ids: frozenset[str] = frozenset()
+) -> tuple[StaticStateClaim, ...]:
     archive = json.loads(layer5.definition_bytes)
     claims = []
     for definition in archive.get("definitions", ()):
         reaction_id = definition["reaction_id"]
+        if reaction_id in invalidated_ids:
+            continue
         subject = definition["configuration"]["subject"]
         digest = sha256(canonical_json_bytes([reaction_id])).hexdigest()
         claims.append(

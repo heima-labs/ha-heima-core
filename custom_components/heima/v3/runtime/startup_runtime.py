@@ -200,11 +200,6 @@ class StartupRuntimeCore:
                 validate_composed_impact_confirmation(
                     base_composed_generation_id, preview.impact, reviewed_fingerprint
                 )
-                if any(
-                    entry.layer == "layer5" and entry.classification == "breaking"
-                    for entry in preview.impact.entries
-                ):
-                    raise ValueError("Affected Reaction cannot be committed")
                 current_persons = {
                     person.ha_person_id: person for person in active.registry.persons.persons
                 }
@@ -225,7 +220,7 @@ class StartupRuntimeCore:
                     base_composed_generation_id,
                     tuple(record.ref for record in preview.records),
                     preview.impact.fingerprint,
-                    (),
+                    preview.producers.manifest.invalidated_dependents,
                     actor_ref,
                     format_instant(datetime.now(UTC)),
                 )
@@ -244,6 +239,13 @@ class StartupRuntimeCore:
                 )
                 replaced_reactions = preview.replaced_reaction_ids
                 removed_reactions = preview.removed_reaction_ids
+                newly_invalidated = frozenset(
+                    item.removeprefix("layer5:")
+                    for item in preview.producers.manifest.invalidated_dependents
+                    if item.startswith("layer5:")
+                    and not item.startswith("layer5:guard_profile:")
+                    and item not in active.producers.manifest.invalidated_dependents
+                )
                 operation = ConfirmedComposedGenerationWrite(
                     ComposedGenerationWrite(
                         manifest,
@@ -277,10 +279,10 @@ class StartupRuntimeCore:
                         + (
                             (
                                 lambda connection: disable_removed_reactions(
-                                    connection, manifest, removed_reactions
+                                    connection, manifest, removed_reactions | newly_invalidated
                                 ),
                             )
-                            if removed_reactions
+                            if removed_reactions or newly_invalidated
                             else ()
                         ),
                     ),
@@ -527,6 +529,12 @@ class StartupRuntimeCore:
                         if entry[0].reaction_id in active_ids
                     ),
                     active.records[3].ref.definition_fingerprint,
+                    frozenset(
+                        item.removeprefix("layer5:")
+                        for item in active.producers.manifest.invalidated_dependents
+                        if item.startswith("layer5:")
+                        and not item.startswith("layer5:guard_profile:")
+                    ),
                 )
 
     async def command_reaction_authority(
