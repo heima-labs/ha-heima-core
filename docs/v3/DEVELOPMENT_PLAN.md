@@ -281,6 +281,15 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 - **IMb — `configuration_invalid`**: effetti di Layer 5 §4.2 su una Reaction `breaking`
   (transizione di autorità disabilitata, job futuri cancellati, fatto di decisione non
   disponibile), riusando gli effetti della rimozione di S2b.
+  Persistenza dello stato (review di `9770c84a`; Layer 5 §4.2 righe 1764-1774: modo derivato, non
+  memorizzato, finché un successore non valida): dopo un commit `breaking` la definizione resta
+  nell'archivio; i change set successivi, `load_routine_plans` e l'indice d'impatto la riconoscono
+  come non valida contro la composizione attiva e la saltano invece di fallire (oggi
+  `restage_routine_reactions` solleva "Stored Layer-5 Reaction cannot be restaged" e l'indice
+  solleva "Active Reaction has an undeclared fact binding"); un `replace` che valida la riattiva in
+  `notification_only`. Riusare `invalidated_dependents` del manifest dove serve, nessun nuovo
+  record. Test: commit breaking, poi un change set non correlato che applica, poi riavvio, poi
+  rivalidazione.
 - **S3 — laboratorio della sequenza guidata.** Nell'HA isolato, via websocket: stanze → dispositivi
   → Person e Reaction → promozione e consenso → rinomina e rimozione, ogni passo applicato.
 - **I6c — change set.** Barra delle modifiche, preview a tre blocchi con `ObjectDiff` (§6.3, CA4-181), apply con
