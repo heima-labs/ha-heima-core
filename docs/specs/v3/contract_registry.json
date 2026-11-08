@@ -871,6 +871,12 @@
       "depends_on": ["L0-COMPOSED-GENERATION"]
     },
     {
+      "id": "L8-HOUSE-AVATAR",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "5.5 House avatar (CA4-189)",
+      "depends_on": ["L8-TEXT-REGISTERS"]
+    },
+    {
       "id": "L5-REACTION-LIFECYCLE",
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
       "heading": "4.2 `ConfiguredReaction` configuration and authority lifecycle",
@@ -2787,6 +2793,17 @@
       "review": "docs/specs/v3/reviews/CA4-188.md",
       "contracts": ["L8-CHANGE-SET", "L5-REACTION-LIFECYCLE"],
       "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-189",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-189.md",
+      "contracts": ["L8-HOUSE-AVATAR", "L8-TEXT-REGISTERS"],
+      "design_constraints": ["V3-CLEAN-START"],
       "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
       "evidence": "textual_contract_and_scenario_review",
       "runtime_test": "not_run_v3_not_implemented"

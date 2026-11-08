@@ -243,6 +243,37 @@ ordinary edit. Removing an instance previews its full impact (breaking consumers
 become not approvable, Layer 7 §9); there is no separate removal path. Residents, guests and device
 accounts never see extensions as objects.
 
+### 5.5 House avatar (CA4-189)
+
+The panel header shows a small house avatar beside the health chip. It is presentation only: Layer 8
+selects one image from facts that already exist and creates no claim, so it does not reintroduce the
+retired composite `house_state` (Layer 4 §9). Its state is the first available entry of this fixed
+precedence; an unavailable or absent fact passes to the next entry:
+
+1. `vacation` — an active `household.planned_absence` (Layer 2 §2.9);
+2. `away` — casa `presence` is `absent` (Layer 4);
+3. `guest` — an active `household.guest_stay` (Layer 2 §2.9);
+4. `sleeping`, `working`, `relax` — the casa-scoped `activity.sleeping`, `activity.working`,
+   `activity.relax` claim is `True`, in this order (Layer 4); room-scoped activities do not select it;
+5. `home` — otherwise, including when no fact above is available.
+
+The season is the meteorological season of the local date in the HA time zone: March–May spring,
+June–August summer, September–November autumn, December–February winter, shifted by six months when
+the HA latitude is negative. No weather input and no other time window applies.
+
+The avatar reveals household presence, planned absence, guest stay and activity, so it follows the
+resident-data rule of §4.1: a resident (or an administrator who is also a resident) sees the
+selected state; a public viewer and a non-resident administrator always see the season's `home`
+image. The backend `overview` result carries the selected `{state, season}` already filtered for the
+viewer (§13); the panel never derives it from raw facts. It is recomputed from Layer 0 committed
+state (§10.3), never polled.
+
+Images are core assets of the panel bundle: one 256×256 WebP per season and state (28 images, no
+`away_alarm`); an animated variant plays only when `prefers-reduced-motion` is not set. Alt text is
+the translated state and season in the core resources (§12), e.g. "Heima: away (winter)".
+`away_alarm` is not an Initial-V3 state: `security.alarm_mode` is read only by Layer-5 policies
+(Layer 2 §2.10); a later issue may revisit it (CA4-189 review, deferred topic).
+
 ## 6. Editing configuration (L8-C4)
 
 ### 6.1 Two kinds of action
@@ -1001,7 +1032,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 | Message | Kind | Roles | Owner path |
 |---|---|---|---|
 | `session` | query | any HA user | §4 principal and roles; active `composed_generation_id` (CA4-178) |
-| `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state (CA4-184), pending items (role-filtered) |
+| `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state (CA4-184), pending items (role-filtered), house avatar `{state, season}` filtered by §5.5 (CA4-189) |
 | `objects/list`, `objects/get` | query | admin | active generation, per `object_kind` |
 | `extensions/catalog` | query | admin | Layer 7 §3 registered blueprints: roles, input slots, claims, parameter schema |
 | `change_set/validate_edit` | query | admin | owning layer's staging validator |
@@ -1262,6 +1293,11 @@ developer or a script.
   proposals that become not approvable. A `faulted` instance has no restart action. A resident
   explanation with an unavailable `ext.*` input names no extension; residents cannot reach the
   Extensions section or `extensions/catalog`.
+- House avatar (CA4-189): with a planned absence active and residents absent, a resident sees
+  `vacation`; when the absence ends with residents home and casa `activity.working` true, `working`;
+  a non-resident administrator and a guest tablet see the season's `home` image in both cases. With
+  no tracked resident and no declaration, every viewer sees `home`. A Southern-Hemisphere latitude in
+  July selects winter. No `away_alarm` image is shipped or selected.
 - Reaction rename (CA4-188): renaming an automatic Reaction applies as one `rename` edit; it keeps
   its configuration generation, authority mode, consent and future jobs, and its HA entity shows the
   new name. A `rename` of a Sensor, or a Reaction `rename` payload with a configuration field, is
