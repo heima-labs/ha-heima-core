@@ -272,6 +272,12 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
   CA4-188: `decode_successor_change_set` rifiuta `rename` per ogni kind diverso da `reaction`
   (oggi un `rename` di Layer 2 con payload null cade nel ramo `remove` e cancella l'oggetto);
   test con i marker `CA4-188/S1`–`S6`.
+  (4) Review di `63dc21d2`: l'indice d'impatto delle Reaction usa le dichiarazioni già staged
+  (Layer 0 §4.7 "from those declarations"): `RoutinePlan.trigger_key`/`guard_key` e i binding dei
+  guard profile, invece di ricostruire le chiavi dal JSON di configurazione e di fissare
+  `("occupancy", casa)`; `breaking` per un canale è il fallimento della validazione di staging
+  esistente contro il candidato, non una copia delle sue regole (`where`, `hold_duration`) in
+  `reaction_consumer_impact.py` (AGENTS.md principio 7).
 - **IMb — `configuration_invalid`**: effetti di Layer 5 §4.2 su una Reaction `breaking`
   (transizione di autorità disabilitata, job futuri cancellati, fatto di decisione non
   disponibile), riusando gli effetti della rimozione di S2b.
