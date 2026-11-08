@@ -274,7 +274,7 @@ accounts never see extensions as objects.
 ### 6.2 Session change set
 
 ```python
-EditOperation = Literal["add", "replace", "remove"]
+EditOperation = Literal["add", "replace", "remove", "rename"]  # "rename": layer5 reaction only (CA4-188)
 
 @dataclass(frozen=True)
 class ConfigurationEdit:
@@ -283,7 +283,7 @@ class ConfigurationEdit:
     object_id: str
     operation: EditOperation
     expected_fingerprint: str | None  # the object's definition fingerprint the edit was based on
-    payload: CanonicalJsonObject | None   # complete typed definition for add/replace
+    payload: CanonicalJsonObject | None   # complete typed definition for add/replace; {"display_name"} for rename
 
 @dataclass(frozen=True)
 class ChangeSet:
@@ -306,6 +306,16 @@ the Layer-2 generation, Layer 0 §4.7):
 An extension instance with both roles is one entity with two edits sharing its `instance_id`: the
 Extensions form always adds, replaces and removes them together, and change-set validation rejects
 an unpaired edit of a dual-role instance. A single-role instance has one edit.
+
+`rename` is the metadata-only edit of Layer 5 §4.2 and exists only for `owner_layer="layer5"`,
+`object_kind="reaction"` (CA4-188). Its payload is exactly `{"display_name": str | None}` (`None`
+returns to the composed name), and it needs the base `expected_fingerprint`. It creates no
+configuration generation. A `replace` always carries the complete configuration, so a `replace` whose
+configuration is unchanged is a revalidation and creates one; a Reaction that is renamed and
+revalidated together is one `replace` with the new `display_name`. Every other kind changes its
+display name with `replace`, because display names are excluded from its semantic fingerprints
+(Layer 2 §2.7). Change-set validation rejects `rename` for any other kind and a `rename` payload with
+any other field.
 
 `expected_fingerprint` is the SHA-256 of the RFC-8785 canonical definition of that object in the
 base generation, computed by Layer 8 itself, so every kind has one without an owner-specific
@@ -1252,3 +1262,7 @@ developer or a script.
   proposals that become not approvable. A `faulted` instance has no restart action. A resident
   explanation with an unavailable `ext.*` input names no extension; residents cannot reach the
   Extensions section or `extensions/catalog`.
+- Reaction rename (CA4-188): renaming an automatic Reaction applies as one `rename` edit; it keeps
+  its configuration generation, authority mode, consent and future jobs, and its HA entity shows the
+  new name. A `rename` of a Sensor, or a Reaction `rename` payload with a configuration field, is
+  rejected at change-set validation.

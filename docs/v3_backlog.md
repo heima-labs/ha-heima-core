@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-188 — Change-set operation for a Reaction rename
+
+**Status:** DONE (2026-11-08; specification readiness). **Severity:** P2, public change-set contract used by I6c. **Origin:** review of implementation commit `a27ddb71` (S2b-2), 2026-11-08. **References:** [Layer 8 §6.2](specs/v3/layer8_administration_spec.md), [Layer 5 §4.2](specs/v3/layer5_action_reactions_spec.md).
+
+**Problem.** Layer 8 §6.2 allows only `add`, `replace` and `remove`. Layer 5 §4.2 requires a metadata-only Reaction edit that creates no configuration generation, but a `replace` with an unchanged configuration is a revalidation and creates one; no operation carries a Reaction rename.
+
+**Approved resolution (2026-11-08).** Option A: `EditOperation` gains `rename`, only for `layer5`/`reaction`, with payload exactly `{"display_name": str | None}` and the base `expected_fingerprint`; it creates a new Layer-5 layer generation pointing at the same configuration generation. A `replace` keeps its complete-configuration meaning (unchanged configuration = revalidation; rename plus revalidation = one `replace` with the new name). Other kinds keep renaming through `replace`. Rejected: rename as a `replace` that differs only in `display_name` (makes a combined rename and revalidation impossible under one edit per object, and gives one operation two generation rules). See the [CA4-188 review](specs/v3/reviews/CA4-188.md); no V3 runtime test ran.
+
 #### CA4-187 — Terminal fact missing after a restart before the first new-generation cycle
 
 **Status:** DONE (2026-11-05; specification readiness). **Severity:** P2, blocks LSb-2. **Origin:** CA4-186 review, uncovered case (2026-11-05). **References:** [Layer 0 §4.7](specs/v3/layer0_runtime_spec.md), [Layer 2 §2.5](specs/v3/layer2_registries_spec.md).

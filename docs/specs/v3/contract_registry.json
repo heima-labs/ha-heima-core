@@ -871,6 +871,12 @@
       "depends_on": ["L0-COMPOSED-GENERATION"]
     },
     {
+      "id": "L5-REACTION-LIFECYCLE",
+      "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
+      "heading": "4.2 `ConfiguredReaction` configuration and authority lifecycle",
+      "depends_on": ["L0-COMPOSED-GENERATION", "L5-REACTION-AUTHORITY"]
+    },
+    {
       "id": "L8-PREVIEW-APPLY",
       "owner": "docs/specs/v3/layer8_administration_spec.md",
       "heading": "6.4 Apply",
@@ -2770,6 +2776,17 @@
       "review": "docs/specs/v3/reviews/CA4-187.md",
       "contracts": ["L0-COMPOSED-GENERATION", "L0-FACT-CLAIMS", "L2-ATOMIC-RELOAD"],
       "design_constraints": [],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-188",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-188.md",
+      "contracts": ["L8-CHANGE-SET", "L5-REACTION-LIFECYCLE"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS"],
       "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
       "evidence": "textual_contract_and_scenario_review",
       "runtime_test": "not_run_v3_not_implemented"

@@ -1746,7 +1746,8 @@ successor with ordinary authority review, not a live edit.
 configuration generation (Layer 0 §4.7) is the catalog of configured Reactions: each entry maps a
 `reaction_id` to its current configuration generation and carries presentation metadata,
 `display_name: str | None`. As for every other registry name, `display_name` is excluded from every
-semantic fingerprint and changes through an ordinary composed commit. A metadata-only edit creates
+semantic fingerprint and changes through an ordinary composed commit, as the Layer-8 `rename` edit
+(Layer 8 §6.2, CA4-188). A metadata-only edit creates
 a new Layer-5 layer generation whose entry points to the **same** configuration generation: no
 successor configuration generation, no return to `notification_only`, no job cancellation, and an
 empty impact record. It applies to learner-origin Reactions too, whose configuration remains
