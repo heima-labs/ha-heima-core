@@ -290,6 +290,17 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
   `notification_only`. Riusare `invalidated_dependents` del manifest dove serve, nessun nuovo
   record. Test: commit breaking, poi un change set non correlato che applica, poi riavvio, poi
   rivalidazione.
+- **IMb-r — correzioni dalla review di `651c1d70`** (approvata 2026-11-08, dopo I6c): (1)
+  `ComposedGenerationManifest.invalidated_dependents` elenca solo i consumatori invalidati **da
+  quel commit** (Layer 0 §4.7, riga 1655); oggi il set viene riportato in ogni manifest successivo.
+  L'insieme corrente dei `configuration_invalid` si deriva dai manifest ("from each commit's
+  invalidated dependents", Layer 8 riga 937): unione delle invalidazioni dopo che la configuration
+  generation corrente della Reaction è diventata attiva, ricostruita all'avvio dalla storia dei
+  manifest e aggiornata a ogni commit; un successore che valida la toglie (Layer 5 §4.2). Test:
+  commit breaking, commit non correlato (il suo manifest non elenca la Reaction, che resta
+  invalida), riavvio, rivalidazione. (2) Un solo punto che converte gli id `layer5:` /
+  `layer5:guard_profile:` in insiemi tipizzati, al posto dei cinque filtri per prefisso; niente
+  default `frozenset()` sui nuovi parametri `invalidated_ids` (AGENTS.md principio 7).
 - **S3 — laboratorio della sequenza guidata.** Nell'HA isolato, via websocket: stanze → dispositivi
   → Person e Reaction → promozione e consenso → rinomina e rimozione, ogni passo applicato.
 - **I6c — change set.** Barra delle modifiche, preview a tre blocchi con `ObjectDiff` (§6.3, CA4-181), apply con
@@ -316,7 +327,7 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 l'integrazione (Layer 8 §2 L8-C1, §11); l'avvio passa da `async_setup` (YAML) a
 `async_setup_entry`; laboratorio e script aggiornati.
 
-**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e → I6f →
+**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → IMb-r → I6d → I6e → I6f →
 CF → I7.
 
 ### I7. Installazione a casa e raccolta per il learning
