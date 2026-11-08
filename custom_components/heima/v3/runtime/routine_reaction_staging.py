@@ -1,9 +1,9 @@
 """Stage the first direct routine bundle against one composed candidate."""
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
-from pathlib import Path
 from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
@@ -13,10 +13,7 @@ from ..contracts.timing import LearnedWindow, Window
 from ..storage.read_composed_generation import StoredLayerDefinition
 from ..storage.sqlite_composed_generation import StagedLayerRecord, stage_layer_record
 from .light_state_translation import light_delay_permission, translate_light_state
-from .reaction_descriptor_labels import (
-    SHIPPED_REACTION_LOCALES,
-    validate_reaction_descriptor_labels,
-)
+from .reaction_descriptor_labels import SHIPPED_REACTION_LOCALES
 from .reaction_descriptors import ROUTINE_ACTUATION_BUNDLE
 from .reaction_presentation import reaction_composed_collision_key
 from .registry_candidate import RegistryCandidate
@@ -41,7 +38,6 @@ _REACTION_FIELDS = frozenset(
 _DELAYED_REACTION_FIELDS = _REACTION_FIELDS | frozenset(
     {"minimum_delay_seconds", "seed_delay_seconds"}
 )
-_RESOURCE_DIR = Path(__file__).resolve().parents[1] / "resources"
 _TRIGGER_FIELDS = frozenset({"kind", "fact_type", "where", "from_value", "to_value"})
 _MEMBER_FIELDS = frozenset({"actuator_id", "controlled_channel", "action_intent", "parameters"})
 _OCCUPANCY_BINDING = {
@@ -114,6 +110,7 @@ def stage_routine_reactions(
     edits: tuple[dict[str, object], ...],
     registry: RegistryCandidate,
     semantic: StagedSemanticStaticCandidate,
+    labels: Mapping[str, Mapping[str, str]],
 ) -> StagedRoutineReactions:
     """Validate first-install Layer-5 edits and archive their compiled plans."""
     if not edits:
@@ -422,13 +419,6 @@ def stage_routine_reactions(
             definitions.append(definition)
         except StagingFailure as failure:
             raise failure.bind("layer5", "reaction", reaction_id) from failure
-    labels = validate_reaction_descriptor_labels(
-        (ROUTINE_ACTUATION_BUNDLE.reaction_descriptor_id,),
-        {
-            locale: json.loads((_RESOURCE_DIR / f"{locale}.json").read_text())
-            for locale in SHIPPED_REACTION_LOCALES
-        },
-    )
     explicit_names: dict[str, str] = {}
     composed_names: set[tuple[str, object]] = set()
     stable_rendered_names: set[str] = set()
@@ -488,16 +478,18 @@ def restage_routine_reactions(
     stored: StoredLayerDefinition,
     registry: RegistryCandidate,
     semantic: StagedSemanticStaticCandidate,
-    additions: tuple[dict[str, object], ...] = (),
-    replaced_reaction_ids: frozenset[str] | None = None,
-    removed_reaction_ids: frozenset[str] = frozenset(),
+    labels: Mapping[str, Mapping[str, str]],
+    additions: tuple[dict[str, object], ...],
+    replaced_reaction_ids: frozenset[str],
+    removed_reaction_ids: frozenset[str],
+    renamed_reaction_ids: frozenset[str],
 ) -> StagedRoutineReactions:
     """Recompile stored direct plans under the current frozen core contracts."""
     from ..storage.empty_layer_generation import stage_empty_layer_generation
 
     empty = stage_empty_layer_generation("layer5")
     if stored.ref == empty.ref and stored.definition_bytes == empty.definition_bytes:
-        return stage_routine_reactions(additions, registry, semantic)
+        return stage_routine_reactions(additions, registry, semantic, labels)
     try:
         raw = json.loads(stored.definition_bytes)
         if canonical_json_bytes(raw) != stored.definition_bytes:
@@ -514,17 +506,11 @@ def restage_routine_reactions(
     ):
         raise StagingFailure("invalid_value", None, "Layer-5 archive has invalid definitions")
     edits: list[dict[str, object]] = []
-    if replaced_reaction_ids is None:
-        replaced_reaction_ids = frozenset(
-            cast(str, edit["object_id"]) for edit in additions if edit.get("operation") == "replace"
-        )
     replacements = {
         edit["object_id"]: edit for edit in additions if edit["object_id"] in replaced_reaction_ids
     }
     renames = {
-        cast(str, edit["object_id"]): edit
-        for edit in additions
-        if edit.get("operation") == "rename"
+        edit["object_id"]: edit for edit in additions if edit["object_id"] in renamed_reaction_ids
     }
     for item in root["guard_profiles"]:
         profile = _record(
@@ -597,6 +583,7 @@ def restage_routine_reactions(
             (*edits, *(edit for edit in additions if edit.get("operation") == "add")),
             registry,
             semantic,
+            labels,
         )
     except StagingFailure as failure:
         if (failure.object_kind, failure.object_id) in {

@@ -17,6 +17,7 @@ from .change_set_snapshot import (
     snapshot_registry_ha,
     snapshot_registry_ha_with_persons,
 )
+from .reaction_resources import reaction_descriptor_labels
 from .startup import HAStartupRuntime
 
 
@@ -100,13 +101,17 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
             )
             registry = stage_change_set(decoded, snapshot)
             preview = (
-                stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
+                stage_change_set_preview(
+                    registry, layer5_edits=decoded.layer5_edits, labels=reaction_descriptor_labels()
+                )
                 if active is None
                 else stage_change_set_preview(
                     registry,
                     stored_layer5=cast(StoredLayerDefinition, active.records[3]),
+                    active=active,
                     layer5_edits=decoded.layer5_edits,
                     base_composed_generation_id=active.producers.manifest.composed_generation_id,
+                    labels=reaction_descriptor_labels(),
                 )
             )
             manifest = (

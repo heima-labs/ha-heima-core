@@ -1,5 +1,7 @@
 """Stage one complete composition candidate for change-set preview."""
 
+import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -15,8 +17,9 @@ from ..storage.sqlite_composed_generation import (
     StagedLayerRecord,
     stage_layer2_registry_record,
     stage_layer4_semantic_record,
+    stage_layer_record,
 )
-from .composed_impact import ComposedImpactRecord, stage_composed_impact
+from .composed_impact import ComposedImpactEntry, ComposedImpactRecord, stage_composed_impact
 from .composed_semantic_state_generation import (
     assemble_composed_semantic_state_generation,
 )
@@ -24,6 +27,7 @@ from .layer2_actuator_registrations import layer2_actuator_channel_registrations
 from .layer2_fusion_registrations import layer2_fusion_registrations
 from .layer2_sensor_registrations import layer2_sensor_registrations
 from .producer_staging import StaticStateClaim
+from .reaction_consumer_impact import compare_reaction_consumer_impacts
 from .reaction_decision_claims import reaction_decision_claims
 from .registry_candidate import RegistryCandidate
 from .routine_reaction_staging import restage_routine_reactions, stage_routine_reactions
@@ -31,6 +35,7 @@ from .semantic_casa_definition_staging import (
     SemanticInputBinding,
     SemanticResolverDefinition,
 )
+from .semantic_input_consumer_impact import compare_semantic_input_impacts
 from .semantic_state_generation_staging import stage_semantic_state_generation
 from .semantic_static_candidate import (
     StagedSemanticStaticCandidate,
@@ -49,9 +54,11 @@ class ChangeSetPreview:
     records: tuple[StagedLayerRecord, ...]
     impact: ComposedImpactRecord
     producers: PreparedStateProducerGeneration
-    layer5_edits: tuple[dict[str, object], ...] = ()
-    replaced_reaction_ids: frozenset[str] = frozenset()
-    removed_reaction_ids: frozenset[str] = frozenset()
+    labels: Mapping[str, Mapping[str, str]]
+    layer5_edits: tuple[dict[str, object], ...]
+    replaced_reaction_ids: frozenset[str]
+    removed_reaction_ids: frozenset[str]
+    renamed_reaction_ids: frozenset[str]
 
 
 CORE_OCCUPANCY_VERSIONS = {"room_occupancy": 1, "casa_occupancy": 1}
@@ -87,7 +94,10 @@ def core_occupancy_definitions(
 def stage_change_set_preview(
     registry: RegistryCandidate,
     *,
+    labels: Mapping[str, Mapping[str, str]],
+    active: ChangeSetPreview | None = None,
     manifest: ComposedGenerationManifest | None = None,
+    stored_impact: ComposedImpactRecord | None = None,
     layer5_edits: tuple[dict[str, object], ...] = (),
     stored_layer5: StoredLayerDefinition | None = None,
     base_composed_generation_id: str | None = None,
@@ -112,16 +122,46 @@ def stage_change_set_preview(
         for edit in layer5_edits
         if edit.get("object_kind") == "reaction" and edit.get("operation") == "remove"
     )
+    renamed_reaction_ids = frozenset(
+        str(edit["object_id"])
+        for edit in layer5_edits
+        if edit.get("object_kind") == "reaction" and edit.get("operation") == "rename"
+    )
+    impact_entries: tuple[ComposedImpactEntry, ...] = ()
+    if active is not None:
+        layer4_impacts = compare_semantic_input_impacts(
+            active.semantic, semantic, active.registry, registry
+        )
+        impact_entries = (
+            *layer4_impacts,
+            *compare_reaction_consumer_impacts(
+                active.records[3],
+                active.registry,
+                active.semantic,
+                registry,
+                semantic,
+                directly_edited_ids=(
+                    replaced_reaction_ids | removed_reaction_ids | renamed_reaction_ids
+                ),
+                impacted_layer4_ids=frozenset(entry.consumer_id for entry in layer4_impacts),
+            ),
+        )
     if stored_layer5 is None:
-        layer5 = stage_routine_reactions(layer5_edits, registry, semantic).record
+        layer5 = stage_routine_reactions(layer5_edits, registry, semantic, labels).record
+    elif not layer5_edits and any(
+        entry.layer == "layer5" and entry.classification == "breaking" for entry in impact_entries
+    ):
+        layer5 = stage_layer_record(stored_layer5.ref, json.loads(stored_layer5.definition_bytes))
     else:
         layer5 = restage_routine_reactions(
             stored_layer5,
             registry,
             semantic,
+            labels,
             layer5_edits,
             replaced_reaction_ids,
             removed_reaction_ids,
+            renamed_reaction_ids,
         ).record
     layer6 = stage_empty_layer_generation("layer6")
     records = (layer2, layer3, layer4, layer5, layer6)
@@ -131,7 +171,15 @@ def stage_change_set_preview(
         if manifest is not None
         else base_composed_generation_id
     )
-    impact = stage_composed_impact(base, refs, ())
+    impact = stage_composed_impact(base, refs, impact_entries)
+    if stored_impact is not None:
+        if manifest is None or stored_impact != stage_composed_impact(
+            stored_impact.base_composed_generation_id,
+            stored_impact.candidate_layers,
+            stored_impact.entries,
+        ):
+            raise ValueError("Stored impact record is not canonical")
+        impact = stored_impact
     composed_id = "composed-" + sha256(canonical_json_bytes(refs)).hexdigest()
     if manifest is None:
         manifest = ComposedGenerationManifest(
@@ -176,7 +224,9 @@ def stage_change_set_preview(
         records,
         impact,
         producers,
+        labels,
         layer5_edits,
         replaced_reaction_ids,
         removed_reaction_ids,
+        renamed_reaction_ids,
     )

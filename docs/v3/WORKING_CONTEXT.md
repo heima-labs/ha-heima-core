@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `9063fe4c`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `fd10b842`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-08
@@ -15,7 +15,44 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — S2b-3 done (2026-11-08)
+## Current slice — IMa checkpoint, incomplete (2026-11-08)
+
+IMa started after S2b-3 `05788e6a` and documentation HEAD `06c89c37`.
+Planning HEAD advanced to clean `fd10b842` (CA4-188). Measured 100 preview calls
+in 11 files and 13 Layer-5 staging calls in 4 files. The implementation now
+indexes existing Layer-4 bindings and Layer-5 guard profiles, Reaction trigger,
+guard and Actuator-channel bindings. It classifies `breaking` and
+`semantic_only`, excludes directly edited Reactions, persists the reviewed
+record atomically with the manifest, and restores it on restart. Descriptor
+labels load once at the HA adapter. Replacement, removal and rename ID sets
+are computed once. Non-Reaction `rename` is rejected with a typed error;
+CA4-188/S1–S6 have behavioral markers. Breaking Layer-5 apply is blocked
+before SQL until IMb can enact authority/job/fact invalidation; no IMb effects
+were started. See `testing/IMA_IMPACT_EVIDENCE.md`.
+
+**Remaining IMa behavior:** a change set that both breaks an active Layer-5
+dependency and edits Layer 5 can fail restaging before an impact preview.
+The invalidated active definitions need to remain archived while directly
+edited definitions validate against the candidate. This is a distinct staging
+behavior beyond the measured index/record work, so the AGENTS.md size rule
+ends this session at a verified checkpoint. No spec question is open. Next
+action in a fresh IMa-only chat: implement and test that combined restaging
+case, rerun V3/C-08 gates, update context and commit IMa completion. Do not
+start IMb in this chat. Unrelated `docs/assets/heima-avatar-kit/` is untouched.
+Checkpoint gates: 5,363 passed; Ruff format/check, mypy (312 files), economy,
+diff and CA4-188 coverage passed. C-08: 171/185 index mutants killed (8
+message-only, 1 no-op cast, 5 unselected); 16/24 SQL-record mutants killed
+(8 message-only). Typed rename errors have full-tuple table and payload fuzz
+tests. No live HA lab run for IMa.
+
+Spec digest (IMa): Layer 0 §4.7 indexes active consumer declarations against
+candidate producers, excludes directly edited objects, emits `breaking` for lost
+or changed bindings and `semantic_only` for changed upstream execution meaning;
+the record hashes base, candidate layer fingerprints and ordered entries. Any
+entry requires reviewed-fingerprint confirmation, while every commit checks base.
+Layer 5 §4.2 keeps authority for `semantic_only`; IMb owns invalidation effects.
+
+## Previous slice — S2b-3 done (2026-11-08)
 
 Reaction remove drops the Layer-5 catalog entry while retaining the durable root,
 configuration history and prior authority transitions. The same commit appends a
@@ -33,10 +70,6 @@ CA4-180/S5 remains informational (proposal/adoption UI in I9). C-08:
 546 selected mutants, 464 killed before triage; a surviving constant-hash
 mutant was killed by the added two-removal test. See
 `testing/S2B3_REACTION_REMOVAL_EVIDENCE.md`.
-
-Spec digest (IMa): Layer 0 §4.7 provides the dependency index and impact
-classification; Layer 5 §4.2 distinguishes `breaking` from `semantic_only` for
-Reaction consumers. See plan §IMa and recheck contract IDs before editing.
 
 ## Previous slice — S2b-2 done (2026-11-08)
 
@@ -135,48 +168,6 @@ mypy (309), economy and diff checks passed. CA4-136 coverage cites S1/S4/S5; S2/
 remain informational gaps for the reasons above. Mutmut on decoder and commit: 482 selected,
 438 killed, 34 message-only and 10 other survivors; changed-line survivors are two
 unreachable add-condition variants and two runtime-no-op `cast` variants. No spec question.
-
-## Previous slice — I6b-2 complete (2026-11-04)
-
-Seven D-I6-4 kinds have admin lists and first-start add forms in the Lit panel.
-The forms build full payloads, keep edits in the browser session and call
-`change_set/validate_edit`; the inspector places each typed error at its
-`field_path`, including nested fields, or at the form top. Reaction metadata
-comes from `reactions/descriptors`. Existing object addresses resolve through
-`objects/get`; the inspector shows identity. S1/S2 will make successor edits
-valid and expose editable existing definitions; I6c adds preview/apply and
-exit warning. See `testing/I6B2_FORMS_EVIDENCE.md` for scope and gates.
-
-Spec digest (I6b-2):
-- Layer 8 §5.1: stable section/type/id addresses; absent or forbidden object gets one notice.
-- Layer 8 §6.2 (`L8-CHANGE-SET`, depends on L0 §4.7): browser-session change set,
-  canonical edit order, one edit per object. RFC8785 fingerprint is needed by S1.
-- Each edit is validated immediately; error points to a payload field, null to form top.
-- Layer 8 §12: en/it resources, English fallback, `staging_error.<code>` with params.
-- Layer 8 §13: admin `objects/list|get` with generation; `reactions/descriptors`
-  supplies admin-direct descriptor fields; panel holds no duplicate descriptor.
-- D-I6-2/4: Node tests for pure mapping; forms only Room, Sensor, Actuator, Fusion,
-  Person, routine Reaction and guard profile. I6c owns preview/apply UI.
-
-Changed: `frontend/src/{panel,forms}.js`, `frontend/test/forms.test.js`, en/it
-resources, built bundle, this context and I6b-2 evidence. Node 12/12, Python
-5,187/5,187, Ruff, mypy (309), economy and diff checks passed. Isolated lab
-I6a panel acceptance passed: panels to both roles, bundle HTTP 200 and first-start
-session; no interactive browser form test. No specification question.
-
-**I6b-2r (Claude, 2026-11-04):** errors whose `field_path` has no rendered field now show at
-the form top (they were dropped and blocked staging silently); a Reaction draft carries its own
-descriptor (was always `descriptors[0]`). Open: interactive browser rendering of the forms has
-never run; the panel hard-codes guard-profile bindings, the Routine trigger and Actuator channel
-defaults because `reactions/descriptors` (CA4-182) does not carry them — spec gap awaiting the
-developer.
-
-**Spec coverage (CA4-185, from S1):** cite the slice's CA4 scenarios with
-`@pytest.mark.spec("CA4-<n>/S<k>")` and run `--coverage` (AGENTS.md gates); add an `ID` column to a
-touched CA4 table only through a planning commit by Claude. Informational for S1 and S2.
-
-**Approved order:**
-S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e → CF → I7.
 
 ## Relevant decisions and limits
 

@@ -42,6 +42,13 @@ def prepare_composed_generation_schema(connection: Connection) -> None:
             effective_at TEXT NOT NULL
         ) STRICT"""
     ).close()
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS composed_impacts_v1 (
+            composed_generation_id TEXT PRIMARY KEY,
+            impact_bytes BLOB NOT NULL,
+            FOREIGN KEY(composed_generation_id) REFERENCES composed_generations_v1(composed_generation_id)
+        ) STRICT"""
+    ).close()
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -149,14 +156,34 @@ class ConfirmedComposedGenerationWrite:
             (self.write.manifest.composed_generation_id,),
         ).fetchone()
         if existing is not None:
-            return self.write(connection)
+            result = self.write(connection)
+            self._persist_impact(connection, result)
+            return result
         latest = connection.execute(
             "SELECT composed_generation_id FROM composed_generations_v1 ORDER BY sequence DESC LIMIT 1"
         ).fetchone()
         validate_composed_impact_confirmation(
             None if latest is None else latest[0], self.impact, self.reviewed_fingerprint
         )
-        return self.write(connection)
+        result = self.write(connection)
+        self._persist_impact(connection, result)
+        return result
+
+    def _persist_impact(
+        self, connection: Connection, result: ComposedGenerationWriteResult
+    ) -> None:
+        encoded = canonical_json_bytes(self.impact)
+        prior = connection.execute(
+            "SELECT impact_bytes FROM composed_impacts_v1 WHERE composed_generation_id = ?",
+            (result.manifest.composed_generation_id,),
+        ).fetchone()
+        if prior is None:
+            connection.execute(
+                "INSERT INTO composed_impacts_v1 (composed_generation_id, impact_bytes) VALUES (?, ?)",
+                (result.manifest.composed_generation_id, encoded),
+            ).close()
+        elif prior[0] != encoded:
+            raise ValueError("Composed impact record differs from prior commit")
 
 
 @dataclass(frozen=True, slots=True)

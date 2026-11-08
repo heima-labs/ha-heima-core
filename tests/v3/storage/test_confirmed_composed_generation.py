@@ -8,6 +8,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.generations import (
     ComposedGenerationManifest,
 )
@@ -37,6 +38,11 @@ def test_matching_review_commits_once_and_exact_replay_is_noop(tmp_path):
         operation = ConfirmedComposedGenerationWrite(write, impact, impact.fingerprint)
         assert writer.run(operation).inserted
         assert not writer.run(operation).inserted
+        with sqlite3.connect(tmp_path / "v3.sqlite3") as connection:
+            assert connection.execute(
+                "SELECT impact_bytes FROM composed_impacts_v1 WHERE composed_generation_id = ?",
+                (write.manifest.composed_generation_id,),
+            ).fetchone() == (canonical_json_bytes(impact),)
     finally:
         writer.close()
 
@@ -55,6 +61,7 @@ def test_missing_or_wrong_review_leaves_no_manifest_or_layer_records(tmp_path, r
     with sqlite3.connect(path) as connection:
         assert connection.execute("SELECT count(*) FROM composed_generations_v1").fetchone() == (0,)
         assert connection.execute("SELECT count(*) FROM layer_generations_v1").fetchone() == (0,)
+        assert connection.execute("SELECT count(*) FROM composed_impacts_v1").fetchone() == (0,)
 
 
 def test_stale_base_rejects_before_writing_a_second_composition(tmp_path):

@@ -3,15 +3,13 @@
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
 from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.reaction_authority import FrozenReactionAuthorityView, ReactionMode
-from ...runtime.reaction_descriptor_labels import validate_reaction_descriptor_labels
 from ...runtime.reaction_presentation import render_reaction_name
 from ...runtime.routine_decision import load_routine_plans
+from .reaction_resources import reaction_descriptor_labels
 
-_RESOURCE_DIR = Path(__file__).resolve().parents[2] / "resources"
 _MODE_STATES = {
     "notification_only": "trial",
     "authorized_awaiting_household_consent": "awaiting_consent",
@@ -48,11 +46,7 @@ class ReactionAutomationFeed:
         self._fingerprint: str | None = None
         self._catalog_listeners: set[Callable[[], None]] = set()
         self._state_listeners: set[Callable[[str], None]] = set()
-        resources = {
-            locale: json.loads((_RESOURCE_DIR / f"{locale}.json").read_text())
-            for locale in ("en", "it")
-        }
-        self.labels = validate_reaction_descriptor_labels(("routine.actuation_bundle",), resources)
+        self.labels = reaction_descriptor_labels()
 
     def listen_catalog(self, listener: Callable[[], None]) -> Callable[[], None]:
         self._catalog_listeners.add(listener)

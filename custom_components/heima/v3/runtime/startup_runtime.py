@@ -200,6 +200,11 @@ class StartupRuntimeCore:
                 validate_composed_impact_confirmation(
                     base_composed_generation_id, preview.impact, reviewed_fingerprint
                 )
+                if any(
+                    entry.layer == "layer5" and entry.classification == "breaking"
+                    for entry in preview.impact.entries
+                ):
+                    raise ValueError("Affected Reaction cannot be committed")
                 current_persons = {
                     person.ha_person_id: person for person in active.registry.persons.persons
                 }
@@ -228,7 +233,9 @@ class StartupRuntimeCore:
                     preview.registry,
                     manifest=manifest,
                     stored_layer5=cast(StoredLayerDefinition, active.records[3]),
+                    active=active,
                     layer5_edits=preview.layer5_edits,
+                    labels=preview.labels,
                 )
                 added_ids = frozenset(
                     (cast(str, edit["object_kind"]), cast(str, edit["object_id"]))
@@ -383,7 +390,10 @@ class StartupRuntimeCore:
                     format_instant(datetime.now(UTC)),
                 )
                 committed = stage_change_set_preview(
-                    preview.registry, manifest=manifest, layer5_edits=preview.layer5_edits
+                    preview.registry,
+                    manifest=manifest,
+                    layer5_edits=preview.layer5_edits,
+                    labels=preview.labels,
                 )
                 operation = ConfirmedComposedGenerationWrite(
                     ComposedGenerationWrite(

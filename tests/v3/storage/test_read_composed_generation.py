@@ -16,6 +16,7 @@ from custom_components.heima.v3.contracts.generations import (
     LayerGenerationRef,
 )
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
+from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
 from custom_components.heima.v3.storage.read_composed_generation import (
     read_latest_composed_generation,
 )
@@ -48,7 +49,7 @@ def _manifest(version=1, *, parent=None):
         f"composed-{version}",
         parent,
         refs,
-        "impact",
+        stage_composed_impact(parent, refs, ()).fingerprint,
         (),
         "system",
         EvidenceInstant(f"2026-10-18T12:00:{version:02d}.000000+00:00"),
@@ -84,6 +85,22 @@ def test_empty_history_has_no_candidate(tmp_path):
     path = tmp_path / "v3.sqlite3"
     _write(path, versions=0)
     assert _read(path) is None
+
+
+def test_persisted_impact_record_rejects_tampered_fingerprint(tmp_path):
+    path = tmp_path / "impact-tamper.sqlite3"
+    _write(path)
+    manifest = _manifest()
+    impact = stage_composed_impact(None, manifest.layers, ())
+    encoded = json.loads(canonical_json_bytes(impact))
+    encoded["fingerprint"] = "0" * 64
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "INSERT INTO composed_impacts_v1 (composed_generation_id, impact_bytes) VALUES (?, ?)",
+            (manifest.composed_generation_id, canonical_json_bytes(encoded)),
+        )
+    with pytest.raises(ValueError, match="fingerprint differs from record"):
+        _read(path)
 
 
 @given(versions=st.integers(min_value=1, max_value=5))

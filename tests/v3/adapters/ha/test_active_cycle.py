@@ -14,6 +14,7 @@ from custom_components.heima.v3.adapters.ha import active_cycle
 from custom_components.heima.v3.adapters.ha.active_cycle import (
     HAActiveCycle,
 )
+from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
@@ -123,6 +124,7 @@ async def _commit_added_sensor(runtime):
         ),
         stored_layer5=active.records[3],
         base_composed_generation_id=base,
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_successor(
         preview,
@@ -141,7 +143,8 @@ async def test_successor_commit_discards_incompatible_durable_recovery_target(tm
     runtime = await start_ha_runtime(path)
     states = _states()
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     try:
         await runtime.commit_first_start(
@@ -223,6 +226,7 @@ def _replacement_preview(active, kind, changes):
         ),
         stored_layer5=active.records[3],
         base_composed_generation_id=request["base_composed_generation_id"],
+        labels=reaction_descriptor_labels(),
     )
 
 
@@ -236,7 +240,8 @@ def _recorded_facts(path):
 
 def test_every_active_loss_stream_ref_uses_its_exact_stream_identity():
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=_states())
+        stage_first_start_change_set(_change_set(), area_names={}, states=_states()),
+        labels=reaction_descriptor_labels(),
     )
     bindings = build_active_cycle_configuration(preview).bindings
     assert len({binding.stream_ref for binding in bindings}) == len(bindings)
@@ -282,7 +287,8 @@ async def test_first_tracked_person_keeps_presence_stream_ref_across_swap_and_re
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         first,
@@ -332,6 +338,7 @@ async def test_first_tracked_person_keeps_presence_stream_ref_across_swap_and_re
             ),
             stored_layer5=active.records[3],
             base_composed_generation_id=request["base_composed_generation_id"],
+            labels=reaction_descriptor_labels(),
         )
         await runtime.commit_successor(
             successor,
@@ -397,6 +404,7 @@ async def _commit_terminal_successor(runtime, edits, operation_id):
         ),
         stored_layer5=active.records[3],
         base_composed_generation_id=base,
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_successor(
         preview,
@@ -419,7 +427,8 @@ async def test_removed_sensor_and_actuator_channels_write_one_predecessor_termin
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         first,
@@ -485,7 +494,8 @@ async def test_relocated_sensor_uses_new_stream_and_terminals_old_address(tmp_pa
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         first,
@@ -555,10 +565,12 @@ async def test_relocated_sensor_uses_new_stream_and_terminals_old_address(tmp_pa
 @pytest.mark.spec("CA4-186/S4")
 def test_removed_state_resolver_claim_uses_predecessor_source():
     old = stage_change_set_preview(
-        stage_first_start_change_set(_physical_room_change_set(), area_names={}, states=_states())
+        stage_first_start_change_set(_physical_room_change_set(), area_names={}, states=_states()),
+        labels=reaction_descriptor_labels(),
     )
     new = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=_states())
+        stage_first_start_change_set(_change_set(), area_names={}, states=_states()),
+        labels=reaction_descriptor_labels(),
     )
     resolver = old.semantic.state_claims[0]
     key = state_identity_key(resolver.fact_type, resolver.where)
@@ -624,7 +636,8 @@ async def test_removed_fusion_terminal_keeps_last_route_and_predecessor_fingerpr
         stage_change_set(
             decoded,
             RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
-        )
+        ),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         first,
@@ -678,7 +691,8 @@ async def test_restart_reconciles_available_orphan_once(tmp_path):
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         first,
@@ -767,7 +781,8 @@ async def test_bootstrap_terminals_code_invalidated_resolver_without_value_decod
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         first,
@@ -864,7 +879,8 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
         stage_change_set(
             decoded,
             RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
-        )
+        ),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         first,
@@ -1084,7 +1100,8 @@ async def test_swap_force_writes_sensor_and_transitive_fusion_once(tmp_path, mon
     preview = stage_change_set_preview(
         stage_change_set(
             decoded, RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"})
-        )
+        ),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -1148,7 +1165,8 @@ async def test_swap_reasserts_changed_actuator_channel_once(tmp_path, edge_at_sw
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -1196,7 +1214,8 @@ async def test_untracked_presence_writes_at_activation_and_restart(tmp_path, cap
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -1253,7 +1272,8 @@ async def test_queued_deadline_popped_before_swap_is_not_delivered(tmp_path, mon
     runtime = await start_ha_runtime(tmp_path / "popped-deadline.sqlite3")
     states = _states()
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         first,
@@ -1303,7 +1323,8 @@ async def test_composition_swap_rebuilds_casa_episode_owner(tmp_path):
     preview = stage_change_set_preview(
         stage_first_start_change_set(
             _physical_room_and_casa_change_set(), area_names={}, states=states
-        )
+        ),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -1372,7 +1393,8 @@ async def test_successor_commit_and_swap_wait_for_cycle_boundary(tmp_path, monke
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         first,
@@ -1454,7 +1476,8 @@ async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, mon
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -1539,7 +1562,8 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
     preview = stage_change_set_preview(
         stage_first_start_change_set(
             _physical_room_and_casa_change_set(), area_names={}, states=states
-        )
+        ),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -1645,7 +1669,8 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
     motion.state = "on"
     motion.last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_physical_room_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_physical_room_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -1715,7 +1740,8 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -1793,7 +1819,7 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path, m
         decoded,
         RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
     )
-    preview = stage_change_set_preview(candidate)
+    preview = stage_change_set_preview(candidate, labels=reaction_descriptor_labels())
     await runtime.commit_first_start(
         preview,
         actor_ref="admin",
@@ -1876,7 +1902,7 @@ async def test_fusion_elapsed_deadline_recomputes_without_ha_read(tmp_path, monk
         decoded,
         RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
     )
-    preview = stage_change_set_preview(candidate)
+    preview = stage_change_set_preview(candidate, labels=reaction_descriptor_labels())
     await runtime.commit_first_start(
         preview,
         actor_ref="admin",
@@ -1919,7 +1945,8 @@ async def test_light_channel_edges_are_persisted_with_ca4_166_provenance(tmp_pat
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -1995,7 +2022,8 @@ async def test_observation_only_actuator_without_channel_does_not_need_manual_st
         "channels"
     ] = []
     preview = stage_change_set_preview(
-        stage_first_start_change_set(edits, area_names={}, states=states)
+        stage_first_start_change_set(edits, area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2029,7 +2057,8 @@ async def test_unreadable_channel_is_counted_and_does_not_hold_process_gap_open(
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     states.get("light.lamp").state = "unavailable"
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2070,7 +2099,7 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     candidate = stage_first_start_change_set(_change_set(), area_names={}, states=states)
     runtime = await start_ha_runtime(path)
-    preview = stage_change_set_preview(candidate)
+    preview = stage_change_set_preview(candidate, labels=reaction_descriptor_labels())
     await runtime.commit_first_start(
         preview,
         actor_ref="admin",
@@ -2095,7 +2124,9 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
         assert before == [(None,), (1,)]
         assert restarted.stored_composition is not None
         restored = stage_change_set_preview(
-            candidate, manifest=restarted.stored_composition.manifest
+            candidate,
+            manifest=restarted.stored_composition.manifest,
+            labels=reaction_descriptor_labels(),
         )
         restarted.install_restaged_composition(restored)
         second = HAActiveCycle(
@@ -2127,7 +2158,8 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2192,7 +2224,8 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2239,7 +2272,9 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
         assert restarted.stored_composition is not None
         candidate = stage_first_start_change_set(_change_set(), area_names={}, states=states)
         restored = stage_change_set_preview(
-            candidate, manifest=restarted.stored_composition.manifest
+            candidate,
+            manifest=restarted.stored_composition.manifest,
+            labels=reaction_descriptor_labels(),
         )
         restarted.install_restaged_composition(restored)
         recovered = HAActiveCycle(
@@ -2272,7 +2307,7 @@ async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path
         replace(decoded, definitions=replace(decoded.definitions, fusions=(rule,))),
         RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
     )
-    preview = stage_change_set_preview(candidate)
+    preview = stage_change_set_preview(candidate, labels=reaction_descriptor_labels())
     await runtime.commit_first_start(
         preview,
         actor_ref="admin",
@@ -2308,7 +2343,8 @@ async def test_recovery_baseline_waits_for_space_without_new_queue_loss(tmp_path
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2364,7 +2400,7 @@ async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     candidate = stage_first_start_change_set(_change_set(), area_names={}, states=states)
     runtime = await start_ha_runtime(path)
-    preview = stage_change_set_preview(candidate)
+    preview = stage_change_set_preview(candidate, labels=reaction_descriptor_labels())
     await runtime.commit_first_start(
         preview,
         actor_ref="admin",
@@ -2387,7 +2423,9 @@ async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
         original_epoch = restarted.open_global_epoch[0]
         assert restarted.stored_composition is not None
         restored = stage_change_set_preview(
-            candidate, manifest=restarted.stored_composition.manifest
+            candidate,
+            manifest=restarted.stored_composition.manifest,
+            labels=reaction_descriptor_labels(),
         )
         restarted.install_restaged_composition(restored)
         second = HAActiveCycle(
@@ -2425,7 +2463,8 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2497,7 +2536,8 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(tmp_path
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2575,7 +2615,8 @@ async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(tmp_p
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2644,7 +2685,8 @@ async def test_interrupted_global_close_settles_and_blocks_reentry(tmp_path, mon
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2696,7 +2738,8 @@ async def test_active_sensor_diagnostic_reaches_ha_log(tmp_path, monkeypatch, ca
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2727,7 +2770,8 @@ async def test_failed_ha_read_aborts_cycle_and_blocks_reentry(tmp_path, monkeypa
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2762,7 +2806,8 @@ async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(tmp_path, 
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2812,7 +2857,8 @@ async def test_closed_cycle_cannot_write_again(tmp_path):
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2840,7 +2886,8 @@ async def test_clock_gap_boundaries_are_durable_before_changed_cycle_batch(tmp_p
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2887,7 +2934,8 @@ async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, mon
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -2972,7 +3020,8 @@ async def test_active_periodic_clock_advances_accounted_watermark(tmp_path, monk
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -3011,7 +3060,8 @@ async def test_periodic_watermark_inventory_uses_owner_generation(tmp_path):
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -3052,7 +3102,8 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -3096,7 +3147,8 @@ async def test_interrupted_clock_boundary_settles_before_blocking(tmp_path, monk
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -3159,7 +3211,8 @@ async def test_replacement_owner_inherits_closed_process_interruption(tmp_path):
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,

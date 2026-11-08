@@ -13,6 +13,7 @@ from .change_set_snapshot import (
     snapshot_registry_ha,
     snapshot_registry_ha_with_persons,
 )
+from .reaction_resources import reaction_descriptor_labels
 from .startup import HAStartupRuntime
 
 
@@ -77,13 +78,17 @@ def register_validate_edit_websocket(hass: _Hass, runtime: HAStartupRuntime) -> 
             )
             registry = stage_change_set(decoded, snapshot)
             if active is None:
-                stage_change_set_preview(registry, layer5_edits=decoded.layer5_edits)
+                stage_change_set_preview(
+                    registry, layer5_edits=decoded.layer5_edits, labels=reaction_descriptor_labels()
+                )
             else:
                 stage_change_set_preview(
                     registry,
                     stored_layer5=cast(StoredLayerDefinition, active.records[3]),
+                    active=active,
                     layer5_edits=decoded.layer5_edits,
                     base_composed_generation_id=active.producers.manifest.composed_generation_id,
+                    labels=reaction_descriptor_labels(),
                 )
         except StaleChangeSetBase as stale:
             connection.send_error(message["id"], "conflict", str(stale))

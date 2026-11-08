@@ -16,6 +16,7 @@ from hypothesis import strategies as st
 from custom_components.heima.v3.adapters.ha import change_set_snapshot
 from custom_components.heima.v3.adapters.ha.active_cycle import HAActiveCycle
 from custom_components.heima.v3.adapters.ha.reaction_entities import ReactionAutomationFeed
+from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from custom_components.heima.v3.adapters.ha.restart_composition import (
     restage_first_start_composition,
 )
@@ -29,8 +30,12 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     fingerprint_change_set,
     stage_change_set,
 )
+from custom_components.heima.v3.runtime.composed_impact import validate_composed_impact_confirmation
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.reaction_authority import ReactionAuthorityRequest
+from custom_components.heima.v3.runtime.reaction_consumer_impact import (
+    compare_reaction_consumer_impacts,
+)
 from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
     project_registry_definition,
 )
@@ -55,6 +60,7 @@ from tests.v3.live_ha.i3_prepare_composition import change_set as lab_change_set
 from tests.v3.support.no_bus_control import NoBusControlIngress
 
 
+@pytest.mark.spec("CA4-188/S1")
 @pytest.mark.asyncio
 async def test_reaction_rename_preserves_configuration_authority_and_catalog(tmp_path):
     source = _routine_change_set()
@@ -197,13 +203,23 @@ def test_reaction_old_archive_without_name_restages_unchanged_then_renames():
     stored = StoredLayerDefinition(
         LayerGenerationRef("layer5", f"layer5-{digest}", digest), encoded
     )
-    unchanged = restage_routine_reactions(stored, base.registry, base.semantic)
+    unchanged = restage_routine_reactions(
+        stored,
+        base.registry,
+        base.semantic,
+        reaction_descriptor_labels(),
+        (),
+        frozenset(),
+        frozenset(),
+        frozenset(),
+    )
     assert unchanged.record.definition_bytes == encoded
     assert unchanged.reaction_ids == ("living_lights",)
     renamed = restage_routine_reactions(
         stored,
         base.registry,
         base.semantic,
+        reaction_descriptor_labels(),
         (
             {
                 "object_kind": "reaction",
@@ -212,6 +228,9 @@ def test_reaction_old_archive_without_name_restages_unchanged_then_renames():
                 "payload": {"display_name": "Living lights"},
             },
         ),
+        frozenset(),
+        frozenset(),
+        frozenset({"living_lights"}),
     )
     current = json.loads(renamed.record.definition_bytes)["definitions"][0]
     assert current["display_name"] == "Living lights"
@@ -236,14 +255,30 @@ def test_reaction_generation_survives_unrelated_layer5_add_after_revalidation():
     base = _stage_routine(source)
     replacement = _layer5_replace_reaction(base, "living_lights")
     replaced = restage_routine_reactions(
-        base.records[3], base.registry, base.semantic, (replacement,)
+        base.records[3],
+        base.registry,
+        base.semantic,
+        reaction_descriptor_labels(),
+        (replacement,),
+        frozenset({"living_lights"}),
+        frozenset(),
+        frozenset(),
     )
     old = json.loads(replaced.record.definition_bytes)["definitions"][0]
     extra = _layer5_add(
         next(edit for edit in source["edits"] if edit["object_kind"] == "guard_profile"),
         "extra_profile",
     )
-    added = restage_routine_reactions(replaced.record, base.registry, base.semantic, (extra,))
+    added = restage_routine_reactions(
+        replaced.record,
+        base.registry,
+        base.semantic,
+        reaction_descriptor_labels(),
+        (extra,),
+        frozenset(),
+        frozenset(),
+        frozenset(),
+    )
     current = json.loads(added.record.definition_bytes)["definitions"][0]
     assert current["configuration_generation_id"] == old["configuration_generation_id"]
 
@@ -324,7 +359,8 @@ def _base():
         item for item in original["edits"] if item["object_kind"] not in ("actuator", "opening")
     ]
     return stage_change_set_preview(
-        stage_first_start_change_set(original, area_names={}, states=_states())
+        stage_first_start_change_set(original, area_names={}, states=_states()),
+        labels=reaction_descriptor_labels(),
     ), original
 
 
@@ -352,6 +388,516 @@ def _layer5_rename_reaction(active, reaction_id, display_name):
         "expected_fingerprint": sha256(canonical_json_bytes(definition)).hexdigest(),
         "payload": {"display_name": display_name},
     }
+
+
+@pytest.mark.spec("CA4-188/S2")
+def test_reaction_rename_to_composed_name_keeps_configuration():
+    source = _routine_change_set()
+    next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")["payload"][
+        "display_name"
+    ] = "Explicit"
+    base = _stage_routine(source)
+    before = json.loads(base.records[3].definition_bytes)["definitions"][0]
+    _request, candidate = _successor_layer5(
+        base, [_layer5_rename_reaction(base, "living_lights", None)]
+    )
+    after = json.loads(candidate.records[3].definition_bytes)["definitions"][0]
+    assert after["display_name"] is None
+    assert after["configuration"] == before["configuration"]
+    assert after["plan_fingerprint"] == before["plan_fingerprint"]
+    assert candidate.impact.entries == ()
+
+
+@pytest.mark.spec("CA4-188/S3")
+def test_reaction_revalidation_with_rename_creates_successor_configuration():
+    base = _stage_routine(_routine_change_set())
+    edit = _layer5_replace_reaction(base, "living_lights")
+    edit["payload"]["display_name"] = "Renamed and revalidated"
+    _request, candidate = _successor_layer5(base, [edit])
+    before = json.loads(base.records[3].definition_bytes)["definitions"][0]
+    after = json.loads(candidate.records[3].definition_bytes)["definitions"][0]
+    assert after["display_name"] == "Renamed and revalidated"
+    assert after["configuration_generation_id"] != before.get("configuration_generation_id")
+    assert after["execution_mode"] == "notification_only"
+
+
+@pytest.mark.spec("CA4-188/S5")
+def test_reaction_rename_stale_fingerprint_conflicts():
+    base = _stage_routine(_routine_change_set())
+    edit = {
+        **_layer5_rename_reaction(base, "living_lights", "New"),
+        "expected_fingerprint": "stale",
+    }
+    _layer5_error(
+        lambda: _successor_layer5(base, [edit]),
+        edit,
+        "conflict",
+        "/expected_fingerprint",
+        {},
+    )
+
+
+@pytest.mark.spec("CA4-188/S6")
+def test_reaction_rename_duplicate_explicit_name_is_rejected():
+    source = _routine_change_set()
+    first = next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")
+    first["payload"]["display_name"] = "First"
+    source["edits"].append(_layer5_add(first, "second_lights"))
+    source["edits"][-1]["payload"]["display_name"] = "Second"
+    source["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    base = _stage_routine(source)
+    edit = _layer5_rename_reaction(base, "second_lights", "FIRST")
+    _layer5_error(
+        lambda: _successor_layer5(base, [edit]),
+        edit,
+        "duplicate",
+        "/display_name",
+        {},
+    )
+
+
+@pytest.mark.spec("CA4-188/S4")
+@pytest.mark.parametrize("kind", ("room", "sensor", "fusion_rule", "actuator", "person"))
+def test_rename_rejects_every_non_reaction_kind_with_typed_identity(kind):
+    base, original = _base()
+    edit = {
+        "owner_layer": "layer2",
+        "object_kind": kind,
+        "object_id": "object",
+        "operation": "rename",
+        "expected_fingerprint": None,
+        "payload": None,
+    }
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    with pytest.raises(StagingFailure) as caught:
+        decode_successor_change_set(request, base)
+    assert (
+        caught.value.code,
+        caught.value.field_path,
+        caught.value.params,
+        caught.value.owner_layer,
+        caught.value.object_kind,
+        caught.value.object_id,
+    ) == ("unsupported", "/operation", {}, "layer2", kind, "object")
+
+
+@settings(max_examples=20, derandomize=True)
+@given(
+    st.sampled_from(("room", "sensor", "fusion_rule", "actuator", "person")),
+    st.one_of(st.none(), st.dictionaries(st.text(max_size=8), st.integers(), max_size=4)),
+)
+def test_non_reaction_rename_payload_fuzz_keeps_operation_pointer(kind, payload):
+    base, _original = _base()
+    edit = {
+        "owner_layer": "layer2",
+        "object_kind": kind,
+        "object_id": "object",
+        "operation": "rename",
+        "expected_fingerprint": None,
+        "payload": payload,
+    }
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    with pytest.raises(StagingFailure) as caught:
+        decode_successor_change_set(request, base)
+    assert (
+        caught.value.code,
+        caught.value.field_path,
+        caught.value.params,
+        caught.value.owner_layer,
+        caught.value.object_kind,
+        caught.value.object_id,
+    ) == ("unsupported", "/operation", {}, "layer2", kind, "object")
+
+
+def _breaking_reaction_preview():
+    source = _routine_change_set()
+    base = _stage_routine(source)
+    actuator = base.registry.actuators.by_id["lamp"]
+    edit = {
+        "owner_layer": "layer2",
+        "object_kind": "actuator",
+        "object_id": "lamp",
+        "operation": "remove",
+        "expected_fingerprint": sha256(
+            canonical_json_bytes(project_registry_definition(actuator))
+        ).hexdigest(),
+        "payload": None,
+    }
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    candidate = stage_change_set_preview(
+        _stage(decode_successor_change_set(request, base)),
+        labels=reaction_descriptor_labels(),
+        active=base,
+        stored_layer5=base.records[3],
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+    return source, base, request, candidate
+
+
+def _preview_after_layer2_removals(base, *targets):
+    inventories = {
+        "fusion_rule": base.registry.fusions.by_id,
+        "actuator": base.registry.actuators.by_id,
+    }
+    edits = [
+        {
+            "owner_layer": "layer2",
+            "object_kind": kind,
+            "object_id": object_id,
+            "operation": "remove",
+            "expected_fingerprint": sha256(
+                canonical_json_bytes(project_registry_definition(inventories[kind][object_id]))
+            ).hexdigest(),
+            "payload": None,
+        }
+        for kind, object_id in targets
+    ]
+    edits.sort(key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"]))
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": edits,
+    }
+    return stage_change_set_preview(
+        _stage(decode_successor_change_set(request, base)),
+        labels=reaction_descriptor_labels(),
+        active=base,
+        stored_layer5=base.records[3],
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("targets", "cause"),
+    [
+        (("fusion_rule", "living_physical"), "trigger"),
+        (("fusion_rule", "casa_physical"), "guard"),
+        (("actuator", "lamp"), "channel:lamp:on_off"),
+    ],
+)
+def test_reaction_dependency_index_identifies_exact_breaking_cause(targets, cause):
+    base = _stage_routine(_routine_change_set())
+    preview = _preview_after_layer2_removals(base, targets)
+    reaction_entry = next(
+        entry for entry in preview.impact.entries if entry.consumer_id == "living_lights"
+    )
+    assert (reaction_entry.consumer_id, reaction_entry.classification, reaction_entry.cause) == (
+        "living_lights",
+        "breaking",
+        cause,
+    )
+    if cause == "guard":
+        assert any(
+            entry.consumer_id == "guard_profile:living_occupancy"
+            and entry.classification == "breaking"
+            and entry.cause == "occupancy guard"
+            for entry in preview.impact.entries
+        )
+
+
+def test_reaction_dependency_index_orders_multiple_causes():
+    base = _stage_routine(_routine_change_set())
+    preview = _preview_after_layer2_removals(
+        base,
+        ("fusion_rule", "living_physical"),
+        ("fusion_rule", "casa_physical"),
+        ("actuator", "lamp"),
+    )
+    reaction_entry = next(
+        entry for entry in preview.impact.entries if entry.consumer_id == "living_lights"
+    )
+    assert reaction_entry.classification == "breaking"
+    assert json.loads(reaction_entry.cause) == ["channel:lamp:on_off", "guard", "trigger"]
+
+
+def test_reaction_dependency_index_skips_direct_edit_but_keeps_next_consumer():
+    source = _routine_change_set()
+    first = next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")
+    first["payload"]["display_name"] = "First"
+    source["edits"].append(_layer5_add(first, "second_lights"))
+    source["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    base = _stage_routine(source)
+    candidate = _preview_after_layer2_removals(base, ("actuator", "lamp"))
+    entries = compare_reaction_consumer_impacts(
+        base.records[3],
+        base.registry,
+        base.semantic,
+        candidate.registry,
+        candidate.semantic,
+        directly_edited_ids=frozenset({"living_lights"}),
+        impacted_layer4_ids=frozenset(),
+    )
+    assert [(entry.consumer_id, entry.cause) for entry in entries] == [
+        ("second_lights", "channel:lamp:on_off")
+    ]
+
+
+@settings(max_examples=8, derandomize=True)
+@given(st.sets(st.sampled_from(("living_lights", "second_lights"))))
+def test_reaction_impact_excludes_exactly_directly_edited_consumers(edited):
+    source = _routine_change_set()
+    first = next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")
+    first["payload"]["display_name"] = "First"
+    source["edits"].append(_layer5_add(first, "second_lights"))
+    source["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    base = _stage_routine(source)
+    candidate = _preview_after_layer2_removals(base, ("actuator", "lamp"))
+    entries = compare_reaction_consumer_impacts(
+        base.records[3],
+        base.registry,
+        base.semantic,
+        candidate.registry,
+        candidate.semantic,
+        directly_edited_ids=frozenset(edited),
+        impacted_layer4_ids=frozenset(),
+    )
+    assert {entry.consumer_id for entry in entries} == {"living_lights", "second_lights"} - edited
+    assert all(entry.classification == "breaking" for entry in entries)
+
+
+@pytest.mark.parametrize(
+    ("change", "classification"),
+    [
+        ({"channels": []}, "breaking"),
+        ({"hold_duration": None}, "breaking"),
+        ({"where": {"scope": "room", "room_id": "other"}}, "breaking"),
+        ({"hold_duration": 900}, "semantic_only"),
+    ],
+)
+def test_reaction_channel_dependency_decision_table(change, classification):
+    source = _routine_change_set()
+    if "where" in change:
+        room = copy.deepcopy(
+            next(edit for edit in source["edits"] if edit["object_kind"] == "room")
+        )
+        room["object_id"] = room["payload"]["room_id"] = "other"
+        room["payload"]["display_name"] = "Other"
+        source["edits"].append(room)
+        source["edits"].sort(
+            key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+        )
+    base = _stage_routine(source)
+    actuator = base.registry.actuators.by_id["lamp"]
+    payload = copy.deepcopy(
+        next(edit["payload"] for edit in source["edits"] if edit["object_kind"] == "actuator")
+    )
+    payload.update(change)
+    edit = {
+        "owner_layer": "layer2",
+        "object_kind": "actuator",
+        "object_id": "lamp",
+        "operation": "replace",
+        "expected_fingerprint": sha256(
+            canonical_json_bytes(project_registry_definition(actuator))
+        ).hexdigest(),
+        "payload": payload,
+    }
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    preview = stage_change_set_preview(
+        _stage(decode_successor_change_set(request, base)),
+        labels=reaction_descriptor_labels(),
+        active=base,
+        stored_layer5=base.records[3],
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+    entry = next(entry for entry in preview.impact.entries if entry.layer == "layer5")
+    assert (entry.classification, entry.cause) == (classification, "channel:lamp:on_off")
+
+
+def test_reaction_channel_removal_is_breaking_and_requires_exact_confirmation():
+    _source, _base, request, candidate = _breaking_reaction_preview()
+    assert [
+        (entry.layer, entry.consumer_id, entry.classification) for entry in candidate.impact.entries
+    ] == [("layer5", "living_lights", "breaking")]
+    assert candidate.impact.requires_confirmation
+    with pytest.raises(ValueError, match="requires administrator confirmation"):
+        validate_composed_impact_confirmation(
+            request["base_composed_generation_id"], candidate.impact, None
+        )
+    with pytest.raises(ValueError, match="fingerprint differs"):
+        validate_composed_impact_confirmation(
+            request["base_composed_generation_id"], candidate.impact, "stale"
+        )
+    validate_composed_impact_confirmation(
+        request["base_composed_generation_id"], candidate.impact, candidate.impact.fingerprint
+    )
+
+
+@pytest.mark.asyncio
+async def test_breaking_reaction_preview_cannot_activate_before_invalidation_owner(tmp_path):
+    source, base, request, candidate = _breaking_reaction_preview()
+    runtime = await start_ha_runtime(tmp_path / "breaking-reaction.sqlite3")
+    try:
+        first = await runtime.commit_first_start(
+            base,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint=fingerprint_change_set(source),
+            reviewed_fingerprint=base.impact.fingerprint,
+        )
+        request = {**request, "base_composed_generation_id": first.composed_generation_id}
+        active = runtime.active_composition
+        candidate = stage_change_set_preview(
+            _stage(decode_successor_change_set(request, active)),
+            labels=reaction_descriptor_labels(),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=first.composed_generation_id,
+        )
+        with pytest.raises(ValueError, match="Affected Reaction cannot be committed"):
+            await runtime.commit_successor(
+                candidate,
+                base_composed_generation_id=request["base_composed_generation_id"],
+                actor_ref="admin",
+                operation_id="remove-channel",
+                change_set_fingerprint=fingerprint_change_set(request),
+                reviewed_fingerprint=candidate.impact.fingerprint,
+            )
+        assert (
+            runtime.active_composition.producers.manifest.composed_generation_id
+            == request["base_composed_generation_id"]
+        )
+    finally:
+        await runtime.aclose()
+
+
+def test_reaction_upstream_execution_change_is_semantic_only():
+    source = _routine_change_set()
+    base = _stage_routine(source)
+    sensor = base.registry.sensors.by_id["motion"]
+    payload = copy.deepcopy(
+        next(edit["payload"] for edit in source["edits"] if edit["object_id"] == "motion")
+    )
+    payload["correlation_group"] = "new-pir-group"
+    edit = {
+        "owner_layer": "layer2",
+        "object_kind": "sensor",
+        "object_id": "motion",
+        "operation": "replace",
+        "expected_fingerprint": sha256(
+            canonical_json_bytes(project_registry_definition(sensor))
+        ).hexdigest(),
+        "payload": payload,
+    }
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    candidate = stage_change_set_preview(
+        _stage(decode_successor_change_set(request, base)),
+        labels=reaction_descriptor_labels(),
+        active=base,
+        stored_layer5=base.records[3],
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+    assert {
+        (entry.layer, entry.consumer_id, entry.classification) for entry in candidate.impact.entries
+    } == {
+        ("layer4", "room_occupancy:living", "semantic_only"),
+        ("layer5", "living_lights", "semantic_only"),
+    }
+    assert candidate.records[3].definition_bytes == base.records[3].definition_bytes
+
+
+def test_casa_upstream_change_impacts_guard_profile_and_reaction_semantically():
+    source = _routine_change_set()
+    base = _stage_routine(source)
+    sensor = base.registry.sensors.by_id["casa_motion"]
+    payload = copy.deepcopy(
+        next(edit["payload"] for edit in source["edits"] if edit["object_id"] == "casa_motion")
+    )
+    payload["correlation_group"] = "casa-pir-new"
+    edit = {
+        "owner_layer": "layer2",
+        "object_kind": "sensor",
+        "object_id": "casa_motion",
+        "operation": "replace",
+        "expected_fingerprint": sha256(
+            canonical_json_bytes(project_registry_definition(sensor))
+        ).hexdigest(),
+        "payload": payload,
+    }
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    preview = stage_change_set_preview(
+        _stage(decode_successor_change_set(request, base)),
+        labels=reaction_descriptor_labels(),
+        active=base,
+        stored_layer5=base.records[3],
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+    assert {
+        (entry.layer, entry.consumer_id, entry.classification, entry.cause)
+        for entry in preview.impact.entries
+        if entry.layer == "layer5"
+    } == {
+        ("layer5", "guard_profile:living_occupancy", "semantic_only", "occupancy guard"),
+        ("layer5", "living_lights", "semantic_only", "guard"),
+    }
+
+
+@pytest.mark.asyncio
+async def test_nonempty_impact_record_survives_commit_and_restart(tmp_path):
+    base, original, edit = _s1b_case("sensor", "replace")
+    path = tmp_path / "impact-restart.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        first = await runtime.commit_first_start(
+            base,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint=fingerprint_change_set(original),
+            reviewed_fingerprint=base.impact.fingerprint,
+        )
+        request = {"base_composed_generation_id": first.composed_generation_id, "edits": [edit]}
+        active = runtime.active_composition
+        preview = stage_change_set_preview(
+            _stage(decode_successor_change_set(request, active)),
+            labels=reaction_descriptor_labels(),
+            active=active,
+            stored_layer5=active.records[3],
+            base_composed_generation_id=first.composed_generation_id,
+        )
+        assert preview.impact.entries
+        committed = await runtime.commit_successor(
+            preview,
+            base_composed_generation_id=first.composed_generation_id,
+            actor_ref="admin",
+            operation_id="semantic-successor",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        assert committed.impact_fingerprint == preview.impact.fingerprint
+    finally:
+        await runtime.aclose()
+    restarted = await start_ha_runtime(path)
+    try:
+        assert restarted.stored_composition.impact == preview.impact
+        area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+        with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
+            await restage_first_start_composition(SimpleNamespace(states=_states()), restarted)
+        assert restarted.active_composition.impact == preview.impact
+    finally:
+        await restarted.aclose()
 
 
 def _layer5_replace_reaction(active, reaction_id, payload=None):
@@ -502,6 +1048,7 @@ def _successor_layer5(active, edits):
         stored_layer5=active.records[3],
         layer5_edits=decoded.layer5_edits,
         base_composed_generation_id=request["base_composed_generation_id"],
+        labels=reaction_descriptor_labels(),
     )
     return request, candidate
 
@@ -635,7 +1182,8 @@ async def test_successor_layer5_adds_guard_then_reaction_and_publishes_catalog(t
         "edits": [edit for edit in source["edits"] if edit["owner_layer"] == "layer2"],
     }
     first = stage_change_set_preview(
-        stage_first_start_change_set(initial, area_names={}, states=_states())
+        stage_first_start_change_set(initial, area_names={}, states=_states()),
+        labels=reaction_descriptor_labels(),
     )
     runtime = await start_ha_runtime(tmp_path / "layer5-add.sqlite3")
     feed = ReactionAutomationFeed()
@@ -1090,7 +1638,12 @@ def test_successor_layer5_rejects_recompiled_saved_bytes_with_valid_archive_ref(
         "new_lights",
     )
     with pytest.raises(StagingFailure) as caught:
-        stage_change_set_preview(base.registry, stored_layer5=stored, layer5_edits=(edit,))
+        stage_change_set_preview(
+            base.registry,
+            stored_layer5=stored,
+            layer5_edits=(edit,),
+            labels=reaction_descriptor_labels(),
+        )
     assert (caught.value.code, caught.value.field_path) == ("conflict", None)
 
 
@@ -1131,7 +1684,8 @@ def test_successor_layer5_add_guard_and_reaction_in_one_change_set():
         "edits": [edit for edit in source["edits"] if edit["owner_layer"] == "layer2"],
     }
     base = stage_change_set_preview(
-        stage_first_start_change_set(initial, area_names={}, states=_states())
+        stage_first_start_change_set(initial, area_names={}, states=_states()),
+        labels=reaction_descriptor_labels(),
     )
     edits = [edit for edit in source["edits"] if edit["owner_layer"] == "layer5"]
     request, candidate = _successor_layer5(base, edits)
@@ -1228,7 +1782,8 @@ def _base_with_actuator():
     original = _physical_room_change_set()
     original["edits"] = [item for item in original["edits"] if item["object_kind"] != "opening"]
     return stage_change_set_preview(
-        stage_first_start_change_set(original, area_names={}, states=_states())
+        stage_first_start_change_set(original, area_names={}, states=_states()),
+        labels=reaction_descriptor_labels(),
     ), original
 
 
@@ -1243,6 +1798,7 @@ def _base_with_person():
         _stage(decoded, with_person=True),
         stored_layer5=base.records[3],
         base_composed_generation_id=request["base_composed_generation_id"],
+        labels=reaction_descriptor_labels(),
     )
 
 
@@ -1375,6 +1931,7 @@ def test_successor_add_rejections_are_typed_and_bound(kind):
             staged,
             stored_layer5=base.records[3],
             base_composed_generation_id=base.producers.manifest.composed_generation_id,
+            labels=reaction_descriptor_labels(),
         )
         present = edit
     else:
@@ -1485,7 +2042,9 @@ async def test_successor_s1b_commits_updated_inventory(kind, operation, tmp_path
         candidate = stage_change_set_preview(
             _stage(decoded),
             stored_layer5=base.records[3],
+            active=base,
             base_composed_generation_id=first.composed_generation_id,
+            labels=reaction_descriptor_labels(),
         )
         committed = await runtime.commit_successor(
             candidate,
@@ -1724,6 +2283,7 @@ async def test_commit_rechecks_authority_added_after_person_preview(tmp_path):
         _stage(decoded, with_person=True),
         stored_layer5=base.records[3],
         base_composed_generation_id=request["base_composed_generation_id"],
+        labels=reaction_descriptor_labels(),
     )
     runtime = await start_ha_runtime(tmp_path / "s1c.sqlite3")
     try:
@@ -1799,6 +2359,7 @@ def test_successor_actuator_remove_leaves_reaction_restage_failure_unbound():
             _stage(decoded),
             stored_layer5=base.records[3],
             base_composed_generation_id=request["base_composed_generation_id"],
+            labels=reaction_descriptor_labels(),
         )
     failure = caught.value
     assert (failure.code, failure.field_path, failure.params) == (
@@ -1824,7 +2385,8 @@ async def test_first_start_steps_commit_against_each_updated_base(tmp_path):
         "edits": [e for e in original["edits"] if e["object_kind"] == "room"],
     }
     first = stage_change_set_preview(
-        stage_first_start_change_set(rooms, area_names={}, states=_states())
+        stage_first_start_change_set(rooms, area_names={}, states=_states()),
+        labels=reaction_descriptor_labels(),
     )
     runtime = await start_ha_runtime(tmp_path / "steps.sqlite3")
     try:
@@ -1882,6 +2444,7 @@ async def test_first_start_steps_commit_against_each_updated_base(tmp_path):
                 _stage(decoded, with_person=index == 2),
                 stored_layer5=active.records[3],
                 base_composed_generation_id=base_id,
+                labels=reaction_descriptor_labels(),
             )
             committed = await runtime.commit_successor(
                 candidate,
@@ -1934,6 +2497,7 @@ def test_rename_stages_successor_with_stable_room_and_empty_impact():
         _stage(decoded),
         stored_layer5=base.records[3],
         base_composed_generation_id=change_set["base_composed_generation_id"],
+        labels=reaction_descriptor_labels(),
     )
     assert candidate.registry.rooms.by_id["living"].display_name == "Lounge"
     assert candidate.impact.base_composed_generation_id == change_set["base_composed_generation_id"]
@@ -1944,6 +2508,7 @@ def test_rename_stages_successor_with_stable_room_and_empty_impact():
             _stage(decoded),
             stored_layer5=base.records[3],
             manifest=replace(candidate.producers.manifest, impact_fingerprint="stale"),
+            labels=reaction_descriptor_labels(),
         )
     stale = {**change_set, "base_composed_generation_id": "old"}
     with pytest.raises(ValueError, match="base"):
@@ -2054,6 +2619,7 @@ def test_unreferenced_room_sensor_fusion_removal_drops_room_occupancy_entity_key
         _stage(decoded),
         stored_layer5=base.records[3],
         base_composed_generation_id=change_set["base_composed_generation_id"],
+        labels=reaction_descriptor_labels(),
     )
     assert candidate.registry.rooms.room_ids == frozenset()
     assert not candidate.semantic.state_claims
@@ -2096,6 +2662,7 @@ async def test_successor_commit_is_durable_and_exact_base_is_fenced(tmp_path):
             _stage(decoded),
             stored_layer5=active.records[3],
             base_composed_generation_id=initial.composed_generation_id,
+            labels=reaction_descriptor_labels(),
         )
         with pytest.raises(ValueError, match="review"):
             await runtime.commit_successor(
@@ -2192,6 +2759,7 @@ async def _rename_after_first_start(runtime):
         _stage(decoded),
         stored_layer5=active.records[3],
         base_composed_generation_id=initial.composed_generation_id,
+        labels=reaction_descriptor_labels(),
     )
     return initial, candidate
 

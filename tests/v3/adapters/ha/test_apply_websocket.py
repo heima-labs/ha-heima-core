@@ -128,7 +128,7 @@ async def test_admin_apply_reaches_commit_with_reviewed_fingerprint(monkeypatch)
     monkeypatch.setattr(
         apply_websocket,
         "stage_change_set_preview",
-        lambda candidate, *, layer5_edits: preview,
+        lambda candidate, *, layer5_edits, labels: preview,
     )
     manifest = SimpleNamespace(
         composed_generation_id="generation-1",

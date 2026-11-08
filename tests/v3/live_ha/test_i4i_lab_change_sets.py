@@ -6,6 +6,7 @@ fails here instead of costing a live lab run.
 
 import pytest
 
+from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
@@ -48,7 +49,9 @@ async def _commit_successor(runtime, change_set, operation_id):
     preview = stage_change_set_preview(
         stage_change_set(decoded, _snapshot()),
         stored_layer5=active.records[3],
+        active=active,
         base_composed_generation_id=change_set["base_composed_generation_id"],
+        labels=reaction_descriptor_labels(),
     )
     assert preview.impact.base_composed_generation_id == change_set["base_composed_generation_id"]
     return await runtime.commit_successor(
@@ -72,7 +75,9 @@ async def test_i4i_lab_first_start_rename_and_removal_stage_and_commit(tmp_path)
     request = first_start_change_set(PERSON_ID, USER_ID)
     decoded = decode_change_set(request)
     preview = stage_change_set_preview(
-        stage_change_set(decoded, _snapshot()), layer5_edits=decoded.layer5_edits
+        stage_change_set(decoded, _snapshot()),
+        layer5_edits=decoded.layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     assert {
         claim.where.room_id

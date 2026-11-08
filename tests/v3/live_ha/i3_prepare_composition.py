@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
@@ -156,7 +157,7 @@ async def main() -> None:
                 {"light.heima_v3_light": "Heima V3 light"},
             ),
         )
-        preview = stage_change_set_preview(registry)
+        preview = stage_change_set_preview(registry, labels=reaction_descriptor_labels())
         manifest = await runtime.commit_first_start(
             preview,
             actor_ref="heima.i3_lab",

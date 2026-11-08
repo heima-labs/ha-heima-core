@@ -8,17 +8,22 @@ from unittest.mock import patch
 import pytest
 
 from custom_components.heima.v3.adapters.ha import change_set_snapshot
+from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from custom_components.heima.v3.runtime.actuator_staging import (
     INITIAL_CORE_CHANNEL_BINDINGS,
 )
 from custom_components.heima.v3.runtime.change_set_preview import (
-    stage_change_set_preview as stage_first_start_preview,
+    stage_change_set_preview as _stage_first_start_preview,
 )
 from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
     stage_change_set,
 )
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
+
+
+def stage_first_start_preview(*args, **kwargs):
+    return _stage_first_start_preview(*args, labels=reaction_descriptor_labels(), **kwargs)
 
 
 def stage_first_start_change_set(change_set, *, area_names, states):
@@ -416,7 +421,14 @@ def test_routine_light_translation_and_delay_permission_are_exact():
     stored = StoredLayerDefinition(preview.records[3].ref, preview.records[3].definition_bytes)
     assert (
         restage_routine_reactions(
-            stored, preview.registry, preview.semantic
+            stored,
+            preview.registry,
+            preview.semantic,
+            reaction_descriptor_labels(),
+            (),
+            frozenset(),
+            frozenset(),
+            frozenset(),
         ).record.definition_bytes
         == stored.definition_bytes
     )
@@ -839,7 +851,12 @@ def _stage_routine_without_claim(request, where_key):
         "state_claims",
         tuple(claim for claim in semantic.state_claims if claim.where.key != where_key),
     )
-    stage_routine_reactions(decode_change_set(request).layer5_edits, preview.registry, semantic)
+    stage_routine_reactions(
+        decode_change_set(request).layer5_edits,
+        preview.registry,
+        semantic,
+        reaction_descriptor_labels(),
+    )
 
 
 @pytest.mark.parametrize(
@@ -1041,7 +1058,16 @@ def test_r2b_restaged_archive_failure_has_no_edit_reference(case, code, params):
         data = canonical_json_bytes(archived)
     stored = StoredLayerDefinition(preview.records[3].ref, data)
     _assert_staging_failure(
-        lambda: restage_routine_reactions(stored, preview.registry, preview.semantic),
+        lambda: restage_routine_reactions(
+            stored,
+            preview.registry,
+            preview.semantic,
+            reaction_descriptor_labels(),
+            (),
+            frozenset(),
+            frozenset(),
+            frozenset(),
+        ),
         code,
         None,
         params,

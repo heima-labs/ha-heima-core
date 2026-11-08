@@ -17,6 +17,7 @@ from ...storage.layer2_definition_archive import read_layer2_definition_archive
 from ...storage.restage_layer2_layer4_pair import restage_layer2_layer4_pair
 from .binding_reader import HAStateRegistry
 from .change_set_snapshot import snapshot_registry_ha, snapshot_registry_ha_with_persons
+from .reaction_resources import reaction_descriptor_labels
 from .startup import HAStartupRuntime
 
 
@@ -60,7 +61,11 @@ async def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime
     if pair.layer4.changed_resolver_ids:
         raise ValueError("Stored semantic implementation changed before activation")
     preview = stage_change_set_preview(
-        pair.layer2, manifest=stored.manifest, stored_layer5=stored.layers[3]
+        pair.layer2,
+        manifest=stored.manifest,
+        stored_impact=stored.impact,
+        stored_layer5=stored.layers[3],
+        labels=reaction_descriptor_labels(),
     )
     if preview.semantic.generation_fingerprint != pair.layer4.candidate.generation_fingerprint:
         raise ValueError("Restaged semantic candidate differs from stored generation")

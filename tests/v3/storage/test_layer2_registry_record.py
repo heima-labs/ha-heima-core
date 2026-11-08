@@ -10,6 +10,7 @@ from custom_components.heima.v3.contracts.generations import (
     ComposedGenerationManifest,
     LayerGenerationRef,
 )
+from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
 from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
 from custom_components.heima.v3.runtime.registry_candidate import (
     RegistryDefinitions,
@@ -79,7 +80,7 @@ def test_layer2_record_round_trips_through_atomic_composed_history(tmp_path):
         "composed-g1",
         None,
         (record.ref, *other_refs),
-        "empty-impact",
+        stage_composed_impact(None, (record.ref, *other_refs), ()).fingerprint,
         (),
         "system",
         "2026-10-24T12:00:00.000000+00:00",

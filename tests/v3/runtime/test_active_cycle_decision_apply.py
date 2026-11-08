@@ -16,6 +16,7 @@ from custom_components.heima.v3.adapters.ha.active_cycle import (
 from custom_components.heima.v3.adapters.ha.control_context_ingress import (
     HAControlContextIngress,
 )
+from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.timing import LearnedWindow, Window
 from custom_components.heima.v3.runtime import active_cycle_execution
@@ -51,7 +52,9 @@ def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
     change_set = _routine_change_set(power=True)
     registry = stage_first_start_change_set(change_set, area_names={}, states=_states())
     preview = stage_change_set_preview(
-        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+        registry,
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     entry = load_routine_plans(preview.records[3])[0]
     vacancy = replace(
@@ -136,7 +139,9 @@ async def test_entry_and_vacancy_reactions_share_channel_without_cycle_failure(
         states.get(entity_id).last_reported = datetime.now(UTC)
     registry = stage_first_start_change_set(change_set, area_names={}, states=states)
     preview = stage_change_set_preview(
-        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+        registry,
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -220,7 +225,9 @@ def test_delay_permission_requires_all_three_staged_conditions(missing):
     change_set = _routine_change_set(maximum=60)
     registry = stage_first_start_change_set(change_set, area_names={}, states=_states())
     preview = stage_change_set_preview(
-        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+        registry,
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     plan = load_routine_plans(preview.records[3])[0]
     if missing == "window":
@@ -248,7 +255,9 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
     change_set = _routine_change_set(maximum=60)
     registry = stage_first_start_change_set(change_set, area_names={}, states=states)
     preview = stage_change_set_preview(
-        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+        registry,
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -349,7 +358,8 @@ async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, mon
     states = _states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -431,7 +441,9 @@ async def test_routine_decision_uses_room_transition_and_casa_guard(tmp_path):
     change_set = _routine_change_set(power=True)
     registry = stage_first_start_change_set(change_set, area_names={}, states=states)
     preview = stage_change_set_preview(
-        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+        registry,
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -478,7 +490,9 @@ async def test_consented_entry_calls_light_once_and_later_divergence_holds(tmp_p
     change_set = _routine_change_set(power=True)
     registry = stage_first_start_change_set(change_set, area_names={}, states=states)
     preview = stage_change_set_preview(
-        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+        registry,
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -617,6 +631,7 @@ async def test_entry_fences_consent_observation_and_stale_authority(
     preview = stage_change_set_preview(
         stage_first_start_change_set(change_set, area_names={}, states=states),
         layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -700,6 +715,7 @@ async def test_service_completion_without_physical_match_times_out_then_late_mat
     preview = stage_change_set_preview(
         stage_first_start_change_set(change_set, area_names={}, states=states),
         layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -806,7 +822,8 @@ async def test_confirmed_light_divergence_holds_then_expires_without_manual_clai
     actuator_edit = next(item for item in change_set["edits"] if item["object_kind"] == "actuator")
     actuator_edit["payload"]["hold_duration"] = 0.05
     preview = stage_change_set_preview(
-        stage_first_start_change_set(change_set, area_names={}, states=states)
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -871,7 +888,9 @@ async def test_vacancy_restart_requalifies_with_full_location_sql_fact(tmp_path)
     change_set = _routine_change_set(maximum=60)
     registry = stage_first_start_change_set(change_set, area_names={}, states=states)
     preview = stage_change_set_preview(
-        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+        registry,
+        layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -956,6 +975,7 @@ async def test_authority_retires_armed_vacancy_delay_on_next_cycle(tmp_path):
     preview = stage_change_set_preview(
         stage_first_start_change_set(change_set, area_names={}, states=states),
         layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -1017,6 +1037,7 @@ async def test_authority_retires_pending_apply_and_ignores_late_deadline(tmp_pat
     preview = stage_change_set_preview(
         stage_first_start_change_set(change_set, area_names={}, states=states),
         layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -1101,7 +1122,8 @@ async def test_restart_drops_live_hold_and_first_light_observation_is_only_basel
     actuator = next(item for item in change_set["edits"] if item["object_kind"] == "actuator")
     actuator["payload"]["hold_duration"] = 30
     preview = stage_change_set_preview(
-        stage_first_start_change_set(change_set, area_names={}, states=states)
+        stage_first_start_change_set(change_set, area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,
@@ -1172,6 +1194,7 @@ async def test_heima_confirmation_is_heima_origin_and_self_check_failure_is_diag
     preview = stage_change_set_preview(
         stage_first_start_change_set(change_set, area_names={}, states=states),
         layer5_edits=decode_change_set(change_set).layer5_edits,
+        labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
         preview,

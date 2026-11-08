@@ -13,6 +13,12 @@ from ..contracts.generations import (
     LayerGenerationRef,
 )
 from ..contracts.instants import validate_instant
+from ..runtime.composed_impact import (
+    ComposedImpactEntry,
+    ComposedImpactRecord,
+    ImpactClassification,
+    stage_composed_impact,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +33,7 @@ class UnvalidatedComposition:
 
     manifest: ComposedGenerationManifest
     layers: tuple[StoredLayerDefinition, ...]
+    impact: ComposedImpactRecord
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -175,4 +182,55 @@ def read_latest_composed_generation(connection: Connection) -> UnvalidatedCompos
         if ref.layer == "layer4":
             _verify_layer4_archive(stored[1], ref)
         layers.append(StoredLayerDefinition(ref, stored[1]))
-    return UnvalidatedComposition(manifest, tuple(layers))
+    impact_row = connection.execute(
+        "SELECT impact_bytes FROM composed_impacts_v1 WHERE composed_generation_id = ?",
+        (manifest.composed_generation_id,),
+    ).fetchone()
+    if impact_row is None:
+        impact = stage_composed_impact(
+            manifest.previous_composed_generation_id, manifest.layers, ()
+        )
+    else:
+        raw = _fields(
+            _decode(impact_row[0]),
+            frozenset(
+                {"base_composed_generation_id", "candidate_layers", "entries", "fingerprint"}
+            ),
+        )
+        raw_refs = raw["candidate_layers"]
+        raw_entries = raw["entries"]
+        if type(raw_refs) is not list or type(raw_entries) is not list:
+            raise ValueError("Composed impact has invalid references or entries")
+        impact = stage_composed_impact(
+            cast(str | None, raw["base_composed_generation_id"]),
+            tuple(_impact_ref(ref) for ref in raw_refs),
+            tuple(_impact_entry(entry) for entry in raw_entries),
+        )
+        if impact.fingerprint != raw["fingerprint"]:
+            raise ValueError("Composed impact fingerprint differs from record")
+    if (
+        impact.base_composed_generation_id != manifest.previous_composed_generation_id
+        or impact.candidate_layers != manifest.layers
+        or impact.fingerprint != manifest.impact_fingerprint
+    ):
+        raise ValueError("Composed impact record differs from manifest")
+    return UnvalidatedComposition(manifest, tuple(layers), impact)
+
+
+def _impact_ref(raw: object) -> LayerGenerationRef:
+    row = _fields(raw, _REF_FIELDS)
+    return LayerGenerationRef(
+        cast(ConfigurationLayer, row["layer"]),
+        cast(str, row["generation_id"]),
+        cast(str, row["definition_fingerprint"]),
+    )
+
+
+def _impact_entry(raw: object) -> ComposedImpactEntry:
+    row = _fields(raw, frozenset({"layer", "consumer_id", "classification", "cause"}))
+    return ComposedImpactEntry(
+        cast(str, row["layer"]),
+        cast(str, row["consumer_id"]),
+        cast(ImpactClassification, row["classification"]),
+        cast(str, row["cause"]),
+    )

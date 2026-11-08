@@ -13,9 +13,6 @@ from custom_components.heima.v3.adapters.ha import (
 )
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
-from custom_components.heima.v3.runtime.change_set_preview import (
-    stage_change_set_preview as stage_first_start_preview,
-)
 from custom_components.heima.v3.storage.read_composed_generation import (
     read_latest_composed_generation,
 )
@@ -27,6 +24,7 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     _stage_routine,
     _states,
     stage_first_start_change_set,
+    stage_first_start_preview,
 )
 
 

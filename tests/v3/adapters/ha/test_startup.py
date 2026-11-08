@@ -19,6 +19,7 @@ from custom_components.heima.v3.contracts.generations import (
     LayerGenerationRef,
 )
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
+from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
 from custom_components.heima.v3.runtime.recovery_confirmation import RecoveryConfirmationOwner
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     ComposedGenerationWrite,
@@ -237,7 +238,7 @@ async def test_restart_reads_persisted_candidate_without_activating_it(tmp_path)
         "composition-1",
         None,
         refs,
-        "impact",
+        stage_composed_impact(None, refs, ()).fingerprint,
         (),
         "system",
         EvidenceInstant("2026-10-18T12:00:00.000000+00:00"),

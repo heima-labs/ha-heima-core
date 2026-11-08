@@ -142,6 +142,10 @@ def decode_successor_change_set(
             raise StagingFailure(
                 "unsupported", "/operation", "Unsupported successor edit operation"
             ).bind_edit(raw)
+        if operation == "rename" and not (layer == "layer5" and kind == "reaction"):
+            raise StagingFailure(
+                "unsupported", "/operation", "Only a Reaction supports rename"
+            ).bind_edit(raw)
         keys.append((layer, kind, object_id))
         if layer5_add:
             if operation not in (

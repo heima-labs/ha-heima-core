@@ -5,9 +5,6 @@ from types import SimpleNamespace
 
 from custom_components.heima.v3.adapters.ha import object_websocket
 from custom_components.heima.v3.contracts.location import Location
-from custom_components.heima.v3.runtime.change_set_preview import (
-    stage_change_set_preview as stage_first_start_preview,
-)
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
@@ -18,6 +15,7 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     _routine_change_set,
     _stage_routine,
     stage_first_start_change_set,
+    stage_first_start_preview,
 )
 
 
