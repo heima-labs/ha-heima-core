@@ -291,12 +291,23 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 - **I6e — laboratorio.** Il developer configura dal pannello la casa di I4h con una checklist;
   Claude verifica che la composizione salvata coincida con quella di I4h e ripete la prova di
   comportamento di I4h.
+- **I6f — grafica del pannello e avatar** (approvata 2026-11-08, dopo I6e e prima di CF):
+  (1) passaggio grafico rispetto al mockup di D-I6-5: scheda automazione (stato, "perché" in
+  linguaggio semplice, riga tecnica solo admin), spaziature, gerarchia del testo, stati vuoti e di
+  errore, larghezza sotto 900 px, tema chiaro e scuro, colori dalle variabili del tema HA;
+  (2) avatar della casa nell'header (Layer 8 §5.5, CA4-189): precedenza fissa, stagione dalla data
+  locale e dall'emisfero, solo residenti (gli altri vedono `home`), `{state, season}` nel risultato
+  di `overview`, 28 WebP 256×256 da `docs/assets/heima-avatar-kit/webp/` copiati nel pacchetto del
+  frontend (esclusi `*_away_alarm*`), GIF dello stato solo senza `prefers-reduced-motion`, testo
+  alternativo `en`/`it`; test con i marker `CA4-189/S1`–`S8`. Il kit resta non tracciato al suo
+  posto. Accettazione: confronto in laboratorio sezione per sezione con il mockup, lista delle
+  differenze chiusa prima di CF.
 
 **CF — config flow minimo (prima di I7, approvato 2026-11-04).** Il config flow crea solo
 l'integrazione (Layer 8 §2 L8-C1, §11); l'avvio passa da `async_setup` (YAML) a
 `async_setup_entry`; laboratorio e script aggiornati.
 
-**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e →
+**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → I6d → I6e → I6f →
 CF → I7.
 
 ### I7. Installazione a casa e raccolta per il learning
