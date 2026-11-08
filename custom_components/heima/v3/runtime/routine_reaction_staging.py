@@ -106,6 +106,139 @@ class StagedRoutineReactions:
     reaction_ids: tuple[str, ...]
 
 
+def validate_routine_channel_member(
+    raw_member: object,
+    registry: RegistryCandidate,
+    subject: Location,
+    *,
+    member_path: str,
+    timing_path_id: str | None,
+    maximum_delay_seconds: float | None,
+) -> dict[str, object]:
+    """Validate and compile one channel binding for staging and impact checks."""
+    member = _record(raw_member, _MEMBER_FIELDS, "Routine member", member_path)
+    actuator_id = member["actuator_id"]
+    if type(actuator_id) is not str:
+        raise StagingFailure(
+            "invalid_type",
+            f"{member_path}/actuator_id",
+            "Routine member Actuator id needs a string",
+        )
+    if actuator_id not in registry.actuators.by_id:
+        raise StagingFailure(
+            "unknown_reference",
+            f"{member_path}/actuator_id",
+            "Routine member needs a staged Actuator",
+            {"reference_kind": "actuator"},
+        )
+    actuator = registry.actuators.by_id[actuator_id]
+    if actuator.where != subject or actuator.hold_duration is None:
+        raise StagingFailure(
+            "invalid_value",
+            f"{member_path}/actuator_id",
+            "Routine Actuator needs the same Room and a hold duration",
+        )
+    channel_id = member["controlled_channel"]
+    if type(channel_id) is not str:
+        raise StagingFailure(
+            "invalid_type",
+            f"{member_path}/controlled_channel",
+            "Routine member channel id needs a string",
+        )
+    channel = next(
+        (item for item in actuator.channels if item.controlled_channel == channel_id), None
+    )
+    if channel is None:
+        raise StagingFailure(
+            "unknown_reference",
+            f"{member_path}/controlled_channel",
+            "Routine member needs a staged channel",
+            {"reference_kind": "channel"},
+        )
+    parameters = _record(
+        member["parameters"], frozenset({"power"}), "Light target", f"{member_path}/parameters"
+    )
+    if type(parameters["power"]) is not bool:
+        raise StagingFailure(
+            "invalid_type",
+            f"{member_path}/parameters/power",
+            "Light-state target power must be boolean",
+        )
+    try:
+        translated = translate_light_state(
+            cast(str, member["action_intent"]),
+            channel.channel_kind,
+            channel.actuation_adapter_id,
+            parameters["power"],
+        )
+    except StagingFailure as failure:
+        raise failure.prefix(member_path) from failure
+    permission = (
+        None
+        if timing_path_id is None
+        else light_delay_permission(
+            translated,
+            timing_path_id=timing_path_id,
+            maximum_seconds=cast(float, maximum_delay_seconds),
+        )
+    )
+    return {
+        "member": member,
+        "target_contract_id": translated.target_contract_id,
+        "target": translated.values,
+        "targeted_facets": translated.targeted_facets,
+        "expected_channel_state": translated.expected_channel_state,
+        "delay_permission_id": permission,
+    }
+
+
+def validate_routine_catalog_names(
+    definitions: list[dict[str, object]],
+    registry: RegistryCandidate,
+    labels: Mapping[str, Mapping[str, str]],
+) -> None:
+    """Check catalog names across active and newly compiled definitions."""
+    explicit_names: dict[str, str] = {}
+    composed_names: set[tuple[str, object]] = set()
+    stable_rendered_names: set[str] = set()
+    for definition in definitions:
+        config = cast(dict[str, object], definition["configuration"])
+        subject = _room(config["subject"], "Reaction subject")
+        name = cast(str | None, definition["display_name"])
+        if name is not None:
+            key = presentation_name_key(name, explicit=False)
+            if key in explicit_names:
+                raise StagingFailure("duplicate", "/display_name", "Duplicate Reaction name").bind(
+                    "layer5", "reaction", cast(str, definition["reaction_id"])
+                )
+            explicit_names[key] = cast(str, definition["reaction_id"])
+        else:
+            room = registry.rooms.by_id.get(cast(str, subject.room_id))
+            for locale in SHIPPED_REACTION_LOCALES:
+                composed_key = reaction_composed_collision_key(
+                    cast(str, config["reaction_descriptor_id"]),
+                    subject,
+                    locale=locale,
+                    labels=labels,
+                )
+                if composed_key in composed_names:
+                    raise StagingFailure(
+                        "duplicate", "/display_name", "Duplicate Reaction name"
+                    ).bind("layer5", "reaction", cast(str, definition["reaction_id"]))
+                composed_names.add(composed_key)
+                if room is not None and room.display_name is not None:
+                    label = labels[locale][cast(str, config["reaction_descriptor_id"])]
+                    stable_rendered_names.add(
+                        presentation_name_key(f"{label} · {room.display_name}", explicit=False)
+                    )
+    collisions = explicit_names.keys() & stable_rendered_names
+    if collisions:
+        collision = next(iter(collisions))
+        raise StagingFailure("duplicate", "/display_name", "Duplicate Reaction name").bind(
+            "layer5", "reaction", explicit_names[collision]
+        )
+
+
 def stage_routine_reactions(
     edits: tuple[dict[str, object], ...],
     registry: RegistryCandidate,
@@ -326,85 +459,15 @@ def stage_routine_reactions(
             compiled: list[dict[str, object]] = []
             for index, raw_member in enumerate(members):
                 member_path = f"/bundle/{index}"
-                member = _record(raw_member, _MEMBER_FIELDS, "Routine member", member_path)
-                actuator_id = member["actuator_id"]
-                if type(actuator_id) is not str:
-                    raise StagingFailure(
-                        "invalid_type",
-                        f"{member_path}/actuator_id",
-                        "Routine member Actuator id needs a string",
-                    )
-                if actuator_id not in registry.actuators.by_id:
-                    raise StagingFailure(
-                        "unknown_reference",
-                        f"{member_path}/actuator_id",
-                        "Routine member needs a staged Actuator",
-                        {"reference_kind": "actuator"},
-                    )
-                actuator = registry.actuators.by_id[actuator_id]
-                if actuator.where != subject or actuator.hold_duration is None:
-                    raise StagingFailure(
-                        "invalid_value",
-                        f"{member_path}/actuator_id",
-                        "Routine Actuator needs the same Room and a hold duration",
-                    )
-                channel_id = member["controlled_channel"]
-                if type(channel_id) is not str:
-                    raise StagingFailure(
-                        "invalid_type",
-                        f"{member_path}/controlled_channel",
-                        "Routine member channel id needs a string",
-                    )
-                channel = next(
-                    (item for item in actuator.channels if item.controlled_channel == channel_id),
-                    None,
-                )
-                if channel is None:
-                    raise StagingFailure(
-                        "unknown_reference",
-                        f"{member_path}/controlled_channel",
-                        "Routine member needs a staged channel",
-                        {"reference_kind": "channel"},
-                    )
-                parameters = _record(
-                    member["parameters"],
-                    frozenset({"power"}),
-                    "Light target",
-                    f"{member_path}/parameters",
-                )
-                if type(parameters["power"]) is not bool:
-                    raise StagingFailure(
-                        "invalid_type",
-                        f"{member_path}/parameters/power",
-                        "Light-state target power must be boolean",
-                    )
-                try:
-                    translated = translate_light_state(
-                        cast(str, member["action_intent"]),
-                        channel.channel_kind,
-                        channel.actuation_adapter_id,
-                        parameters["power"],
-                    )
-                except StagingFailure as failure:
-                    raise failure.prefix(member_path) from failure
-                permission = (
-                    None
-                    if path is None
-                    else light_delay_permission(
-                        translated,
-                        timing_path_id=path,
-                        maximum_seconds=cast(float, maximum),
-                    )
-                )
                 compiled.append(
-                    {
-                        "member": member,
-                        "target_contract_id": translated.target_contract_id,
-                        "target": translated.values,
-                        "targeted_facets": translated.targeted_facets,
-                        "expected_channel_state": translated.expected_channel_state,
-                        "delay_permission_id": permission,
-                    }
+                    validate_routine_channel_member(
+                        raw_member,
+                        registry,
+                        subject,
+                        member_path=member_path,
+                        timing_path_id=path,
+                        maximum_delay_seconds=cast(float | None, maximum),
+                    )
                 )
             profile_fingerprint = sha256(canonical_json_bytes(profiles[profile_id][1])).hexdigest()
             definition: dict[str, object] = {
@@ -419,45 +482,7 @@ def stage_routine_reactions(
             definitions.append(definition)
         except StagingFailure as failure:
             raise failure.bind("layer5", "reaction", reaction_id) from failure
-    explicit_names: dict[str, str] = {}
-    composed_names: set[tuple[str, object]] = set()
-    stable_rendered_names: set[str] = set()
-    for definition in definitions:
-        config = cast(dict[str, object], definition["configuration"])
-        subject = _room(config["subject"], "Reaction subject")
-        name = cast(str | None, definition["display_name"])
-        if name is not None:
-            key = presentation_name_key(name, explicit=False)
-            if key in explicit_names:
-                raise StagingFailure("duplicate", "/display_name", "Duplicate Reaction name").bind(
-                    "layer5", "reaction", cast(str, definition["reaction_id"])
-                )
-            explicit_names[key] = cast(str, definition["reaction_id"])
-        else:
-            room = registry.rooms.by_id[cast(str, subject.room_id)]
-            for locale in SHIPPED_REACTION_LOCALES:
-                composed_key = reaction_composed_collision_key(
-                    cast(str, config["reaction_descriptor_id"]),
-                    subject,
-                    locale=locale,
-                    labels=labels,
-                )
-                if composed_key in composed_names:
-                    raise StagingFailure(
-                        "duplicate", "/display_name", "Duplicate Reaction name"
-                    ).bind("layer5", "reaction", cast(str, definition["reaction_id"]))
-                composed_names.add(composed_key)
-                if room.display_name is not None:
-                    label = labels[locale][cast(str, config["reaction_descriptor_id"])]
-                    stable_rendered_names.add(
-                        presentation_name_key(f"{label} · {room.display_name}", explicit=False)
-                    )
-    collisions = explicit_names.keys() & stable_rendered_names
-    if collisions:
-        collision = next(iter(collisions))
-        raise StagingFailure("duplicate", "/display_name", "Duplicate Reaction name").bind(
-            "layer5", "reaction", explicit_names[collision]
-        )
+    validate_routine_catalog_names(definitions, registry, labels)
     archive = {
         "layer": "layer5",
         "definitions": definitions,
@@ -633,7 +658,7 @@ def restage_routine_reactions(
         ],
         "guard_profiles": [
             profile
-            for profile in candidate["guard_profiles"]
+            for profile in candidate.get("guard_profiles", ())
             if profile["guard_profile_id"]
             in {item["guard_profile_id"] for item in root["guard_profiles"]}
         ],
@@ -665,3 +690,80 @@ def restage_routine_reactions(
             result.reaction_ids,
         )
     return result
+
+
+def restage_routine_reactions_with_invalidated(
+    stored: StoredLayerDefinition,
+    registry: RegistryCandidate,
+    semantic: StagedSemanticStaticCandidate,
+    labels: Mapping[str, Mapping[str, str]],
+    additions: tuple[dict[str, object], ...],
+    replaced_reaction_ids: frozenset[str],
+    removed_reaction_ids: frozenset[str],
+    renamed_reaction_ids: frozenset[str],
+    invalidated_reaction_ids: frozenset[str],
+    invalidated_profile_ids: frozenset[str],
+) -> StagedRoutineReactions:
+    """Retain invalidated active consumers while staging edited and valid ones."""
+    archive = json.loads(stored.definition_bytes)
+    if canonical_json_bytes(archive) != stored.definition_bytes:
+        raise StagingFailure("invalid_value", None, "Layer-5 archive is not canonical")
+    digest = sha256(stored.definition_bytes).hexdigest()
+    if stored.ref != LayerGenerationRef("layer5", f"layer5-{digest}", digest):
+        raise StagingFailure("conflict", None, "Stored Layer-5 fingerprint differs")
+    retained = {
+        "layer": "layer5",
+        "definitions": [
+            item
+            for item in archive["definitions"]
+            if item["reaction_id"] not in invalidated_reaction_ids
+        ],
+        "guard_profiles": [
+            item
+            for item in archive["guard_profiles"]
+            if item["guard_profile_id"] not in invalidated_profile_ids
+        ],
+    }
+    retained_bytes = canonical_json_bytes(retained)
+    retained_digest = sha256(retained_bytes).hexdigest()
+    valid = restage_routine_reactions(
+        StoredLayerDefinition(
+            LayerGenerationRef("layer5", f"layer5-{retained_digest}", retained_digest),
+            retained_bytes,
+        ),
+        registry,
+        semantic,
+        labels,
+        additions,
+        replaced_reaction_ids,
+        removed_reaction_ids,
+        renamed_reaction_ids,
+    )
+    staged = json.loads(valid.record.definition_bytes)
+    valid_definitions = {item["reaction_id"]: item for item in staged["definitions"]}
+    valid_profiles = {item["guard_profile_id"]: item for item in staged.get("guard_profiles", ())}
+    definitions = [
+        item
+        if item["reaction_id"] in invalidated_reaction_ids
+        else valid_definitions.pop(item["reaction_id"])
+        for item in archive["definitions"]
+        if item["reaction_id"] not in removed_reaction_ids
+    ]
+    definitions.extend(valid_definitions.values())
+    profiles = [
+        item
+        if item["guard_profile_id"] in invalidated_profile_ids
+        else valid_profiles.pop(item["guard_profile_id"])
+        for item in archive["guard_profiles"]
+    ]
+    profiles.extend(valid_profiles.values())
+    validate_routine_catalog_names(definitions, registry, labels)
+    merged = {"layer": "layer5", "definitions": definitions, "guard_profiles": profiles}
+    encoded = canonical_json_bytes(merged)
+    fingerprint = sha256(encoded).hexdigest()
+    return StagedRoutineReactions(
+        stage_layer_record(
+            LayerGenerationRef("layer5", f"layer5-{fingerprint}", fingerprint), merged
+        ),
+        tuple(item["reaction_id"] for item in definitions),
+    )

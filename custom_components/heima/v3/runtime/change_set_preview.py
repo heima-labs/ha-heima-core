@@ -30,7 +30,11 @@ from .producer_staging import StaticStateClaim
 from .reaction_consumer_impact import compare_reaction_consumer_impacts
 from .reaction_decision_claims import reaction_decision_claims
 from .registry_candidate import RegistryCandidate
-from .routine_reaction_staging import restage_routine_reactions, stage_routine_reactions
+from .routine_reaction_staging import (
+    restage_routine_reactions,
+    restage_routine_reactions_with_invalidated,
+    stage_routine_reactions,
+)
 from .semantic_casa_definition_staging import (
     SemanticInputBinding,
     SemanticResolverDefinition,
@@ -152,6 +156,30 @@ def stage_change_set_preview(
         entry.layer == "layer5" and entry.classification == "breaking" for entry in impact_entries
     ):
         layer5 = stage_layer_record(stored_layer5.ref, json.loads(stored_layer5.definition_bytes))
+    elif layer5_edits and any(
+        entry.layer == "layer5" and entry.classification == "breaking" for entry in impact_entries
+    ):
+        invalidated = frozenset(
+            entry.consumer_id
+            for entry in impact_entries
+            if entry.layer == "layer5" and entry.classification == "breaking"
+        )
+        layer5 = restage_routine_reactions_with_invalidated(
+            stored_layer5,
+            registry,
+            semantic,
+            labels,
+            layer5_edits,
+            replaced_reaction_ids,
+            removed_reaction_ids,
+            renamed_reaction_ids,
+            frozenset(item for item in invalidated if not item.startswith("guard_profile:")),
+            frozenset(
+                item.removeprefix("guard_profile:")
+                for item in invalidated
+                if item.startswith("guard_profile:")
+            ),
+        ).record
     else:
         layer5 = restage_routine_reactions(
             stored_layer5,

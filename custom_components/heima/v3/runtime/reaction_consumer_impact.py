@@ -1,16 +1,19 @@
 """Classify active direct Reaction bindings against a staged composition."""
 
 import json
-from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.location import Location
 from ..storage.read_composed_generation import StoredLayerDefinition
-from ..storage.sqlite_composed_generation import StagedLayerRecord
+from ..storage.sqlite_composed_generation import StagedLayerRecord, stage_layer_record
 from .composed_impact import ComposedImpactEntry, ImpactClassification
 from .fact_consumer_impact import ProducerValueSignature
+from .light_state_translation import ROOM_VACANCY_RETURN_DELAY
 from .registry_candidate import RegistryCandidate
+from .routine_decision import load_routine_plans
+from .routine_reaction_staging import validate_routine_channel_member
 from .semantic_static_candidate import StagedSemanticStaticCandidate
+from .staging_error import StagingFailure
 
 
 def _semantic_signatures(
@@ -46,8 +49,10 @@ def compare_reaction_consumer_impacts(
     archive = json.loads(active_layer5.definition_bytes)
     definitions = archive["definitions"]
     entries: list[ComposedImpactEntry] = []
-    guard_key = ("occupancy", Location("casa"))
     for profile in archive.get("guard_profiles", ()):
+        binding = profile["definition"]["bindings"][0]
+        where = binding["where"]
+        guard_key = (binding["fact_type"], Location(where["scope"], room_id=where["room_id"]))
         old = old_claims.get(guard_key)
         new = new_claims.get(guard_key)
         if old is None:
@@ -69,14 +74,15 @@ def compare_reaction_consumer_impacts(
                     "occupancy guard",
                 )
             )
-    for item in definitions:
-        reaction_id = cast(str, item["reaction_id"])
+    plans = load_routine_plans(stage_layer_record(active_layer5.ref, archive))
+    for plan, item in zip(plans, sorted(definitions, key=lambda row: row["reaction_id"])):
+        reaction_id = plan.reaction_id
         if reaction_id in directly_edited_ids:
             continue
-        config = item["configuration"]
-        trigger = config["trigger"]
-        where = Location(**trigger["where"])
-        keys = ((trigger["fact_type"], where), ("occupancy", Location("casa")))
+        keys = (
+            (plan.trigger_key.fact_type, plan.trigger_key.where),
+            (plan.guard_key.fact_type, plan.guard_key.where),
+        )
         breaking: set[str] = set()
         semantic: set[str] = set()
         for index, key in enumerate(keys):
@@ -92,41 +98,32 @@ def compare_reaction_consumer_impacts(
                 or claim_owners[key] in impacted_layer4_ids
             ):
                 semantic.add(cause)
-        for member in config["bundle"]:
-            actuator_id = member["actuator_id"]
-            channel_id = member["controlled_channel"]
-            old_actuator = active_registry.actuators.by_id[actuator_id]
-            new_actuator = candidate_registry.actuators.by_id.get(actuator_id)
-            old_channel = next(
-                channel
-                for channel in old_actuator.channels
-                if channel.controlled_channel == channel_id
-            )
-            new_channel = (
-                next(
-                    (
-                        channel
-                        for channel in new_actuator.channels
-                        if channel.controlled_channel == channel_id
-                    ),
-                    None,
-                )
-                if new_actuator is not None
-                else None
-            )
+        for index, plan_member in enumerate(plan.members):
+            member = item["compiled_bundle"][index]["member"]
+            actuator_id = plan_member.actuator_id
+            channel_id = plan_member.controlled_channel
             cause = f"channel:{actuator_id}:{channel_id}"
-            if (
-                new_actuator is None
-                or new_actuator.where != old_actuator.where
-                or new_actuator.hold_duration is None
-                or new_channel != old_channel
-            ):
+            try:
+                validate_routine_channel_member(
+                    member,
+                    candidate_registry,
+                    plan.subject,
+                    member_path=f"/bundle/{index}",
+                    timing_path_id=(
+                        ROOM_VACANCY_RETURN_DELAY if plan.delay_window is not None else None
+                    ),
+                    maximum_delay_seconds=(
+                        plan.delay_window.maximum.seconds if plan.delay_window is not None else None
+                    ),
+                )
+            except StagingFailure:
                 breaking.add(cause)
-            elif (
-                active_registry.actuators.semantic_fingerprints[actuator_id]
-                != candidate_registry.actuators.semantic_fingerprints[actuator_id]
-            ):
-                semantic.add(cause)
+            else:
+                if (
+                    active_registry.actuators.semantic_fingerprints[actuator_id]
+                    != candidate_registry.actuators.semantic_fingerprints[actuator_id]
+                ):
+                    semantic.add(cause)
         if breaking or semantic:
             causes = sorted(breaking or semantic)
             entries.append(

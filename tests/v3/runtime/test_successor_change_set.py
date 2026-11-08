@@ -27,6 +27,7 @@ from custom_components.heima.v3.runtime.change_set_preview import (
     stage_change_set_preview,
 )
 from custom_components.heima.v3.runtime.change_set_staging import (
+    decode_change_set,
     fingerprint_change_set,
     stage_change_set,
 )
@@ -40,7 +41,11 @@ from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
     project_registry_definition,
 )
 from custom_components.heima.v3.runtime.registry_impact import plan_layer2_cutover
-from custom_components.heima.v3.runtime.routine_reaction_staging import restage_routine_reactions
+from custom_components.heima.v3.runtime.routine_reaction_staging import (
+    restage_routine_reactions,
+    restage_routine_reactions_with_invalidated,
+    validate_routine_catalog_names,
+)
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import (
     decode_successor_change_set,
@@ -719,6 +724,300 @@ def test_reaction_channel_dependency_decision_table(change, classification):
     )
     entry = next(entry for entry in preview.impact.entries if entry.layer == "layer5")
     assert (entry.classification, entry.cause) == (classification, "channel:lamp:on_off")
+
+
+def test_delayed_reaction_channel_impact_reads_compiled_plan_member():
+    base = _stage_routine(_routine_change_set(maximum=3600))
+    preview = _preview_after_layer2_removals(base, ("actuator", "lamp"))
+    entry = next(item for item in preview.impact.entries if item.consumer_id == "living_lights")
+    assert (entry.classification, entry.cause) == ("breaking", "channel:lamp:on_off")
+
+
+def test_breaking_reaction_and_valid_layer5_add_share_one_impact_preview():
+    source, base, request, _ = _breaking_reaction_preview()
+    profile = next(edit for edit in source["edits"] if edit["object_kind"] == "guard_profile")
+    request["edits"].append(_layer5_add(profile, "spare_occupancy"))
+    request["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    decoded = decode_successor_change_set(request, base)
+    candidate = stage_change_set_preview(
+        _stage(decoded),
+        labels=reaction_descriptor_labels(),
+        active=base,
+        stored_layer5=base.records[3],
+        layer5_edits=decoded.layer5_edits,
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+    old_archive = json.loads(base.records[3].definition_bytes)
+    archive = json.loads(candidate.records[3].definition_bytes)
+    assert archive["definitions"] == old_archive["definitions"]
+    assert [item["guard_profile_id"] for item in archive["guard_profiles"]] == [
+        "living_occupancy",
+        "spare_occupancy",
+    ]
+    assert [(item.consumer_id, item.classification) for item in candidate.impact.entries] == [
+        ("living_lights", "breaking")
+    ]
+    assert candidate.impact.fingerprint != base.impact.fingerprint
+
+
+def test_breaking_reaction_does_not_exempt_directly_added_reaction_from_validation():
+    source, base, request, _ = _breaking_reaction_preview()
+    reaction = next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")
+    request["edits"].append(_layer5_add(reaction, "new_lights"))
+    request["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    decoded = decode_successor_change_set(request, base)
+    with pytest.raises(StagingFailure) as caught:
+        stage_change_set_preview(
+            _stage(decoded),
+            labels=reaction_descriptor_labels(),
+            active=base,
+            stored_layer5=base.records[3],
+            layer5_edits=decoded.layer5_edits,
+            base_composed_generation_id=request["base_composed_generation_id"],
+        )
+    assert (caught.value.owner_layer, caught.value.object_kind, caught.value.object_id) == (
+        "layer5",
+        "reaction",
+        "new_lights",
+    )
+    assert caught.value.code == "unknown_reference"
+
+
+def test_breaking_guard_profile_survives_a_direct_reaction_removal():
+    base = _stage_routine(_routine_change_set())
+    fusion = base.registry.fusions.by_id["casa_physical"]
+    edits = [
+        {
+            "owner_layer": "layer2",
+            "object_kind": "fusion_rule",
+            "object_id": "casa_physical",
+            "operation": "remove",
+            "expected_fingerprint": sha256(
+                canonical_json_bytes(project_registry_definition(fusion))
+            ).hexdigest(),
+            "payload": None,
+        },
+        _layer5_remove_reaction(base, "living_lights"),
+    ]
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": edits,
+    }
+    decoded = decode_successor_change_set(request, base)
+    candidate = stage_change_set_preview(
+        _stage(decoded),
+        labels=reaction_descriptor_labels(),
+        active=base,
+        stored_layer5=base.records[3],
+        layer5_edits=decoded.layer5_edits,
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+    archive = json.loads(candidate.records[3].definition_bytes)
+    original = json.loads(base.records[3].definition_bytes)
+    assert archive["definitions"] == []
+    assert archive["guard_profiles"] == original["guard_profiles"]
+    assert ("guard_profile:living_occupancy", "breaking") in [
+        (item.consumer_id, item.classification) for item in candidate.impact.entries
+    ]
+
+
+def test_combined_change_preserves_only_unedited_invalidated_reaction():
+    source = _routine_change_set()
+    first = next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")
+    source["edits"].append(_layer5_add(first, "second_lights"))
+    source["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    base = _stage_routine(source)
+    actuator = base.registry.actuators.by_id["lamp"]
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [
+            {
+                "owner_layer": "layer2",
+                "object_kind": "actuator",
+                "object_id": "lamp",
+                "operation": "remove",
+                "expected_fingerprint": sha256(
+                    canonical_json_bytes(project_registry_definition(actuator))
+                ).hexdigest(),
+                "payload": None,
+            },
+            _layer5_remove_reaction(base, "second_lights"),
+        ],
+    }
+    decoded = decode_successor_change_set(request, base)
+    candidate = stage_change_set_preview(
+        _stage(decoded),
+        labels=reaction_descriptor_labels(),
+        active=base,
+        stored_layer5=base.records[3],
+        layer5_edits=decoded.layer5_edits,
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+    archive = json.loads(candidate.records[3].definition_bytes)
+    old = json.loads(base.records[3].definition_bytes)
+    assert archive["definitions"] == old["definitions"][:1]
+    assert [(item.consumer_id, item.classification) for item in candidate.impact.entries] == [
+        ("living_lights", "breaking")
+    ]
+
+
+def test_catalog_name_validation_includes_archived_invalid_reactions():
+    base = _stage_routine(_routine_change_set())
+    old = json.loads(base.records[3].definition_bytes)["definitions"][0]
+    old["display_name"] = "Shared"
+    added = {**old, "reaction_id": "new_lights"}
+    with pytest.raises(StagingFailure) as caught:
+        validate_routine_catalog_names([old, added], base.registry, reaction_descriptor_labels())
+    assert (caught.value.code, caught.value.object_id) == ("duplicate", "new_lights")
+
+
+def test_catalog_name_validation_accepts_archived_reaction_with_removed_room():
+    base = _stage_routine(_routine_change_set())
+    archived = json.loads(base.records[3].definition_bytes)["definitions"][0]
+    validate_routine_catalog_names(
+        [archived], SimpleNamespace(rooms=SimpleNamespace(by_id={})), reaction_descriptor_labels()
+    )
+
+
+@pytest.mark.parametrize(
+    ("stored_bytes", "stored_ref", "code"),
+    [
+        (b'{"layer":"layer5"} ', None, "invalid_value"),
+        (None, LayerGenerationRef("layer5", "layer5-" + "0" * 64, "0" * 64), "conflict"),
+    ],
+)
+def test_invalidated_restage_checks_stored_archive_identity(stored_bytes, stored_ref, code):
+    base = _stage_routine(_routine_change_set())
+    stored = StoredLayerDefinition(
+        stored_ref or base.records[3].ref,
+        stored_bytes or base.records[3].definition_bytes,
+    )
+    with pytest.raises(StagingFailure) as caught:
+        restage_routine_reactions_with_invalidated(
+            stored,
+            base.registry,
+            base.semantic,
+            reaction_descriptor_labels(),
+            (),
+            frozenset(),
+            frozenset(),
+            frozenset(),
+            frozenset({"living_lights"}),
+            frozenset(),
+        )
+    assert (
+        caught.value.code,
+        caught.value.field_path,
+        caught.value.params,
+        caught.value.owner_layer,
+        caught.value.object_kind,
+        caught.value.object_id,
+    ) == (code, None, {}, None, None, None)
+
+
+def test_combined_change_restages_valid_reaction_and_preserves_invalid_one():
+    source = _routine_change_set()
+    actuator = copy.deepcopy(
+        next(edit for edit in source["edits"] if edit["object_kind"] == "actuator")
+    )
+    actuator["object_id"] = actuator["payload"]["actuator_id"] = "spare"
+    actuator["payload"]["entity_id"] = "light.spare"
+    reaction = copy.deepcopy(
+        next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")
+    )
+    reaction["object_id"] = "spare_lights"
+    reaction["payload"]["display_name"] = "Spare"
+    reaction["payload"]["bundle"][0]["actuator_id"] = "spare"
+    source["edits"].extend((actuator, reaction))
+    source["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    states = _states()
+    registry = stage_first_start_change_set(
+        source,
+        area_names={},
+        states=SimpleNamespace(
+            get=lambda key: states.get("light.lamp" if key == "light.spare" else key)
+        ),
+    )
+    base = stage_change_set_preview(
+        registry,
+        labels=reaction_descriptor_labels(),
+        layer5_edits=decode_change_set(source).layer5_edits,
+    )
+    removed = base.registry.actuators.by_id["lamp"]
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [
+            {
+                "owner_layer": "layer2",
+                "object_kind": "actuator",
+                "object_id": "lamp",
+                "operation": "remove",
+                "expected_fingerprint": sha256(
+                    canonical_json_bytes(project_registry_definition(removed))
+                ).hexdigest(),
+                "payload": None,
+            },
+            _layer5_rename_reaction(base, "spare_lights", "Spare renamed"),
+        ],
+    }
+    decoded = decode_successor_change_set(request, base)
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
+        snapshot = change_set_snapshot.snapshot_registry_ha(
+            SimpleNamespace(
+                states=SimpleNamespace(
+                    get=lambda key: states.get("light.lamp" if key == "light.spare" else key)
+                )
+            ),
+            sensors=decoded.definitions.sensors,
+            actuators=decoded.definitions.actuators,
+        )
+    candidate = stage_change_set_preview(
+        stage_change_set(decoded, snapshot),
+        labels=reaction_descriptor_labels(),
+        active=base,
+        stored_layer5=base.records[3],
+        layer5_edits=decoded.layer5_edits,
+        base_composed_generation_id=request["base_composed_generation_id"],
+    )
+    old = json.loads(base.records[3].definition_bytes)["definitions"]
+    current = json.loads(candidate.records[3].definition_bytes)["definitions"]
+    assert json.loads(candidate.records[3].definition_bytes)["layer"] == "layer5"
+    assert current[0] == old[0]
+    assert current[1]["display_name"] == "Spare renamed"
+    assert current[1]["plan_fingerprint"] == old[1]["plan_fingerprint"]
+    assert (
+        candidate.records[3].ref.definition_fingerprint
+        == sha256(candidate.records[3].definition_bytes).hexdigest()
+    )
+    assert candidate.records[3].ref.generation_id == (
+        "layer5-" + candidate.records[3].ref.definition_fingerprint
+    )
+    restaged = restage_routine_reactions_with_invalidated(
+        base.records[3],
+        candidate.registry,
+        candidate.semantic,
+        reaction_descriptor_labels(),
+        decoded.layer5_edits,
+        frozenset(),
+        frozenset(),
+        frozenset({"spare_lights"}),
+        frozenset({"living_lights"}),
+        frozenset(),
+    )
+    assert restaged.reaction_ids == ("living_lights", "spare_lights")
+    assert restaged.record.definition_bytes == candidate.records[3].definition_bytes
+    assert [(item.consumer_id, item.classification) for item in candidate.impact.entries] == [
+        ("living_lights", "breaking")
+    ]
 
 
 def test_reaction_channel_removal_is_breaking_and_requires_exact_confirmation():

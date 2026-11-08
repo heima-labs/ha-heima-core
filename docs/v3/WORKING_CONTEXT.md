@@ -15,35 +15,26 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — IMa checkpoint, incomplete (2026-11-08)
+## Current slice — IMa done (2026-11-08)
 
-IMa started after S2b-3 `05788e6a` and documentation HEAD `06c89c37`.
-Planning HEAD advanced to clean `fd10b842` (CA4-188). Measured 100 preview calls
-in 11 files and 13 Layer-5 staging calls in 4 files. The implementation now
-indexes existing Layer-4 bindings and Layer-5 guard profiles, Reaction trigger,
-guard and Actuator-channel bindings. It classifies `breaking` and
-`semantic_only`, excludes directly edited Reactions, persists the reviewed
-record atomically with the manifest, and restores it on restart. Descriptor
-labels load once at the HA adapter. Replacement, removal and rename ID sets
-are computed once. Non-Reaction `rename` is rejected with a typed error;
-CA4-188/S1–S6 have behavioral markers. Breaking Layer-5 apply is blocked
-before SQL until IMb can enact authority/job/fact invalidation; no IMb effects
-were started. See `testing/IMA_IMPACT_EVIDENCE.md`.
+IMa followed S2b-3 `05788e6a`; checkpoint `63dc21d2` implemented the Layer-4/5
+impact index, classification, canonical record, persistence and reviewed-fingerprint
+confirmation. The `76f7bc70` plan review added item (4). This continuation uses
+`RoutinePlan.trigger_key`/`guard_key` and staged guard-profile bindings, and shares
+Layer-5 channel validation with the impact index. Combined Layer-2 breaking edits
+and Layer-5 edits retain invalidated active definitions while validating direct
+edits against the candidate; catalog name validation includes retained definitions.
+Behavioral tests cover combined add, remove and rename, candidate rejection and
+name collision. See `testing/IMA_IMPACT_EVIDENCE.md`.
 
-**Remaining IMa behavior:** a change set that both breaks an active Layer-5
-dependency and edits Layer 5 can fail restaging before an impact preview.
-The invalidated active definitions need to remain archived while directly
-edited definitions validate against the candidate. This is a distinct staging
-behavior beyond the measured index/record work, so the AGENTS.md size rule
-ends this session at a verified checkpoint. No spec question is open. Next
-action in a fresh IMa-only chat: implement and test that combined restaging
-case, rerun V3/C-08 gates, update context and commit IMa completion. Do not
-start IMb in this chat. Unrelated `docs/assets/heima-avatar-kit/` is untouched.
-Checkpoint gates: 5,363 passed; Ruff format/check, mypy (312 files), economy,
-diff and CA4-188 coverage passed. C-08: 171/185 index mutants killed (8
-message-only, 1 no-op cast, 5 unselected); 16/24 SQL-record mutants killed
-(8 message-only). Typed rename errors have full-tuple table and payload fuzz
-tests. No live HA lab run for IMa.
+The Layer-5 breaking apply fence remains before SQL until IMb implements authority,
+job and unavailable-fact invalidation; no IMb behavior was started. Planning HEAD
+`fd10b842` was clean. The only unrelated untracked path is
+`docs/assets/heima-avatar-kit/`, untouched. No spec question is open.
+Final V3 gates: 5,373 passed; Ruff format/check, mypy (312 files), economy,
+diff-check and CA4-188 coverage passed. C-08 results are in
+`testing/IMA_IMPACT_EVIDENCE.md`. Next action: start IMb in a new chat; do
+not begin it here.
 
 Spec digest (IMa): Layer 0 §4.7 indexes active consumer declarations against
 candidate producers, excludes directly edited objects, emits `breaking` for lost

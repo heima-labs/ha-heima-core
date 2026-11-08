@@ -1,38 +1,38 @@
 # IMa — composed impact index and confirmation
 
 Layer 0 §4.7 and Layer 5 §4.2. The preview indexes active Layer-4 exact and upstream
-bindings plus active guard-profile and direct-Reaction trigger, guard and
-Actuator-channel uses against
-candidate declarations. Directly edited Reactions are excluded. A lost or changed
-binding is `breaking`; valid bindings with changed execution meaning are
-`semantic_only`. Causes are sorted before the existing canonical impact fingerprint.
-The reviewed record is written atomically with its manifest and checked on read.
-Legacy manifests without an impact row restage only when their fingerprint is the
-canonical empty record. Shipped descriptor labels load once at the HA adapter.
+bindings and active Layer-5 guard-profile, Reaction trigger, guard and Actuator-channel
+uses against candidate declarations. The Reaction index reads `RoutinePlan` keys and
+members, staged guard-profile bindings, and calls the Layer-5 member validator for
+channel validity. Directly edited Reactions are excluded. Lost or invalid bindings
+are `breaking`; valid bindings with changed execution meaning are `semantic_only`.
+Causes are sorted before the canonical impact fingerprint. The reviewed record is
+written atomically with its manifest and checked on read. Legacy manifests without
+an impact row restage only with the canonical empty fingerprint. Descriptor labels
+load once at the HA adapter.
 
-Decision table: unchanged source → no entry; missing trigger/guard/channel, moved
-Actuator or absent hold → `breaking`; changed sensor or Actuator execution with a
-valid binding → `semantic_only`; directly edited Reaction → no Reaction entry.
-Two Reactions and zero, one or three causes exercise the aggregation boundaries.
-The channel compound decision has independently changing cases for missing
-Actuator, missing channel, moved Room and absent hold. Hypothesis generates all
-direct-edit subsets with a deterministic seed and checks that only other consumers
-remain. Reviewed fingerprint tests cover absent, stale and exact values; SQL tests
-cover atomic absence, persisted replay and tamper rejection. CA4-188/S1–S6 are
-marked on behavioral tests, including the full typed-error identity and payload
-pointer fuzz guard for S4.
+Behavioral coverage: unchanged source gives no entry; missing trigger, guard, channel,
+Actuator, Room match or hold is breaking; changed sensor or Actuator execution with
+valid binding is semantic only. Two Reactions and multiple causes exercise aggregation;
+Hypothesis checks direct-edit subsets. Combined Layer-2 and Layer-5 edits retain
+invalidated active definitions and guard profiles while validating direct additions,
+removals and renames against the candidate. A two-Actuator composition tests valid and
+invalid Reactions together; catalog names remain unique across both. Delayed plans
+and malformed stored archives are tested. Reviewed fingerprint tests cover absent,
+stale and exact values; SQL tests cover atomic absence, replay and tamper rejection.
+CA4-188/S1–S6 have behavioral markers and typed-error payload fuzz for S4.
 
-C-08: the final `reaction_consumer_impact.compare_reaction_consumer_impacts`
-selection generated 185 mutants: 171 killed, 8 message-only, 1 runtime-no-op
-`cast`, 5 unselected outside the decision function. A redundant branch found in
-the earlier run was removed. `ConfirmedComposedGenerationWrite._persist_impact`
-generated 24: 16 killed, 8 message-only; no other survivor. The edit decoder's
-typed staging-error branch uses C-08's full-quadruple test instead of mutation.
-Adapter calls, label loading, record fields and test registration are wiring.
+C-08 checkpoint `63dc21d2`: Reaction index 185 generated, 171 killed, 8 message-only,
+1 no-op cast, 5 unselected; `_persist_impact` 24 generated, 16 killed, 8 message-only.
+Continuation selected Reaction index, invalidated restaging and catalog-name validation:
+522 generated, 460 killed, 62 survivors. Triage: 24 message-only; casts are runtime
+no-ops; fixed casa bindings make two Location mutations equivalent; impact-only error
+paths and the prevalidated delay permission cannot change classification. Explicit
+name length is already checked before catalog comparison. Typed archive errors use
+full-tuple tests added after the run; a removed-Room mutant fails the targeted test.
+Adapter calls, record fields and the empty-archive `.get` are wiring/typed staging.
 
-Safety boundary pending IMb: a preview with a `breaking` Layer-5 entry is shown and
+Safety boundary pending IMb: a preview with a breaking Layer-5 entry is shown and
 requires confirmation, but apply rejects it before SQL until IMb can append the
-specified authority transition, cancel jobs and emit the unavailable decision fact.
-A combined Layer-2 breaking edit and Layer-5 edit can still fail Layer-5 restaging
-before a preview. IMa continuation must retain invalidated active definitions
-while validating directly edited definitions. No IMb effects were started here.
+authority transition, cancel jobs and emit the unavailable decision fact. No IMb
+effects were started. No live HA lab run for IMa.
