@@ -268,7 +268,10 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
   parametro; `stage_routine_reactions` non legge file (AGENTS.md principi 4-5); (2) gli id
   sostituiti, rimossi e rinominati sono calcolati una volta in `stage_change_set_preview`;
   niente default sui campi di `ChangeSetPreview`, niente parametro opzionale con fallback in
-  `restage_routine_reactions`, nessun rifiltro delle edit grezze (AGENTS.md principio 7).
+  `restage_routine_reactions`, nessun rifiltro delle edit grezze (AGENTS.md principio 7); (3)
+  CA4-188: `decode_successor_change_set` rifiuta `rename` per ogni kind diverso da `reaction`
+  (oggi un `rename` di Layer 2 con payload null cade nel ramo `remove` e cancella l'oggetto);
+  test con i marker `CA4-188/S1`–`S6`.
 - **IMb — `configuration_invalid`**: effetti di Layer 5 §4.2 su una Reaction `breaking`
   (transizione di autorità disabilitata, job futuri cancellati, fatto di decisione non
   disponibile), riusando gli effetti della rimozione di S2b.
