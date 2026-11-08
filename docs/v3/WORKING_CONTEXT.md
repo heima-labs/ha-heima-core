@@ -12,30 +12,35 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   `testing/R2B_STAGING_ERROR_EVIDENCE.md`. Full V3 at R2b: 5,187 passed.
   C-08 (commit `28d1bb6a`) replaces typed-error mutmut with full-quadruple
   table checks and fuzz guards; do not restart mutmut for those errors.
-- Preserve the unrelated untracked `docs/assets/heima-avatar-kit/`; IMb left it untouched.
+- Preserve the unrelated untracked `docs/assets/heima-avatar-kit/`; S3 left it untouched.
 
-## Current slice — IMb done (2026-11-08)
+## Current slice — S3 done (2026-11-08)
 
-IMb applies confirmed Layer-5 `breaking` impacts. The composed manifest retains
-invalidated Reaction ids; the SQL commit disables administrative authority and
-household consent. The cycle cancels future jobs and stages the decision's terminal
-`available=False` fact. Authority projects `configuration_invalid`; the HA feed
-shows `invalid`. Invalid definitions remain archived, skip evaluation and survive
-unrelated commits and restart. A valid `replace` ends invalidation with a successor
-in `notification_only`; `semantic_only` preserves generation and authority.
-Changed: preview/impact, decision claims, authority, startup and cycle owners,
-entity feed, behavioral tests and `testing/IMB_CONFIGURATION_INVALID_EVIDENCE.md`.
-Final gates: 5,376 passed; Ruff format/check, mypy (312 files), economy and diff-check
-passed. C-08: 117 selected, 115 killed, 2 message-only. CA4-180/S5 is informational
-for I9 proposal UI. Planning HEAD `6186cf6b` clean; its only new contract CA4-189
-belongs to I6f. No open spec question. Next action: start S3 in a new chat.
+The isolated HA V3 websocket lab applied the guided sequence as five committed
+change sets: two Rooms, seven device/Fusion definitions, Person plus guard and two
+Reactions, Room rename, and auxiliary Room/Sensor/Fusion removal. Between them,
+the administrator staged household consent authority and promoted one Reaction;
+the resident granted consent. Each apply advanced the composed generation and
+object queries verified the committed state. Temporary credentials were revoked
+and the lab config restored byte for byte. The reusable acceptance probe is
+`tests/v3/live_ha/s3_guided_sequence.py`; details are in
+`testing/S3_GUIDED_SEQUENCE_EVIDENCE.md`. No production behavior changed, so C-08
+does not apply. Full V3 gates: 5,376 passed; Ruff format/check, mypy (312 files),
+economy, diff-check and CA4-188 coverage passed. Planning HEAD `6186cf6b` clean.
+No open spec question.
+Next action: start I6c in a new chat; do not start it here.
 
-Spec digest (IMb): Layer 0 §4.7 indexes active consumer declarations, excluding
-direct edits, and requires reviewed confirmation for `breaking`/`semantic_only`.
-Layer 5 §4.2 derives `configuration_invalid` until a validating successor,
-disables authority and consent and cancels future jobs in the invalidating commit;
-§5.2 writes one terminal `available=False` decision fact at the next cycle.
-`semantic_only` retains Reaction generation and authority.
+Spec digest (S3): Layer 8 §§6.2–6.4 make every configuration step an exact-base
+change set with preview, reviewed impact fingerprint and atomic apply; §11 keeps
+applied first-start steps. Layer 8 §13 exposes `session`, `objects/get` and the
+governance websocket commands. Layer 5 §4.2 keeps promotion and consent separate
+from configuration. Layer 2 §2.7 changes Room display names by `replace`.
+
+## Previous slice — IMb done (2026-11-08)
+
+IMb committed durable `configuration_invalid` effects for breaking Reaction
+impacts; see `testing/IMB_CONFIGURATION_INVALID_EVIDENCE.md`. Gates: 5,376 passed;
+C-08: 115/117 killed, two message-only survivors.
 
 ## Previous slice — IMa done (2026-11-08)
 
