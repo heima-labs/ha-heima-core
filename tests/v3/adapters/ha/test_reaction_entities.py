@@ -1,5 +1,6 @@
 """Automation-state projection follows committed authority and catalog identity."""
 
+import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -24,7 +25,12 @@ def _preview(*, invalidated=()):
             None,
             None,
             None,
-            SimpleNamespace(ref=SimpleNamespace(definition_fingerprint="fp")),
+            SimpleNamespace(
+                ref=SimpleNamespace(definition_fingerprint="fp"),
+                definition_bytes=json.dumps(
+                    {"definitions": [{"reaction_id": "reaction-a", "display_name": None}]}
+                ).encode(),
+            ),
         ),
         registry=SimpleNamespace(
             rooms=SimpleNamespace(

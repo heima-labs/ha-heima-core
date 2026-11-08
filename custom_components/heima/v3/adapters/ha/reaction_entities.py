@@ -66,6 +66,10 @@ class ReactionAutomationFeed:
     def activate(self, preview: ChangeSetPreview) -> None:
         """Invalidate old modes until the new authority projection is rebuilt."""
         definitions = {}
+        catalog = {
+            item["reaction_id"]: item.get("display_name")
+            for item in json.loads(preview.records[3].definition_bytes)["definitions"]
+        }
         for plan in load_routine_plans(preview.records[3]):
             room_id = plan.subject.room_id
             if room_id is None:
@@ -77,6 +81,7 @@ class ReactionAutomationFeed:
                 room_id,
                 room.ha_area_id,
                 room.display_name,
+                catalog[plan.reaction_id],
             )
             definitions[definition.unique_id] = definition
         invalidated = {

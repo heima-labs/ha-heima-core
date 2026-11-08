@@ -121,6 +121,7 @@ async def test_entry_and_vacancy_reactions_share_channel_without_cycle_failure(
     entry = next(x for x in change_set["edits"] if x["object_kind"] == "reaction")
     vacancy = deepcopy(entry)
     vacancy["object_id"] = "vacancy_off"
+    vacancy["payload"]["display_name"] = "Vacancy lights"
     vacancy["payload"]["trigger"]["from_value"] = "present"
     vacancy["payload"]["trigger"]["to_value"] = "absent"
     vacancy["payload"]["bundle"][0]["parameters"]["power"] = False

@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 from hashlib import sha256
+from pathlib import Path
 from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
@@ -12,8 +13,14 @@ from ..contracts.timing import LearnedWindow, Window
 from ..storage.read_composed_generation import StoredLayerDefinition
 from ..storage.sqlite_composed_generation import StagedLayerRecord, stage_layer_record
 from .light_state_translation import light_delay_permission, translate_light_state
+from .reaction_descriptor_labels import (
+    SHIPPED_REACTION_LOCALES,
+    validate_reaction_descriptor_labels,
+)
 from .reaction_descriptors import ROUTINE_ACTUATION_BUNDLE
+from .reaction_presentation import reaction_composed_collision_key
 from .registry_candidate import RegistryCandidate
+from .room_staging import presentation_name_key
 from .semantic_static_candidate import StagedSemanticStaticCandidate
 from .staging_error import StagingFailure
 
@@ -34,6 +41,7 @@ _REACTION_FIELDS = frozenset(
 _DELAYED_REACTION_FIELDS = _REACTION_FIELDS | frozenset(
     {"minimum_delay_seconds", "seed_delay_seconds"}
 )
+_RESOURCE_DIR = Path(__file__).resolve().parents[1] / "resources"
 _TRIGGER_FIELDS = frozenset({"kind", "fact_type", "where", "from_value", "to_value"})
 _MEMBER_FIELDS = frozenset({"actuator_id", "controlled_channel", "action_intent", "parameters"})
 _OCCUPANCY_BINDING = {
@@ -153,8 +161,18 @@ def stage_routine_reactions(
         reaction_id = cast(str, edit["object_id"])
         try:
             payload = edit["payload"]
+            if type(payload) is not dict:
+                raise StagingFailure("invalid_type", None, "Reaction payload needs an object")
+            display_name = payload.get("display_name")
+            if display_name is not None:
+                if type(display_name) is not str:
+                    raise StagingFailure(
+                        "invalid_type", "/display_name", "Reaction name needs a string"
+                    )
+                presentation_name_key(display_name, explicit=True)
+            configuration = {key: value for key, value in payload.items() if key != "display_name"}
             row = _record(
-                payload,
+                configuration,
                 _DELAYED_REACTION_FIELDS
                 if isinstance(payload, dict) and payload.get("timing_path_id") is not None
                 else _REACTION_FIELDS,
@@ -400,9 +418,56 @@ def stage_routine_reactions(
                 "execution_mode": "notification_only",
             }
             definition["plan_fingerprint"] = sha256(canonical_json_bytes(definition)).hexdigest()
+            definition["display_name"] = display_name
             definitions.append(definition)
         except StagingFailure as failure:
             raise failure.bind("layer5", "reaction", reaction_id) from failure
+    labels = validate_reaction_descriptor_labels(
+        (ROUTINE_ACTUATION_BUNDLE.reaction_descriptor_id,),
+        {
+            locale: json.loads((_RESOURCE_DIR / f"{locale}.json").read_text())
+            for locale in SHIPPED_REACTION_LOCALES
+        },
+    )
+    explicit_names: dict[str, str] = {}
+    composed_names: set[tuple[str, object]] = set()
+    stable_rendered_names: set[str] = set()
+    for definition in definitions:
+        config = cast(dict[str, object], definition["configuration"])
+        subject = _room(config["subject"], "Reaction subject")
+        name = cast(str | None, definition["display_name"])
+        if name is not None:
+            key = presentation_name_key(name, explicit=False)
+            if key in explicit_names:
+                raise StagingFailure("duplicate", "/display_name", "Duplicate Reaction name").bind(
+                    "layer5", "reaction", cast(str, definition["reaction_id"])
+                )
+            explicit_names[key] = cast(str, definition["reaction_id"])
+        else:
+            room = registry.rooms.by_id[cast(str, subject.room_id)]
+            for locale in SHIPPED_REACTION_LOCALES:
+                composed_key = reaction_composed_collision_key(
+                    cast(str, config["reaction_descriptor_id"]),
+                    subject,
+                    locale=locale,
+                    labels=labels,
+                )
+                if composed_key in composed_names:
+                    raise StagingFailure(
+                        "duplicate", "/display_name", "Duplicate Reaction name"
+                    ).bind("layer5", "reaction", cast(str, definition["reaction_id"]))
+                composed_names.add(composed_key)
+                if room.display_name is not None:
+                    label = labels[locale][cast(str, config["reaction_descriptor_id"])]
+                    stable_rendered_names.add(
+                        presentation_name_key(f"{label} · {room.display_name}", explicit=False)
+                    )
+    collisions = explicit_names.keys() & stable_rendered_names
+    if collisions:
+        collision = next(iter(collisions))
+        raise StagingFailure("duplicate", "/display_name", "Duplicate Reaction name").bind(
+            "layer5", "reaction", explicit_names[collision]
+        )
     archive = {
         "layer": "layer5",
         "definitions": definitions,
@@ -452,6 +517,11 @@ def restage_routine_reactions(
         for edit in additions
         if edit.get("operation") == "replace"
     }
+    renames = {
+        cast(str, edit["object_id"]): edit
+        for edit in additions
+        if edit.get("operation") == "rename"
+    }
     for item in root["guard_profiles"]:
         profile = _record(
             item, frozenset({"guard_profile_id", "definition"}), "Stored guard profile"
@@ -480,7 +550,12 @@ def restage_routine_reactions(
             raise StagingFailure("invalid_type", None, "Stored routine Reaction needs an object")
         if not fields <= item.keys():
             raise StagingFailure("required", None, "Stored routine Reaction is missing fields")
-        if item.keys() - fields not in (set(), {"configuration_generation_id"}):
+        if item.keys() - fields not in (
+            set(),
+            {"configuration_generation_id"},
+            {"display_name"},
+            {"configuration_generation_id", "display_name"},
+        ):
             raise StagingFailure(
                 "invalid_value", None, "Stored routine Reaction has invalid fields"
             )
@@ -492,13 +567,23 @@ def restage_routine_reactions(
             raise StagingFailure("invalid_value", None, "Stored Reaction generation id is invalid")
         if type(definition["reaction_id"]) is not str:
             raise StagingFailure("invalid_type", None, "Stored routine Reaction id needs a string")
+        rename = renames.get(definition["reaction_id"])
+        payload = replacements.get(definition["reaction_id"], {}).get(
+            "payload", definition["configuration"]
+        )
+        name = (
+            cast(dict[str, object], rename["payload"])["display_name"]
+            if rename is not None
+            else cast(dict[str, object], payload).get(
+                "display_name", definition.get("display_name")
+            )
+        )
+        payload = {**cast(dict[str, object], payload), "display_name": name}
         edits.append(
             {
                 "object_kind": "reaction",
                 "object_id": definition["reaction_id"],
-                "payload": replacements.get(definition["reaction_id"], {}).get(
-                    "payload", definition["configuration"]
-                ),
+                "payload": payload,
             }
         )
     try:
@@ -537,10 +622,14 @@ def restage_routine_reactions(
             )
         elif "configuration_generation_id" in original:
             compiled["configuration_generation_id"] = original["configuration_generation_id"]
+        if "display_name" not in original and reaction_id not in renames:
+            compiled.pop("display_name", None)
     retained = {
         "layer": "layer5",
         "definitions": [
-            original if original["reaction_id"] in replacements else compiled
+            original
+            if original["reaction_id"] in replacements or original["reaction_id"] in renames
+            else compiled
             for original, compiled in zip(
                 root["definitions"],
                 candidate["definitions"][: len(root["definitions"])],
@@ -562,6 +651,8 @@ def restage_routine_reactions(
         raise StagingFailure(
             "conflict", None, "Stored Layer-5 Reaction differs from current core staging"
         )
+    if not additions:
+        return StagedRoutineReactions(stage_layer_record(stored.ref, raw), result.reaction_ids)
     if replacements or any(
         "configuration_generation_id" in definition for definition in root["definitions"]
     ):

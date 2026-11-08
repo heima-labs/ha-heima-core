@@ -4,7 +4,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 `feat/v3-planning` HEAD `9063fe4c`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
-## Verified state — 2026-11-06
+## Verified state — 2026-11-08
 
 - Branch `feat/v3-implementation`. I1–I3 and I4a–I4i accepted in the isolated HA
   V3 lab; I5a–I5c and I6a accepted. I4h covers the two-Reaction lab house.
@@ -15,24 +15,27 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - Current worktree had only unrelated untracked `docs/assets/heima-avatar-kit/`
   before I6b-2. Preserve it. Planning HEAD was unchanged and clean.
 
-## Current slice — LSb-2d done (2026-11-06)
+## Current slice — S2b-2 done (2026-11-08)
 
-`stream_ref` now depends only on stream identity for active, terminal and orphan
-bindings. Terminal keys come once from composed claims; Casa episodes retain
-baseline/gap for unchanged resolver id and execution fingerprint. Changed:
-`active_cycle_configuration.py`, `registry_impact.py`, `semantic_casa_transition_cycle.py`,
-`active_cycle.py`, `startup_runtime.py` and five test files. The first tracked
-Person swap and same-store restart test passes. Full gates: 5,317 tests, Ruff,
-mypy (310 files), economy, diff check and CA4-186/187 coverage pass. C-08:
-98/102 killed, four survivors outside changed lines; details in
-`testing/LSB2D_REVIEW_FIXES_EVIDENCE.md`. Planning HEAD `9063fe4c` clean; avatar
-kit untouched. Existing V3 lab stores need a one-time binding-table reset per
-D-LS-6 before reuse; none was opened here. No open spec question.
-Next: S2b-2 in a fresh session.
+Reaction `display_name` is accepted in the direct payload, archived as catalog
+metadata and shown by the HA entity feed. A `rename` successor edit changes only
+the Layer-5 catalog entry: the configuration generation, plan fingerprint and
+authority are preserved. Effective names are unique under trim, NFC and casefold;
+composed names compare descriptor labels and stable subjects in both shipped
+locales. Old archives restage byte-identically. Changed: routine Reaction staging,
+successor decoding, entity feed, four test/fixture files, evidence and context.
+Full gates: 5,330 tests; Ruff, mypy (310 files), economy and diff passed.
+CA4-180/S5 remains informational (proposal/adoption UI). C-08: 360 changed-line
+mutants run, 256 killed; survivors triaged and behavioral gaps addressed in
+`testing/S2B2_REACTION_RENAME_EVIDENCE.md`. Planning HEAD
+`9063fe4c` clean; avatar kit untouched. No open spec question.
+Next: S2b-3 in a fresh session.
 
-Spec digest (S2b-2): Layer 5 §4.2 and plan §S2b-2 add `display_name` to payload,
-archive and catalog without changing execution fingerprints or configuration
-generation. Layer 2 §2.7 requires unique effective names.
+Spec digest (S2b-3): Layer 5 §4.2 removes a Reaction while retaining its root,
+disabling authority and cancelling jobs; closes notices and consent requests
+(`authorization_disabled`), invalidates holds (`authority_revoked`) and publishes
+terminal `available=False`. Layer 8 §10.2 removes its HA entity. IMb reuses the
+removal effects. See plan §S2b-3; recheck contract IDs before editing.
 
 ## Previous slice — S2b-1 done (2026-11-06)
 

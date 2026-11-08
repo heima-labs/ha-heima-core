@@ -138,13 +138,13 @@ def decode_successor_change_set(
             raise StagingFailure(
                 "unsupported", "/object_kind", "Unsupported successor edit kind"
             ).bind_edit(raw)
-        if operation not in ("add", "remove", "replace"):
+        if operation not in ("add", "remove", "replace", "rename"):
             raise StagingFailure(
                 "unsupported", "/operation", "Unsupported successor edit operation"
             ).bind_edit(raw)
         keys.append((layer, kind, object_id))
         if layer5_add:
-            if operation not in (("add", "replace") if kind == "reaction" else ("add",)):
+            if operation not in (("add", "replace", "rename") if kind == "reaction" else ("add",)):
                 raise StagingFailure(
                     "unsupported", "/operation", "Unsupported Layer-5 successor operation"
                 ).bind_edit(raw)
@@ -174,12 +174,18 @@ def decode_successor_change_set(
                 raise StagingFailure(
                     "invalid_type", None, "Layer-5 edit payload needs an object"
                 ).bind_edit(raw)
+            if operation == "rename" and raw["payload"].keys() != {"display_name"}:
+                raise StagingFailure(
+                    "required", "/display_name", "Reaction rename needs only a display name"
+                ).bind_edit(raw)
             layer5_edits.append(raw)
             before_layer5 = (
                 {}
                 if previous_layer5 is None
                 else cast(dict[str, object], previous_layer5["configuration"])
             )
+            if operation == "rename" and previous_layer5 is not None:
+                before_layer5 = {"display_name": previous_layer5.get("display_name")}
             changes.append(
                 {
                     "object_kind": kind,

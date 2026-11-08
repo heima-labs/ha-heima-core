@@ -58,6 +58,9 @@ def _layer5(kind: str, object_id: str, payload: dict[str, Any]) -> dict[str, Any
 
 def _routine(reaction_id: str, from_value: str, to_value: str, power: bool) -> dict[str, Any]:
     payload: dict[str, Any] = {
+        "display_name": "Lab entry lights"
+        if reaction_id == "lab_entry_on"
+        else "Lab vacancy lights",
         "reaction_descriptor_id": "routine.actuation_bundle",
         "reaction_descriptor_version": "1",
         "subject": ROOM,

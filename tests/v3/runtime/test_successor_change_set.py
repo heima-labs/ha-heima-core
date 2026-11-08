@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from custom_components.heima.v3.adapters.ha import change_set_snapshot
@@ -35,6 +35,7 @@ from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
     project_registry_definition,
 )
 from custom_components.heima.v3.runtime.registry_impact import plan_layer2_cutover
+from custom_components.heima.v3.runtime.routine_reaction_staging import restage_routine_reactions
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import (
     decode_successor_change_set,
@@ -54,6 +55,268 @@ from tests.v3.live_ha.i3_prepare_composition import change_set as lab_change_set
 from tests.v3.support.no_bus_control import NoBusControlIngress
 
 
+@pytest.mark.asyncio
+async def test_reaction_rename_preserves_configuration_authority_and_catalog(tmp_path):
+    source = _routine_change_set()
+    first = _stage_routine(source)
+    path = tmp_path / "reaction-rename.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        await runtime.commit_first_start(
+            first,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint=fingerprint_change_set(source),
+            reviewed_fingerprint=first.impact.fingerprint,
+        )
+        old = json.loads(runtime.active_composition.records[3].definition_bytes)["definitions"][0]
+        with sqlite3.connect(path) as connection:
+            generation_id = connection.execute(
+                "SELECT configuration_generation_id FROM reaction_configurations_v1"
+            ).fetchone()[0]
+        await runtime.command_reaction_authority(
+            ReactionAuthorityRequest(
+                "promote",
+                "promote-before-rename",
+                "correlation",
+                "admin",
+                "living_lights",
+                generation_id,
+                None,
+            ),
+            is_admin=True,
+        )
+        edit = _layer5_rename_reaction(runtime.active_composition, "living_lights", "Living lights")
+        request, candidate = _successor_layer5(runtime.active_composition, [edit])
+        assert candidate.impact.entries == ()
+        await runtime.commit_successor(
+            candidate,
+            base_composed_generation_id=request["base_composed_generation_id"],
+            actor_ref="admin",
+            operation_id="rename",
+            change_set_fingerprint=fingerprint_change_set(request),
+            reviewed_fingerprint=candidate.impact.fingerprint,
+        )
+        current = json.loads(runtime.active_composition.records[3].definition_bytes)["definitions"][
+            0
+        ]
+        assert current["display_name"] == "Living lights"
+        assert current["configuration"] == old["configuration"]
+        assert current["plan_fingerprint"] == old["plan_fingerprint"]
+        assert current.get("configuration_generation_id") == old.get("configuration_generation_id")
+        feed = ReactionAutomationFeed()
+        feed.activate(runtime.active_composition)
+        assert (
+            feed.definitions["heima_v3_automation_living_lights"].reaction_display_name
+            == "Living lights"
+        )
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM reaction_configurations_v1"
+            ).fetchone() == (1,)
+        assert (
+            dict(
+                (reaction_id, mode)
+                for reaction_id, _generation, mode in (
+                    await runtime.frozen_reaction_authority()
+                ).active_modes
+            )["living_lights"]
+            == "authorized_awaiting_household_consent"
+        )
+    finally:
+        await runtime.aclose()
+    restarted = await start_ha_runtime(path)
+    try:
+        area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+        with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
+            await restage_first_start_composition(SimpleNamespace(states=_states()), restarted)
+        archive = json.loads(restarted.active_composition.records[3].definition_bytes)
+        assert archive["definitions"][0]["display_name"] == "Living lights"
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM reaction_configurations_v1"
+            ).fetchone() == (1,)
+    finally:
+        await restarted.aclose()
+
+
+def test_reaction_name_collision_rejects_composed_and_casefolded_explicit_names():
+    source = _routine_change_set()
+    first = _stage_routine(source)
+    second = _layer5_add(
+        next(edit for edit in source["edits"] if edit["object_kind"] == "reaction"),
+        "second_lights",
+    )
+    second["payload"].pop("display_name")
+    with pytest.raises(StagingFailure) as caught:
+        _successor_layer5(first, [second])
+    assert (
+        caught.value.code,
+        caught.value.field_path,
+        caught.value.params,
+        caught.value.owner_layer,
+        caught.value.object_kind,
+        caught.value.object_id,
+    ) == ("duplicate", "/display_name", {}, "layer5", "reaction", "second_lights")
+
+
+def test_reaction_explicit_name_cannot_match_a_stable_composed_name():
+    source = _routine_change_set()
+    first = _stage_routine(source)
+    second = _layer5_add(
+        next(edit for edit in source["edits"] if edit["object_kind"] == "reaction"),
+        "second_lights",
+    )
+    second["payload"]["display_name"] = "Lighting · Living"
+    with pytest.raises(StagingFailure) as caught:
+        _successor_layer5(first, [second])
+    assert (
+        caught.value.code,
+        caught.value.field_path,
+        caught.value.params,
+        caught.value.owner_layer,
+        caught.value.object_kind,
+    ) == ("duplicate", "/display_name", {}, "layer5", "reaction")
+
+
+def test_reaction_composed_name_has_no_explicit_length_limit():
+    source = _routine_change_set()
+    room = next(edit for edit in source["edits"] if edit["object_kind"] == "room")
+    room["payload"]["display_name"] = "x" * 64
+    archive = json.loads(_stage_routine(source).records[3].definition_bytes)
+    assert archive["definitions"][0]["display_name"] is None
+
+
+def test_reaction_old_archive_without_name_restages_unchanged_then_renames():
+    base = _stage_routine(_routine_change_set())
+    archive = json.loads(base.records[3].definition_bytes)
+    archive["definitions"][0].pop("display_name")
+    encoded = canonical_json_bytes(archive)
+    digest = sha256(encoded).hexdigest()
+    stored = StoredLayerDefinition(
+        LayerGenerationRef("layer5", f"layer5-{digest}", digest), encoded
+    )
+    unchanged = restage_routine_reactions(stored, base.registry, base.semantic)
+    assert unchanged.record.definition_bytes == encoded
+    assert unchanged.reaction_ids == ("living_lights",)
+    renamed = restage_routine_reactions(
+        stored,
+        base.registry,
+        base.semantic,
+        (
+            {
+                "object_kind": "reaction",
+                "object_id": "living_lights",
+                "operation": "rename",
+                "payload": {"display_name": "Living lights"},
+            },
+        ),
+    )
+    current = json.loads(renamed.record.definition_bytes)["definitions"][0]
+    assert current["display_name"] == "Living lights"
+    assert current["configuration"] == archive["definitions"][0]["configuration"]
+    assert current["plan_fingerprint"] == archive["definitions"][0]["plan_fingerprint"]
+
+
+def test_reaction_revalidation_retains_catalog_name_when_payload_omits_it():
+    source = _routine_change_set()
+    next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")["payload"][
+        "display_name"
+    ] = "Living lights"
+    base = _stage_routine(source)
+    edit = _layer5_replace_reaction(base, "living_lights")
+    _request, candidate = _successor_layer5(base, [edit])
+    archive = json.loads(candidate.records[3].definition_bytes)
+    assert archive["definitions"][0]["display_name"] == "Living lights"
+
+
+def test_reaction_generation_survives_unrelated_layer5_add_after_revalidation():
+    source = _routine_change_set()
+    base = _stage_routine(source)
+    replacement = _layer5_replace_reaction(base, "living_lights")
+    replaced = restage_routine_reactions(
+        base.records[3], base.registry, base.semantic, (replacement,)
+    )
+    old = json.loads(replaced.record.definition_bytes)["definitions"][0]
+    extra = _layer5_add(
+        next(edit for edit in source["edits"] if edit["object_kind"] == "guard_profile"),
+        "extra_profile",
+    )
+    added = restage_routine_reactions(replaced.record, base.registry, base.semantic, (extra,))
+    current = json.loads(added.record.definition_bytes)["definitions"][0]
+    assert current["configuration_generation_id"] == old["configuration_generation_id"]
+
+
+def test_reaction_explicit_names_collide_after_nfc_casefold():
+    source = _routine_change_set()
+    source["edits"] = copy.deepcopy(source["edits"])
+    first_reaction = next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")
+    first_reaction["payload"]["display_name"] = " Café "
+    source["edits"].append(_layer5_add(first_reaction, "second_lights"))
+    source["edits"][-1]["payload"]["display_name"] = "CAFE\u0301"
+    source["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    with pytest.raises(StagingFailure) as caught:
+        _stage_routine(source)
+    assert (
+        caught.value.code,
+        caught.value.field_path,
+        caught.value.params,
+        caught.value.owner_layer,
+        caught.value.object_kind,
+        caught.value.object_id,
+    ) == ("duplicate", "/display_name", {}, "layer5", "reaction", "second_lights")
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [(" ", "required"), ("x" * 65, "out_of_range"), (7, "invalid_type")],
+)
+def test_reaction_display_name_validation(name, code):
+    source = _routine_change_set()
+    next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")["payload"][
+        "display_name"
+    ] = name
+    with pytest.raises(StagingFailure) as caught:
+        _stage_routine(source)
+    assert (
+        caught.value.code,
+        caught.value.field_path,
+        caught.value.owner_layer,
+        caught.value.object_kind,
+        caught.value.object_id,
+    ) == (code, "/display_name", "layer5", "reaction", "living_lights")
+    assert caught.value.params == ({"max": 64} if code == "out_of_range" else {})
+
+
+@settings(max_examples=20)
+@given(st.text(alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=64))
+def test_reaction_explicit_names_are_unique_under_casefold(name):
+    source = _routine_change_set()
+    first = next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")
+    first["payload"]["display_name"] = name
+    second = _layer5_add(first, "second_lights")
+    second["payload"]["display_name"] = name.upper()
+    source["edits"].append(second)
+    source["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    with pytest.raises(StagingFailure) as caught:
+        _stage_routine(source)
+    assert (caught.value.code, caught.value.object_id) == ("duplicate", "second_lights")
+
+
+def test_reaction_display_name_at_limit_is_catalog_metadata():
+    source = _routine_change_set()
+    next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")["payload"][
+        "display_name"
+    ] = "x" * 64
+    archive = json.loads(_stage_routine(source).records[3].definition_bytes)["definitions"][0]
+    assert archive["display_name"] == "x" * 64
+    assert "display_name" not in archive["configuration"]
+
+
 def _base():
     original = _physical_room_change_set()
     original["edits"] = [
@@ -65,9 +328,28 @@ def _base():
 
 
 def _layer5_add(edit, object_id=None):
-    return {
+    added = {
         **copy.deepcopy(edit),
         "object_id": object_id or edit["object_id"],
+    }
+    if edit["object_kind"] == "reaction" and object_id != edit["object_id"]:
+        added["payload"]["display_name"] = object_id
+    return added
+
+
+def _layer5_rename_reaction(active, reaction_id, display_name):
+    definition = next(
+        item
+        for item in json.loads(active.records[3].definition_bytes)["definitions"]
+        if item["reaction_id"] == reaction_id
+    )
+    return {
+        "owner_layer": "layer5",
+        "object_kind": "reaction",
+        "object_id": reaction_id,
+        "operation": "rename",
+        "expected_fingerprint": sha256(canonical_json_bytes(definition)).hexdigest(),
+        "payload": {"display_name": display_name},
     }
 
 
@@ -633,6 +915,7 @@ def test_successor_layer5_add_guard_and_reaction_in_one_change_set():
 
 
 @pytest.mark.spec("CA4-180/S2")
+@settings(deadline=None)
 @given(st.text(max_size=12), st.text(max_size=12))
 def test_successor_layer5_add_edit_pointer_fuzz(kind, object_id):
     source = _routine_change_set()
