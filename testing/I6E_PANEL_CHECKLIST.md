@@ -6,6 +6,9 @@ definitions are in `tests/v3/live_ha/i3_prepare_composition.py` and
 isolated lab at `http://127.0.0.1:18823/heima`. Enter every object through the
 panel form, then review the three preview blocks and apply each step. The
 temporary resident's HA Person and user IDs must come from the lab session.
+After "Mantieni la modifica in questa sessione", the object is only staged:
+the change-set bar below the section tabs must show its ID and "Anteprima".
+Only "Applica modifiche" saves it. A browser reload loses staged edits.
 
 ## 1. House
 

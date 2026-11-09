@@ -27,15 +27,22 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 I6d is committed as `d69a47a2` and IMb-r as `d57fd62f`. I6e accepts the
 panel against the I4h two-Reaction house in the isolated HA V3 lab. Planning
 HEAD `369b3aa5` is clean. The unrelated untracked avatar kit is untouched.
-`testing/I6E_PANEL_CHECKLIST.md` records the panel entries and the I4h
-comparison and behavior checks. The developer then narrowed this session to
-writing the checklist and stopping. No lab configuration, Claude review,
-behavioral test, full V3 gate or C-08 run occurred here; no production code or
-public HA contract changed. `git diff --check` passed. No spec question is open.
-Next action: the developer configures the isolated lab from the checklist;
-Claude compares the committed composition and repeats I4h behavior, then I6e
-evidence, applicable tests and gates can be completed in a new session. I6f
-has not started.
+`testing/I6E_PANEL_CHECKLIST.md` records panel entries and I4h checks. During
+the developer's first Room entry the browser showed the pre-I6c panel: one
+staged edit but no preview bar. HA served the current bundle at a fixed URL
+with `Cache-Control: public, max-age=2678400`; the old bundle lacked the bar.
+The panel registration now versions its module URL by bundle content. A
+focused regression test failed on the old URL and passed after the fix.
+Changed: panel registration, focused test, checklist, this context. No lab
+configuration or Claude review was completed here; no spec question is open.
+Full V3 gate: 5,401 passed, Ruff format/check, mypy (317), economy and diff
+passed. Node: 23 passed. No CA4 scenario ID belongs to this cache fix, so
+spec coverage was not run. C-08 mutation is inapplicable to registration
+plumbing. The live browser refresh remains unverified while the developer
+has an unsaved staged edit.
+Next action: restart the isolated HA V3 lab to register the versioned panel,
+refresh the browser and re-enter the unsaved Room; then finish panel setup,
+Claude composition/behavior review and I6e evidence. I6f has not started.
 
 Spec digest (I6e): Layer 8 §6.1 keeps promotion and consent out of the change
 set; §6.2–6.4 require ordinary per-step staging, preview and exact apply;
