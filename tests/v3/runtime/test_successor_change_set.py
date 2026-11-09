@@ -420,12 +420,33 @@ def test_reaction_revalidation_with_rename_creates_successor_configuration():
     base = _stage_routine(_routine_change_set())
     edit = _layer5_replace_reaction(base, "living_lights")
     edit["payload"]["display_name"] = "Renamed and revalidated"
-    _request, candidate = _successor_layer5(base, [edit])
+    request, candidate = _successor_layer5(base, [edit])
     before = json.loads(base.records[3].definition_bytes)["definitions"][0]
     after = json.loads(candidate.records[3].definition_bytes)["definitions"][0]
+    changes = decode_successor_change_set(request, base).changes[0]["fields"]
+    assert {
+        "field_path": "/display_name",
+        "old": before["display_name"],
+        "new": "Renamed and revalidated",
+    } in changes
     assert after["display_name"] == "Renamed and revalidated"
     assert after["configuration_generation_id"] != before.get("configuration_generation_id")
     assert after["execution_mode"] == "notification_only"
+
+
+def test_reaction_revalidation_without_name_change_has_no_name_diff():
+    source = _routine_change_set()
+    next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")["payload"].pop(
+        "display_name", None
+    )
+    base = _stage_routine(source)
+    edit = _layer5_replace_reaction(base, "living_lights")
+    request = {
+        "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+        "edits": [edit],
+    }
+    fields = decode_successor_change_set(request, base).changes[0]["fields"]
+    assert all(field["field_path"] != "/display_name" for field in fields)
 
 
 @pytest.mark.spec("CA4-188/S5")
@@ -2238,20 +2259,18 @@ def test_successor_layer5_add_preview_change_summary():
         "edits": [edit],
     }
     decoded = decode_successor_change_set(request, base)
-    assert decoded.changes == (
-        {
-            "object_kind": "guard_profile",
-            "object_id": "fresh_profile",
-            "operation": "add",
-            "fields": {
-                "subject": {
-                    "old": None,
-                    "new": {"scope": "room", "room_id": "living"},
-                },
-                "bindings": {"old": None, "new": edit["payload"]["bindings"]},
-            },
-        },
-    )
+    assert len(decoded.changes) == 1
+    change = decoded.changes[0]
+    assert (
+        change["owner_layer"],
+        change["object_kind"],
+        change["object_id"],
+        change["operation"],
+    ) == ("layer5", "guard_profile", "fresh_profile", "add")
+    assert {"field_path": "/subject/room_id", "old": None, "new": "living"} in change["fields"]
+    assert {"field_path": "/bindings/0/capability_id", "old": None, "new": "occupancy"} in change[
+        "fields"
+    ]
 
 
 @pytest.mark.spec("CA4-180/S2")
@@ -2450,7 +2469,8 @@ def test_successor_add_accepts_each_layer2_kind(kind):
         edit["object_id"],
         "add",
     )
-    assert change["fields"] and all(field["old"] is None for field in change["fields"].values())
+    assert change["owner_layer"] == "layer2"
+    assert change["fields"] and all(field["old"] is None for field in change["fields"])
     inventory = getattr(
         decoded.definitions,
         {
@@ -3063,10 +3083,11 @@ def test_rename_stages_successor_with_stable_room_and_empty_impact():
     assert decoded.generation_id == "layer2-" + fingerprint_change_set(change_set)
     assert decoded.changes == (
         {
+            "owner_layer": "layer2",
             "object_kind": "room",
             "object_id": "living",
             "operation": "replace",
-            "fields": {"display_name": {"old": "Living", "new": "Lounge"}},
+            "fields": [{"field_path": "/display_name", "old": "Living", "new": "Lounge"}],
         },
     )
     with pytest.raises(ValueError, match="absent from the session"):
@@ -3192,7 +3213,7 @@ def test_unreferenced_room_sensor_fusion_removal_drops_room_occupancy_entity_key
     assert len(decoded.changes) == 3
     assert all(change["operation"] == "remove" for change in decoded.changes)
     removed_room = next(change for change in decoded.changes if change["object_kind"] == "room")
-    assert removed_room["fields"]["display_name"] == {"old": "Living", "new": None}
+    assert {"field_path": "/display_name", "old": "Living", "new": None} in removed_room["fields"]
     candidate = stage_change_set_preview(
         _stage(decoded),
         stored_layer5=base.records[3],

@@ -5,6 +5,8 @@ import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
 import {formKinds, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, setPayloadField, numericNullableFields, commonGeneration} from './forms.js';
+import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
+  discardEdit, retryOperationId} from './change-set.js';
 
 const translations = {en, it};
 
@@ -22,6 +24,10 @@ class HeimaV3Panel extends LitElement {
     _descriptors: {state: true},
     _validationUnavailable: {state: true},
     _loadingData: {state: true},
+    _preview: {state: true},
+    _changeError: {state: true},
+    _conflicts: {state: true},
+    _busyChange: {state: true},
   };
 
   constructor() {
@@ -42,6 +48,16 @@ class HeimaV3Panel extends LitElement {
     this._baseGeneration = undefined;
     this._loadSerial = 0;
     this._validateSerial = 0;
+    this._preview = null;
+    this._changeError = null;
+    this._conflicts = [];
+    this._busyChange = false;
+    this._operationId = null;
+    this._onBeforeUnload = event => {
+      if (!hasUnappliedChanges(this._edits)) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
     this._onPopState = () => {
       this._selected = null;
       this._address = parseAddress(window.location.href);
@@ -53,12 +69,14 @@ class HeimaV3Panel extends LitElement {
     super.connectedCallback();
     window.addEventListener('popstate', this._onPopState);
     window.addEventListener('online', this._onOnline);
+    window.addEventListener('beforeunload', this._onBeforeUnload);
     this._loadSession();
   }
 
   disconnectedCallback() {
     window.removeEventListener('popstate', this._onPopState);
     window.removeEventListener('online', this._onOnline);
+    window.removeEventListener('beforeunload', this._onBeforeUnload);
     super.disconnectedCallback();
   }
 
@@ -192,10 +210,129 @@ class HeimaV3Panel extends LitElement {
       this._errors = response.errors;
       if (response.errors.length) return;
       this._edits = edits;
+      this._preview = null;
+      this._operationId = null;
+      this._changeError = null;
       this._draft = null;
       this._validationUnavailable = false;
       this.requestUpdate();
     } catch { this._validationUnavailable = true; }
+  }
+
+  _discardEdit(edit) {
+    this._edits = discardEdit(this._edits, edit);
+    this._conflicts = this._conflicts.filter(item => item.edit !== edit);
+    if (!this._conflicts.length) this._changeError = null;
+    this._preview = null;
+    this._operationId = null;
+    this.requestUpdate();
+  }
+
+  _editStagedAdd(edit) {
+    const descriptor = this._descriptors.find(item =>
+      item.reaction_descriptor_id === edit.payload?.reaction_descriptor_id) || null;
+    this._draft = {kind: edit.object_kind, id: edit.object_id,
+      payload: structuredClone(edit.payload), descriptor};
+    this._discardEdit(edit);
+  }
+
+  async _previewChanges() {
+    if (!this._edits.length || this._busyChange) return;
+    this._busyChange = true;
+    this._changeError = null;
+    this._preview = null;
+    try {
+      this._preview = await this.hass.callWS({type: 'heima/v3/change_set/preview',
+        change_set: changeSet(this._baseGeneration, this._edits)});
+    } catch (error) {
+      this._changeError = error.code === 'conflict' ? 'base_changed' : 'preview_failed';
+      if (error.code === 'conflict') await this._rebaseChanges();
+    } finally { this._busyChange = false; }
+  }
+
+  async _rebaseChanges() {
+    try {
+      const kinds = [...new Set(this._edits.map(edit => edit.object_kind))];
+      const responses = await Promise.all(kinds.map(object_kind =>
+        this.hass.callWS({type: 'heima/v3/objects/list', object_kind})));
+      const generation = commonGeneration(responses);
+      const objects = Object.fromEntries(kinds.map((kind, index) => [kind, responses[index].objects]));
+      const {edits, conflicts} = rebaseEdits(this._edits, objects);
+      this._edits = edits;
+      this._conflicts = conflicts;
+      this._baseGeneration = generation;
+      this._preview = null;
+      this._operationId = null;
+      if (conflicts.length) this._changeError = 'resolve_conflicts';
+      else { this._changeError = null; this._busyChange = false; await this._previewChanges(); }
+      this.requestUpdate();
+    } catch { this._changeError = 'rebase_failed'; }
+  }
+
+  async _applyChanges() {
+    if (!previewReady(this._preview) || this._conflicts.length || this._busyChange) return;
+    this._busyChange = true;
+    this._changeError = null;
+    this._operationId = retryOperationId(this._operationId);
+    try {
+      await this.hass.callWS({type: 'heima/v3/change_set/apply',
+        change_set: changeSet(this._baseGeneration, this._edits),
+        impact_fingerprint: reviewedFingerprint(this._preview),
+        operation_id: this._operationId});
+      this._edits = [];
+      this._preview = null;
+      this._conflicts = [];
+      this._operationId = null;
+      await this._loadSession();
+      await this._loadObjects();
+    } catch (error) {
+      this._changeError = error.code === 'conflict' ? 'base_changed' : 'apply_failed';
+      if (error.code === 'conflict') await this._rebaseChanges();
+    } finally { this._busyChange = false; this.requestUpdate(); }
+  }
+
+  _renderChanges() {
+    if (!this._edits.length) return '';
+    const preview = this._preview;
+    return html`<section class="change-set" aria-label=${this._t('change_set')}>
+      <strong>${this._t('staged_count', {count: this._edits.length})}</strong>
+      <ul>${this._edits.map(edit => html`<li>
+        ${this._t(`operation.${edit.operation}`)} ${this._t(`kind.${edit.object_kind}`)} ${edit.object_id}
+        ${edit.operation === 'add' ? html`<button @click=${() => this._editStagedAdd(edit)}>
+          ${this._t('edit_again')}</button>` : ''}
+        <button @click=${() => this._discardEdit(edit)}>${this._t('discard_edit')}</button>
+      </li>`)}</ul>
+      <button ?disabled=${this._busyChange || !!this._conflicts.length}
+        @click=${() => this._previewChanges()}>${this._t('preview_changes')}</button>
+      ${this._changeError ? html`<p role="alert">${this._t(this._changeError)}</p>` : ''}
+      ${this._conflicts.map(({edit, current}) => html`<p role="alert">
+        ${this._t('edit_conflict', {kind: this._t(`kind.${edit.object_kind}`), id: edit.object_id})}
+        ${current ? this._t('current_definition', {value: JSON.stringify(current.definition)}) : this._t('object_removed')}
+        ${edit.operation === 'add' ? html`<button @click=${() => this._editStagedAdd(edit)}>
+          ${this._t('edit_again')}</button>` : ''}
+        <button @click=${() => this._discardEdit(edit)}>${this._t('discard_edit')}</button></p>`)}
+      ${preview ? html`<div class="preview">
+        <section><h3>${this._t('what_changes')}</h3>
+          ${(preview.changes || []).map(change => html`<article><strong>${this._t(`kind.${change.object_kind}`)} ${change.object_id}</strong>
+            <span>${this._t(`operation.${change.operation}`)}</span>
+            <ul>${change.fields.map(field => html`<li>${field.field_path}:
+              ${JSON.stringify(field.old)} → ${JSON.stringify(field.new)}</li>`)}</ul></article>`)}</section>
+        <section><h3>${this._t('house_effects')}</h3>
+          ${preview.impact?.entries.length ? preview.impact.entries.map(entry => html`<p>
+            ${this._t(`impact.${entry.classification}`, {id: entry.consumer_id})}
+            <button @click=${() => this._navigate(entry.layer === 'layer5' ? 'automations' : 'devices')}>
+              ${this._t('open_related')}</button></p>`) : html`<p>${this._t('no_effects')}</p>`}</section>
+        <section><h3>${this._t('blocking_errors')}</h3>
+          ${preview.errors.length ? preview.errors.map(error => html`<p role="alert">
+            ${error.params?.reference_kind === 'household_consent_authority'
+              ? html`${this._t('remove_consent_authority_first', {id: error.object_id})}
+                <button @click=${() => this._navigate('people')}>${this._t('open_related')}</button>`
+              : this._t(`staging_error.${error.code}`, error.params)}
+            ${error.field_path || ''}</p>`) : html`<p>${this._t('no_errors')}</p>`}</section>
+        <button ?disabled=${this._busyChange || !previewReady(preview)}
+          @click=${() => this._applyChanges()}>${this._t('apply_changes')}</button>
+      </div>` : ''}
+    </section>`;
   }
 
   _renderErrors(path) {
@@ -304,6 +441,7 @@ class HeimaV3Panel extends LitElement {
         ${sections.map(item => html`<button class=${section === item ? 'selected' : ''}
           @click=${() => this._navigate(item)}>${this._t(item)}</button>`)}</nav>` : ''}
       ${banner ? html`<div class="banner" role="status">${this._t(banner)}</div>` : ''}
+      ${isAdmin ? this._renderChanges() : ''}
       <div class="layout"><main>
         <h2>${this._t(section)}</h2>
         ${!isAdmin && state === 'unconfigured' ? html`<div class="empty"><p>${this._t('unconfigured_public')}</p></div>`
@@ -334,7 +472,11 @@ class HeimaV3Panel extends LitElement {
     fieldset { border:1px solid var(--divider-color); border-radius:8px; margin:12px 0; min-width:0; }
     legend { font-size:.9rem; } .array-item { border-bottom:1px solid var(--divider-color); padding-bottom:8px; }
     .field-error { display:block; color:var(--error-color, #b00020); font-size:.8rem; margin-top:3px; }
-    @media(max-width:899px) { .layout { grid-template-columns:1fr; } }
+    .change-set { margin:16px 20px; padding:12px; border:1px solid var(--divider-color); border-radius:8px; background:var(--card-background-color); }
+    .change-set button { margin-left:8px; } .preview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:12px; }
+    .preview section { padding:10px; border:1px solid var(--divider-color); border-radius:8px; overflow-wrap:anywhere; }
+    .preview h3 { margin-top:0; } .preview ul { padding-left:20px; }
+    @media(max-width:899px) { .layout, .preview { grid-template-columns:1fr; } }
   `;
 }
 customElements.define('heima-v3-panel', HeimaV3Panel);

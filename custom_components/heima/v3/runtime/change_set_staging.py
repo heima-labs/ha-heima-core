@@ -13,6 +13,7 @@ from .declared_context_staging import GuestStayDefaults
 from .fusion_staging import FactRef, FormulaStrategy, FusionRule, Stability
 from .mapping_interpretation import stage_mapping_interpretation
 from .numeric_interpretation import build_core_unit_conversion_registry
+from .object_diff import object_diff
 from .person_staging import Person
 from .read_binding_inventory import StagedSensorRead, StateReadBinding
 from .registry_candidate import (
@@ -463,15 +464,7 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
         except StagingFailure as failure:
             raise failure.bind_edit(raw_edit) from failure
         changes.append(
-            {
-                "object_kind": kind,
-                "object_id": object_id,
-                "operation": "add",
-                "fields": {
-                    field: {"old": None, "new": value}
-                    for field, value in cast(dict[str, object], edit["payload"]).items()
-                },
-            }
+            object_diff(edit["owner_layer"], kind, object_id, "add", None, edit["payload"])
         )
     canonical_keys = sorted(set(keys))
     if keys != canonical_keys:

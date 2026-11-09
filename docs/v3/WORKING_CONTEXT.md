@@ -4,37 +4,46 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 `feat/v3-planning` HEAD `6186cf6b`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
-## Verified state — 2026-11-08
+## Verified state — 2026-11-09
 
 - Branch `feat/v3-implementation`. I1–I3 and I4a–I4i accepted in the isolated HA
-  V3 lab; I5a–I5c and I6a accepted. I4h covers the two-Reaction lab house.
+  V3 lab; I5a–I5c and I6a–I6c accepted. I4h covers the two-Reaction lab house.
 - R1 and R2 typed staging failures complete. R2b is `96a174b6`; see
   `testing/R2B_STAGING_ERROR_EVIDENCE.md`. Full V3 at R2b: 5,187 passed.
   C-08 (commit `28d1bb6a`) replaces typed-error mutmut with full-quadruple
   table checks and fuzz guards; do not restart mutmut for those errors.
 - Preserve the unrelated untracked `docs/assets/heima-avatar-kit/`; S3 left it untouched.
 
-## Current slice — S3 done (2026-11-08)
+## Current slice — I6c done (2026-11-09)
 
-The isolated HA V3 websocket lab applied the guided sequence as five committed
-change sets: two Rooms, seven device/Fusion definitions, Person plus guard and two
-Reactions, Room rename, and auxiliary Room/Sensor/Fusion removal. Between them,
-the administrator staged household consent authority and promoted one Reaction;
-the resident granted consent. Each apply advanced the composed generation and
-object queries verified the committed state. Temporary credentials were revoked
-and the lab config restored byte for byte. The reusable acceptance probe is
-`tests/v3/live_ha/s3_guided_sequence.py`; details are in
-`testing/S3_GUIDED_SEQUENCE_EVIDENCE.md`. No production behavior changed, so C-08
-does not apply. Full V3 gates: 5,376 passed; Ruff format/check, mypy (312 files),
-economy, diff-check and CA4-188 coverage passed. Planning HEAD `6186cf6b` clean.
-No open spec question.
-Next action: start I6c in a new chat; do not start it here.
+The session change bar lists and edits/discards staged adds. The three-block
+preview renders CA4-181 `ObjectDiff` leaf paths, impact entries and blocking
+errors. Apply uses a retry-stable `operation_id`; rebase reloads object
+fingerprints, preserves safe edits and exposes conflicts without overwriting.
+Page unload warns while edits remain. Supported authoring forms are still add-only
+(D-I6-4); conflicting adds can be edited or discarded. Backend diff also handles
+replace, remove and Reaction metadata. Changed: frontend state, panel, locales and
+bundle; Layer-8 object query and diff staging; focused tests, isolated lab probe,
+CA4-181 reconciliation, evidence and this context. Full V3 gates: 5,383 passed;
+Ruff format/check, mypy (313), economy, diff-check and CA4-181 coverage passed.
+Node: 18 passed. Isolated HA V3 lab passed preview/apply/retry/stale-base and
+bundle checks with automatic restoration. C-08: 103/103 selected mutants killed.
+A source-age-gap Hypothesis test failed once in an earlier full run and passed
+on focused rerun and two later full runs. No open spec question. Planning HEAD
+`6186cf6b` clean. Implementation HEAD before this commit: `1c70141d`; its two
+intervening IMb-r documentation commits are unrelated. Avatar kit untouched.
+Next action: I6d in a new chat; do not start it here.
 
-Spec digest (S3): Layer 8 §§6.2–6.4 make every configuration step an exact-base
-change set with preview, reviewed impact fingerprint and atomic apply; §11 keeps
-applied first-start steps. Layer 8 §13 exposes `session`, `objects/get` and the
-governance websocket commands. Layer 5 §4.2 keeps promotion and consent separate
-from configuration. Layer 2 §2.7 changes Room display names by `replace`.
+Spec digest (I6c): Layer 8 §6.2 keeps one canonical edit per object in the browser
+session and warns before exit; §6.3 requires a three-block preview, field-level
+`ObjectDiff` with RFC 6901 leaf paths, and a reviewed impact fingerprint;
+§6.4 applies against the exact base with `operation_id` replay and re-previews
+after rebase. CA4-181/S1–S3 cover replace, add and remove diffs.
+
+## Previous slice — S3 done (2026-11-08)
+
+Guided websocket sequence passed in the isolated HA V3 lab, 5,376 V3 tests passed;
+see `testing/S3_GUIDED_SEQUENCE_EVIDENCE.md`. Commit `219a4f20`.
 
 ## Previous slice — IMb done (2026-11-08)
 

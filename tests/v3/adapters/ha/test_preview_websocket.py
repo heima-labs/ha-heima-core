@@ -94,7 +94,7 @@ async def test_preview_returns_complete_impact_and_non_admin_is_rejected_first(
     assert result["base_composed_generation_id"] is None
     assert len(result["impact"]["candidate_layers"]) == 5
     assert len(result["impact_fingerprint"]) == 64
-    assert result["changes"][0]["fields"]["floor"] == {"old": None, "new": 0}
+    assert {"field_path": "/floor", "old": None, "new": 0} in result["changes"][0]["fields"]
 
     invalid = _room_change_set()
     invalid["edits"][0]["payload"]["floor"] = True

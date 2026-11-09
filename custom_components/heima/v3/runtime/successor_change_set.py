@@ -22,6 +22,7 @@ from .change_set_staging import (
     fingerprint_change_set,
     room_from_edit,
 )
+from .object_diff import object_diff
 from .person_staging import Person
 from .registry_candidate import RegistryDefinitions
 from .registry_definition_fingerprint import project_registry_definition
@@ -194,21 +195,17 @@ def decode_successor_change_set(
                 if previous_layer5 is None
                 else cast(dict[str, object], previous_layer5["configuration"])
             )
-            if operation == "rename" and previous_layer5 is not None:
-                before_layer5 = {"display_name": previous_layer5.get("display_name")}
-            payload = {} if operation == "remove" else cast(dict[str, object], raw["payload"])
-            changes.append(
-                {
-                    "object_kind": kind,
-                    "object_id": object_id,
-                    "operation": operation,
-                    "fields": {
-                        field: {"old": before_layer5.get(field), "new": payload.get(field)}
-                        for field in before_layer5.keys() | payload.keys()
-                        if before_layer5.get(field) != payload.get(field)
-                    },
+            if previous_layer5 is not None and kind == "reaction":
+                before_layer5 = {
+                    **before_layer5,
+                    "display_name": previous_layer5.get("display_name"),
                 }
-            )
+            if operation == "rename":
+                before_layer5 = {"display_name": before_layer5["display_name"]}
+            payload = {} if operation == "remove" else cast(dict[str, object], raw["payload"])
+            if kind == "reaction" and operation == "replace" and "display_name" not in payload:
+                payload = {**payload, "display_name": None}
+            changes.append(object_diff(layer, kind, object_id, operation, before_layer5, payload))
             continue
         inventory = cast(
             dict[str, object],
@@ -305,18 +302,7 @@ def decode_successor_change_set(
                 cast(dict[str, object], project_registry_definition(replacement))["$fields"],
             )
         )
-        changes.append(
-            {
-                "object_kind": kind,
-                "object_id": object_id,
-                "operation": operation,
-                "fields": {
-                    field: {"old": before.get(field), "new": after.get(field)}
-                    for field in before.keys() | after.keys()
-                    if before.get(field) != after.get(field)
-                },
-            }
-        )
+        changes.append(object_diff(layer, kind, object_id, operation, before, after))
     canonical_keys = sorted(set(keys))
     if keys != canonical_keys:
         offending = next(
