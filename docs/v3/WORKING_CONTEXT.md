@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `6186cf6b`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `369b3aa5`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-09
@@ -13,8 +13,34 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 (commit `28d1bb6a`) replaces typed-error mutmut with full-quadruple
   table checks and fuzz guards; do not restart mutmut for those errors.
 - Preserve the unrelated untracked `docs/assets/heima-avatar-kit/`; S3 left it untouched.
+- IMb-r review corrections verified: 5,392 V3 tests, Ruff format/check, mypy
+  (315 files), economy, diff and CA4-181/188 coverage passed. Isolated HA V3
+  guided sequence and preview/apply probe passed; see
+  `testing/IMB_R_REVIEW_EVIDENCE.md` for C-08 triage and lab limits.
 
-## Current slice — I6c done (2026-11-09)
+## Current slice — IMb-r done; I6d next (2026-11-09)
+
+User explicitly requested IMb-r points 1–6 before I6d in this chat. IMb-r
+separates each manifest's invalidation events from the folded current set,
+centralizes typed Layer-5 IDs, moves startup file/module work to HA's executor,
+unifies Reaction-name replacement and definition fingerprints, and fixes
+`ObjectDiff` traversal and type changes. Changed: Layer-5 staging and consumers,
+startup/storage reads, Layer-8 object query, tests and evidence. Planning HEAD
+`369b3aa5` clean; implementation base HEAD `0b3c8442`. DCO commit follows this
+context update. Avatar kit untouched. Next: I6d with CA4-183/184/190; no open
+spec question and no other slice.
+
+Spec digest (I6d): Layer 8 §4 resolves independent administrator/resident axes;
+§6.1 confirms immediate actions and keeps them outside change sets; §11 resumes
+first start from applied objects, each step using ordinary preview/apply. Layer 8
+§13 CA4-183 gives consent requests only to authority residents with exact
+Reaction generation and transition ids; CA4-184 gives automations to admins and
+residents, with revoke preconditions only for authority residents and granted
+Reactions. CA4-190 adds admin governance preconditions to `overview`, including
+current authority list/grants. Layer 5 §4.2 fences promotion and consent to current generation/head;
+authority-list changes require dispositions for every grant by a removed actor.
+
+## Previous slice — I6c done (2026-11-09)
 
 The session change bar lists and edits/discards staged adds. The three-block
 preview renders CA4-181 `ObjectDiff` leaf paths, impact entries and blocking
@@ -123,55 +149,6 @@ read can require it; §4.7 activates all layer pointers at the next cycle bounda
 Layer 5 §4.2 cancels predecessor-generation future jobs while unchanged Reaction
 jobs persist; Layer 2 §2.5 preserves unchanged producer state in LSb. D-LS-1,
 D-LS-2 and D-LS-3 govern the five holder swaps. No CA4 scenario with an ID applies.
-
-## Previous slice — S2a done (2026-11-04)
-
-Successor Layer-5 `add` now stages saved Reaction and guard-profile definitions with
-new edits in one generation, preserving each saved definition byte for byte. Governance
-inserts generation zero only for added ids in the composed-generation transaction.
-The three websocket paths and `commit_successor` pass both saved archive and additions;
-the active composition listener refreshes the Reaction catalog. Focused tests 64/64,
-full V3 5,255/5,255; Ruff format/check, mypy (309), economy and diff checks passed.
-CA4-180 coverage cites S2; S5 remains for proposal work (I9). One mutmut run on
-decoder, restage, preview, commit and governance: 1,236 selected, 1,060 killed,
-102 message-only and 74 other survivors. Changed-line decision survivors were
-resolved by targeted tests and manual mutant checks; remaining changed-line
-survivors are typed-error mutations (C-08), runtime-no-op `cast` changes or a
-no-op empty governance hook. No spec question.
-Planning HEAD `0cf9ac07` is clean; unrelated untracked avatar kit remains untouched.
-Next: **LSa** in a fresh session (approved 2026-11-05). Found by Claude: every successor commit
-closes the HA cycle owner (`scheduler.cancel_all()`) and builds a new one, losing every job and the
-in-memory cycle state, against Layer 0 §4.7, Layer 5 §4.2 and Layer 2 §2.5. LSa (pointer swap at
-the cycle boundary, job retention per Reaction generation) and LSb (producer state carried by
-semantic fingerprint) precede S2b-1. S2b was split by the
-developer on 2026-11-04 into S2b-1, S2b-2 (rename) and S2b-3 (removal effects; reused by IMb).
-
-Spec digest (S2a): Layer 5 §4.2 gives every added Reaction generation zero and
-`notification_only`; Layer 8 §6.2 requires exact-base successor adds with a null
-expected fingerprint. Stored Layer-5 definitions must restage byte-identically.
-CA4-180/S2 covers an absent guard profile in a later add; CA4-180/S5 concerns proposals (I9).
-
-## Previous slice — S1c done (2026-11-04)
-
-Person replace/remove now decode after exact base and fingerprint checks. A Person in
-`HouseholdConsentAuthority` cannot be removed, reclassified, or have `ha_user_id` cleared;
-changing that ID to another non-null value remains allowed. All three successor websocket
-paths pass the authority projection. `commit_successor` rechecks the active and proposed
-Person registries under `_composition_lock`, and governance updates that projection under the
-same lock. CA4-136/S1, S4 and S5 have focused tests; S2 is existing command 7, while S3's
-dependent impact entries await IMa. Planning `0cf9ac07` only changed the CA4-136 review
-since the prior context. Next: **S2a** in a fresh session.
-
-Spec digest (S1c): Layer 2 §2.8 and §9 reject removal or reclassification of a Person
-still in consent authority; Layer 5 §7.1.1 removes authority immediately via command 7.
-D-S1-1 fixes `conflict`, field paths and `reference_kind`. Layer 8 §6.2 supplies the
-successor edit and exact-base contract. CA4-136/S3 needs the later impact index (IMa).
-Changed: successor decoder, startup runtime, three websocket adapters, four test modules,
-and this context. Focused successor tests 57/57; full V3 5,248/5,248; Ruff format/check,
-mypy (309), economy and diff checks passed. CA4-136 coverage cites S1/S4/S5; S2/S3
-remain informational gaps for the reasons above. Mutmut on decoder and commit: 482 selected,
-438 killed, 34 message-only and 10 other survivors; changed-line survivors are two
-unreachable add-condition variants and two runtime-no-op `cast` variants. No spec question.
 
 ## Relevant decisions and limits
 

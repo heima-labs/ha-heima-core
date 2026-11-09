@@ -12,6 +12,7 @@ from .actuator_staging import ActuatorDefinition
 from .change_set_preview import ChangeSetPreview
 from .fusion_staging import FusionRule
 from .history_view_requirement_staging import EventBufferStream
+from .layer5_invalidations import layer5_invalidations
 from .producer_staging import StaticStateClaim
 from .queue_loss import LossStreamBinding
 from .reaction_decision_claims import reaction_decision_claims
@@ -57,11 +58,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
     """Freeze exact state/event streams and baseline identities before HA activation."""
     sensors = preview.registry.sensors.sensors
     actuators = preview.registry.actuators.actuators
-    invalidated = frozenset(
-        item.removeprefix("layer5:")
-        for item in preview.producers.manifest.invalidated_dependents
-        if item.startswith("layer5:")
-    )
+    invalidated = layer5_invalidations(preview.current_invalidated).reactions
     routine_plans = tuple(
         plan
         for plan in load_routine_plans(preview.records[3])

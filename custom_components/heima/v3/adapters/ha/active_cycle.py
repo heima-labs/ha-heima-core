@@ -41,6 +41,7 @@ from ...runtime.fusion_cutover import apply_fusion_stability_cutover
 from ...runtime.fusion_stability import FusionDeadline
 from ...runtime.health_projection import HealthProjection
 from ...runtime.interval_recurrences import IntervalRecurrences
+from ...runtime.layer5_invalidations import layer5_invalidations
 from ...runtime.manual_origin_classifier import Power, classify_manual_origin
 from ...runtime.producer_staging import StaticStateClaim
 from ...runtime.read_binding_inventory import (
@@ -294,11 +295,9 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self._routine_delay.cancel_reactions(
             composition.replaced_reaction_ids
             | composition.removed_reaction_ids
-            | frozenset(
-                item.removeprefix("layer5:")
-                for item in composition.producers.manifest.invalidated_dependents
-                if item.startswith("layer5:") and not item.startswith("layer5:guard_profile:")
-            )
+            | layer5_invalidations(
+                composition.current_invalidated - self._preview.current_invalidated
+            ).reactions
         )
         self._preview = composition
         self._pending_force_fusions = frozenset(

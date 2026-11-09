@@ -250,14 +250,23 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
         lambda _self, preview, states: activated.append((preview, states)),
     )
     monkeypatch.setattr(heima.ReactionAutomationFeed, "activate", lambda *_args: None)
+
+    executor_targets = []
+
+    async def executor(target):
+        executor_targets.append(target)
+        return target()
+
     hass = SimpleNamespace(
         config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
         bus=SimpleNamespace(async_listen_once=lambda event, callback: None),
         data={},
         states=SimpleNamespace(get=lambda _entity_id: None),
         loop=SimpleNamespace(call_soon_threadsafe=scheduled.append),
+        async_add_executor_job=executor,
     )
     assert await heima.async_setup(hass, {})
+    assert executor_targets == [heima.reaction_descriptor_labels]
     assert registered == [runtime] * 6
     assert hass.data["heima"] is runtime
     preview = object()
@@ -340,6 +349,10 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
 
     monkeypatch.setattr(heima, "register_panel", panel)
     listeners = {}
+
+    async def executor(target):
+        return target()
+
     hass = SimpleNamespace(
         config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
         bus=SimpleNamespace(
@@ -348,6 +361,7 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
         data={},
         states=SimpleNamespace(get=lambda _entity_id: None),
         is_running=False,
+        async_add_executor_job=executor,
     )
     monkeypatch.setattr(heima.HAControlContextIngress, "for_hass", lambda _hass: _ControlIngress())
     assert await heima.async_setup(hass, {})

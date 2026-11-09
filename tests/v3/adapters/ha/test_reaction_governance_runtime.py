@@ -22,7 +22,10 @@ async def test_consent_authority_projection_survives_restart(tmp_path):
         ha_person_id="person-1", household_role="resident", ha_user_id="resident-1"
     )
     runtime._publish_active(
-        SimpleNamespace(registry=SimpleNamespace(persons=SimpleNamespace(persons=(person,))))
+        SimpleNamespace(
+            registry=SimpleNamespace(persons=SimpleNamespace(persons=(person,))),
+            current_invalidated=frozenset(),
+        )
     )
     try:
         assert await runtime.consent_authority_person_ids() == ()
@@ -63,7 +66,10 @@ async def test_promotion_waits_for_an_active_cycle_write_before_using_the_writer
             ),
         )
     runtime._publish_active(
-        SimpleNamespace(registry=SimpleNamespace(persons=SimpleNamespace(persons=())))
+        SimpleNamespace(
+            registry=SimpleNamespace(persons=SimpleNamespace(persons=())),
+            current_invalidated=frozenset(),
+        )
     )
     host = runtime.writer_host
     request = ReactionAuthorityRequest(

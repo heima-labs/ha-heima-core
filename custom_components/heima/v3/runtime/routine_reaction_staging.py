@@ -591,8 +591,10 @@ def restage_routine_reactions(
         name = (
             cast(dict[str, object], rename["payload"])["display_name"]
             if rename is not None
-            else cast(dict[str, object], payload).get(
-                "display_name", definition.get("display_name")
+            else (
+                cast(dict[str, object], payload).get("display_name")
+                if definition["reaction_id"] in replacements
+                else definition.get("display_name")
             )
         )
         payload = {**cast(dict[str, object], payload), "display_name": name}

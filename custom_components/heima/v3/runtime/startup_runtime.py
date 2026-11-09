@@ -45,6 +45,7 @@ from .change_set_preview import ChangeSetPreview, stage_change_set_preview
 from .clock import CycleClock
 from .composed_impact import validate_composed_impact_confirmation
 from .intake_evidence import CompleteIntakeEvidence
+from .layer5_invalidations import layer5_invalidations
 from .previous_cycle import PreviousCycleOwner
 from .queue_loss import GlobalQueueLoss
 from .reaction_authority import (
@@ -90,6 +91,7 @@ class StartupRuntimeCore:
         current_baseline_identity_keys: frozenset[tuple[str, str]],
         consent_authority_person_ids: tuple[str, ...],
         latest_state_headers: tuple[LatestStateHeader, ...],
+        current_invalidated: frozenset[str] | None = None,
     ) -> None:
         self._host = host
         self._gate = gate
@@ -101,6 +103,7 @@ class StartupRuntimeCore:
         self._current_baseline_identity_keys = current_baseline_identity_keys
         self._consent_authority_person_ids = consent_authority_person_ids
         self._latest_state_headers = latest_state_headers
+        self._current_invalidated = current_invalidated or frozenset()
         self._reaction_authorities: (
             tuple[tuple[ReactionIdentity, ReactionAuthorityState], ...] | None
         ) = None
@@ -145,6 +148,7 @@ class StartupRuntimeCore:
 
     def _publish_active(self, preview: ChangeSetPreview) -> None:
         self._active_composition = preview
+        self._current_invalidated = preview.current_invalidated
         self._reaction_authorities_dirty = True
         if self._active_listener is not None:
             self._active_listener(preview)
@@ -153,6 +157,10 @@ class StartupRuntimeCore:
     def stored_composition(self) -> UnvalidatedComposition | None:
         """Persistence snapshot only; callers must stage all layers before activation."""
         return self._stored_composition
+
+    @property
+    def current_invalidated(self) -> frozenset[str]:
+        return self._current_invalidated
 
     @property
     def active_composition(self) -> ChangeSetPreview | None:
@@ -239,13 +247,9 @@ class StartupRuntimeCore:
                 )
                 replaced_reactions = preview.replaced_reaction_ids
                 removed_reactions = preview.removed_reaction_ids
-                newly_invalidated = frozenset(
-                    item.removeprefix("layer5:")
-                    for item in preview.producers.manifest.invalidated_dependents
-                    if item.startswith("layer5:")
-                    and not item.startswith("layer5:guard_profile:")
-                    and item not in active.producers.manifest.invalidated_dependents
-                )
+                newly_invalidated = layer5_invalidations(
+                    preview.current_invalidated - active.current_invalidated
+                ).reactions
                 operation = ConfirmedComposedGenerationWrite(
                     ComposedGenerationWrite(
                         manifest,
@@ -529,12 +533,7 @@ class StartupRuntimeCore:
                         if entry[0].reaction_id in active_ids
                     ),
                     active.records[3].ref.definition_fingerprint,
-                    frozenset(
-                        item.removeprefix("layer5:")
-                        for item in active.producers.manifest.invalidated_dependents
-                        if item.startswith("layer5:")
-                        and not item.startswith("layer5:guard_profile:")
-                    ),
+                    layer5_invalidations(active.current_invalidated).reactions,
                 )
 
     async def command_reaction_authority(

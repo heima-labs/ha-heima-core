@@ -16,12 +16,32 @@ def object_diff(
     def visit(old: object, new: object, path: str) -> None:
         if old is not missing and new is not missing and old == new:
             return
+        if isinstance(old, dict) and new is not missing and not isinstance(new, dict):
+            fields.append({"field_path": path, "old": old, "new": new})
+            return
+        if isinstance(new, dict) and old is not missing and not isinstance(old, dict):
+            fields.append({"field_path": path, "old": old, "new": new})
+            return
         if isinstance(old, dict) or isinstance(new, dict):
             old_map = old if isinstance(old, dict) else {}
             new_map = new if isinstance(new, dict) else {}
             for key in sorted(old_map.keys() | new_map.keys()):
                 escaped = str(key).replace("~", "~0").replace("/", "~1")
                 visit(old_map.get(key, missing), new_map.get(key, missing), f"{path}/{escaped}")
+            return
+        if (
+            isinstance(old, (list, tuple))
+            and new is not missing
+            and not isinstance(new, (list, tuple))
+        ):
+            fields.append({"field_path": path, "old": old, "new": new})
+            return
+        if (
+            isinstance(new, (list, tuple))
+            and old is not missing
+            and not isinstance(old, (list, tuple))
+        ):
+            fields.append({"field_path": path, "old": old, "new": new})
             return
         if isinstance(old, (list, tuple)) or isinstance(new, (list, tuple)):
             old_array = old if isinstance(old, (list, tuple)) else ()
@@ -41,8 +61,9 @@ def object_diff(
             }
         )
 
-    visit(before, after, "")
-    fields.sort(key=lambda field: str(field["field_path"]))
+    visit(
+        missing if operation == "add" else before, missing if operation == "remove" else after, ""
+    )
     return {
         "owner_layer": owner_layer,
         "object_kind": object_kind,

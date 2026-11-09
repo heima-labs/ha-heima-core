@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ...runtime.change_set_preview import ChangeSetPreview
+from ...runtime.layer5_invalidations import layer5_invalidations
 from ...runtime.reaction_authority import FrozenReactionAuthorityView, ReactionMode
 from ...runtime.reaction_presentation import render_reaction_name
 from ...runtime.routine_decision import load_routine_plans
@@ -79,11 +80,7 @@ class ReactionAutomationFeed:
                 catalog[plan.reaction_id],
             )
             definitions[definition.unique_id] = definition
-        invalidated = {
-            dependent.removeprefix("layer5:")
-            for dependent in preview.producers.manifest.invalidated_dependents
-            if dependent.startswith("layer5:")
-        }
+        invalidated = set(layer5_invalidations(preview.current_invalidated).reactions)
         self._invalidated = invalidated
         self._fingerprint = preview.records[3].ref.definition_fingerprint
         self.definitions = definitions

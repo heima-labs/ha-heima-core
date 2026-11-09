@@ -24,6 +24,7 @@ from .composed_semantic_state_generation import (
 from .layer2_actuator_registrations import layer2_actuator_channel_registrations
 from .layer2_fusion_registrations import layer2_fusion_registrations
 from .layer2_sensor_registrations import layer2_sensor_registrations
+from .layer5_invalidations import layer5_invalidations
 from .producer_staging import StaticStateClaim
 from .reaction_consumer_impact import compare_reaction_consumer_impacts
 from .reaction_decision_claims import reaction_decision_claims
@@ -61,6 +62,7 @@ class ChangeSetPreview:
     replaced_reaction_ids: frozenset[str]
     removed_reaction_ids: frozenset[str]
     renamed_reaction_ids: frozenset[str]
+    current_invalidated: frozenset[str]
 
 
 CORE_OCCUPANCY_VERSIONS = {"room_occupancy": 1, "casa_occupancy": 1}
@@ -103,6 +105,7 @@ def stage_change_set_preview(
     layer5_edits: tuple[dict[str, object], ...] = (),
     stored_layer5: StoredLayerDefinition | None = None,
     base_composed_generation_id: str | None = None,
+    current_invalidated: frozenset[str] | None = None,
 ) -> ChangeSetPreview:
     """Complete five-layer empty-owner staging without installing a pointer."""
     semantic = stage_semantic_static_candidate(
@@ -130,10 +133,10 @@ def stage_change_set_preview(
         if edit.get("object_kind") == "reaction" and edit.get("operation") == "rename"
     )
     previous_invalidated = (
-        frozenset(active.producers.manifest.invalidated_dependents)
+        current_invalidated
+        if current_invalidated is not None
+        else active.current_invalidated
         if active is not None
-        else frozenset(manifest.invalidated_dependents)
-        if manifest is not None
         else frozenset()
     )
     impact_entries: tuple[ComposedImpactEntry, ...] = ()
@@ -156,11 +159,12 @@ def stage_change_set_preview(
                 invalidated_ids=previous_invalidated,
             ),
         )
-    invalidated = frozenset(
+    newly_invalidated = frozenset(
         ("layer5:" + entry.consumer_id)
         for entry in impact_entries
         if entry.layer == "layer5" and entry.classification == "breaking"
-    ) | (
+    )
+    invalidated = newly_invalidated | (
         previous_invalidated
         - frozenset(
             "layer5:" + reaction_id for reaction_id in replaced_reaction_ids | removed_reaction_ids
@@ -169,9 +173,7 @@ def stage_change_set_preview(
     if stored_layer5 is None:
         layer5 = stage_routine_reactions(layer5_edits, registry, semantic, labels).record
     elif invalidated:
-        invalidated_consumers = frozenset(
-            item.removeprefix("layer5:") for item in invalidated if item.startswith("layer5:")
-        )
+        invalidated_consumers = layer5_invalidations(invalidated)
         layer5 = restage_routine_reactions_with_invalidated(
             stored_layer5,
             registry,
@@ -181,14 +183,8 @@ def stage_change_set_preview(
             replaced_reaction_ids,
             removed_reaction_ids,
             renamed_reaction_ids,
-            frozenset(
-                item for item in invalidated_consumers if not item.startswith("guard_profile:")
-            ),
-            frozenset(
-                item.removeprefix("guard_profile:")
-                for item in invalidated_consumers
-                if item.startswith("guard_profile:")
-            ),
+            invalidated_consumers.reactions,
+            invalidated_consumers.guard_profiles,
         ).record
     else:
         layer5 = restage_routine_reactions(
@@ -225,14 +221,17 @@ def stage_change_set_preview(
             base,
             refs,
             impact.fingerprint,
-            tuple(sorted(invalidated)),
+            tuple(sorted(newly_invalidated)),
             "heima.preview",
             format_instant(datetime.now(UTC)),
         )
     elif (
         manifest.layers != refs
         or manifest.impact_fingerprint != impact.fingerprint
-        or (active is not None and manifest.invalidated_dependents != tuple(sorted(invalidated)))
+        or (
+            active is not None
+            and manifest.invalidated_dependents != tuple(sorted(newly_invalidated))
+        )
     ):
         raise ValueError("Commit manifest differs from composed preview")
     staged_semantic = stage_semantic_state_generation(
@@ -241,7 +240,7 @@ def stage_change_set_preview(
         manifest,
         reaction_decision_claims(
             layer5,
-            frozenset(item.removeprefix("layer5:") for item in manifest.invalidated_dependents),
+            layer5_invalidations(invalidated).reactions,
         ),
     )
     core = tuple(
@@ -277,4 +276,5 @@ def stage_change_set_preview(
         replaced_reaction_ids,
         removed_reaction_ids,
         renamed_reaction_ids,
+        invalidated,
     )

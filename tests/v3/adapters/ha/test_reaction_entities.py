@@ -38,6 +38,7 @@ def _preview(*, invalidated=()):
             )
         ),
         producers=SimpleNamespace(manifest=SimpleNamespace(invalidated_dependents=invalidated)),
+        current_invalidated=frozenset(invalidated),
     )
 
 

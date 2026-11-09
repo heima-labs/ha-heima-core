@@ -14,6 +14,7 @@ from ...storage.historical_result import HistoricalReadResult
 from ...storage.history_maintenance import HistoryMaintenanceResult, MaintainHistory
 from ...storage.history_record_selection import prepare_history_query_index
 from ...storage.read_composed_generation import (
+    read_current_invalidated_dependents,
     read_latest_composed_generation,
 )
 from ...storage.read_durable_clock_floor import (
@@ -318,6 +319,7 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
                         ),
                         read_consent_authority(connection)[1],
                         read_latest_state_headers(connection),
+                        read_current_invalidated_dependents(connection),
                     ),
                     False,
                 ),
@@ -338,6 +340,7 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
                 current_baseline_identity_keys,
                 consent_authority_person_ids,
                 latest_state_headers,
+                current_invalidated,
             ) = read_completion.value
             return HAStartupRuntime(
                 host,
@@ -350,6 +353,7 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
                 current_baseline_identity_keys,
                 consent_authority_person_ids,
                 latest_state_headers,
+                current_invalidated,
             )
     except BaseException:
         active = host.active

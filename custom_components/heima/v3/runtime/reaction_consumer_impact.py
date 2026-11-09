@@ -8,6 +8,7 @@ from ..storage.read_composed_generation import StoredLayerDefinition
 from ..storage.sqlite_composed_generation import StagedLayerRecord, stage_layer_record
 from .composed_impact import ComposedImpactEntry, ImpactClassification
 from .fact_consumer_impact import ProducerValueSignature
+from .layer5_invalidations import layer5_invalidations
 from .light_state_translation import ROOM_VACANCY_RETURN_DELAY
 from .registry_candidate import RegistryCandidate
 from .routine_decision import load_routine_plans
@@ -48,10 +49,11 @@ def compare_reaction_consumer_impacts(
         for node in active_semantic.dag.ordered_nodes
     }
     archive = json.loads(active_layer5.definition_bytes)
+    invalidated = layer5_invalidations(invalidated_ids)
     definitions = archive["definitions"]
     entries: list[ComposedImpactEntry] = []
     for profile in archive.get("guard_profiles", ()):
-        if "layer5:guard_profile:" + profile["guard_profile_id"] in invalidated_ids:
+        if profile["guard_profile_id"] in invalidated.guard_profiles:
             continue
         binding = profile["definition"]["bindings"][0]
         where = binding["where"]
@@ -80,7 +82,7 @@ def compare_reaction_consumer_impacts(
     plans = load_routine_plans(stage_layer_record(active_layer5.ref, archive))
     for plan, item in zip(plans, sorted(definitions, key=lambda row: row["reaction_id"])):
         reaction_id = plan.reaction_id
-        if reaction_id in directly_edited_ids or "layer5:" + reaction_id in invalidated_ids:
+        if reaction_id in directly_edited_ids or reaction_id in invalidated.reactions:
             continue
         keys = (
             (plan.trigger_key.fact_type, plan.trigger_key.where),

@@ -66,6 +66,7 @@ async def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime
         stored_impact=stored.impact,
         stored_layer5=stored.layers[3],
         labels=reaction_descriptor_labels(),
+        current_invalidated=runtime.current_invalidated,
     )
     if preview.semantic.generation_fingerprint != pair.layer4.candidate.generation_fingerprint:
         raise ValueError("Restaged semantic candidate differs from stored generation")

@@ -1,9 +1,11 @@
 """First-start object queries expose the null generation and enforce HA admin."""
 
 import json
+from hashlib import sha256
 from types import SimpleNamespace
 
 from custom_components.heima.v3.adapters.ha import object_websocket
+from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
@@ -11,6 +13,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FusionRule,
 )
 from custom_components.heima.v3.runtime.person_staging import Person
+from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _routine_change_set,
     _stage_routine,
@@ -34,6 +37,25 @@ def test_active_routine_and_guard_profile_are_queryable(monkeypatch):
         "notification_only"
     )
     assert admin.results[1][1]["object"]["object_id"] == "living_occupancy"
+    profile = admin.results[1][1]["object"]
+    assert profile["fingerprint"] == sha256(canonical_json_bytes(profile["definition"])).hexdigest()
+    queried = admin.results[0][1]["objects"][0]
+    edit = {
+        "owner_layer": "layer5",
+        "object_kind": "reaction",
+        "object_id": queried["object_id"],
+        "operation": "remove",
+        "expected_fingerprint": queried["fingerprint"],
+        "payload": None,
+    }
+    decoded = decode_successor_change_set(
+        {
+            "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+            "edits": [edit],
+        },
+        active,
+    )
+    assert decoded.layer5_edits[0]["object_id"] == queried["object_id"]
 
 
 class _Connection:

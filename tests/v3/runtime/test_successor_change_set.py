@@ -245,7 +245,7 @@ def test_reaction_old_archive_without_name_restages_unchanged_then_renames():
     assert current["plan_fingerprint"] == archive["definitions"][0]["plan_fingerprint"]
 
 
-def test_reaction_revalidation_retains_catalog_name_when_payload_omits_it():
+def test_reaction_replace_without_name_clears_catalog_name():
     source = _routine_change_set()
     next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")["payload"][
         "display_name"
@@ -254,7 +254,11 @@ def test_reaction_revalidation_retains_catalog_name_when_payload_omits_it():
     edit = _layer5_replace_reaction(base, "living_lights")
     _request, candidate = _successor_layer5(base, [edit])
     archive = json.loads(candidate.records[3].definition_bytes)
-    assert archive["definitions"][0]["display_name"] == "Living lights"
+    assert archive["definitions"][0]["display_name"] is None
+    assert (
+        candidate.impact.base_composed_generation_id
+        == base.producers.manifest.composed_generation_id
+    )
 
 
 def test_reaction_generation_survives_unrelated_layer5_add_after_revalidation():
@@ -1235,9 +1239,8 @@ async def test_invalid_reaction_survives_unrelated_commit_restart_and_revalidati
             [_edit("room", "living", room, "replace", {**room_payload, "display_name": "Lounge"})],
             "unrelated",
         )
-        assert runtime.active_composition.producers.manifest.invalidated_dependents == (
-            "layer5:living_lights",
-        )
+        assert runtime.active_composition.producers.manifest.invalidated_dependents == ()
+        assert runtime.active_composition.current_invalidated == frozenset({"layer5:living_lights"})
     finally:
         await runtime.aclose()
 
@@ -1247,7 +1250,8 @@ async def test_invalid_reaction_survives_unrelated_commit_restart_and_revalidati
         with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
             await restage_first_start_composition(SimpleNamespace(states=_states()), runtime)
         active = runtime.active_composition
-        assert active.producers.manifest.invalidated_dependents == ("layer5:living_lights",)
+        assert active.producers.manifest.invalidated_dependents == ()
+        assert active.current_invalidated == frozenset({"layer5:living_lights"})
         assert len(json.loads(active.records[3].definition_bytes)["definitions"]) == 1
         assert (await runtime.frozen_reaction_authority()).active_modes[0][
             2

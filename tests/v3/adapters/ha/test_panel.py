@@ -24,10 +24,22 @@ async def test_panel_registers_public_static_bundle(monkeypatch):
     monkeypatch.setattr(
         panel, "import_module", lambda name: http if name.endswith("http") else custom
     )
-    hass = SimpleNamespace(http=SimpleNamespace(async_register_static_paths=register_paths))
+
+    executor_targets = []
+
+    async def executor(target):
+        executor_targets.append(target)
+        return target()
+
+    hass = SimpleNamespace(
+        http=SimpleNamespace(async_register_static_paths=register_paths),
+        async_add_executor_job=executor,
+    )
     await panel.register_panel(hass)
     assert paths[0][0] == "/heima_static/heima-panel-v3.js"
     assert paths[0][1].endswith("/custom_components/heima/frontend/heima-panel-v3.js")
     assert panels[0][1]["frontend_url_path"] == "heima"
     assert panels[0][1]["module_url"] == paths[0][0]
     assert panels[0][1]["require_admin"] is False
+    assert len(executor_targets) == 3
+    assert executor_targets[-1].__name__ == "is_file"

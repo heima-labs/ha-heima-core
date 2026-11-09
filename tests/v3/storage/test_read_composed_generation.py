@@ -18,6 +18,7 @@ from custom_components.heima.v3.contracts.generations import (
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
 from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
 from custom_components.heima.v3.storage.read_composed_generation import (
+    read_current_invalidated_dependents,
     read_latest_composed_generation,
 )
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
@@ -85,6 +86,77 @@ def test_empty_history_has_no_candidate(tmp_path):
     path = tmp_path / "v3.sqlite3"
     _write(path, versions=0)
     assert _read(path) is None
+
+
+def test_current_invalidations_fold_commit_events_until_each_definition_changes(tmp_path):
+    path = tmp_path / "invalidations.sqlite3"
+    writer = SQLiteTransactionWriter(path, busy_timeout_ms=5000)
+    writer.run(prepare_composed_generation_schema)
+    base_refs = _manifest().layers
+    archives = (
+        {
+            "definitions": [{"reaction_id": "r", "plan_fingerprint": "plan"}],
+            "guard_profiles": [{"guard_profile_id": "p", "definition": {"value": 1}}],
+        },
+        {
+            "definitions": [
+                {
+                    "reaction_id": "r",
+                    "configuration_generation_id": "g2",
+                    "plan_fingerprint": "plan",
+                }
+            ],
+            "guard_profiles": [{"guard_profile_id": "p", "definition": {"value": 1}}],
+        },
+        {
+            "definitions": [
+                {
+                    "reaction_id": "r",
+                    "configuration_generation_id": "g2",
+                    "plan_fingerprint": "plan",
+                }
+            ],
+            "guard_profiles": [{"guard_profile_id": "p", "definition": {"value": 2}}],
+        },
+    )
+    expected = (
+        frozenset(),
+        frozenset({"layer5:r", "layer5:guard_profile:p"}),
+        frozenset({"layer5:r", "layer5:guard_profile:p"}),
+        frozenset({"layer5:guard_profile:p"}),
+        frozenset(),
+    )
+    try:
+        for index in range(1, 6):
+            archive_index = 0 if index <= 3 else index - 3
+            layer5_ref = LayerGenerationRef(
+                "layer5", f"layer5-{archive_index}", f"fingerprint-5-{archive_index}"
+            )
+            refs = (*base_refs[:3], layer5_ref, base_refs[4])
+            manifest = ComposedGenerationManifest(
+                f"composed-{index}",
+                None if index == 1 else f"composed-{index - 1}",
+                refs,
+                f"impact-{index}",
+                ("layer5:guard_profile:p", "layer5:r") if index == 2 else (),
+                "admin",
+                EvidenceInstant(f"2026-10-18T12:00:{index:02d}.000000+00:00"),
+            )
+            records = (
+                tuple(stage_layer_record(ref, {"id": ref.generation_id}) for ref in base_refs[:3])
+                + (stage_layer_record(layer5_ref, archives[archive_index]),)
+                + (stage_layer_record(base_refs[4], {"id": base_refs[4].generation_id}),)
+                if index == 1
+                else (stage_layer_record(layer5_ref, archives[archive_index]),)
+                if index in (4, 5)
+                else ()
+            )
+            writer.run(ComposedGenerationWrite(manifest, records, ()))
+            with sqlite3.connect(path) as connection:
+                connection.execute("BEGIN")
+                assert read_current_invalidated_dependents(connection) == expected[index - 1]
+    finally:
+        writer.close()
 
 
 def test_persisted_impact_record_rejects_tampered_fingerprint(tmp_path):

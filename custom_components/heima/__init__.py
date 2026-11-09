@@ -21,6 +21,7 @@ from .v3.adapters.ha.reaction_entities import ReactionAutomationFeed
 from .v3.adapters.ha.reaction_governance_websocket import (
     register_reaction_governance_websocket,
 )
+from .v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from .v3.adapters.ha.restart_composition import restage_first_start_composition
 from .v3.adapters.ha.session_websocket import register_session_websocket
 from .v3.adapters.ha.startup import start_ha_runtime
@@ -45,6 +46,8 @@ class _Hass(Protocol):
     states: HAStateRegistry
     loop: AbstractEventLoop
 
+    async def async_add_executor_job(self, target: Callable[[], object]) -> object: ...
+
 
 async def async_setup(hass: _Hass, config: object) -> bool:
     """Open the historical process gap before exposing V3 runtime state."""
@@ -58,6 +61,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         _LOGGER.exception("Heima V3 startup continuity opening failed")
         return False
     try:
+        await hass.async_add_executor_job(reaction_descriptor_labels)
         register_session_websocket(hass, runtime)
         register_object_websocket(hass, runtime)
         register_validate_edit_websocket(hass, runtime)

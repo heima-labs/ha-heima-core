@@ -1,10 +1,8 @@
 """Small supported post-install Layer-2 edits against an exact active base."""
 
 import json
-from hashlib import sha256
 from typing import cast
 
-from ..contracts.canonical_json import canonical_json_bytes
 from ..storage.decode_layer2_actuator import decode_layer2_actuator_definitions
 from ..storage.decode_layer2_context import decode_layer2_context_definitions
 from ..storage.decode_layer2_fusion import decode_layer2_fusions
@@ -22,15 +20,12 @@ from .change_set_staging import (
     fingerprint_change_set,
     room_from_edit,
 )
+from .object_definition_fingerprint import object_definition_fingerprint
 from .object_diff import object_diff
 from .person_staging import Person
 from .registry_candidate import RegistryDefinitions
 from .registry_definition_fingerprint import project_registry_definition
 from .staging_error import StagingFailure, StaleChangeSetBase
-
-
-def _fingerprint(value: object) -> str:
-    return sha256(canonical_json_bytes(project_registry_definition(value))).hexdigest()
 
 
 def consent_authority_person_failure(
@@ -170,9 +165,8 @@ def decode_successor_change_set(
                     raise StagingFailure(
                         "unknown_reference", "/object_id", "Reaction is absent from the base"
                     ).bind_edit(raw)
-                if (
-                    raw["expected_fingerprint"]
-                    != sha256(canonical_json_bytes(previous_layer5)).hexdigest()
+                if raw["expected_fingerprint"] != object_definition_fingerprint(
+                    cast(str, kind), previous_layer5
                 ):
                     raise StagingFailure(
                         "conflict", "/expected_fingerprint", "Reaction definition is stale"
@@ -230,7 +224,9 @@ def decode_successor_change_set(
                 "/object_id",
                 "Successor edit targets an absent object",
             ).bind_edit(raw)
-        if operation != "add" and raw["expected_fingerprint"] != _fingerprint(previous):
+        if operation != "add" and raw["expected_fingerprint"] != object_definition_fingerprint(
+            cast(str, kind), previous
+        ):
             raise StagingFailure(
                 "conflict",
                 "/expected_fingerprint",

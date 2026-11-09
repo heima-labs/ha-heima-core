@@ -6,10 +6,14 @@ from pathlib import Path
 
 async def register_panel(hass: object) -> None:
     """Serve the bundled module and add its public sidebar entry."""
-    http = import_module("homeassistant.components.http")
-    panel_custom = import_module("homeassistant.components.panel_custom")
+    http = await hass.async_add_executor_job(  # type: ignore[attr-defined]
+        lambda: import_module("homeassistant.components.http")
+    )
+    panel_custom = await hass.async_add_executor_job(  # type: ignore[attr-defined]
+        lambda: import_module("homeassistant.components.panel_custom")
+    )
     bundle = Path(__file__).resolve().parents[3] / "frontend" / "heima-panel-v3.js"
-    if not bundle.is_file():
+    if not await hass.async_add_executor_job(bundle.is_file):  # type: ignore[attr-defined]
         raise FileNotFoundError(bundle)
     await hass.http.async_register_static_paths(  # type: ignore[attr-defined]
         [http.StaticPathConfig("/heima_static/heima-panel-v3.js", str(bundle), True)]

@@ -2,15 +2,13 @@
 
 import json
 from collections.abc import Mapping
-from hashlib import sha256
 from importlib import import_module
 from typing import Protocol, TypedDict, cast
 
-from ...contracts.canonical_json import canonical_json_bytes
 from ...runtime.change_set_preview import ChangeSetPreview
+from ...runtime.object_definition_fingerprint import object_definition_fingerprint
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
 from ...runtime.registry_definition_fingerprint import project_registry_definition
-from ...runtime.successor_change_set import _fingerprint
 from .startup import HAStartupRuntime
 
 _OBJECT_KINDS = frozenset(
@@ -69,7 +67,7 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
                 "object_kind": kind,
                 "object_id": item[id_key],
                 "definition": item,
-                "fingerprint": sha256(canonical_json_bytes(item)).hexdigest(),
+                "fingerprint": object_definition_fingerprint(kind, item),
             }
             for item in archive.get(key, ())
         ]
@@ -94,7 +92,7 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
             "object_kind": kind,
             "object_id": object_id,
             "definition": project_registry_definition(definition),
-            "fingerprint": _fingerprint(definition),
+            "fingerprint": object_definition_fingerprint(kind, definition),
         }
         for object_id, definition in sorted(definitions.items())
     ]

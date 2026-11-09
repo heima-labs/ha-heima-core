@@ -217,6 +217,52 @@ def read_latest_composed_generation(connection: Connection) -> UnvalidatedCompos
     return UnvalidatedComposition(manifest, tuple(layers), impact)
 
 
+def read_current_invalidated_dependents(connection: Connection) -> frozenset[str]:
+    """Fold commit invalidations since each current Layer-5 definition became active."""
+    if not connection.in_transaction:
+        raise RuntimeError("Configuration history read requires an explicit transaction")
+    current_definitions: dict[str, str | None] = {}
+    invalidated: set[str] = set()
+    for (encoded,) in connection.execute(
+        "SELECT manifest_bytes FROM composed_generations_v1 ORDER BY sequence"
+    ):
+        manifest = _manifest(encoded)
+        layer5 = manifest.layers[3]
+        row = connection.execute(
+            """SELECT definition_bytes FROM layer_generations_v1
+               WHERE layer = 'layer5' AND generation_id = ?""",
+            (layer5.generation_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError("Composition history has an absent Layer-5 definition")
+        archive = cast(dict[str, object], _decode(row[0]))
+        definitions = cast(list[dict[str, object]], archive.get("definitions", []))
+        profiles = cast(list[dict[str, object]], archive.get("guard_profiles", []))
+        next_definitions: dict[str, str | None] = {
+            "layer5:" + cast(str, item["reaction_id"]): cast(
+                str | None, item.get("configuration_generation_id")
+            )
+            for item in definitions
+        }
+        next_definitions.update(
+            {
+                "layer5:guard_profile:" + cast(str, item["guard_profile_id"]): sha256(
+                    canonical_json_bytes(item["definition"])
+                ).hexdigest()
+                for item in profiles
+            }
+        )
+        invalidated.intersection_update(next_definitions)
+        invalidated.difference_update(
+            identifier
+            for identifier, generation in next_definitions.items()
+            if current_definitions.get(identifier) != generation
+        )
+        invalidated.update(manifest.invalidated_dependents)
+        current_definitions = next_definitions
+    return frozenset(invalidated)
+
+
 def _impact_ref(raw: object) -> LayerGenerationRef:
     row = _fields(raw, _REF_FIELDS)
     return LayerGenerationRef(

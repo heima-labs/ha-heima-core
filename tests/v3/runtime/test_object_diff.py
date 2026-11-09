@@ -73,7 +73,7 @@ def test_removed_null_leaf_is_reported_as_absent_new():
     assert result["fields"] == [{"field_path": "/default", "old": None, "new": None}]
 
 
-def test_array_paths_follow_canonical_lexical_order_past_index_nine():
+def test_array_paths_follow_numeric_visit_order_past_index_nine():
     result = object_diff(
         "layer2",
         "sensor",
@@ -83,5 +83,21 @@ def test_array_paths_follow_canonical_lexical_order_past_index_nine():
         {"items": list(range(1, 13))},
     )
     assert [field["field_path"] for field in result["fields"]] == [
-        f"/items/{index}" for index in (0, 1, 10, 11, 2, 3, 4, 5, 6, 7, 8, 9)
+        f"/items/{index}" for index in range(12)
     ]
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        ({"a": 1}, None),
+        (None, {"a": 1}),
+        ({"a": 1}, "simple"),
+        ("simple", {"a": 1}),
+        ([1, 2], "simple"),
+        ("simple", [1, 2]),
+    ],
+)
+def test_type_transition_reports_both_values_at_parent(before, after):
+    result = object_diff("layer2", "sensor", "x", "replace", {"value": before}, {"value": after})
+    assert result["fields"] == [{"field_path": "/value", "old": before, "new": after}]
