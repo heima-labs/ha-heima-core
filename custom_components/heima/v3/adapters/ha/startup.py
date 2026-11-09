@@ -317,7 +317,7 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
                         read_current_baseline_identity_keys(
                             connection, read_latest_global_epoch(connection)
                         ),
-                        read_consent_authority(connection)[1],
+                        read_consent_authority(connection),
                         read_latest_state_headers(connection),
                         read_current_invalidated_dependents(connection),
                     ),
@@ -338,7 +338,7 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
                 open_epoch,
                 latest_epoch,
                 current_baseline_identity_keys,
-                consent_authority_person_ids,
+                (consent_authority_generation_id, consent_authority_person_ids),
                 latest_state_headers,
                 current_invalidated,
             ) = read_completion.value
@@ -354,6 +354,7 @@ async def start_ha_runtime(path: Path, *, busy_timeout_ms: int = 5000) -> HAStar
                 consent_authority_person_ids,
                 latest_state_headers,
                 current_invalidated,
+                consent_authority_generation_id,
             )
     except BaseException:
         active = host.active

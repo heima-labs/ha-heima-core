@@ -1,12 +1,13 @@
 const types = Object.freeze({
   overview: {},
+  todo: {},
   house: {room: true, opening: true, zone: true, map: false},
   devices: {sensor: true, actuator: true, fusion_rule: true},
   people: {person: true, consent_authority: false},
   automations: {reaction: true, proposal: true, guard_profile: true},
 });
 
-export const sections = Object.freeze(Object.keys(types));
+export const sections = Object.freeze(Object.keys(types).filter(section => section !== 'todo'));
 
 export function parseAddress(value) {
   let url;

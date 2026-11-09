@@ -17,18 +17,21 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   (315 files), economy, diff and CA4-181/188 coverage passed. Isolated HA V3
   guided sequence and preview/apply probe passed; see
   `testing/IMB_R_REVIEW_EVIDENCE.md` for C-08 triage and lab limits.
+- I6d verified: 5,401 V3 tests, Ruff format/check, mypy (317 files), economy,
+  diff and CA4-190/S1–S8 coverage passed. Node: 23 passed. The isolated HA V3
+  lab passed four first-start applications and the governance grant/revoke path;
+  C-08 triaged 178 selected mutants; see `testing/I6D_GOVERNANCE_EVIDENCE.md`.
 
-## Current slice — IMb-r done; I6d next (2026-11-09)
+## Current slice — I6d done (2026-11-09)
 
-User explicitly requested IMb-r points 1–6 before I6d in this chat. IMb-r
-separates each manifest's invalidation events from the folded current set,
-centralizes typed Layer-5 IDs, moves startup file/module work to HA's executor,
-unifies Reaction-name replacement and definition fingerprints, and fixes
-`ObjectDiff` traversal and type changes. Changed: Layer-5 staging and consumers,
-startup/storage reads, Layer-8 object query, tests and evidence. Planning HEAD
-`369b3aa5` clean; implementation base HEAD `0b3c8442`. DCO commit follows this
-context update. Avatar kit untouched. Next: I6d with CA4-183/184/190; no open
-spec question and no other slice.
+IMb-r committed as `d57fd62f`. I6d adds HA-role-filtered `overview` and `todo`
+reads, exact promotion/consent-authority/consent heads, confirmed immediate
+commands, and first-start guidance through the existing change-set forms. The
+changed areas are HA registration/startup, runtime governance snapshot and
+projection, panel source/locales/bundle, behavior and lab tests, reconciliation,
+evidence and this context. Planning HEAD `369b3aa5` clean. No open spec question.
+Avatar kit untouched. Next action after this DCO commit: I6e in a new chat;
+do not start another slice here.
 
 Spec digest (I6d): Layer 8 §4 resolves independent administrator/resident axes;
 §6.1 confirms immediate actions and keeps them outside change sets; §11 resumes

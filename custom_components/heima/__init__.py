@@ -16,6 +16,7 @@ from .v3.adapters.ha.control_context_ingress import HAControlContextIngress
 from .v3.adapters.ha.object_websocket import register_object_websocket
 from .v3.adapters.ha.occupancy_entities import OccupancyEntityFeed
 from .v3.adapters.ha.panel import register_panel
+from .v3.adapters.ha.panel_governance_websocket import register_panel_governance_websocket
 from .v3.adapters.ha.preview_websocket import register_preview_websocket
 from .v3.adapters.ha.reaction_entities import ReactionAutomationFeed
 from .v3.adapters.ha.reaction_governance_websocket import (
@@ -68,6 +69,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
         register_preview_websocket(hass, runtime)
         register_apply_websocket(hass, runtime)
         register_reaction_governance_websocket(hass, runtime)
+        register_panel_governance_websocket(hass, runtime)
     except Exception:
         await runtime.aclose()
         _LOGGER.exception("Heima V3 websocket registration failed")

@@ -71,6 +71,15 @@ class RecoveryBootstrapSnapshot:
     confirmations: tuple[PendingRecoveryTransition, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class PanelGovernanceSnapshot:
+    active: ChangeSetPreview | None
+    heads: tuple[tuple[ReactionIdentity, ReactionAuthorityState], ...]
+    modes: FrozenReactionAuthorityView | None
+    authority_generation_id: str | None
+    authority_person_ids: tuple[str, ...]
+
+
 class StartupRuntimeCore:
     """Own one serialized writer and its matched startup opening on the HA loop.
 
@@ -92,6 +101,7 @@ class StartupRuntimeCore:
         consent_authority_person_ids: tuple[str, ...],
         latest_state_headers: tuple[LatestStateHeader, ...],
         current_invalidated: frozenset[str] | None = None,
+        consent_authority_generation_id: str | None = None,
     ) -> None:
         self._host = host
         self._gate = gate
@@ -102,6 +112,7 @@ class StartupRuntimeCore:
         self._latest_global_epoch = latest_global_epoch
         self._current_baseline_identity_keys = current_baseline_identity_keys
         self._consent_authority_person_ids = consent_authority_person_ids
+        self._consent_authority_generation_id = consent_authority_generation_id
         self._latest_state_headers = latest_state_headers
         self._current_invalidated = current_invalidated or frozenset()
         self._reaction_authorities: (
@@ -490,51 +501,72 @@ class StartupRuntimeCore:
                     "idempotent_replay",
                 ):
                     self._consent_authority_person_ids = consent_authority_person_ids
+                    self._consent_authority_generation_id = completion.value.resulting_ref
                 return completion.value
 
     @property
     def reaction_authority_revision(self) -> int:
         return self._reaction_authority_revision
 
-    async def frozen_reaction_authority(self) -> FrozenReactionAuthorityView:
-        """Load committed heads on a dirty boundary, then freeze without hot-path SQL."""
+    async def _panel_governance_locked(self) -> PanelGovernanceSnapshot:
+        active = self._active_composition
+        if active is None:
+            return PanelGovernanceSnapshot(
+                None,
+                (),
+                None,
+                self._consent_authority_generation_id,
+                self._consent_authority_person_ids,
+            )
+        if self._reaction_authorities_dirty:
+            attempt = self._host.dispatch(
+                "reaction_authority_projection",
+                lambda connection: TransactionResult(
+                    read_current_reaction_authorities(connection), False
+                ),
+                write_pending=False,
+            )
+            try:
+                completion = await self._host.wait(attempt)
+            except BaseException:
+                completion = await self._host.wait(attempt)
+                self._host.settle(attempt, completion, retained=False)
+                raise
+            self._host.settle(attempt, completion, retained=False)
+            if completion.error is not None or completion.value is None:
+                raise RuntimeError("Reaction authority projection failed") from completion.error
+            self._reaction_authorities = completion.value
+            self._reaction_authorities_dirty = False
+        assert self._reaction_authorities is not None
+        active_ids = {plan.reaction_id for plan in load_routine_plans(active.records[3])}
+        heads = tuple(
+            entry for entry in self._reaction_authorities if entry[0].reaction_id in active_ids
+        )
+        modes = freeze_reaction_authority(
+            heads,
+            active.records[3].ref.definition_fingerprint,
+            layer5_invalidations(active.current_invalidated).reactions,
+        )
+        return PanelGovernanceSnapshot(
+            active,
+            heads,
+            modes,
+            self._consent_authority_generation_id,
+            self._consent_authority_person_ids,
+        )
+
+    async def panel_governance_snapshot(self) -> PanelGovernanceSnapshot:
+        """Freeze the catalog and governance heads under the same composition lease."""
         async with self._host.exclusive():
             async with self._composition_lock:
-                active = self._active_composition
-                if active is None:
-                    raise RuntimeError("No active Reaction configuration")
-                if self._reaction_authorities_dirty:
-                    attempt = self._host.dispatch(
-                        "reaction_authority_projection",
-                        lambda connection: TransactionResult(
-                            read_current_reaction_authorities(connection), False
-                        ),
-                        write_pending=False,
-                    )
-                    try:
-                        completion = await self._host.wait(attempt)
-                    except BaseException:
-                        completion = await self._host.wait(attempt)
-                        self._host.settle(attempt, completion, retained=False)
-                        raise
-                    self._host.settle(attempt, completion, retained=False)
-                    if completion.error is not None or completion.value is None:
-                        raise RuntimeError(
-                            "Reaction authority projection failed"
-                        ) from completion.error
-                    self._reaction_authorities = completion.value
-                    self._reaction_authorities_dirty = False
-                assert self._reaction_authorities is not None
-                active_ids = {plan.reaction_id for plan in load_routine_plans(active.records[3])}
-                return freeze_reaction_authority(
-                    tuple(
-                        entry
-                        for entry in self._reaction_authorities
-                        if entry[0].reaction_id in active_ids
-                    ),
-                    active.records[3].ref.definition_fingerprint,
-                    layer5_invalidations(active.current_invalidated).reactions,
-                )
+                return await self._panel_governance_locked()
+
+    async def frozen_reaction_authority(self) -> FrozenReactionAuthorityView:
+        """Load committed heads on a dirty boundary, then freeze without hot-path SQL."""
+        snapshot = await self.panel_governance_snapshot()
+        if snapshot.modes is None:
+            raise RuntimeError("No active Reaction configuration")
+        return snapshot.modes
 
     async def command_reaction_authority(
         self, request: ReactionAuthorityRequest, *, is_admin: bool

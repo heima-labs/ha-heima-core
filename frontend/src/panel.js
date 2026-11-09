@@ -7,6 +7,8 @@ import {formKinds, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, setPayloadField, numericNullableFields, commonGeneration} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId} from './change-set.js';
+import {requiredDispositions, immediateCommand, canPromote, canRevoke} from './governance.js';
+import {setupStep, setupSections} from './setup.js';
 
 const translations = {en, it};
 
@@ -28,6 +30,16 @@ class HeimaV3Panel extends LitElement {
     _changeError: {state: true},
     _conflicts: {state: true},
     _busyChange: {state: true},
+    _overview: {state: true},
+    _todo: {state: true},
+    _readError: {state: true},
+    _setupStep: {state: true},
+    _setupActive: {state: true},
+    _authoritySelection: {state: true},
+    _dispositionChoices: {state: true},
+    _pendingAction: {state: true},
+    _actionError: {state: true},
+    _busyAction: {state: true},
   };
 
   constructor() {
@@ -53,6 +65,16 @@ class HeimaV3Panel extends LitElement {
     this._conflicts = [];
     this._busyChange = false;
     this._operationId = null;
+    this._overview = null;
+    this._todo = null;
+    this._readError = false;
+    this._setupStep = undefined;
+    this._setupActive = false;
+    this._authoritySelection = null;
+    this._dispositionChoices = {};
+    this._pendingAction = null;
+    this._actionError = null;
+    this._busyAction = false;
     this._onBeforeUnload = event => {
       if (!hasUnappliedChanges(this._edits)) return;
       event.preventDefault();
@@ -86,6 +108,10 @@ class HeimaV3Panel extends LitElement {
       else if (!this._session || !this._reachable) this._loadSession();
     }
     if (changed.has('_address') || changed.has('_session')) this._loadObjects();
+    if (changed.has('_session')) {
+      this._loadPanelReads();
+      this._loadSetupProgress();
+    }
   }
 
   async _loadSession() {
@@ -114,6 +140,84 @@ class HeimaV3Panel extends LitElement {
     this._selected = null;
     this._draft = null;
     this._errors = [];
+    if (section === 'overview' || section === 'todo' || section === 'automations') this._loadPanelReads();
+  }
+
+  async _loadPanelReads() {
+    if (!this.hass || !this._session) return;
+    const roles = this._session.roles || [];
+    try {
+      this._overview = await this.hass.callWS({type: 'heima/v3/overview'});
+      this._todo = roles.includes('resident')
+        ? await this.hass.callWS({type: 'heima/v3/todo'}) : null;
+      this._readError = false;
+      if (!this._authoritySelection) this._authoritySelection =
+        [...(this._overview?.consent_authority?.person_ids || [])];
+    } catch { this._readError = true; }
+  }
+
+  async _loadSetupProgress() {
+    if (!this.hass || !(this._session?.roles || []).includes('administrator')) return;
+    try {
+      const kinds = ['room', 'sensor', 'actuator', 'fusion_rule', 'person', 'reaction'];
+      const responses = await Promise.all(kinds.map(object_kind =>
+        this.hass.callWS({type: 'heima/v3/objects/list', object_kind})));
+      this._setupStep = setupStep(Object.fromEntries(kinds.map((kind, i) =>
+        [kind, responses[i].objects])));
+      if (this._setupActive && this._setupStep) this._navigate(this._setupStep);
+      if (!this._setupStep) this._setupActive = false;
+    } catch { this._setupStep = undefined; }
+  }
+
+  _startSetup() {
+    if (!this._setupStep) return;
+    this._setupActive = true;
+    this._navigate(this._setupStep);
+  }
+
+  _setAuthorityPerson(id, checked) {
+    const selected = new Set(this._authoritySelection || []);
+    if (checked) selected.add(id); else selected.delete(id);
+    this._authoritySelection = [...selected];
+    this._pendingAction = null;
+  }
+
+  _setDisposition(grant, value) {
+    this._dispositionChoices = {...this._dispositionChoices,
+      [`${grant.reaction_id}\0${grant.granted_by}`]: value};
+  }
+
+  _prepareAction(action, item = null) {
+    const authority = this._overview?.consent_authority;
+    const selected = this._authoritySelection || [];
+    const dispositions = action === 'stage_authority'
+      ? requiredDispositions(authority, selected, this._dispositionChoices) : null;
+    if (action === 'stage_authority' && dispositions === null) return;
+    const operationId = crypto.randomUUID();
+    this._pendingAction = {action, item, command: immediateCommand(
+      action, item, authority, selected, dispositions, operationId)};
+    this._actionError = null;
+  }
+
+  async _confirmAction() {
+    if (!this._pendingAction || this._busyAction) return;
+    this._busyAction = true;
+    this._actionError = null;
+    try {
+      const result = await this.hass.callWS(this._pendingAction.command);
+      if (result.outcome !== 'applied' && result.outcome !== 'idempotent_replay') {
+        this._actionError = (result.rejection_codes || []).join(', ') || result.outcome;
+        this._pendingAction = null;
+        await this._loadPanelReads();
+        return;
+      }
+      this._pendingAction = null;
+      this._authoritySelection = null;
+      this._dispositionChoices = {};
+      await this._loadSession();
+      await this._loadPanelReads();
+    } catch (error) { this._actionError = error.code || 'action_failed'; }
+    finally { this._busyAction = false; }
   }
 
   async _loadObjects() {
@@ -285,6 +389,8 @@ class HeimaV3Panel extends LitElement {
       this._operationId = null;
       await this._loadSession();
       await this._loadObjects();
+      await this._loadSetupProgress();
+      await this._loadPanelReads();
     } catch (error) {
       this._changeError = error.code === 'conflict' ? 'base_changed' : 'apply_failed';
       if (error.code === 'conflict') await this._rebaseChanges();
@@ -424,11 +530,88 @@ class HeimaV3Panel extends LitElement {
       ${this._edits.length ? html`<p>${this._t('staged_count', {count: this._edits.length})}</p>` : ''}`;
   }
 
+  _renderAutomations(roles) {
+    const isAdmin = roles.includes('administrator');
+    const canConsent = roles.includes('resident') && this._session?.consent_authority;
+    const grants = this._overview?.consent_authority?.current_grants || [];
+    const items = this._overview?.automations || [];
+    return html`<section class="object-list"><h3>${this._t('automations')}</h3>
+      ${items.length ? items.map(item => html`<article class="governance-item">
+        <strong>${item.display_name}</strong><span>${this._t(`mode.${item.mode}`)}</span>
+        ${isAdmin && canPromote(item) ? html`<button
+          @click=${() => this._prepareAction('promote', item)}>${this._t('promote')}</button>` : ''}
+        ${canConsent && canRevoke(item) && (!isAdmin || grants.some(grant =>
+          grant.reaction_id === item.reaction_id)) ? html`<button
+          @click=${() => this._prepareAction('revoke', item)}>${this._t('revoke_consent')}</button>` : ''}
+      </article>`) : html`<p>${this._t('no_automations')}</p>`}
+    </section>`;
+  }
+
+  _renderAuthority() {
+    const authority = this._overview?.consent_authority;
+    if (!authority) return '';
+    const selected = this._authoritySelection || authority.person_ids;
+    const people = (this._items.person || []).filter(item => {
+      const fields = item.definition?.$fields || {};
+      return fields.household_role === 'resident' && !!fields.ha_user_id;
+    });
+    const removed = new Set(authority.person_ids.filter(id => !selected.includes(id)));
+    const affected = authority.current_grants.filter(grant => removed.has(grant.granted_by_person_id));
+    const changed = selected.length !== authority.person_ids.length ||
+      selected.some(id => !authority.person_ids.includes(id));
+    return html`<section class="object-list"><h3>${this._t('consent_authority')}</h3>
+      <p>${this._t('authority_help')}</p>
+      ${people.map(person => html`<label><input type="checkbox"
+        .checked=${selected.includes(person.object_id)}
+        @change=${event => this._setAuthorityPerson(person.object_id, event.target.checked)}>
+        ${person.definition.$fields.display_name || person.object_id}</label>`)}
+      ${affected.map(grant => html`<label>${this._t('grant_disposition', {id: grant.reaction_id})}
+        <select .value=${this._dispositionChoices[`${grant.reaction_id}\0${grant.granted_by}`] || ''}
+          @change=${event => this._setDisposition(grant, event.target.value)}>
+          <option value="">${this._t('choose_disposition')}</option>
+          <option value="retain_current_consent">${this._t('retain_current_consent')}</option>
+          <option value="revoke_current_consent">${this._t('revoke_current_consent')}</option>
+        </select></label>`)}
+      <button ?disabled=${!changed || requiredDispositions(authority, selected,
+        this._dispositionChoices) === null}
+        @click=${() => this._prepareAction('stage_authority')}>
+        ${this._t('stage_authority')}</button>
+    </section>`;
+  }
+
+  _renderTodo() {
+    const items = this._todo?.items || [];
+    return html`<section class="object-list">${items.length ? items.map(item => html`
+      <article class="governance-item"><strong>${item.display_name}</strong>
+        <button @click=${() => this._prepareAction('grant', item)}>${this._t('grant_consent')}</button>
+      </article>`) : html`<p>${this._t('no_consent_requests')}</p>`}</section>`;
+  }
+
+  _renderActionDialog() {
+    const pending = this._pendingAction;
+    if (!pending) return '';
+    return html`<div class="dialog-backdrop"><section class="action-dialog" role="dialog"
+      aria-modal="true" aria-label=${this._t('confirm_action')}>
+      <h2>${this._t(`action.${pending.action}`)}</h2>
+      <p>${this._t(`consequence.${pending.action}`,
+        {name: pending.item?.display_name || ''})}</p>
+      ${this._actionError ? html`<p role="alert">${this._t('action_rejected',
+        {code: this._actionError})}</p>` : ''}
+      <button ?disabled=${this._busyAction} @click=${() => this._confirmAction()}>
+        ${this._t('confirm_action')}</button>
+      <button ?disabled=${this._busyAction} @click=${() => { this._pendingAction = null; }}>
+        ${this._t('cancel')}</button>
+    </section></div>`;
+  }
+
   render() {
     const state = panelState(this._session, this._reachable);
     const roles = this._session?.roles || [];
     const isAdmin = roles.includes('administrator');
-    const section = !isAdmin ? 'overview' : this._address.section;
+    const isResident = roles.includes('resident');
+    const section = isAdmin ? this._address.section
+      : (isResident && ['overview', 'todo', 'automations'].includes(this._address.section)
+        ? this._address.section : 'overview');
     const health = healthEntityState(this.hass);
     const banner = state === 'ready' ? healthBanner(health, roles) : null;
     if (state === 'unreachable') return html`
@@ -437,19 +620,33 @@ class HeimaV3Panel extends LitElement {
     return html`
       <header><h1>${this._t('panel_title')}</h1>
         ${['ok', 'degraded', 'error'].includes(health) ? html`<span class="chip">${this._t('status')}: ${this._t(`health_chip_${health}`)}</span>` : ''}</header>
-      ${isAdmin ? html`<nav aria-label=${this._t('panel_title')}>
-        ${sections.map(item => html`<button class=${section === item ? 'selected' : ''}
+      ${isAdmin || isResident ? html`<nav aria-label=${this._t('panel_title')}>
+        ${(isAdmin ? sections : ['overview', 'todo', 'automations']).concat(isAdmin && isResident ? ['todo'] : []).map(item => html`<button class=${section === item ? 'selected' : ''}
           @click=${() => this._navigate(item)}>${this._t(item)}</button>`)}</nav>` : ''}
       ${banner ? html`<div class="banner" role="status">${this._t(banner)}</div>` : ''}
       ${isAdmin ? this._renderChanges() : ''}
       <div class="layout"><main>
         <h2>${this._t(section)}</h2>
+        ${this._actionError && !this._pendingAction ? html`<p role="alert">${this._t('action_rejected',
+          {code: this._actionError})}</p>` : ''}
+        ${isAdmin && this._setupActive && this._setupStep === section
+          ? html`<div class="banner" role="status">${this._t('setup_current',
+            {step: this._t(section), order: setupSections.indexOf(section) + 1})}</div>` : ''}
+        ${this._readError ? html`<p role="alert">${this._t('load_error')}
+          <button @click=${() => this._loadPanelReads()}>${this._t('retry')}</button></p>` : ''}
         ${!isAdmin && state === 'unconfigured' ? html`<div class="empty"><p>${this._t('unconfigured_public')}</p></div>`
-          : section === 'overview' ? html`<div class="empty">${this._t(state === 'unconfigured' ? 'unconfigured_admin' : 'section_later')}
-              ${state === 'unconfigured' ? html`<p><button disabled>${this._t('start_setup')}</button></p>
-                <p>${this._t('setup_later')}</p>` : ''}</div>`
-            : this._renderAdmin(section)}
-      </main><aside>${this._renderInspector()}</aside></div>`;
+          : section === 'overview' ? html`
+            ${isAdmin && this._setupStep ? html`<div class="empty"><p>${this._t('setup_intro')}</p>
+              <p>${setupSections.map(step => this._t(step)).join(' → ')}</p>
+              <button @click=${() => this._startSetup()}>${this._t('continue_setup')}</button></div>` : ''}
+            ${this._renderAutomations(roles)}`
+            : section === 'todo' ? this._renderTodo()
+              : section === 'automations' ? html`${isAdmin ? this._renderAdmin(section) : ''}
+                ${this._renderAutomations(roles)}`
+                : section === 'people' ? html`${this._renderAdmin(section)}${this._renderAuthority()}`
+                  : this._renderAdmin(section)}
+      </main>${isAdmin ? html`<aside>${this._renderInspector()}</aside>` : ''}</div>
+      ${this._renderActionDialog()}`;
   }
 
   static styles = css`
@@ -472,6 +669,11 @@ class HeimaV3Panel extends LitElement {
     fieldset { border:1px solid var(--divider-color); border-radius:8px; margin:12px 0; min-width:0; }
     legend { font-size:.9rem; } .array-item { border-bottom:1px solid var(--divider-color); padding-bottom:8px; }
     .field-error { display:block; color:var(--error-color, #b00020); font-size:.8rem; margin-top:3px; }
+    .governance-item { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--divider-color); }
+    .governance-item strong { margin-right:auto; } .dialog-backdrop { position:fixed; inset:0; z-index:10; background:#0008; display:grid; place-items:center; padding:16px; }
+    .action-dialog { background:var(--card-background-color); border-radius:12px; padding:22px; max-width:480px; width:100%; box-sizing:border-box; }
+    .action-dialog button { margin-right:8px; }
+    input[type=checkbox] { width:auto; margin-right:8px; }
     .change-set { margin:16px 20px; padding:12px; border:1px solid var(--divider-color); border-radius:8px; background:var(--card-background-color); }
     .change-set button { margin-left:8px; } .preview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:12px; }
     .preview section { padding:10px; border:1px solid var(--divider-color); border-radius:8px; overflow-wrap:anywhere; }

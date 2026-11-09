@@ -213,6 +213,11 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
         "register_reaction_governance_websocket",
         lambda hass, owner: registered.append(owner),
     )
+    monkeypatch.setattr(
+        heima,
+        "register_panel_governance_websocket",
+        lambda hass, owner: registered.append(owner),
+    )
 
     async def panel(_hass):
         return None
@@ -267,7 +272,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     )
     assert await heima.async_setup(hass, {})
     assert executor_targets == [heima.reaction_descriptor_labels]
-    assert registered == [runtime] * 6
+    assert registered == [runtime] * 7
     assert hass.data["heima"] is runtime
     preview = object()
     runtime.active_listener(preview)
@@ -341,6 +346,7 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
         "register_preview_websocket",
         "register_apply_websocket",
         "register_reaction_governance_websocket",
+        "register_panel_governance_websocket",
     ):
         monkeypatch.setattr(heima, name, lambda hass, owner: None)
 
