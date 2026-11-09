@@ -305,6 +305,17 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
   the event loop" in `reaction_resources.py:20` (label caricate in `async_setup`) e in
   `adapters/ha/panel.py` (`register_panel`); le letture di file all'avvio passano dall'executor di
   HA (`hass.async_add_executor_job`), una sola volta.
+  (4) Review di `e474cb10`: un `replace` di Reaction senza `display_name` ha due regole diverse;
+  la preview lo mostra come nome tolto (`successor_change_set.py`, normalizzazione a `None`),
+  lo staging conserva il nome precedente (`routine_reaction_staging.py`, fallback a
+  `definition.get("display_name")`). Il payload di `replace` è la definizione completa (Layer 8
+  §6.2): `display_name` assente vale `None` anche nello staging; test con nome di base presente.
+  (5) Un solo fingerprint di definizione per ogni kind (Layer 8 §6.2 "computed by Layer 8
+  itself"): funzione pubblica usata da `object_websocket.py` e dai decoder, al posto
+  dell'import di `_fingerprint` privato e dello SHA-256 ripetuto per i kind di Layer 5. (6)
+  `object_diff`: i `field_path` seguono l'ordine di visita (chiavi ordinate, indici numerici)
+  invece dell'ordinamento come stringhe (oggi `/bundle/10` precede `/bundle/2`); un cambio di tipo
+  tra oggetto e valore semplice riporta entrambi i lati.
 - **S3 — laboratorio della sequenza guidata.** Nell'HA isolato, via websocket: stanze → dispositivi
   → Person e Reaction → promozione e consenso → rinomina e rimozione, ogni passo applicato.
 - **I6c — change set.** Barra delle modifiche, preview a tre blocchi con `ObjectDiff` (§6.3, CA4-181), apply con
