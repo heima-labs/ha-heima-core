@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-190 — Administrator read of governance preconditions
+
+**Status:** DONE (2026-11-09; specification readiness). **Severity:** P1, blocks I6d. **Origin:** I6d implementation stop (implementation `e474cb10`), 2026-11-09. **References:** [Layer 8 §13](specs/v3/layer8_administration_spec.md), [Layer 5 §4.2, §7.1.1](specs/v3/layer5_action_reactions_spec.md).
+
+**Problem.** `reactions/promote`, `reactions/disable` and `consent_authority/stage` require the current configuration generation, authority transition, authority generation, authority list and the grants of removed actors (Layer 5 §4.2 commands 4, 6, 7), but no Layer-8 query gives an administrator these values: `overview` (CA4-184) lists only `{reaction_id, display_name, mode}` for administrators and exposes exact ids only to authority residents.
+
+**Approved resolution (2026-11-09).** Extend `overview` for administrators: each automations item also carries `configuration_generation_id` and `authority_transition_id` (`None` sentinel); a `consent_authority` part carries `authority_generation_id`, `person_ids` and `current_grants` (`reaction_id`, `configuration_generation_id`, `granted_by` = the granting transition's `actor_ref`, `granted_by_person_id`). Live through `subscribe`; no new command (D-I6-3; precedent CA4-183/184). Supersedes the CA4-184 administrator scenario. Rejected: a dedicated `consent_authority/get` query (new command duplicating the `overview` projection). See the [CA4-190 review](specs/v3/reviews/CA4-190.md); no V3 runtime test ran.
+
 #### CA4-189 — House avatar in the panel header
 
 **Status:** DONE (2026-11-08; specification readiness). **Severity:** P3, presentation for slice I6f. **Origin:** developer request for a dedicated panel design slice using the Heima avatar kit, 2026-11-08. **References:** [Layer 8 §5.5](specs/v3/layer8_administration_spec.md), [Layer 4 §9](specs/v3/layer4_domain_spec.md), [Layer 2 §2.9–§2.10](specs/v3/layer2_registries_spec.md).

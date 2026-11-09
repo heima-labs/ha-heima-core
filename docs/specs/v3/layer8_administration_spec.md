@@ -1032,7 +1032,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 | Message | Kind | Roles | Owner path |
 |---|---|---|---|
 | `session` | query | any HA user | §4 principal and roles; active `composed_generation_id` (CA4-178) |
-| `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state (CA4-184), pending items (role-filtered), house avatar `{state, season}` filtered by §5.5 (CA4-189) |
+| `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state (CA4-184; administrator preconditions CA4-190), consent authority (admin, CA4-190), pending items (role-filtered), house avatar `{state, season}` filtered by §5.5 (CA4-189) |
 | `objects/list`, `objects/get` | query | admin | active generation, per `object_kind` |
 | `extensions/catalog` | query | admin | Layer 7 §3 registered blueprints: roles, input slots, claims, parameter schema |
 | `change_set/validate_edit` | query | admin | owning layer's staging validator |
@@ -1079,6 +1079,20 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
   each Reaction with `household_consent=True` also carries `configuration_generation_id` and
   `authority_transition_id`, the preconditions of a `reactions/set_consent` revocation. A user
   with no role gets no automations part (only the map, §4).
+- **Administrator preconditions in `overview` (CA4-190).** For an administrator, each automations
+  item also carries `configuration_generation_id` and `authority_transition_id` (`None` as the
+  empty-current sentinel when the Reaction has no authority transition yet), the exact
+  preconditions of `reactions/promote` and `reactions/disable` (Layer 5 §4.2 commands 4 and 6). An
+  administrator also gets a `consent_authority` part with the preconditions of
+  `consent_authority/stage` (command 7): `authority_generation_id` (`None` before the first
+  staging), the complete current `person_ids` list (`ha_person_id`s, Layer 5 §7.1.1) and
+  `current_grants`, one `{reaction_id, configuration_generation_id, granted_by, granted_by_person_id}`
+  per Reaction whose current authority projection has `household_consent=True`: `granted_by` is the
+  granting transition's `actor_ref`, the key of a disposition, and `granted_by_person_id` the
+  authority Person whose `ha_user_id` it is (`None` when no current authority Person has it). The
+  panel derives the required dispositions of a removal from it; Layer 5 still validates them. A
+  resident without the administrator role gets neither addition; a user with no role gets no
+  automations or authority part. Updates come through `subscribe` (§10.3); no command is added.
 - Live updates to an open panel come from committed-state observers and the in-memory projections
   of §10.3, pushed over an HA websocket subscription; never polling.
 
@@ -1293,6 +1307,12 @@ developer or a script.
   proposals that become not approvable. A `faulted` instance has no restart action. A resident
   explanation with an unavailable `ext.*` input names no extension; residents cannot reach the
   Extensions section or `extensions/catalog`.
+- Administrator preconditions (CA4-190): an administrator promotes a `notification_only`
+  Reaction using the `configuration_generation_id` and `authority_transition_id` from `overview`;
+  after another administrator's promotion the same ids are stale and the command is rejected without
+  mutation. Removing a resident from consent authority who granted two consents shows two required
+  dispositions from `current_grants`; submitting one is rejected. A resident without the
+  administrator role sees no `consent_authority` part.
 - House avatar (CA4-189): with a planned absence active and residents absent, a resident sees
   `vacation`; when the absence ends with residents home and casa `activity.working` true, `working`;
   a non-resident administrator and a guest tablet see the season's `home` image in both cases. With
