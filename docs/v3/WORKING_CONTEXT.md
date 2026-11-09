@@ -22,7 +22,30 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   lab passed four first-start applications and the governance grant/revoke path;
   C-08 triaged 178 selected mutants; see `testing/I6D_GOVERNANCE_EVIDENCE.md`.
 
-## Current slice — I6d done (2026-11-09)
+## Current slice — I6e checklist prepared (2026-11-09)
+
+I6d is committed as `d69a47a2` and IMb-r as `d57fd62f`. I6e accepts the
+panel against the I4h two-Reaction house in the isolated HA V3 lab. Planning
+HEAD `369b3aa5` is clean. The unrelated untracked avatar kit is untouched.
+`testing/I6E_PANEL_CHECKLIST.md` records the panel entries and the I4h
+comparison and behavior checks. The developer then narrowed this session to
+writing the checklist and stopping. No lab configuration, Claude review,
+behavioral test, full V3 gate or C-08 run occurred here; no production code or
+public HA contract changed. `git diff --check` passed. No spec question is open.
+Next action: the developer configures the isolated lab from the checklist;
+Claude compares the committed composition and repeats I4h behavior, then I6e
+evidence, applicable tests and gates can be completed in a new session. I6f
+has not started.
+
+Spec digest (I6e): Layer 8 §6.1 keeps promotion and consent out of the change
+set; §6.2–6.4 require ordinary per-step staging, preview and exact apply;
+§11 derives first-start progress from applied objects. Layer 5 §7.0.4 requires
+two Reactions for entry-on and delayed vacancy-off; §4.2 requires promotion
+and resident consent; §6 admissibility and Layer 0 §6 hold govern the I4h
+behavior. I4h acceptance and exact lab values are in commit `51c7482c` and
+the I3/I4i live fixtures.
+
+## Previous slice — I6d done (2026-11-09)
 
 IMb-r committed as `d57fd62f`. I6d adds HA-role-filtered `overview` and `todo`
 reads, exact promotion/consent-authority/consent heads, confirmed immediate
