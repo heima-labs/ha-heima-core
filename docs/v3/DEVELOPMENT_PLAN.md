@@ -301,6 +301,10 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
   invalida), riavvio, rivalidazione. (2) Un solo punto che converte gli id `layer5:` /
   `layer5:guard_profile:` in insiemi tipizzati, al posto dei cinque filtri per prefisso; niente
   default `frozenset()` sui nuovi parametri `invalidated_ids` (AGENTS.md principio 7).
+  (3) Laboratorio demo del 2026-11-09: HA segnala "Detected blocking call to read_text/open inside
+  the event loop" in `reaction_resources.py:20` (label caricate in `async_setup`) e in
+  `adapters/ha/panel.py` (`register_panel`); le letture di file all'avvio passano dall'executor di
+  HA (`hass.async_add_executor_job`), una sola volta.
 - **S3 — laboratorio della sequenza guidata.** Nell'HA isolato, via websocket: stanze → dispositivi
   → Person e Reaction → promozione e consenso → rinomina e rimozione, ogni passo applicato.
 - **I6c — change set.** Barra delle modifiche, preview a tre blocchi con `ObjectDiff` (§6.3, CA4-181), apply con
