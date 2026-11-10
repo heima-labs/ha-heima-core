@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   changeSet, fieldErrors, topErrors, renderedPointers, setPayloadField, commonGeneration,
-  reactionRenameEdit} from '../src/forms.js';
+  reactionRenameEdit, savedPayload, savedEdit} from '../src/forms.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 
@@ -76,6 +76,61 @@ test('saved Reaction rename uses its exact definition fingerprint and only name 
     expected_fingerprint: 'current-fingerprint', payload: {display_name: 'Lab entry lights'}});
   assert.equal(edit.payload.configuration_generation_id, undefined);
   assert.deepEqual(reactionRenameEdit(current, '').payload, {display_name: null});
+});
+
+test('saved definitions fill replacement forms and keep empty values', () => {
+  const wrap = fields => ({$type: 'staged', $fields: fields});
+  const location = wrap({scope: 'casa', room_id: null, zone_id: null, room_ids: null});
+  const room = {object_kind: 'room', object_id: 'lab', fingerprint: 'fp',
+    definition: wrap({room_id: 'lab', ha_area_id: null, display_name: 'Lab',
+      floor: 0, enclosure: 'interior'})};
+  assert.deepEqual(savedPayload('room', room.definition), {
+    room_id: 'lab', ha_area_id: null, display_name: 'Lab', floor: 0, enclosure: 'interior'});
+  const sensor = wrap({sensor_input: wrap({read: wrap({sensor_id: 'motion',
+    binding: wrap({entity_id: 'binary_sensor.motion', source: 'state'})}),
+    interpretation: wrap({mapping: {$map: [['off', {$type: 'PreparedPayload', value: false}],
+      ['on', {$type: 'PreparedPayload', value: true}]]},
+    default: {$type: 'PreparedPayload', value: false}})}), where: location,
+    fact_type: 'occupancy.evidence.motion.motion', physical_evidence_admission: 'immediate',
+    correlation_group: 'pir', recovery_observation: 'observed'});
+  assert.deepEqual(savedPayload('sensor', sensor), {sensor_id: 'motion',
+    entity_id: 'binary_sensor.motion', where: {scope: 'casa', room_id: null},
+    fact_type: 'occupancy.evidence.motion.motion', mapping: {off: false, on: true},
+    default: false, physical_evidence_admission: 'immediate', correlation_group: 'pir',
+    recovery_observation: 'observed'});
+  const actuator = wrap({actuator_id: 'light', entity_id: 'light.lab', where: location,
+    hold_duration: wrap({seconds: 75}), channels: [wrap({controlled_channel: 'on_off',
+      channel_kind: 'light', observable_state_contract_id: 'light_state_v1',
+      actuation_adapter_id: 'ha_light_v1', hold_scope: 'channel'})]});
+  assert.equal(savedPayload('actuator', actuator).hold_duration, 75);
+  const fusion = wrap({fusion_id: 'house', inputs: [wrap({fact_type: 'motion',
+    where: location, previous_cycle: false})], strategy: wrap({configuration: {$map: [
+    ['bindings', [{$map: [['input_index', 0], ['role', 'primary']]}]],
+    ['true_threshold', 1], ['false_threshold', 1]]}}), where: location,
+    stability: wrap({to_true: null, to_false: wrap({seconds: 1}), unavailable_grace: null})});
+  assert.deepEqual(savedPayload('fusion_rule', fusion).stability,
+    {to_true: null, to_false: 1, unavailable_grace: null});
+  assert.equal(savedPayload('fusion_rule', fusion).configuration.bindings[0].role, 'primary');
+  assert.deepEqual(savedPayload('person', wrap({ha_person_id: 'p', household_role: 'resident',
+    ha_user_id: null})), {ha_person_id: 'p', household_role: 'resident', ha_user_id: null});
+  assert.deepEqual(savedEdit(room, 'remove'), {owner_layer: 'layer2', object_kind: 'room',
+    object_id: 'lab', operation: 'remove', expected_fingerprint: 'fp', payload: null});
+  assert.equal(savedEdit(room, 'replace', savedPayload('room', room.definition)).payload.floor, 0);
+});
+
+test('saved Layer-5 objects use only editable configuration', () => {
+  const guard = {guard_profile_id: 'guard', definition: newPayload('guard_profile')};
+  assert.deepEqual(savedPayload('guard_profile', guard), guard.definition);
+  const config = newPayload('reaction', descriptor);
+  config.display_name = 'Old';
+  config.timing_path_id = 'room_vacancy_return_delay';
+  config.minimum_delay_seconds = 60;
+  config.seed_delay_seconds = 60;
+  const saved = {reaction_id: 'reaction', configuration: config, display_name: 'New',
+    configuration_generation_id: 'generation', compiled_bundle: []};
+  const payload = savedPayload('reaction', saved);
+  assert.deepEqual(payload, {...config, display_name: 'New'});
+  assert.equal(payload.configuration_generation_id, undefined);
 });
 
 test('object queries establish one change-set base, including first start', () => {

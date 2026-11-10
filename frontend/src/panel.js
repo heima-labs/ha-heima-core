@@ -5,7 +5,7 @@ import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
 import {formKinds, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, setPayloadField, numericNullableFields, commonGeneration,
-  reactionRenameEdit} from './forms.js';
+  reactionRenameEdit, savedPayload, savedEdit} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId} from './change-set.js';
 import {requiredDispositions, immediateCommand, canPromote, canRevoke} from './governance.js';
@@ -269,6 +269,20 @@ class HeimaV3Panel extends LitElement {
     this._validationUnavailable = false;
   }
 
+  _editSelected() {
+    const current = this._selected;
+    if (!current) return;
+    const descriptor = current.object_kind === 'reaction'
+      ? this._descriptors.find(item => item.reaction_descriptor_id ===
+        current.definition.configuration.reaction_descriptor_id) : null;
+    const payload = savedPayload(current.object_kind, current.definition);
+    if (!payload) return;
+    this._draft = {kind: current.object_kind, id: current.object_id, payload,
+      descriptor, current};
+    this._errors = [];
+    this._validationUnavailable = false;
+  }
+
   _setId(event) {
     this._draft = {...this._draft, id: event.target.value};
     this._validateDraft();
@@ -294,7 +308,8 @@ class HeimaV3Panel extends LitElement {
     const draft = this._draft;
     const objectId = draft && objectIdFor(draft.kind, draft.payload, draft.id);
     if (!objectId) { this._errors = []; return; }
-    const edit = makeEdit(draft.kind, objectId, draft.payload);
+    const edit = draft.current ? savedEdit(draft.current, 'replace', draft.payload)
+      : makeEdit(draft.kind, objectId, draft.payload);
     const edits = putEdit(this._edits, edit);
     const serial = ++this._validateSerial;
     this._validationUnavailable = false;
@@ -312,7 +327,8 @@ class HeimaV3Panel extends LitElement {
     const {kind, id, payload} = this._draft;
     const objectId = objectIdFor(kind, payload, id);
     if (!objectId) { this._errors = [{field_path: null, code: 'required', params: {}}]; return; }
-    const edit = makeEdit(kind, objectId, payload);
+    const edit = this._draft.current ? savedEdit(this._draft.current, 'replace', payload)
+      : makeEdit(kind, objectId, payload);
     const edits = putEdit(this._edits, edit);
     try {
       const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
@@ -332,6 +348,24 @@ class HeimaV3Panel extends LitElement {
   async _stageReactionRename() {
     if (this._address.type !== 'reaction' || !this._selected) return;
     const edit = reactionRenameEdit(this._selected, this._renameName);
+    const edits = putEdit(this._edits, edit);
+    this._validationUnavailable = false;
+    try {
+      const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
+        edit, change_set: changeSet(this._baseGeneration, edits)});
+      this._errors = response.errors;
+      if (response.errors.length) return;
+      this._edits = edits;
+      this._preview = null;
+      this._operationId = null;
+      this._changeError = null;
+      this.requestUpdate();
+    } catch { this._validationUnavailable = true; }
+  }
+
+  async _stageRemove() {
+    if (!this._selected) return;
+    const edit = savedEdit(this._selected, 'remove');
     const edits = putEdit(this._edits, edit);
     this._validationUnavailable = false;
     try {
@@ -491,8 +525,9 @@ class HeimaV3Panel extends LitElement {
       <legend>${this._t(`field.${key}`)}</legend>${this._renderErrors(path)}
       ${this._renderFields(value, path)}</fieldset>`;
     return html`<label>${this._t(`field.${key}`)}
-      ${key === 'reaction_descriptor_id' || key === 'reaction_descriptor_version'
-        ? html`<input .value=${String(value)} readonly>`
+      ${key === 'reaction_descriptor_id' || key === 'reaction_descriptor_version' ||
+          (key === 'display_name' && this._draft?.current?.object_kind === 'reaction')
+        ? html`<input .value=${value === null ? '' : String(value)} readonly>`
         : key === 'action_intent' ? html`<select .value=${value}
           @change=${event => this._setField(path, event.target.value)}>
           ${(this._draft?.descriptor?.legal_action_intents || []).map(intent => html`
@@ -538,18 +573,30 @@ class HeimaV3Panel extends LitElement {
   }
 
   _renderInspector() {
-    if (this._draft) return html`<h2>${this._t('new_object', {kind: this._t(`kind.${this._draft.kind}`)})}</h2>
-      ${this._draft.kind === 'reaction' ? html`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ''}
+    if (this._draft) return html`<h2>${this._draft.current ? this._t('edit_object',
+      {kind: this._t(`kind.${this._draft.kind}`)}) : this._t('new_object',
+      {kind: this._t(`kind.${this._draft.kind}`)})}</h2>
+      ${this._draft.kind === 'reaction' && this._draft.descriptor
+        ? html`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ''}
       ${this._draft.kind === 'reaction' || this._draft.kind === 'guard_profile' ? html`
-        <label>${this._t('object_id')}<input .value=${this._draft.id} @input=${this._setId}></label>` : ''}
+        <label>${this._t('object_id')}<input .value=${this._draft.id}
+          ?readonly=${!!this._draft.current} @input=${this._setId}></label>` : ''}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
       ${topErrors(this._errors, this._draft.payload).map(error => this._renderError(error))}
       ${this._renderFields(this._draft.payload)}
-      <button @click=${() => this._stageDraft()}>${this._t('stage_edit')}</button>`;
+      <button @click=${() => this._stageDraft()}>${this._t('stage_edit')}</button>
+      <button @click=${() => { this._draft = null; this._errors = []; }}>${this._t('cancel')}</button>`;
     if (this._address.id && !this._selected) return html`<h2>${this._t('inspector')}</h2>
       <p>${this._t(this._loadingData ? 'loading' : 'unavailable_item')}</p>`;
     if (this._selected) return html`<h2>${this._t('inspector')}</h2>
       <p>${this._selected.object_id}</p>
+      <h3>${this._t('saved_definition')}</h3>
+      <pre class="saved-definition">${JSON.stringify(savedPayload(this._selected.object_kind,
+        this._selected.definition), null, 2)}</pre>
+      <button @click=${() => this._editSelected()}>${this._t('edit_object_button')}</button>
+      <button @click=${() => this._stageRemove()}>${this._t('remove_object_button')}</button>
+      ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
+      ${topErrors(this._errors, {}).map(error => this._renderError(error))}
       ${this._address.type === 'reaction' ? html`
         <label>${this._t('field.display_name')}
           <input .value=${this._renameName} @input=${event => {
@@ -712,6 +759,7 @@ class HeimaV3Panel extends LitElement {
     .change-set button { margin-left:8px; } .preview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:12px; }
     .preview section { padding:10px; border:1px solid var(--divider-color); border-radius:8px; overflow-wrap:anywhere; }
     .preview h3 { margin-top:0; } .preview ul { padding-left:20px; }
+    .saved-definition { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.8rem; }
     @media(max-width:899px) { .layout, .preview { grid-template-columns:1fr; } }
   `;
 }

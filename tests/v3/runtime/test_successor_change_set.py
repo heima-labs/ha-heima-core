@@ -15,8 +15,12 @@ from hypothesis import strategies as st
 
 from custom_components.heima.v3.adapters.ha import change_set_snapshot
 from custom_components.heima.v3.adapters.ha.active_cycle import HAActiveCycle
-from custom_components.heima.v3.adapters.ha.reaction_entities import ReactionAutomationFeed
-from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
+from custom_components.heima.v3.adapters.ha.reaction_entities import (
+    ReactionAutomationFeed,
+)
+from custom_components.heima.v3.adapters.ha.reaction_resources import (
+    reaction_descriptor_labels,
+)
 from custom_components.heima.v3.adapters.ha.restart_composition import (
     restage_first_start_composition,
 )
@@ -31,13 +35,22 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     fingerprint_change_set,
     stage_change_set,
 )
-from custom_components.heima.v3.runtime.composed_impact import validate_composed_impact_confirmation
+from custom_components.heima.v3.runtime.composed_impact import (
+    validate_composed_impact_confirmation,
+)
+from custom_components.heima.v3.runtime.object_definition_fingerprint import (
+    object_definition_fingerprint,
+)
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
-from custom_components.heima.v3.runtime.reaction_authority import ReactionAuthorityRequest
+from custom_components.heima.v3.runtime.reaction_authority import (
+    ReactionAuthorityRequest,
+)
 from custom_components.heima.v3.runtime.reaction_consumer_impact import (
     compare_reaction_consumer_impacts,
 )
-from custom_components.heima.v3.runtime.reaction_decision_claims import reaction_decision_claims
+from custom_components.heima.v3.runtime.reaction_decision_claims import (
+    reaction_decision_claims,
+)
 from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
     project_registry_definition,
 )
@@ -51,7 +64,9 @@ from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import (
     decode_successor_change_set,
 )
-from custom_components.heima.v3.storage.read_composed_generation import StoredLayerDefinition
+from custom_components.heima.v3.storage.read_composed_generation import (
+    StoredLayerDefinition,
+)
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     ConfirmedComposedGenerationWrite,
     stage_layer_record,
@@ -2119,7 +2134,7 @@ def test_successor_reaction_replace_error_quadruples():
         {},
     )
     guard = next(edit for edit in source["edits"] if edit["object_kind"] == "guard_profile")
-    unsupported = {**guard, "operation": "replace"}
+    unsupported = {**guard, "operation": "rename"}
     _layer5_error(
         lambda: _successor_layer5(base, [unsupported]),
         unsupported,
@@ -2294,6 +2309,154 @@ def test_successor_layer5_add_guard_and_reaction_in_one_change_set():
     archive = json.loads(candidate.records[3].definition_bytes)
     assert [item["guard_profile_id"] for item in archive["guard_profiles"]] == ["living_occupancy"]
     assert [item["reaction_id"] for item in archive["definitions"]] == ["living_lights"]
+
+
+def test_successor_guard_profile_replace_and_remove_use_exact_fingerprint():
+    source = _routine_change_set()
+    base = _stage_routine(source)
+    archive = json.loads(base.records[3].definition_bytes)
+    guard = archive["guard_profiles"][0]
+    fingerprint = object_definition_fingerprint("guard_profile", guard)
+    changed = copy.deepcopy(guard["definition"])
+    edit = {
+        "owner_layer": "layer5",
+        "object_kind": "guard_profile",
+        "object_id": guard["guard_profile_id"],
+        "operation": "replace",
+        "expected_fingerprint": fingerprint,
+        "payload": changed,
+    }
+    request, candidate = _successor_layer5(base, [edit])
+    updated = json.loads(candidate.records[3].definition_bytes)
+    assert updated["guard_profiles"][0]["definition"] == changed
+    assert request["edits"][0]["expected_fingerprint"] == fingerprint
+    stale = {**edit, "expected_fingerprint": "stale"}
+    _layer5_error(
+        lambda: _successor_layer5(base, [stale]), stale, "conflict", "/expected_fingerprint", {}
+    )
+    reaction = archive["definitions"][0]
+    remove_reaction = {
+        "owner_layer": "layer5",
+        "object_kind": "reaction",
+        "object_id": reaction["reaction_id"],
+        "operation": "remove",
+        "expected_fingerprint": object_definition_fingerprint("reaction", reaction),
+        "payload": None,
+    }
+    remove_guard = {**edit, "operation": "remove", "payload": None}
+    _, removed = _successor_layer5(base, [remove_guard, remove_reaction])
+    result = json.loads(removed.records[3].definition_bytes)
+    assert result.get("guard_profiles", []) == []
+    assert result.get("definitions", []) == []
+
+
+def test_unreferenced_guard_profile_can_move_to_another_staged_room():
+    source = _routine_change_set()
+    original_guard = next(
+        edit for edit in source["edits"] if edit["object_kind"] == "guard_profile"
+    )
+    source["edits"].append({**copy.deepcopy(original_guard), "object_id": "spare_guard"})
+    source["edits"].append(
+        {
+            "owner_layer": "layer2",
+            "object_kind": "room",
+            "object_id": "other",
+            "operation": "add",
+            "expected_fingerprint": None,
+            "payload": {
+                "room_id": "other",
+                "ha_area_id": None,
+                "display_name": "Other",
+                "floor": 0,
+                "enclosure": "interior",
+            },
+        }
+    )
+    source["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    base = _stage_routine(source)
+    archive = json.loads(base.records[3].definition_bytes)
+    guard = next(
+        item for item in archive["guard_profiles"] if item["guard_profile_id"] == "spare_guard"
+    )
+    moved_guard = copy.deepcopy(guard["definition"])
+    moved_guard["subject"] = {"scope": "room", "room_id": "other"}
+    edits = [
+        {
+            "owner_layer": "layer5",
+            "object_kind": "guard_profile",
+            "object_id": guard["guard_profile_id"],
+            "operation": "replace",
+            "expected_fingerprint": object_definition_fingerprint("guard_profile", guard),
+            "payload": moved_guard,
+        },
+    ]
+    _, candidate = _successor_layer5(base, edits)
+    updated = json.loads(candidate.records[3].definition_bytes)
+    spare = next(
+        item for item in updated["guard_profiles"] if item["guard_profile_id"] == "spare_guard"
+    )
+    assert spare["definition"]["subject"]["room_id"] == "other"
+    assert updated["definitions"] == archive["definitions"]
+
+
+def test_guard_profile_removal_keeps_another_profile_and_its_reaction():
+    source = _routine_change_set()
+    guard = next(edit for edit in source["edits"] if edit["object_kind"] == "guard_profile")
+    source["edits"].append({**copy.deepcopy(guard), "object_id": "a_spare"})
+    source["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    base = _stage_routine(source)
+    archive = json.loads(base.records[3].definition_bytes)
+    spare = next(
+        item for item in archive["guard_profiles"] if item["guard_profile_id"] == "a_spare"
+    )
+    edit = {
+        "owner_layer": "layer5",
+        "object_kind": "guard_profile",
+        "object_id": "a_spare",
+        "operation": "remove",
+        "expected_fingerprint": object_definition_fingerprint("guard_profile", spare),
+        "payload": None,
+    }
+    _, candidate = _successor_layer5(base, [edit])
+    result = json.loads(candidate.records[3].definition_bytes)
+    assert [item["guard_profile_id"] for item in result["guard_profiles"]] == ["living_occupancy"]
+    assert [item["reaction_id"] for item in result["definitions"]] == ["living_lights"]
+    restaged = restage_routine_reactions_with_invalidated(
+        base.records[3],
+        base.registry,
+        base.semantic,
+        reaction_descriptor_labels(),
+        (edit,),
+        frozenset(),
+        frozenset(),
+        frozenset(),
+        frozenset({"living_lights"}),
+        frozenset(),
+    )
+    retained = json.loads(restaged.record.definition_bytes)
+    assert [item["guard_profile_id"] for item in retained["guard_profiles"]] == ["living_occupancy"]
+    assert retained["definitions"] == archive["definitions"]
+
+
+def test_guard_profile_id_can_equal_reaction_id_during_reaction_replace():
+    source = _routine_change_set()
+    guard = next(edit for edit in source["edits"] if edit["object_kind"] == "guard_profile")
+    source["edits"].append({**copy.deepcopy(guard), "object_id": "living_lights"})
+    source["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    base = _stage_routine(source)
+    edit = _layer5_replace_reaction(base, "living_lights")
+    _, candidate = _successor_layer5(base, [edit])
+    archive = json.loads(candidate.records[3].definition_bytes)
+    assert [item["guard_profile_id"] for item in archive["guard_profiles"]] == [
+        "living_lights",
+        "living_occupancy",
+    ]
 
 
 @pytest.mark.spec("CA4-180/S2")

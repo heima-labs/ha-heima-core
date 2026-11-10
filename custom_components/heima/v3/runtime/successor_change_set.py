@@ -145,10 +145,14 @@ def decode_successor_change_set(
         keys.append((layer, kind, object_id))
         if layer5_add:
             if operation not in (
-                ("add", "replace", "rename", "remove") if kind == "reaction" else ("add",)
+                ("add", "replace", "rename", "remove")
+                if kind == "reaction"
+                else ("add", "replace", "remove")
             ):
                 raise StagingFailure(
-                    "unsupported", "/operation", "Unsupported Layer-5 successor operation"
+                    "unsupported",
+                    "/operation",
+                    "Unsupported Layer-5 successor operation",
                 ).bind_edit(raw)
             previous_layer5 = layer5_objects[cast(str, kind)].get(object_id)
             if operation == "add":
@@ -163,13 +167,17 @@ def decode_successor_change_set(
             else:
                 if previous_layer5 is None:
                     raise StagingFailure(
-                        "unknown_reference", "/object_id", "Reaction is absent from the base"
+                        "unknown_reference",
+                        "/object_id",
+                        "Reaction is absent from the base",
                     ).bind_edit(raw)
                 if raw["expected_fingerprint"] != object_definition_fingerprint(
                     cast(str, kind), previous_layer5
                 ):
                     raise StagingFailure(
-                        "conflict", "/expected_fingerprint", "Reaction definition is stale"
+                        "conflict",
+                        "/expected_fingerprint",
+                        "Reaction definition is stale",
                     ).bind_edit(raw)
             if operation == "remove" and raw["payload"] is not None:
                 raise StagingFailure(
@@ -181,13 +189,18 @@ def decode_successor_change_set(
                 ).bind_edit(raw)
             if operation == "rename" and raw["payload"].keys() != {"display_name"}:
                 raise StagingFailure(
-                    "required", "/display_name", "Reaction rename needs only a display name"
+                    "required",
+                    "/display_name",
+                    "Reaction rename needs only a display name",
                 ).bind_edit(raw)
             layer5_edits.append(raw)
             before_layer5 = (
                 {}
                 if previous_layer5 is None
-                else cast(dict[str, object], previous_layer5["configuration"])
+                else cast(
+                    dict[str, object],
+                    previous_layer5["configuration" if kind == "reaction" else "definition"],
+                )
             )
             if previous_layer5 is not None and kind == "reaction":
                 before_layer5 = {

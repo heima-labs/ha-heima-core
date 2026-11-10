@@ -183,5 +183,9 @@
   "mode.authorized_awaiting_household_consent": "In attesa del consenso della casa",
   "mode.automatic": "Automatica",
   "mode.configuration_invalid": "Configurazione da rivedere",
-  "mode.disabled": "Disattivata"
+  "mode.disabled": "Disattivata",
+  "edit_object": "Modifica {kind}",
+  "saved_definition": "Definizione salvata",
+  "edit_object_button": "Modifica",
+  "remove_object_button": "Rimuovi"
 }

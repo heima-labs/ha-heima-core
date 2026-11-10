@@ -74,3 +74,7 @@ wait, with no historical edge or replay"). The FAIL is a probe artifact, not a H
 I6e acceptance passes: the house built only from the panel reproduces the I4h composition (one
 unexplained `to_false` value) and the I4h behavior. Tokens are to be revoked by the developer; the
 18824 lab stays up for I6g and is then removed.
+
+I6g closure: `lab_casa_physical.stability.to_false` was corrected from `null` to `1` through a
+validated `replace` and apply in the same isolated lab. `objects/get` read back `1`; see
+`testing/I6G_OBJECT_DETAIL_EVIDENCE.md`. The original I6e comparison above records the pre-edit state.

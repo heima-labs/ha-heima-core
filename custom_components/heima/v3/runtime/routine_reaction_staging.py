@@ -71,21 +71,29 @@ def _room(value: object, label: str, path: str | None = None) -> Location:
     row = _record(value, frozenset({"scope", "room_id"}), label, path)
     if type(row["scope"]) is not str:
         raise StagingFailure(
-            "invalid_type", f"{path}/scope" if path else None, f"{label} scope needs a string"
+            "invalid_type",
+            f"{path}/scope" if path else None,
+            f"{label} scope needs a string",
         )
     if row["scope"] != "room":
         raise StagingFailure(
-            "invalid_value", f"{path}/scope" if path else None, f"{label} must name one Room"
+            "invalid_value",
+            f"{path}/scope" if path else None,
+            f"{label} must name one Room",
         )
     if type(row["room_id"]) is not str:
         raise StagingFailure(
-            "invalid_type", f"{path}/room_id" if path else None, f"{label} must name one Room"
+            "invalid_type",
+            f"{path}/room_id" if path else None,
+            f"{label} must name one Room",
         )
     try:
         return Location("room", room_id=row["room_id"])
     except (TypeError, ValueError) as error:
         raise StagingFailure(
-            "invalid_value", f"{path}/room_id" if path else None, f"{label} must name one Room"
+            "invalid_value",
+            f"{path}/room_id" if path else None,
+            f"{label} must name one Room",
         ) from error
 
 
@@ -146,7 +154,8 @@ def validate_routine_channel_member(
             "Routine member channel id needs a string",
         )
     channel = next(
-        (item for item in actuator.channels if item.controlled_channel == channel_id), None
+        (item for item in actuator.channels if item.controlled_channel == channel_id),
+        None,
     )
     if channel is None:
         raise StagingFailure(
@@ -156,7 +165,10 @@ def validate_routine_channel_member(
             {"reference_kind": "channel"},
         )
     parameters = _record(
-        member["parameters"], frozenset({"power"}), "Light target", f"{member_path}/parameters"
+        member["parameters"],
+        frozenset({"power"}),
+        "Light target",
+        f"{member_path}/parameters",
     )
     if type(parameters["power"]) is not bool:
         raise StagingFailure(
@@ -325,7 +337,9 @@ def stage_routine_reactions(
             profile_id = row["guard_profile_id"]
             if type(profile_id) is not str:
                 raise StagingFailure(
-                    "invalid_type", "/guard_profile_id", "Guard profile id needs a string"
+                    "invalid_type",
+                    "/guard_profile_id",
+                    "Guard profile id needs a string",
                 )
             if profile_id not in profiles:
                 raise StagingFailure(
@@ -358,7 +372,9 @@ def stage_routine_reactions(
                 )
             if trigger_where != subject:
                 raise StagingFailure(
-                    "conflict", "/trigger/where", "Routine trigger Room differs from Reaction"
+                    "conflict",
+                    "/trigger/where",
+                    "Routine trigger Room differs from Reaction",
                 )
             if (trigger["from_value"], trigger["to_value"]) not in (
                 ("present", "absent"),
@@ -403,11 +419,15 @@ def stage_routine_reactions(
                 raise StagingFailure("invalid_value", "/bundle", "Delayed routine needs one member")
             elif (trigger["from_value"], trigger["to_value"]) != ("present", "absent"):
                 raise StagingFailure(
-                    "invalid_value", "/trigger", "Delayed routine needs a vacancy trigger"
+                    "invalid_value",
+                    "/trigger",
+                    "Delayed routine needs a vacancy trigger",
                 )
             elif type(maximum) not in (int, float):
                 raise StagingFailure(
-                    "invalid_type", "/maximum_delay_seconds", "Room-vacancy maximum needs a number"
+                    "invalid_type",
+                    "/maximum_delay_seconds",
+                    "Room-vacancy maximum needs a number",
                 )
             if path is not None:
                 minimum = row["minimum_delay_seconds"]
@@ -420,7 +440,9 @@ def stage_routine_reactions(
                     )
                 if type(seed) not in (int, float):
                     raise StagingFailure(
-                        "invalid_type", "/seed_delay_seconds", "Room-vacancy seed needs a number"
+                        "invalid_type",
+                        "/seed_delay_seconds",
+                        "Room-vacancy seed needs a number",
                     )
                 try:
                     window = LearnedWindow(
@@ -537,17 +559,31 @@ def restage_routine_reactions(
     renames = {
         edit["object_id"]: edit for edit in additions if edit["object_id"] in renamed_reaction_ids
     }
+    profile_replacements = {
+        edit["object_id"]: edit
+        for edit in additions
+        if edit.get("object_kind") == "guard_profile" and edit.get("operation") == "replace"
+    }
+    removed_profile_ids = {
+        edit["object_id"]
+        for edit in additions
+        if edit.get("object_kind") == "guard_profile" and edit.get("operation") == "remove"
+    }
     for item in root["guard_profiles"]:
         profile = _record(
             item, frozenset({"guard_profile_id", "definition"}), "Stored guard profile"
         )
         if type(profile["guard_profile_id"]) is not str:
             raise StagingFailure("invalid_type", None, "Stored guard profile id needs a string")
+        if profile["guard_profile_id"] in removed_profile_ids:
+            continue
         edits.append(
             {
                 "object_kind": "guard_profile",
                 "object_id": profile["guard_profile_id"],
-                "payload": profile["definition"],
+                "payload": profile_replacements.get(profile["guard_profile_id"], {}).get(
+                    "payload", profile["definition"]
+                ),
             }
         )
     for item in root["definitions"]:
@@ -618,7 +654,10 @@ def restage_routine_reactions(
         }:
             raise
         raise StagingFailure(
-            failure.code, None, "Stored Layer-5 Reaction cannot be restaged", failure.params
+            failure.code,
+            None,
+            "Stored Layer-5 Reaction cannot be restaged",
+            failure.params,
         ) from failure
     candidate = json.loads(result.record.definition_bytes)
     retained_originals = [
@@ -659,16 +698,20 @@ def restage_routine_reactions(
             )
         ],
         "guard_profiles": [
-            profile
-            for profile in candidate.get("guard_profiles", ())
-            if profile["guard_profile_id"]
-            in {item["guard_profile_id"] for item in root["guard_profiles"]}
+            item
+            for item in root["guard_profiles"]
+            if item["guard_profile_id"] not in removed_profile_ids
         ],
     }
     stored_fingerprint = sha256(stored.definition_bytes).hexdigest()
     expected_retained = {
         **root,
         "definitions": retained_originals,
+        "guard_profiles": [
+            item
+            for item in root["guard_profiles"]
+            if item["guard_profile_id"] not in removed_profile_ids
+        ],
     }
     if canonical_json_bytes(retained) != canonical_json_bytes(
         expected_retained
@@ -676,7 +719,9 @@ def restage_routine_reactions(
         "layer5", f"layer5-{stored_fingerprint}", stored_fingerprint
     ):
         raise StagingFailure(
-            "conflict", None, "Stored Layer-5 Reaction differs from current core staging"
+            "conflict",
+            None,
+            "Stored Layer-5 Reaction differs from current core staging",
         )
     if not additions and not removed_reaction_ids:
         return StagedRoutineReactions(stage_layer_record(stored.ref, raw), result.reaction_ids)
@@ -687,7 +732,8 @@ def restage_routine_reactions(
         fingerprint = sha256(encoded).hexdigest()
         return StagedRoutineReactions(
             stage_layer_record(
-                LayerGenerationRef("layer5", f"layer5-{fingerprint}", fingerprint), candidate
+                LayerGenerationRef("layer5", f"layer5-{fingerprint}", fingerprint),
+                candidate,
             ),
             result.reaction_ids,
         )
@@ -757,6 +803,8 @@ def restage_routine_reactions_with_invalidated(
         if item["guard_profile_id"] in invalidated_profile_ids
         else valid_profiles.pop(item["guard_profile_id"])
         for item in archive["guard_profiles"]
+        if item["guard_profile_id"] in valid_profiles
+        or item["guard_profile_id"] in invalidated_profile_ids
     ]
     profiles.extend(valid_profiles.values())
     validate_routine_catalog_names(definitions, registry, labels)

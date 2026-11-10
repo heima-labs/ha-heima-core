@@ -4,7 +4,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 `feat/v3-planning` HEAD `369b3aa5`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
-## Verified state — 2026-11-09
+## Verified state — 2026-11-10
 
 - Branch `feat/v3-implementation`. I1–I3 and I4a–I4i accepted in the isolated HA
   V3 lab; I5a–I5c and I6a–I6c accepted. I4h covers the two-Reaction lab house.
@@ -22,37 +22,36 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   lab passed four first-start applications and the governance grant/revoke path;
   C-08 triaged 178 selected mutants; see `testing/I6D_GOVERNANCE_EVIDENCE.md`.
 
-## Current slice — I6e panel lab in progress (2026-11-10)
+## Current slice — I6g object detail and edit (2026-11-10)
 
-I6d is committed as `d69a47a2` and IMb-r as `d57fd62f`. I6e accepts the
-panel against the I4h two-Reaction house in the isolated HA V3 lab. Planning
-HEAD `369b3aa5` is clean. The unrelated untracked avatar kit is untouched.
-`testing/I6E_PANEL_CHECKLIST.md` records the panel entries and I4h checks.
-Cache fix `8480edb7` versions the panel URL. `809d1983` restores numeric
-`hold_duration` after a clear. `30de2a9b` exposes Reaction **Nome** so the
-two I4h names can be saved; the checklist maps visible fields. Focused tests
-failed before and passed after both fixes. The saved Reaction inspector now
-stages a metadata-only rename with the current fingerprint; see
-`testing/I6E_REACTION_RENAME_EVIDENCE.md`. Its regression test failed before
-and passed after the correction. Full V3: 5,401 passed; Ruff, mypy, economy,
-diff and CA4-188 coverage passed; Node: 25 passed. C-08 mutmut does not apply
-to frontend-only wiring. The developer's I6e lab is a separate container
-`heima-v3-i6e-homeassistant-1` on port `18824`, mounting a temporary Heima
-copy. The rename bundle was synced after commit and only this container
-restarted; HTTP 200 served the exact bundle (`d4e3f1213104aeba`). The
-standard `heima-v3-lab` on `18823` was restarted earlier in
-error, with no I6e data there. Browser refresh and Claude review remain
-outstanding. No spec question is open. Next: reload the panel, correct
-`lab_entry_on`, finish setup, then Claude composition
-and behavior review. I6f has not started.
+I6e is accepted by `testing/I6E_CLAUDE_VERIFICATION.md` (commit `1ead4670`):
+panel-built I4h behavior passed. I6g corrected the saved `lab_casa_physical`
+Fusion from `stability.to_false=null` to reference `1` in the isolated 18824
+lab. Planning HEAD `369b3aa5` is unchanged; preserve unrelated planning
+`CHIAVI`, its community post draft, and the avatar kit.
 
-Spec digest (I6e): Layer 8 §6.1 keeps promotion and consent out of the change
-set; §6.2–6.4 require ordinary per-step staging, preview and exact apply;
-§11 derives first-start progress from applied objects. Layer 5 §7.0.4 requires
-two Reactions for entry-on and delayed vacancy-off; §4.2 requires promotion
-and resident consent; §6 admissibility and Layer 0 §6 hold govern the I4h
-behavior. I4h acceptance and exact lab values are in commit `51c7482c` and
-the I3/I4i live fixtures.
+I6g: inspector displays saved values including `null`; seven I6 forms prefill
+from `objects/get` and stage fingerprinted `replace`/`remove`.
+Reaction name retains `rename`. Layer-5 guard-profile successor `replace` and
+`remove` were added because the backend previously accepted only `add`.
+Changed: frontend source/locales/bundle, Node tests, Layer-5 restaging and
+successor decode, runtime tests, evidence. Node: 27 passed. Focused Python:
+133 passed. Full gates: 5,405 passed, Ruff format/check, mypy (317 files),
+economy, diff and CA4-181/188 coverage passed. Lab: Fusion edit applied;
+paired Sensor/Fusion removal preview showed three `breaking` impacts and was
+not applied; Reaction rename applied and restored. See
+`testing/I6G_OBJECT_DETAIL_EVIDENCE.md`. C-08 mutmut triaged 901 selected
+mutants; changed-line survivors were killed or removed. No spec question is open.
+Next: visually check the I6g forms in the panel; then I6f in a new session.
+
+Spec digest (I6g): Layer 8 §6.1 calls add/change/remove configuration edits;
+§6.2 requires full typed payload for `replace`, null for `remove`, exact object
+fingerprint for non-add and immediate validation. §6.3–6.4 require preview,
+impact review and exact apply/rebase. CA4-188 makes Reaction name-only edits
+`rename`. D-I6-4 limits supported kinds to Room, Sensor, Actuator, Fusion,
+Person, guard profile and direct routine Reaction. Layer 5 §4.2 keeps learner
+configuration read-only. I6g acceptance is in `DEVELOPMENT_PLAN.md` lines
+329–340; I6e finding and I4h values are in the verification and live fixtures.
 
 ## Previous slice — I6d done (2026-11-09)
 

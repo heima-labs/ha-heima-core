@@ -67,6 +67,71 @@ export function makeEdit(kind, objectId, payload) {
     operation: 'add', expected_fingerprint: null, payload};
 }
 
+export function savedPayload(kind, definition) {
+  const fields = definition.$fields;
+  const unwrap = value => {
+    if (Array.isArray(value)) return value.map(unwrap);
+    if (value === null || typeof value !== 'object') return value;
+    if (Object.hasOwn(value, '$fields')) return unwrap(value.$fields);
+    if (Object.hasOwn(value, '$map')) return Object.fromEntries(
+      value.$map.map(([key, item]) => [key, unwrap(item)]));
+    if (Object.hasOwn(value, '$set')) return value.$set.map(unwrap);
+    if (value.$type === 'PreparedPayload') return unwrap(value.value);
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, unwrap(item)]));
+  };
+  if (kind === 'reaction' || kind === 'guard_profile') {
+    const config = kind === 'reaction' ? definition.configuration : definition.definition;
+    const starter = newPayload(kind, kind === 'reaction' ? {
+      reaction_descriptor_id: config.reaction_descriptor_id,
+      version: config.reaction_descriptor_version,
+      permitted_direct_envelope: config.canonical_envelope,
+      legal_action_intents: [config.bundle[0]?.action_intent],
+    } : null);
+    const payload = Object.fromEntries(Object.keys(starter).filter(key =>
+      Object.hasOwn(config, key)).map(key => [key, structuredClone(config[key])]));
+    if (kind === 'reaction') for (const key of ['minimum_delay_seconds', 'seed_delay_seconds']) {
+      if (Object.hasOwn(config, key)) payload[key] = config[key];
+    }
+    if (kind === 'reaction') payload.display_name = definition.display_name ?? null;
+    return payload;
+  }
+  const row = unwrap(fields);
+  if (kind === 'room' || kind === 'person') return row;
+  if (kind === 'sensor') return {
+    sensor_id: row.sensor_input.read.sensor_id,
+    entity_id: row.sensor_input.read.binding.entity_id,
+    where: {scope: row.where.scope, room_id: row.where.room_id},
+    fact_type: row.fact_type,
+    mapping: row.sensor_input.interpretation.mapping,
+    default: row.sensor_input.interpretation.default,
+    physical_evidence_admission: row.physical_evidence_admission,
+    correlation_group: row.correlation_group,
+    recovery_observation: row.recovery_observation,
+  };
+  if (kind === 'actuator') return {
+    actuator_id: row.actuator_id, entity_id: row.entity_id,
+    where: {scope: row.where.scope, room_id: row.where.room_id},
+    hold_duration: row.hold_duration?.seconds ?? null,
+    channels: row.channels,
+  };
+  if (kind === 'fusion_rule') return {
+    fusion_id: row.fusion_id,
+    inputs: row.inputs.map(input => ({fact_type: input.fact_type,
+      where: {scope: input.where.scope, room_id: input.where.room_id}})),
+    configuration: row.strategy.configuration,
+    where: {scope: row.where.scope, room_id: row.where.room_id},
+    stability: Object.fromEntries(['to_true', 'to_false', 'unavailable_grace'].map(key =>
+      [key, row.stability[key]?.seconds ?? null])),
+  };
+  return null;
+}
+
+export function savedEdit(current, operation, payload = null) {
+  return {owner_layer: ownerLayer(current.object_kind), object_kind: current.object_kind,
+    object_id: current.object_id, operation, expected_fingerprint: current.fingerprint,
+    payload: operation === 'remove' ? null : payload};
+}
+
 export function reactionRenameEdit(current, name) {
   return {owner_layer: 'layer5', object_kind: 'reaction', object_id: current.object_id,
     operation: 'rename', expected_fingerprint: current.fingerprint,
