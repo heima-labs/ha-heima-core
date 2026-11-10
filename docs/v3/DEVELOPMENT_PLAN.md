@@ -326,6 +326,18 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 - **I6e — laboratorio.** Il developer configura dal pannello la casa di I4h con una checklist;
   Claude verifica che la composizione salvata coincida con quella di I4h e ripete la prova di
   comportamento di I4h.
+- **I6g — dettaglio e modifica degli oggetti** (approvata 2026-11-10, dopo I6e e prima di I6f):
+  emersa in I6e, dove l'inspector mostra solo l'id e i moduli sono solo di aggiunta. Layer 8 §6.1
+  ("Configuration edits": aggiungere, cambiare o rimuovere) e §6.2 (`replace`/`remove`/`rename`
+  con `expected_fingerprint`); D-I6-4 limita i kind, non le operazioni. Per ogni kind di I6:
+  (1) l'inspector mostra la definizione salvata in sola lettura da `objects/get`, con valori vuoti
+  e `null` visibili; (2) "Modifica" apre il modulo esistente precompilato e mette in coda un
+  `replace` con il fingerprint dell'oggetto; per le Reaction il solo nome resta `rename`
+  (CA4-188); (3) "Rimuovi" mette in coda un `remove`, con la preview che mostra gli effetti
+  (impatto IMa/IMb); (4) tutto passa dalla barra delle modifiche, dalla preview e dall'apply di
+  I6c; nessun comando nuovo. Test Node dei moduli precompilati e prova nel laboratorio: modifica di
+  `to_false` di una Fusion, rimozione di un sensore usato da una Reaction (breaking mostrato),
+  rinomina di una Reaction.
 - **I6f — grafica del pannello e avatar** (approvata 2026-11-08, dopo I6e e prima di CF):
   (1) passaggio grafico rispetto al mockup di D-I6-5: scheda automazione (stato, "perché" in
   linguaggio semplice, riga tecnica solo admin), spaziature, gerarchia del testo, stati vuoti e di
@@ -342,7 +354,7 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 l'integrazione (Layer 8 §2 L8-C1, §11); l'avvio passa da `async_setup` (YAML) a
 `async_setup_entry`; laboratorio e script aggiornati.
 
-**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → IMb-r → I6d → I6e → I6f →
+**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → IMb-r → I6d → I6e → I6g → I6f →
 CF → I7.
 
 ### I7. Installazione a casa e raccolta per il learning
