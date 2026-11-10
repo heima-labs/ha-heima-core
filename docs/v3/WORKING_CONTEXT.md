@@ -32,14 +32,16 @@ Cache fix `8480edb7` versions the panel URL after the developer saw an old
 bundle without Preview. The next Actuator form exposed a second bug: clearing
 `hold_duration` then re-entering `75` sent string `"75"`; backend returned
 `invalid_value` at `/hold_duration`. Numeric `75` is accepted. The frontend
-now restores a number; its red-before/green-after test passes and the bundle
-is rebuilt. Full V3: 5,401 passed; Ruff format/check, mypy (317), economy and
-diff passed. Node: 24 passed. No numbered CA4 scenario applies; spec coverage
-was not run. C-08 mutmut does not apply to frontend input conversion. The live
-browser refresh and Claude review remain outstanding. No spec question is open.
-Next action: reload the panel, re-enter any unsaved Actuator draft, finish
-panel setup, then Claude composition/behavior review and I6e evidence. Do not
-restart HA while the developer has an unsaved draft. I6f has not started.
+now restores a number in `809d1983`; full V3: 5,401 passed, Ruff, mypy,
+economy and diff passed; Node: 24 passed. The Reaction form lacked **Nome**,
+so it could not save I4h's explicit names. It now exposes optional
+`display_name` and the checklist maps all visible fields. The new form test
+failed before and passed after the change; bundle rebuilt, Node: 24 passed.
+No numbered CA4 scenario applies; C-08 mutmut does not apply to frontend
+form wiring. Live browser refresh and Claude review remain outstanding. No
+spec question is open. Next: reload the panel, finish setup, then Claude
+composition/behavior review and I6e evidence. Do not restart HA while the
+developer has an unsaved draft. I6f has not started.
 
 Spec digest (I6e): Layer 8 §6.1 keeps promotion and consent out of the change
 set; §6.2–6.4 require ordinary per-step staging, preview and exact apply;

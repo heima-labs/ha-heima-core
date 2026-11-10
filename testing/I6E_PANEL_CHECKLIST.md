@@ -29,8 +29,25 @@ Only "Applica modifiche" saves it. A browser reload loses staged edits.
 ## 4. Automations and authority
 
 - [ ] Add guard profile `lab_occupancy`: subject room `lab_room`; one occupancy binding, version `1`, fact type `occupancy`, scope `casa`, pass value `present`.
-- [ ] Add Reaction `lab_entry_on`, display name `Lab entry lights`: descriptor `routine.actuation_bundle` version `1`; subject room `lab_room`; `occupancy` transition in that room `absent→present`; empty-axis canonical envelope; one member `lab_light/on_off`, intent `light_state`, `power=true`; guard `lab_occupancy`; no timing path or delay.
-- [ ] Add Reaction `lab_vacancy_off`, display name `Lab vacancy lights`: same descriptor, subject, envelope and guard; transition `present→absent`; one member `lab_light/on_off`, `power=false`; timing path `room_vacancy_return_delay`, minimum/seed/maximum delay all `60` seconds. Preview all three and apply.
+- [ ] For each Reaction, click **Aggiungi Gruppo di attuazioni di routine** in **Automazioni**. The **Descrittore Reaction** and **Versione descrittore** are already set (`routine.actuation_bundle`, `1`); do not edit **Insieme consentito**, which the descriptor supplies.
+
+  | Campo nel modulo | `lab_entry_on` | `lab_vacancy_off` |
+  |---|---|---|
+  | ID oggetto | `lab_entry_on` | `lab_vacancy_off` |
+  | Nome | `Lab entry lights` | `Lab vacancy lights` |
+  | Soggetto → Ambito / ID stanza | Stanza / `lab_room` | Stanza / `lab_room` |
+  | Attivazione → Tipo | `state_transition` | `state_transition` |
+  | Attivazione → Tipo di fatto | `occupancy` | `occupancy` |
+  | Attivazione → Posizione | Stanza / `lab_room` (follows Soggetto) | Stanza / `lab_room` (follows Soggetto) |
+  | Attivazione → Valore iniziale / Valore finale | `absent` / `present` | `present` / `absent` |
+  | Azioni → ID attuatore / Canale controllato | `lab_light` / `on_off` | `lab_light` / `on_off` |
+  | Azioni → Intento azione | Imposta lo stato della luce | Imposta lo stato della luce |
+  | Azioni → Parametri → Accensione | Sì | No |
+  | ID profilo di guardia | `lab_occupancy` | `lab_occupancy` |
+  | Percorso temporale | Nessun ritardo | Ritorno dopo lo svuotamento della stanza |
+  | Ritardo minimo / iniziale / massimo | non presenti / vuoto | `60` / `60` / `60` secondi |
+
+  Selecting the vacancy timing path reveals **Ritardo minimo** and **Ritardo iniziale** and sets the transition to `present→absent`; verify those values. Stage both Reactions, preview the guard and both Reactions, then apply.
 - [ ] In the panel, add the temporary resident Person to consent authority, promote **both** Reactions, and sign in as that resident to grant consent to **both**. Confirm each immediate action. Both automations must reach `automatic`.
 
 ## 5. Independent verification and behavior

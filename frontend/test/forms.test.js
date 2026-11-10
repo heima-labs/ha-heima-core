@@ -36,6 +36,9 @@ test('all approved lab kinds have complete form starters and correct owners', ()
 
 test('Reaction form uses the backend descriptor without sharing its envelope', () => {
   const payload = newPayload('reaction', descriptor);
+  assert.equal(payload.display_name, null);
+  assert.equal(setPayloadField(payload, '/display_name', 'Lab entry lights').display_name,
+    'Lab entry lights');
   assert.equal(payload.reaction_descriptor_id, descriptor.reaction_descriptor_id);
   assert.ok(en[descriptor.label_key] && it[descriptor.label_key]);
   assert.equal(payload.reaction_descriptor_version, descriptor.version);

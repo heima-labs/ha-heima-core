@@ -994,6 +994,7 @@ function Te(s, e) {
       return e ? {
         reaction_descriptor_id: e.reaction_descriptor_id,
         reaction_descriptor_version: e.version,
+        display_name: null,
         subject: t,
         trigger: {
           kind: "state_transition",

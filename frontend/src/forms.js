@@ -49,6 +49,7 @@ export function newPayload(kind, descriptor) {
       return {
         reaction_descriptor_id: descriptor.reaction_descriptor_id,
         reaction_descriptor_version: descriptor.version,
+        display_name: null,
         subject: room,
         trigger: {kind: 'state_transition', fact_type: 'occupancy', where: structuredClone(room),
           from_value: 'absent', to_value: 'present'},
