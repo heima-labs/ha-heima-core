@@ -31,18 +31,20 @@ HEAD `369b3aa5` is clean. The unrelated untracked avatar kit is untouched.
 Cache fix `8480edb7` versions the panel URL. `809d1983` restores numeric
 `hold_duration` after a clear. `30de2a9b` exposes Reaction **Nome** so the
 two I4h names can be saved; the checklist maps visible fields. Focused tests
-failed before and passed after both fixes. Full V3: 5,401 passed, Ruff, mypy,
-economy and diff passed; Node: 24 passed.
-No numbered CA4 scenario applies; C-08 mutmut does not apply to frontend
-form wiring. The developer's I6e lab is a separate container
+failed before and passed after both fixes. The saved Reaction inspector now
+stages a metadata-only rename with the current fingerprint; see
+`testing/I6E_REACTION_RENAME_EVIDENCE.md`. Its regression test failed before
+and passed after the correction. Full V3: 5,401 passed; Ruff, mypy, economy,
+diff and CA4-188 coverage passed; Node: 25 passed. C-08 mutmut does not apply
+to frontend-only wiring. The developer's I6e lab is a separate container
 `heima-v3-i6e-homeassistant-1` on port `18824`, mounting a temporary Heima
-copy. On request, its panel bundle and registration module were synced from
-the committed worktree and the container restarted; HTTP 200 served the exact
-new bundle. The standard `heima-v3-lab` on `18823` was restarted earlier in
+copy. The rename bundle was synced after commit and only this container
+restarted; HTTP 200 served the exact bundle (`d4e3f1213104aeba`). The
+standard `heima-v3-lab` on `18823` was restarted earlier in
 error, with no I6e data there. Browser refresh and Claude review remain
-outstanding. No spec question is open. Next: reload the I6e panel, finish setup, then Claude
-composition/behavior review and I6e evidence. Do not restart HA while the
-developer has an unsaved draft. I6f has not started.
+outstanding. No spec question is open. Next: reload the panel, correct
+`lab_entry_on`, finish setup, then Claude composition
+and behavior review. I6f has not started.
 
 Spec digest (I6e): Layer 8 §6.1 keeps promotion and consent out of the change
 set; §6.2–6.4 require ordinary per-step staging, preview and exact apply;

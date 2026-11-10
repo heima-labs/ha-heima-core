@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
-  changeSet, fieldErrors, topErrors, renderedPointers, setPayloadField, commonGeneration} from '../src/forms.js';
+  changeSet, fieldErrors, topErrors, renderedPointers, setPayloadField, commonGeneration,
+  reactionRenameEdit} from '../src/forms.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 
@@ -64,6 +65,17 @@ test('session edit replaces the same object and sorts by owner, kind and id', ()
   assert.deepEqual(edits, [revised, reaction]);
   assert.deepEqual(changeSet(null, edits), {base_composed_generation_id: null, edits});
   assert.equal(revised.operation, 'add');
+});
+
+test('saved Reaction rename uses its exact definition fingerprint and only name metadata', () => {
+  const current = {object_id: 'lab_entry_on', fingerprint: 'current-fingerprint',
+    definition: {display_name: null, configuration_generation_id: 'generation-1'}};
+  const edit = reactionRenameEdit(current, 'Lab entry lights');
+  assert.deepEqual(edit, {owner_layer: 'layer5', object_kind: 'reaction',
+    object_id: 'lab_entry_on', operation: 'rename',
+    expected_fingerprint: 'current-fingerprint', payload: {display_name: 'Lab entry lights'}});
+  assert.equal(edit.payload.configuration_generation_id, undefined);
+  assert.deepEqual(reactionRenameEdit(current, '').payload, {display_name: null});
 });
 
 test('object queries establish one change-set base, including first start', () => {

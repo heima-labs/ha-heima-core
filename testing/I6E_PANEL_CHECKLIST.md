@@ -49,6 +49,7 @@ Only "Applica modifiche" saves it. A browser reload loses staged edits.
   | Ritardo minimo / iniziale / massimo | non presenti / vuoto | `60` / `60` / `60` secondi |
 
   Selecting the vacancy timing path reveals **Ritardo minimo** and **Ritardo iniziale** and sets the transition to `present→absent`; verify those values. Stage both Reactions, preview the guard and both Reactions, then apply.
+- [ ] Se `lab_entry_on` è già salvata con il nome generato `Lighting · Lab Room`, seleziona il suo ID nell'elenco **Reaction**. Nel riquadro **Dettagli**, inserisci **Nome** = `Lab entry lights`, poi **Mantieni la rinomina in questa sessione** → **Anteprima** → **Applica modifiche**. L'ID e la configurazione della Reaction restano gli stessi. Se `lab_vacancy_off` è ancora una modifica in sospeso, scartala prima della rinomina e ricreala con **Nome** = `Lab vacancy lights`.
 - [ ] In the panel, add the temporary resident Person to consent authority, promote **both** Reactions, and sign in as that resident to grant consent to **both**. Confirm each immediate action. Both automations must reach `automatic`.
 
 ## 5. Independent verification and behavior

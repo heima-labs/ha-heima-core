@@ -67,6 +67,12 @@ export function makeEdit(kind, objectId, payload) {
     operation: 'add', expected_fingerprint: null, payload};
 }
 
+export function reactionRenameEdit(current, name) {
+  return {owner_layer: 'layer5', object_kind: 'reaction', object_id: current.object_id,
+    operation: 'rename', expected_fingerprint: current.fingerprint,
+    payload: {display_name: name === '' ? null : name}};
+}
+
 export function objectIdFor(kind, payload, requestedId = '') {
   return identityField[kind] ? payload[identityField[kind]] : requestedId;
 }

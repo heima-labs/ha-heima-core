@@ -29,6 +29,7 @@
   "add_item": "Add item",
   "remove_item": "Remove item",
   "stage_edit": "Keep edit in this session",
+  "stage_rename": "Keep rename in this session",
   "yes": "Yes",
   "no": "No",
   "kind.room": "Room",

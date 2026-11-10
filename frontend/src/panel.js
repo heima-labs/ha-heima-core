@@ -4,7 +4,8 @@ import it from '../locales/it.json';
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
 import {formKinds, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
-  fieldErrors, topErrors, setPayloadField, numericNullableFields, commonGeneration} from './forms.js';
+  fieldErrors, topErrors, setPayloadField, numericNullableFields, commonGeneration,
+  reactionRenameEdit} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId} from './change-set.js';
 import {requiredDispositions, immediateCommand, canPromote, canRevoke} from './governance.js';
@@ -20,6 +21,7 @@ class HeimaV3Panel extends LitElement {
     _address: {state: true},
     _items: {state: true},
     _selected: {state: true},
+    _renameName: {state: true},
     _draft: {state: true},
     _errors: {state: true},
     _dataError: {state: true},
@@ -50,6 +52,7 @@ class HeimaV3Panel extends LitElement {
     this._loading = false;
     this._items = {};
     this._selected = null;
+    this._renameName = '';
     this._draft = null;
     this._errors = [];
     this._dataError = false;
@@ -246,7 +249,10 @@ class HeimaV3Panel extends LitElement {
         const result = await this.hass.callWS({type: 'heima/v3/objects/get',
           object_kind: this._address.type, object_id: this._address.id});
         if (result.composed_generation_id !== generation) throw new Error('Stale object query');
-        if (serial === this._loadSerial) this._selected = result.object;
+        if (serial === this._loadSerial) {
+          this._selected = result.object;
+          this._renameName = result.object?.definition?.display_name ?? '';
+        }
       }
     } catch {
       if (serial === this._loadSerial) this._dataError = true;
@@ -319,6 +325,24 @@ class HeimaV3Panel extends LitElement {
       this._changeError = null;
       this._draft = null;
       this._validationUnavailable = false;
+      this.requestUpdate();
+    } catch { this._validationUnavailable = true; }
+  }
+
+  async _stageReactionRename() {
+    if (this._address.type !== 'reaction' || !this._selected) return;
+    const edit = reactionRenameEdit(this._selected, this._renameName);
+    const edits = putEdit(this._edits, edit);
+    this._validationUnavailable = false;
+    try {
+      const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
+        edit, change_set: changeSet(this._baseGeneration, edits)});
+      this._errors = response.errors;
+      if (response.errors.length) return;
+      this._edits = edits;
+      this._preview = null;
+      this._operationId = null;
+      this._changeError = null;
       this.requestUpdate();
     } catch { this._validationUnavailable = true; }
   }
@@ -525,7 +549,17 @@ class HeimaV3Panel extends LitElement {
     if (this._address.id && !this._selected) return html`<h2>${this._t('inspector')}</h2>
       <p>${this._t(this._loadingData ? 'loading' : 'unavailable_item')}</p>`;
     if (this._selected) return html`<h2>${this._t('inspector')}</h2>
-      <p>${this._selected.object_id}</p>`;
+      <p>${this._selected.object_id}</p>
+      ${this._address.type === 'reaction' ? html`
+        <label>${this._t('field.display_name')}
+          <input .value=${this._renameName} @input=${event => {
+            this._renameName = event.target.value;
+            this._errors = [];
+          }}>
+          ${this._renderErrors('/display_name')}</label>
+        ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
+        ${topErrors(this._errors, {display_name: this._renameName}).map(error => this._renderError(error))}
+        <button @click=${() => this._stageReactionRename()}>${this._t('stage_rename')}</button>` : ''}`;
     return html`<h2>${this._t('inspector')}</h2><p>${this._t('select_item')}</p>
       ${this._edits.length ? html`<p>${this._t('staged_count', {count: this._edits.length})}</p>` : ''}`;
   }

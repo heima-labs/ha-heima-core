@@ -29,6 +29,7 @@
   "add_item": "Aggiungi elemento",
   "remove_item": "Rimuovi elemento",
   "stage_edit": "Mantieni la modifica in questa sessione",
+  "stage_rename": "Mantieni la rinomina in questa sessione",
   "yes": "Sì",
   "no": "No",
   "kind.room": "Stanza",
