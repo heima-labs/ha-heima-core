@@ -929,6 +929,7 @@ var oe = Object.freeze({
   "maximum_delay_seconds",
   "minimum_delay_seconds",
   "seed_delay_seconds",
+  "hold_duration",
   "support"
 ]);
 function ht(s) {

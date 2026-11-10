@@ -93,6 +93,15 @@ test('Casa location is encoded with a null Room and remains reversible', () => {
     {scope: 'room', room_id: ''});
 });
 
+test('Actuator hold duration stays numeric after clearing and re-entering it', () => {
+  const actuator = newPayload('actuator');
+  const cleared = setPayloadField(actuator, '/hold_duration', '');
+  assert.equal(cleared.hold_duration, null);
+  const reentered = setPayloadField(cleared, '/hold_duration', '75');
+  assert.equal(reentered.hold_duration, 75);
+  assert.equal(typeof reentered.hold_duration, 'number');
+});
+
 test('delayed Reaction exposes its required fields only when a descriptor timing path is selected', () => {
   const reaction = newPayload('reaction', descriptor);
   const delayed = setPayloadField(reaction, '/timing_path_id', 'room_vacancy_return_delay');

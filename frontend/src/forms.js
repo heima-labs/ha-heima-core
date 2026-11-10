@@ -12,7 +12,7 @@ const identityField = Object.freeze({
 
 export const numericNullableFields = Object.freeze(['to_true', 'to_false',
   'unavailable_grace', 'maximum_delay_seconds', 'minimum_delay_seconds',
-  'seed_delay_seconds', 'support']);
+  'seed_delay_seconds', 'hold_duration', 'support']);
 
 export function ownerLayer(kind) {
   return kind === 'reaction' || kind === 'guard_profile' ? 'layer5' : 'layer2';

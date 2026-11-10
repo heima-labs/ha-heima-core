@@ -22,27 +22,24 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   lab passed four first-start applications and the governance grant/revoke path;
   C-08 triaged 178 selected mutants; see `testing/I6D_GOVERNANCE_EVIDENCE.md`.
 
-## Current slice — I6e checklist prepared (2026-11-09)
+## Current slice — I6e panel lab in progress (2026-11-10)
 
 I6d is committed as `d69a47a2` and IMb-r as `d57fd62f`. I6e accepts the
 panel against the I4h two-Reaction house in the isolated HA V3 lab. Planning
 HEAD `369b3aa5` is clean. The unrelated untracked avatar kit is untouched.
-`testing/I6E_PANEL_CHECKLIST.md` records panel entries and I4h checks. During
-the developer's first Room entry the browser showed the pre-I6c panel: one
-staged edit but no preview bar. HA served the current bundle at a fixed URL
-with `Cache-Control: public, max-age=2678400`; the old bundle lacked the bar.
-The panel registration now versions its module URL by bundle content. A
-focused regression test failed on the old URL and passed after the fix.
-Changed: panel registration, focused test, checklist, this context. No lab
-configuration or Claude review was completed here; no spec question is open.
-Full V3 gate: 5,401 passed, Ruff format/check, mypy (317), economy and diff
-passed. Node: 23 passed. No CA4 scenario ID belongs to this cache fix, so
-spec coverage was not run. C-08 mutation is inapplicable to registration
-plumbing. The live browser refresh remains unverified while the developer
-has an unsaved staged edit.
-Next action: restart the isolated HA V3 lab to register the versioned panel,
-refresh the browser and re-enter the unsaved Room; then finish panel setup,
-Claude composition/behavior review and I6e evidence. I6f has not started.
+`testing/I6E_PANEL_CHECKLIST.md` records the panel entries and I4h checks.
+Cache fix `8480edb7` versions the panel URL after the developer saw an old
+bundle without Preview. The next Actuator form exposed a second bug: clearing
+`hold_duration` then re-entering `75` sent string `"75"`; backend returned
+`invalid_value` at `/hold_duration`. Numeric `75` is accepted. The frontend
+now restores a number; its red-before/green-after test passes and the bundle
+is rebuilt. Full V3: 5,401 passed; Ruff format/check, mypy (317), economy and
+diff passed. Node: 24 passed. No numbered CA4 scenario applies; spec coverage
+was not run. C-08 mutmut does not apply to frontend input conversion. The live
+browser refresh and Claude review remain outstanding. No spec question is open.
+Next action: reload the panel, re-enter any unsaved Actuator draft, finish
+panel setup, then Claude composition/behavior review and I6e evidence. Do not
+restart HA while the developer has an unsaved draft. I6f has not started.
 
 Spec digest (I6e): Layer 8 §6.1 keeps promotion and consent out of the change
 set; §6.2–6.4 require ordinary per-step staging, preview and exact apply;
