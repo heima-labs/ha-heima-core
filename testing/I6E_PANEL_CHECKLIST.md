@@ -3,7 +3,8 @@
 Reference: I4h acceptance at `51c7482c`; the reproducible HA identifiers and
 definitions are in `tests/v3/live_ha/i3_prepare_composition.py` and
 `tests/v3/live_ha/i4i_acceptance.py`. Use a **fresh** V3 database in the
-isolated lab at `http://127.0.0.1:18823/heima`. Enter every object through the
+I6e instance at `http://127.0.0.1:18824/heima` (container
+`heima-v3-i6e-homeassistant-1`). Enter every object through the
 panel form, then review the three preview blocks and apply each step. The
 temporary resident's HA Person and user IDs must come from the lab session.
 After "Mantieni la modifica in questa sessione", the object is only staged:

@@ -28,18 +28,19 @@ I6d is committed as `d69a47a2` and IMb-r as `d57fd62f`. I6e accepts the
 panel against the I4h two-Reaction house in the isolated HA V3 lab. Planning
 HEAD `369b3aa5` is clean. The unrelated untracked avatar kit is untouched.
 `testing/I6E_PANEL_CHECKLIST.md` records the panel entries and I4h checks.
-Cache fix `8480edb7` versions the panel URL after the developer saw an old
-bundle without Preview. The next Actuator form exposed a second bug: clearing
-`hold_duration` then re-entering `75` sent string `"75"`; backend returned
-`invalid_value` at `/hold_duration`. Numeric `75` is accepted. The frontend
-now restores a number in `809d1983`; full V3: 5,401 passed, Ruff, mypy,
-economy and diff passed; Node: 24 passed. The Reaction form lacked **Nome**,
-so it could not save I4h's explicit names. It now exposes optional
-`display_name` and the checklist maps all visible fields. The new form test
-failed before and passed after the change; bundle rebuilt, Node: 24 passed.
+Cache fix `8480edb7` versions the panel URL. `809d1983` restores numeric
+`hold_duration` after a clear. `30de2a9b` exposes Reaction **Nome** so the
+two I4h names can be saved; the checklist maps visible fields. Focused tests
+failed before and passed after both fixes. Full V3: 5,401 passed, Ruff, mypy,
+economy and diff passed; Node: 24 passed.
 No numbered CA4 scenario applies; C-08 mutmut does not apply to frontend
-form wiring. Live browser refresh and Claude review remain outstanding. No
-spec question is open. Next: reload the panel, finish setup, then Claude
+form wiring. The developer's I6e lab is a separate container
+`heima-v3-i6e-homeassistant-1` on port `18824`, mounting a temporary Heima
+copy. On request, its panel bundle and registration module were synced from
+the committed worktree and the container restarted; HTTP 200 served the exact
+new bundle. The standard `heima-v3-lab` on `18823` was restarted earlier in
+error, with no I6e data there. Browser refresh and Claude review remain
+outstanding. No spec question is open. Next: reload the I6e panel, finish setup, then Claude
 composition/behavior review and I6e evidence. Do not restart HA while the
 developer has an unsaved draft. I6f has not started.
 
