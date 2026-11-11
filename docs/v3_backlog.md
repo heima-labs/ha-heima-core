@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-191 — Two result channels for one Layer-5 staging check
+
+**Status:** DONE (2026-11-11; specification readiness). **Severity:** P3, blocks the CA4-180 coverage gate. **Origin:** I6g-r coverage stop (implementation `47b6b99c`), 2026-11-11. **References:** [Layer 0 §4.7](specs/v3/layer0_runtime_spec.md), [Layer 5 §4.0, §4.2](specs/v3/layer5_action_reactions_spec.md), [Layer 8 §6.2–6.3](specs/v3/layer8_administration_spec.md).
+
+**Problem.** Layer 0 §4.7 put a Layer-5 staging contribution's `StagingError`s beneath a `GovernanceCommandResult` `validation_failed`, but `GovernanceCommandResult` has no field for them, and staging contributions arrive only as change-set edits whose `validate_edit` and preview already return `StagingError`s. CA4-180/S5 could not be met or tested.
+
+**Approved resolution (2026-11-11).** A Layer-5 staging contribution (command 1, descriptor-specific preparation inputs, rename, removal, restore, unchanged-configuration revalidation) has no `GovernanceCommandResult`; it reports failures only as `StagingError`s through `change_set/validate_edit` and preview, and its outcome is the change-set commit. `GovernanceCommandResult` is the result of the immediate commands 2 to 7. Command 1 with a descriptor that does not permit `admin_direct` reports `unsupported` at `/reaction_descriptor_id`; `authoring_mode_not_permitted` leaves `GovernanceCommandRejectionCode`. CA4-180/S5 is withdrawn. Rejected: a `staging_errors` field on `GovernanceCommandResult` (duplicate channel without a consumer). See the [CA4-191 review](specs/v3/reviews/CA4-191.md); no V3 runtime test ran.
+
 #### CA4-190 — Administrator read of governance preconditions
 
 **Status:** DONE (2026-11-09; specification readiness). **Severity:** P1, blocks I6d. **Origin:** I6d implementation stop (implementation `e474cb10`), 2026-11-09. **References:** [Layer 8 §13](specs/v3/layer8_administration_spec.md), [Layer 5 §4.2, §7.1.1](specs/v3/layer5_action_reactions_spec.md).

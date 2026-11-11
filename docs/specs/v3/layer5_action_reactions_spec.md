@@ -1031,7 +1031,6 @@ GovernanceCommandRejectionCode = Literal[
     "stale_precondition",
     "operation_id_conflict",
     "target_not_found",
-    "authoring_mode_not_permitted",
     "validation_failed",
     "consent_disposition_incomplete",
 ]
@@ -1054,10 +1053,12 @@ registry canonical order; `approvable` readiness has an empty tuple.
 
 #### Governance command results
 
-Every common §4.2 command and every registered descriptor-specific preparation command, such as
-`stage_comfort_trajectory_prerequisite_generation`, returns exactly one typed result to its caller.
-For a staging contribution (§4.2) the result reports its validation when the edit is checked, and
-`resulting_ref` is set only once the change set commits:
+Every immediate common §4.2 command (commands 2 to 7) returns exactly one typed result to its
+caller. A Layer-5 staging contribution — command 1, a descriptor-specific preparation input such as
+`stage_comfort_trajectory_prerequisite_generation`, and the rename, removal, restore and
+unchanged-configuration revalidation edits — has no `GovernanceCommandResult`: it reports its
+failures only as Layer 0 §4.7 `StagingError`s through `change_set/validate_edit` and preview, and
+its outcome is the change-set commit (Layer 8 §6.2–6.4; CA4-191):
 
 ```python
 @dataclass(frozen=True)
@@ -1077,8 +1078,7 @@ has `resulting_ref=None`; `readiness_codes` is non-empty only together with `val
 when the failed check has a readiness code. `actor_unauthorized` covers a missing role or explicit
 resident authority; `stale_precondition` covers any expected generation, transition, revision or
 empty-current sentinel that differs from the current one; `operation_id_conflict` is reuse of an
-operation id with different content; `authoring_mode_not_permitted` is, for example,
-`stage_admin_direct_reaction` for a learner-proposal-only descriptor; and
+operation id with different content; and
 `consent_disposition_incomplete` is a resident-authority removal without exactly one disposition
 per affected consent. The result goes only to the Layer-8 caller; it is never a resident
 notification.
@@ -1863,8 +1863,9 @@ mutation atomically, and returns a typed result. Retrying the same operation
 id with the same canonical request returns its prior result without another
 generation or authority transition; reusing it with different content is
 rejected. A stale precondition, unauthorized actor, or failed validation
-changes nothing. Command results and rejections use `GovernanceCommandResult`
-and the closed codes of §4.0, never a descriptor-invented string.
+changes nothing. Immediate-command results and rejections use `GovernanceCommandResult`
+and the closed codes of §4.0; staging-contribution failures use Layer 0 §4.7 `StagingError`s
+(CA4-191); never a descriptor-invented string.
 
 1. `stage_admin_direct_reaction` stages a root plus generation `0`, or
    one complete successor generation of an existing admin-direct
@@ -1872,7 +1873,8 @@ and the closed codes of §4.0, never a descriptor-invented string.
    appends it. An authenticated administrator supplies the exact descriptor
    id/version, complete typed configuration and expected current generation
    id, with an explicit empty-current sentinel for creation. The descriptor
-   must permit `admin_direct`; staging compiles and validates the full plan
+   must permit `admin_direct`, otherwise staging reports `unsupported` at
+   `/reaction_descriptor_id` (CA4-191); staging compiles and validates the full plan
    and leaves the new generation `notification_only`. An exact optional
    initial artifact selection and administrator-selected adoption mode for
    each declared role are typed staging arguments and commit their adoption
@@ -4667,10 +4669,11 @@ class PostureCheckConfiguration:
   `decrease_shading`, rejects `admit_daylight`
   under `thermal_shading`, and treats an undeclared `is_external` on an opening facing an exterior
   side as `weather_exposed` (Layer 2 §6).
-- Every governance command returns one `GovernanceCommandResult`: `applied` with its resulting
-  record, `idempotent_replay` with the original result, or `rejected` with closed codes and no
-  mutation; `stage_admin_direct_reaction` for comfort trajectory returns
-  `authoring_mode_not_permitted`. Every acceptance outcome of §7.1.2 and §7.2.1 maps to a declared
+- Every immediate governance command returns one `GovernanceCommandResult`: `applied` with its
+  resulting record, `idempotent_replay` with the original result, or `rejected` with closed codes
+  and no mutation; a staging contribution reports only `StagingError`s (CA4-191), and
+  `stage_admin_direct_reaction` for comfort trajectory reports `unsupported` at
+  `/reaction_descriptor_id`. Every acceptance outcome of §7.1.2 and §7.2.1 maps to a declared
   execution-audit code, `ReactionNormalExitOutcome`, `ApplyCallOutcome`, follow-up outcome or
   suppression reason; a code outside the descriptor's `execution_audit_codes` is rejected,
   `future_work_cancelled` always names its existing cause record, and first use with no adopted

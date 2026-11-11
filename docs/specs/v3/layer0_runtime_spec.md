@@ -1708,9 +1708,10 @@ class StagingError:
 
 `field_path` names the one payload field the failure concerns; `None` means the whole object or
 several fields. The vocabulary is closed and owned here; a new code is a specification change.
-`params` carry values such as `min`, `max` or `reference_kind`, never a sentence. For a Layer-5
-staging contribution the `GovernanceCommandResult` still reports `validation_failed` (Layer 5
-§4.2); its `StagingError`s give the detail beneath it. Each owning layer's validator reports at
+`params` carry values such as `min`, `max` or `reference_kind`, never a sentence. A Layer-5
+staging contribution (Layer 5 §4.2) is an edit like any other: it reports its failures only in
+this form, through `change_set/validate_edit` and preview (Layer 8 §6.2–6.3), and has no
+`GovernanceCommandResult` (CA4-191). Each owning layer's validator reports at
 least the first failure of each edit in this form.
 
 **Confirmation.** Every commit command carries its base `composed_generation_id`, or `None`
