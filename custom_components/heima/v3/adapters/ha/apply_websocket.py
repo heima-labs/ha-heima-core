@@ -110,6 +110,7 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                     stored_layer5=cast(StoredLayerDefinition, active.records[3]),
                     active=active,
                     layer5_edits=decoded.layer5_edits,
+                    retained_roots=await runtime.retained_reaction_roots(),
                     base_composed_generation_id=active.producers.manifest.composed_generation_id,
                     labels=reaction_descriptor_labels(),
                 )

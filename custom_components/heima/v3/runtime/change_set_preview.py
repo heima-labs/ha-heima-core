@@ -17,6 +17,7 @@ from ..storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
     stage_layer4_semantic_record,
 )
+from ..storage.sqlite_reaction_governance import RetainedReactionRoots
 from .composed_impact import ComposedImpactEntry, ComposedImpactRecord, stage_composed_impact
 from .composed_semantic_state_generation import (
     assemble_composed_semantic_state_generation,
@@ -60,6 +61,10 @@ class ChangeSetPreview:
     labels: Mapping[str, Mapping[str, str]]
     layer5_edits: tuple[dict[str, object], ...]
     replaced_reaction_ids: frozenset[str]
+    replaced_guard_profile_ids: frozenset[str]
+    readded_reaction_ids: frozenset[str]
+    readded_guard_profile_ids: frozenset[str]
+    retained_roots: RetainedReactionRoots
     removed_reaction_ids: frozenset[str]
     renamed_reaction_ids: frozenset[str]
     current_invalidated: frozenset[str]
@@ -106,6 +111,7 @@ def stage_change_set_preview(
     stored_layer5: StoredLayerDefinition | None = None,
     base_composed_generation_id: str | None = None,
     current_invalidated: frozenset[str] | None = None,
+    retained_roots: RetainedReactionRoots | None = None,
 ) -> ChangeSetPreview:
     """Complete five-layer empty-owner staging without installing a pointer."""
     semantic = stage_semantic_static_candidate(
@@ -121,6 +127,26 @@ def stage_change_set_preview(
         str(edit["object_id"])
         for edit in layer5_edits
         if edit.get("object_kind") == "reaction" and edit.get("operation") == "replace"
+    )
+    roots = retained_roots or RetainedReactionRoots(frozenset(), frozenset())
+    replaced_guard_profile_ids = frozenset(
+        str(edit["object_id"])
+        for edit in layer5_edits
+        if edit.get("object_kind") == "guard_profile" and edit.get("operation") == "replace"
+    )
+    readded_reaction_ids = frozenset(
+        str(edit["object_id"])
+        for edit in layer5_edits
+        if edit.get("object_kind") == "reaction"
+        and edit.get("operation") == "add"
+        and edit["object_id"] in roots.reactions
+    )
+    readded_guard_profile_ids = frozenset(
+        str(edit["object_id"])
+        for edit in layer5_edits
+        if edit.get("object_kind") == "guard_profile"
+        and edit.get("operation") == "add"
+        and edit["object_id"] in roots.guard_profiles
     )
     removed_reaction_ids = frozenset(
         str(edit["object_id"])
@@ -185,6 +211,7 @@ def stage_change_set_preview(
             renamed_reaction_ids,
             invalidated_consumers.reactions,
             invalidated_consumers.guard_profiles,
+            readded_reaction_ids,
         ).record
     else:
         layer5 = restage_routine_reactions(
@@ -196,6 +223,7 @@ def stage_change_set_preview(
             replaced_reaction_ids,
             removed_reaction_ids,
             renamed_reaction_ids,
+            readded_reaction_ids,
         ).record
     layer6 = stage_empty_layer_generation("layer6")
     records = (layer2, layer3, layer4, layer5, layer6)
@@ -274,6 +302,10 @@ def stage_change_set_preview(
         labels,
         layer5_edits,
         replaced_reaction_ids,
+        replaced_guard_profile_ids,
+        readded_reaction_ids,
+        readded_guard_profile_ids,
+        roots,
         removed_reaction_ids,
         renamed_reaction_ids,
         invalidated,

@@ -521,6 +521,22 @@ def stage_routine_reactions(
     )
 
 
+def _successor_reaction_generation_id(definition: dict[str, object], base_id: str) -> str:
+    return (
+        "reaction-config-"
+        + sha256(
+            canonical_json_bytes(
+                (
+                    definition["reaction_id"],
+                    base_id,
+                    definition["configuration"],
+                    definition["plan_fingerprint"],
+                )
+            )
+        ).hexdigest()
+    )
+
+
 def restage_routine_reactions(
     stored: StoredLayerDefinition,
     registry: RegistryCandidate,
@@ -530,13 +546,30 @@ def restage_routine_reactions(
     replaced_reaction_ids: frozenset[str],
     removed_reaction_ids: frozenset[str],
     renamed_reaction_ids: frozenset[str],
+    readded_reaction_ids: frozenset[str] = frozenset(),
 ) -> StagedRoutineReactions:
     """Recompile stored direct plans under the current frozen core contracts."""
     from ..storage.empty_layer_generation import stage_empty_layer_generation
 
     empty = stage_empty_layer_generation("layer5")
     if stored.ref == empty.ref and stored.definition_bytes == empty.definition_bytes:
-        return stage_routine_reactions(additions, registry, semantic, labels)
+        result = stage_routine_reactions(additions, registry, semantic, labels)
+        if not readded_reaction_ids:
+            return result
+        candidate = json.loads(result.record.definition_bytes)
+        for definition in candidate["definitions"]:
+            if definition["reaction_id"] in readded_reaction_ids:
+                definition["configuration_generation_id"] = _successor_reaction_generation_id(
+                    definition, stored.ref.generation_id
+                )
+        encoded = canonical_json_bytes(candidate)
+        fingerprint = sha256(encoded).hexdigest()
+        return StagedRoutineReactions(
+            stage_layer_record(
+                LayerGenerationRef("layer5", f"layer5-{fingerprint}", fingerprint), candidate
+            ),
+            result.reaction_ids,
+        )
     try:
         raw = json.loads(stored.definition_bytes)
         if canonical_json_bytes(raw) != stored.definition_bytes:
@@ -653,6 +686,31 @@ def restage_routine_reactions(
             (edit["object_kind"], edit["object_id"]) for edit in additions
         }:
             raise
+        if failure.object_kind == "reaction" and failure.object_id is not None:
+            original = next(
+                (item for item in root["definitions"] if item["reaction_id"] == failure.object_id),
+                None,
+            )
+            if original is not None:
+                profile_id = original["configuration"]["guard_profile_id"]
+                profile_edit = next(
+                    (
+                        edit
+                        for edit in additions
+                        if edit.get("object_kind") == "guard_profile"
+                        and edit.get("object_id") == profile_id
+                        and edit.get("operation") in ("replace", "remove")
+                    ),
+                    None,
+                )
+                if profile_edit is not None and (
+                    failure.params.get("reference_kind") == "guard_profile"
+                    or failure.code == "conflict"
+                    and failure.field_path == "/guard_profile_id"
+                ):
+                    raise StagingFailure(failure.code, None, str(failure), failure.params).bind(
+                        "layer5", "guard_profile", profile_id
+                    ) from failure
         raise StagingFailure(
             failure.code,
             None,
@@ -660,6 +718,11 @@ def restage_routine_reactions(
             failure.params,
         ) from failure
     candidate = json.loads(result.record.definition_bytes)
+    for definition in candidate["definitions"]:
+        if definition["reaction_id"] in readded_reaction_ids:
+            definition["configuration_generation_id"] = _successor_reaction_generation_id(
+                definition, stored.ref.generation_id
+            )
     retained_originals = [
         item for item in root["definitions"] if item["reaction_id"] not in removed_reaction_ids
     ]
@@ -698,9 +761,15 @@ def restage_routine_reactions(
             )
         ],
         "guard_profiles": [
-            item
-            for item in root["guard_profiles"]
-            if item["guard_profile_id"] not in removed_profile_ids
+            original
+            if original["guard_profile_id"] in profile_replacements
+            else next(
+                item
+                for item in candidate["guard_profiles"]
+                if item["guard_profile_id"] == original["guard_profile_id"]
+            )
+            for original in root["guard_profiles"]
+            if original["guard_profile_id"] not in removed_profile_ids
         ],
     }
     stored_fingerprint = sha256(stored.definition_bytes).hexdigest()
@@ -725,8 +794,10 @@ def restage_routine_reactions(
         )
     if not additions and not removed_reaction_ids:
         return StagedRoutineReactions(stage_layer_record(stored.ref, raw), result.reaction_ids)
-    if replacements or any(
-        "configuration_generation_id" in definition for definition in root["definitions"]
+    if (
+        replacements
+        or readded_reaction_ids
+        or any("configuration_generation_id" in definition for definition in root["definitions"])
     ):
         encoded = canonical_json_bytes(candidate)
         fingerprint = sha256(encoded).hexdigest()
@@ -751,6 +822,7 @@ def restage_routine_reactions_with_invalidated(
     renamed_reaction_ids: frozenset[str],
     invalidated_reaction_ids: frozenset[str],
     invalidated_profile_ids: frozenset[str],
+    readded_reaction_ids: frozenset[str] = frozenset(),
 ) -> StagedRoutineReactions:
     """Retain invalidated active consumers while staging edited and valid ones."""
     archive = json.loads(stored.definition_bytes)
@@ -786,6 +858,7 @@ def restage_routine_reactions_with_invalidated(
         replaced_reaction_ids,
         removed_reaction_ids,
         renamed_reaction_ids,
+        readded_reaction_ids,
     )
     staged = json.loads(valid.record.definition_bytes)
     valid_definitions = {item["reaction_id"]: item for item in staged["definitions"]}

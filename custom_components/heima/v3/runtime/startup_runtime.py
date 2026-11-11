@@ -28,12 +28,15 @@ from ..storage.sqlite_composed_generation import (
     ConfirmedComposedGenerationWrite,
 )
 from ..storage.sqlite_reaction_governance import (
+    RetainedReactionRoots,
     WriteConsentAuthority,
     WriteReactionAuthority,
+    append_guard_profile_successors,
     append_initial_reactions,
     append_reaction_successors,
     disable_removed_reactions,
     read_current_reaction_authorities,
+    read_retained_reaction_roots,
 )
 from ..storage.sqlite_recovery_checkpoint import (
     StoredCriticalCheckpointEntries,
@@ -178,6 +181,27 @@ class StartupRuntimeCore:
         """Only the fully staged and durably committed in-memory pointer."""
         return self._active_composition
 
+    async def retained_reaction_roots(self) -> RetainedReactionRoots:
+        """Read authoritative durable root identities for one staging attempt."""
+        async with self._host.exclusive():
+            attempt = self._host.dispatch(
+                "retained_reaction_roots",
+                lambda connection: TransactionResult(
+                    read_retained_reaction_roots(connection), False
+                ),
+                write_pending=False,
+            )
+            try:
+                completion = await self._host.wait(attempt)
+            except BaseException:
+                completion = await self._host.wait(attempt)
+                self._host.settle(attempt, completion, retained=False)
+                raise
+            self._host.settle(attempt, completion, retained=False)
+            if completion.error is not None or completion.value is None:
+                raise RuntimeError("Retained Reaction root read failed") from completion.error
+            return completion.value
+
     def replay_successor(
         self, operation_id: str, fingerprint: str, actor_ref: str, reviewed: str | None
     ) -> ComposedGenerationManifest | None:
@@ -250,13 +274,21 @@ class StartupRuntimeCore:
                     active=active,
                     layer5_edits=preview.layer5_edits,
                     labels=preview.labels,
+                    retained_roots=preview.retained_roots,
                 )
                 added_ids = frozenset(
                     (cast(str, edit["object_kind"]), cast(str, edit["object_id"]))
                     for edit in preview.layer5_edits
                     if edit.get("operation") == "add"
                 )
-                replaced_reactions = preview.replaced_reaction_ids
+                readded_ids = frozenset(
+                    [("reaction", item) for item in preview.readded_reaction_ids]
+                    + [("guard_profile", item) for item in preview.readded_guard_profile_ids]
+                )
+                replaced_reactions = preview.replaced_reaction_ids | preview.readded_reaction_ids
+                successor_profiles = (
+                    preview.replaced_guard_profile_ids | preview.readded_guard_profile_ids
+                )
                 removed_reactions = preview.removed_reaction_ids
                 newly_invalidated = layer5_invalidations(
                     preview.current_invalidated - active.current_invalidated
@@ -277,6 +309,7 @@ class StartupRuntimeCore:
                                     manifest,
                                     committed.records[3],
                                     added_ids=added_ids,
+                                    readded_ids=readded_ids,
                                 ),
                             )
                             if added_ids
@@ -289,6 +322,15 @@ class StartupRuntimeCore:
                                 ),
                             )
                             if replaced_reactions
+                            else ()
+                        )
+                        + (
+                            (
+                                lambda connection: append_guard_profile_successors(
+                                    connection, manifest, committed.records[3], successor_profiles
+                                ),
+                            )
+                            if successor_profiles
                             else ()
                         )
                         + (

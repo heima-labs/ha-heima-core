@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   changeSet, fieldErrors, topErrors, renderedPointers, setPayloadField, commonGeneration,
-  reactionRenameEdit, savedPayload, savedEdit} from '../src/forms.js';
+  reactionRenameEdit, savedPayload, savedEdit, unwrap} from '../src/forms.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 
@@ -98,6 +98,8 @@ test('saved definitions fill replacement forms and keep empty values', () => {
     fact_type: 'occupancy.evidence.motion.motion', mapping: {off: false, on: true},
     default: false, physical_evidence_admission: 'immediate', correlation_group: 'pir',
     recovery_observation: 'observed'});
+  assert.equal(savedPayload('sensor', sensor).binding, undefined);
+  assert.equal(unwrap(sensor).sensor_input.read.binding.source, 'state');
   const actuator = wrap({actuator_id: 'light', entity_id: 'light.lab', where: location,
     hold_duration: wrap({seconds: 75}), channels: [wrap({controlled_channel: 'on_off',
       channel_kind: 'light', observable_state_contract_id: 'light_state_v1',
@@ -111,6 +113,8 @@ test('saved definitions fill replacement forms and keep empty values', () => {
   assert.deepEqual(savedPayload('fusion_rule', fusion).stability,
     {to_true: null, to_false: 1, unavailable_grace: null});
   assert.equal(savedPayload('fusion_rule', fusion).configuration.bindings[0].role, 'primary');
+  assert.equal(savedPayload('fusion_rule', fusion).inputs[0].previous_cycle, undefined);
+  assert.equal(unwrap(fusion).inputs[0].previous_cycle, false);
   assert.deepEqual(savedPayload('person', wrap({ha_person_id: 'p', household_role: 'resident',
     ha_user_id: null})), {ha_person_id: 'p', household_role: 'resident', ha_user_id: null});
   assert.deepEqual(savedEdit(room, 'remove'), {owner_layer: 'layer2', object_kind: 'room',
@@ -131,6 +135,18 @@ test('saved Layer-5 objects use only editable configuration', () => {
   const payload = savedPayload('reaction', saved);
   assert.deepEqual(payload, {...config, display_name: 'New'});
   assert.equal(payload.configuration_generation_id, undefined);
+});
+
+test('unwrapped saved definition retains fields omitted by the edit form', () => {
+  const definition = {$fields: {
+    binding: {$fields: {source: 'weather', entity_id: 'sensor.weather'}},
+    inputs: [{$fields: {previous_cycle: false, value: null}}],
+    empty: [], optional: null,
+  }};
+  assert.deepEqual(unwrap(definition), {
+    binding: {source: 'weather', entity_id: 'sensor.weather'},
+    inputs: [{previous_cycle: false, value: null}], empty: [], optional: null,
+  });
 });
 
 test('object queries establish one change-set base, including first start', () => {

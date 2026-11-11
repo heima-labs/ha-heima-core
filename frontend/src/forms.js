@@ -67,9 +67,7 @@ export function makeEdit(kind, objectId, payload) {
     operation: 'add', expected_fingerprint: null, payload};
 }
 
-export function savedPayload(kind, definition) {
-  const fields = definition.$fields;
-  const unwrap = value => {
+export function unwrap(value) {
     if (Array.isArray(value)) return value.map(unwrap);
     if (value === null || typeof value !== 'object') return value;
     if (Object.hasOwn(value, '$fields')) return unwrap(value.$fields);
@@ -78,7 +76,10 @@ export function savedPayload(kind, definition) {
     if (Object.hasOwn(value, '$set')) return value.$set.map(unwrap);
     if (value.$type === 'PreparedPayload') return unwrap(value.value);
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, unwrap(item)]));
-  };
+}
+
+export function savedPayload(kind, definition) {
+  const fields = definition.$fields;
   if (kind === 'reaction' || kind === 'guard_profile') {
     const config = kind === 'reaction' ? definition.configuration : definition.definition;
     const starter = newPayload(kind, kind === 'reaction' ? {

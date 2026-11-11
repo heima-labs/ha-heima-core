@@ -1653,7 +1653,7 @@ async def test_reaction_remove_keeps_root_and_disables_authority(tmp_path):
         await restarted.aclose()
 
 
-def _successor_layer5(active, edits):
+def _successor_layer5(active, edits, retained_roots=None):
     request = {
         "base_composed_generation_id": active.producers.manifest.composed_generation_id,
         "edits": sorted(
@@ -1664,9 +1664,11 @@ def _successor_layer5(active, edits):
     candidate = stage_change_set_preview(
         _stage(decoded),
         stored_layer5=active.records[3],
+        active=active,
         layer5_edits=decoded.layer5_edits,
         base_composed_generation_id=request["base_composed_generation_id"],
         labels=reaction_descriptor_labels(),
+        retained_roots=retained_roots,
     )
     return request, candidate
 
@@ -1682,6 +1684,315 @@ def _layer5_error(call, edit, code, path, params):
         caught.value.object_kind,
         caught.value.object_id,
     ) == (code, path, params, "layer5", edit["object_kind"], edit["object_id"])
+
+
+async def _commit_layer5(runtime, edits, operation_id):
+    request, candidate = _successor_layer5(
+        runtime.active_composition, edits, await runtime.retained_reaction_roots()
+    )
+    await runtime.commit_successor(
+        candidate,
+        base_composed_generation_id=request["base_composed_generation_id"],
+        actor_ref="admin",
+        operation_id=operation_id,
+        change_set_fingerprint=fingerprint_change_set(request),
+        reviewed_fingerprint=candidate.impact.fingerprint,
+    )
+    return candidate
+
+
+@pytest.mark.parametrize(
+    ("promote", "remove_guard"), [(False, False), (True, False), (False, True)]
+)
+@pytest.mark.asyncio
+async def test_removed_reaction_readd_appends_generation_without_authority(
+    tmp_path, promote, remove_guard
+):
+    from custom_components.heima.v3.storage.sqlite_reaction_governance import (
+        read_reaction_authority,
+    )
+
+    source = _routine_change_set()
+    first = _stage_routine(source)
+    path = tmp_path / "reaction-readd.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        await runtime.commit_first_start(
+            first,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint=fingerprint_change_set(source),
+            reviewed_fingerprint=first.impact.fingerprint,
+        )
+        if promote:
+            with sqlite3.connect(path) as connection:
+                old_generation = connection.execute(
+                    "SELECT configuration_generation_id FROM reaction_configurations_v1"
+                ).fetchone()[0]
+            result = await runtime.command_reaction_authority(
+                ReactionAuthorityRequest(
+                    "promote",
+                    "promote-readd",
+                    "correlation",
+                    "admin",
+                    "living_lights",
+                    old_generation,
+                    None,
+                ),
+                is_admin=True,
+            )
+            assert result.outcome == "applied"
+        removals = [_layer5_remove_reaction(runtime.active_composition, "living_lights")]
+        if remove_guard:
+            profile = json.loads(runtime.active_composition.records[3].definition_bytes)[
+                "guard_profiles"
+            ][0]
+            removals.append(
+                {
+                    "owner_layer": "layer5",
+                    "object_kind": "guard_profile",
+                    "object_id": profile["guard_profile_id"],
+                    "operation": "remove",
+                    "expected_fingerprint": object_definition_fingerprint("guard_profile", profile),
+                    "payload": None,
+                }
+            )
+        await _commit_layer5(runtime, removals, "remove-reaction")
+        base_layer5_generation_id = runtime.active_composition.records[3].ref.generation_id
+        stored_before_add = runtime.active_composition.records[3]
+        addition = _layer5_add(next(e for e in source["edits"] if e["object_kind"] == "reaction"))
+        additions = [addition]
+        if remove_guard:
+            additions.append(
+                _layer5_add(next(e for e in source["edits"] if e["object_kind"] == "guard_profile"))
+            )
+        candidate = await _commit_layer5(runtime, additions, "readd-reaction")
+        if remove_guard:
+            assert restage_routine_reactions(
+                stored_before_add,
+                candidate.registry,
+                candidate.semantic,
+                reaction_descriptor_labels(),
+                tuple(additions),
+                frozenset(),
+                frozenset(),
+                frozenset(),
+                frozenset({"living_lights"}),
+            ).reaction_ids == ("living_lights",)
+        definition = json.loads(candidate.records[3].definition_bytes)["definitions"][0]
+        assert definition["execution_mode"] == "notification_only"
+        assert (
+            definition["configuration_generation_id"]
+            == "reaction-config-"
+            + sha256(
+                canonical_json_bytes(
+                    (
+                        "living_lights",
+                        base_layer5_generation_id,
+                        definition["configuration"],
+                        definition["plan_fingerprint"],
+                    )
+                )
+            ).hexdigest()
+        )
+        with sqlite3.connect(path) as connection:
+            assert connection.execute("SELECT COUNT(*) FROM reaction_roots_v1").fetchone() == (1,)
+            assert connection.execute(
+                "SELECT generation_index FROM reaction_configurations_v1 ORDER BY generation_index"
+            ).fetchall() == [(0,), (1,)]
+            authority = read_reaction_authority(connection, "living_lights")
+            assert authority.administrative_action_authorized is False
+            assert authority.household_consent is False
+            assert authority.consent_granted_by is None
+            if remove_guard:
+                assert connection.execute(
+                    "SELECT generation_index FROM reaction_guard_profiles_v1 "
+                    "ORDER BY generation_index"
+                ).fetchall() == [(0,), (1,)]
+        assert (await runtime.frozen_reaction_authority()).active_modes == (
+            ("living_lights", definition["configuration_generation_id"], "notification_only"),
+        )
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_removed_guard_profile_readd_appends_generation(tmp_path):
+    source = _routine_change_set()
+    source["edits"] = [e for e in source["edits"] if e["object_kind"] != "reaction"]
+    first = _stage_routine(source)
+    path = tmp_path / "profile-readd.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        await runtime.commit_first_start(
+            first,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint=fingerprint_change_set(source),
+            reviewed_fingerprint=first.impact.fingerprint,
+        )
+        profile = json.loads(runtime.active_composition.records[3].definition_bytes)[
+            "guard_profiles"
+        ][0]
+        edit = {
+            "owner_layer": "layer5",
+            "object_kind": "guard_profile",
+            "object_id": profile["guard_profile_id"],
+            "operation": "remove",
+            "expected_fingerprint": object_definition_fingerprint("guard_profile", profile),
+            "payload": None,
+        }
+        await _commit_layer5(runtime, [edit], "remove-profile")
+        addition = _layer5_add(
+            next(e for e in source["edits"] if e["object_kind"] == "guard_profile")
+        )
+        await _commit_layer5(runtime, [addition], "readd-profile")
+        with sqlite3.connect(path) as connection:
+            rows = connection.execute(
+                "SELECT generation_index, guard_profile_generation_id FROM reaction_guard_profiles_v1 "
+                "WHERE guard_profile_id=? ORDER BY generation_index",
+                (profile["guard_profile_id"],),
+            ).fetchall()
+        assert [row[0] for row in rows] == [0, 1]
+        assert rows[0][1] != rows[1][1]
+        assert rows[1][1].startswith("guard-profile-")
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.asyncio
+async def test_guard_profile_replace_appends_new_fingerprint_generation(tmp_path):
+    source = _routine_change_set()
+    guard_edit = next(e for e in source["edits"] if e["object_kind"] == "guard_profile")
+    source["edits"].append({**copy.deepcopy(guard_edit), "object_id": "spare_guard"})
+    source["edits"].append({**copy.deepcopy(guard_edit), "object_id": "spare_guard_2"})
+    source["edits"].append(
+        {
+            "owner_layer": "layer2",
+            "object_kind": "room",
+            "object_id": "other",
+            "operation": "add",
+            "expected_fingerprint": None,
+            "payload": {
+                "room_id": "other",
+                "ha_area_id": None,
+                "display_name": "Other",
+                "floor": 0,
+                "enclosure": "interior",
+            },
+        }
+    )
+    source["edits"].sort(key=lambda e: (e["owner_layer"], e["object_kind"], e["object_id"]))
+    first = _stage_routine(source)
+    path = tmp_path / "profile-replace.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        await runtime.commit_first_start(
+            first,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint=fingerprint_change_set(source),
+            reviewed_fingerprint=first.impact.fingerprint,
+        )
+        profile = next(
+            p
+            for p in json.loads(runtime.active_composition.records[3].definition_bytes)[
+                "guard_profiles"
+            ]
+            if p["guard_profile_id"] == "spare_guard"
+        )
+        changed = copy.deepcopy(profile["definition"])
+        changed["subject"] = {"scope": "room", "room_id": "other"}
+        edit = {
+            "owner_layer": "layer5",
+            "object_kind": "guard_profile",
+            "object_id": "spare_guard",
+            "operation": "replace",
+            "expected_fingerprint": object_definition_fingerprint("guard_profile", profile),
+            "payload": changed,
+        }
+        second = next(
+            p
+            for p in json.loads(runtime.active_composition.records[3].definition_bytes)[
+                "guard_profiles"
+            ]
+            if p["guard_profile_id"] == "spare_guard_2"
+        )
+        second_edit = {
+            **edit,
+            "object_id": "spare_guard_2",
+            "expected_fingerprint": object_definition_fingerprint("guard_profile", second),
+        }
+        candidate = await _commit_layer5(runtime, [edit, second_edit], "replace-profile")
+        assert candidate.replaced_guard_profile_ids == frozenset({"spare_guard", "spare_guard_2"})
+        with sqlite3.connect(path) as connection:
+            rows = connection.execute(
+                "SELECT generation_index, definition_fingerprint FROM reaction_guard_profiles_v1 "
+                "WHERE guard_profile_id='spare_guard' ORDER BY generation_index"
+            ).fetchall()
+        assert rows == [
+            (0, sha256(canonical_json_bytes(profile["definition"])).hexdigest()),
+            (1, sha256(canonical_json_bytes(changed)).hexdigest()),
+        ]
+        with sqlite3.connect(path) as connection:
+            successors = connection.execute(
+                "SELECT guard_profile_generation_id FROM reaction_guard_profiles_v1 "
+                "WHERE guard_profile_id IN ('spare_guard', 'spare_guard_2') "
+                "AND generation_index=1"
+            ).fetchall()
+        assert len({row[0] for row in successors}) == 2
+        assert all(row[0].startswith("guard-profile-") for row in successors)
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-180/S2")
+def test_stored_reaction_error_binds_to_removed_or_replaced_guard_profile():
+    source = _routine_change_set()
+    source["edits"].append(
+        {
+            "owner_layer": "layer2",
+            "object_kind": "room",
+            "object_id": "other",
+            "operation": "add",
+            "expected_fingerprint": None,
+            "payload": {
+                "room_id": "other",
+                "ha_area_id": None,
+                "display_name": "Other",
+                "floor": 0,
+                "enclosure": "interior",
+            },
+        }
+    )
+    source["edits"].sort(key=lambda e: (e["owner_layer"], e["object_kind"], e["object_id"]))
+    base = _stage_routine(source)
+    profile = json.loads(base.records[3].definition_bytes)["guard_profiles"][0]
+    edit = {
+        "owner_layer": "layer5",
+        "object_kind": "guard_profile",
+        "object_id": profile["guard_profile_id"],
+        "operation": "remove",
+        "expected_fingerprint": object_definition_fingerprint("guard_profile", profile),
+        "payload": None,
+    }
+    _layer5_error(
+        lambda: _successor_layer5(base, [edit]),
+        edit,
+        "unknown_reference",
+        None,
+        {"reference_kind": "guard_profile"},
+    )
+    moved = copy.deepcopy(profile["definition"])
+    moved["subject"]["room_id"] = "other"
+    replacement = {**edit, "operation": "replace", "payload": moved}
+    _layer5_error(
+        lambda: _successor_layer5(base, [replacement]),
+        replacement,
+        "conflict",
+        None,
+        {},
+    )
 
 
 @pytest.mark.parametrize(
@@ -3620,3 +3931,52 @@ async def test_cancelled_failed_successor_commit_keeps_base_active_and_unrecorde
         )
     finally:
         await runtime.aclose()
+
+
+def test_guard_profile_restage_detects_drift_but_allows_replacement():
+    from custom_components.heima.v3.runtime import routine_reaction_staging as staging
+    from custom_components.heima.v3.storage.sqlite_composed_generation import stage_layer_record
+
+    source = _routine_change_set()
+    base = _stage_routine(source)
+    profile = json.loads(base.records[3].definition_bytes)["guard_profiles"][0]
+    original_stage = staging.stage_routine_reactions
+
+    def drifted(*args, **kwargs):
+        result = original_stage(*args, **kwargs)
+        archive = json.loads(result.record.definition_bytes)
+        archive["guard_profiles"][0]["definition"]["subject"]["room_id"] = "drifted"
+        return replace(result, record=stage_layer_record(result.record.ref, archive))
+
+    with patch.object(staging, "stage_routine_reactions", side_effect=drifted):
+        with pytest.raises(
+            StagingFailure, match="Stored Layer-5 Reaction differs from current core staging"
+        ):
+            staging.restage_routine_reactions(
+                base.records[3],
+                base.registry,
+                base.semantic,
+                reaction_descriptor_labels(),
+                (),
+                frozenset(),
+                frozenset(),
+                frozenset(),
+            )
+        edit = {
+            "owner_layer": "layer5",
+            "object_kind": "guard_profile",
+            "object_id": profile["guard_profile_id"],
+            "operation": "replace",
+            "expected_fingerprint": object_definition_fingerprint("guard_profile", profile),
+            "payload": profile["definition"],
+        }
+        staging.restage_routine_reactions(
+            base.records[3],
+            base.registry,
+            base.semantic,
+            reaction_descriptor_labels(),
+            (edit,),
+            frozenset(),
+            frozenset(),
+            frozenset(),
+        )

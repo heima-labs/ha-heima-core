@@ -5,7 +5,7 @@ import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
 import {formKinds, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, setPayloadField, numericNullableFields, commonGeneration,
-  reactionRenameEdit, savedPayload, savedEdit} from './forms.js';
+  reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId} from './change-set.js';
 import {requiredDispositions, immediateCommand, canPromote, canRevoke} from './governance.js';
@@ -591,8 +591,7 @@ class HeimaV3Panel extends LitElement {
     if (this._selected) return html`<h2>${this._t('inspector')}</h2>
       <p>${this._selected.object_id}</p>
       <h3>${this._t('saved_definition')}</h3>
-      <pre class="saved-definition">${JSON.stringify(savedPayload(this._selected.object_kind,
-        this._selected.definition), null, 2)}</pre>
+      <pre class="saved-definition">${JSON.stringify(unwrap(this._selected.definition), null, 2)}</pre>
       <button @click=${() => this._editSelected()}>${this._t('edit_object_button')}</button>
       <button @click=${() => this._stageRemove()}>${this._t('remove_object_button')}</button>
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}

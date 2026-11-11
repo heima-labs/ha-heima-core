@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `369b3aa5`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `8b41451b`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-10
@@ -24,36 +24,44 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   lab passed four first-start applications and the governance grant/revoke path;
   C-08 triaged 178 selected mutants; see `testing/I6D_GOVERNANCE_EVIDENCE.md`.
 
-## Current slice — I6g object detail and edit (2026-11-10)
+## Current slice — I6g-r done (2026-11-11)
 
-I6e is accepted by `testing/I6E_CLAUDE_VERIFICATION.md` (commit `1ead4670`):
-panel-built I4h behavior passed. I6g corrected the saved `lab_casa_physical`
-Fusion from `stability.to_false=null` to reference `1` in the isolated 18824
-lab. Planning HEAD `369b3aa5` is unchanged; preserve unrelated planning
-`CHIAVI`, its community post draft, and the avatar kit.
+Planning HEAD `8b41451b` (CA4-191); implementation base `47b6b99c`.
+I6g-r re-adds removed Reaction and guard-profile ids as successor generations,
+appends guard-profile `replace` generations, binds stored-Reaction staging errors
+to the causative guard edit, checks stored guard-profile drift, and shows the
+complete saved definition in the inspector. CA4-191 is reconciled: Layer-5
+staging reports `StagingError`s, and CA4-180/S5 is withdrawn.
 
-I6g: inspector displays saved values including `null`; seven I6 forms prefill
-from `objects/get` and stage fingerprinted `replace`/`remove`.
-Reaction name retains `rename`. Layer-5 guard-profile successor `replace` and
-`remove` were added because the backend previously accepted only `add`.
-Changed: frontend source/locales/bundle, Node tests, Layer-5 restaging and
-successor decode, runtime tests, evidence. Node: 27 passed. Focused Python:
-133 passed. Full gates: 5,405 passed, Ruff format/check, mypy (317 files),
-economy, diff and CA4-181/188 coverage passed. Lab: Fusion edit applied;
-paired Sensor/Fusion removal preview showed three `breaking` impacts and was
-not applied; Reaction rename applied and restored. See
-`testing/I6G_OBJECT_DETAIL_EVIDENCE.md`. C-08 mutmut triaged 901 selected
-mutants; changed-line survivors were killed or removed. No spec question is open.
-Next: visually check the I6g forms in the panel; then I6f in a new session.
+Changed: governance storage, Layer-5 restaging and change-set preview, runtime
+commit/read, three websocket staging calls, frontend forms/panel/bundle, Node
+and runtime tests, development plan, CA4 reconciliation and this context.
+No public HA command or schema changed. Untracked avatar kit untouched.
+Focused runtime: 138 passed; Node: 28 passed. Full gates: 5,412 passed;
+Ruff format/check, mypy (317 files), economy, diff and CA4-180/188 coverage
+passed. C-08: one mutmut run selected 871 mutants in five functions: 735
+killed, 73 message-only, 63 other survivors at run time. Changed-line
+survivors were killed by expanded B1/B3 assertions and checked by hand;
+prior-generation-index substitution in the profile-id hash is equivalent
+under the specified unique append-only identity contract. Remaining survivors
+are unchanged lines or exempt typed-error binding. Websocket/preview wiring is
+plumbing (C-05); typed error binding is exempt (C-08).
+Next: Claude review of the I6g-r commit, then the visual panel check, then I6f.
 
-Spec digest (I6g): Layer 8 §6.1 calls add/change/remove configuration edits;
-§6.2 requires full typed payload for `replace`, null for `remove`, exact object
-fingerprint for non-add and immediate validation. §6.3–6.4 require preview,
-impact review and exact apply/rebase. CA4-188 makes Reaction name-only edits
-`rename`. D-I6-4 limits supported kinds to Room, Sensor, Actuator, Fusion,
-Person, guard profile and direct routine Reaction. Layer 5 §4.2 keeps learner
-configuration read-only. I6g acceptance is in `DEVELOPMENT_PLAN.md` lines
-329–340; I6e finding and I4h values are in the verification and live fixtures.
+Spec digest (I6g-r): Layer 8 §7 retains removed identity; Layer 5 §4/§4.2
+appends immutable guard-profile and Reaction generations, restoring Reaction
+in `notification_only` with no inherited authority or consent. Layer 0 §4.7
+and Layer 8 §6.2–6.4 bind blocking staging errors to the edited object and
+keep preview/apply exact. I6g item (1) requires the complete saved definition
+including empty and `null` values. CA4-191 withdrew CA4-180/S5.
+
+## Previous slice — I6g done (2026-11-10)
+
+I6g implemented seven object detail/edit forms and Layer-5 guard-profile
+replace/remove. Node 27, focused Python 133, full V3 5,405, Ruff, mypy,
+economy, diff and CA4-181/188 passed; lab Fusion edit and Reaction rename
+passed. See `testing/I6G_OBJECT_DETAIL_EVIDENCE.md`. Visual panel check remains
+outside I6g-r. Next planned slice after I6g-r is I6f.
 
 ## Previous slice — I6d done (2026-11-09)
 
@@ -161,30 +169,8 @@ Full gates: 5,316 tests, Ruff, mypy, economy and diff check passed. C-08:
 
 ## Previous slice — LSa-1 done (2026-11-05)
 
-The five Layer-0 holders now have `reconfigure` methods for staged composition swaps.
-The retry queue retains old loss bindings; state and event buffers keep unchanged
-history, horizons and append clocks; continuity keeps process observation, unchanged
-trust and every gap boundary, including removed-stream boundaries; the hold manager
-keeps live expiry and rejects removing a held channel. Tests cover added, removed
-and unchanged entries, including lifetime uniqueness of removed-stream boundary IDs.
-LSa-2 calls these methods at the cycle boundary. No other production function changed.
-Focused tests: 146 passed. Full V3: 5,267 passed. Ruff format/check, source mypy
-(309), economy (683 guards against baseline 688), and diff checks passed.
-One mutmut run on the five new methods (no new helpers): 81 generated, 67 killed,
-14 message-only survivors, no other survivors.
-CA4-185 coverage: S5 uncovered, unrelated to this slice; no scenario with an ID
-applies. Planning HEAD `0cf9ac07` stayed clean; unrelated untracked avatar kit
-untouched. Claude fix `539f3849`: reconfigured buffers take the newly declared horizon
-(D-LS-3). Developer decision (2026-11-05): the `on_active_composition` hook moves from LSa-2
-to LSa-3, because a port bound to the old generation raises `InactiveProducerGeneration`;
-until LSa-3 the owner is still recreated at each commit (temporary). Next: **LSa-2** (4
-points, tested on the owner, not hooked) in a fresh session.
-
-Spec digest (LSa): Layer 0 §4.4 retains a stream-gap boundary until no supported
-read can require it; §4.7 activates all layer pointers at the next cycle boundary.
-Layer 5 §4.2 cancels predecessor-generation future jobs while unchanged Reaction
-jobs persist; Layer 2 §2.5 preserves unchanged producer state in LSb. D-LS-1,
-D-LS-2 and D-LS-3 govern the five holder swaps. No CA4 scenario with an ID applies.
+Five Layer-0 holders gained reconfiguration for staged swaps; full V3 5,267
+passed. See earlier signed commit and slice evidence. LSa-2/3 followed.
 
 ## Relevant decisions and limits
 

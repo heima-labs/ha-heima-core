@@ -110,6 +110,7 @@ def append_initial_reactions(
     layer5: StagedLayerRecord,
     *,
     added_ids: frozenset[tuple[str, str]] | None = None,
+    readded_ids: frozenset[tuple[str, str]] = frozenset(),
 ) -> None:
     """Persist root, generation zero and guard profile with the apply actor/time."""
     archive = json.loads(layer5.definition_bytes)
@@ -117,7 +118,7 @@ def append_initial_reactions(
         if (
             added_ids is not None
             and ("guard_profile", profile["guard_profile_id"]) not in added_ids
-        ):
+        ) or ("guard_profile", profile["guard_profile_id"]) in readded_ids:
             continue
         definition_bytes = canonical_json_bytes(profile["definition"])
         fingerprint = sha256(definition_bytes).hexdigest()
@@ -136,7 +137,10 @@ def append_initial_reactions(
             ),
         ).close()
     for definition in archive["definitions"]:
-        if added_ids is not None and ("reaction", definition["reaction_id"]) not in added_ids:
+        if (added_ids is not None and ("reaction", definition["reaction_id"]) not in added_ids) or (
+            "reaction",
+            definition["reaction_id"],
+        ) in readded_ids:
             continue
         reaction_id = definition["reaction_id"]
         configuration = definition["configuration"]
@@ -219,6 +223,63 @@ def append_reaction_successors(
                 manifest.effective_at,
             ),
         ).close()
+
+
+def append_guard_profile_successors(
+    connection: Connection,
+    manifest: ComposedGenerationManifest,
+    layer5: StagedLayerRecord,
+    profile_ids: frozenset[str],
+) -> None:
+    """Append changed or restored definitions to their existing profile roots."""
+    profiles = {
+        item["guard_profile_id"]: item
+        for item in json.loads(layer5.definition_bytes)["guard_profiles"]
+    }
+    for profile_id in sorted(profile_ids):
+        previous = connection.execute(
+            "SELECT guard_profile_generation_id, generation_index FROM reaction_guard_profiles_v1 "
+            "WHERE guard_profile_id = ? ORDER BY generation_index DESC LIMIT 1",
+            (profile_id,),
+        ).fetchone()
+        if previous is None:
+            raise ValueError("Successor guard profile has no durable root")
+        fingerprint = sha256(canonical_json_bytes(profiles[profile_id]["definition"])).hexdigest()
+        generation_id = (
+            "guard-profile-"
+            + sha256(canonical_json_bytes((profile_id, previous[0], fingerprint))).hexdigest()
+        )
+        connection.execute(
+            "INSERT INTO reaction_guard_profiles_v1 VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                generation_id,
+                profile_id,
+                previous[1] + 1,
+                fingerprint,
+                manifest.actor_ref,
+                manifest.effective_at,
+            ),
+        ).close()
+
+
+@dataclass(frozen=True, slots=True)
+class RetainedReactionRoots:
+    reactions: frozenset[str]
+    guard_profiles: frozenset[str]
+
+
+def read_retained_reaction_roots(connection: Connection) -> RetainedReactionRoots:
+    return RetainedReactionRoots(
+        frozenset(
+            row[0] for row in connection.execute("SELECT reaction_id FROM reaction_roots_v1")
+        ),
+        frozenset(
+            row[0]
+            for row in connection.execute(
+                "SELECT DISTINCT guard_profile_id FROM reaction_guard_profiles_v1"
+            )
+        ),
+    )
 
 
 def disable_removed_reactions(
