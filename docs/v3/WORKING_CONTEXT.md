@@ -13,6 +13,8 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 (commit `28d1bb6a`) replaces typed-error mutmut with full-quadruple
   table checks and fuzz guards; do not restart mutmut for those errors.
 - Preserve the unrelated untracked `docs/assets/heima-avatar-kit/`; S3 left it untouched.
+- Before each new slice, `AGENTS.md` and `v3-slice-start` now classify Luna High versus
+  Sol Medium from the task; the developer only changes the VS Code model when needed.
 - IMb-r review corrections verified: 5,392 V3 tests, Ruff format/check, mypy
   (315 files), economy, diff and CA4-181/188 coverage passed. Isolated HA V3
   guided sequence and preview/apply probe passed; see

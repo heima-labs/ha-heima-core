@@ -41,8 +41,13 @@ skill is the procedure. Read by range only (at most about 150 lines per read).
 5. Use the `Spec digest` for contract rules. Reread a spec subsection only when a question is
    about it. If the slice needs a rule that the digest does not have, look it up in the
    planning `docs/specs/v3/contract_registry.json` and add it to the digest.
-6. Report in at most 5 lines: slice and status, exact next action, mismatches, open spec
-   questions, planning HEAD change.
+6. Apply the "Model selection before a V3 slice" rule in `AGENTS.md` to the task prompt and
+   current slice context. Report Luna High or Sol Medium and the decisive reason. If the current
+   VS Code chat uses the other model, request `/model` and `/reasoning` before implementation;
+   resume without repeating these bootstrap steps after the switch. Do not ask the developer
+   to classify the task or use a subagent for classification.
+7. Report in at most 5 lines: slice and status, exact next action, mismatches, open spec
+   questions, planning HEAD change, and model recommendation.
 
 ## Anti-Patterns
 

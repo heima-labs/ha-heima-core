@@ -65,6 +65,24 @@ requests. Therefore:
    bindings, ports, subscriptions) follows that family's pattern, belongs to the behavior that
    needs it, and is not a reason to stop.
 
+## Model selection before a V3 slice (approved 2026-11-11)
+
+Classify the task from its prompt and the current slice context before implementation; do not
+ask the developer to judge its complexity. Recommend **GPT-6 Luna High** only when the acceptance
+behavior is settled, the change is bounded to one behavior, and direct tests can verify it without
+durable-history or cross-layer invariants. Recommend **GPT-6 Sol Medium** when the task involves
+persisted roots or generations, transactions, authority or consent, consistency across layers,
+an unresolved specification question, or a failure whose cause is not yet localized. When the
+evidence is insufficient to classify a task as Luna, recommend Sol. I6g-r is a Sol example because
+repeated remove/re-add must preserve append-only generation history.
+
+At `v3-slice-start`, state the recommendation and its decisive reason in one line. If the current
+chat uses the other model, stop before editing and ask the developer to switch this VS Code chat
+with `/model` and `/reasoning`; then continue the same slice without repeating the bootstrap.
+If a Sol criterion appears during a Luna task, give a short state handoff and request the switch
+before continuing. A skill cannot switch the main chat's model. Do not spawn a subagent or run
+the task twice merely to choose a model. An explicit developer model choice takes precedence.
+
 ## Mandatory development principles
 
 **Codex must not optimize for producing code. It must optimize for preserving contracts.** Contracts include specified behavior, invariants, state semantics, configuration, compatibility, unique IDs, entity semantics, services/actions, attributes, state transitions, and assumptions used by other modules. Apply the detailed [code rules](docs/v3/CODE_RULES.md) alongside the [testing policy](docs/v3/DEVELOPMENT_POLICY.md).
