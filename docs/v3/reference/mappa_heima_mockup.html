@@ -1,0 +1,842 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Mappa Heima</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: plan-paper canvas (north up) with an inspector beside it; stacks under 900px */
+:root{
+  --bg:#eceee9; --paper:#f7f8f4; --floor:#ffffff; --ink:#1d252b; --muted:#5f6b74; --wall:#283037;
+  --line:#d3d8d1; --accent:#0d7680; --accent-soft:#d2eaec; --occ:#ef9f2f; --glass:#4f9fd2;
+  --sun:#ffc23d; --night:#0a1930; --warn:#c2410c; --ok:#2f8a4c; --exterior:#e3ecdc; --chip:#f1f3ef;
+  --cover:#7b6d5c; --awning:#d0663d; --awning2:#f3e3d4; --heat:#e0672b; --cool:#2f86c9;
+  --night-max:.42; --scrim:rgba(16,22,28,.45);
+  --font-display:"Barlow Condensed","Arial Narrow",sans-serif;
+  --font-body:"Barlow",system-ui,-apple-system,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#11161a; --paper:#171d22; --floor:#1f262c; --ink:#e4e9ed; --muted:#97a3ad; --wall:#c0c9d0;
+  --line:#2b343b; --accent:#3dbcc5; --accent-soft:#15373b; --occ:#f2ae46; --glass:#79bde8;
+  --sun:#ffd062; --night:#000611; --warn:#fb8a4c; --ok:#5ccc82; --exterior:#1b2820; --chip:#252d34;
+  --cover:#a7987f; --awning:#e0805a; --awning2:#3a2d26; --heat:#f08048; --cool:#5aa8e4;
+  --night-max:.5; --scrim:rgba(0,0,0,.62); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#11161a; --paper:#171d22; --floor:#1f262c; --ink:#e4e9ed; --muted:#97a3ad; --wall:#c0c9d0;
+  --line:#2b343b; --accent:#3dbcc5; --accent-soft:#15373b; --occ:#f2ae46; --glass:#79bde8;
+  --sun:#ffd062; --night:#000611; --warn:#fb8a4c; --ok:#5ccc82; --exterior:#1b2820; --chip:#252d34;
+  --cover:#a7987f; --awning:#e0805a; --awning2:#3a2d26; --heat:#f08048; --cool:#5aa8e4;
+  --night-max:.5; --scrim:rgba(0,0,0,.62); color-scheme:dark}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.45}
+.app{max-width:1280px;margin:0 auto;padding-inline:16px;padding-block:18px 28px;display:flex;flex-direction:column;gap:14px}
+header.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;justify-content:space-between}
+.brand{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.brand h1{font-family:var(--font-display);font-weight:600;font-size:30px;letter-spacing:.02em;margin:0;text-transform:uppercase}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--paper);border:1px solid var(--line);font-size:13px;color:var(--ink)}
+.chip .dot{width:8px;height:8px;border-radius:50%;background:var(--occ)}
+.chip.todo .dot{background:var(--accent)}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--paper)}
+.seg button{border:0;background:transparent;color:var(--muted);font:500 13px var(--font-body);padding:6px 12px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.btn{border:1px solid var(--line);background:var(--paper);color:var(--ink);font:500 13px var(--font-body);padding:6px 12px;border-radius:8px;cursor:pointer}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--floor)}
+.btn:focus-visible,.seg button:focus-visible,.tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tab{border:0;background:none;color:var(--muted);font:600 15px var(--font-display);letter-spacing:.06em;text-transform:uppercase;padding:8px 14px;cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tab small{font:400 12px var(--font-body);letter-spacing:0;text-transform:none;margin-left:6px}
+.tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+@media (max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+.mapcard{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:8px;min-width:0}
+.mapcard #map{display:block;width:100%;height:auto;touch-action:none;user-select:none}
+.mapcard .compass{position:absolute;top:12px;right:12px;width:46px;height:46px;pointer-events:none}
+.timebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 6px 2px}
+.timebar label{font-size:13px;color:var(--muted)}
+.timebar output{font:500 14px var(--font-mono);min-width:5ch}
+.timebar input{flex:1;min-width:160px;accent-color:var(--accent)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;padding:4px 6px 6px;font-size:12px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend svg{width:30px;height:16px}
+aside.side{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
+aside h2{font-family:var(--font-display);font-weight:600;font-size:22px;text-transform:uppercase;letter-spacing:.03em;margin:0;text-wrap:balance}
+aside h3{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 6px;font-weight:600}
+.rows{display:flex;flex-direction:column;gap:6px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .nm{font-weight:500;min-width:0}
+.row .st{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.row code,.code{font:400 11.5px var(--font-mono);color:var(--muted);word-break:break-all}
+.row .btn{padding:3px 9px;font-size:12px}
+.auto{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;background:var(--floor)}
+.auto .hd{display:flex;align-items:center;gap:8px;font-weight:600}
+.pill{font:600 11px var(--font-body);text-transform:uppercase;letter-spacing:.06em;padding:2px 7px;border-radius:999px}
+.pill.on{background:var(--accent-soft);color:var(--accent)}
+.pill.off{background:var(--chip);color:var(--muted);border:1px solid var(--line)}
+.warn-list{display:flex;flex-direction:column;gap:8px}
+.warn-item{border-left:3px solid var(--warn);padding:6px 10px;background:var(--floor);border-radius:0 8px 8px 0;font-size:13.5px}
+.ok-item{border-left:3px solid var(--ok);padding:6px 10px;background:var(--floor);border-radius:0 8px 8px 0;font-size:13.5px}
+.hint{font-size:13px;color:var(--muted)}
+.note{font-size:12.5px;color:var(--muted);max-width:80ch}
+.kv{display:flex;flex-wrap:wrap;gap:6px}
+.pill.held{background:var(--chip);color:var(--warn);border:1px solid var(--occ)}
+.rot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rot .btn{font-size:16px;padding:4px 12px}
+.rot b{font-family:var(--font-display);font-size:18px;text-transform:uppercase;letter-spacing:.04em}
+.dlg{position:fixed;inset:0;background:var(--scrim);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.dlg-card{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:18px;width:min(420px,100%);max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:14px;box-shadow:0 18px 50px rgba(0,0,0,.25)}
+.dlg-hd{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.drow{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.drow:last-child{border-bottom:0}
+.dhd{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.dctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.dctl label{font-size:12px;color:var(--muted)}
+.dctl input[type=range]{flex:1;min-width:140px;accent-color:var(--accent)}
+.sw{display:flex;gap:6px;width:100%}
+.swatch{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);cursor:pointer}
+.swatch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--paper);font:400 12.5px var(--font-mono);padding:8px 14px;border-radius:8px;max-width:calc(100% - 32px);z-index:11}
+/* SVG styling */
+.rname{font-family:var(--font-display);font-weight:600;font-size:16px;letter-spacing:.05em;text-transform:uppercase;fill:var(--ink)}
+.rsub{font-family:var(--font-body);font-size:12.5px;fill:var(--muted)}
+.rtemp{font-family:var(--font-mono);font-size:13px;fill:var(--ink)}
+.hitroom{cursor:pointer}
+.devg{cursor:pointer}
+.devg:hover circle.base{stroke:var(--accent)}
+.op{cursor:pointer}
+.handle{cursor:grab}
+.handle.drag{cursor:grabbing}
+.spin{animation:spin 1.1s linear infinite;transform-box:fill-box;transform-origin:center}
+.eq{animation:eq .9s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:bottom}
+.eq.b{animation-delay:-.3s}.eq.c{animation-delay:-.6s}
+.pulse{animation:pulse 2.2s ease-out infinite;transform-box:fill-box;transform-origin:center}
+.wave{animation:wave 1.4s ease-in-out infinite}
+.moving{animation:blink .6s ease-in-out infinite alternate}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes eq{from{transform:scaleY(.3)}to{transform:scaleY(1)}}
+@keyframes pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.9);opacity:0}}
+@keyframes wave{0%,100%{opacity:.25}50%{opacity:1}}
+@keyframes blink{from{opacity:1}to{opacity:.45}}
+@media (prefers-reduced-motion: reduce){.spin,.eq,.pulse,.wave,.moving{animation:none}}
+</style>
+
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <h1>Casa</h1>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Ruolo">
+        <button id="role-admin" aria-pressed="true">Amministratore</button>
+        <button id="role-resident" aria-pressed="false">Residente</button>
+      </div>
+      <button class="btn" id="edit-btn">Modifica disposizione</button>
+      <button class="btn" id="undo-btn" hidden title="Annulla (Ctrl/⌘+Z)">↶ Annulla</button>
+      <button class="btn" id="reset-btn" hidden>Ripristina proposta</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" id="tabs"></nav>
+
+  <div class="main">
+    <div class="mapcard">
+      <svg id="map" role="img" aria-label="Mappa schematica della casa, nord in alto"></svg>
+      <svg class="compass" viewBox="-23 -23 46 46" aria-hidden="true">
+        <circle r="21" fill="var(--floor)" stroke="var(--line)"/>
+        <g id="compass-g">
+        <path d="M0 -15 L5 2 L0 -1 L-5 2Z" fill="var(--ink)"/>
+        <path d="M0 15 L5 -2 L0 1 L-5 -2Z" fill="var(--muted)" opacity=".35"/>
+        <text y="-5" x="0" text-anchor="middle" font-family="var(--font-display)" font-weight="600" font-size="9" fill="var(--floor)" dy="1">N</text>
+        </g>
+      </svg>
+      <div class="timebar">
+        <label for="time">Ora simulata</label>
+        <input type="range" id="time" min="300" max="1380" step="15" value="1050">
+        <output id="time-out">17:30</output>
+        <span class="hint">Dati di esempio:</span>
+        <div class="seg" role="group" aria-label="Orientamento delle facciate di esempio">
+          <button id="demo-aligned" aria-pressed="true">Facciate allineate</button>
+          <button id="demo-rotated" aria-pressed="false">Ruotate di 45°</button>
+        </div>
+      </div>
+      <div class="legend" aria-label="Legenda">
+        <span><svg viewBox="0 0 30 16"><line x1="0" y1="8" x2="30" y2="8" stroke="var(--wall)" stroke-width="4"/><rect x="8" y="5" width="14" height="6" fill="var(--paper)"/><line x1="8" y1="8" x2="8" y2="16" stroke="var(--ink)" stroke-width="2"/></svg>Porta</span>
+        <span><svg viewBox="0 0 30 16"><line x1="0" y1="8" x2="30" y2="8" stroke="var(--wall)" stroke-width="4"/><rect x="6" y="5" width="18" height="6" fill="var(--paper)"/><line x1="6" y1="6.5" x2="24" y2="6.5" stroke="var(--glass)" stroke-width="1.4"/><line x1="6" y1="9.5" x2="24" y2="9.5" stroke="var(--glass)" stroke-width="1.4"/></svg>Finestra</span>
+        <span><svg viewBox="0 0 30 16"><rect x="4" y="2" width="16" height="5" fill="var(--cover)"/><line x1="0" y1="10" x2="30" y2="10" stroke="var(--wall)" stroke-width="4"/></svg>Tapparella (quota chiusa)</span>
+        <span><svg viewBox="0 0 30 16"><path d="M5 9 L25 9 L28 1 L2 1Z" fill="var(--awning)"/></svg>Tenda da sole</span>
+        <span><svg viewBox="0 0 30 16"><path d="M6 2 L24 2 L30 16 L0 16Z" fill="var(--sun)" opacity=".6"/></svg>Sole dalla finestra</span>
+        <span><svg viewBox="0 0 30 16"><rect x="1" y="1" width="28" height="14" rx="2" fill="var(--occ)" opacity=".35"/></svg>Stanza occupata</span>
+      </div>
+    </div>
+    <aside class="side" id="side" aria-live="polite"></aside>
+  </div>
+
+  <div class="dlg" id="dlg" hidden>
+    <div class="dlg-card" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+      <div class="dlg-hd"><h2 id="dlg-title" style="margin:0;font-family:var(--font-display);text-transform:uppercase;font-size:22px"></h2><button class="btn" id="dlg-close">Chiudi</button></div>
+      <div id="dlg-body"></div>
+      <p class="hint" style="margin:0">Nel pannello vero qui si apre il dialogo dettagli standard di Home Assistant.</p>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <p class="note">Mockup interattivo. La topologia (stanze e porte) è quella reale della cartella <code>floorplan/</code>; orientamenti, dispositivi, stati e automazioni sono di esempio. La disposizione è calcolata dall'algoritmo proposto (connessioni + orientamento, nord in alto). Le icone sono disegnate a mano: il pannello vero userebbe le icone MDI di Home Assistant.</p>
+</div>
+
+<script>
+// BEGIN-CORE
+const FLOORS=[{id:1,label:'Piano 1',sub:'Appartamento'},{id:0,label:'Piano 0',sub:'Garage'}];
+const ROOMS=[
+  {id:'corridoio',name:'Corridoio',floor:1},
+  {id:'soggiorno',name:'Soggiorno',floor:1},
+  {id:'cucina',name:'Cucina',floor:1},
+  {id:'studio',name:'Studio',floor:1},
+  {id:'camera',name:'Camera',floor:1},
+  {id:'bagno_grande',name:'Bagno grande',floor:1},
+  {id:'bagno_piccolo',name:'Bagno piccolo',floor:1},
+  {id:'ingresso',name:'Ingresso',floor:1},
+  {id:'terrazzo',name:'Terrazzo',floor:1,enclosure:'exterior'},
+  {id:'garage',name:'Garage',floor:0},
+];
+// other defaults to "outside"; orient is optional (compass, north up on the map)
+const OPENINGS=[
+  {id:'d_corr_cam',room:'corridoio',type:'door',other:'camera'},
+  {id:'d_corr_bp',room:'corridoio',type:'door',other:'bagno_piccolo'},
+  {id:'d_corr_cuc',room:'corridoio',type:'door',other:'cucina'},
+  {id:'d_corr_ing',room:'corridoio',type:'door',other:'ingresso'},
+  {id:'d_corr_sogg',room:'corridoio',type:'door',other:'soggiorno'},
+  {id:'d_corr_stu',room:'corridoio',type:'door',other:'studio'},
+  {id:'d_cam_bg',room:'camera',type:'door',other:'bagno_grande'},
+  {id:'d_ing_out',room:'ingresso',type:'door',orient:'W',name:'Porta di casa'},
+  {id:'dw_sogg',room:'soggiorno',type:'door_window',orient:'S',other:'terrazzo'},
+  {id:'w_sogg',room:'soggiorno',type:'window',orient:'W'},
+  {id:'dw_cuc',room:'cucina',type:'door_window',orient:'S',other:'terrazzo'},
+  {id:'dw_stu',room:'studio',type:'door_window',orient:'S',other:'terrazzo'},
+  {id:'w_stu',room:'studio',type:'window',orient:'E'},
+  {id:'w_cam',room:'camera',type:'window',orient:'N'},
+  {id:'w_bg',room:'bagno_grande',type:'window',orient:'N'},
+  {id:'w_bp',room:'bagno_piccolo',type:'window',orient:'E'},
+  {id:'d_gar',room:'garage',type:'door',orient:'N',name:'Basculante'},
+  {id:'w_gar',room:'garage',type:'window',orient:'E'},
+];
+
+const cmp=(a,b)=>a<b?-1:a>b?1:0;
+const UNIT={N:[0,-1],NE:[Math.SQRT1_2,-Math.SQRT1_2],E:[1,0],SE:[Math.SQRT1_2,Math.SQRT1_2],S:[0,1],SW:[-Math.SQRT1_2,Math.SQRT1_2],W:[-1,0],NW:[-Math.SQRT1_2,-Math.SQRT1_2]};
+const AZ={N:0,NE:45,E:90,SE:135,S:180,SW:225,W:270,NW:315};
+const ORDER8=['N','NE','E','SE','S','SW','W','NW'];
+let MAP_UP=0; // compass azimuth drawn at the top of the map (45° steps)
+const relTo=(orient,up)=>ORDER8[(Math.round((AZ[orient]-up)/45)%8+8)%8];
+const rel=orient=>relTo(orient,MAP_UP);
+// Suggested top: the 45° step that puts the most openings on a full side.
+function suggestUp(){let best=0,bc=-1;for(let i=0;i<8;i++){let c=0;for(const o of OPENINGS)if(o.orient&&relTo(o.orient,i*45).length===1)c++;if(c>bc){bc=c;best=i*45}}return best}
+const roomById=Object.fromEntries(ROOMS.map(r=>[r.id,r]));
+const isExterior=id=>roomById[id]?.enclosure==='exterior';
+const otherOf=o=>o.other||'outside';
+const passable=o=>o.type!=='window';
+const facesExterior=o=>{const s=otherOf(o);return s==='outside'||isExterior(s)||isExterior(o.room)};
+
+// Preferred side of a room: sum of the compass vectors of its exterior-facing openings.
+function prefVec(id){let x=0,y=0;for(const o of OPENINGS){if(o.room!==id||!o.orient||!facesExterior(o))continue;const u=UNIT[rel(o.orient)];x+=u[0];y+=u[1]}return[x,y]}
+function interiorRooms(floor){return ROOMS.filter(r=>r.floor===floor&&!isExterior(r.id))}
+function adjacency(floor){
+  const adj=new Map(interiorRooms(floor).map(r=>[r.id,new Set()]));
+  for(const o of OPENINGS){const s=otherOf(o);if(!passable(o)||!adj.has(o.room)||!adj.has(s))continue;adj.get(o.room).add(s);adj.get(s).add(o.room)}
+  return adj;
+}
+const H=q=>q.h||1; // boxes span w×h whole cells
+const spanX=(a,b)=>Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x);
+const spanY=(a,b)=>Math.min(a.y+H(a),b.y+H(b))-Math.max(a.y,b.y);
+function touches(a,b){
+  if(spanY(a,b)>0&&(a.x+a.w===b.x||b.x+b.w===a.x))return true;
+  if(spanX(a,b)>0&&(a.y+H(a)===b.y||b.y+H(b)===a.y))return true;
+  return false;
+}
+function overlaps(a,b){return spanX(a,b)>0&&spanY(a,b)>0}
+function bbox(list){let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(const q of list){x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x+q.w);y1=Math.max(y1,q.y+H(q))}return{x0,y0,x1,y1}}
+
+// Deterministic grid proposal: hub first, BFS order, greedy best cell.
+function proposeLayout(floor){
+  const adj=adjacency(floor);const ids=[...adj.keys()];
+  if(!ids.length)return{};
+  const deg=id=>adj.get(id).size;
+  const width=id=>deg(id)>=5?Math.min(3,Math.ceil(deg(id)/2)):1;
+  const byRank=[...ids].sort((a,b)=>deg(b)-deg(a)||cmp(a,b));
+  const hub=byRank[0];
+  const placed={[hub]:{x:0,y:0,w:width(hub),h:1}};
+  const order=[],seen=new Set([hub]),queue=[hub];
+  while(queue.length){const id=queue.shift();const nb=[...adj.get(id)].filter(n=>!seen.has(n)).sort((a,b)=>deg(b)-deg(a)||cmp(a,b));for(const n of nb){seen.add(n);order.push(n);queue.push(n)}}
+  for(const id of byRank)if(!seen.has(id))order.push(id);
+  const hc=[placed[hub].w/2,0.5];
+  for(const id of order){
+    const w=width(id),cands=new Map();
+    for(const p of Object.values(placed)){
+      for(let x=p.x-w+1;x<=p.x+p.w-1;x++){cands.set(`${x},${p.y-1}`,{x,y:p.y-1,w,h:1});cands.set(`${x},${p.y+H(p)}`,{x,y:p.y+H(p),w,h:1})}
+      for(let y=p.y;y<p.y+H(p);y++){cands.set(`${p.x-w},${y}`,{x:p.x-w,y,w,h:1});cands.set(`${p.x+p.w},${y}`,{x:p.x+p.w,y,w,h:1})}
+    }
+    const bb=bbox(Object.values(placed));const p=prefVec(id);const pl=Math.hypot(p[0],p[1]);
+    let best=null,bestS=Infinity;
+    for(const c of cands.values()){
+      if(Object.values(placed).some(q=>overlaps(c,q)))continue;
+      const cc=[c.x+c.w/2,c.y+H(c)/2],d=[cc[0]-hc[0],cc[1]-hc[1]],dl=Math.hypot(d[0],d[1])||1e-9;
+      let s=0;
+      for(const n of adj.get(id)){const q=placed[n];if(q&&!touches(c,q))s+=3*(Math.abs(cc[0]-(q.x+q.w/2))+Math.abs(cc[1]-(q.y+H(q)/2)))}
+      if(pl>0)s+=2*(1-(p[0]*d[0]+p[1]*d[1])/(pl*dl));
+      s+=0.3*dl;
+      const nb=bbox([...Object.values(placed),c]);s+=0.5*((nb.x1-nb.x0)-(bb.x1-bb.x0)+(nb.y1-nb.y0)-(bb.y1-bb.y0));
+      if(s<bestS-1e-9||(Math.abs(s-bestS)<1e-9&&(c.y<best.y||(c.y===best.y&&c.x<best.x)))){best=c;bestS=s}
+    }
+    placed[id]={...best};
+  }
+  return placed;
+}
+// END-CORE
+
+const CW=200,CH=140,EXT=84,PAD=72,WT=6;
+const SIDE_ANGLE={N:0,E:90,S:180,W:-90};
+const INWARD={N:[0,1],S:[0,-1],W:[1,0],E:[-1,0]};
+const OP_LEN={door:38,window:50,door_window:58};
+const TYPE_NAME={door:'Porta',window:'Finestra',door_window:'Porta-finestra'};
+const ORIENT_NAME={N:'nord',NE:'nord-est',E:'est',SE:'sud-est',S:'sud',SW:'sud-ovest',W:'ovest',NW:'nord-ovest'};
+const roomName=id=>id==='outside'?'esterno':roomById[id]?.name||id;
+function openingName(o){
+  if(o.name)return o.name;
+  const s=otherOf(o);
+  if(s!=='outside'&&!isExterior(s))return `${TYPE_NAME[o.type]} verso ${roomName(s).toLowerCase()}`;
+  return `${TYPE_NAME[o.type]}${o.orient?' '+ORIENT_NAME[o.orient]:''}`;
+}
+function rectsBounds(list){let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;for(const r of list){x0=Math.min(x0,r.x);y0=Math.min(y0,r.y);x1=Math.max(x1,r.x+r.w);y1=Math.max(y1,r.y+r.h)}return{x0,y0,x1,y1}}
+
+function geometry(floor,grid){
+  const rects={};
+  for(const[id,g]of Object.entries(grid))rects[id]={x:g.x*CW,y:g.y*CH,w:g.w*CW,h:H(g)*CH};
+  const ib=rectsBounds(Object.values(rects));
+  for(const r of ROOMS){
+    if(r.floor!==floor||!isExterior(r.id))continue;
+    const conn=OPENINGS.filter(o=>otherOf(o)===r.id&&rects[o.room]);
+    const votes={N:0,E:0,S:0,W:0};for(const o of conn)votes[o.orient?rel(o.orient)[0]:'S']++;
+    const side=conn.length?['S','N','E','W'].sort((a,b)=>votes[b]-votes[a])[0]:'S';
+    const cr=conn.length?conn.map(o=>rects[o.room]):[{x:ib.x0,y:ib.y0,w:CW,h:CH}];
+    const b=rectsBounds(cr);
+    rects[r.id]=side==='S'?{x:b.x0,y:ib.y1,w:b.x1-b.x0,h:EXT}:side==='N'?{x:b.x0,y:ib.y0-EXT,w:b.x1-b.x0,h:EXT}:side==='E'?{x:ib.x1,y:b.y0,w:EXT,h:b.y1-b.y0}:{x:ib.x0-EXT,y:b.y0,w:EXT,h:b.y1-b.y0};
+  }
+  const all=rectsBounds(Object.values(rects));
+  return{rects,all,vb:[all.x0-PAD,all.y0-PAD,all.x1-all.x0+2*PAD,all.y1-all.y0+2*PAD]};
+}
+function sharedEdge(a,b){
+  const e=.5,ox=[Math.max(a.x,b.x),Math.min(a.x+a.w,b.x+b.w)],oy=[Math.max(a.y,b.y),Math.min(a.y+a.h,b.y+b.h)];
+  if(Math.abs(a.y-(b.y+b.h))<e&&ox[1]-ox[0]>1)return{side:'N',lo:ox[0],hi:ox[1]};
+  if(Math.abs(a.y+a.h-b.y)<e&&ox[1]-ox[0]>1)return{side:'S',lo:ox[0],hi:ox[1]};
+  if(Math.abs(a.x-(b.x+b.w))<e&&oy[1]-oy[0]>1)return{side:'W',lo:oy[0],hi:oy[1]};
+  if(Math.abs(a.x+a.w-b.x)<e&&oy[1]-oy[0]>1)return{side:'E',lo:oy[0],hi:oy[1]};
+  return null;
+}
+const sideSpan=(R,s)=>s==='N'||s==='S'?[R.x,R.x+R.w]:[R.y,R.y+R.h];
+function blockedOn(id,R,side,rects){const out=[];for(const[oid,Q]of Object.entries(rects)){if(oid===id||isExterior(oid))continue;const s=sharedEdge(R,Q);if(s&&s.side===side)out.push([s.lo,s.hi,oid])}return out}
+function freeInterval(span,blocked){
+  let free=[[span[0],span[1]]];
+  for(const[lo,hi]of blocked){free=free.flatMap(([a,b])=>{const r=[];if(lo>a)r.push([a,Math.min(b,lo)]);if(hi<b)r.push([Math.max(a,hi),b]);return r.filter(([p,q])=>q-p>40)})}
+  return free.sort((p,q)=>(q[1]-q[0])-(p[1]-p[0]))[0]||null;
+}
+function exteriorSide(o,R,rects){
+  if(o.orient){const ro=rel(o.orient),opts=ro.length===1?[ro]:[ro[0],ro[1]];
+    for(const s of opts)if(freeInterval(sideSpan(R,s),blockedOn(o.room,R,s,rects)))return s;return opts[0]}
+  let best='N',bl=-1;for(const s of['N','E','S','W']){const f=freeInterval(sideSpan(R,s),blockedOn(o.room,R,s,rects));const l=f?f[1]-f[0]:0;if(l>bl){bl=l;best=s}}return best;
+}
+function facing(R,Q){const dx=(Q.x+Q.w/2)-(R.x+R.w/2),dy=(Q.y+Q.h/2)-(R.y+R.h/2);return Math.abs(dx)>Math.abs(dy)?(dx>0?'E':'W'):(dy>0?'S':'N')}
+function placeOpenings(rects){
+  const items=[];
+  for(const o of OPENINGS){
+    const R=rects[o.room];if(!R)continue;
+    const other=otherOf(o),Q=other!=='outside'?rects[other]:null;
+    let side,lo,hi,detached=null,conflict=null;
+    if(Q){const sh=sharedEdge(R,Q);
+      if(sh){side=sh.side;lo=sh.lo;hi=sh.hi}
+      else if(isExterior(other)){side=exteriorSide(o,R,rects);const f=freeInterval(sideSpan(R,side),blockedOn(o.room,R,side,rects));[lo,hi]=f||sideSpan(R,side);detached=other}
+      else{side=facing(R,Q);[lo,hi]=sideSpan(R,side);detached=other}
+    }else{
+      side=exteriorSide(o,R,rects);const bl=blockedOn(o.room,R,side,rects);const f=freeInterval(sideSpan(R,side),bl);
+      if(f)[lo,hi]=f;else{[lo,hi]=sideSpan(R,side);conflict=bl[0]?.[2]||null}
+    }
+    items.push({o,R,side,lo,hi,detached,conflict});
+  }
+  const groups={};
+  for(const it of items){const k=`${it.o.room}|${it.side}|${Math.round(it.lo)}|${Math.round(it.hi)}`;(groups[k]=groups[k]||[]).push(it)}
+  for(const g of Object.values(groups)){
+    g.sort((a,b)=>cmp(a.o.id,b.o.id));
+    g.forEach((it,i)=>{const t=it.lo+(it.hi-it.lo)*(i+1)/(g.length+1),R=it.R;
+      if(it.side==='N'){it.px=t;it.py=R.y}else if(it.side==='S'){it.px=t;it.py=R.y+R.h}else if(it.side==='W'){it.px=R.x;it.py=t}else{it.px=R.x+R.w;it.py=t}
+      it.angle=SIDE_ANGLE[it.side]});
+  }
+  return items;
+}
+
+// ---- Example runtime state ----
+const DEVICES=[
+  {id:'lampada_arco',room:'soggiorno',kind:'light',name:'Lampada ad arco',on:true,bri:210,color:'#ffc27a'},
+  {id:'strip_led',room:'soggiorno',kind:'light',name:'Strip LED',on:true,bri:130,color:'#a98bff'},
+  {id:'tv',room:'soggiorno',kind:'media',name:'TV',on:true},
+  {id:'termostato_soggiorno',room:'soggiorno',kind:'climate',name:'Termostato',cur:21.4,target:21.5,action:'heating'},
+  {id:'tapparella_pf_soggiorno',room:'soggiorno',opening:'dw_sogg',kind:'cover',name:'Tapparella porta-finestra',pos:100},
+  {id:'tenda_terrazzo',room:'soggiorno',opening:'dw_sogg',kind:'awning',name:'Tenda da sole',pos:70},
+  {id:'tapparella_ovest',room:'soggiorno',opening:'w_sogg',kind:'cover',name:'Tapparella finestra ovest',pos:45},
+  {id:'contatto_pf_soggiorno',room:'soggiorno',opening:'dw_sogg',kind:'contact',name:'Contatto porta-finestra',on:false},
+  {id:'luce_cucina',room:'cucina',kind:'light',name:'Luce soffitto',on:false,bri:255,color:'#fff1d6'},
+  {id:'tapparella_cucina',room:'cucina',opening:'dw_cuc',kind:'cover',name:'Tapparella porta-finestra',pos:100},
+  {id:'contatto_pf_cucina',room:'cucina',opening:'dw_cuc',kind:'contact',name:'Contatto porta-finestra',on:true},
+  {id:'lampada_scrivania',room:'studio',kind:'light',name:'Lampada scrivania',on:true,bri:235,color:'#eaf2ff'},
+  {id:'termostato_studio',room:'studio',kind:'climate',name:'Termostato',cur:22.1,target:21,action:'idle'},
+  {id:'tapparella_studio_est',room:'studio',opening:'w_stu',kind:'cover',name:'Tapparella finestra est',pos:30},
+  {id:'tapparella_studio_pf',room:'studio',opening:'dw_stu',kind:'cover',name:'Tapparella porta-finestra',pos:100},
+  {id:'ventilatore_studio',room:'studio',kind:'fan',name:'Ventilatore',on:true},
+  {id:'luce_camera',room:'camera',kind:'light',name:'Plafoniera',on:false,bri:255,color:'#fff1d6'},
+  {id:'tapparella_camera',room:'camera',opening:'w_cam',kind:'cover',name:'Tapparella',pos:0},
+  {id:'termostato_camera',room:'camera',kind:'climate',name:'Termostato',cur:18.6,target:19,action:'idle'},
+  {id:'luce_bagno_grande',room:'bagno_grande',kind:'light',name:'Luce specchio',on:false,bri:255,color:'#fff1d6'},
+  {id:'aspiratore',room:'bagno_grande',kind:'fan',name:'Aspiratore',on:true},
+  {id:'luce_bagno_piccolo',room:'bagno_piccolo',kind:'light',name:'Luce',on:true,bri:190,color:'#fff4e0'},
+  {id:'faretti_corridoio_1',room:'corridoio',kind:'light',name:'Faretto 1',on:true,bri:90,color:'#ffe2b8'},
+  {id:'faretti_corridoio_2',room:'corridoio',kind:'light',name:'Faretto 2',on:false,bri:90,color:'#ffe2b8'},
+  {id:'faretti_corridoio_3',room:'corridoio',kind:'light',name:'Faretto 3',on:false,bri:90,color:'#ffe2b8'},
+  {id:'movimento_corridoio',room:'corridoio',kind:'motion',name:'Sensore movimento',on:true},
+  {id:'contatto_porta_casa',room:'ingresso',opening:'d_ing_out',kind:'contact',name:'Contatto porta di casa',on:false},
+  {id:'serratura',room:'ingresso',kind:'lock',name:'Serratura',on:true},
+  {id:'luce_ingresso',room:'ingresso',kind:'light',name:'Luce',on:false,bri:255,color:'#fff1d6'},
+  {id:'luce_terrazzo',room:'terrazzo',kind:'light',name:'Lanterne',on:false,bri:200,color:'#ffcf8a'},
+  {id:'basculante',room:'garage',opening:'d_gar',kind:'cover',name:'Basculante',pos:0,secure:true},
+  {id:'luce_garage',room:'garage',kind:'light',name:'Neon',on:false,bri:255,color:'#f4fbff'},
+];
+const ROOM_STATE={soggiorno:{occ:'on',act:['Relax']},studio:{occ:'on',act:['Lavoro']},cucina:{occ:'off'},camera:{occ:'off'},bagno_grande:{occ:'off'},bagno_piccolo:{occ:'unknown'},corridoio:{occ:'off'},ingresso:{occ:'off'},terrazzo:{occ:'off'},garage:{occ:'off'}};
+const AUTOMATIONS=[
+  {room:'soggiorno',name:'Luci serali',status:'active',controls:['lampada_arco','strip_led'],why:'Fuori si fa buio e il soggiorno è occupato.',code:'reaction lighting.evening · lux_bucket=dark ∧ room_occupancy@soggiorno=on'},
+  {room:'studio',name:'Ombreggiamento studio',status:'active',controls:['tapparella_studio_est'],why:'Il sole batte sulla finestra est mentre stai lavorando: tapparella al 30%.',code:'reaction cover.solar_shading · activity.working@studio=on · exposure E'},
+  {room:'camera',name:'Pre-riscaldamento notte',status:'blocked',why:'Qualcuno ha regolato il termostato a mano. Heima riprende alle 23:00.',code:'blocked: manual_hold_active · manual_hold.heating@room:camera · until 23:00'},
+  {room:'cucina',name:'Avviso finestra aperta',status:'active',why:'La porta-finestra è aperta da 25 minuti con il riscaldamento acceso.',code:'reaction notify.open_opening · dw_cuc open 25m ∧ heating active'},
+];
+const DOMAIN={light:'light',cover:'cover',awning:'cover',climate:'climate',fan:'fan',media:'media_player',contact:'binary_sensor',motion:'binary_sensor',lock:'lock'};
+
+const state={floor:1,role:'admin',edit:false,selected:null,minutes:1050,layout:{},proposal:{},upMode:'auto',demoRotated:false,warnings:[]};
+MAP_UP=suggestUp();
+for(const f of FLOORS){state.proposal[f.id]=proposeLayout(f.id);state.layout[f.id]=JSON.parse(JSON.stringify(state.proposal[f.id]))}
+
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const $=id=>document.getElementById(id);
+
+function sun(minutes){
+  const t=minutes/60;
+  const az=90+(t-6)*15;
+  const el=60*Math.sin(Math.PI*(t-6)/12);
+  let dark=0;
+  if(t<5.5||t>20)dark=1;else if(t<7)dark=(7-t)/1.5;else if(t>18.5)dark=(t-18.5)/1.5;
+  return{az,el:Math.max(0,el),up:el>1.5,dark:Math.min(1,Math.max(0,dark))};
+}
+
+// ---- Glyphs (local frame: x along the wall, -y outside, +y inside) ----
+function openingSVG(it,sel){
+  const o=it.o,L=OP_LEN[o.type],h=L/2;
+  const devs=DEVICES.filter(d=>d.opening===o.id);
+  const contact=devs.find(d=>d.kind==='contact'),cover=devs.find(d=>d.kind==='cover'),awning=devs.find(d=>d.kind==='awning');
+  const open=contact?contact.on:false;
+  let s=`<g transform="translate(${it.px} ${it.py}) rotate(${it.angle})" class="op" data-op="${o.id}">`;
+  s+=`<rect x="${-h}" y="${-WT}" width="${L}" height="${WT*2}" fill="var(--floor)"/>`;
+  s+=`<line x1="${-h}" y1="${-WT}" x2="${-h}" y2="${WT}" stroke="var(--wall)" stroke-width="2"/><line x1="${h}" y1="${-WT}" x2="${h}" y2="${WT}" stroke="var(--wall)" stroke-width="2"/>`;
+  const glassy=o.type!=='door';
+  if(glassy&&!(o.type==='window'&&open)){
+    s+=`<line x1="${-h}" y1="-1.8" x2="${h}" y2="-1.8" stroke="var(--glass)" stroke-width="1.6"/><line x1="${-h}" y1="1.8" x2="${h}" y2="1.8" stroke="var(--glass)" stroke-width="1.6"/>`;
+  }
+  if(o.type==='window'&&open){
+    const a=40*Math.PI/180;
+    s+=`<line x1="${-h}" y1="0" x2="${-h+h*Math.cos(a)}" y2="${h*Math.sin(a)}" stroke="var(--warn)" stroke-width="2.4"/><line x1="${h}" y1="0" x2="${h-h*Math.cos(a)}" y2="${h*Math.sin(a)}" stroke="var(--warn)" stroke-width="2.4"/>`;
+  }
+  if(o.type==='door'||o.type==='door_window'){
+    const ang=contact?(open?80:0):90,a=ang*Math.PI/180;
+    const tx=-h+L*Math.cos(a),ty=L*Math.sin(a);
+    const col=open?'var(--warn)':(o.type==='door_window'?'var(--glass)':'var(--ink)');
+    if(ang>0)s+=`<path d="M${h} 0 A${L} ${L} 0 0 1 ${tx.toFixed(1)} ${ty.toFixed(1)}" fill="none" stroke="var(--muted)" stroke-width="1" stroke-dasharray="3 3" opacity=".7"/>`;
+    s+=`<line x1="${-h}" y1="0" x2="${tx.toFixed(1)}" y2="${ty.toFixed(1)}" stroke="${col}" stroke-width="${ang>0?2.6:3.2}" stroke-linecap="round"/>`;
+  }
+  if(cover){
+    const f=1-cover.pos/100;
+    if(f>0.01){
+      const w=L*f;let slats='';for(let x=-h+4;x<-h+w;x+=5)slats+=`<line x1="${x}" y1="${-WT-7}" x2="${x}" y2="${-WT-2}" stroke="var(--floor)" stroke-width=".8" opacity=".6"/>`;
+      s+=`<g class="${cover.moving?'moving':''}"><rect x="${-h}" y="${-WT-7}" width="${w.toFixed(1)}" height="5" fill="var(--cover)"/>${slats}</g>`;
+    }else if(cover.moving){s+=`<rect x="${-h}" y="${-WT-7}" width="3" height="5" fill="var(--cover)" class="moving"/>`}
+  }
+  if(awning&&awning.pos>0){
+    const D=34*awning.pos/100,y0=-WT-9;
+    s+=`<path d="M${-h-4} ${y0} L${h+4} ${y0} L${h+9} ${y0-D} L${-h-9} ${y0-D}Z" fill="url(#stripes)" stroke="var(--awning)" stroke-width="1.2" class="${awning.moving?'moving':''}"/>`;
+  }
+  s+=`<rect x="${-h-4}" y="-16" width="${L+8}" height="32" fill="transparent"/>`;
+  return s+'</g>';
+}
+const ICON={
+  light:(on,c)=>`${on?`<g stroke="${c}" stroke-width="1.4" stroke-linecap="round"><line x1="-9" y1="-3" x2="-11" y2="-4"/><line x1="9" y1="-3" x2="11" y2="-4"/><line x1="0" y1="-12" x2="0" y2="-14"/><line x1="-6.5" y1="-9.5" x2="-8" y2="-11"/><line x1="6.5" y1="-9.5" x2="8" y2="-11"/></g>`:''}<circle cy="-2.5" r="5.6" fill="${on?c:'none'}" stroke="${on?'var(--ink)':'var(--muted)'}" stroke-width="1.3"/><rect x="-2.8" y="3" width="5.6" height="3.6" rx="1" fill="${on?'var(--ink)':'none'}" stroke="${on?'var(--ink)':'var(--muted)'}" stroke-width="1.1"/>`,
+  fan:on=>`<g class="${on?'spin':''}">${[0,120,240].map(r=>`<path transform="rotate(${r})" d="M0 0C-3-3-3-8 1-8.5C4-8.8 4-4 0 0Z" fill="${on?'var(--accent)':'none'}" stroke="${on?'var(--accent)':'var(--muted)'}" stroke-width="1.1"/>`).join('')}</g><circle r="1.8" fill="var(--ink)"/>`,
+  climate:(on,_,d)=>{const c=d.action==='heating'?'var(--heat)':d.action==='cooling'?'var(--cool)':'var(--muted)';return`<rect x="-2.4" y="-9" width="4.8" height="11" rx="2.4" fill="none" stroke="${c}" stroke-width="1.3"/><circle cy="4.6" r="3.8" fill="${c}"/><line x1="0" y1="-5" x2="0" y2="3" stroke="${c}" stroke-width="2"/>`},
+  media:on=>`<rect x="-8" y="-7" width="16" height="11" rx="1.6" fill="none" stroke="${on?'var(--ink)':'var(--muted)'}" stroke-width="1.3"/><line x1="-4" y1="7" x2="4" y2="7" stroke="var(--muted)" stroke-width="1.3"/>${on?`<rect class="eq" x="-5" y="-5" width="2.4" height="7" fill="var(--accent)"/><rect class="eq b" x="-1.2" y="-5" width="2.4" height="7" fill="var(--accent)"/><rect class="eq c" x="2.6" y="-5" width="2.4" height="7" fill="var(--accent)"/>`:''}`,
+  motion:on=>`<circle r="2.4" fill="${on?'var(--accent)':'var(--muted)'}"/><path class="${on?'wave':''}" d="M5-5a7 7 0 0 1 0 10M-5-5a7 7 0 0 0 0 10" fill="none" stroke="${on?'var(--accent)':'var(--muted)'}" stroke-width="1.4"/><path class="${on?'wave':''}" style="animation-delay:-.5s" d="M8.5-8.5a12 12 0 0 1 0 17M-8.5-8.5a12 12 0 0 0 0 17" fill="none" stroke="${on?'var(--accent)':'var(--muted)'}" stroke-width="1.2" opacity=".7"/>`,
+  lock:on=>{const c=on?'var(--ok)':'var(--warn)';return`<path d="${on?'M-4-2v-3a4 4 0 0 1 8 0v3':'M-4-2v-3a4 4 0 0 1 8 0'}" fill="none" stroke="${c}" stroke-width="1.6"/><rect x="-6" y="-2" width="12" height="9" rx="1.6" fill="${c}"/>`},
+};
+const KIND_ORDER=['light','climate','fan','media','motion','lock'];
+
+function render(){
+  const floor=state.floor,grid=state.layout[floor];
+  const geo=geometry(floor,grid),rects=geo.rects,items=placeOpenings(rects);
+  const sn=sun(state.minutes);
+  const svg=$('map');
+  svg.setAttribute('viewBox',geo.vb.join(' '));
+  let defs=`<pattern id="stripes" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(90)"><rect width="8" height="8" fill="var(--awning2)"/><rect width="4" height="8" fill="var(--awning)"/></pattern>
+  <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="var(--muted)" stroke-width="1.2" opacity=".35"/></pattern>
+  <pattern id="dots" width="${CW/2}" height="${CH/2}" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r="2" fill="var(--muted)" opacity=".4"/></pattern>`;
+  let base='',tint='',night='',rays='',glow='',walls='',ops='',conns='',labels='',icons='',hits='',badges='',handles='';
+  const ids=Object.keys(rects);
+  for(const id of ids){
+    const R=rects[id],ext=isExterior(id),st=ROOM_STATE[id]||{};
+    defs+=`<clipPath id="clip-${id}"><rect x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}"/></clipPath>`;
+    base+=`<rect x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}" fill="${ext?'var(--exterior)':'var(--floor)'}"/>`;
+    if(st.occ==='on')tint+=`<rect x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}" fill="var(--occ)" opacity=".2"/>`;
+    if(st.occ==='unknown')tint+=`<rect x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}" fill="url(#hatch)"/>`;
+    if(sn.dark>0)night+=`<rect x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}" fill="var(--night)" style="opacity:calc(var(--night-max) * ${sn.dark.toFixed(2)})"/>`;
+    const lights=DEVICES.filter(d=>d.room===id&&d.kind==='light'&&d.on);
+    if(lights.length){
+      const bri=Math.min(1,lights.reduce((a,d)=>a+d.bri,0)/255/Math.max(1,lights.length)*(0.75+0.25*lights.length));
+      lights.forEach((d,i)=>{
+        const gid=`glow-${id}-${i}`,cx=R.x+R.w*(lights.length>1?(i+1)/(lights.length+1):.5),cy=R.y+R.h*.55;
+        defs+=`<radialGradient id="${gid}" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${Math.max(R.w,R.h)*.62}"><stop offset="0" stop-color="${d.color}" stop-opacity="${(0.32+0.45*sn.dark)*bri}"/><stop offset="1" stop-color="${d.color}" stop-opacity="0"/></radialGradient>`;
+        glow+=`<rect x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}" fill="url(#${gid})" clip-path="url(#clip-${id})"/>`;
+      });
+    }
+    walls+=ext?`<rect x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}" fill="none" stroke="var(--wall)" stroke-width="1.5" stroke-dasharray="6 5" opacity=".7"/>`
+              :`<rect x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}" fill="none" stroke="var(--wall)" stroke-width="${WT}" stroke-linejoin="miter"/>`;
+    if(state.selected===id)walls+=`<rect x="${R.x+7}" y="${R.y+7}" width="${R.w-14}" height="${R.h-14}" fill="none" stroke="var(--accent)" stroke-width="2.5" rx="4"/>`;
+    // labels
+    const r=roomById[id];
+    labels+=`<text class="rname" x="${R.x+16}" y="${R.y+28}">${esc(r.name)}</text>`;
+    if(!ext){
+      const occTxt=st.occ==='on'?'Occupata':st.occ==='unknown'?(state.role==='admin'?'Sensore non disponibile':'Stato sconosciuto'):'Libera';
+      const dotCol=st.occ==='on'?'var(--occ)':st.occ==='unknown'?'var(--muted)':'var(--line)';
+      labels+=`<circle cx="${R.x+20}" cy="${R.y+43}" r="4" fill="${dotCol}" stroke="var(--muted)" stroke-width=".6"/><text class="rsub" x="${R.x+29}" y="${R.y+47}">${occTxt}</text>`;
+      (st.act||[]).forEach((a,i)=>{const w=a.length*7+16;labels+=`<g transform="translate(${R.x+16+i*(w+6)} ${R.y+56})"><rect width="${w}" height="18" rx="9" fill="var(--accent-soft)"/><text x="${w/2}" y="13" text-anchor="middle" font-family="var(--font-body)" font-weight="600" font-size="11" fill="var(--accent)">${esc(a)}</text></g>`});
+    }
+    const clim=DEVICES.find(d=>d.room===id&&d.kind==='climate');
+    if(clim){const c=clim.action==='heating'?'var(--heat)':clim.action==='cooling'?'var(--cool)':'var(--muted)';
+      labels+=`<text class="rtemp" x="${R.x+R.w-16}" y="${R.y+28}" text-anchor="end">${clim.cur.toFixed(1)}°</text>`;
+      if(clim.action!=='idle')labels+=`<circle cx="${R.x+R.w-16}" cy="${R.y+38}" r="3" fill="${c}" class="${clim.action==='heating'?'wave':''}"/>`;}
+    // hit area
+    hits+=`<rect class="hitroom" data-room="${id}" x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}" fill="transparent" tabindex="0" role="button" aria-label="${esc(r.name)}"/>`;
+    // device chips grouped by kind
+    const groups=KIND_ORDER.map(k=>[k,DEVICES.filter(d=>d.room===id&&d.kind===k&&!d.opening)]).filter(([,l])=>l.length);
+    groups.forEach(([k,list],i)=>{
+      const cx=R.x+30+i*34,cy=R.y+R.h-26,anyOn=list.some(d=>d.on||(k==='climate'&&d.action!=='idle'));
+      const lead=list.find(d=>d.on)||list[0];
+      icons+=`<g class="devg" data-kind="${k}" data-room="${id}" transform="translate(${cx} ${cy})"><circle class="base" r="14" fill="var(--chip)" stroke="${anyOn?'var(--accent)':'var(--line)'}" stroke-width="${anyOn?1.6:1}"/>${ICON[k](lead.on,lead.color,lead)}`;
+      if(list.length>1)icons+=`<g transform="translate(11 -11)"><circle r="7.5" fill="var(--ink)"/><text y="3.6" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--paper)">${list.filter(d=>d.on).length}/${list.length}</text></g>`;
+      icons+='</g>';
+    });
+    // automation badge
+    const autos=AUTOMATIONS.filter(a=>a.room===id);
+    if(autos.length){
+      const blocked=autos.some(a=>a.status!=='active'),held=autos.some(a=>a.status==='held'),bx=R.x+R.w-24,by=R.y+R.h-26;
+      badges+=`<g class="devg" data-auto="${id}" transform="translate(${bx} ${by})">${blocked?'':`<circle class="pulse" r="11" fill="none" stroke="var(--accent)" stroke-width="2"/>`}<circle r="11" fill="${held?'var(--occ)':blocked?'var(--muted)':'var(--accent)'}"/>${blocked?'<rect x="-4" y="-5" width="2.6" height="10" fill="var(--floor)"/><rect x="1.4" y="-5" width="2.6" height="10" fill="var(--floor)"/>':'<path d="M1.5-7 L-4.5 1 H-0.5 L-1.5 7 L4.5-1 H0.5Z" fill="var(--floor)"/>'}<title>${esc(autos.map(a=>a.name).join(', '))}</title></g>`;
+    }
+    if(state.edit&&!ext){
+      handles+=`<rect class="handle" data-handle="${id}" x="${R.x+4}" y="${R.y+4}" width="${R.w-8}" height="${R.h-8}" rx="6" fill="var(--accent)" fill-opacity=".08" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="7 5"/>`;
+      handles+=`<rect data-resize="${id}" data-dir="e" x="${R.x+R.w-11}" y="${R.y+R.h/2-16}" width="8" height="32" rx="3" fill="var(--accent)" style="cursor:ew-resize"/>`;
+      handles+=`<rect data-resize="${id}" data-dir="s" x="${R.x+R.w/2-16}" y="${R.y+R.h-11}" width="32" height="8" rx="3" fill="var(--accent)" style="cursor:ns-resize"/>`;
+      handles+=`<path data-resize="${id}" data-dir="se" d="M${R.x+R.w-4} ${R.y+R.h-22} L${R.x+R.w-4} ${R.y+R.h-4} L${R.x+R.w-22} ${R.y+R.h-4}Z" fill="var(--accent)" style="cursor:nwse-resize"/>`;
+    }
+  }
+  // sun rays
+  if(sn.up){
+    const saz=(sn.az-MAP_UP)*Math.PI/180,sx=Math.sin(saz),sy=-Math.cos(saz),dx=-sx,dy=-sy;
+    const len=Math.max(26,Math.min(150,22/Math.tan(sn.el*Math.PI/180)));
+    for(const it of items){
+      const o=it.o;if(o.type==='door'||!o.orient||!facesExterior(o)||it.conflict)continue;
+      let diff=Math.abs(((sn.az-AZ[o.orient])%360+540)%360-180);if(diff>80)continue;
+      const inw=INWARD[it.side];if(dx*inw[0]+dy*inw[1]<=0.05)continue;
+      const cover=DEVICES.find(d=>d.opening===o.id&&d.kind==='cover');const awn=DEVICES.find(d=>d.opening===o.id&&d.kind==='awning');
+      let k=Math.cos(diff*Math.PI/180)*Math.min(1,sn.el/12)*(cover?cover.pos/100:1)*(awn?1-0.6*awn.pos/100:1);
+      if(k<0.04)continue;
+      const h=OP_LEN[o.type]/2,along=it.side==='N'||it.side==='S'?[1,0]:[0,1];
+      const A=[it.px-along[0]*h,it.py-along[1]*h],B=[it.px+along[0]*h,it.py+along[1]*h];
+      const gid=`sun-${o.id}`,mx=it.px,my=it.py;
+      defs+=`<linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="${mx}" y1="${my}" x2="${mx+dx*len}" y2="${my+dy*len}"><stop offset="0" stop-color="var(--sun)" stop-opacity="${(0.75*k).toFixed(2)}"/><stop offset="1" stop-color="var(--sun)" stop-opacity="0"/></linearGradient>`;
+      rays+=`<path d="M${A[0]} ${A[1]} L${B[0]} ${B[1]} L${B[0]+dx*len} ${B[1]+dy*len} L${A[0]+dx*len} ${A[1]+dy*len}Z" fill="url(#${gid})" clip-path="url(#clip-${o.room})"/>`;
+    }
+  }
+  // openings + detached connectors
+  const warnings=[];
+  for(const it of items){
+    ops+=openingSVG(it);
+    if(it.detached){
+      const Q=rects[it.detached];const tx=Math.max(Q.x,Math.min(it.px,Q.x+Q.w)),ty=Math.max(Q.y,Math.min(it.py,Q.y+Q.h));
+      conns+=`<line x1="${it.px}" y1="${it.py}" x2="${tx}" y2="${ty}" stroke="${state.edit?'var(--warn)':'var(--muted)'}" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/>`;
+      warnings.push(`${openingName(it.o)} (${roomName(it.o.room)}): ${roomName(it.o.room)} e ${roomName(it.detached)} non sono vicine sulla mappa.`);
+    }
+    if(it.conflict)warnings.push(`${openingName(it.o)} di ${roomName(it.o.room)}: è orientata a ${ORIENT_NAME[it.o.orient]}, ma quel lato confina con ${roomName(it.conflict)}. Sposta la stanza o controlla l'orientamento.`);
+  }
+  // sun marker on the margin
+  let sunMark='';
+  if(sn.up){const b=geo.all,cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2,saz=(sn.az-MAP_UP)*Math.PI/180,sx=Math.sin(saz),sy=-Math.cos(saz);
+    const hw=(b.x1-b.x0)/2+PAD*.55,hh=(b.y1-b.y0)/2+PAD*.55,t=Math.min(Math.abs(sx)>1e-6?hw/Math.abs(sx):1e9,Math.abs(sy)>1e-6?hh/Math.abs(sy):1e9);
+    const px=cx+sx*t,py=cy+sy*t;
+    sunMark=`<g transform="translate(${px} ${py})" aria-hidden="true"><circle r="15" fill="var(--sun)" opacity=".25"/><circle r="8" fill="var(--sun)"/></g>`;}
+  const vb=geo.vb;
+  const grid_bg=state.edit?`<rect x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}" fill="url(#dots)"/>`:'';
+  svg.innerHTML=`<defs>${defs}</defs>${grid_bg}${base}${tint}${night}${rays}${glow}${walls}${conns}${ops}${labels}${hits}${icons}${badges}${handles}${sunMark}`;
+  state.warnings=warnings;
+  renderSide();renderChrome();
+}
+
+// ---- Chrome ----
+function renderChrome(){
+  const occ=ROOMS.filter(r=>ROOM_STATE[r.id]?.occ==='on');
+  const active=AUTOMATIONS.filter(a=>a.status==='active').length;
+  $('chips').innerHTML=`<span class="chip"><span class="dot"></span>Qualcuno è in casa · ${occ.length} stanze occupate</span><span class="chip todo"><span class="dot"></span>${state.role==='admin'?`Automazioni: ${active} attive, ${AUTOMATIONS.length-active} ferme`:'Da fare: 1 richiesta'}</span>`;
+  $('compass-g').setAttribute('transform',`rotate(${-MAP_UP})`);
+  $('demo-aligned').setAttribute('aria-pressed',!state.demoRotated);
+  $('demo-rotated').setAttribute('aria-pressed',!!state.demoRotated);
+  $('role-admin').setAttribute('aria-pressed',state.role==='admin');
+  $('role-resident').setAttribute('aria-pressed',state.role==='resident');
+  $('edit-btn').hidden=state.role!=='admin';
+  $('edit-btn').textContent=state.edit?'Fine modifica':'Modifica disposizione';
+  $('edit-btn').classList.toggle('primary',state.edit);
+  $('reset-btn').hidden=!state.edit;
+  $('undo-btn').hidden=!state.edit;
+  $('undo-btn').disabled=!undoStack.length;
+  $('tabs').innerHTML=FLOORS.map(f=>`<button class="tab" role="tab" data-floor="${f.id}" aria-selected="${f.id===state.floor}">${f.label}<small>${f.sub}</small></button>`).join('');
+  const m=state.minutes;$('time-out').textContent=`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
+}
+function devState(d){
+  switch(d.kind){
+    case'light':return d.on?`Accesa · ${Math.round(d.bri/2.55)}%`:'Spenta';
+    case'cover':return d.moving?(d.moving==='opening'?'In apertura…':'In chiusura…'):d.pos===0?'Chiusa':d.pos===100?'Aperta':`Aperta al ${d.pos}%`;
+    case'awning':return d.moving?'In movimento…':d.pos===0?'Ritirata':`Estesa al ${d.pos}%`;
+    case'climate':return`${d.cur.toFixed(1)}° → ${d.target.toFixed(1)}° · ${d.action==='heating'?'scalda':d.action==='cooling'?'raffresca':'in attesa'}`;
+    case'fan':return d.on?'Acceso':'Spento';
+    case'media':return d.on?'In riproduzione':'Spento';
+    case'contact':return d.on?'Aperta':'Chiusa';
+    case'motion':return d.on?'Movimento rilevato':'Nessun movimento';
+    case'lock':return d.on?'Chiusa a chiave':'Aperta';
+  }
+}
+function actionLabel(d){
+  switch(d.kind){case'light':case'fan':case'media':return d.on?'Spegni':'Accendi';case'cover':return d.secure?'Dettagli':d.pos>50?'Chiudi':'Apri';case'awning':return d.pos>0?'Ritira':'Estendi';case'contact':case'motion':return'Simula';case'lock':case'climate':return'Dettagli';}
+}
+function autoHTML(a){
+  const label=a.status==='active'?'Attiva':a.status==='held'?'In pausa':'Bloccata',cls=a.status==='active'?'on':a.status==='held'?'held':'off';
+  const why=a.status==='held'?a.heldWhy:a.why,code=a.status==='held'?a.heldCode:a.code;
+  return`<div class="auto"><div class="hd"><span class="pill ${cls}">${label}</span>${esc(a.name)}</div><div>${esc(why)}</div>${state.role==='admin'?`<div class="code">${esc(code)}</div>`:''}</div>`;
+}
+const upLabel=()=>{const n=ORIENT_NAME[ORDER8[MAP_UP/45]];return n.charAt(0).toUpperCase()+n.slice(1)};
+function renderSide(){
+  const side=$('side');const admin=state.role==='admin';
+  if(state.edit){
+    const w=state.warnings||[];
+    const sug=suggestUp(),sugName=ORIENT_NAME[ORDER8[sug/45]];
+    side.innerHTML=`<div><h2>Disposizione</h2><p class="hint">Trascina una stanza per spostarla e le maniglie su bordo destro, bordo inferiore e angolo per ridimensionarla (fino a 4×3 celle): tutto si aggancia alla griglia. Le porte si spostano sul muro condiviso e le finestre restano sul loro lato cardinale. Le posizioni sono solo presentazione: stanze, porte e orientamenti si modificano in Casa.</p></div>
+      <div><h3>In alto sulla mappa</h3><div class="rot"><button class="btn" data-rot="-45" aria-label="Ruota di 45° in senso antiorario">⟲</button><b>${upLabel()}</b><span class="pill ${state.upMode==='auto'?'on':'held'}">${state.upMode==='auto'?'Suggerito':'Scelto da te'}</span><button class="btn" data-rot="45" aria-label="Ruota di 45° in senso orario">⟳</button></div>
+      ${state.upMode==='manual'?`<p style="margin:8px 0 0"><button class="btn" data-rot-auto>Usa il suggerito (${sugName})</button></p>`:''}
+      <p class="hint" style="margin:8px 0 0">Il suggerito mette il maggior numero di finestre su un lato pieno. Ruotare ricalcola la proposta di disposizione.</p></div>
+      <div><h3>Controlli della mappa</h3><div class="warn-list">${w.length?w.map(x=>`<div class="warn-item">${esc(x)}</div>`).join(''):'<div class="ok-item">Ogni porta collega stanze vicine e ogni finestra dà sull\'esterno.</div>'}</div></div>`;
+    return;
+  }
+  if(!state.selected){
+    const occ=ROOMS.filter(r=>ROOM_STATE[r.id]?.occ==='on').map(r=>r.name);
+    side.innerHTML=`<div><h2>Adesso in casa</h2><p class="hint">Tocca un'icona per accendere o spegnere, una finestra per aprire o chiudere la tapparella. Tieni premuto (o tasto destro) per i dettagli. Serrature, basculante e clima aprono sempre i dettagli. Tocca una stanza per il riepilogo.</p></div>
+      <div><h3>Presenza</h3><div class="kv"><span class="chip"><span class="dot"></span>${occ.join(', ')}</span></div></div>
+      <div><h3>Automazioni</h3><div class="rows" style="gap:8px">${AUTOMATIONS.map(autoHTML).join('')}</div></div>
+      ${admin&&state.warnings.length?`<div><h3>Mappa</h3><div class="warn-list">${state.warnings.map(x=>`<div class="warn-item">${esc(x)}</div>`).join('')}</div></div>`:''}`;
+    return;
+  }
+  const id=state.selected,r=roomById[id],st=ROOM_STATE[id]||{};
+  const devs=DEVICES.filter(d=>d.room===id);
+  const ops=OPENINGS.filter(o=>o.room===id||otherOf(o)===id);
+  const autos=AUTOMATIONS.filter(a=>a.room===id);
+  const occTxt=st.occ==='on'?'Occupata':st.occ==='unknown'?(admin?'Sensore di presenza non disponibile':'Stato sconosciuto'):'Libera';
+  side.innerHTML=`<div><h2>${esc(r.name)}</h2><div class="kv" style="margin-top:6px"><span class="chip">${occTxt}</span>${(st.act||[]).map(a=>`<span class="chip">${esc(a)}</span>`).join('')}${isExterior(id)?'<span class="chip">Esterno</span>':''}</div></div>
+    ${autos.length?`<div><h3>Automazioni</h3><div class="rows" style="gap:8px">${autos.map(autoHTML).join('')}</div></div>`:''}
+    <div><h3>Dispositivi</h3><div class="rows">${devs.map(d=>`<div class="row"><div class="nm">${esc(d.name)}${d.opening?` <span class="st">· ${esc(openingName(OPENINGS.find(o=>o.id===d.opening)))}</span>`:''}${admin?`<br><code>${DOMAIN[d.kind]}.${d.id}</code>`:''}</div><button class="btn" data-sim="${d.id}">${actionLabel(d)}</button><div class="st" style="grid-column:1/-1">${devState(d)}</div></div>`).join('')||'<p class="hint">Nessun dispositivo.</p>'}</div></div>
+    <div><h3>Aperture</h3><div class="rows">${ops.map(o=>`<div class="row"><div class="nm">${esc(openingName(o))}</div><div class="st">${o.room===id?(otherOf(o)==='outside'?'esterno':'verso '+esc(roomName(otherOf(o)).toLowerCase())):'da '+esc(roomName(o.room).toLowerCase())}</div></div>`).join('')}</div></div>
+    ${admin?'<p class="hint">Modifica stanza, aperture e orientamenti nella sezione Casa.</p>':''}
+    <button class="btn" data-close>Torna alla panoramica</button>`;
+}
+
+// ---- Commands: the panel calls HA services as the signed-in user; Heima's core is not involved ----
+function toast(msg){const t=$('toast');t.textContent=msg;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>{t.hidden=true},2800)}
+function manualCommand(list,service,apply){
+  apply();
+  toast(`${service} → ${list.map(d=>DOMAIN[d.kind]+'.'+d.id).join(', ')} · come utente HA`);
+  for(const a of AUTOMATIONS){
+    if(a.status!=='active'||!a.controls)continue;
+    const hit=list.filter(d=>a.controls.includes(d.id));if(!hit.length)continue;
+    a.status='held';
+    a.heldWhy=`Hai cambiato tu ${hit.length>1?'questi dispositivi':hit[0].name.toLowerCase()}: Heima smette di gestirli per ora.`;
+    a.heldCode=`divergence hold · manual change on ${hit.map(d=>DOMAIN[d.kind]+'.'+d.id).join(', ')}`;
+  }
+  render();
+}
+function coverCmd(d,target){manualCommand([d],`cover.${target>d.pos?'open':'close'}_cover`,()=>animate(d,target))}
+const TAP_TOGGLE=new Set(['light','fan','media']);
+const KIND_NAME={light:'Luci',fan:'Ventilazione',media:'Media',climate:'Clima',motion:'Movimento',lock:'Serratura'};
+function tapGroup(room,kind){
+  const list=DEVICES.filter(d=>d.room===room&&d.kind===kind&&!d.opening);
+  if(!TAP_TOGGLE.has(kind)){openDialog({room,kind});return}
+  const any=list.some(d=>d.on);
+  manualCommand(list,`${DOMAIN[kind]}.turn_${any?'off':'on'}`,()=>list.forEach(d=>{d.on=!any}));
+}
+function tapOpening(opId){
+  const cover=DEVICES.find(d=>d.opening===opId&&d.kind==='cover');
+  if(cover&&!cover.secure){coverCmd(cover,cover.pos>50?0:100);return}
+  openDialog({op:opId});
+}
+function sideCommand(d){
+  switch(d.kind){
+    case'light':case'fan':case'media':manualCommand([d],`${DOMAIN[d.kind]}.turn_${d.on?'off':'on'}`,()=>{d.on=!d.on});break;
+    case'cover':if(d.secure)openDialog({op:d.opening});else coverCmd(d,d.pos>50?0:100);break;
+    case'awning':coverCmd(d,d.pos>0?0:80);break;
+    case'lock':case'climate':openDialog({room:d.room,kind:d.kind});break;
+    default:d.on=!d.on;render();
+  }
+}
+// ---- Details dialog (stands in for HA's more-info) ----
+let dlgCtx=null;
+const SWATCHES=['#ffc27a','#fff1d6','#eaf2ff','#a98bff','#7fd6c2'];
+const dlgDevices=c=>c.op?DEVICES.filter(d=>d.opening===c.op):DEVICES.filter(d=>d.room===c.room&&d.kind===c.kind&&!d.opening);
+function openDialog(ctx){dlgCtx=ctx;renderDialog();$('dlg').hidden=false;$('dlg-close').focus()}
+function closeDialog(){$('dlg').hidden=true;dlgCtx=null;DEVICES.forEach(d=>{d.confirm=false})}
+function renderDialog(){
+  if(!dlgCtx)return;
+  $('dlg-title').textContent=dlgCtx.op?openingName(OPENINGS.find(o=>o.id===dlgCtx.op)):`${roomName(dlgCtx.room)} · ${KIND_NAME[dlgCtx.kind]}`;
+  $('dlg-body').innerHTML=dlgDevices(dlgCtx).map(d=>{
+    let c='';
+    switch(d.kind){
+      case'light':c=`<div class="dctl"><button class="btn" data-d="toggle" data-id="${d.id}">${d.on?'Spegni':'Accendi'}</button><label for="bri-${d.id}">Luminosità</label><input id="bri-${d.id}" type="range" min="1" max="100" value="${Math.round(d.bri/2.55)}" data-d="bri" data-id="${d.id}"><div class="sw">${SWATCHES.map(col=>`<button class="swatch" style="background:${col}" data-d="color" data-id="${d.id}" data-color="${col}" aria-label="Colore ${col}"></button>`).join('')}</div></div>`;break;
+      case'cover':case'awning':c=`<div class="dctl"><label for="pos-${d.id}">Posizione</label><input id="pos-${d.id}" type="range" min="0" max="100" step="5" value="${d.pos}" data-d="pos" data-id="${d.id}"><button class="btn" data-d="open" data-id="${d.id}">${d.kind==='awning'?'Estendi':'Apri'}</button><button class="btn" data-d="stop" data-id="${d.id}">Ferma</button><button class="btn" data-d="close" data-id="${d.id}">${d.kind==='awning'?'Ritira':'Chiudi'}</button></div>`;break;
+      case'lock':c=`<div class="dctl"><button class="btn ${d.confirm?'primary':''}" data-d="lock" data-id="${d.id}">${d.on?(d.confirm?'Conferma sblocco':'Sblocca'):'Blocca'}</button></div>`;break;
+      case'climate':c=`<div class="dctl"><button class="btn" data-d="tdown" data-id="${d.id}" aria-label="Abbassa">−</button><span class="rtemp" style="font-family:var(--font-mono)">${d.target.toFixed(1)}°</span><button class="btn" data-d="tup" data-id="${d.id}" aria-label="Alza">+</button></div>`;break;
+      case'fan':case'media':c=`<div class="dctl"><button class="btn" data-d="toggle" data-id="${d.id}">${d.on?'Spegni':'Accendi'}</button></div>`;break;
+      default:c=`<div class="hint">Sensore: solo lettura.</div>`;
+    }
+    return`<div class="drow"><div class="dhd"><b>${esc(d.name)}</b><span class="st" data-st="${d.id}">${devState(d)}</span></div>${c}</div>`;
+  }).join('');
+}
+function dialogAction(el){
+  const d=DEVICES.find(x=>x.id===el.dataset.id),a=el.dataset.d;
+  switch(a){
+    case'toggle':manualCommand([d],`${DOMAIN[d.kind]}.turn_${d.on?'off':'on'}`,()=>{d.on=!d.on});break;
+    case'color':manualCommand([d],'light.turn_on',()=>{d.color=el.dataset.color;d.on=true});break;
+    case'open':coverCmd(d,d.kind==='awning'?100:100);break;
+    case'close':coverCmd(d,0);break;
+    case'stop':if(d.timer){clearInterval(d.timer);d.timer=null;d.moving=null}manualCommand([d],'cover.stop_cover',()=>{});break;
+    case'lock':if(d.on&&!d.confirm){d.confirm=true;break}d.confirm=false;manualCommand([d],`lock.${d.on?'unlock':'lock'}`,()=>{d.on=!d.on});break;
+    case'tup':case'tdown':manualCommand([d],'climate.set_temperature',()=>{d.target+=a==='tup'?.5:-.5});break;
+  }
+  renderDialog();
+}
+
+// ---- Movement ----
+function animate(d,target){
+  if(d.timer)clearInterval(d.timer);
+  d.moving=target>d.pos?'opening':'closing';render();
+  d.timer=setInterval(()=>{const step=d.moving==='opening'?5:-5;d.pos=Math.max(0,Math.min(100,d.pos+step));
+    if((step>0&&d.pos>=target)||(step<0&&d.pos<=target)){d.pos=target;d.moving=null;clearInterval(d.timer);d.timer=null}render();
+    const st=document.querySelector(`[data-st="${d.id}"]`);if(st)st.textContent=devState(d)},90);
+}
+// ---- Undo: one snapshot of the whole map layout per edit action, kept for the edit session ----
+const undoStack=[];
+function snapshot(){undoStack.push({layout:JSON.parse(JSON.stringify(state.layout)),up:MAP_UP,upMode:state.upMode});if(undoStack.length>50)undoStack.shift()}
+function undo(){
+  const s=undoStack.pop();if(!s)return;
+  state.layout=s.layout;MAP_UP=s.up;state.upMode=s.upMode;
+  for(const f of FLOORS)state.proposal[f.id]=proposeLayout(f.id);
+  render();toast('Ultima modifica annullata');
+}
+function recompute(){for(const f of FLOORS){state.proposal[f.id]=proposeLayout(f.id);state.layout[f.id]=JSON.parse(JSON.stringify(state.proposal[f.id]))}}
+function setDemo(rotated){
+  state.demoRotated=rotated;undoStack.length=0;
+  for(const o of OPENINGS){if(!('orient0' in o))o.orient0=o.orient||null;o.orient=o.orient0?ORDER8[(ORDER8.indexOf(o.orient0)+(rotated?1:0))%8]:undefined}
+  if(state.upMode==='auto')MAP_UP=suggestUp();
+  recompute();render();
+}
+
+// ---- Events ----
+if(typeof document!=='undefined'){
+  $('role-admin').onclick=()=>{state.role='admin';render()};
+  $('role-resident').onclick=()=>{state.role='resident';state.edit=false;render()};
+  $('edit-btn').onclick=()=>{state.edit=!state.edit;state.selected=null;undoStack.length=0;render()};
+  $('reset-btn').onclick=()=>{snapshot();state.layout[state.floor]=JSON.parse(JSON.stringify(state.proposal[state.floor]));render()};
+  $('undo-btn').onclick=undo;
+  document.addEventListener('keydown',e=>{if(state.edit&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'){e.preventDefault();undo()}});
+  $('tabs').onclick=e=>{const b=e.target.closest('[data-floor]');if(!b)return;state.floor=+b.dataset.floor;state.selected=null;render()};
+  $('time').oninput=e=>{state.minutes=+e.target.value;render()};
+  $('side').onclick=e=>{
+    const s=e.target.closest('[data-sim]');if(s){sideCommand(DEVICES.find(d=>d.id===s.dataset.sim));return}
+    const r=e.target.closest('[data-rot]');if(r){snapshot();MAP_UP=(MAP_UP+(+r.dataset.rot)+360)%360;state.upMode='manual';recompute();render();return}
+    if(e.target.closest('[data-rot-auto]')){snapshot();state.upMode='auto';MAP_UP=suggestUp();recompute();render();return}
+    if(e.target.closest('[data-close]')){state.selected=null;render()}
+  };
+  $('demo-aligned').onclick=()=>setDemo(false);
+  $('demo-rotated').onclick=()=>setDemo(true);
+  $('dlg-close').onclick=closeDialog;
+  $('dlg').addEventListener('click',e=>{if(e.target.id==='dlg'){closeDialog();return}const b=e.target.closest('button[data-d]');if(b)dialogAction(b)});
+  $('dlg').addEventListener('input',e=>{
+    const el=e.target;if(!el.dataset.d)return;const d=DEVICES.find(x=>x.id===el.dataset.id);
+    if(el.dataset.d==='bri'){d.bri=Math.round(+el.value*2.55);d.on=true}
+    if(el.dataset.d==='pos'){if(d.timer){clearInterval(d.timer);d.timer=null;d.moving=null}d.pos=+el.value}
+    render();const st=document.querySelector(`[data-st="${d.id}"]`);if(st)st.textContent=devState(d);
+  });
+  $('dlg').addEventListener('change',e=>{const el=e.target;if(!el.dataset.d)return;const d=DEVICES.find(x=>x.id===el.dataset.id);manualCommand([d],el.dataset.d==='bri'?'light.turn_on':'cover.set_cover_position',()=>{})});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('dlg').hidden)closeDialog()});
+  const svg=$('map');
+  const target=e=>e.target.closest('.devg[data-kind]')||e.target.closest('[data-op]');
+  const openFrom=t=>{if(t.dataset.op)openDialog({op:t.dataset.op});else openDialog({room:t.dataset.room,kind:t.dataset.kind})};
+  let lp=null,suppress=false;
+  svg.addEventListener('pointerdown',e=>{if(state.edit)return;const t=target(e);if(!t)return;clearTimeout(lp);lp=setTimeout(()=>{suppress=true;openFrom(t)},480)});
+  ['pointerup','pointercancel','pointerleave'].forEach(ev=>svg.addEventListener(ev,()=>clearTimeout(lp)));
+  svg.addEventListener('contextmenu',e=>{if(state.edit)return;const t=target(e);if(t){e.preventDefault();clearTimeout(lp);openFrom(t)}});
+  svg.addEventListener('click',e=>{
+    if(state.edit)return;
+    if(suppress){suppress=false;return}
+    const g=e.target.closest('.devg');
+    if(g&&g.dataset.auto){state.selected=g.dataset.auto;render();return}
+    if(g){tapGroup(g.dataset.room,g.dataset.kind);return}
+    const op=e.target.closest('[data-op]');if(op){tapOpening(op.dataset.op);return}
+    const h=e.target.closest('[data-room]');state.selected=h?h.dataset.room:null;render();
+  });
+  svg.addEventListener('keydown',e=>{const h=e.target.closest('[data-room]');if(h&&(e.key==='Enter'||e.key===' ')){e.preventDefault();state.selected=h.dataset.room;render()}});
+  let drag=null;
+  const MAXW=4,MAXH=3;
+  svg.addEventListener('pointerdown',e=>{
+    if(!state.edit)return;
+    const k=svg.viewBox.baseVal.width/svg.getBoundingClientRect().width;
+    const rz=e.target.closest('[data-resize]');
+    if(rz){const id=rz.dataset.resize,el=svg.querySelector(`[data-handle="${id}"]`),g=state.layout[state.floor][id];
+      drag={mode:'resize',dir:rz.dataset.dir,id,el,x:e.clientX,y:e.clientY,k,w0:g.w,h0:H(g),w:g.w,h:H(g)};rz.setPointerCapture(e.pointerId);return}
+    const h=e.target.closest('[data-handle]');if(!h)return;
+    drag={mode:'move',id:h.dataset.handle,el:h,x:e.clientX,y:e.clientY,k};h.classList.add('drag');h.setPointerCapture(e.pointerId);
+  });
+  svg.addEventListener('pointermove',e=>{
+    if(!drag)return;const dx=(e.clientX-drag.x)*drag.k,dy=(e.clientY-drag.y)*drag.k;
+    if(drag.mode==='move'){drag.dx=dx;drag.dy=dy;drag.el.setAttribute('transform',`translate(${dx} ${dy})`);return}
+    if(drag.dir!=='s')drag.w=Math.max(1,Math.min(MAXW,drag.w0+Math.round(dx/CW)));
+    if(drag.dir!=='e')drag.h=Math.max(1,Math.min(MAXH,drag.h0+Math.round(dy/CH)));
+    drag.el.setAttribute('width',drag.w*CW-8);drag.el.setAttribute('height',drag.h*CH-8);
+  });
+  const end=()=>{
+    if(!drag)return;const d=drag;drag=null;
+    const grid=state.layout[state.floor],g=grid[d.id];
+    const cand=d.mode==='move'?{x:g.x+Math.round((d.dx||0)/CW),y:g.y+Math.round((d.dy||0)/CH),w:g.w,h:H(g)}:{x:g.x,y:g.y,w:d.w,h:d.h};
+    const clash=Object.entries(grid).some(([id,q])=>id!==d.id&&overlaps(cand,q));
+    const changed=cand.x!==g.x||cand.y!==g.y||cand.w!==g.w||cand.h!==H(g);
+    if(clash)toast('Lo spazio è occupato da un\'altra stanza.');else if(changed){snapshot();Object.assign(g,cand)}
+    render();
+  };
+  svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);
+  render();
+}
+</script>
+
+</body></html>

@@ -46,7 +46,12 @@ prior-generation-index substitution in the profile-id hash is equivalent
 under the specified unique append-only identity contract. Remaining survivors
 are unchanged lines or exempt typed-error binding. Websocket/preview wiring is
 plumbing (C-05); typed error binding is exempt (C-08).
-Next: Claude review of the I6g-r commit, then the visual panel check, then I6f.
+Claude review (2026-11-12, `testing/I6GR_CLAUDE_REVIEW.md`): items (2)–(5) match the
+spec; F1 open — a second remove/re-add of an unchanged Reaction fails apply on a
+`configuration_generation_id` collision (successor id hashes the stored Layer-5
+generation id, not the prior configuration generation). F2/F3 low.
+Next: developer decides the F1 fix slice; then the visual panel check, then I6f.
+The D-I6-5 mockup copy is `docs/v3/reference/mappa_heima_mockup.html` (non-normative).
 
 Spec digest (I6g-r): Layer 8 §7 retains removed identity; Layer 5 §4/§4.2
 appends immutable guard-profile and Reaction generations, restoring Reaction
