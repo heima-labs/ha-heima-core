@@ -347,6 +347,16 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
   (4) drift check dei guard profile salvati contro la ricompilazione, salvo quelli
   sostituiti o rimossi;
   (5) inspector con definizione completa da `objects/get`, inclusi vuoti e `null`.
+- **I6g-r2 — correzione F1 dalla review di `ca42d080`** (approvata 2026-11-12; D-I6-6,
+  `testing/I6GR_CLAUDE_REVIEW.md`): (1) D-I6-6 per re-add e `replace`: l'id della generazione
+  successiva non dipende più dall'id del layer5 salvato; (2) regressione re-add che fallisce su
+  `ca42d080`: due cicli rimozione/ri-aggiunta con configurazione identica, indici 0, 1, 2, id
+  distinti, apply riuscito; (3) promozione dopo il primo re-add: dopo il secondo
+  `notification_only`, senza autorità né consenso; (4) `replace` X→Y→X→Y: indici contigui, id
+  distinti; (5) restart dopo re-add e dopo `replace`: il restage riproduce l'archivio salvato;
+  (6) nessun test ricalcola la formula dell'id (F2); (7) marker `CA4-191/S<k>` sui test esistenti
+  che coprono gli scenari, motivazione nel commit per quelli scoperti (F3); (8) gate completi,
+  C-08 sulle righe cambiate di staging e storage.
 - **I6f — grafica del pannello e avatar** (approvata 2026-11-08, dopo I6e e prima di CF):
   (1) passaggio grafico rispetto al mockup di D-I6-5: scheda automazione (stato, "perché" in
   linguaggio semplice, riga tecnica solo admin), spaziature, gerarchia del testo, stati vuoti e di
@@ -363,7 +373,7 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
 l'integrazione (Layer 8 §2 L8-C1, §11); l'avvio passa da `async_setup` (YAML) a
 `async_setup_entry`; laboratorio e script aggiornati.
 
-**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → IMb-r → I6d → I6e → I6g → I6g-r → I6f →
+**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → IMb-r → I6d → I6e → I6g → I6g-r → I6g-r2 → I6f →
 CF → I7.
 
 ### I7. Installazione a casa e raccolta per il learning
