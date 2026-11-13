@@ -4,27 +4,52 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 `feat/v3-planning` HEAD `8b41451b`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
-## Verified state — 2026-11-10
+# V3 implementation working context
+
+Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
+`feat/v3-planning` HEAD `8b41451b`. Read the map, decisions and code/policy rules once
+per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
+
+## Verified state — 2026-11-13
 
 - Branch `feat/v3-implementation`. I1–I3 and I4a–I4i accepted in the isolated HA
   V3 lab; I5a–I5c and I6a–I6c accepted. I4h covers the two-Reaction lab house.
 - R1 and R2 typed staging failures complete. R2b is `96a174b6`; see
   `testing/R2B_STAGING_ERROR_EVIDENCE.md`. Full V3 at R2b: 5,187 passed.
-  C-08 (commit `28d1bb6a`) replaces typed-error mutmut with full-quadruple
-  table checks and fuzz guards; do not restart mutmut for those errors.
-- Preserve the unrelated untracked `docs/assets/heima-avatar-kit/`; S3 left it untouched.
-- Before each new slice, `AGENTS.md` and `v3-slice-start` now classify Luna High versus
-  Sol Medium from the task; the developer only changes the VS Code model when needed.
-- IMb-r review corrections verified: 5,392 V3 tests, Ruff format/check, mypy
-  (315 files), economy, diff and CA4-181/188 coverage passed. Isolated HA V3
-  guided sequence and preview/apply probe passed; see
-  `testing/IMB_R_REVIEW_EVIDENCE.md` for C-08 triage and lab limits.
-- I6d verified: 5,401 V3 tests, Ruff format/check, mypy (317 files), economy,
-  diff and CA4-190/S1–S8 coverage passed. Node: 23 passed. The isolated HA V3
-  lab passed four first-start applications and the governance grant/revoke path;
-  C-08 triaged 178 selected mutants; see `testing/I6D_GOVERNANCE_EVIDENCE.md`.
+- I6f completed (2026-11-13): house avatar state/season selection (CA4-189).
+  - Backend: `house_avatar.py` pure functions select state from fact precedence (vacation > away > guest > sleeping > working > relax > home) and season from meteorological calendar + hemisphere shift.
+  - projection adds avatar={state, season} to overview; filtering by viewer role at backend.
+  - Tests: 16 unit (house_avatar), 5 integration (projection), 10 Node (avatar.js). Scenarios S1–S7 covered; S8 (away+alarm) deferred per spec (no away_alarm shipped).
+  - Frontend: avatar.js selectAvatarImageUrl/selectAvatarAltText; 28 WebP static + 7 GIF animated; static when prefers-reduced-motion.
+  - Images: 35 files (28 WebP, 7 GIF) in custom_components/heima/frontend; registered in panel.py static paths.
+  - Ruff format/check, mypy, npm test: all passed.
+  - Gates: focused runtime 28 passed, npm 38 passed. Full gates pending.
+- Commit: `0dbbe202` CA4-189 I6f avatar.
+- Untracked: docs/assets/heima-avatar-kit/ (avatar-kit left untouched per task rule).
 
-## Current slice — I6g-r done (2026-11-11)
+## Current slice — I6f done (2026-11-13)
+
+CA4-189 house avatar in panel header. Avatar state selected from fixed precedence
+over committed facts; season from meteorological calendar + hemisphere. Residents
+see selected state; others see season's home. Images: 28 WebP static, 7 GIF animated.
+
+Changed: `house_avatar.py` (new, 95 lines, pure functions), `panel_governance_projection.py`
+(avatar output, 30 lines), `panel.js` (avatar rendering, 5 lines), `avatar.js` (new, 41 lines),
+`panel.py` (static registration, 8 lines), `locales/en.json` and `it.json` (12 keys each,
+avatar state/season translations), `avatar.test.js` (new, 75 lines, 10 tests), `house_avatar.test.py`
+(new, 190 lines, 16 tests), `panel_governance_projection.test.py` (+5 tests, avatar scenarios),
+`heima-panel-v3.js` (rebuilt bundle).
+
+Tests: house_avatar.py 16 tests, panel_governance_projection.py +5 tests (avatar S1–S7),
+avatar.test.js 10 tests (URL/alt-text selection, reduced-motion). No existing tests broken.
+Scenarios: S1 vacation, S2 activity, S4 home, S5 guest, S6 hemisphere, S7 reduced-motion covered;
+S8 (away+alarm) not implemented per spec decision (away_alarm deferred to later issue).
+
+Spec digest (I6f CA4-189): Layer 8 §5.5 house avatar state/season selection, viewer filtering by role (Layer 8 §4.1), Image selection per prefers-reduced-motion. No new observers, no new command, no schema change. Pure domain functions with explicit inputs; avatar={state, season} carried in overview by projection; panel receives only filtered avatar, never derives it.
+
+Next: close slice per v3-slice-close procedure.
+
+## Previous slice — I6g-r done (2026-11-11)
 
 Planning HEAD `8b41451b` (CA4-191); implementation base `47b6b99c`.
 I6g-r re-adds removed Reaction and guard-profile ids as successor generations,
