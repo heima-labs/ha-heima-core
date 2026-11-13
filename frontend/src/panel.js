@@ -3,6 +3,7 @@ import en from '../locales/en.json';
 import it from '../locales/it.json';
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
+import {selectAvatarImageUrl, selectAvatarAltText, prefersReducedMotion} from './avatar.js';
 import {formKinds, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, setPayloadField, numericNullableFields, commonGeneration,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
@@ -455,6 +456,14 @@ class HeimaV3Panel extends LitElement {
     } finally { this._busyChange = false; this.requestUpdate(); }
   }
 
+  _renderAvatar() {
+    const avatar = this._overview?.avatar;
+    if (!avatar) return '';
+    const url = selectAvatarImageUrl(avatar.state, avatar.season, prefersReducedMotion());
+    const altText = selectAvatarAltText(avatar.state, avatar.season, (key) => this._t(key));
+    return html`<img class="avatar" src="${url}" alt="${altText}" width="48" height="48">`;
+  }
+
   _renderChanges() {
     if (!this._edits.length) return '';
     const preview = this._preview;
@@ -699,6 +708,7 @@ class HeimaV3Panel extends LitElement {
         <button @click=${() => this._loadSession()}>${this._t('retry')}</button></main>`;
     return html`
       <header><h1>${this._t('panel_title')}</h1>
+        ${this._renderAvatar()}
         ${['ok', 'degraded', 'error'].includes(health) ? html`<span class="chip">${this._t('status')}: ${this._t(`health_chip_${health}`)}</span>` : ''}</header>
       ${isAdmin || isResident ? html`<nav aria-label=${this._t('panel_title')}>
         ${(isAdmin ? sections : ['overview', 'todo', 'automations']).concat(isAdmin && isResident ? ['todo'] : []).map(item => html`<button class=${section === item ? 'selected' : ''}
@@ -734,6 +744,7 @@ class HeimaV3Panel extends LitElement {
     header { display:flex; align-items:center; gap:12px; padding:18px 24px; border-bottom:1px solid var(--divider-color); }
     h1 { font-size:1.35rem; margin:0 auto 0 0; } h2 { font-size:1.2rem; margin:0 0 18px; }
     .chip { background:var(--secondary-background-color); border:1px solid var(--divider-color); border-radius:16px; padding:5px 10px; font-size:.8rem; }
+    .avatar { width:48px; height:48px; border-radius:8px; }
     nav { display:flex; flex-wrap:wrap; gap:4px; padding:8px 20px; border-bottom:1px solid var(--divider-color); }
     button { color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:9px 12px; cursor:pointer; font:inherit; }
     button.selected { color:var(--primary-color); border-color:var(--primary-color); } button:disabled { opacity:.6; cursor:default; }

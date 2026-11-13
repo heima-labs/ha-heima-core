@@ -187,5 +187,16 @@
   "edit_object": "Modifica {kind}",
   "saved_definition": "Definizione salvata",
   "edit_object_button": "Modifica",
-  "remove_object_button": "Rimuovi"
+  "remove_object_button": "Rimuovi",
+  "avatar.state.vacation": "vacanza",
+  "avatar.state.away": "assente",
+  "avatar.state.guest": "ospite",
+  "avatar.state.sleeping": "dormiente",
+  "avatar.state.working": "al lavoro",
+  "avatar.state.relax": "rilassarsi",
+  "avatar.state.home": "a casa",
+  "avatar.season.spring": "primavera",
+  "avatar.season.summer": "estate",
+  "avatar.season.autumn": "autunno",
+  "avatar.season.winter": "inverno"
 }

@@ -23,9 +23,19 @@ async def register_panel(hass: object) -> None:
     version = await hass.async_add_executor_job(  # type: ignore[attr-defined]
         _bundle_version, bundle
     )
-    await hass.http.async_register_static_paths(  # type: ignore[attr-defined]
-        [http.StaticPathConfig("/heima_static/heima-panel-v3.js", str(bundle), True)]
-    )
+    frontend_dir = bundle.parent
+    static_paths = [
+        http.StaticPathConfig("/heima_static/heima-panel-v3.js", str(bundle), True)
+    ]
+    # Register avatar images (WebP and GIF)
+    for ext in (".webp", ".gif"):
+        for img_file in frontend_dir.glob(f"*{ext}"):
+            static_paths.append(
+                http.StaticPathConfig(
+                    f"/static/heima/{img_file.name}", str(img_file), True
+                )
+            )
+    await hass.http.async_register_static_paths(static_paths)  # type: ignore[attr-defined]
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path="heima",
