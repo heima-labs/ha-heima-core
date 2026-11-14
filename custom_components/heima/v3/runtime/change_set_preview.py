@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
+from types import MappingProxyType
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_sources import FactSourceFingerprint
@@ -128,7 +129,7 @@ def stage_change_set_preview(
         for edit in layer5_edits
         if edit.get("object_kind") == "reaction" and edit.get("operation") == "replace"
     )
-    roots = retained_roots or RetainedReactionRoots(frozenset(), frozenset())
+    roots = retained_roots or RetainedReactionRoots(MappingProxyType({}), frozenset())
     replaced_guard_profile_ids = frozenset(
         str(edit["object_id"])
         for edit in layer5_edits
@@ -212,6 +213,7 @@ def stage_change_set_preview(
             invalidated_consumers.reactions,
             invalidated_consumers.guard_profiles,
             readded_reaction_ids,
+            roots.reactions,
         ).record
     else:
         layer5 = restage_routine_reactions(
@@ -224,6 +226,7 @@ def stage_change_set_preview(
             removed_reaction_ids,
             renamed_reaction_ids,
             readded_reaction_ids,
+            roots.reactions,
         ).record
     layer6 = stage_empty_layer_generation("layer6")
     records = (layer2, layer3, layer4, layer5, layer6)

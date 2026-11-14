@@ -121,6 +121,7 @@ def test_decision_table(command, current, consent, admin, resident, expected, mo
     assert projected_mode(IDENTITY, state) == mode
 
 
+@pytest.mark.spec("CA4-191/S5")
 def test_exact_generation_and_head_preconditions_independently_reject():
     base = request()
     for stale in (
@@ -187,6 +188,7 @@ def test_consent_grant_conditions_independently_reject():
         assert transition is None
 
 
+@pytest.mark.spec("CA4-191/S5")
 @given(st.text(min_size=1).filter(lambda value: value != "generation-1"))
 def test_any_other_generation_cannot_authorize(other_generation):
     result, transition = decide_reaction_authority(

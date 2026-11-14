@@ -4,6 +4,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
+from types import MappingProxyType
 from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
@@ -521,14 +522,18 @@ def stage_routine_reactions(
     )
 
 
-def _successor_reaction_generation_id(definition: dict[str, object], base_id: str) -> str:
+def _successor_reaction_generation_id(
+    definition: dict[str, object], prior_generation_ids: Mapping[str, str]
+) -> str:
+    """D-I6-6: hash the prior durable configuration generation of the same root."""
+    prior = prior_generation_ids[cast(str, definition["reaction_id"])]
     return (
         "reaction-config-"
         + sha256(
             canonical_json_bytes(
                 (
                     definition["reaction_id"],
-                    base_id,
+                    prior,
                     definition["configuration"],
                     definition["plan_fingerprint"],
                 )
@@ -547,6 +552,7 @@ def restage_routine_reactions(
     removed_reaction_ids: frozenset[str],
     renamed_reaction_ids: frozenset[str],
     readded_reaction_ids: frozenset[str] = frozenset(),
+    prior_generation_ids: Mapping[str, str] = MappingProxyType({}),
 ) -> StagedRoutineReactions:
     """Recompile stored direct plans under the current frozen core contracts."""
     from ..storage.empty_layer_generation import stage_empty_layer_generation
@@ -560,7 +566,7 @@ def restage_routine_reactions(
         for definition in candidate["definitions"]:
             if definition["reaction_id"] in readded_reaction_ids:
                 definition["configuration_generation_id"] = _successor_reaction_generation_id(
-                    definition, stored.ref.generation_id
+                    definition, prior_generation_ids
                 )
         encoded = canonical_json_bytes(candidate)
         fingerprint = sha256(encoded).hexdigest()
@@ -721,7 +727,7 @@ def restage_routine_reactions(
     for definition in candidate["definitions"]:
         if definition["reaction_id"] in readded_reaction_ids:
             definition["configuration_generation_id"] = _successor_reaction_generation_id(
-                definition, stored.ref.generation_id
+                definition, prior_generation_ids
             )
     retained_originals = [
         item for item in root["definitions"] if item["reaction_id"] not in removed_reaction_ids
@@ -732,18 +738,8 @@ def restage_routine_reactions(
     ):
         reaction_id = original["reaction_id"]
         if reaction_id in replacements:
-            compiled["configuration_generation_id"] = (
-                "reaction-config-"
-                + sha256(
-                    canonical_json_bytes(
-                        (
-                            reaction_id,
-                            stored.ref.generation_id,
-                            compiled["configuration"],
-                            compiled["plan_fingerprint"],
-                        )
-                    )
-                ).hexdigest()
+            compiled["configuration_generation_id"] = _successor_reaction_generation_id(
+                compiled, prior_generation_ids
             )
         elif "configuration_generation_id" in original:
             compiled["configuration_generation_id"] = original["configuration_generation_id"]
@@ -823,6 +819,7 @@ def restage_routine_reactions_with_invalidated(
     invalidated_reaction_ids: frozenset[str],
     invalidated_profile_ids: frozenset[str],
     readded_reaction_ids: frozenset[str] = frozenset(),
+    prior_generation_ids: Mapping[str, str] = MappingProxyType({}),
 ) -> StagedRoutineReactions:
     """Retain invalidated active consumers while staging edited and valid ones."""
     archive = json.loads(stored.definition_bytes)
@@ -859,6 +856,7 @@ def restage_routine_reactions_with_invalidated(
         removed_reaction_ids,
         renamed_reaction_ids,
         readded_reaction_ids,
+        prior_generation_ids,
     )
     staged = json.loads(valid.record.definition_bytes)
     valid_definitions = {item["reaction_id"]: item for item in staged["definitions"]}

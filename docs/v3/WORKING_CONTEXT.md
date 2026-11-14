@@ -24,42 +24,42 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   lab passed four first-start applications and the governance grant/revoke path;
   C-08 triaged 178 selected mutants; see `testing/I6D_GOVERNANCE_EVIDENCE.md`.
 
-## Current slice — I6g-r done (2026-11-11)
+## Current slice — I6g-r2 done (2026-11-14)
 
-Planning HEAD `8b41451b` (CA4-191); implementation base `47b6b99c`.
-I6g-r re-adds removed Reaction and guard-profile ids as successor generations,
-appends guard-profile `replace` generations, binds stored-Reaction staging errors
-to the causative guard edit, checks stored guard-profile drift, and shows the
-complete saved definition in the inspector. CA4-191 is reconciled: Layer-5
-staging reports `StagingError`s, and CA4-180/S5 is withdrawn.
+Planning HEAD `8b41451b` clean except untracked `CHIAVI` and a community post
+draft (not planning content); implementation base `4874722b` (I6f reverted).
+Implemented by Claude while Codex is unavailable. D-I6-6: successor Reaction
+generation ids (re-add and `replace`) hash the prior durable
+`configuration_generation_id`; `read_retained_reaction_roots` maps each root to
+its head and preview/apply pass it to restaging. Fixes F1–F3 of
+`testing/I6GR_CLAUDE_REVIEW.md`. No public HA command or persisted schema changed.
 
-Changed: governance storage, Layer-5 restaging and change-set preview, runtime
-commit/read, three websocket staging calls, frontend forms/panel/bundle, Node
-and runtime tests, development plan, CA4 reconciliation and this context.
-No public HA command or schema changed. Untracked avatar kit untouched.
-Focused runtime: 138 passed; Node: 28 passed. Full gates: 5,412 passed;
-Ruff format/check, mypy (317 files), economy, diff and CA4-180/188 coverage
-passed. C-08: one mutmut run selected 871 mutants in five functions: 735
-killed, 73 message-only, 63 other survivors at run time. Changed-line
-survivors were killed by expanded B1/B3 assertions and checked by hand;
-prior-generation-index substitution in the profile-id hash is equivalent
-under the specified unique append-only identity contract. Remaining survivors
-are unchanged lines or exempt typed-error binding. Websocket/preview wiring is
-plumbing (C-05); typed error binding is exempt (C-08).
-Claude review (2026-11-12, `testing/I6GR_CLAUDE_REVIEW.md`): items (2)–(5) match the
-spec; F1 open — a second remove/re-add of an unchanged Reaction fails apply on a
-`configuration_generation_id` collision (successor id hashes the stored Layer-5
-generation id, not the prior configuration generation). F2/F3 low.
-Next: I6g-r2 (D-I6-6, approved 2026-11-12) fixes F1–F3; then the visual panel check,
-then I6f.
+Changed: `sqlite_reaction_governance.py`, `routine_reaction_staging.py`,
+`change_set_preview.py`, `test_successor_change_set.py`,
+`test_reaction_authority.py`, evidence `testing/I6GR2_SUCCESSOR_ID_EVIDENCE.md`,
+CA4 reconciliation and this context. Untracked avatar kit untouched.
+Gates: 5,413 passed; Ruff format/check, mypy (317 files), economy, diff passed;
+Node 28 passed. CA4-191 S1/S3/S5 marked; S2 (comfort-trajectory descriptor) and
+S4 (proposal acceptance) uncovered because not implemented. C-08: all mutants on
+changed lines killed or equivalent; one unreachable guard removed.
+No open spec question.
+Next: visual panel check, then I6f again (the 2026-11-13 Claude review rejected
+the first I6f: overview lacks avatar facts, non-resident viewers get no avatar).
 The D-I6-5 mockup copy is `docs/v3/reference/mappa_heima_mockup.html` (non-normative).
 
-Spec digest (I6g-r): Layer 8 §7 retains removed identity; Layer 5 §4/§4.2
-appends immutable guard-profile and Reaction generations, restoring Reaction
-in `notification_only` with no inherited authority or consent. Layer 0 §4.7
-and Layer 8 §6.2–6.4 bind blocking staging errors to the edited object and
-keep preview/apply exact. I6g item (1) requires the complete saved definition
-including empty and `null` values. CA4-191 withdrew CA4-180/S5.
+Spec digest (I6f): Layer 8 §5.5 / CA4-189 house avatar: fixed state precedence,
+season from local date and hemisphere, residents only (others see `home`),
+`{state, season}` in the `overview` result; 28 WebP 256×256 from
+`docs/assets/heima-avatar-kit/webp/` excluding `*_away_alarm*`; state GIF only
+without `prefers-reduced-motion`; alt text `en`/`it`; markers `CA4-189/S1`–`S8`.
+Reread Layer 8 §5.5 and the plan I6f item before implementing.
+
+## Previous slice — I6g-r done (2026-11-11)
+
+I6g-r re-added removed Reaction/guard-profile ids as successor generations,
+bound stored-Reaction staging errors to the causative guard edit, checked
+guard-profile drift and showed the complete saved definition. 5,412 passed.
+Claude review F1 (successor id collision) fixed by I6g-r2.
 
 ## Previous slice — I6g done (2026-11-10)
 
@@ -89,32 +89,6 @@ residents, with revoke preconditions only for authority residents and granted
 Reactions. CA4-190 adds admin governance preconditions to `overview`, including
 current authority list/grants. Layer 5 §4.2 fences promotion and consent to current generation/head;
 authority-list changes require dispositions for every grant by a removed actor.
-
-## Previous slice — I6c done (2026-11-09)
-
-The session change bar lists and edits/discards staged adds. The three-block
-preview renders CA4-181 `ObjectDiff` leaf paths, impact entries and blocking
-errors. Apply uses a retry-stable `operation_id`; rebase reloads object
-fingerprints, preserves safe edits and exposes conflicts without overwriting.
-Page unload warns while edits remain. Supported authoring forms are still add-only
-(D-I6-4); conflicting adds can be edited or discarded. Backend diff also handles
-replace, remove and Reaction metadata. Changed: frontend state, panel, locales and
-bundle; Layer-8 object query and diff staging; focused tests, isolated lab probe,
-CA4-181 reconciliation, evidence and this context. Full V3 gates: 5,383 passed;
-Ruff format/check, mypy (313), economy, diff-check and CA4-181 coverage passed.
-Node: 18 passed. Isolated HA V3 lab passed preview/apply/retry/stale-base and
-bundle checks with automatic restoration. C-08: 103/103 selected mutants killed.
-A source-age-gap Hypothesis test failed once in an earlier full run and passed
-on focused rerun and two later full runs. No open spec question. Planning HEAD
-`6186cf6b` clean. Implementation HEAD before this commit: `1c70141d`; its two
-intervening IMb-r documentation commits are unrelated. Avatar kit untouched.
-Next action: I6d in a new chat; do not start it here.
-
-Spec digest (I6c): Layer 8 §6.2 keeps one canonical edit per object in the browser
-session and warns before exit; §6.3 requires a three-block preview, field-level
-`ObjectDiff` with RFC 6901 leaf paths, and a reviewed impact fingerprint;
-§6.4 applies against the exact base with `operation_id` replay and re-previews
-after rebase. CA4-181/S1–S3 cover replace, add and remove diffs.
 
 ## Previous slice — S3 done (2026-11-08)
 

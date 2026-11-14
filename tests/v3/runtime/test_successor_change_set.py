@@ -71,6 +71,9 @@ from custom_components.heima.v3.storage.sqlite_composed_generation import (
     ConfirmedComposedGenerationWrite,
     stage_layer_record,
 )
+from custom_components.heima.v3.storage.sqlite_reaction_governance import (
+    RetainedReactionRoots,
+)
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _physical_room_change_set,
     _routine_change_set,
@@ -289,6 +292,7 @@ def test_reaction_generation_survives_unrelated_layer5_add_after_revalidation():
         frozenset({"living_lights"}),
         frozenset(),
         frozenset(),
+        prior_generation_ids={"living_lights": "prior-living_lights"},
     )
     old = json.loads(replaced.record.definition_bytes)["definitions"][0]
     extra = _layer5_add(
@@ -468,6 +472,7 @@ def test_reaction_revalidation_without_name_change_has_no_name_diff():
     assert all(field["field_path"] != "/display_name" for field in fields)
 
 
+@pytest.mark.spec("CA4-191/S3")
 @pytest.mark.spec("CA4-188/S5")
 def test_reaction_rename_stale_fingerprint_conflicts():
     base = _stage_routine(_routine_change_set())
@@ -1298,7 +1303,9 @@ async def test_invalid_reaction_survives_unrelated_commit_restart_and_revalidati
         )
         active = runtime.active_composition
         request, preview = _successor_layer5(
-            active, [_layer5_replace_reaction(active, "living_lights")]
+            active,
+            [_layer5_replace_reaction(active, "living_lights")],
+            await runtime.retained_reaction_roots(),
         )
         assert preview.producers.manifest.invalidated_dependents == ()
         await runtime.commit_successor(
@@ -1653,7 +1660,18 @@ async def test_reaction_remove_keeps_root_and_disables_authority(tmp_path):
         await restarted.aclose()
 
 
+def _in_memory_roots(active):
+    """Opaque prior generation ids for compositions with no durable store."""
+    archive = json.loads(active.records[3].definition_bytes)
+    return RetainedReactionRoots(
+        {item["reaction_id"]: "prior-" + item["reaction_id"] for item in archive["definitions"]},
+        frozenset(),
+    )
+
+
 def _successor_layer5(active, edits, retained_roots=None):
+    if retained_roots is None:
+        retained_roots = _in_memory_roots(active)
     request = {
         "base_composed_generation_id": active.producers.manifest.composed_generation_id,
         "edits": sorted(
@@ -1708,6 +1726,7 @@ async def _commit_layer5(runtime, edits, operation_id):
 async def test_removed_reaction_readd_appends_generation_without_authority(
     tmp_path, promote, remove_guard
 ):
+    """Two remove/re-add cycles of an unchanged Reaction (I6g-r2, D-I6-6)."""
     from custom_components.heima.v3.storage.sqlite_reaction_governance import (
         read_reaction_authority,
     )
@@ -1716,6 +1735,29 @@ async def test_removed_reaction_readd_appends_generation_without_authority(
     first = _stage_routine(source)
     path = tmp_path / "reaction-readd.sqlite3"
     runtime = await start_ha_runtime(path)
+
+    def generations():
+        with sqlite3.connect(path) as connection:
+            return connection.execute(
+                "SELECT generation_index, configuration_generation_id "
+                "FROM reaction_configurations_v1 ORDER BY generation_index"
+            ).fetchall()
+
+    async def promote_head(cycle):
+        result = await runtime.command_reaction_authority(
+            ReactionAuthorityRequest(
+                "promote",
+                f"promote-{cycle}",
+                "correlation",
+                "admin",
+                "living_lights",
+                generations()[-1][1],
+                None,
+            ),
+            is_admin=True,
+        )
+        assert result.outcome == "applied"
+
     try:
         await runtime.commit_first_start(
             first,
@@ -1724,96 +1766,87 @@ async def test_removed_reaction_readd_appends_generation_without_authority(
             change_set_fingerprint=fingerprint_change_set(source),
             reviewed_fingerprint=first.impact.fingerprint,
         )
-        if promote:
-            with sqlite3.connect(path) as connection:
-                old_generation = connection.execute(
-                    "SELECT configuration_generation_id FROM reaction_configurations_v1"
-                ).fetchone()[0]
-            result = await runtime.command_reaction_authority(
-                ReactionAuthorityRequest(
-                    "promote",
-                    "promote-readd",
-                    "correlation",
-                    "admin",
-                    "living_lights",
-                    old_generation,
-                    None,
-                ),
-                is_admin=True,
-            )
-            assert result.outcome == "applied"
-        removals = [_layer5_remove_reaction(runtime.active_composition, "living_lights")]
-        if remove_guard:
-            profile = json.loads(runtime.active_composition.records[3].definition_bytes)[
-                "guard_profiles"
-            ][0]
-            removals.append(
-                {
-                    "owner_layer": "layer5",
-                    "object_kind": "guard_profile",
-                    "object_id": profile["guard_profile_id"],
-                    "operation": "remove",
-                    "expected_fingerprint": object_definition_fingerprint("guard_profile", profile),
-                    "payload": None,
-                }
-            )
-        await _commit_layer5(runtime, removals, "remove-reaction")
-        base_layer5_generation_id = runtime.active_composition.records[3].ref.generation_id
-        stored_before_add = runtime.active_composition.records[3]
-        addition = _layer5_add(next(e for e in source["edits"] if e["object_kind"] == "reaction"))
-        additions = [addition]
-        if remove_guard:
-            additions.append(
-                _layer5_add(next(e for e in source["edits"] if e["object_kind"] == "guard_profile"))
-            )
-        candidate = await _commit_layer5(runtime, additions, "readd-reaction")
-        if remove_guard:
-            assert restage_routine_reactions(
-                stored_before_add,
-                candidate.registry,
-                candidate.semantic,
-                reaction_descriptor_labels(),
-                tuple(additions),
-                frozenset(),
-                frozenset(),
-                frozenset(),
-                frozenset({"living_lights"}),
-            ).reaction_ids == ("living_lights",)
-        definition = json.loads(candidate.records[3].definition_bytes)["definitions"][0]
-        assert definition["execution_mode"] == "notification_only"
-        assert (
-            definition["configuration_generation_id"]
-            == "reaction-config-"
-            + sha256(
-                canonical_json_bytes(
-                    (
-                        "living_lights",
-                        base_layer5_generation_id,
-                        definition["configuration"],
-                        definition["plan_fingerprint"],
+        for cycle in (1, 2):
+            if promote:
+                await promote_head(cycle)
+            removals = [_layer5_remove_reaction(runtime.active_composition, "living_lights")]
+            if remove_guard:
+                profile = json.loads(runtime.active_composition.records[3].definition_bytes)[
+                    "guard_profiles"
+                ][0]
+                removals.append(
+                    {
+                        "owner_layer": "layer5",
+                        "object_kind": "guard_profile",
+                        "object_id": profile["guard_profile_id"],
+                        "operation": "remove",
+                        "expected_fingerprint": object_definition_fingerprint(
+                            "guard_profile", profile
+                        ),
+                        "payload": None,
+                    }
+                )
+            await _commit_layer5(runtime, removals, f"remove-reaction-{cycle}")
+            stored_before_add = runtime.active_composition.records[3]
+            additions = [
+                _layer5_add(next(e for e in source["edits"] if e["object_kind"] == "reaction"))
+            ]
+            if remove_guard:
+                additions.append(
+                    _layer5_add(
+                        next(e for e in source["edits"] if e["object_kind"] == "guard_profile")
                     )
                 )
-            ).hexdigest()
-        )
-        with sqlite3.connect(path) as connection:
-            assert connection.execute("SELECT COUNT(*) FROM reaction_roots_v1").fetchone() == (1,)
-            assert connection.execute(
-                "SELECT generation_index FROM reaction_configurations_v1 ORDER BY generation_index"
-            ).fetchall() == [(0,), (1,)]
-            authority = read_reaction_authority(connection, "living_lights")
-            assert authority.administrative_action_authorized is False
-            assert authority.household_consent is False
-            assert authority.consent_granted_by is None
+            candidate = await _commit_layer5(runtime, additions, f"readd-reaction-{cycle}")
             if remove_guard:
-                assert connection.execute(
-                    "SELECT generation_index FROM reaction_guard_profiles_v1 "
-                    "ORDER BY generation_index"
-                ).fetchall() == [(0,), (1,)]
-        assert (await runtime.frozen_reaction_authority()).active_modes == (
-            ("living_lights", definition["configuration_generation_id"], "notification_only"),
-        )
+                assert restage_routine_reactions(
+                    stored_before_add,
+                    candidate.registry,
+                    candidate.semantic,
+                    reaction_descriptor_labels(),
+                    tuple(additions),
+                    frozenset(),
+                    frozenset(),
+                    frozenset(),
+                    frozenset({"living_lights"}),
+                    {"living_lights": "prior-living_lights"},
+                ).reaction_ids == ("living_lights",)
+            definition = json.loads(candidate.records[3].definition_bytes)["definitions"][0]
+            assert definition["execution_mode"] == "notification_only"
+            rows = generations()
+            assert [row[0] for row in rows] == list(range(cycle + 1))
+            assert len({row[1] for row in rows}) == cycle + 1
+            assert rows[-1][1].startswith("reaction-config-")
+            assert definition["configuration_generation_id"] == rows[-1][1]
+            with sqlite3.connect(path) as connection:
+                assert connection.execute("SELECT COUNT(*) FROM reaction_roots_v1").fetchone() == (
+                    1,
+                )
+                authority = read_reaction_authority(connection, "living_lights")
+                assert authority.administrative_action_authorized is False
+                assert authority.household_consent is False
+                assert authority.consent_granted_by is None
+                if remove_guard:
+                    assert connection.execute(
+                        "SELECT generation_index FROM reaction_guard_profiles_v1 "
+                        "ORDER BY generation_index"
+                    ).fetchall() == [(index,) for index in range(cycle + 1)]
+            assert (await runtime.frozen_reaction_authority()).active_modes == (
+                ("living_lights", rows[-1][1], "notification_only"),
+            )
+        stored_archive = runtime.active_composition.records[3]
     finally:
         await runtime.aclose()
+
+    restarted = await start_ha_runtime(path)
+    try:
+        area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+        with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
+            await restage_first_start_composition(SimpleNamespace(states=_states()), restarted)
+        assert restarted.active_composition.records[3] == stored_archive
+        assert len(generations()) == 3
+    finally:
+        await restarted.aclose()
 
 
 @pytest.mark.asyncio
@@ -2237,6 +2270,59 @@ async def test_successor_reaction_reuses_saved_guard_and_preserves_existing_gene
 
 
 @pytest.mark.asyncio
+async def test_alternating_reaction_replace_appends_distinct_generations(tmp_path):
+    """Replace X->Y->X->Y keeps indices contiguous and ids distinct (I6g-r2, D-I6-6)."""
+    source = _routine_change_set()
+    first = _stage_routine(source)
+    path = tmp_path / "reaction-alternate.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        await runtime.commit_first_start(
+            first,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint=fingerprint_change_set(source),
+            reviewed_fingerprint=first.impact.fingerprint,
+        )
+        original = json.loads(runtime.active_composition.records[3].definition_bytes)[
+            "definitions"
+        ][0]["configuration"]
+        power = original["bundle"][0]["parameters"]["power"]
+        configurations = []
+        for step, value in enumerate((not power, power, not power, power), start=1):
+            edit = _layer5_replace_reaction(runtime.active_composition, "living_lights")
+            edit["payload"]["bundle"][0]["parameters"]["power"] = value
+            await _commit_layer5(runtime, [edit], f"alternate-{step}")
+            configurations.append(
+                json.loads(runtime.active_composition.records[3].definition_bytes)["definitions"][0]
+            )
+        with sqlite3.connect(path) as connection:
+            rows = connection.execute(
+                "SELECT generation_index, configuration_generation_id "
+                "FROM reaction_configurations_v1 ORDER BY generation_index"
+            ).fetchall()
+        assert [row[0] for row in rows] == [0, 1, 2, 3, 4]
+        assert len({row[1] for row in rows}) == 5
+        assert all(row[1].startswith("reaction-config-") for row in rows[1:])
+        assert [item["configuration_generation_id"] for item in configurations] == [
+            row[1] for row in rows[1:]
+        ]
+        assert configurations[0]["plan_fingerprint"] == configurations[2]["plan_fingerprint"]
+        stored_archive = runtime.active_composition.records[3]
+    finally:
+        await runtime.aclose()
+
+    restarted = await start_ha_runtime(path)
+    try:
+        area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+        with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
+            await restage_first_start_composition(SimpleNamespace(states=_states()), restarted)
+        assert restarted.active_composition.records[3] == stored_archive
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
 async def test_identical_revalidation_appends_generations_and_preserves_untouched_authority(
     tmp_path,
 ):
@@ -2296,7 +2382,11 @@ async def test_identical_revalidation_appends_generations_and_preserves_untouche
             ][0]["plan_fingerprint"]
             if index == 3:
                 edit["payload"]["bundle"][0]["parameters"]["power"] = True
-            request, candidate = _successor_layer5(runtime.active_composition, [edit])
+            request, candidate = _successor_layer5(
+                runtime.active_composition,
+                [edit],
+                await runtime.retained_reaction_roots(),
+            )
             assert candidate.records[3].ref != runtime.active_composition.records[3].ref
             await runtime.commit_successor(
                 candidate,
@@ -2389,7 +2479,9 @@ async def test_reaction_replace_swap_cancels_predecessor_jobs(tmp_path, monkeypa
         )
         try:
             edit = _layer5_replace_reaction(active, "living_lights")
-            _, successor = _successor_layer5(active, [edit])
+            _, successor = _successor_layer5(
+                active, [edit], await runtime.retained_reaction_roots()
+            )
             calls = []
             original = owner._routine_delay.cancel_reactions
 
@@ -2415,6 +2507,7 @@ async def test_reaction_replace_swap_cancels_predecessor_jobs(tmp_path, monkeypa
         await runtime.aclose()
 
 
+@pytest.mark.spec("CA4-191/S1")
 @pytest.mark.spec("CA4-180/S2")
 def test_successor_reaction_replace_error_quadruples():
     source = _routine_change_set()
@@ -2491,6 +2584,7 @@ def test_successor_reaction_replace_payload_pointer_fuzz(field, replacement):
         pytest.fail(f"invalid Reaction replace payload was accepted: {field}")
 
 
+@pytest.mark.spec("CA4-191/S1")
 @pytest.mark.spec("CA4-180/S2")
 def test_successor_layer5_add_error_quadruples():
     source = _routine_change_set()

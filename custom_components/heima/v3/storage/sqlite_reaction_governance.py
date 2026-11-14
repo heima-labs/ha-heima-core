@@ -1,9 +1,11 @@
 """Append-only Reaction configuration and authority governance history."""
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 from sqlite3 import Connection
+from types import MappingProxyType
 from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
@@ -264,15 +266,22 @@ def append_guard_profile_successors(
 
 @dataclass(frozen=True, slots=True)
 class RetainedReactionRoots:
-    reactions: frozenset[str]
+    """Durable roots; each Reaction root maps to its head configuration generation id."""
+
+    reactions: Mapping[str, str]
     guard_profiles: frozenset[str]
 
 
 def read_retained_reaction_roots(connection: Connection) -> RetainedReactionRoots:
+    reactions: dict[str, str] = {}
+    roots = connection.execute("SELECT reaction_id FROM reaction_roots_v1").fetchall()
+    for (reaction_id,) in roots:
+        identity = read_reaction_identity(connection, reaction_id)
+        if identity is None:
+            raise ValueError("Retained Reaction root has no configuration generation")
+        reactions[reaction_id] = identity.configuration_generation_id
     return RetainedReactionRoots(
-        frozenset(
-            row[0] for row in connection.execute("SELECT reaction_id FROM reaction_roots_v1")
-        ),
+        MappingProxyType(reactions),
         frozenset(
             row[0]
             for row in connection.execute(
