@@ -714,7 +714,7 @@ class HeimaV3Panel extends LitElement {
     const images = avatarImages(avatar);
     return html`<picture class="avatar">
       <source srcset=${images.animated} media="(prefers-reduced-motion: no-preference)">
-      <img src=${images.still} width="48" height="48" alt=${avatarAlt(avatar, this._t.bind(this))}></picture>`;
+      <img src=${images.still} width="96" height="96" alt=${avatarAlt(avatar, this._t.bind(this))}></picture>`;
   }
 
   render() {
@@ -767,7 +767,8 @@ class HeimaV3Panel extends LitElement {
     :host { display:block; min-height:100%; color:var(--primary-text-color); background:var(--primary-background-color); font-family:var(--paper-font-body1_-_font-family, inherit); }
     header { display:flex; align-items:center; gap:12px; padding:18px 24px; border-bottom:1px solid var(--divider-color); }
     h1 { font-size:1.35rem; margin:0 auto 0 0; } h2 { font-size:1.2rem; margin:0 0 18px; }
-    .avatar img { display:block; width:48px; height:48px; border-radius:12px; object-fit:cover; }
+    .avatar img { display:block; width:96px; height:96px; border-radius:16px; object-fit:cover; }
+    @media (max-width: 600px) { .avatar img { width:72px; height:72px; } }
     .chip { background:var(--secondary-background-color); border:1px solid var(--divider-color); border-radius:16px; padding:5px 10px; font-size:.8rem; }
     nav { display:flex; flex-wrap:wrap; gap:4px; padding:8px 20px; border-bottom:1px solid var(--divider-color); }
     button { color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:9px 12px; cursor:pointer; font:inherit; }

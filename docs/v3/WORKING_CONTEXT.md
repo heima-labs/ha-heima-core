@@ -24,7 +24,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   lab passed four first-start applications and the governance grant/revoke path;
   C-08 triaged 178 selected mutants; see `testing/I6D_GOVERNANCE_EVIDENCE.md`.
 
-## Current slice — I6f avatar done, visual check pending (2026-11-14)
+## Current slice — I6f avatar done (2026-11-14)
 
 Planning HEAD `8b41451b` clean except untracked `CHIAVI` and a community post
 draft; implementation base `ea7f8a08`. Implemented by Claude while Codex is
@@ -50,10 +50,13 @@ Open for planning (not blocking, see evidence): §5.5 says `presence` `absent`,
 Layer 4 says `away` (implemented `away`); casa activity claims do not exist
 (room-only profiles); declaration producers not run in the cycle; live push
 waits for the §13 `subscribe` command, which no slice implements.
-Next: the developer's visual check of the avatar on 18824 (resident,
-non-resident administrator, reduced motion); then I6f (1), the graphics pass
-against the D-I6-5 mockup (`docs/v3/reference/mappa_heima_mockup.html`,
-non-normative), in a new chat; then CF.
+Developer visual check on 18824: avatar too small at 48 px; enlarged to 96 px
+(72 px under 600 px) and accepted. The developer wants the graphics tuning of
+these pages after the rest stabilizes.
+Next: confirm with the developer whether I6f (1), the graphics pass against
+the D-I6-5 mockup (`docs/v3/reference/mappa_heima_mockup.html`,
+non-normative), moves after CF (the plan puts it before CF); then that slice
+in a new chat.
 
 Spec digest (I6f (1)): plan I6f (1): automation card (state, plain-language
 "why", technical line for admins only), spacing, text hierarchy, empty and

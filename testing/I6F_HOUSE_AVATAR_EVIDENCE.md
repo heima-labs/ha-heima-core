@@ -81,3 +81,6 @@ error in the log. `/heima_static/avatar/autumn_away.webp` → 200 `image/webp`, 
 `image/gif`, `autumn_away_alarm.webp` → 404. Bundle SHA-256 prefix `c8f06f75f86a817d`. The
 `overview` read and the header rendering are not yet checked: the developer's visual check on
 18824 is pending (resident, non-resident administrator, reduced motion).
+
+Developer visual check (2026-11-14): the 48 px avatar was too small; enlarged to 96 px (72 px
+under 600 px width), bundle SHA-256 prefix `fc2c39f7bebc5606`, accepted on 18824.
