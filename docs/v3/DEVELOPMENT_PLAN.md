@@ -357,7 +357,7 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
   (6) nessun test ricalcola la formula dell'id (F2); (7) marker `CA4-191/S<k>` sui test esistenti
   che coprono gli scenari, motivazione nel commit per quelli scoperti (F3); (8) gate completi,
   C-08 sulle righe cambiate di staging e storage.
-- **I6f — grafica del pannello e avatar** (approvata 2026-11-08, dopo I6e e prima di CF):
+- **I6f — grafica del pannello e avatar** (approvata 2026-11-08, dopo I6e; il 2026-11-14 lo sviluppatore ha spostato la parte (1) dopo CF, a sistema stabilizzato; parte (2) avatar fatta in `4f227593`/`a1556371`):
   (1) passaggio grafico rispetto al mockup di D-I6-5: scheda automazione (stato, "perché" in
   linguaggio semplice, riga tecnica solo admin), spaziature, gerarchia del testo, stati vuoti e di
   errore, larghezza sotto 900 px, tema chiaro e scuro, colori dalle variabili del tema HA;
@@ -367,14 +367,14 @@ Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md
   frontend (esclusi `*_away_alarm*`), GIF dello stato solo senza `prefers-reduced-motion`, testo
   alternativo `en`/`it`; test con i marker `CA4-189/S1`–`S8`. Il kit resta non tracciato al suo
   posto. Accettazione: confronto in laboratorio sezione per sezione con il mockup, lista delle
-  differenze chiusa prima di CF.
+  differenze chiusa (dopo CF, decisione 2026-11-14).
 
 **CF — config flow minimo (prima di I7, approvato 2026-11-04).** Il config flow crea solo
 l'integrazione (Layer 8 §2 L8-C1, §11); l'avvio passa da `async_setup` (YAML) a
 `async_setup_entry`; laboratorio e script aggiornati.
 
-**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → IMb-r → I6d → I6e → I6g → I6g-r → I6g-r2 → I6f →
-CF → I7.
+**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → IMb-r → I6d → I6e → I6g → I6g-r → I6g-r2 → I6f (2) avatar →
+CF → I6f (1) grafica → I7 (ordine CF/I6f (1) rivisto 2026-11-14).
 
 ### I7. Installazione a casa e raccolta per il learning
 

@@ -53,17 +53,15 @@ waits for the §13 `subscribe` command, which no slice implements.
 Developer visual check on 18824: avatar too small at 48 px; enlarged to 96 px
 (72 px under 600 px) and accepted. The developer wants the graphics tuning of
 these pages after the rest stabilizes.
-Next: confirm with the developer whether I6f (1), the graphics pass against
-the D-I6-5 mockup (`docs/v3/reference/mappa_heima_mockup.html`,
-non-normative), moves after CF (the plan puts it before CF); then that slice
-in a new chat.
+Developer decision (2026-11-14): I6f (1), the graphics pass against the D-I6-5
+mockup, moves after CF; plan order updated.
+Next: CF in a new chat.
 
-Spec digest (I6f (1)): plan I6f (1): automation card (state, plain-language
-"why", technical line for admins only), spacing, text hierarchy, empty and
-error states, width under 900 px, light and dark theme, colors only from HA
-theme variables. Layer 8 §5.3 phones/accessibility, §4.1 text registers, §12
-resource keys. Acceptance: section-by-section lab comparison with the mockup,
-difference list closed before CF.
+Spec digest (CF): plan CF: the config flow creates only the integration
+(Layer 8 §2 L8-C1, §11); startup moves from `async_setup` (YAML) to
+`async_setup_entry`; lab and scripts updated. §11: on first opening the panel
+runs the guided procedure; V2 cutover per Layer 2 §1.1 (nothing imported).
+Reread Layer 8 §2 and §11 and the plan CF item before implementing.
 
 ## Previous slice — I6g-r3 done (2026-11-14)
 
