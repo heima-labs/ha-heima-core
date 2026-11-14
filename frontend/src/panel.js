@@ -4,7 +4,7 @@ import it from '../locales/it.json';
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
 import {formKinds, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
-  fieldErrors, topErrors, setPayloadField, numericNullableFields, commonGeneration,
+  fieldErrors, topErrors, foreignError, setPayloadField, numericNullableFields, commonGeneration,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId} from './change-set.js';
@@ -326,7 +326,10 @@ class HeimaV3Panel extends LitElement {
     ++this._validateSerial;
     const {kind, id, payload} = this._draft;
     const objectId = objectIdFor(kind, payload, id);
-    if (!objectId) { this._errors = [{field_path: null, code: 'required', params: {}}]; return; }
+    if (!objectId) {
+      this._errors = [{object_kind: kind, object_id: objectId, field_path: null, code: 'required', params: {}}];
+      return;
+    }
     const edit = this._draft.current ? savedEdit(this._draft.current, 'replace', payload)
       : makeEdit(kind, objectId, payload);
     const edits = putEdit(this._edits, edit);
@@ -491,7 +494,7 @@ class HeimaV3Panel extends LitElement {
             ${error.params?.reference_kind === 'household_consent_authority'
               ? html`${this._t('remove_consent_authority_first', {id: error.object_id})}
                 <button @click=${() => this._navigate('people')}>${this._t('open_related')}</button>`
-              : this._t(`staging_error.${error.code}`, error.params)}
+              : html`${this._errorObject(error)} ${this._errorText(error)}`}
             ${error.field_path || ''}</p>`) : html`<p>${this._t('no_errors')}</p>`}</section>
         <button ?disabled=${this._busyChange || !previewReady(preview)}
           @click=${() => this._applyChanges()}>${this._t('apply_changes')}</button>
@@ -499,12 +502,32 @@ class HeimaV3Panel extends LitElement {
     </section>`;
   }
 
+  // The object whose form shows the errors; others keep their own reference (Layer 8 §6.3).
+  _errorOwner() {
+    if (this._draft) {
+      const {kind, id, payload} = this._draft;
+      return {kind, id: objectIdFor(kind, payload, id)};
+    }
+    return {kind: this._address.type, id: this._selected?.object_id};
+  }
+
+  _errorObject(error) {
+    return this._t('error_object', {kind: this._t(`kind.${error.object_kind}`), id: error.object_id});
+  }
+
+  _errorText(error) {
+    const params = {...error.params};
+    if (params.reference_kind) params.reference_kind = this._t(`reference_kind.${params.reference_kind}`);
+    return this._t(`staging_error.${error.code}`, params);
+  }
+
   _renderErrors(path) {
-    return fieldErrors(this._errors, path).map(error => this._renderError(error));
+    return fieldErrors(this._errors, path, this._errorOwner()).map(error => this._renderError(error));
   }
 
   _renderError(error) {
-    return html`<span class="field-error" role="alert">${this._t(`staging_error.${error.code}`, error.params)}
+    return html`<span class="field-error" role="alert">${foreignError(error, this._errorOwner())
+      ? html`${this._errorObject(error)} ` : ''}${this._errorText(error)}
       ${error.code === 'out_of_range' && error.params?.min !== undefined && error.params?.max !== undefined
         ? this._t('staging_error.range_bounds', error.params) : ''}</span>`;
   }
@@ -582,7 +605,7 @@ class HeimaV3Panel extends LitElement {
         <label>${this._t('object_id')}<input .value=${this._draft.id}
           ?readonly=${!!this._draft.current} @input=${this._setId}></label>` : ''}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
-      ${topErrors(this._errors, this._draft.payload).map(error => this._renderError(error))}
+      ${topErrors(this._errors, this._draft.payload, this._errorOwner()).map(error => this._renderError(error))}
       ${this._renderFields(this._draft.payload)}
       <button @click=${() => this._stageDraft()}>${this._t('stage_edit')}</button>
       <button @click=${() => { this._draft = null; this._errors = []; }}>${this._t('cancel')}</button>`;
@@ -595,7 +618,7 @@ class HeimaV3Panel extends LitElement {
       <button @click=${() => this._editSelected()}>${this._t('edit_object_button')}</button>
       <button @click=${() => this._stageRemove()}>${this._t('remove_object_button')}</button>
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
-      ${topErrors(this._errors, {}).map(error => this._renderError(error))}
+      ${topErrors(this._errors, {}, this._errorOwner()).map(error => this._renderError(error))}
       ${this._address.type === 'reaction' ? html`
         <label>${this._t('field.display_name')}
           <input .value=${this._renameName} @input=${event => {
@@ -604,7 +627,7 @@ class HeimaV3Panel extends LitElement {
           }}>
           ${this._renderErrors('/display_name')}</label>
         ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
-        ${topErrors(this._errors, {display_name: this._renameName}).map(error => this._renderError(error))}
+        ${topErrors(this._errors, {display_name: this._renameName}, this._errorOwner()).map(error => this._renderError(error))}
         <button @click=${() => this._stageReactionRename()}>${this._t('stage_rename')}</button>` : ''}`;
     return html`<h2>${this._t('inspector')}</h2><p>${this._t('select_item')}</p>
       ${this._edits.length ? html`<p>${this._t('staged_count', {count: this._edits.length})}</p>` : ''}`;

@@ -24,27 +24,30 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   lab passed four first-start applications and the governance grant/revoke path;
   C-08 triaged 178 selected mutants; see `testing/I6D_GOVERNANCE_EVIDENCE.md`.
 
-## Current slice — I6g-r2 done (2026-11-14)
+## Current slice — I6g-r3 done (2026-11-14)
 
 Planning HEAD `8b41451b` clean except untracked `CHIAVI` and a community post
-draft (not planning content); implementation base `4874722b` (I6f reverted).
-Implemented by Claude while Codex is unavailable. D-I6-6: successor Reaction
-generation ids (re-add and `replace`) hash the prior durable
-`configuration_generation_id`; `read_retained_reaction_roots` maps each root to
-its head and preview/apply pass it to restaging. Fixes F1–F3 of
-`testing/I6GR_CLAUDE_REVIEW.md`. No public HA command or persisted schema changed.
+draft (not planning content); implementation base `8c5a1263`. Implemented by
+Claude while Codex is unavailable. The developer's visual panel check on lab
+18824 passed except F1: a lone Sensor removal blocked by a Fusion showed the
+generic error without the Fusion reference and with the internal term
+`state_producer`. I6g-r3 (frontend only) shows the object reference of every
+error bound to another object and of every preview blocking error (Layer 8
+§6.3), never beside this form's fields, and translates `reference_kind`
+through glossary keys (Layer 8 §12). No backend, HA command or persisted
+schema changed.
 
-Changed: `sqlite_reaction_governance.py`, `routine_reaction_staging.py`,
-`change_set_preview.py`, `test_successor_change_set.py`,
-`test_reaction_authority.py`, evidence `testing/I6GR2_SUCCESSOR_ID_EVIDENCE.md`,
-CA4 reconciliation and this context. Untracked avatar kit untouched.
-Gates: 5,413 passed; Ruff format/check, mypy (317 files), economy, diff passed;
-Node 28 passed. CA4-191 S1/S3/S5 marked; S2 (comfort-trajectory descriptor) and
-S4 (proposal acceptance) uncovered because not implemented. C-08: all mutants on
-changed lines killed or equivalent; one unreachable guard removed.
-No open spec question.
-Next: visual panel check, then I6f again (the 2026-11-13 Claude review rejected
-the first I6f: overview lacks avatar facts, non-resident viewers get no avatar).
+Changed: `frontend/src/{forms,panel}.js`, locales `en`/`it`, Node tests
+`forms`/`resources`, rebuilt bundle, evidence
+`testing/I6GR3_ERROR_OBJECT_REFERENCE_EVIDENCE.md`, CA4 reconciliation and this
+context. Untracked avatar kit untouched.
+Gates: 5,413 passed; Ruff format/check, mypy (317 files), economy, diff and
+CA4-180 coverage passed; Node 30 passed. C-08 not applicable (frontend only;
+P-14 Node tests on pure helpers); the developer verified the rendering on 18824.
+Lab 18824 repaired after another session deleted its config, Person store and
+passwords (see evidence). No open spec question.
+Next: I6f again in a new chat (the 2026-11-13 Claude review rejected the first
+I6f: overview lacks avatar facts, non-resident viewers get no avatar).
 The D-I6-5 mockup copy is `docs/v3/reference/mappa_heima_mockup.html` (non-normative).
 
 Spec digest (I6f): Layer 8 §5.5 / CA4-189 house avatar: fixed state precedence,
@@ -53,6 +56,12 @@ season from local date and hemisphere, residents only (others see `home`),
 `docs/assets/heima-avatar-kit/webp/` excluding `*_away_alarm*`; state GIF only
 without `prefers-reduced-motion`; alt text `en`/`it`; markers `CA4-189/S1`–`S8`.
 Reread Layer 8 §5.5 and the plan I6f item before implementing.
+
+## Previous slice — I6g-r2 done (2026-11-14)
+
+D-I6-6: successor Reaction generation ids hash the prior durable
+`configuration_generation_id`. Fixed F1–F3 of `testing/I6GR_CLAUDE_REVIEW.md`.
+5,413 passed; see `testing/I6GR2_SUCCESSOR_ID_EVIDENCE.md`.
 
 ## Previous slice — I6g-r done (2026-11-11)
 

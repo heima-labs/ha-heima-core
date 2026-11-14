@@ -196,8 +196,13 @@ export function commonGeneration(responses) {
   return generation;
 }
 
-export function fieldErrors(errors, path) {
-  return errors.filter(error => error.field_path === path);
+// An error bound to another object (its CA4-180 reference) never sits beside this form's fields.
+export function foreignError(error, own) {
+  return error.object_kind !== own.kind || error.object_id !== own.id;
+}
+
+export function fieldErrors(errors, path, own) {
+  return errors.filter(error => !foreignError(error, own) && error.field_path === path);
 }
 
 // Pointers the form renders an error slot for; the descriptor-provided envelope is opaque.
@@ -216,8 +221,9 @@ export function renderedPointers(payload, prefix = '', pointers = new Set()) {
   return pointers;
 }
 
-// Errors without a field slot are shown at the form top (Layer 8 §6.2), never dropped.
-export function topErrors(errors, payload) {
+// Errors without a field slot, or of another object, are shown at the form top (Layer 8 §6.2).
+export function topErrors(errors, payload, own) {
   const pointers = renderedPointers(payload);
-  return errors.filter(error => error.field_path === null || !pointers.has(error.field_path));
+  return errors.filter(error => foreignError(error, own) || error.field_path === null
+    || !pointers.has(error.field_path));
 }

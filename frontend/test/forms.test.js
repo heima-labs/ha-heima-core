@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
-  changeSet, fieldErrors, topErrors, renderedPointers, setPayloadField, commonGeneration,
+  changeSet, fieldErrors, topErrors, foreignError, renderedPointers, setPayloadField, commonGeneration,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from '../src/forms.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
@@ -160,13 +160,14 @@ test('object queries establish one change-set base, including first start', () =
 });
 
 test('typed staging errors attach only to their exact payload pointer', () => {
+  const own = {kind: 'reaction', id: 'evening'};
   const errors = [
     {field_path: null, code: 'conflict'},
     {field_path: '/bundle/0/actuator_id', code: 'unknown_reference'},
-  ];
-  assert.deepEqual(fieldErrors(errors, null), [errors[0]]);
-  assert.deepEqual(fieldErrors(errors, '/bundle/0/actuator_id'), [errors[1]]);
-  assert.deepEqual(fieldErrors(errors, '/bundle'), []);
+  ].map(error => ({object_kind: 'reaction', object_id: 'evening', ...error}));
+  assert.deepEqual(fieldErrors(errors, null, own), [errors[0]]);
+  assert.deepEqual(fieldErrors(errors, '/bundle/0/actuator_id', own), [errors[1]]);
+  assert.deepEqual(fieldErrors(errors, '/bundle', own), []);
 });
 
 test('Casa location is encoded with a null Room and remains reversible', () => {
@@ -204,6 +205,7 @@ test('delayed Reaction exposes its required fields only when a descriptor timing
 
 test('errors without a rendered field go to the form top instead of being dropped', () => {
   const payload = newPayload('reaction', descriptor);
+  const own = {kind: 'reaction', id: 'evening'};
   const errors = [
     {field_path: null, code: 'duplicate'},
     {field_path: '/bundle/0/actuator_id', code: 'unknown_reference'},
@@ -211,8 +213,24 @@ test('errors without a rendered field go to the form top instead of being droppe
     {field_path: '/minimum_delay_seconds', code: 'required'},
     {field_path: '/canonical_envelope/axes', code: 'invalid_value'},
     {field_path: '/canonical_envelope', code: 'invalid_value'},
-  ];
-  assert.deepEqual(topErrors(errors, payload), [errors[0], errors[3], errors[4]]);
+  ].map(error => ({object_kind: 'reaction', object_id: 'evening', ...error}));
+  assert.deepEqual(topErrors(errors, payload, own), [errors[0], errors[3], errors[4]]);
+});
+
+test('an error of another object goes to the form top, never beside a field (Layer 8 §6.3)', () => {
+  const own = {kind: 'sensor', id: 'lab_motion'};
+  const fusion = {object_kind: 'fusion_rule', object_id: 'lab_room_physical',
+    field_path: '/inputs/0/fact_type', code: 'unknown_reference', params: {reference_kind: 'state_producer'}};
+  const sameIdOtherKind = {...fusion, object_kind: 'room', object_id: 'lab_motion', field_path: '/sensor_id'};
+  const mine = {...fusion, object_kind: 'sensor', object_id: 'lab_motion', field_path: '/sensor_id'};
+  const payload = {sensor_id: 'lab_motion', inputs: [{fact_type: 'x'}]};
+  assert.equal(foreignError(fusion, own), true);
+  assert.equal(foreignError(sameIdOtherKind, own), true);
+  assert.equal(foreignError(mine, own), false);
+  assert.deepEqual(fieldErrors([fusion, sameIdOtherKind, mine], '/sensor_id', own), [mine]);
+  assert.deepEqual(fieldErrors([fusion], '/inputs/0/fact_type', own), []);
+  assert.deepEqual(topErrors([fusion, sameIdOtherKind, mine], payload, own), [fusion, sameIdOtherKind]);
+  assert.deepEqual(topErrors([fusion], {}, own), [fusion]);
 });
 
 test('rendered pointers cover nested objects and array items, not the opaque envelope', () => {
