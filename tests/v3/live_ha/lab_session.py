@@ -2,7 +2,8 @@
 
 Credentials live only in this process's memory. Every lab run backs up the isolated
 `config` directory, starts from a fresh Heima V3 database, creates one temporary admin
-and one temporary non-admin resident with a linked HA Person, and on exit revokes both
+and one temporary non-admin resident with a linked HA Person, adds the Heima entry
+through its config flow, and on exit revokes both
 tokens, deletes the temporary users and Person, restores the original config byte for
 byte, restarts the lab and verifies that both tokens are rejected. Nothing secret is
 printed, written to disk or committed.
@@ -180,10 +181,13 @@ def config_fingerprint(path: Path) -> dict[str, str]:
     }
 
 
-def _request(path: str, payload: dict[str, Any], *, form: bool = False) -> Any:
+def _request(path: str, payload: dict[str, Any], *, form: bool = False, token: str = "") -> Any:
     body = urlencode(payload).encode() if form else json.dumps(payload).encode()
     content = "application/x-www-form-urlencoded" if form else "application/json"
-    request = Request(URL + path, body, {"Content-Type": content})
+    headers = {"Content-Type": content}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    request = Request(URL + path, body, headers)
     with urlopen(request, timeout=8) as response:
         return json.load(response)
 
@@ -207,6 +211,17 @@ def _login(user: LabUser) -> None:
     )
     user.access_token = token["access_token"]
     user.refresh_token = token["refresh_token"]
+
+
+def _add_heima(token: str) -> None:
+    """Create the Heima entry through its config flow, as an administrator would."""
+    flow = _request("/api/config/config_entries/flow", {"handler": "heima"}, token=token)
+    if flow.get("type") == "form":
+        flow = _request("/api/config/config_entries/flow/" + flow["flow_id"], {}, token=token)
+    if flow.get("type") == "abort" and flow.get("reason") == "single_instance_allowed":
+        return  # the backed-up config already holds the entry; its database was reset
+    if flow.get("type") != "create_entry":
+        raise RuntimeError("Heima config flow did not create the entry: " + str(flow.get("type")))
 
 
 _ROLES = r"""
@@ -320,7 +335,11 @@ def lab_session(
         session.admin.user_id = ids["admin_id"]
         session.resident.user_id = ids["resident_id"]
         session.person_id = ids["person_id"]
-        print("lab ready: fresh database, temporary admin and resident with Person", flush=True)
+        _add_heima(session.admin.access_token)
+        print(
+            "lab ready: fresh database, Heima entry, temporary admin and resident with Person",
+            flush=True,
+        )
         yield session
     finally:
         _close(session, backup, original, private)

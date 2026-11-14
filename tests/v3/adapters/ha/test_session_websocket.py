@@ -9,16 +9,12 @@ from custom_components import heima
 from custom_components.heima.v3.adapters.ha import session_websocket
 
 
-def _mock_discovery(monkeypatch):
-    helpers = ModuleType("homeassistant.helpers")
-    discovery = ModuleType("homeassistant.helpers.discovery")
+class _ConfigEntries:
+    def __init__(self):
+        self.forwarded = []
 
-    async def load(_hass, _platform, _domain, _discovered, _config):
-        return None
-
-    discovery.async_load_platform = load
-    monkeypatch.setitem(sys.modules, "homeassistant.helpers", helpers)
-    monkeypatch.setitem(sys.modules, "homeassistant.helpers.discovery", discovery)
+    async def async_forward_entry_setups(self, entry, platforms):
+        self.forwarded.append((entry, platforms))
 
 
 class _Connection:
@@ -160,7 +156,6 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     const.EVENT_HOMEASSISTANT_STARTED = "started"
     monkeypatch.setitem(sys.modules, "homeassistant", ModuleType("homeassistant"))
     monkeypatch.setitem(sys.modules, "homeassistant.const", const)
-    _mock_discovery(monkeypatch)
 
     class Runtime:
         def __init__(self):
@@ -269,8 +264,11 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
         states=SimpleNamespace(get=lambda _entity_id: None),
         loop=SimpleNamespace(call_soon_threadsafe=scheduled.append),
         async_add_executor_job=executor,
+        config_entries=_ConfigEntries(),
     )
-    assert await heima.async_setup(hass, {})
+    entry = object()
+    assert await heima.async_setup_entry(hass, entry)
+    assert hass.config_entries.forwarded == [(entry, ("binary_sensor", "sensor"))]
     assert executor_targets == [heima.reaction_descriptor_labels]
     assert registered == [runtime] * 7
     assert hass.data["heima"] is runtime
@@ -297,7 +295,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
 
     monkeypatch.setattr(heima, "register_panel", panel_fail)
     hass.data.clear()
-    assert await heima.async_setup(hass, {})
+    assert await heima.async_setup_entry(hass, entry)
     assert hass.data["heima"] is runtime
     assert not runtime.closed
     assert hass.data["heima_health"] is not None
@@ -307,7 +305,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
 
     monkeypatch.setattr(heima, "register_session_websocket", fail)
     hass.data.clear()
-    assert not await heima.async_setup(hass, {})
+    assert not await heima.async_setup_entry(hass, entry)
     assert runtime.closed
     assert "heima" not in hass.data
 
@@ -319,7 +317,6 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
     const.EVENT_HOMEASSISTANT_STARTED = "started"
     monkeypatch.setitem(sys.modules, "homeassistant", ModuleType("homeassistant"))
     monkeypatch.setitem(sys.modules, "homeassistant.const", const)
-    _mock_discovery(monkeypatch)
     runtime = SimpleNamespace(
         stored_composition=object(),
         active_composition=None,
@@ -368,9 +365,10 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
         states=SimpleNamespace(get=lambda _entity_id: None),
         is_running=False,
         async_add_executor_job=executor,
+        config_entries=_ConfigEntries(),
     )
     monkeypatch.setattr(heima.HAControlContextIngress, "for_hass", lambda _hass: _ControlIngress())
-    assert await heima.async_setup(hass, {})
+    assert await heima.async_setup_entry(hass, object())
     assert restaged == []
     await listeners["started"](None)
     assert restaged == [runtime]

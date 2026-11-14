@@ -1,4 +1,8 @@
 {
+  "config": {
+    "step": {"user": {"title": "Configura Heima", "description": "Heima si configura dal suo pannello dopo l'installazione."}},
+    "abort": {"single_instance_allowed": "Heima è già configurato."}
+  },
   "entity": {
     "binary_sensor": {
       "room_occupancy": {"name": "Occupazione {room_name}"},

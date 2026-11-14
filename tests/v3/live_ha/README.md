@@ -5,8 +5,9 @@ port 18823 and its own `config` directory. It does not use the V2 test instance.
 
 Run `docker compose -f tests/v3/live_ha/compose.yaml up -d`, then inspect
 `docker compose -f tests/v3/live_ha/compose.yaml logs homeassistant`.
-Home Assistant loads `heima:` from `configuration.yaml`; the V3 bootstrap opens
-`/config/heima_v3.sqlite3` durably. The database and HA-generated configuration
+Heima starts from its config entry (Settings → Devices & services → Add integration →
+Heima); `lab_session.py` adds the entry through the config flow after it creates the
+temporary admin. The V3 bootstrap opens `/config/heima_v3.sqlite3` durably. The database and HA-generated configuration
 remain ignored. The test-only `heima_v3_lab` component checks state, attribute and
 missing-entity reads against the real HA State registry, then writes the log marker
 `HEIMA_V3_LAB_BINDING_READER_PASS`. It creates two disposable probe sensors.

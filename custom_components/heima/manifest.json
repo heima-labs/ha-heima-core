@@ -4,5 +4,7 @@
   "version": "3.0.0-dev",
   "documentation": "https://github.com/StefanoIOD/ha-heima-component",
   "requirements": ["rfc8785==0.1.4"],
-  "codeowners": []
+  "codeowners": [],
+  "config_flow": true,
+  "single_config_entry": true
 }

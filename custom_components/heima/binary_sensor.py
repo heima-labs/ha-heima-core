@@ -75,7 +75,7 @@ class HeimaOccupancyEntity(BinarySensorEntity):
         self._added = False
 
 
-async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
+async def async_setup_entry(hass, entry, async_add_entities):
     """Maintain the entity catalog as committed Heima objects change."""
     feed: OccupancyEntityFeed = hass.data["heima_occupancy"]
     entities: dict[str, HeimaOccupancyEntity] = {}

@@ -23,45 +23,40 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   diff and CA4-190/S1–S8 coverage passed. Node: 23 passed. The isolated HA V3
   lab passed four first-start applications and the governance grant/revoke path;
   C-08 triaged 178 selected mutants; see `testing/I6D_GOVERNANCE_EVIDENCE.md`.
+- CF verified (2026-11-14): Heima starts from a single config entry; 5,447 V3
+  tests and all gates passed; developer added the entry on lab 18824.
 
-## Current slice — I6f avatar done (2026-11-14)
+## Current slice — CF done (2026-11-14)
 
-Planning HEAD `8b41451b` clean except untracked `CHIAVI` and a community post
-draft; implementation base `ea7f8a08`. Implemented by Claude while Codex is
-unavailable. Second I6f avatar attempt (plan I6f (2), CA4-189), after the
-2026-11-13 review rejected the first. `HouseAvatarFeed` observes the six casa
-facts through Layer 0 committed-state observers, redeclared with the occupancy
-keys at each generation swap (`redeclare` replaces the whole set).
-`heima/v3/overview` returns `avatar {state, season}` to every viewer: residents
-get the selected state, every other viewer `home`. 28 WebP + 7 GIF under
-`custom_components/heima/frontend/avatar/` (`/heima_static/avatar`); header
-`<picture>` with the GIF only without reduced motion; `en`/`it` alt text.
+Planning HEAD `8b41451b` (unchanged). Implemented by Claude while Codex is
+unavailable. Plan CF (Layer 8 §2 L8-C1, §11): new `config_flow.py` (confirm,
+then empty entry `Heima`); manifest `config_flow` + `single_config_entry`;
+`async_setup` → `async_setup_entry`, platforms via `async_forward_entry_setups`
+(`binary_sensor.py`/`sensor.py` now `async_setup_entry`); `config` texts in
+`strings.json` and `en`/`it`. Lab: `heima:` removed from the lab YAML;
+`lab_session.py` adds the entry through the REST config flow; README updated.
+Tests: new `test_config_flow.py`; `test_session_websocket.py` adapted.
+Gates: 5,447 passed, Ruff format/check, mypy (319 files), economy, diff passed.
+Lab 18824: developer added the integration from the UI; one empty entry,
+panel served, no Heima errors. `lab_session._add_heima` not run (it creates
+temporary users). Implementation choice: no `async_unload_entry` (HA cannot
+unregister websocket commands or static paths); removing the entry needs a
+restart. Evidence: `testing/CF_CONFIG_FLOW_EVIDENCE.md`.
+Next: I6f (1) graphics pass in a new chat.
 
-Changed: runtime `house_avatar.py` (new), `panel_governance_projection.py`,
-`committed_state_observers.py` (shared type alias only); adapters
-`house_avatar_feed.py` (new), `occupancy_entities.py`, `panel.py`,
-`panel_governance_websocket.py`, component `__init__.py`; frontend `avatar.js`,
-`panel.js`, locales, bundle, images; tests; evidence
-`testing/I6F_HOUSE_AVATAR_EVIDENCE.md`; CA4 reconciliation. Kit untouched.
-Gates: see the commit message (CA4-189 coverage gate, S1–S8 covered); Node
-passed; mutmut: every avatar-line mutant killed, equivalents in evidence.
-Lab 18824: component synced, restarted, assets served (`away_alarm` 404).
-Open for planning (not blocking, see evidence): §5.5 says `presence` `absent`,
-Layer 4 says `away` (implemented `away`); casa activity claims do not exist
-(room-only profiles); declaration producers not run in the cycle; live push
-waits for the §13 `subscribe` command, which no slice implements.
-Developer visual check on 18824: avatar too small at 48 px; enlarged to 96 px
-(72 px under 600 px) and accepted. The developer wants the graphics tuning of
-these pages after the rest stabilizes.
-Developer decision (2026-11-14): I6f (1), the graphics pass against the D-I6-5
-mockup, moves after CF; plan order updated.
-Next: CF in a new chat.
+Spec digest (I6f (1)): plan I6f (1): graphics pass against the D-I6-5
+mockup (`IMPLEMENTATION_DECISIONS.md`): automation card (status, plain "why",
+admin-only technical line), spacing, text hierarchy, empty and error states,
+width under 900 px (320 px inspector stacks), light and dark theme, colours
+from HA theme variables; map-only tokens wait for the map; HA font, no Barlow.
+Acceptance: section-by-section lab comparison with the mockup, difference
+list closed. Reread plan I6f and D-I6-5 before implementing.
 
-Spec digest (CF): plan CF: the config flow creates only the integration
-(Layer 8 §2 L8-C1, §11); startup moves from `async_setup` (YAML) to
-`async_setup_entry`; lab and scripts updated. §11: on first opening the panel
-runs the guided procedure; V2 cutover per Layer 2 §1.1 (nothing imported).
-Reread Layer 8 §2 and §11 and the plan CF item before implementing.
+## Previous slice — I6f (2) avatar done (2026-11-14)
+
+House avatar from committed casa facts (CA4-189), `avatar {state, season}` in
+`overview`, 96 px header (72 px under 600 px) accepted on 18824. Open planning
+notes in `testing/I6F_HOUSE_AVATAR_EVIDENCE.md`.
 
 ## Previous slice — I6g-r3 done (2026-11-14)
 
@@ -167,11 +162,6 @@ Commit `d9cdf8e8`: Reaction replacement appends a configuration under the
 same root, starts `notification_only`, and cancels predecessor jobs at swap.
 Full gates: 5,316 tests, Ruff, mypy, economy and diff check passed. C-08:
 384/466 killed; see `testing/S2B1_REACTION_REPLACE_EVIDENCE.md`.
-
-## Previous slice — LSa-1 done (2026-11-05)
-
-Five Layer-0 holders gained reconfiguration for staged swaps; full V3 5,267
-passed. See earlier signed commit and slice evidence. LSa-2/3 followed.
 
 ## Relevant decisions and limits
 

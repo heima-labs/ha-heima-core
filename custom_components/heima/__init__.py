@@ -31,6 +31,7 @@ from .v3.runtime.health_projection import HealthProjection
 
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "heima"
+PLATFORMS = ("binary_sensor", "sensor")
 
 
 class _HAConfig(Protocol):
@@ -41,8 +42,15 @@ class _HABus(Protocol):
     def async_listen_once(self, event_type: str, callback: object) -> object: ...
 
 
+class _HAConfigEntries(Protocol):
+    async def async_forward_entry_setups(
+        self, entry: object, platforms: tuple[str, ...]
+    ) -> None: ...
+
+
 class _Hass(Protocol):
     config: _HAConfig
+    config_entries: _HAConfigEntries
     bus: _HABus
     data: dict[str, object]
     states: HAStateRegistry
@@ -51,7 +59,7 @@ class _Hass(Protocol):
     async def async_add_executor_job(self, target: Callable[[], object]) -> object: ...
 
 
-async def async_setup(hass: _Hass, config: object) -> bool:
+async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     """Open the historical process gap before exposing V3 runtime state."""
     ha_const = import_module("homeassistant.const")
     stop_event = ha_const.EVENT_HOMEASSISTANT_STOP
@@ -90,9 +98,7 @@ async def async_setup(hass: _Hass, config: object) -> bool:
     unsubscribe_outcome = runtime.writer_host.listen_outcome(health.record_write_outcome)
     health.rebuild(manifest_active=runtime.active_composition is not None)
 
-    discovery = import_module("homeassistant.helpers.discovery")
-    await discovery.async_load_platform(hass, "binary_sensor", DOMAIN, {}, config)
-    await discovery.async_load_platform(hass, "sensor", DOMAIN, {}, config)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     active_cycle: HAActiveCycle | None = None
     stopping = False
