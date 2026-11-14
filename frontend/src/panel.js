@@ -8,7 +8,7 @@ import {formKinds, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId} from './change-set.js';
-import {requiredDispositions, immediateCommand, canPromote, canRevoke} from './governance.js';
+import {requiredDispositions, immediateCommand, canPromote, canRevoke, modeTone} from './governance.js';
 import {setupStep, setupSections} from './setup.js';
 import {avatarImages, avatarAlt} from './avatar.js';
 
@@ -43,6 +43,7 @@ class HeimaV3Panel extends LitElement {
     _pendingAction: {state: true},
     _actionError: {state: true},
     _busyAction: {state: true},
+    _toast: {state: true},
   };
 
   constructor() {
@@ -79,6 +80,7 @@ class HeimaV3Panel extends LitElement {
     this._pendingAction = null;
     this._actionError = null;
     this._busyAction = false;
+    this._toast = null;
     this._onBeforeUnload = event => {
       if (!hasUnappliedChanges(this._edits)) return;
       event.preventDefault();
@@ -135,6 +137,12 @@ class HeimaV3Panel extends LitElement {
     const language = this.hass?.locale?.language?.split('-')[0] || 'en';
     const source = (translations[language] || en)[key] || en[key] || '';
     return source.replace(/\{([a-z_]+)\}/g, (_, name) => String(params[name] ?? ''));
+  }
+
+  _showToast() {
+    this._toast = this._t('toast_done');
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => { this._toast = null; }, 2800);
   }
 
   _navigate(section, type, id) {
@@ -218,6 +226,7 @@ class HeimaV3Panel extends LitElement {
       this._pendingAction = null;
       this._authoritySelection = null;
       this._dispositionChoices = {};
+      this._showToast();
       await this._loadSession();
       await this._loadPanelReads();
     } catch (error) { this._actionError = error.code || 'action_failed'; }
@@ -449,6 +458,7 @@ class HeimaV3Panel extends LitElement {
       this._preview = null;
       this._conflicts = [];
       this._operationId = null;
+      this._showToast();
       await this._loadSession();
       await this._loadObjects();
       await this._loadSetupProgress();
@@ -464,8 +474,9 @@ class HeimaV3Panel extends LitElement {
     const preview = this._preview;
     return html`<section class="change-set" aria-label=${this._t('change_set')}>
       <strong>${this._t('staged_count', {count: this._edits.length})}</strong>
-      <ul>${this._edits.map(edit => html`<li>
-        ${this._t(`operation.${edit.operation}`)} ${this._t(`kind.${edit.object_kind}`)} ${edit.object_id}
+      <ul class="rows">${this._edits.map(edit => html`<li class="row">
+        <span class="nm">${this._t(`operation.${edit.operation}`)} ${this._t(`kind.${edit.object_kind}`)}
+          <code>${edit.object_id}</code></span>
         ${edit.operation === 'add' ? html`<button @click=${() => this._editStagedAdd(edit)}>
           ${this._t('edit_again')}</button>` : ''}
         <button @click=${() => this._discardEdit(edit)}>${this._t('discard_edit')}</button>
@@ -489,15 +500,15 @@ class HeimaV3Panel extends LitElement {
           ${preview.impact?.entries.length ? preview.impact.entries.map(entry => html`<p>
             ${this._t(`impact.${entry.classification}`, {id: entry.consumer_id})}
             <button @click=${() => this._navigate(entry.layer === 'layer5' ? 'automations' : 'devices')}>
-              ${this._t('open_related')}</button></p>`) : html`<p>${this._t('no_effects')}</p>`}</section>
+              ${this._t('open_related')}</button></p>`) : html`<p class="hint">${this._t('no_effects')}</p>`}</section>
         <section><h3>${this._t('blocking_errors')}</h3>
           ${preview.errors.length ? preview.errors.map(error => html`<p role="alert">
             ${error.params?.reference_kind === 'household_consent_authority'
               ? html`${this._t('remove_consent_authority_first', {id: error.object_id})}
                 <button @click=${() => this._navigate('people')}>${this._t('open_related')}</button>`
               : html`${this._errorObject(error)} ${this._errorText(error)}`}
-            ${error.field_path || ''}</p>`) : html`<p>${this._t('no_errors')}</p>`}</section>
-        <button ?disabled=${this._busyChange || !previewReady(preview)}
+            ${error.field_path || ''}</p>`) : html`<p class="ok-item">${this._t('no_errors')}</p>`}</section>
+        <button class="primary" ?disabled=${this._busyChange || !previewReady(preview)}
           @click=${() => this._applyChanges()}>${this._t('apply_changes')}</button>
       </div>` : ''}
     </section>`;
@@ -580,12 +591,12 @@ class HeimaV3Panel extends LitElement {
 
   _renderAdmin(section) {
     const kinds = formKinds[section];
-    if (!kinds) return html`<div class="empty">${this._t('section_later')}</div>`;
+    if (!kinds) return html`<div class="empty"><p>${this._t('section_later')}</p></div>`;
     if (this._dataError) return html`<div role="alert">${this._t('load_error')}
       <button @click=${() => this._loadObjects()}>${this._t('retry')}</button></div>`;
     return html`${kinds.map(kind => html`<section class="object-list">
       <h3>${this._t(`kind.${kind}`)}</h3>
-      ${(this._items[kind] || []).map(item => html`<button
+      ${(this._items[kind] || []).map(item => html`<button class="item"
         @click=${() => this._navigate(section, kind, item.object_id)}>${item.object_id}</button>`)}
       ${kind === 'reaction' ? this._descriptors.map(descriptor => html`<button
         ?disabled=${this._loadingData || this._baseGeneration === undefined}
@@ -608,12 +619,12 @@ class HeimaV3Panel extends LitElement {
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
       ${topErrors(this._errors, this._draft.payload, this._errorOwner()).map(error => this._renderError(error))}
       ${this._renderFields(this._draft.payload)}
-      <button @click=${() => this._stageDraft()}>${this._t('stage_edit')}</button>
+      <button class="primary" @click=${() => this._stageDraft()}>${this._t('stage_edit')}</button>
       <button @click=${() => { this._draft = null; this._errors = []; }}>${this._t('cancel')}</button>`;
     if (this._address.id && !this._selected) return html`<h2>${this._t('inspector')}</h2>
-      <p>${this._t(this._loadingData ? 'loading' : 'unavailable_item')}</p>`;
+      <p class="hint">${this._t(this._loadingData ? 'loading' : 'unavailable_item')}</p>`;
     if (this._selected) return html`<h2>${this._t('inspector')}</h2>
-      <p>${this._selected.object_id}</p>
+      <p><code>${this._selected.object_id}</code></p>
       <h3>${this._t('saved_definition')}</h3>
       <pre class="saved-definition">${JSON.stringify(unwrap(this._selected.definition), null, 2)}</pre>
       <button @click=${() => this._editSelected()}>${this._t('edit_object_button')}</button>
@@ -630,8 +641,8 @@ class HeimaV3Panel extends LitElement {
         ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
         ${topErrors(this._errors, {display_name: this._renameName}, this._errorOwner()).map(error => this._renderError(error))}
         <button @click=${() => this._stageReactionRename()}>${this._t('stage_rename')}</button>` : ''}`;
-    return html`<h2>${this._t('inspector')}</h2><p>${this._t('select_item')}</p>
-      ${this._edits.length ? html`<p>${this._t('staged_count', {count: this._edits.length})}</p>` : ''}`;
+    return html`<h2>${this._t('inspector')}</h2><p class="hint">${this._t('select_item')}</p>
+      ${this._edits.length ? html`<p class="hint">${this._t('staged_count', {count: this._edits.length})}</p>` : ''}`;
   }
 
   _renderAutomations(roles) {
@@ -640,14 +651,18 @@ class HeimaV3Panel extends LitElement {
     const grants = this._overview?.consent_authority?.current_grants || [];
     const items = this._overview?.automations || [];
     return html`<section class="object-list"><h3>${this._t('automations')}</h3>
-      ${items.length ? items.map(item => html`<article class="governance-item">
-        <strong>${item.display_name}</strong><span>${this._t(`mode.${item.mode}`)}</span>
+      ${items.length ? html`<div class="cards">${items.map(item => html`<article class="auto">
+        <div class="hd"><span class="pill ${modeTone(item.mode)}">${this._t(`mode.${item.mode}`)}</span>
+          <strong>${item.display_name}</strong></div>
+        <div>${this._t(`why.${item.mode}`)}</div>
+        ${isAdmin ? html`<code class="tech">${item.reaction_id} · ${item.mode}</code>` : ''}
+        <div class="actions">
         ${isAdmin && canPromote(item) ? html`<button
           @click=${() => this._prepareAction('promote', item)}>${this._t('promote')}</button>` : ''}
         ${canConsent && canRevoke(item) && (!isAdmin || grants.some(grant =>
           grant.reaction_id === item.reaction_id)) ? html`<button
           @click=${() => this._prepareAction('revoke', item)}>${this._t('revoke_consent')}</button>` : ''}
-      </article>`) : html`<p>${this._t('no_automations')}</p>`}
+        </div></article>`)}</div>` : html`<p class="hint">${this._t('no_automations')}</p>`}
     </section>`;
   }
 
@@ -664,7 +679,7 @@ class HeimaV3Panel extends LitElement {
     const changed = selected.length !== authority.person_ids.length ||
       selected.some(id => !authority.person_ids.includes(id));
     return html`<section class="object-list"><h3>${this._t('consent_authority')}</h3>
-      <p>${this._t('authority_help')}</p>
+      <p class="hint">${this._t('authority_help')}</p>
       ${people.map(person => html`<label><input type="checkbox"
         .checked=${selected.includes(person.object_id)}
         @change=${event => this._setAuthorityPerson(person.object_id, event.target.checked)}>
@@ -685,10 +700,13 @@ class HeimaV3Panel extends LitElement {
 
   _renderTodo() {
     const items = this._todo?.items || [];
-    return html`<section class="object-list">${items.length ? items.map(item => html`
-      <article class="governance-item"><strong>${item.display_name}</strong>
-        <button @click=${() => this._prepareAction('grant', item)}>${this._t('grant_consent')}</button>
-      </article>`) : html`<p>${this._t('no_consent_requests')}</p>`}</section>`;
+    return html`<section class="object-list">${items.length ? html`<div class="cards">${items.map(item => html`
+      <article class="auto"><div class="hd"><span class="pill held">${this._t(
+        'mode.authorized_awaiting_household_consent')}</span><strong>${item.display_name}</strong></div>
+        <div>${this._t('why.authorized_awaiting_household_consent')}</div>
+        <div class="actions"><button class="primary" @click=${() => this._prepareAction('grant', item)}>
+          ${this._t('grant_consent')}</button></div>
+      </article>`)}</div>` : html`<p class="hint">${this._t('no_consent_requests')}</p>`}</section>`;
   }
 
   _renderActionDialog() {
@@ -701,10 +719,10 @@ class HeimaV3Panel extends LitElement {
         {name: pending.item?.display_name || ''})}</p>
       ${this._actionError ? html`<p role="alert">${this._t('action_rejected',
         {code: this._actionError})}</p>` : ''}
-      <button ?disabled=${this._busyAction} @click=${() => this._confirmAction()}>
-        ${this._t('confirm_action')}</button>
-      <button ?disabled=${this._busyAction} @click=${() => { this._pendingAction = null; }}>
+      <div class="actions"><button ?disabled=${this._busyAction} @click=${() => { this._pendingAction = null; }}>
         ${this._t('cancel')}</button>
+      <button class="primary" ?disabled=${this._busyAction} @click=${() => this._confirmAction()}>
+        ${this._t('confirm_action')}</button></div>
     </section></div>`;
   }
 
@@ -730,12 +748,20 @@ class HeimaV3Panel extends LitElement {
     if (state === 'unreachable') return html`
       <main class="center" role="alert"><h1>${this._t('unreachable')}</h1>
         <button @click=${() => this._loadSession()}>${this._t('retry')}</button></main>`;
-    return html`
-      <header><h1>${this._t('panel_title')}</h1>
-        ${this._renderAvatar()}
-        ${['ok', 'degraded', 'error'].includes(health) ? html`<span class="chip">${this._t('status')}: ${this._t(`health_chip_${health}`)}</span>` : ''}</header>
-      ${isAdmin || isResident ? html`<nav aria-label=${this._t('panel_title')}>
-        ${(isAdmin ? sections : ['overview', 'todo', 'automations']).concat(isAdmin && isResident ? ['todo'] : []).map(item => html`<button class=${section === item ? 'selected' : ''}
+    const automations = this._overview?.automations || [];
+    const active = automations.filter(item => item.mode === 'automatic').length;
+    const todoCount = this._todo?.items?.length || 0;
+    return html`<div class="app">
+      <header>${this._renderAvatar()}<h1>${this._t('panel_title')}</h1>
+        <div class="chips">
+        ${['ok', 'degraded', 'error'].includes(health) ? html`<span class="chip ${health}"><span class="dot"></span>${this._t('status')}: ${this._t(`health_chip_${health}`)}</span>` : ''}
+        ${isAdmin && automations.length ? html`<span class="chip todo"><span class="dot"></span>${this._t('chip_automations',
+          {active, stopped: automations.length - active})}</span>` : ''}
+        ${isResident && todoCount ? html`<span class="chip todo"><span class="dot"></span>${this._t('chip_todo',
+          {count: todoCount})}</span>` : ''}</div></header>
+      ${isAdmin || isResident ? html`<nav role="tablist" aria-label=${this._t('panel_title')}>
+        ${(isAdmin ? sections : ['overview', 'todo', 'automations']).concat(isAdmin && isResident ? ['todo'] : []).map(item => html`<button
+          role="tab" class="tab" aria-selected=${section === item ? 'true' : 'false'}
           @click=${() => this._navigate(item)}>${this._t(item)}</button>`)}</nav>` : ''}
       ${banner ? html`<div class="banner" role="status">${this._t(banner)}</div>` : ''}
       ${isAdmin ? this._renderChanges() : ''}
@@ -760,42 +786,73 @@ class HeimaV3Panel extends LitElement {
                 : section === 'people' ? html`${this._renderAdmin(section)}${this._renderAuthority()}`
                   : this._renderAdmin(section)}
       </main>${isAdmin ? html`<aside>${this._renderInspector()}</aside>` : ''}</div>
-      ${this._renderActionDialog()}`;
+      ${this._renderActionDialog()}
+      ${this._toast ? html`<div class="toast" role="status">${this._toast}</div>` : ''}</div>`;
   }
 
+  // Mockup tokens of D-I6-5 mapped onto HA theme variables; map-only tokens wait for the map.
   static styles = css`
-    :host { display:block; min-height:100%; color:var(--primary-text-color); background:var(--primary-background-color); font-family:var(--paper-font-body1_-_font-family, inherit); }
-    header { display:flex; align-items:center; gap:12px; padding:18px 24px; border-bottom:1px solid var(--divider-color); }
-    h1 { font-size:1.35rem; margin:0 auto 0 0; } h2 { font-size:1.2rem; margin:0 0 18px; }
+    :host { display:block; min-height:100%; color:var(--primary-text-color); background:var(--primary-background-color); font-family:var(--paper-font-body1_-_font-family, inherit); font-size:15px; line-height:1.45; }
+    .app { max-width:1280px; margin:0 auto; padding:18px 16px 28px; display:flex; flex-direction:column; gap:14px; }
+    header { display:flex; flex-wrap:wrap; align-items:center; gap:12px 18px; }
+    h1 { font-size:1.9rem; font-weight:600; letter-spacing:.02em; text-transform:uppercase; margin:0; }
+    h2 { font-size:1.35rem; font-weight:600; margin:0 0 12px; }
+    h3 { font-size:.8rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--secondary-text-color); margin:0 0 8px; }
+    code, .saved-definition { font-family:var(--code-font-family, ui-monospace, monospace); font-size:.78rem; color:var(--secondary-text-color); overflow-wrap:anywhere; }
     .avatar img { display:block; width:96px; height:96px; border-radius:16px; object-fit:cover; }
     @media (max-width: 600px) { .avatar img { width:72px; height:72px; } }
-    .chip { background:var(--secondary-background-color); border:1px solid var(--divider-color); border-radius:16px; padding:5px 10px; font-size:.8rem; }
-    nav { display:flex; flex-wrap:wrap; gap:4px; padding:8px 20px; border-bottom:1px solid var(--divider-color); }
-    button { color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:9px 12px; cursor:pointer; font:inherit; }
-    button.selected { color:var(--primary-color); border-color:var(--primary-color); } button:disabled { opacity:.6; cursor:default; }
-    .layout { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:20px; padding:20px; }
-    main, aside { min-width:0; } aside, .empty { background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:12px; padding:20px; }
-    aside p, .empty p { color:var(--secondary-text-color); } .banner { margin:16px 20px 0; padding:12px; border-radius:8px; background:var(--warning-color, var(--secondary-background-color)); color:var(--primary-text-color); }
-    .center { display:grid; place-content:center; text-align:center; min-height:60vh; gap:14px; }
-    .object-list { margin-bottom:18px; padding:16px; background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:12px; }
-    .object-list h3 { margin:0 0 12px; } .object-list button { margin:0 6px 6px 0; }
+    .chips { display:flex; flex-wrap:wrap; gap:8px; }
+    .chip { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; background:var(--card-background-color); border:1px solid var(--divider-color); font-size:.85rem; }
+    .chip .dot { width:8px; height:8px; border-radius:50%; background:var(--success-color); }
+    .chip.degraded .dot { background:var(--warning-color); } .chip.error .dot { background:var(--error-color); }
+    .chip.todo .dot { background:var(--primary-color); }
+    nav { display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid var(--divider-color); }
+    button { color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:6px 12px; cursor:pointer; font:inherit; font-size:.87rem; font-weight:500; }
+    button.primary { background:var(--primary-color); border-color:var(--primary-color); color:var(--text-primary-color, #fff); }
+    button:disabled { opacity:.45; cursor:default; }
+    button:focus-visible { outline:2px solid var(--primary-color); outline-offset:2px; }
+    nav .tab { border:0; border-radius:0; background:none; color:var(--secondary-text-color); font-size:.95rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; padding:8px 14px; border-bottom:3px solid transparent; margin-bottom:-1px; }
+    nav .tab[aria-selected="true"] { color:var(--primary-text-color); border-bottom-color:var(--primary-color); }
+    .layout { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:16px; align-items:start; }
+    main, aside { min-width:0; }
+    aside, .empty, .object-list, .change-set { background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:12px; padding:16px; }
     aside { max-height:calc(100vh - 180px); overflow:auto; }
+    .object-list { margin-bottom:14px; } .object-list button { margin:0 6px 6px 0; }
+    .hint, aside > p, .empty p { color:var(--secondary-text-color); font-size:.87rem; margin:0 0 8px; }
+    .banner { padding:10px 12px; border-left:3px solid var(--warning-color); border-radius:0 8px 8px 0; background:var(--card-background-color); }
+    p[role=alert], div[role=alert] { padding:6px 10px; border-left:3px solid var(--error-color); border-radius:0 8px 8px 0; background:var(--card-background-color); font-size:.9rem; }
+    .ok-item { padding:6px 10px; border-left:3px solid var(--success-color); border-radius:0 8px 8px 0; font-size:.9rem; margin:0; }
+    .center { display:grid; place-content:center; text-align:center; min-height:60vh; gap:14px; }
+    .cards { display:flex; flex-direction:column; gap:8px; }
+    .auto { display:flex; flex-direction:column; gap:4px; padding:10px 12px; border:1px solid var(--divider-color); border-radius:10px; background:var(--primary-background-color); }
+    .auto .hd { display:flex; align-items:center; gap:8px; }
+    .auto .actions:empty { display:none; }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:4px; }
+    .pill { font-size:.7rem; font-weight:600; letter-spacing:.06em; text-transform:uppercase; padding:2px 7px; border-radius:999px; white-space:nowrap; border:1px solid transparent; }
+    .pill.on { color:var(--primary-color); background:color-mix(in srgb, var(--primary-color) 16%, transparent); }
+    .pill.held { color:var(--warning-color); border-color:var(--warning-color); }
+    .pill.bad { color:var(--error-color); border-color:var(--error-color); }
+    .pill.off { color:var(--secondary-text-color); background:var(--secondary-background-color); border-color:var(--divider-color); }
+    .rows { list-style:none; margin:8px 0; padding:0; }
+    .row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:6px 0; border-bottom:1px solid var(--divider-color); }
+    .row:last-child { border-bottom:0; } .row .nm { margin-right:auto; min-width:0; }
     label { display:block; margin:10px 0; font-size:.9rem; }
-    input, select { box-sizing:border-box; width:100%; padding:7px; margin-top:4px; color:var(--primary-text-color); background:var(--primary-background-color); border:1px solid var(--divider-color); border-radius:6px; }
+    input, select { box-sizing:border-box; width:100%; padding:7px; margin-top:4px; color:var(--primary-text-color); background:var(--primary-background-color); border:1px solid var(--divider-color); border-radius:6px; font:inherit; }
+    input[type=checkbox] { width:auto; margin-right:8px; }
     fieldset { border:1px solid var(--divider-color); border-radius:8px; margin:12px 0; min-width:0; }
     legend { font-size:.9rem; } .array-item { border-bottom:1px solid var(--divider-color); padding-bottom:8px; }
-    .field-error { display:block; color:var(--error-color, #b00020); font-size:.8rem; margin-top:3px; }
-    .governance-item { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--divider-color); }
-    .governance-item strong { margin-right:auto; } .dialog-backdrop { position:fixed; inset:0; z-index:10; background:#0008; display:grid; place-items:center; padding:16px; }
-    .action-dialog { background:var(--card-background-color); border-radius:12px; padding:22px; max-width:480px; width:100%; box-sizing:border-box; }
-    .action-dialog button { margin-right:8px; }
-    input[type=checkbox] { width:auto; margin-right:8px; }
-    .change-set { margin:16px 20px; padding:12px; border:1px solid var(--divider-color); border-radius:8px; background:var(--card-background-color); }
-    .change-set button { margin-left:8px; } .preview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:12px; }
+    .field-error { display:block; color:var(--error-color); font-size:.8rem; margin-top:3px; }
+    aside > button { margin:8px 8px 0 0; }
+    .dialog-backdrop { position:fixed; inset:0; z-index:10; background:var(--mdc-dialog-scrim-color, rgba(0,0,0,.45)); display:grid; place-items:center; padding:16px; }
+    .action-dialog { background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:14px; padding:18px; width:min(420px,100%); box-sizing:border-box; display:flex; flex-direction:column; gap:14px; box-shadow:0 18px 50px rgba(0,0,0,.25); }
+    .action-dialog h2, .action-dialog p { margin:0; }
+    .toast { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:11; max-width:calc(100% - 32px); padding:8px 14px; border-radius:8px; background:var(--primary-text-color); color:var(--card-background-color); font-size:.85rem; }
+    .change-set .actions, .change-set > button { margin-top:8px; }
+    .preview { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:12px; }
     .preview section { padding:10px; border:1px solid var(--divider-color); border-radius:8px; overflow-wrap:anywhere; }
-    .preview h3 { margin-top:0; } .preview ul { padding-left:20px; }
-    .saved-definition { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.8rem; }
-    @media(max-width:899px) { .layout, .preview { grid-template-columns:1fr; } }
+    .preview ul { padding-left:20px; }
+    .saved-definition { white-space:pre-wrap; }
+    @media(max-width:899px) { .layout, .preview { grid-template-columns:1fr; } aside { max-height:none; } }
   `;
 }
 customElements.define('heima-v3-panel', HeimaV3Panel);

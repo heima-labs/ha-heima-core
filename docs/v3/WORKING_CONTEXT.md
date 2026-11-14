@@ -25,32 +25,41 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 triaged 178 selected mutants; see `testing/I6D_GOVERNANCE_EVIDENCE.md`.
 - CF verified (2026-11-14): Heima starts from a single config entry; 5,447 V3
   tests and all gates passed; developer added the entry on lab 18824.
+- I6f (1) verified (2026-11-14): panel graphics pass accepted by the developer's
+  visual check on lab 18824; 5,447 V3 tests, Node 33, all gates passed.
 
-## Current slice — CF done (2026-11-14)
+## Current slice — I6f (1) done (2026-11-14)
 
 Planning HEAD `8b41451b` (unchanged). Implemented by Claude while Codex is
-unavailable. Plan CF (Layer 8 §2 L8-C1, §11): new `config_flow.py` (confirm,
-then empty entry `Heima`); manifest `config_flow` + `single_config_entry`;
-`async_setup` → `async_setup_entry`, platforms via `async_forward_entry_setups`
-(`binary_sensor.py`/`sensor.py` now `async_setup_entry`); `config` texts in
-`strings.json` and `en`/`it`. Lab: `heima:` removed from the lab YAML;
-`lab_session.py` adds the entry through the REST config flow; README updated.
-Tests: new `test_config_flow.py`; `test_session_websocket.py` adapted.
-Gates: 5,447 passed, Ruff format/check, mypy (319 files), economy, diff passed.
-Lab 18824: developer added the integration from the UI; one empty entry,
-panel served, no Heima errors. `lab_session._add_heima` not run (it creates
-temporary users). Implementation choice: no `async_unload_entry` (HA cannot
-unregister websocket commands or static paths); removing the entry needs a
-restart. Evidence: `testing/CF_CONFIG_FLOW_EVIDENCE.md`.
-Next: I6f (1) graphics pass in a new chat.
+unavailable. Frontend only, against mockup `docs/v3/reference/mappa_heima_mockup.html`
+(D-I6-5, CA4-103): `frontend/src/panel.js` (app frame, header chips, tablist,
+automation card with pill + plain "why" per `mode` + admin-only `reaction_id · mode`,
+hints, alert/ok blocks, primary buttons, dialog, toast, CSS from HA theme variables,
+inspector uncapped under 900 px); `governance.js` `modeTone` + test; `en`/`it`
+locales (short `mode.*` pills, `why.*`, chips, toast); bundle rebuilt. No backend
+or websocket change. Gates: 5,447 passed, Ruff format/check, mypy (319 files),
+economy, diff passed; Node 33 passed. Lab 18824: bundle copied into the lab mount
+(`/private/tmp/.../79895dff.../scratchpad/heima-i6e`), container restarted;
+developer accepted all 12 sections. Kept differences: map-only items, HA font,
+mockup demo controls, mode-level "why" until the §8 "Why?" view.
+Evidence: `testing/I6F1_GRAPHICS_EVIDENCE.md`.
+Next: I7 (home installation) in a new chat; each home install needs explicit
+developer authorization.
 
-Spec digest (I6f (1)): plan I6f (1): graphics pass against the D-I6-5
-mockup (`IMPLEMENTATION_DECISIONS.md`): automation card (status, plain "why",
-admin-only technical line), spacing, text hierarchy, empty and error states,
-width under 900 px (320 px inspector stacks), light and dark theme, colours
-from HA theme variables; map-only tokens wait for the map; HA font, no Barlow.
-Acceptance: section-by-section lab comparison with the mockup, difference
-list closed. Reread plan I6f and D-I6-5 before implementing.
+Spec digest (I7): plan I7: direct replacement of V2 (option C): uninstall V2,
+no V2 data migrated (Layer 3 §2 "No V2 model migration"); the V2 kitchen
+presence-light automation is recreated as a V3 Reaction from the panel. Result:
+V3 in production at home with the real configuration; Layer 3 collects history
+and episodes without proposals. Every home installation needs the developer's
+explicit authorization. Acceptance: one week without runtime errors; the kitchen
+Reaction behaves as in V2 or better; facts and provenance verified with the
+audit scripts. Reread plan I7 before starting.
+
+## Previous slice — CF done (2026-11-14)
+
+Minimal config flow: one empty `Heima` entry, `async_setup_entry`, platforms
+forwarded; lab YAML without `heima:`. No `async_unload_entry` (removal needs a
+restart). See `testing/CF_CONFIG_FLOW_EVIDENCE.md`.
 
 ## Previous slice — I6f (2) avatar done (2026-11-14)
 

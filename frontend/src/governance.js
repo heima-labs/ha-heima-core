@@ -26,3 +26,9 @@ export function canRevoke(item) {
   return !!item.configuration_generation_id &&
     item.authority_transition_id != null;
 }
+
+// Pill tone of an automation card (D-I6-5): on, waiting, problem or off.
+export function modeTone(mode) {
+  return {automatic: 'on', notification_only: 'held', authorized_awaiting_household_consent: 'held',
+    configuration_invalid: 'bad'}[mode] || 'off';
+}

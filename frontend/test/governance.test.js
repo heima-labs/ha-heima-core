@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {requiredDispositions, immediateCommand, canPromote, canRevoke} from '../src/governance.js';
+import {requiredDispositions, immediateCommand, canPromote, canRevoke, modeTone} from '../src/governance.js';
 import {setupStep} from '../src/setup.js';
 import {addressFor, parseAddress} from '../src/addresses.js';
 
@@ -53,4 +53,12 @@ test('first-start progress follows applied objects in approved section order', (
 test('resident todo has a stable address', () => {
   assert.equal(addressFor('todo'), '/heima/todo');
   assert.deepEqual(parseAddress('/heima/todo'), {section: 'todo'});
+});
+
+test('automation card tone follows the effective mode', () => {
+  assert.equal(modeTone('automatic'), 'on');
+  assert.equal(modeTone('notification_only'), 'held');
+  assert.equal(modeTone('authorized_awaiting_household_consent'), 'held');
+  assert.equal(modeTone('configuration_invalid'), 'bad');
+  assert.equal(modeTone('disabled'), 'off');
 });
