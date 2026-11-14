@@ -24,38 +24,49 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   lab passed four first-start applications and the governance grant/revoke path;
   C-08 triaged 178 selected mutants; see `testing/I6D_GOVERNANCE_EVIDENCE.md`.
 
-## Current slice — I6g-r3 done (2026-11-14)
+## Current slice — I6f avatar done, visual check pending (2026-11-14)
 
 Planning HEAD `8b41451b` clean except untracked `CHIAVI` and a community post
-draft (not planning content); implementation base `8c5a1263`. Implemented by
-Claude while Codex is unavailable. The developer's visual panel check on lab
-18824 passed except F1: a lone Sensor removal blocked by a Fusion showed the
-generic error without the Fusion reference and with the internal term
-`state_producer`. I6g-r3 (frontend only) shows the object reference of every
-error bound to another object and of every preview blocking error (Layer 8
-§6.3), never beside this form's fields, and translates `reference_kind`
-through glossary keys (Layer 8 §12). No backend, HA command or persisted
-schema changed.
+draft; implementation base `ea7f8a08`. Implemented by Claude while Codex is
+unavailable. Second I6f avatar attempt (plan I6f (2), CA4-189), after the
+2026-11-13 review rejected the first. `HouseAvatarFeed` observes the six casa
+facts through Layer 0 committed-state observers, redeclared with the occupancy
+keys at each generation swap (`redeclare` replaces the whole set).
+`heima/v3/overview` returns `avatar {state, season}` to every viewer: residents
+get the selected state, every other viewer `home`. 28 WebP + 7 GIF under
+`custom_components/heima/frontend/avatar/` (`/heima_static/avatar`); header
+`<picture>` with the GIF only without reduced motion; `en`/`it` alt text.
 
-Changed: `frontend/src/{forms,panel}.js`, locales `en`/`it`, Node tests
-`forms`/`resources`, rebuilt bundle, evidence
-`testing/I6GR3_ERROR_OBJECT_REFERENCE_EVIDENCE.md`, CA4 reconciliation and this
-context. Untracked avatar kit untouched.
-Gates: 5,413 passed; Ruff format/check, mypy (317 files), economy, diff and
-CA4-180 coverage passed; Node 30 passed. C-08 not applicable (frontend only;
-P-14 Node tests on pure helpers); the developer verified the rendering on 18824.
-Lab 18824 repaired after another session deleted its config, Person store and
-passwords (see evidence). No open spec question.
-Next: I6f again in a new chat (the 2026-11-13 Claude review rejected the first
-I6f: overview lacks avatar facts, non-resident viewers get no avatar).
-The D-I6-5 mockup copy is `docs/v3/reference/mappa_heima_mockup.html` (non-normative).
+Changed: runtime `house_avatar.py` (new), `panel_governance_projection.py`,
+`committed_state_observers.py` (shared type alias only); adapters
+`house_avatar_feed.py` (new), `occupancy_entities.py`, `panel.py`,
+`panel_governance_websocket.py`, component `__init__.py`; frontend `avatar.js`,
+`panel.js`, locales, bundle, images; tests; evidence
+`testing/I6F_HOUSE_AVATAR_EVIDENCE.md`; CA4 reconciliation. Kit untouched.
+Gates: see the commit message (CA4-189 coverage gate, S1–S8 covered); Node
+passed; mutmut: every avatar-line mutant killed, equivalents in evidence.
+Lab 18824: component synced, restarted, assets served (`away_alarm` 404).
+Open for planning (not blocking, see evidence): §5.5 says `presence` `absent`,
+Layer 4 says `away` (implemented `away`); casa activity claims do not exist
+(room-only profiles); declaration producers not run in the cycle; live push
+waits for the §13 `subscribe` command, which no slice implements.
+Next: the developer's visual check of the avatar on 18824 (resident,
+non-resident administrator, reduced motion); then I6f (1), the graphics pass
+against the D-I6-5 mockup (`docs/v3/reference/mappa_heima_mockup.html`,
+non-normative), in a new chat; then CF.
 
-Spec digest (I6f): Layer 8 §5.5 / CA4-189 house avatar: fixed state precedence,
-season from local date and hemisphere, residents only (others see `home`),
-`{state, season}` in the `overview` result; 28 WebP 256×256 from
-`docs/assets/heima-avatar-kit/webp/` excluding `*_away_alarm*`; state GIF only
-without `prefers-reduced-motion`; alt text `en`/`it`; markers `CA4-189/S1`–`S8`.
-Reread Layer 8 §5.5 and the plan I6f item before implementing.
+Spec digest (I6f (1)): plan I6f (1): automation card (state, plain-language
+"why", technical line for admins only), spacing, text hierarchy, empty and
+error states, width under 900 px, light and dark theme, colors only from HA
+theme variables. Layer 8 §5.3 phones/accessibility, §4.1 text registers, §12
+resource keys. Acceptance: section-by-section lab comparison with the mockup,
+difference list closed before CF.
+
+## Previous slice — I6g-r3 done (2026-11-14)
+
+Frontend only: object reference of cross-object and preview errors (§6.3),
+translated `reference_kind` (§12). 5,413 passed; developer verified on 18824;
+see `testing/I6GR3_ERROR_OBJECT_REFERENCE_EVIDENCE.md`.
 
 ## Previous slice — I6g-r2 done (2026-11-14)
 

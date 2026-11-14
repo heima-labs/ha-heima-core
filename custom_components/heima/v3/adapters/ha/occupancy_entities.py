@@ -1,6 +1,6 @@
 """Committed room and house occupancy feed for the HA binary-sensor platform."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from ...contracts.fact_state import FactIdentityKey, state_identity_key
@@ -9,6 +9,7 @@ from ...contracts.location import Location
 from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.committed_state_observers import (
     CommittedStateChange,
+    CommittedStateDeclaration,
     CommittedStateObservers,
     CommittedStateSubscription,
 )
@@ -47,8 +48,13 @@ class OccupancyEntityFeed:
         for callback in tuple(self._catalog_listeners):
             callback()
 
-    def activate(self, preview: ChangeSetPreview, observers: CommittedStateObservers) -> None:
-        """Redeclare exact keys at the active composed-generation boundary."""
+    def activate(
+        self,
+        preview: ChangeSetPreview,
+        observers: CommittedStateObservers,
+        companions: Iterable[CommittedStateDeclaration] = (),
+    ) -> None:
+        """Redeclare exact keys, with other Layer-8 observers, at the generation boundary."""
         room_claims = {
             claim.where.room_id: claim.where
             for claim in preview.semantic.state_claims
@@ -89,10 +95,15 @@ class OccupancyEntityFeed:
 
         observers.redeclare(
             (
-                CommittedStateSubscription("layer8." + unique_id, definition.fact_key),
-                notify(unique_id),
+                *(
+                    (
+                        CommittedStateSubscription("layer8." + unique_id, definition.fact_key),
+                        notify(unique_id),
+                    )
+                    for unique_id, definition in definitions.items()
+                ),
+                *companions,
             )
-            for unique_id, definition in definitions.items()
         )
         for callback in tuple(self._catalog_listeners):
             callback()

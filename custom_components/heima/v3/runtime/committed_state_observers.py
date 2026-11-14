@@ -31,6 +31,11 @@ class CommittedStateChange:
     cycle_when: EvidenceInstant
 
 
+type CommittedStateDeclaration = tuple[
+    CommittedStateSubscription, Callable[[CommittedStateChange], None]
+]
+
+
 @dataclass(slots=True)
 class _Slot:
     subscription: CommittedStateSubscription
@@ -48,9 +53,7 @@ class CommittedStateObservers:
 
     def redeclare(
         self,
-        declarations: Iterable[
-            tuple[CommittedStateSubscription, Callable[[CommittedStateChange], None]]
-        ],
+        declarations: Iterable[CommittedStateDeclaration],
     ) -> None:
         """Replace the derived set at the caller's generation boundary."""
         next_slots: dict[str, _Slot] = {}

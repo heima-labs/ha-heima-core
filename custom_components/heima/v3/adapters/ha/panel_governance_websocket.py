@@ -3,7 +3,9 @@
 from importlib import import_module
 from typing import Protocol, TypedDict
 
+from ...runtime.house_avatar import meteorological_season, select_avatar_state
 from ...runtime.panel_governance_projection import project_panel_governance
+from .house_avatar_feed import HouseAvatarFeed
 from .startup import HAStartupRuntime
 
 
@@ -23,9 +25,12 @@ class _Message(TypedDict):
     id: int
 
 
-def register_panel_governance_websocket(hass: object, runtime: HAStartupRuntime) -> None:
-    """Expose only the I6d portions of existing Layer-8 queries."""
+def register_panel_governance_websocket(
+    hass: object, runtime: HAStartupRuntime, avatar: HouseAvatarFeed
+) -> None:
+    """Expose the implemented portions of existing Layer-8 queries."""
     api = import_module("homeassistant.components.websocket_api")
+    dt_util = import_module("homeassistant.util.dt")
 
     def handler(kind: str):
         async def query(_hass: object, connection: _Connection, message: _Message) -> None:
@@ -52,6 +57,11 @@ def register_panel_governance_websocket(hass: object, runtime: HAStartupRuntime)
                 ha_user_id=user.id,
                 is_admin=user.is_admin,
                 locale=getattr(user, "language", None) or "en",
+                avatar_state=select_avatar_state(avatar.facts),
+                season=meteorological_season(
+                    dt_util.now().date(),
+                    hass.config.latitude,  # type: ignore[attr-defined]
+                ),
             )
             if kind == "todo" and todo is None:
                 connection.send_error(message["id"], "unauthorized", "Resident role is required")

@@ -24,7 +24,11 @@ async def register_panel(hass: object) -> None:
         _bundle_version, bundle
     )
     await hass.http.async_register_static_paths(  # type: ignore[attr-defined]
-        [http.StaticPathConfig("/heima_static/heima-panel-v3.js", str(bundle), True)]
+        [
+            http.StaticPathConfig("/heima_static/heima-panel-v3.js", str(bundle), True),
+            # Layer 8 §5.5 house avatar images (CA4-189).
+            http.StaticPathConfig("/heima_static/avatar", str(bundle.parent / "avatar"), True),
+        ]
     )
     await panel_custom.async_register_panel(
         hass,

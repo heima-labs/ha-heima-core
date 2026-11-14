@@ -216,7 +216,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     monkeypatch.setattr(
         heima,
         "register_panel_governance_websocket",
-        lambda hass, owner: registered.append(owner),
+        lambda hass, owner, avatar: registered.append(owner),
     )
 
     async def panel(_hass):
@@ -252,7 +252,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     monkeypatch.setattr(
         heima.OccupancyEntityFeed,
         "activate",
-        lambda _self, preview, states: activated.append((preview, states)),
+        lambda _self, preview, states, avatar: activated.append((preview, states)),
     )
     monkeypatch.setattr(heima.ReactionAutomationFeed, "activate", lambda *_args: None)
 
@@ -348,7 +348,7 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
         "register_reaction_governance_websocket",
         "register_panel_governance_websocket",
     ):
-        monkeypatch.setattr(heima, name, lambda hass, owner: None)
+        monkeypatch.setattr(heima, name, lambda hass, owner, *_feeds: None)
 
     async def panel(_hass):
         return None

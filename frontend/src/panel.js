@@ -10,6 +10,7 @@ import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId} from './change-set.js';
 import {requiredDispositions, immediateCommand, canPromote, canRevoke} from './governance.js';
 import {setupStep, setupSections} from './setup.js';
+import {avatarImages, avatarAlt} from './avatar.js';
 
 const translations = {en, it};
 
@@ -707,6 +708,15 @@ class HeimaV3Panel extends LitElement {
     </section></div>`;
   }
 
+  _renderAvatar() {
+    const avatar = this._overview?.avatar;
+    if (!avatar) return '';
+    const images = avatarImages(avatar);
+    return html`<picture class="avatar">
+      <source srcset=${images.animated} media="(prefers-reduced-motion: no-preference)">
+      <img src=${images.still} width="48" height="48" alt=${avatarAlt(avatar, this._t.bind(this))}></picture>`;
+  }
+
   render() {
     const state = panelState(this._session, this._reachable);
     const roles = this._session?.roles || [];
@@ -722,6 +732,7 @@ class HeimaV3Panel extends LitElement {
         <button @click=${() => this._loadSession()}>${this._t('retry')}</button></main>`;
     return html`
       <header><h1>${this._t('panel_title')}</h1>
+        ${this._renderAvatar()}
         ${['ok', 'degraded', 'error'].includes(health) ? html`<span class="chip">${this._t('status')}: ${this._t(`health_chip_${health}`)}</span>` : ''}</header>
       ${isAdmin || isResident ? html`<nav aria-label=${this._t('panel_title')}>
         ${(isAdmin ? sections : ['overview', 'todo', 'automations']).concat(isAdmin && isResident ? ['todo'] : []).map(item => html`<button class=${section === item ? 'selected' : ''}
@@ -756,6 +767,7 @@ class HeimaV3Panel extends LitElement {
     :host { display:block; min-height:100%; color:var(--primary-text-color); background:var(--primary-background-color); font-family:var(--paper-font-body1_-_font-family, inherit); }
     header { display:flex; align-items:center; gap:12px; padding:18px 24px; border-bottom:1px solid var(--divider-color); }
     h1 { font-size:1.35rem; margin:0 auto 0 0; } h2 { font-size:1.2rem; margin:0 0 18px; }
+    .avatar img { display:block; width:48px; height:48px; border-radius:12px; object-fit:cover; }
     .chip { background:var(--secondary-background-color); border:1px solid var(--divider-color); border-radius:16px; padding:5px 10px; font-size:.8rem; }
     nav { display:flex; flex-wrap:wrap; gap:4px; padding:8px 20px; border-bottom:1px solid var(--divider-color); }
     button { color:var(--primary-text-color); background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:9px 12px; cursor:pointer; font:inherit; }

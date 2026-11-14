@@ -1,4 +1,4 @@
-"""CA4-183/184/190 role-filtered governance read behavior."""
+"""CA4-183/184/189/190 role-filtered governance read behavior."""
 
 import json
 from types import SimpleNamespace
@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from custom_components.heima.v3.contracts.instants import EvidenceInstant
-from custom_components.heima.v3.runtime.panel_governance_projection import project_panel_governance
+from custom_components.heima.v3.runtime import panel_governance_projection
 from custom_components.heima.v3.runtime.reaction_authority import (
     FrozenReactionAuthorityView,
     ReactionAuthorityRequest,
@@ -16,6 +16,14 @@ from custom_components.heima.v3.runtime.reaction_authority import (
 )
 from custom_components.heima.v3.runtime.startup_runtime import PanelGovernanceSnapshot
 from tests.v3.adapters.ha.test_first_start_change_set import _routine_change_set, _stage_routine
+
+HOME_AVATAR = {"state": "home", "season": "winter"}
+
+
+def project_panel_governance(snapshot, *, avatar_state="home", season="winter", **kwargs):
+    return panel_governance_projection.project_panel_governance(
+        snapshot, avatar_state=avatar_state, season=season, **kwargs
+    )
 
 
 def _snapshot(
@@ -200,7 +208,7 @@ def test_roles_remain_independent_and_no_role_sees_no_automation_data():
     guest, no_todo = project_panel_governance(
         snapshot, ha_user_id="guest-1", is_admin=False, locale="en"
     )
-    assert guest == {} and no_todo is None
+    assert guest == {"avatar": HOME_AVATAR} and no_todo is None
     no_authority = _snapshot(authority_ids=())
     resident, todo = project_panel_governance(
         no_authority, ha_user_id="resident-1", is_admin=False, locale="en"
@@ -216,6 +224,7 @@ def test_unconfigured_admin_sees_initial_authority_sentinel():
     )
     assert todo is None
     assert overview == {
+        "avatar": HOME_AVATAR,
         "automations": [],
         "consent_authority": {
             "authority_generation_id": None,
@@ -238,3 +247,30 @@ def test_composed_name_uses_locale_and_room_name_with_fallback():
     assert english.endswith(" · Living")
     assert italian.endswith(" · Living")
     assert fallback["automations"][0]["display_name"] == english
+
+
+@pytest.mark.spec("CA4-189/S1")
+@pytest.mark.spec("CA4-189/S3")
+def test_only_a_resident_sees_the_selected_avatar_state():
+    snapshot = _snapshot(mode="automatic", consent=True)
+    unconfigured = PanelGovernanceSnapshot(None, (), None, None, ())
+
+    def avatar(source, user_id, is_admin):
+        overview, _ = project_panel_governance(
+            source,
+            ha_user_id=user_id,
+            is_admin=is_admin,
+            locale="en",
+            avatar_state="vacation",
+            season="summer",
+        )
+        return overview["avatar"]
+
+    selected = {"state": "vacation", "season": "summer"}
+    home = {"state": "home", "season": "summer"}
+    assert avatar(snapshot, "resident-1", False) == selected
+    assert avatar(snapshot, "resident-1", True) == selected
+    assert avatar(snapshot, "admin", True) == home
+    assert avatar(snapshot, "guest-1", False) == home
+    assert avatar(unconfigured, "admin", True) == home
+    assert avatar(unconfigured, "nobody", False) == home

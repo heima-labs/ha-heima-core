@@ -3,6 +3,7 @@
 import json
 from typing import cast
 
+from .house_avatar import AvatarState, Season
 from .reaction_presentation import render_reaction_name
 from .startup_runtime import PanelGovernanceSnapshot
 
@@ -13,6 +14,8 @@ def project_panel_governance(
     ha_user_id: str,
     is_admin: bool,
     locale: str,
+    avatar_state: AvatarState,
+    season: Season,
 ) -> tuple[dict[str, object], dict[str, object] | None]:
     """Return overview and the resident's consent-request items, with no client role input."""
     active = snapshot.active
@@ -24,9 +27,11 @@ def project_panel_governance(
         and person.ha_person_id in snapshot.authority_person_ids
     )
     todo: dict[str, object] | None = {"items": []} if is_resident else None
+    # Layer 8 §5.5: only a resident sees the selected state; every other viewer sees `home`.
+    avatar = {"state": avatar_state if is_resident else "home", "season": season}
     if not (is_admin or is_resident):
-        return {}, todo
-    overview: dict[str, object] = {"automations": []}
+        return {"avatar": avatar}, todo
+    overview: dict[str, object] = {"avatar": avatar, "automations": []}
     if is_admin:
         overview["consent_authority"] = {
             "authority_generation_id": snapshot.authority_generation_id,
