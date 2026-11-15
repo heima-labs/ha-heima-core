@@ -108,10 +108,10 @@ async def _commit_added_sensor(runtime):
     payload = dict(sensor["payload"])
     payload.update(
         sensor_id="new_motion",
-        entity_id="binary_sensor.new_motion",
         fact_type="occupancy.evidence.motion.new_motion",
         correlation_group="pir-new",
     )
+    payload["binding"] = {**payload["binding"], "entity_id": "binary_sensor.new_motion"}
     request = {
         "base_composed_generation_id": base,
         "edits": [{**sensor, "object_id": "new_motion", "payload": payload}],
@@ -525,7 +525,12 @@ async def test_relocated_sensor_uses_new_stream_and_terminals_old_address(tmp_pa
                     "replace",
                     {
                         **original,
-                        "where": {"scope": "casa", "room_id": None},
+                        "where": {
+                            "scope": "casa",
+                            "room_id": None,
+                            "zone_id": None,
+                            "room_ids": None,
+                        },
                     },
                 )
             ],
@@ -1183,7 +1188,9 @@ async def test_swap_reasserts_changed_actuator_channel_once(tmp_path, edge_at_sw
     )
     try:
         await owner.run_once()
-        successor = _replacement_preview(owner._preview, "actuator", {"hold_duration": 60})
+        successor = _replacement_preview(
+            owner._preview, "actuator", {"hold_duration": {"seconds": 60}}
+        )
         assert (
             owner._preview.registry.actuators.semantic_fingerprints["lamp"]
             != successor.registry.actuators.semantic_fingerprints["lamp"]

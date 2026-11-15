@@ -820,7 +820,7 @@ async def test_confirmed_light_divergence_holds_then_expires_without_manual_clai
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     change_set = _change_set()
     actuator_edit = next(item for item in change_set["edits"] if item["object_kind"] == "actuator")
-    actuator_edit["payload"]["hold_duration"] = 0.05
+    actuator_edit["payload"]["hold_duration"] = {"seconds": 0.05}
     preview = stage_change_set_preview(
         stage_first_start_change_set(change_set, area_names={}, states=states),
         labels=reaction_descriptor_labels(),
@@ -1120,7 +1120,7 @@ async def test_restart_drops_live_hold_and_first_light_observation_is_only_basel
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     change_set = _change_set()
     actuator = next(item for item in change_set["edits"] if item["object_kind"] == "actuator")
-    actuator["payload"]["hold_duration"] = 30
+    actuator["payload"]["hold_duration"] = {"seconds": 30}
     preview = stage_change_set_preview(
         stage_first_start_change_set(change_set, area_names={}, states=states),
         labels=reaction_descriptor_labels(),

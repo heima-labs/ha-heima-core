@@ -78,7 +78,7 @@ async def scenario(args, session, connect):
         generation = applied["composed_generation_id"]
         if operation == "rename":
             room = await admin.cmd("heima/v3/objects/get", object_kind="room", object_id="lab_room")
-            assert room["object"]["definition"]["$fields"]["display_name"] == "Lounge", room
+            assert room["object"]["definition"]["display_name"] == "Lounge", room
         else:
             for kind, object_id in (("room", "lab_aux"), ("sensor", "lab_aux_motion"),
                                     ("fusion_rule", "lab_aux_physical")):

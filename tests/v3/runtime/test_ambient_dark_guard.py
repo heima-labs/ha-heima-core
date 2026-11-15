@@ -11,11 +11,17 @@ from types import SimpleNamespace
 import pytest
 
 from custom_components.heima.v3.adapters.ha.active_cycle import HAActiveCycle
-from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
+from custom_components.heima.v3.adapters.ha.reaction_resources import (
+    reaction_descriptor_labels,
+)
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.change_set_staging import decode_change_set
-from custom_components.heima.v3.runtime.fusion_staging import FactRef, FormulaStrategy, FusionRule
+from custom_components.heima.v3.runtime.fusion_staging import (
+    FactRef,
+    FormulaStrategy,
+    FusionRule,
+)
 from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionAuthorityState,
     ReactionIdentity,
@@ -43,16 +49,42 @@ CASA = {"scope": "casa", "room_id": None}
 KITCHEN = {"scope": "room", "room_id": "kitchen"}
 
 
+def _location_spec(where):
+    return {**where, "zone_id": None, "room_ids": None}
+
+
 def _sensor(sensor_id, where, *, unit="lx"):
     return _edit(
         "sensor",
         sensor_id,
         {
             "sensor_id": sensor_id,
-            "entity_id": f"sensor.{sensor_id}",
-            "where": where,
+            "binding": {
+                "kind": "state_read_binding",
+                "entity_id": f"sensor.{sensor_id}",
+                "source": "state",
+            },
+            "where": _location_spec(where),
             "fact_type": f"room_signal.illuminance_{sensor_id}",
+            "interpretation": {"kind": "numeric_interpretation"},
+            "device_id": None,
+            "related_opening_id": None,
             "unit": unit,
+            "unit_contract": {
+                "source_unit": unit,
+                "canonical_unit": unit,
+                "source_unit_authority": "ha_state_metadata",
+                "conversion_ref": None,
+            },
+            "max_source_age": None,
+            "numeric_bounds": None,
+            "expected_device_class": None,
+            "expected_state_class": None,
+            "reliability": 1.0,
+            "physical_evidence_admission": None,
+            "recovery_observation": "none",
+            "correlation_group": None,
+            "display_name": None,
         },
     )
 
@@ -63,15 +95,31 @@ def _hysteresis(fusion_id, sensor_id, where, *, direction="below", unit="lx"):
         fusion_id,
         {
             "fusion_id": fusion_id,
-            "formula_id": "numeric.hysteresis_condition.v1",
-            "input": {"fact_type": f"room_signal.illuminance_{sensor_id}", "where": where},
-            "configuration": {
-                "source_unit": unit,
-                "direction": direction,
-                "entry_threshold": 20.0 if direction == "below" else 40.0,
-                "exit_threshold": 40.0 if direction == "below" else 20.0,
+            "inputs": [
+                {
+                    "fact_type": f"room_signal.illuminance_{sensor_id}",
+                    "where": _location_spec(where),
+                    "previous_cycle": False,
+                },
+                {
+                    "fact_type": f"room_signal.dark_{fusion_id}",
+                    "where": _location_spec(where),
+                    "previous_cycle": True,
+                },
+            ],
+            "strategy": {
+                "kind": "formula_strategy",
+                "formula_id": "numeric.hysteresis_condition.v1",
+                "configuration": {
+                    "source_unit": unit,
+                    "direction": direction,
+                    "entry_threshold": 20.0 if direction == "below" else 40.0,
+                    "exit_threshold": 40.0 if direction == "below" else 20.0,
+                },
             },
             "produces": f"room_signal.dark_{fusion_id}",
+            "where": _location_spec(where),
+            "stability": None,
         },
     )
 
@@ -89,7 +137,11 @@ def _dark_change_set(binding=None, *, extra=(), power=True, maximum=None):
     """Routine on `living` plus a living lux Sensor and its `below` hysteresis."""
     change_set = _routine_change_set(power=power, maximum=maximum)
     change_set["edits"].extend(
-        (_sensor("living_lux", LIVING), _hysteresis("living_dark", "living_lux", LIVING), *extra)
+        (
+            _sensor("living_lux", LIVING),
+            _hysteresis("living_dark", "living_lux", LIVING),
+            *extra,
+        )
     )
     profile = next(e for e in change_set["edits"] if e["object_kind"] == "guard_profile")
     if binding is not False:
@@ -121,7 +173,11 @@ def _lux_states(**lux):
     states = _states()
     items = {
         entity: states.get(entity)
-        for entity in ("light.lamp", "binary_sensor.motion", "binary_sensor.casa_motion")
+        for entity in (
+            "light.lamp",
+            "binary_sensor.motion",
+            "binary_sensor.casa_motion",
+        )
     }
     for sensor_id, value in lux.items():
         items[f"sensor.{sensor_id}"] = SimpleNamespace(
@@ -162,7 +218,9 @@ def _fact(value, *, available=True):
 @pytest.mark.spec("CA4-192/S2")
 @pytest.mark.spec("CA4-192/S4")
 @pytest.mark.asyncio
-async def test_dark_room_entry_admits_daylight_blocks_and_own_light_does_not_revoke(tmp_path):
+async def test_dark_room_entry_admits_daylight_blocks_and_own_light_does_not_revoke(
+    tmp_path,
+):
     """End to end through HA ports: dark entry acts, lit entry blocks, lights do not revoke."""
     runtime = await start_ha_runtime(tmp_path / "dark.sqlite3")
     states = _lux_states(living_lux=5)
@@ -212,7 +270,10 @@ async def test_dark_room_entry_admits_daylight_blocks_and_own_light_does_not_rev
 
     owner = HAActiveCycle(
         SimpleNamespace(
-            states=states, services=Services(), loop=asyncio.get_running_loop(), is_running=True
+            states=states,
+            services=Services(),
+            loop=asyncio.get_running_loop(),
+            is_running=True,
         ),
         runtime,
         runtime.active_composition,
@@ -296,7 +357,10 @@ def test_ambient_dark_evaluator_passes_only_available_true(fact, failed):
 
 @pytest.mark.spec("CA4-192/S5")
 def test_casa_outdoor_lux_binding_stages():
-    edits = (_sensor("outdoor_lux", CASA), _hysteresis("outdoor_dark", "outdoor_lux", CASA))
+    edits = (
+        _sensor("outdoor_lux", CASA),
+        _hysteresis("outdoor_dark", "outdoor_lux", CASA),
+    )
     preview = _stage(_dark_change_set(_dark_binding("outdoor_dark", CASA), extra=edits))
     plan = load_routine_plans(preview.records[3])[0]
     assert plan.ambient_dark_key.where == Location("casa")
@@ -375,7 +439,11 @@ def test_above_hysteresis_is_rejected():
         _dark_binding("living_bright", LIVING),
         extra=(_hysteresis("living_bright", "living_lux", LIVING, direction="above"),),
     )
-    assert _staging_failure(change_set) == ("invalid_value", "/bindings/0/fact_type", {})
+    assert _staging_failure(change_set) == (
+        "invalid_value",
+        "/bindings/0/fact_type",
+        {},
+    )
 
 
 @pytest.mark.spec("CA4-192/S8")
@@ -456,7 +524,10 @@ def test_non_room_subject_is_rejected():
     preview = _stage(_dark_change_set())
     with pytest.raises(StagingFailure, match="Room subject"):
         validate_ambient_dark_binding(
-            _dark_binding("living_dark", LIVING), "/bindings/0", Location("casa"), preview.registry
+            _dark_binding("living_dark", LIVING),
+            "/bindings/0",
+            Location("casa"),
+            preview.registry,
         )
 
 
@@ -507,7 +578,10 @@ def test_guard_binding_list_is_canonical_and_closed(bindings, expected):
 @pytest.mark.asyncio
 async def test_lux_sensor_and_dark_guard_survive_restart(tmp_path, monkeypatch):
     """The quantitative lx Sensor restages at restart from the live HA unit."""
-    from custom_components.heima.v3.adapters.ha import change_set_snapshot, restart_composition
+    from custom_components.heima.v3.adapters.ha import (
+        change_set_snapshot,
+        restart_composition,
+    )
 
     path = tmp_path / "restart.sqlite3"
     preview = _stage(_dark_change_set())
@@ -542,7 +616,9 @@ def _successor_preview(base, edit, retained=None, *, also=()):
     from unittest.mock import patch
 
     from custom_components.heima.v3.adapters.ha import change_set_snapshot
-    from custom_components.heima.v3.runtime.change_set_preview import stage_change_set_preview
+    from custom_components.heima.v3.runtime.change_set_preview import (
+        stage_change_set_preview,
+    )
     from custom_components.heima.v3.runtime.change_set_staging import stage_change_set
     from custom_components.heima.v3.runtime.successor_change_set import (
         decode_successor_change_set,
@@ -551,7 +627,8 @@ def _successor_preview(base, edit, retained=None, *, also=()):
     request = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
         "edits": sorted(
-            (edit, *also), key=lambda e: (e["owner_layer"], e["object_kind"], e["object_id"])
+            (edit, *also),
+            key=lambda e: (e["owner_layer"], e["object_kind"], e["object_id"]),
         ),
     }
     decoded = decode_successor_change_set(request, base)
@@ -574,26 +651,21 @@ def _successor_preview(base, edit, retained=None, *, also=()):
 
 
 def _fusion_replace(base, change_set, **configuration):
-    from hashlib import sha256
-
-    from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
-    from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
-        project_registry_definition,
+    from custom_components.heima.v3.runtime.object_definition_fingerprint import (
+        object_definition_fingerprint,
     )
 
     payload = copy.deepcopy(
         next(e["payload"] for e in change_set["edits"] if e["object_id"] == "living_dark")
     )
-    payload["configuration"].update(configuration)
+    payload["strategy"]["configuration"].update(configuration)
     rule = base.registry.fusions.by_id["living_dark"]
     return {
         "owner_layer": "layer2",
         "object_kind": "fusion_rule",
         "object_id": "living_dark",
         "operation": "replace",
-        "expected_fingerprint": sha256(
-            canonical_json_bytes(project_registry_definition(rule))
-        ).hexdigest(),
+        "expected_fingerprint": object_definition_fingerprint("fusion_rule", rule),
         "payload": payload,
     }
 
@@ -641,7 +713,9 @@ async def test_admin_added_dark_binding_creates_notification_only_generation(tmp
     """A new guard-profile generation adopted by the routine restarts at notification_only."""
     import sqlite3
 
-    from custom_components.heima.v3.runtime.change_set_staging import fingerprint_change_set
+    from custom_components.heima.v3.runtime.change_set_staging import (
+        fingerprint_change_set,
+    )
     from custom_components.heima.v3.runtime.object_definition_fingerprint import (
         object_definition_fingerprint,
     )
@@ -677,7 +751,10 @@ async def test_admin_added_dark_binding_creates_notification_only_generation(tmp
 
         adopt = _layer5_replace_reaction(active, "living_lights")
         candidate = _successor_preview(
-            active, edit, retained=await runtime.retained_reaction_roots(), also=(adopt,)
+            active,
+            edit,
+            retained=await runtime.retained_reaction_roots(),
+            also=(adopt,),
         )
         await runtime.commit_successor(
             candidate,
@@ -714,7 +791,9 @@ def _zone_candidate():
         build_core_formula_registry,
         build_initial_core_unit_registry,
     )
-    from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
+    from custom_components.heima.v3.runtime.declared_context_staging import (
+        GuestStayDefaults,
+    )
     from custom_components.heima.v3.runtime.numeric_interpretation import (
         NumericInterpretation,
         stage_quantitative_unit_contract,
@@ -729,7 +808,9 @@ def _zone_candidate():
         stage_registry_candidate,
     )
     from custom_components.heima.v3.runtime.room_staging import Room
-    from custom_components.heima.v3.runtime.sensor_input_staging import stage_sensor_input
+    from custom_components.heima.v3.runtime.sensor_input_staging import (
+        stage_sensor_input,
+    )
     from custom_components.heima.v3.runtime.sensor_staging import SensorDefinition
     from custom_components.heima.v3.runtime.zone_staging import Zone
 
@@ -813,9 +894,12 @@ def test_zone_location_rule_is_membership_exact(subject, zone_id, accepted):
         "fact_type": "room_signal.dark",
         "where": {"scope": "zone", "zone_id": zone_id},
     }
-    call = lambda: validate_ambient_dark_binding(  # noqa: E731
-        binding, "/bindings/0", Location("room", room_id=subject), candidate
-    )
+
+    def call():
+        return validate_ambient_dark_binding(
+            binding, "/bindings/0", Location("room", room_id=subject), candidate
+        )
+
     if accepted:
         call()
     else:

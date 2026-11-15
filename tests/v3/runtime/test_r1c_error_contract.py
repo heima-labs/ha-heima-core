@@ -11,7 +11,9 @@ from custom_components.heima.v3.runtime.core_solar_sensors import (
     core_solar_sensor_definitions,
     solar_angle_conversion,
 )
-from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
+from custom_components.heima.v3.runtime.mapping_interpretation import (
+    stage_mapping_interpretation,
+)
 from custom_components.heima.v3.runtime.numeric_interpretation import (
     build_core_unit_conversion_registry,
 )
@@ -33,7 +35,8 @@ from tests.v3.support.sensor_staging import build_rooms, mapped, numeric, stage
 
 def _sensor(sensor_id="sensor-a", **changes):
     return replace(
-        SensorDefinition(mapped(sensor_id), Location("casa"), "light.enabled"), **changes
+        SensorDefinition(mapped(sensor_id), Location("casa"), "light.enabled"),
+        **changes,
     )
 
 
@@ -47,7 +50,11 @@ def _failure(action, code, path, params=None, identity=None):
     with pytest.raises(StagingFailure) as caught:
         action()
     failure = caught.value
-    assert (failure.code, failure.field_path, failure.params) == (code, path, params or {})
+    assert (failure.code, failure.field_path, failure.params) == (
+        code,
+        path,
+        params or {},
+    )
     if identity is not None:
         assert (failure.owner_layer, failure.object_kind, failure.object_id) == identity
 
@@ -65,10 +72,25 @@ def _failure(action, code, path, params=None, identity=None):
         (lambda: _sensor(device_id=""), "required", "/device_id", {}),
         (lambda: _sensor(device_id="\ud800"), "invalid_value", "/device_id", {}),
         (lambda: _sensor(related_opening_id=""), "required", "/related_opening_id", {}),
-        (lambda: _sensor(expected_device_class=""), "required", "/expected_device_class", {}),
-        (lambda: _sensor(expected_state_class=""), "required", "/expected_state_class", {}),
+        (
+            lambda: _sensor(expected_device_class=""),
+            "required",
+            "/expected_device_class",
+            {},
+        ),
+        (
+            lambda: _sensor(expected_state_class=""),
+            "required",
+            "/expected_state_class",
+            {},
+        ),
         (lambda: _sensor(display_name=" "), "required", "/display_name", {}),
-        (lambda: _sensor(display_name="x" * 65), "out_of_range", "/display_name", {"max": 64}),
+        (
+            lambda: _sensor(display_name="x" * 65),
+            "out_of_range",
+            "/display_name",
+            {"max": 64},
+        ),
         (
             lambda: _sensor(recovery_observation="other"),
             "invalid_value",
@@ -77,14 +99,24 @@ def _failure(action, code, path, params=None, identity=None):
         ),
         (lambda: _sensor(reliability=True), "invalid_type", "/reliability", {}),
         (lambda: _sensor(reliability=float("nan")), "invalid_type", "/reliability", {}),
-        (lambda: _sensor(reliability=2), "out_of_range", "/reliability", {"min": 0, "max": 1}),
+        (
+            lambda: _sensor(reliability=2),
+            "out_of_range",
+            "/reliability",
+            {"min": 0, "max": 1},
+        ),
         (
             lambda: _sensor(max_source_age=_broken(Window(5), seconds=0)),
             "invalid_value",
             "/max_source_age",
             {},
         ),
-        (lambda: _sensor(numeric_bounds=(1, 2)), "invalid_value", "/numeric_bounds", {}),
+        (
+            lambda: _sensor(numeric_bounds=(1, 2)),
+            "invalid_value",
+            "/numeric_bounds",
+            {},
+        ),
         (
             lambda: _sensor(sensor_input=numeric(), numeric_bounds=(True, 2)),
             "invalid_type",
@@ -128,7 +160,8 @@ def _evidence(sensor_id="pir", **changes):
         (lambda: stage(_sensor(), _sensor()), "duplicate", "/sensor_id", "sensor-a"),
         (
             lambda: stage(
-                _sensor(), _sensor("other", sensor_input=mapped("other", "sensor.sensor-a"))
+                _sensor(),
+                _sensor("other", sensor_input=mapped("other", "sensor.sensor-a")),
             ),
             "duplicate",
             "/entity_id",
@@ -154,7 +187,8 @@ def _evidence(sensor_id="pir", **changes):
         ),
         (
             lambda: stage(
-                _evidence(where=Location("zone", zone_id="ground")), zone_rooms={"living"}
+                _evidence(where=Location("zone", zone_id="ground")),
+                zone_rooms={"living"},
             ),
             "invalid_value",
             "/where",
@@ -166,8 +200,18 @@ def _evidence(sensor_id="pir", **changes):
             "/physical_evidence_admission",
             "pir",
         ),
-        (lambda: stage(_evidence(correlation_group=None)), "required", "/correlation_group", "pir"),
-        (lambda: stage(_evidence(correlation_group="")), "required", "/correlation_group", "pir"),
+        (
+            lambda: stage(_evidence(correlation_group=None)),
+            "required",
+            "/correlation_group",
+            "pir",
+        ),
+        (
+            lambda: stage(_evidence(correlation_group="")),
+            "required",
+            "/correlation_group",
+            "pir",
+        ),
         (
             lambda: stage(_sensor(related_opening_id="missing")),
             "unknown_reference",
@@ -309,7 +353,8 @@ def test_power_evidence_duplicate_and_definition_path():
     )
     _failure(
         lambda: _sensor(
-            where=Location("room", room_id="living"), recovery_observation="power_evidence"
+            where=Location("room", room_id="living"),
+            recovery_observation="power_evidence",
         ),
         "invalid_value",
         "/recovery_observation",
@@ -358,14 +403,36 @@ def test_decode_binds_sensor_failure_to_its_edit():
         "expected_fingerprint": None,
         "payload": {
             "sensor_id": "pir",
-            "entity_id": "binary_sensor.pir",
-            "where": {"scope": "room", "room_id": "living"},
+            "binding": {
+                "kind": "state_read_binding",
+                "entity_id": "binary_sensor.pir",
+                "source": "state",
+            },
+            "where": {
+                "scope": "room",
+                "room_id": "living",
+                "zone_id": None,
+                "room_ids": None,
+            },
             "fact_type": "occupancy.evidence.motion.pir",
-            "mapping": {"on": True},
-            "default": False,
+            "interpretation": {
+                "kind": "mapping_interpretation",
+                "mapping": {"on": True},
+                "default": False,
+            },
+            "device_id": None,
+            "related_opening_id": None,
+            "unit": None,
+            "unit_contract": None,
+            "max_source_age": None,
+            "numeric_bounds": None,
+            "expected_device_class": None,
+            "expected_state_class": None,
+            "reliability": 1.0,
             "physical_evidence_admission": "immediate",
             "correlation_group": None,
             "recovery_observation": "bad",
+            "display_name": None,
         },
     }
     _failure(
@@ -515,7 +582,8 @@ _CATEGORICAL = stage_mapping_interpretation({"on": "yes"}, default="no")
     [
         _boolean_mapping_with_default(_CATEGORICAL.default),
         stage_sensor_input(
-            StagedSensorRead("sensor-a", StateReadBinding("sensor.sensor-a")), _CATEGORICAL
+            StagedSensorRead("sensor-a", StateReadBinding("sensor.sensor-a")),
+            _CATEGORICAL,
         ),
         numeric("sensor-a"),
     ],

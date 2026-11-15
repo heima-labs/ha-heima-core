@@ -28,8 +28,12 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - I6f (1) verified (2026-11-14): panel graphics pass accepted by the developer's
   visual check on lab 18824; 5,447 V3 tests, Node 33, all gates passed; see
   `testing/I6F1_GRAPHICS_EVIDENCE.md`.
+- AD-r1 verified (2026-11-15): Layer-2 editable definitions use CA4-193 JSON;
+  5,492 V3 tests, Node 34, all blocking gates and both isolated lab sequences
+  passed. C-08 selected mutants: 78 checked, 72 killed, 6 equivalent/message-only.
+  See `testing/AD_R1_DEFINITION_EVIDENCE.md`.
 
-## Current slice — AD done; AD-r1 next (2026-11-15)
+## Current slice — AD-r1 done (2026-11-15)
 
 Planning HEAD `d222e1ed` checked. AD (CA4-192 `ambient_dark`) implemented by
 Claude (Codex override): closed guard-capability module, canonical guard binding
@@ -76,8 +80,19 @@ staging actor/instant, compiled plans excluded); guard binding
 `{capability, canonical_binding}`; reaction descriptor fields inside
 `canonical_descriptor_configuration`.
 Codex is unblocked (2026-11-15): Codex implements again; Claude reviews.
-Next: AD-r1 by Codex (new session, v3-slice-start; prompt from Claude), then
-AD-r2, then the I7 audit mini-spec; home install only after "ok, procedi".
+Next: AD-r2, then the I7 audit mini-spec; home install only after "ok, procedi".
+
+AD-r1 changed the Layer-2 JSON codec, change-set decoder, successor diff and
+fingerprint, object websocket, panel forms/bundle, fixtures and lab scripts.
+Full V3 gates passed (5,492 Python tests, Ruff format/check, mypy 321 files,
+economy, diff); Node 34 passed. S3 guided sequence and AD ambient-dark
+acceptance passed in the isolated HA V3 lab; config restored and temporary
+credentials revoked. C-08: 78 selected mutants, 72 killed, 6 equivalent or
+message-only. No open AD-r1 spec question or decision. CA4-193/S9,S11–S13
+remain for AD-r2; CA4-192/S10 requires shading/quiet_hours kinds. Exact next
+action: start AD-r2 in a new session with `v3-slice-start`. See
+`testing/AD_R1_DEFINITION_EVIDENCE.md`. Preserve unrelated
+`docs/assets/heima-avatar-kit/`.
 
 Spec digest (AD-r1, CA4-193, L8 §6.2): payload `add`/`replace` = canonical
 definition = `objects/get` definition = owning spec dataclass (L2 `Sensor`,

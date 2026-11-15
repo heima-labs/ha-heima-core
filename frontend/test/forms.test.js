@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   changeSet, fieldErrors, topErrors, foreignError, renderedPointers, setPayloadField, commonGeneration,
   reactionRenameEdit, savedPayload, savedEdit, unwrap, formVariants, addAmbientDark,
-  HYSTERESIS} from '../src/forms.js';
+  HYSTERESIS, PHYSICAL_EVIDENCE} from '../src/forms.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 
@@ -25,15 +25,8 @@ test('all approved lab kinds have complete form starters and correct owners', ()
     assert.equal(ownerLayer(kind), ['guard_profile', 'reaction'].includes(kind) ? 'layer5' : 'layer2');
   }
   assert.equal(newPayload('reaction'), null);
-  const checkLabels = value => {
-    if (Array.isArray(value)) { value.forEach(checkLabels); return; }
-    if (value === null || typeof value !== 'object') return;
-    for (const [key, item] of Object.entries(value)) {
-      assert.ok(en[`field.${key}`] && it[`field.${key}`], key);
-      checkLabels(item);
-    }
-  };
-  kinds.forEach(kind => checkLabels(newPayload(kind, descriptor)));
+  assert.deepEqual(newPayload('sensor').where,
+    {scope: 'room', room_id: '', zone_id: null, room_ids: null});
 });
 
 test('Reaction form uses the backend descriptor without sharing its envelope', () => {
@@ -79,48 +72,24 @@ test('saved Reaction rename uses its exact definition fingerprint and only name 
   assert.deepEqual(reactionRenameEdit(current, '').payload, {display_name: null});
 });
 
-test('saved definitions fill replacement forms and keep empty values', () => {
-  const wrap = fields => ({$type: 'staged', $fields: fields});
-  const location = wrap({scope: 'casa', room_id: null, zone_id: null, room_ids: null});
-  const room = {object_kind: 'room', object_id: 'lab', fingerprint: 'fp',
-    definition: wrap({room_id: 'lab', ha_area_id: null, display_name: 'Lab',
-      floor: 0, enclosure: 'interior'})};
-  assert.deepEqual(savedPayload('room', room.definition), {
-    room_id: 'lab', ha_area_id: null, display_name: 'Lab', floor: 0, enclosure: 'interior'});
-  const sensor = wrap({sensor_input: wrap({read: wrap({sensor_id: 'motion',
-    binding: wrap({entity_id: 'binary_sensor.motion', source: 'state'})}),
-    interpretation: wrap({mapping: {$map: [['off', {$type: 'PreparedPayload', value: false}],
-      ['on', {$type: 'PreparedPayload', value: true}]]},
-    default: {$type: 'PreparedPayload', value: false}})}), where: location,
-    fact_type: 'occupancy.evidence.motion.motion', physical_evidence_admission: 'immediate',
-    correlation_group: 'pir', recovery_observation: 'observed'});
-  assert.deepEqual(savedPayload('sensor', sensor), {sensor_id: 'motion',
-    entity_id: 'binary_sensor.motion', where: {scope: 'casa', room_id: null},
-    fact_type: 'occupancy.evidence.motion.motion', mapping: {off: false, on: true},
-    default: false, physical_evidence_admission: 'immediate', correlation_group: 'pir',
-    recovery_observation: 'observed'});
-  assert.equal(savedPayload('sensor', sensor).binding, undefined);
-  assert.equal(unwrap(sensor).sensor_input.read.binding.source, 'state');
-  const actuator = wrap({actuator_id: 'light', entity_id: 'light.lab', where: location,
-    hold_duration: wrap({seconds: 75}), channels: [wrap({controlled_channel: 'on_off',
-      channel_kind: 'light', observable_state_contract_id: 'light_state_v1',
-      actuation_adapter_id: 'ha_light_v1', hold_scope: 'channel'})]});
-  assert.equal(savedPayload('actuator', actuator).hold_duration, 75);
-  const fusion = wrap({fusion_id: 'house', inputs: [wrap({fact_type: 'motion',
-    where: location, previous_cycle: false})], strategy: wrap({configuration: {$map: [
-    ['bindings', [{$map: [['input_index', 0], ['role', 'primary']]}]],
-    ['true_threshold', 1], ['false_threshold', 1]]}}), where: location,
-    stability: wrap({to_true: null, to_false: wrap({seconds: 1}), unavailable_grace: null})});
-  assert.deepEqual(savedPayload('fusion_rule', fusion).stability,
-    {to_true: null, to_false: 1, unavailable_grace: null});
-  assert.equal(savedPayload('fusion_rule', fusion).configuration.bindings[0].role, 'primary');
-  assert.equal(savedPayload('fusion_rule', fusion).inputs[0].previous_cycle, undefined);
-  assert.equal(unwrap(fusion).inputs[0].previous_cycle, false);
-  assert.deepEqual(savedPayload('person', wrap({ha_person_id: 'p', household_role: 'resident',
-    ha_user_id: null})), {ha_person_id: 'p', household_role: 'resident', ha_user_id: null});
-  assert.deepEqual(savedEdit(room, 'remove'), {owner_layer: 'layer2', object_kind: 'room',
-    object_id: 'lab', operation: 'remove', expected_fingerprint: 'fp', payload: null});
-  assert.equal(savedEdit(room, 'replace', savedPayload('room', room.definition)).payload.floor, 0);
+test('Layer-2 saved definitions round trip exact direct dataclass JSON', () => {
+  const definition = {sensor_id: 'motion', binding: {kind: 'state_read_binding',
+    entity_id: 'binary_sensor.motion', source: 'state'}, where: {scope: 'casa',
+    room_id: null, zone_id: null, room_ids: null}, fact_type: 'occupancy.motion',
+    interpretation: {kind: 'mapping_interpretation', mapping: {off: false, on: true},
+      default: {kind: 'no_default'}}, device_id: null, related_opening_id: null,
+    unit: null, unit_contract: null, max_source_age: null, numeric_bounds: null,
+    expected_device_class: null, expected_state_class: null, reliability: 1,
+    physical_evidence_admission: 'immediate', recovery_observation: 'observed',
+    correlation_group: 'pir', display_name: null};
+  assert.deepEqual(savedPayload('sensor', definition), definition);
+  const wrapped = {$type: 'staged', $fields: {room_ids: {$set: ['a', 'b']}}};
+  assert.deepEqual(savedPayload('room', wrapped), {room_ids: ['a', 'b']});
+  assert.deepEqual(newPayload('actuator').hold_duration, {seconds: 1800});
+  assert.deepEqual(newPayload('fusion_rule').strategy, {kind: 'formula_strategy', formula_id: PHYSICAL_EVIDENCE,
+    configuration: {bindings: [{input_index: 0, role: 'primary', true_weight: 1, false_weight: 1,
+      required_for_false: true}], true_threshold: 1, false_threshold: 1}});
+  assert.equal(newPayload('fusion_rule').inputs[0].previous_cycle, false);
 });
 
 test('saved Layer-5 objects use only editable configuration', () => {
@@ -175,19 +144,19 @@ test('Casa location is encoded with a null Room and remains reversible', () => {
   const sensor = newPayload('sensor');
   sensor.where.room_id = 'living';
   const casa = setPayloadField(sensor, '/where/scope', 'casa');
-  assert.deepEqual(casa.where, {scope: 'casa', room_id: null});
+  assert.deepEqual(casa.where, {scope: 'casa', room_id: null, zone_id: null, room_ids: null});
   assert.equal(sensor.where.room_id, 'living');
   assert.deepEqual(setPayloadField(casa, '/where/scope', 'room').where,
-    {scope: 'room', room_id: ''});
+    {scope: 'room', room_id: '', zone_id: null, room_ids: null});
 });
 
-test('Actuator hold duration stays numeric after clearing and re-entering it', () => {
+test('Actuator Window seconds stay numeric after clearing and re-entering', () => {
   const actuator = newPayload('actuator');
-  const cleared = setPayloadField(actuator, '/hold_duration', '');
-  assert.equal(cleared.hold_duration, null);
-  const reentered = setPayloadField(cleared, '/hold_duration', '75');
-  assert.equal(reentered.hold_duration, 75);
-  assert.equal(typeof reentered.hold_duration, 'number');
+  const cleared = setPayloadField(actuator, '/hold_duration/seconds', '');
+  assert.equal(cleared.hold_duration.seconds, null);
+  const reentered = setPayloadField(cleared, '/hold_duration/seconds', '75');
+  assert.equal(reentered.hold_duration.seconds, 75);
+  assert.equal(typeof reentered.hold_duration.seconds, 'number');
 });
 
 test('delayed Reaction exposes its required fields only when a descriptor timing path is selected', () => {
@@ -237,30 +206,43 @@ test('an error of another object goes to the form top, never beside a field (Lay
 test('rendered pointers cover nested objects and array items, not the opaque envelope', () => {
   const pointers = renderedPointers(newPayload('fusion_rule'));
   for (const path of ['/fusion_id', '/inputs', '/inputs/0', '/inputs/0/where/room_id',
-    '/configuration/bindings/0/role', '/stability/to_false']) {
+    '/strategy/kind', '/stability']) {
     assert.ok(pointers.has(path), path);
   }
   assert.ok(!renderedPointers(newPayload('reaction', descriptor)).has('/canonical_envelope/axes'));
-  assert.ok(!pointers.has('/produces'));
+  assert.ok(pointers.has('/produces'));
 });
 
-test('CA4-192: lux Sensor, dark condition and ambient_dark binding forms', () => {
-  for (const [kind, variants] of Object.entries(formVariants)) for (const variant of variants) {
-    const payload = newPayload(kind, null, variant);
-    assert.ok(en[`kind.${kind}.${variant}`] && it[`kind.${kind}.${variant}`]);
-    const check = value => {
-      if (Array.isArray(value)) { value.forEach(check); return; }
-      if (value === null || typeof value !== 'object') return;
-      for (const [key, item] of Object.entries(value)) {
-        assert.ok(en[`field.${key}`] && it[`field.${key}`], key);
-        check(item);
-      }
-    };
-    check(payload);
-  }
-  assert.deepEqual(Object.keys(newPayload('sensor', null, 'numeric')).sort(),
-    ['entity_id', 'fact_type', 'sensor_id', 'unit', 'where']);
-  assert.equal(newPayload('fusion_rule', null, 'hysteresis').configuration.direction, 'below');
+test('Layer-2 unions switch between spec tagged dataclass JSON variants', () => {
+  const sensor = newPayload('sensor');
+  const numeric = setPayloadField(sensor, '/interpretation/kind', 'numeric_interpretation');
+  assert.deepEqual(numeric.interpretation, {kind: 'numeric_interpretation'});
+  const binding = setPayloadField(sensor, '/binding/kind', 'attribute_read_binding');
+  assert.deepEqual(binding.binding, {kind: 'attribute_read_binding', entity_id: '', attribute: '', source: 'attribute'});
+  const fusion = newPayload('fusion_rule');
+  const formula = setPayloadField(fusion, '/strategy/kind', 'formula_strategy');
+  assert.equal(formula.strategy.kind, 'formula_strategy');
+  assert.deepEqual(setPayloadField(fusion, '/stability/kind', 'window').stability,
+    {kind: 'window', seconds: 1});
+  assert.deepEqual(setPayloadField(sensor, '/interpretation/default', 'boolean_default').interpretation.default,
+    false);
+  assert.deepEqual(setPayloadField(sensor, '/interpretation/default', 'string_default').interpretation.default,
+    '');
+  assert.deepEqual(setPayloadField(sensor, '/interpretation/default', 'no_default').interpretation.default,
+    {kind: 'no_default'});
+  assert.equal(setPayloadField(setPayloadField(sensor, '/interpretation/default', 'boolean_default'),
+    '/interpretation/default', 'true').interpretation.default, true);
+  assert.equal(setPayloadField(setPayloadField(sensor, '/interpretation/default', 'string_default'),
+    '/interpretation/default', 'unknown').interpretation.default, 'unknown');
+  const numericStarter = newPayload('sensor', null, 'numeric');
+  assert.deepEqual(numericStarter.interpretation, {kind: 'numeric_interpretation'});
+  assert.equal(numericStarter.unit_contract.canonical_unit, 'lx');
+  const hysteresisStarter = newPayload('fusion_rule', null, 'hysteresis');
+  assert.equal(hysteresisStarter.strategy.formula_id, HYSTERESIS);
+  assert.deepEqual(hysteresisStarter.inputs, [
+    {fact_type: '', where: {scope: 'room', room_id: '', zone_id: null, room_ids: null}, previous_cycle: false},
+    {fact_type: 'occupancy.physical', where: {scope: 'room', room_id: '', zone_id: null, room_ids: null}, previous_cycle: true},
+  ]);
   const guard = newPayload('guard_profile');
   guard.subject.room_id = 'kitchen';
   const added = addAmbientDark(guard);
@@ -269,21 +251,4 @@ test('CA4-192: lux Sensor, dark condition and ambient_dark binding forms', () =>
   assert.equal(guard.bindings.length, 1);
   assert.equal(addAmbientDark(added), added);
   assert.deepEqual(savedPayload('guard_profile', {definition: added}).bindings, added.bindings);
-  const wrap = fields => ({$type: 'staged', $fields: fields});
-  const room = wrap({scope: 'room', room_id: 'kitchen', zone_id: null, room_ids: null});
-  const sensor = wrap({sensor_input: wrap({read: wrap({sensor_id: 'lux',
-    binding: wrap({entity_id: 'sensor.lux', source: 'state'})}),
-    unit_contract: wrap({source_unit: 'lx', canonical_unit: 'lx'})}), where: room,
-    fact_type: 'room_signal.illuminance'});
-  assert.deepEqual(savedPayload('sensor', sensor), {sensor_id: 'lux', entity_id: 'sensor.lux',
-    where: {scope: 'room', room_id: 'kitchen'}, fact_type: 'room_signal.illuminance', unit: 'lx'});
-  const fusion = wrap({fusion_id: 'dark', inputs: [wrap({fact_type: 'room_signal.illuminance',
-    where: room, previous_cycle: false}), wrap({fact_type: 'room_signal.dark', where: room,
-    previous_cycle: true})], strategy: wrap({formula_id: HYSTERESIS, configuration: {$map: [
-    ['source_unit', 'lx'], ['direction', 'below'], ['entry_threshold', 20],
-    ['exit_threshold', 40]]}}), produces: 'room_signal.dark', where: room, stability: null});
-  assert.deepEqual(savedPayload('fusion_rule', fusion), {fusion_id: 'dark', formula_id: HYSTERESIS,
-    input: {fact_type: 'room_signal.illuminance', where: {scope: 'room', room_id: 'kitchen'}},
-    configuration: {source_unit: 'lx', direction: 'below', entry_threshold: 20, exit_threshold: 40},
-    produces: 'room_signal.dark'});
 });

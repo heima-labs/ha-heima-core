@@ -49,7 +49,7 @@ class Client:
 def candidate() -> dict[str, object]:
     requested = change_set()
     actuator = next(item for item in requested["edits"] if item["object_id"] == "lab_light")
-    actuator["payload"]["hold_duration"] = 1800
+    actuator["payload"]["hold_duration"] = {"seconds": 1800}
     room = {"scope": "room", "room_id": "lab_room"}
     profile = {
         **edit(
@@ -112,79 +112,80 @@ def candidate() -> dict[str, object]:
 
 async def run() -> None:
     require(bool(TOKEN), "admin token supplied in environment")
-    async with aiohttp.ClientSession() as session:
-        async with session.ws_connect(URL) as socket:
-            require((await socket.receive_json()).get("type") == "auth_required", "challenge")
-            await socket.send_json({"type": "auth", "access_token": TOKEN})
-            require((await socket.receive_json()).get("type") == "auth_ok", "authentication")
-            client = Client(socket)
-            if PHASE == "cleanup":
-                listed = await client.command("auth/refresh_tokens")
-                require(listed["success"], "refresh-token listing")
-                tokens = listed["result"]
-                for item in tokens:
-                    if item["is_current"]:
-                        continue
-                    deleted = await client.command(
-                        "auth/delete_refresh_token", refresh_token_id=item["id"]
-                    )
-                    require(deleted["success"], "auxiliary token revocation")
-                current = next(item for item in tokens if item["is_current"])
-                await socket.send_json(
-                    {
-                        "id": client.next_id,
-                        "type": "auth/delete_refresh_token",
-                        "refresh_token_id": current["id"],
-                    }
+    async with aiohttp.ClientSession() as session, session.ws_connect(URL) as socket:
+        require(
+            (await socket.receive_json()).get("type") == "auth_required",
+            "challenge",
+        )
+        await socket.send_json({"type": "auth", "access_token": TOKEN})
+        require((await socket.receive_json()).get("type") == "auth_ok", "authentication")
+        client = Client(socket)
+        if PHASE == "cleanup":
+            listed = await client.command("auth/refresh_tokens")
+            require(listed["success"], "refresh-token listing")
+            tokens = listed["result"]
+            for item in tokens:
+                if item["is_current"]:
+                    continue
+                deleted = await client.command(
+                    "auth/delete_refresh_token", refresh_token_id=item["id"]
                 )
-                await asyncio.sleep(0.2)
-                print("I4b lab token cleanup PASS")
-                return
-            requested = candidate()
-            if PHASE == "before":
-                preview = await client.command("heima/v3/change_set/preview", change_set=requested)
-                require(preview["success"] and preview["result"]["errors"] == [], "preview")
-                reviewed = preview["result"]["impact_fingerprint"]
-                stale = {**requested, "base_composed_generation_id": "stale"}
-                rejected = await client.command(
-                    "heima/v3/change_set/apply",
-                    change_set=stale,
-                    impact_fingerprint=reviewed,
-                    operation_id="i4b-stale-base",
-                )
-                require(not rejected["success"], "stale base rejected")
-                applied = await client.command(
-                    "heima/v3/change_set/apply",
-                    change_set=requested,
-                    impact_fingerprint=reviewed,
-                    operation_id=OPERATION_ID,
-                )
-                require(applied["success"], "apply")
-                generation_id = applied["result"]["composed_generation_id"]
-            else:
-                listing = await client.command("heima/v3/objects/list", object_kind="reaction")
-                require(
-                    listing["success"],
-                    f"post-restart list ({listing.get('error', {}).get('code')})",
-                )
-                generation_id = listing["result"]["composed_generation_id"]
-            reaction = await client.command(
-                "heima/v3/objects/get", object_kind="reaction", object_id="lab_lights"
+                require(deleted["success"], "auxiliary token revocation")
+            current = next(item for item in tokens if item["is_current"])
+            await socket.send_json(
+                {
+                    "id": client.next_id,
+                    "type": "auth/delete_refresh_token",
+                    "refresh_token_id": current["id"],
+                }
             )
-            require(reaction["success"], "reaction query")
+            await asyncio.sleep(0.2)
+            print("I4b lab token cleanup PASS")
+            return
+        requested = candidate()
+        if PHASE == "before":
+            preview = await client.command("heima/v3/change_set/preview", change_set=requested)
+            require(preview["success"] and preview["result"]["errors"] == [], "preview")
+            reviewed = preview["result"]["impact_fingerprint"]
+            stale = {**requested, "base_composed_generation_id": "stale"}
+            rejected = await client.command(
+                "heima/v3/change_set/apply",
+                change_set=stale,
+                impact_fingerprint=reviewed,
+                operation_id="i4b-stale-base",
+            )
+            require(not rejected["success"], "stale base rejected")
+            applied = await client.command(
+                "heima/v3/change_set/apply",
+                change_set=requested,
+                impact_fingerprint=reviewed,
+                operation_id=OPERATION_ID,
+            )
+            require(applied["success"], "apply")
+            generation_id = applied["result"]["composed_generation_id"]
+        else:
+            listing = await client.command("heima/v3/objects/list", object_kind="reaction")
             require(
-                reaction["result"]["composed_generation_id"] == generation_id
-                and reaction["result"]["object"]["definition"]["execution_mode"]
-                == "notification_only",
-                "staged notification-only Reaction",
+                listing["success"],
+                f"post-restart list ({listing.get('error', {}).get('code')})",
             )
-            profile = await client.command(
-                "heima/v3/objects/get",
-                object_kind="guard_profile",
-                object_id="lab_occupancy",
-            )
-            require(profile["success"] and profile["result"]["object"] is not None, "guard")
-            print(f"I4b {PHASE} PASS: direct Reaction and guard profile, no command path")
+            generation_id = listing["result"]["composed_generation_id"]
+        reaction = await client.command(
+            "heima/v3/objects/get", object_kind="reaction", object_id="lab_lights"
+        )
+        require(reaction["success"], "reaction query")
+        require(
+            reaction["result"]["composed_generation_id"] == generation_id
+            and reaction["result"]["object"]["definition"]["execution_mode"] == "notification_only",
+            "staged notification-only Reaction",
+        )
+        profile = await client.command(
+            "heima/v3/objects/get",
+            object_kind="guard_profile",
+            object_id="lab_occupancy",
+        )
+        require(profile["success"] and profile["result"]["object"] is not None, "guard")
+        print(f"I4b {PHASE} PASS: direct Reaction and guard profile, no command path")
 
 
 if __name__ == "__main__":

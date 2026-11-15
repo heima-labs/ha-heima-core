@@ -21,12 +21,12 @@ from .change_set_staging import (
     room_from_edit,
 )
 from .core_formula_bootstrap import build_initial_core_unit_registry
+from .layer2_definition_json import encode_layer2_definition
 from .object_definition_fingerprint import object_definition_fingerprint
 from .object_diff import object_diff
 from .person_staging import Person
 from .read_binding_inventory import StateReadBinding
 from .registry_candidate import RegistryDefinitions
-from .registry_definition_fingerprint import project_registry_definition
 from .staging_error import StagingFailure, StaleChangeSetBase
 
 
@@ -307,21 +307,9 @@ def decode_successor_change_set(
             del inventory[object_id]
         else:
             inventory[object_id] = replacement
-        before = (
-            {}
-            if previous is None
-            else cast(
-                dict[str, object],
-                cast(dict[str, object], project_registry_definition(previous))["$fields"],
-            )
-        )
+        before = {} if previous is None else encode_layer2_definition(cast(str, kind), previous)
         after = (
-            {}
-            if replacement is None
-            else cast(
-                dict[str, object],
-                cast(dict[str, object], project_registry_definition(replacement))["$fields"],
-            )
+            {} if replacement is None else encode_layer2_definition(cast(str, kind), replacement)
         )
         changes.append(object_diff(layer, kind, object_id, operation, before, after))
     canonical_keys = sorted(set(keys))

@@ -13,6 +13,18 @@ import {setupStep, setupSections} from './setup.js';
 import {avatarImages, avatarAlt} from './avatar.js';
 
 const translations = {en, it};
+const panelLabels = {
+  en: {'yes_no_default': 'Boolean', 'text_default': 'Text', 'kind.no_default': 'No default',
+    'kind.formula_strategy': 'Formula strategy', 'kind.mapping_interpretation': 'Mapping interpretation',
+    'kind.numeric_interpretation': 'Numeric interpretation', 'kind.bucket_interpretation': 'Bucket interpretation',
+    'kind.state_read_binding': 'State read', 'kind.attribute_read_binding': 'Attribute read',
+    'kind.window': 'Window', 'kind.stability': 'Stability'},
+  it: {'yes_no_default': 'Booleano', 'text_default': 'Testo', 'kind.no_default': 'Nessun valore predefinito',
+    'kind.formula_strategy': 'Strategia formula', 'kind.mapping_interpretation': 'Interpretazione mappa',
+    'kind.numeric_interpretation': 'Interpretazione numerica', 'kind.bucket_interpretation': 'Interpretazione fasce',
+    'kind.state_read_binding': 'Lettura stato', 'kind.attribute_read_binding': 'Lettura attributo',
+    'kind.window': 'Finestra', 'kind.stability': 'Stabilità'},
+};
 
 class HeimaV3Panel extends LitElement {
   static properties = {
@@ -135,7 +147,8 @@ class HeimaV3Panel extends LitElement {
 
   _t(key, params = {}) {
     const language = this.hass?.locale?.language?.split('-')[0] || 'en';
-    const source = (translations[language] || en)[key] || en[key] || '';
+    const source = (translations[language] || en)[key] || panelLabels[language]?.[key] ||
+      en[key] || panelLabels.en[key] || '';
     return source.replace(/\{([a-z_]+)\}/g, (_, name) => String(params[name] ?? ''));
   }
 
@@ -301,6 +314,15 @@ class HeimaV3Panel extends LitElement {
   _setField(path, raw) {
     this._draft = {...this._draft, payload: setPayloadField(this._draft.payload, path, raw)};
     this._validateDraft();
+  }
+
+  _unionKinds(path) {
+    if (path === '/interpretation') return ['mapping_interpretation', 'numeric_interpretation', 'bucket_interpretation'];
+    if (path === '/strategy') return ['formula_strategy'];
+    if (path === '/binding') return ['state_read_binding', 'attribute_read_binding'];
+    if (path === '/interpretation/default') return ['no_default'];
+    if (path === '/stability') return ['window', 'stability'];
+    return [];
   }
 
   _changeArray(path, index) {
@@ -545,6 +567,30 @@ class HeimaV3Panel extends LitElement {
   }
 
   _renderField(key, value, path) {
+    if (key === 'default' && path === '/interpretation/default') return html`<label>${this._t('field.default')}
+      <select .value=${value && typeof value === 'object' ? 'no_default'
+        : typeof value === 'boolean' ? 'boolean_default' : 'string_default'}
+        @change=${event => this._setField(path, event.target.value)}>
+        <option value="no_default">${this._t('kind.no_default')}</option>
+        <option value="boolean_default">${this._t('yes_no_default')}</option>
+        <option value="string_default">${this._t('text_default')}</option></select>
+      ${value && typeof value === 'object' ? '' : typeof value === 'boolean'
+        ? html`<select .value=${String(value)} @change=${event => this._setField(path, event.target.value === 'true')}>
+          <option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option></select>`
+        : html`<input .value=${String(value)} @input=${event => this._setField(path, event.target.value)}>`}
+      ${this._renderErrors(path)}</label>`;
+    if (key === 'kind') {
+      const unionPath = path.slice(0, path.lastIndexOf('/'));
+      const choices = this._unionKinds(unionPath);
+      if (choices.length) return html`<label>${this._t('field.kind')}<select .value=${value}
+        @change=${event => this._setField(path, event.target.value)}>
+        ${choices.map(choice => html`<option value=${choice}>${this._t(`kind.${choice}`)}</option>`)}</select>
+        ${this._renderErrors(path)}</label>`;
+    }
+    if (key === 'stability' && value === null && path === '/stability') return html`<label>${this._t('field.stability')}
+      <select .value="" @change=${event => event.target.value && this._setField('/stability/kind', event.target.value)}>
+        <option value=""></option><option value="window">${this._t('kind.window')}</option>
+        <option value="stability">${this._t('kind.stability')}</option></select></label>`;
     if (Array.isArray(value)) return html`<fieldset><legend>${this._t(`field.${key}`)}</legend>
       ${this._renderErrors(path)}
       ${value.map((item, index) => html`<div class="array-item">
@@ -680,7 +726,7 @@ class HeimaV3Panel extends LitElement {
     if (!authority) return '';
     const selected = this._authoritySelection || authority.person_ids;
     const people = (this._items.person || []).filter(item => {
-      const fields = item.definition?.$fields || {};
+      const fields = item.definition || {};
       return fields.household_role === 'resident' && !!fields.ha_user_id;
     });
     const removed = new Set(authority.person_ids.filter(id => !selected.includes(id)));
@@ -692,7 +738,7 @@ class HeimaV3Panel extends LitElement {
       ${people.map(person => html`<label><input type="checkbox"
         .checked=${selected.includes(person.object_id)}
         @change=${event => this._setAuthorityPerson(person.object_id, event.target.checked)}>
-        ${person.definition.$fields.display_name || person.object_id}</label>`)}
+        ${person.object_id}</label>`)}
       ${affected.map(grant => html`<label>${this._t('grant_disposition', {id: grant.reaction_id})}
         <select .value=${this._dispositionChoices[`${grant.reaction_id}\0${grant.granted_by}`] || ''}
           @change=${event => this._setDisposition(grant, event.target.value)}>

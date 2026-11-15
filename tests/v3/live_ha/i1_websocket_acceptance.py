@@ -65,7 +65,16 @@ CHANGE_SET = {
             {
                 "actuator_id": "lab_light",
                 "entity_id": "light.heima_v3_light",
-                "where": {"scope": "room", "room_id": "lab_room"},
+                "where": {
+                    "scope": "room",
+                    "room_id": "lab_room",
+                    "zone_id": None,
+                    "room_ids": None,
+                },
+                "opening_id": None,
+                "is_external": None,
+                "display_name": None,
+                "actuator_role": None,
                 "channels": [
                     {
                         "controlled_channel": "on_off",
@@ -75,6 +84,9 @@ CHANGE_SET = {
                         "hold_scope": "channel",
                     }
                 ],
+                "device_id": None,
+                "hold_duration": None,
+                "power_recovery_policy": "never",
             },
         ),
         edit(
@@ -105,14 +117,36 @@ CHANGE_SET = {
             "lab_motion",
             {
                 "sensor_id": "lab_motion",
-                "entity_id": "binary_sensor.heima_v3_motion",
-                "where": {"scope": "room", "room_id": "lab_room"},
+                "binding": {
+                    "kind": "state_read_binding",
+                    "entity_id": "binary_sensor.heima_v3_motion",
+                    "source": "state",
+                },
+                "where": {
+                    "scope": "room",
+                    "room_id": "lab_room",
+                    "zone_id": None,
+                    "room_ids": None,
+                },
                 "fact_type": "occupancy.evidence.motion.lab_motion",
-                "mapping": {"on": True, "off": False},
-                "default": False,
+                "interpretation": {
+                    "kind": "mapping_interpretation",
+                    "mapping": {"on": True, "off": False},
+                    "default": False,
+                },
+                "device_id": None,
+                "related_opening_id": None,
+                "unit": None,
+                "unit_contract": None,
+                "max_source_age": None,
+                "numeric_bounds": None,
+                "expected_device_class": None,
+                "expected_state_class": None,
+                "reliability": 1.0,
                 "physical_evidence_admission": "immediate",
                 "correlation_group": "lab-pir",
                 "recovery_observation": "observed",
+                "display_name": None,
             },
         ),
     ],

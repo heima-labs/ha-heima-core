@@ -15,6 +15,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
 from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
 from tests.v3.adapters.ha.test_first_start_change_set import (
+    _change_set,
     _routine_change_set,
     _stage_routine,
     stage_first_start_change_set,
@@ -153,38 +154,7 @@ def test_active_object_queries_read_staged_room_and_manifest_id(monkeypatch):
     change_set = {
         "base_composed_generation_id": None,
         "edits": [
-            {
-                "owner_layer": "layer2",
-                "object_kind": "room",
-                "object_id": "living",
-                "operation": "add",
-                "expected_fingerprint": None,
-                "payload": {
-                    "room_id": "living",
-                    "ha_area_id": None,
-                    "display_name": "Living",
-                    "floor": 0,
-                    "enclosure": "interior",
-                },
-            },
-            {
-                "owner_layer": "layer2",
-                "object_kind": "sensor",
-                "object_id": "motion",
-                "operation": "add",
-                "expected_fingerprint": None,
-                "payload": {
-                    "sensor_id": "motion",
-                    "entity_id": "binary_sensor.motion",
-                    "where": {"scope": "room", "room_id": "living"},
-                    "fact_type": "occupancy.evidence.motion.motion",
-                    "mapping": {"on": True, "off": False},
-                    "default": False,
-                    "physical_evidence_admission": "immediate",
-                    "correlation_group": "pir",
-                    "recovery_observation": "observed",
-                },
-            },
+            edit for edit in _change_set()["edits"] if edit["object_kind"] in ("room", "sensor")
         ],
     }
     registry = stage_first_start_change_set(
@@ -208,7 +178,7 @@ def test_active_object_queries_read_staged_room_and_manifest_id(monkeypatch):
     assert admin.results[2][1]["composed_generation_id"] == generation_id
     assert admin.results[2][1]["object"]["object_id"] == "motion"
     sensor_definition = admin.results[2][1]["object"]["definition"]
-    assert sensor_definition["$fields"]["fact_type"] == "occupancy.evidence.motion.motion"
+    assert sensor_definition["fact_type"] == "occupancy.evidence.motion.motion"
     json.dumps(sensor_definition)
 
 
@@ -238,7 +208,7 @@ def test_fusion_person_and_registered_descriptor_queries(monkeypatch):
     )
     commands["heima/v3/reactions/descriptors"](hass, admin, {"id": 32})
     assert admin.results[0][1]["objects"][0]["object_id"] == "physical_living"
-    assert admin.results[1][1]["object"]["definition"]["$fields"]["household_role"] == "resident"
+    assert admin.results[1][1]["object"]["definition"]["household_role"] == "resident"
     descriptors = admin.results[2][1]["descriptors"]
     assert len(descriptors) == 1
     assert descriptors[0]["reaction_descriptor_id"] == "routine.actuation_bundle"

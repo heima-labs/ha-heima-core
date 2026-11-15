@@ -6,9 +6,9 @@ from importlib import import_module
 from typing import Protocol, TypedDict, cast
 
 from ...runtime.change_set_preview import ChangeSetPreview
+from ...runtime.layer2_definition_json import encode_layer2_definition
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
-from ...runtime.registry_definition_fingerprint import project_registry_definition
 from .startup import HAStartupRuntime
 
 _OBJECT_KINDS = frozenset(
@@ -91,7 +91,7 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
         {
             "object_kind": kind,
             "object_id": object_id,
-            "definition": project_registry_definition(definition),
+            "definition": encode_layer2_definition(kind, definition),
             "fingerprint": object_definition_fingerprint(kind, definition),
         }
         for object_id, definition in sorted(definitions.items())

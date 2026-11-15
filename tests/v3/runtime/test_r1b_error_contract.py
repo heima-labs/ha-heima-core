@@ -25,7 +25,11 @@ def _failure(action, code, path, params=None, identity=None):
     with pytest.raises(StagingFailure) as caught:
         action()
     failure = caught.value
-    assert (failure.code, failure.field_path, failure.params) == (code, path, params or {})
+    assert (failure.code, failure.field_path, failure.params) == (
+        code,
+        path,
+        params or {},
+    )
     if identity is not None:
         assert (failure.owner_layer, failure.object_kind, failure.object_id) == identity
 
@@ -37,7 +41,10 @@ def _channel(**changes):
 def _actuator(**changes):
     return replace(
         ActuatorDefinition(
-            "lamp", "light.lamp", Location("room", room_id="living"), channels=(_channel(),)
+            "lamp",
+            "light.lamp",
+            Location("room", room_id="living"),
+            channels=(_channel(),),
         ),
         **changes,
     )
@@ -97,8 +104,16 @@ def _stage(*actuators, bindings=None, names=None, mismatch=None):
             "required",
             "/observable_state_contract_id",
         ),
-        (lambda: _channel(actuation_adapter_id=""), "required", "/actuation_adapter_id"),
-        (lambda: _channel(controlled_channel="\ud800"), "invalid_value", "/controlled_channel"),
+        (
+            lambda: _channel(actuation_adapter_id=""),
+            "required",
+            "/actuation_adapter_id",
+        ),
+        (
+            lambda: _channel(controlled_channel="\ud800"),
+            "invalid_value",
+            "/controlled_channel",
+        ),
         (lambda: _channel(hold_scope="other"), "invalid_value", "/hold_scope"),
         (lambda: _actuator(actuator_id=""), "required", "/actuator_id"),
         (lambda: _actuator(actuator_id="\ud800"), "invalid_value", "/actuator_id"),
@@ -149,9 +164,21 @@ def test_definition_codes_paths_and_params(action, code, path):
         (lambda: _stage(mismatch="zones"), "conflict", None, {}, None),
         (lambda: _stage(mismatch="topology"), "conflict", None, {}, None),
         (lambda: _stage(names=[]), "invalid_type", None, {}, None),
-        (lambda: _stage(bindings=(_binding(), _binding())), "duplicate", None, {}, None),
+        (
+            lambda: _stage(bindings=(_binding(), _binding())),
+            "duplicate",
+            None,
+            {},
+            None,
+        ),
         (lambda: _stage(_actuator(), _actuator()), "duplicate", None, {}, "lamp"),
-        (lambda: _stage(_actuator(), _actuator(actuator_id="plug")), "duplicate", None, {}, "plug"),
+        (
+            lambda: _stage(_actuator(), _actuator(actuator_id="plug")),
+            "duplicate",
+            None,
+            {},
+            "plug",
+        ),
         (
             lambda: _stage(_actuator(entity_id="light.missing")),
             "unknown_reference",
@@ -203,12 +230,21 @@ def test_definition_codes_paths_and_params(action, code, path):
             {},
             "lamp",
         ),
-        (lambda: _stage(_actuator(is_external=True)), "invalid_value", "/is_external", {}, "lamp"),
+        (
+            lambda: _stage(_actuator(is_external=True)),
+            "invalid_value",
+            "/is_external",
+            {},
+            "lamp",
+        ),
         (
             lambda: _stage(
                 _actuator(display_name="Lamp"),
                 _actuator(
-                    actuator_id="plug", entity_id="switch.plug", channels=(), display_name=" lamp "
+                    actuator_id="plug",
+                    entity_id="switch.plug",
+                    channels=(),
+                    display_name=" lamp ",
                 ),
             ),
             "duplicate",
@@ -223,7 +259,13 @@ def test_definition_codes_paths_and_params(action, code, path):
             {},
             "lamp",
         ),
-        (lambda: _stage(_actuator(), bindings=()), "unknown_reference", "/channels/0", {}, "lamp"),
+        (
+            lambda: _stage(_actuator(), bindings=()),
+            "unknown_reference",
+            "/channels/0",
+            {},
+            "lamp",
+        ),
         (
             lambda: _stage(_actuator(entity_id="switch.plug", channels=(_channel(),))),
             "unknown_reference",
@@ -258,7 +300,8 @@ def test_definition_codes_paths_and_params(action, code, path):
         (
             lambda: _stage(
                 _corrupt(
-                    _actuator(), channels=(_channel(), _corrupt(_channel(), hold_scope="other"))
+                    _actuator(),
+                    channels=(_channel(), _corrupt(_channel(), hold_scope="other")),
                 )
             ),
             "invalid_value",
@@ -283,7 +326,16 @@ def test_decode_binds_nested_channel_failure_to_edit():
         "payload": {
             "actuator_id": "lamp",
             "entity_id": "light.lamp",
-            "where": {"scope": "room", "room_id": "living"},
+            "where": {
+                "scope": "room",
+                "room_id": "living",
+                "zone_id": None,
+                "room_ids": None,
+            },
+            "opening_id": None,
+            "is_external": None,
+            "display_name": None,
+            "actuator_role": None,
             "channels": [
                 {
                     "controlled_channel": "on_off",
@@ -293,6 +345,9 @@ def test_decode_binds_nested_channel_failure_to_edit():
                     "hold_scope": "other",
                 }
             ],
+            "device_id": None,
+            "hold_duration": None,
+            "power_recovery_policy": "never",
         },
     }
     _failure(
@@ -322,7 +377,12 @@ def test_exterior_room_is_weather_exposed_without_explicit_flag():
 def test_distinct_explicit_names_in_one_room_are_accepted():
     staged = _stage(
         _actuator(display_name="Lamp"),
-        _actuator(actuator_id="plug", entity_id="switch.plug", channels=(), display_name="Plug"),
+        _actuator(
+            actuator_id="plug",
+            entity_id="switch.plug",
+            channels=(),
+            display_name="Plug",
+        ),
     )
     assert set(staged.by_id) == {"lamp", "plug"}
 

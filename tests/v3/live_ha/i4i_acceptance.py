@@ -9,15 +9,13 @@ fails in pytest before a lab run.
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import sqlite3
 from typing import Any
 
-from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.runtime.change_set_staging import decode_change_set
-from custom_components.heima.v3.runtime.registry_definition_fingerprint import (
-    project_registry_definition,
+from custom_components.heima.v3.runtime.object_definition_fingerprint import (
+    object_definition_fingerprint,
 )
 from tests.v3.live_ha import lab_session
 from tests.v3.live_ha.i3_prepare_composition import change_set as i3_change_set
@@ -126,9 +124,9 @@ def first_start_change_set(person_id: str, resident_user_id: str) -> dict[str, A
         requested["edits"].append(added)
     for item in requested["edits"]:
         if item["object_kind"] == "fusion_rule":
-            item["payload"]["stability"]["to_false"] = 1
+            item["payload"]["stability"]["to_false"] = {"seconds": 1}
         if item["object_id"] == "lab_light":
-            item["payload"]["hold_duration"] = 75
+            item["payload"]["hold_duration"] = {"seconds": 75}
     requested["edits"].append(
         _layer5(
             "guard_profile",
@@ -187,13 +185,12 @@ def successor_change_sets(
     }
 
     def edit(kind: str, object_id: str, operation: str, payload: Any) -> dict[str, Any]:
-        projection = project_registry_definition(objects[(kind, object_id)])
         return {
             "owner_layer": "layer2",
             "object_kind": kind,
             "object_id": object_id,
             "operation": operation,
-            "expected_fingerprint": hashlib.sha256(canonical_json_bytes(projection)).hexdigest(),
+            "expected_fingerprint": object_definition_fingerprint(kind, objects[(kind, object_id)]),
             "payload": payload,
         }
 
@@ -363,7 +360,8 @@ def main() -> None:
             },
         )
         print(
-            json.dumps({"health_without_manifest": staged["health_without_manifest"]}), flush=True
+            json.dumps({"health_without_manifest": staged["health_without_manifest"]}),
+            flush=True,
         )
         lab.run("activate staged Reactions", lab_session.COMPOSE + ["restart"])
         lab_session.wait_ready()
@@ -383,7 +381,8 @@ def main() -> None:
         lab.run("restart for entity availability", lab_session.COMPOSE + ["restart"])
         lab_session.wait_ready()
         print(
-            json.dumps(lab.in_container("after restart", AFTER_RESTART, lab.tokens())), flush=True
+            json.dumps(lab.in_container("after restart", AFTER_RESTART, lab.tokens())),
+            flush=True,
         )
 
 

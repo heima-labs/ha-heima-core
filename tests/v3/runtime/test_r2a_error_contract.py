@@ -745,13 +745,13 @@ def test_fusion_stability_duration_below_minimum_is_out_of_range(value, code, pa
     index, edit = next(
         (i, e) for i, e in enumerate(request["edits"]) if e["object_kind"] == "fusion_rule"
     )
-    request["edits"][index]["payload"]["stability"]["to_false"] = value
+    request["edits"][index]["payload"]["stability"]["to_false"] = {"seconds": value}
     with pytest.raises(StagingFailure) as caught:
         decode_change_set(request)
     failure = caught.value
     assert (failure.code, failure.field_path, failure.params) == (
         code,
-        "/stability/to_false",
+        "/stability/to_false/seconds",
         params,
     )
     assert (failure.owner_layer, failure.object_kind, failure.object_id) == (

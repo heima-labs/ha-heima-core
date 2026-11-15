@@ -8,7 +8,9 @@ from unittest.mock import patch
 import pytest
 
 from custom_components.heima.v3.adapters.ha import change_set_snapshot
-from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
+from custom_components.heima.v3.adapters.ha.reaction_resources import (
+    reaction_descriptor_labels,
+)
 from custom_components.heima.v3.runtime.actuator_staging import (
     INITIAL_CORE_CHANNEL_BINDINGS,
 )
@@ -63,7 +65,16 @@ def _change_set():
                 {
                     "actuator_id": "lamp",
                     "entity_id": "light.lamp",
-                    "where": {"scope": "room", "room_id": "living"},
+                    "where": {
+                        "scope": "room",
+                        "room_id": "living",
+                        "zone_id": None,
+                        "room_ids": None,
+                    },
+                    "opening_id": None,
+                    "is_external": None,
+                    "display_name": None,
+                    "actuator_role": None,
                     "channels": [
                         {
                             "controlled_channel": "on_off",
@@ -73,6 +84,9 @@ def _change_set():
                             "hold_scope": "channel",
                         }
                     ],
+                    "device_id": None,
+                    "hold_duration": None,
+                    "power_recovery_policy": "never",
                 },
             ),
             _edit(
@@ -103,14 +117,36 @@ def _change_set():
                 "motion",
                 {
                     "sensor_id": "motion",
-                    "entity_id": "binary_sensor.motion",
-                    "where": {"scope": "room", "room_id": "living"},
+                    "binding": {
+                        "kind": "state_read_binding",
+                        "entity_id": "binary_sensor.motion",
+                        "source": "state",
+                    },
+                    "where": {
+                        "scope": "room",
+                        "room_id": "living",
+                        "zone_id": None,
+                        "room_ids": None,
+                    },
                     "fact_type": "occupancy.evidence.motion.motion",
-                    "mapping": {"on": True, "off": False},
-                    "default": False,
+                    "interpretation": {
+                        "kind": "mapping_interpretation",
+                        "mapping": {"on": True, "off": False},
+                        "default": False,
+                    },
+                    "device_id": None,
+                    "related_opening_id": None,
+                    "unit": None,
+                    "unit_contract": None,
+                    "max_source_age": None,
+                    "numeric_bounds": None,
+                    "expected_device_class": None,
+                    "expected_state_class": None,
+                    "reliability": 1.0,
                     "physical_evidence_admission": "immediate",
                     "correlation_group": "pir-living",
                     "recovery_observation": "observed",
+                    "display_name": None,
                 },
             ),
         ],
@@ -127,26 +163,43 @@ def _physical_room_change_set(*, false_dwell=0.04):
             "inputs": [
                 {
                     "fact_type": "occupancy.evidence.motion.motion",
-                    "where": {"scope": "room", "room_id": "living"},
+                    "where": {
+                        "scope": "room",
+                        "room_id": "living",
+                        "zone_id": None,
+                        "room_ids": None,
+                    },
+                    "previous_cycle": False,
                 }
             ],
-            "configuration": {
-                "bindings": [
-                    {
-                        "input_index": 0,
-                        "role": "primary",
-                        "true_weight": 1.0,
-                        "false_weight": 1.0,
-                        "required_for_false": True,
-                    }
-                ],
-                "true_threshold": 1.0,
-                "false_threshold": 1.0,
+            "strategy": {
+                "kind": "formula_strategy",
+                "formula_id": "physical_evidence.weighted_evidence",
+                "configuration": {
+                    "bindings": [
+                        {
+                            "input_index": 0,
+                            "role": "primary",
+                            "true_weight": 1.0,
+                            "false_weight": 1.0,
+                            "required_for_false": True,
+                        }
+                    ],
+                    "true_threshold": 1.0,
+                    "false_threshold": 1.0,
+                },
             },
-            "where": {"scope": "room", "room_id": "living"},
+            "produces": "occupancy.physical",
+            "where": {
+                "scope": "room",
+                "room_id": "living",
+                "zone_id": None,
+                "room_ids": None,
+            },
             "stability": {
+                "kind": "stability",
                 "to_true": None,
-                "to_false": false_dwell,
+                "to_false": {"seconds": false_dwell},
                 "unavailable_grace": None,
             },
         },
@@ -163,14 +216,36 @@ def _physical_room_and_casa_change_set(*, false_dwell=0.04):
         "casa_motion",
         {
             "sensor_id": "casa_motion",
-            "entity_id": "binary_sensor.casa_motion",
-            "where": {"scope": "casa", "room_id": None},
+            "binding": {
+                "kind": "state_read_binding",
+                "entity_id": "binary_sensor.casa_motion",
+                "source": "state",
+            },
+            "where": {
+                "scope": "casa",
+                "room_id": None,
+                "zone_id": None,
+                "room_ids": None,
+            },
             "fact_type": "occupancy.evidence.motion.casa_motion",
-            "mapping": {"on": True, "off": False},
-            "default": False,
+            "interpretation": {
+                "kind": "mapping_interpretation",
+                "mapping": {"on": True, "off": False},
+                "default": False,
+            },
+            "device_id": None,
+            "related_opening_id": None,
+            "unit": None,
+            "unit_contract": None,
+            "max_source_age": None,
+            "numeric_bounds": None,
+            "expected_device_class": None,
+            "expected_state_class": None,
+            "reliability": 1.0,
             "physical_evidence_admission": "immediate",
             "correlation_group": "pir-casa",
             "recovery_observation": "observed",
+            "display_name": None,
         },
     )
     casa_fusion = _edit(
@@ -186,10 +261,21 @@ def _physical_room_and_casa_change_set(*, false_dwell=0.04):
             "inputs": [
                 {
                     "fact_type": "occupancy.evidence.motion.casa_motion",
-                    "where": {"scope": "casa", "room_id": None},
+                    "where": {
+                        "scope": "casa",
+                        "room_id": None,
+                        "zone_id": None,
+                        "room_ids": None,
+                    },
+                    "previous_cycle": False,
                 }
             ],
-            "where": {"scope": "casa", "room_id": None},
+            "where": {
+                "scope": "casa",
+                "room_id": None,
+                "zone_id": None,
+                "room_ids": None,
+            },
         },
     )
     change_set["edits"].extend((casa_sensor, casa_fusion))
@@ -302,7 +388,7 @@ def test_complete_preview_stages_five_layers_and_exact_producer_claims():
 def _routine_change_set(*, member_count=1, power=False, maximum=None):
     change_set = _physical_room_and_casa_change_set()
     actuator = next(item for item in change_set["edits"] if item["object_id"] == "lamp")
-    actuator["payload"]["hold_duration"] = 1800
+    actuator["payload"]["hold_duration"] = {"seconds": 1800}
     subject = {"scope": "room", "room_id": "living"}
     change_set["edits"].extend(
         (
@@ -525,7 +611,15 @@ def _assert_staging_failure(action, code, path, params, identity):
             "/subject/room_id",
             {"reference_kind": "room"},
         ),
-        ("guard_profile", None, "/subject/scope", "casa", "invalid_value", "/subject/scope", {}),
+        (
+            "guard_profile",
+            None,
+            "/subject/scope",
+            "casa",
+            "invalid_value",
+            "/subject/scope",
+            {},
+        ),
         ("guard_profile", None, "/bindings", [], "invalid_value", "/bindings", {}),
         ("reaction", None, "/reaction_descriptor_id", "other", "unsupported", None, {}),
         (
@@ -537,10 +631,42 @@ def _assert_staging_failure(action, code, path, params, identity):
             "/guard_profile_id",
             {"reference_kind": "guard_profile"},
         ),
-        ("reaction", None, "/guard_profile_id", 7, "invalid_type", "/guard_profile_id", {}),
-        ("reaction", None, "/canonical_envelope", {}, "invalid_value", "/canonical_envelope", {}),
-        ("reaction", None, "/trigger/kind", "other", "invalid_value", "/trigger/kind", {}),
-        ("reaction", None, "/bundle", [], "out_of_range", "/bundle", {"min": 1, "max": 8}),
+        (
+            "reaction",
+            None,
+            "/guard_profile_id",
+            7,
+            "invalid_type",
+            "/guard_profile_id",
+            {},
+        ),
+        (
+            "reaction",
+            None,
+            "/canonical_envelope",
+            {},
+            "invalid_value",
+            "/canonical_envelope",
+            {},
+        ),
+        (
+            "reaction",
+            None,
+            "/trigger/kind",
+            "other",
+            "invalid_value",
+            "/trigger/kind",
+            {},
+        ),
+        (
+            "reaction",
+            None,
+            "/bundle",
+            [],
+            "out_of_range",
+            "/bundle",
+            {"min": 1, "max": 8},
+        ),
         ("reaction", None, "/bundle", 7, "invalid_type", "/bundle", {}),
         (
             "reaction",
@@ -569,7 +695,15 @@ def _assert_staging_failure(action, code, path, params, identity):
             "/bundle/0/parameters/power",
             {},
         ),
-        ("reaction", None, "/bundle/0/action_intent", "other", "unsupported", "/bundle/0", {}),
+        (
+            "reaction",
+            None,
+            "/bundle/0/action_intent",
+            "other",
+            "unsupported",
+            "/bundle/0",
+            {},
+        ),
         (
             "reaction",
             60,
@@ -579,7 +713,15 @@ def _assert_staging_failure(action, code, path, params, identity):
             "/minimum_delay_seconds",
             {"min": 60},
         ),
-        ("reaction", 60, "/seed_delay_seconds", 61, "out_of_range", "/seed_delay_seconds", {}),
+        (
+            "reaction",
+            60,
+            "/seed_delay_seconds",
+            61,
+            "out_of_range",
+            "/seed_delay_seconds",
+            {},
+        ),
         (
             "reaction",
             60,
@@ -598,7 +740,15 @@ def _assert_staging_failure(action, code, path, params, identity):
             "/maximum_delay_seconds",
             {},
         ),
-        ("reaction", 60, "/seed_delay_seconds", True, "invalid_type", "/seed_delay_seconds", {}),
+        (
+            "reaction",
+            60,
+            "/seed_delay_seconds",
+            True,
+            "invalid_type",
+            "/seed_delay_seconds",
+            {},
+        ),
         (
             "reaction",
             None,
@@ -609,11 +759,43 @@ def _assert_staging_failure(action, code, path, params, identity):
             {},
         ),
         ("guard_profile", None, "/subject", [], "invalid_type", "/subject", {}),
-        ("guard_profile", None, "/subject/scope", 7, "invalid_type", "/subject/scope", {}),
-        ("guard_profile", None, "/subject/room_id", 7, "invalid_type", "/subject/room_id", {}),
-        ("guard_profile", None, "/subject/room_id", "", "invalid_value", "/subject/room_id", {}),
+        (
+            "guard_profile",
+            None,
+            "/subject/scope",
+            7,
+            "invalid_type",
+            "/subject/scope",
+            {},
+        ),
+        (
+            "guard_profile",
+            None,
+            "/subject/room_id",
+            7,
+            "invalid_type",
+            "/subject/room_id",
+            {},
+        ),
+        (
+            "guard_profile",
+            None,
+            "/subject/room_id",
+            "",
+            "invalid_value",
+            "/subject/room_id",
+            {},
+        ),
         ("guard_profile", None, "/bindings", _DELETE, "required", "/bindings", {}),
-        ("reaction", None, "/reaction_descriptor_version", "other", "unsupported", None, {}),
+        (
+            "reaction",
+            None,
+            "/reaction_descriptor_version",
+            "other",
+            "unsupported",
+            None,
+            {},
+        ),
         (
             "reaction",
             None,
@@ -643,8 +825,24 @@ def _assert_staging_failure(action, code, path, params, identity):
             "/trigger/where/scope",
             {},
         ),
-        ("reaction", None, "/trigger/from_value", "other", "invalid_value", "/trigger", {}),
-        ("reaction", None, "/bundle", [{}] * 9, "out_of_range", "/bundle", {"min": 1, "max": 8}),
+        (
+            "reaction",
+            None,
+            "/trigger/from_value",
+            "other",
+            "invalid_value",
+            "/trigger",
+            {},
+        ),
+        (
+            "reaction",
+            None,
+            "/bundle",
+            [{}] * 9,
+            "out_of_range",
+            "/bundle",
+            {"min": 1, "max": 8},
+        ),
         (
             "reaction",
             None,
@@ -710,7 +908,15 @@ def _assert_staging_failure(action, code, path, params, identity):
             "/bundle/0/action_intent",
             {},
         ),
-        ("reaction", None, "/bundle/0/actuator_id", 7, "invalid_type", "/bundle/0/actuator_id", {}),
+        (
+            "reaction",
+            None,
+            "/bundle/0/actuator_id",
+            7,
+            "invalid_type",
+            "/bundle/0/actuator_id",
+            {},
+        ),
         (
             "reaction",
             None,
@@ -720,7 +926,15 @@ def _assert_staging_failure(action, code, path, params, identity):
             "/bundle/0/controlled_channel",
             {},
         ),
-        ("reaction", None, "/bundle/0/parameters", [], "invalid_type", "/bundle/0/parameters", {}),
+        (
+            "reaction",
+            None,
+            "/bundle/0/parameters",
+            [],
+            "invalid_type",
+            "/bundle/0/parameters",
+            {},
+        ),
         (
             "reaction",
             None,
@@ -897,7 +1111,11 @@ def test_r2b_candidate_dependent_controls(case, kind, code, path, params):
         room["payload"]["display_name"] = "Other"
         request["edits"].append(room)
         request["edits"].sort(
-            key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+            key=lambda edit: (
+                edit["owner_layer"],
+                edit["object_kind"],
+                edit["object_id"],
+            )
         )
         _routine_edit(request, "guard_profile")["payload"]["subject"]["room_id"] = "other"
     elif case == "trigger_where":
@@ -939,7 +1157,11 @@ def test_every_r2b_payload_mutation_fails_typed_and_bound():
                     try:
                         _stage_routine(request)
                     except StagingFailure as failure:
-                        assert (failure.owner_layer, failure.object_kind, failure.object_id) == (
+                        assert (
+                            failure.owner_layer,
+                            failure.object_kind,
+                            failure.object_id,
+                        ) == (
                             "layer5",
                             kind,
                             edit["object_id"],
@@ -977,7 +1199,7 @@ def test_r2b_light_translation_and_permission_errors_are_typed():
         ),
     ):
         _assert_staging_failure(
-            lambda: light_delay_permission(
+            lambda translated=translated, path=path, maximum=maximum: light_delay_permission(
                 translated, timing_path_id=path, maximum_seconds=maximum
             ),
             code,

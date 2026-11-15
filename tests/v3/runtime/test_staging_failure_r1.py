@@ -83,15 +83,13 @@ def test_channel_array_index_survives_nested_validation():
         "actuation_adapter_id": "ha_light_v1",
         "hold_scope": "channel",
     }
+    from tests.v3.adapters.ha.test_first_start_change_set import _change_set
+
+    payload = next(
+        edit["payload"] for edit in _change_set()["edits"] if edit["object_kind"] == "actuator"
+    )
     with pytest.raises(StagingFailure) as captured:
-        _actuator(
-            {
-                "actuator_id": "lamp",
-                "entity_id": "light.lamp",
-                "where": {"scope": "room", "room_id": "living"},
-                "channels": [channel, {**channel, "controlled_channel": ""}],
-            }
-        )
+        _actuator({**payload, "channels": [channel, {**channel, "controlled_channel": ""}]})
     assert captured.value.code == "required"
     assert captured.value.field_path == "/channels/1/controlled_channel"
 

@@ -12,13 +12,14 @@ const identityField = Object.freeze({
 
 export const numericNullableFields = Object.freeze(['to_true', 'to_false',
   'unavailable_grace', 'maximum_delay_seconds', 'minimum_delay_seconds',
-  'seed_delay_seconds', 'hold_duration', 'support']);
+  'seed_delay_seconds', 'hold_duration', 'support', 'seconds']);
 
 export function ownerLayer(kind) {
   return kind === 'reaction' || kind === 'guard_profile' ? 'layer5' : 'layer2';
 }
 
 export const HYSTERESIS = 'numeric.hysteresis_condition.v1';
+export const PHYSICAL_EVIDENCE = 'physical_evidence.weighted_evidence';
 
 export const formVariants = Object.freeze({sensor: ['numeric'], fusion_rule: ['hysteresis']});
 
@@ -35,32 +36,49 @@ export function addAmbientDark(payload) {
 }
 
 export function newPayload(kind, descriptor, variant = null) {
-  const room = {scope: 'room', room_id: ''};
-  if (kind === 'sensor' && variant === 'numeric') return {
-    sensor_id: '', entity_id: '', where: room, fact_type: '', unit: 'lx'};
-  if (kind === 'fusion_rule' && variant === 'hysteresis') return {
-    fusion_id: '', formula_id: HYSTERESIS, input: {fact_type: '', where: room},
-    configuration: {source_unit: 'lx', direction: 'below', entry_threshold: 20, exit_threshold: 40},
-    produces: ''};
+  const room = {scope: 'room', room_id: '', zone_id: null, room_ids: null};
+  const mapping = {kind: 'mapping_interpretation', mapping: {on: true, off: false},
+    default: {kind: 'no_default'}};
+  if (kind === 'sensor' && variant === 'numeric') {
+    const payload = newPayload(kind);
+    payload.interpretation = {kind: 'numeric_interpretation'};
+    payload.unit = 'lx';
+    payload.unit_contract = {source_unit: 'lx', canonical_unit: 'lx',
+      source_unit_authority: 'ha_state_metadata', conversion_ref: null};
+    return payload;
+  }
+  if (kind === 'fusion_rule' && variant === 'hysteresis') {
+    const payload = newPayload(kind);
+    payload.inputs.push({fact_type: payload.produces, where: structuredClone(payload.where), previous_cycle: true});
+    payload.produces = 'occupancy.physical';
+    payload.inputs[1].fact_type = payload.produces;
+    payload.strategy = {kind: 'formula_strategy', formula_id: HYSTERESIS,
+      configuration: {source_unit: 'lx', direction: 'below', entry_threshold: 20, exit_threshold: 40}};
+    return payload;
+  }
   switch (kind) {
-    case 'room': return {room_id: '', ha_area_id: null, display_name: '', floor: 0, enclosure: 'interior'};
+    case 'room': return {room_id: '', ha_area_id: null, display_name: null, floor: 0, enclosure: 'interior'};
     case 'sensor': return {
-      sensor_id: '', entity_id: '', where: room, fact_type: '', mapping: {on: true, off: false},
-      default: false, physical_evidence_admission: 'immediate', correlation_group: '',
-      recovery_observation: 'observed',
+      sensor_id: '', binding: {kind: 'state_read_binding', entity_id: '', source: 'state'},
+      where: room, fact_type: '', interpretation: mapping, device_id: null,
+      related_opening_id: null, unit: null, unit_contract: null, max_source_age: null,
+      numeric_bounds: null, expected_device_class: null, expected_state_class: null,
+      reliability: 1, physical_evidence_admission: 'immediate',
+      recovery_observation: 'observed', correlation_group: null, display_name: null,
     };
     case 'actuator': return {
-      actuator_id: '', entity_id: '', where: room,
-      hold_duration: 1800,
-      channels: [{controlled_channel: 'on_off', channel_kind: 'light',
+      actuator_id: '', entity_id: '', where: room, opening_id: null, is_external: null,
+      display_name: null, actuator_role: null, channels: [{controlled_channel: 'on_off', channel_kind: 'light',
         observable_state_contract_id: 'light_state_v1', actuation_adapter_id: 'ha_light_v1',
-        hold_scope: 'channel'}],
+        hold_scope: 'channel'}], device_id: null, hold_duration: {seconds: 1800},
+      power_recovery_policy: 'never',
     };
     case 'fusion_rule': return {
-      fusion_id: '', inputs: [{fact_type: '', where: room}],
-      configuration: {bindings: [{input_index: 0, role: 'primary', true_weight: 1,
-        false_weight: 1, required_for_false: true}], true_threshold: 1, false_threshold: 1},
-      where: room, stability: {to_true: null, to_false: null, unavailable_grace: null},
+      fusion_id: '', inputs: [{fact_type: '', where: room, previous_cycle: false}],
+      strategy: {kind: 'formula_strategy', formula_id: PHYSICAL_EVIDENCE, configuration: {
+        bindings: [{input_index: 0, role: 'primary', true_weight: 1, false_weight: 1,
+          required_for_false: true}], true_threshold: 1, false_threshold: 1}},
+      produces: 'occupancy.physical', where: room, stability: null,
     };
     case 'person': return {ha_person_id: '', household_role: 'resident', ha_user_id: null};
     case 'guard_profile': return {subject: room, bindings: [{capability_id: 'occupancy',
@@ -100,9 +118,10 @@ export function unwrap(value) {
 }
 
 export function savedPayload(kind, definition) {
-  const fields = definition.$fields;
+  if (ownerLayer(kind) === 'layer2') return unwrap(definition);
+  const fields = definition?.$fields || definition;
   if (kind === 'reaction' || kind === 'guard_profile') {
-    const config = kind === 'reaction' ? definition.configuration : definition.definition;
+    const config = kind === 'reaction' ? definition.configuration : (definition.definition ?? definition);
     const starter = newPayload(kind, kind === 'reaction' ? {
       reaction_descriptor_id: config.reaction_descriptor_id,
       version: config.reaction_descriptor_version,
@@ -180,11 +199,52 @@ export function objectIdFor(kind, payload, requestedId = '') {
 
 export function setPayloadField(payload, path, raw) {
   const result = structuredClone(payload);
+  if (path === '/interpretation/default') {
+    const current = result.interpretation.default;
+    result.interpretation.default = raw === 'no_default' ? {kind: 'no_default'}
+      : raw === 'boolean_default' ? false : raw === 'string_default' ? ''
+        : typeof current === 'boolean' ? raw === true || raw === 'true' : raw;
+    return result;
+  }
+  if (path === '/stability/kind' && result.stability === null) {
+    result.stability = raw === 'window' ? {kind: 'window', seconds: 1}
+      : {kind: 'stability', to_true: null, to_false: null, unavailable_grace: null};
+    return result;
+  }
   const parts = path.slice(1).split('/');
   let parent = result;
   for (const part of parts.slice(0, -1)) parent = parent[part];
   const key = parts.at(-1);
   const previous = parent[key];
+  if (key === 'kind') {
+    const choices = {
+      '/interpretation': {
+        mapping_interpretation: {kind: 'mapping_interpretation', mapping: {on: true, off: false}, default: {kind: 'no_default'}},
+        numeric_interpretation: {kind: 'numeric_interpretation'},
+        bucket_interpretation: {kind: 'bucket_interpretation', buckets: [{label: '', upper_bound: null}]},
+      },
+      '/binding': {
+        state_read_binding: {kind: 'state_read_binding', entity_id: '', source: 'state'},
+        attribute_read_binding: {kind: 'attribute_read_binding', entity_id: '', attribute: '', source: 'attribute'},
+      },
+      '/strategy': {
+        direct_strategy: {kind: 'direct_strategy'}, unanimity_strategy: {kind: 'unanimity_strategy', min_available: 1},
+        weighted_quorum_strategy: {kind: 'weighted_quorum_strategy', weights: {}, threshold: 1, min_available_weight: 0},
+        precedence_strategy: {kind: 'precedence_strategy'},
+        formula_strategy: {kind: 'formula_strategy', formula_id: '', configuration: {}},
+      },
+      '/stability': {window: {kind: 'window', seconds: 1}, stability: {kind: 'stability', to_true: null, to_false: null, unavailable_grace: null}},
+      '/interpretation/default': {no_default: {kind: 'no_default'}},
+    };
+    const pathToValue = path.slice(0, path.lastIndexOf('/'));
+    if (choices[pathToValue]?.[raw]) {
+      const container = pathToValue === '/interpretation/default' ? result.interpretation : result;
+      if (pathToValue === '/interpretation/default') container.default = structuredClone(choices[pathToValue][raw]);
+      else if (pathToValue === '/stability' && result.stability === null) result.stability = structuredClone(choices[pathToValue][raw]);
+      else container[key === 'kind' ? pathToValue.split('/').at(-1) : key] = structuredClone(choices[pathToValue][raw]);
+      return result;
+    }
+  }
   parent[key] = typeof previous === 'boolean' ? raw === 'true'
     : typeof previous === 'number' ? raw === '' ? null : Number(raw)
       : previous === null ? raw === '' ? null : numericNullableFields.includes(key) ? Number(raw) : raw

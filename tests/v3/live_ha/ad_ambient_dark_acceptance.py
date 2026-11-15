@@ -57,19 +57,41 @@ def first_start_change_set(person_id: str, resident_user_id: str) -> dict[str, A
     requested = i3_change_set()
     for item in requested["edits"]:
         if item["object_kind"] == "fusion_rule":
-            item["payload"]["stability"]["to_false"] = 1
+            item["payload"]["stability"]["to_false"] = {"seconds": 1}
         if item["object_id"] == "lab_light":
-            item["payload"]["hold_duration"] = 75
+            item["payload"]["hold_duration"] = {"seconds": 75}
     layer2 = [
         (
             "sensor",
             "lab_lux",
             {
                 "sensor_id": "lab_lux",
-                "entity_id": "sensor.heima_v3_lux",
-                "where": ROOM,
+                "binding": {
+                    "kind": "state_read_binding",
+                    "entity_id": "sensor.heima_v3_lux",
+                    "source": "state",
+                },
+                "where": {**ROOM, "zone_id": None, "room_ids": None},
                 "fact_type": "room_signal.illuminance",
+                "interpretation": {"kind": "numeric_interpretation"},
+                "device_id": None,
+                "related_opening_id": None,
                 "unit": "lx",
+                "unit_contract": {
+                    "source_unit": "lx",
+                    "canonical_unit": "lx",
+                    "source_unit_authority": "ha_state_metadata",
+                    "conversion_ref": None,
+                },
+                "max_source_age": None,
+                "numeric_bounds": None,
+                "expected_device_class": "illuminance",
+                "expected_state_class": "measurement",
+                "reliability": 1.0,
+                "physical_evidence_admission": None,
+                "recovery_observation": "none",
+                "correlation_group": None,
+                "display_name": None,
             },
         ),
         (
@@ -77,15 +99,31 @@ def first_start_change_set(person_id: str, resident_user_id: str) -> dict[str, A
             "lab_dark",
             {
                 "fusion_id": "lab_dark",
-                "formula_id": "numeric.hysteresis_condition.v1",
-                "input": {"fact_type": "room_signal.illuminance", "where": ROOM},
-                "configuration": {
-                    "source_unit": "lx",
-                    "direction": "below",
-                    "entry_threshold": 20,
-                    "exit_threshold": 40,
+                "inputs": [
+                    {
+                        "fact_type": "room_signal.illuminance",
+                        "where": {**ROOM, "zone_id": None, "room_ids": None},
+                        "previous_cycle": False,
+                    },
+                    {
+                        "fact_type": "room_signal.dark",
+                        "where": {**ROOM, "zone_id": None, "room_ids": None},
+                        "previous_cycle": True,
+                    },
+                ],
+                "strategy": {
+                    "kind": "formula_strategy",
+                    "formula_id": "numeric.hysteresis_condition.v1",
+                    "configuration": {
+                        "source_unit": "lx",
+                        "direction": "below",
+                        "entry_threshold": 20,
+                        "exit_threshold": 40,
+                    },
                 },
                 "produces": "room_signal.dark",
+                "where": {**ROOM, "zone_id": None, "room_ids": None},
+                "stability": None,
             },
         ),
         (
@@ -262,7 +300,11 @@ def main() -> None:
         staged = lab.in_container(
             "first start with ambient_dark",
             APPLY,
-            {"admin": lab.admin.access_token, "change_set": request, "operation_id": OPERATION},
+            {
+                "admin": lab.admin.access_token,
+                "change_set": request,
+                "operation_id": OPERATION,
+            },
         )
         print(json.dumps({"applied": staged["applied"]}), flush=True)
         lab.run("activate staged Reaction", lab_session.COMPOSE + ["restart"])
