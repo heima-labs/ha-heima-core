@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `d222e1ed`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `beeb8a5e`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-10
@@ -66,9 +66,14 @@ FactRef; `occupancy` pass value lives in the guard contract; stored archives wit
 in two passes (`archived_state_source_units`); D-AD-3 dropped (it is L0 §4.7).
 D-AD-2 open: Devices payloads must be the complete typed definition (L8 §6.2), but
 the JSON encoding of union-typed fields is unspecified; affects the I6 mapping
-Sensor and physical Fusion shapes too. Spec gap proposed as a CA4 issue.
-Next: developer answer on the CA4 issue for payload encoding; then align the
-Devices payloads; then the I7 audit mini-spec; home install only after "ok, procedi".
+Sensor and physical Fusion shapes too. Closed by CA4-193 (planning `beeb8a5e`):
+payload = canonical definition = owning dataclass field for field (L1 canonical
+JSON, all fields, `null`), union members tagged `kind` = snake_case dataclass
+name, `objects/get` in the same encoding.
+Next: slice AD-r (new session, v3-slice-start): implement CA4-193 for every
+editable `object_kind` (staging decoders, canonical definition/fingerprint,
+`objects/get`, panel forms, lab scripts), S1–S10; then the I7 audit mini-spec;
+home install only after "ok, procedi".
 
 Spec digest (I7 audit, to fill at the mini-spec): Layer 0 storage tiers (L0 §4.1),
 Layer 8 §14.1 deferred after I8. AD rules now live in code:
