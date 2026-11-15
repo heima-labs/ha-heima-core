@@ -352,6 +352,21 @@ any other field.
 base generation, computed by Layer 8 itself, so every kind has one without an owner-specific
 fingerprint; `None` exactly for `add`.
 
+**Definition encoding (CA4-193).** An `add`/`replace` payload and the canonical definition are the
+same JSON object: the owning layer's configuration dataclass for that `object_kind`, field for
+field, under Layer 1's shared canonical JSON rule (§3 of Layer 1). Every declared field is present,
+an absent optional value is `null`, and a missing or extra field is a staging error. A nested
+dataclass is its own field object; a tuple is an array; a set is an array in the order the owning
+contract states; a mapping is an object with string keys. Where a field's declared type is a union
+of dataclasses (for example `Sensor.binding`, `Sensor.interpretation`, `FusionRule.strategy`,
+`FusionRule.stability`), the member's field object carries one added field `kind` whose value is
+that dataclass name in snake_case (`"state_read_binding"`, `"numeric_interpretation"`,
+`"formula_strategy"`, `"window"`), following the `{"kind": ...}` precedent of Layer 3's
+`BucketValue`. A `None` member stays `null`. No union member may declare its own field named
+`kind`. Staging rejects an unknown or missing `kind`. `objects/get` returns the definition in this
+encoding, so the read form is the editable form, and a `StagingError.field_path` and a diff
+`field_path` are RFC 6901 pointers into it. `rename` keeps its `{"display_name"}` payload.
+
 The change set lives in the administrator's browser session; it is not persisted or shared, and
 leaving the page warns before losing it. Each edit is validated immediately by the owning layer's
 staging validator and its errors are shown next to the field: a `StagingError` (Layer 0 §4.7, CA4-180) with a `field_path` beside that field, one with `field_path=None` at the top of the object's form. Editing the same object again
@@ -1033,7 +1048,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 |---|---|---|---|
 | `session` | query | any HA user | §4 principal and roles; active `composed_generation_id` (CA4-178) |
 | `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state (CA4-184; administrator preconditions CA4-190), consent authority (admin, CA4-190), pending items (role-filtered), house avatar `{state, season}` filtered by §5.5 (CA4-189) |
-| `objects/list`, `objects/get` | query | admin | active generation, per `object_kind` |
+| `objects/list`, `objects/get` | query | admin | active generation, per `object_kind`; definitions in the §6.2 encoding (CA4-193) |
 | `extensions/catalog` | query | admin | Layer 7 §3 registered blueprints: roles, input slots, claims, parameter schema |
 | `change_set/validate_edit` | query | admin | owning layer's staging validator |
 | `change_set/preview` | query | admin | Layer 0 §4.7 staging |
@@ -1322,3 +1337,8 @@ developer or a script.
   its configuration generation, authority mode, consent and future jobs, and its HA entity shows the
   new name. A `rename` of a Sensor, or a Reaction `rename` payload with a configuration field, is
   rejected at change-set validation.
+- Definition encoding (CA4-193): an `objects/get` definition submitted unchanged as a `replace`
+  payload stages as a revalidation with the same canonical definition and fingerprint; a quantitative
+  Sensor carries `interpretation.kind="numeric_interpretation"` and a mapping Sensor
+  `"mapping_interpretation"`; a payload with a missing optional field, an extra field, or a union
+  member without `kind` is rejected with a `StagingError` whose `field_path` points into the payload.
