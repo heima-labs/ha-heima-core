@@ -20,6 +20,7 @@ from .divergence_hold import HoldAdmissionView
 from .frozen_calendar_view import FrozenCalendarView
 from .frozen_history_view import FrozenHistoryView
 from .reaction_authority import FrozenReactionAuthorityView, ReactionMode
+from .reaction_guard_capabilities import ambient_dark_key, ambient_dark_passes
 
 type RoutineOutcome = Literal["not_triggered", "guards_unsatisfied", "abstained", "eligible"]
 
@@ -158,6 +159,7 @@ class RoutinePlan:
     plan_fingerprint: str
     delay_window: LearnedWindow | None = None
     delay_permission_id: str | None = None
+    ambient_dark_key: FactIdentityKey | None = None
 
     @property
     def trigger_key(self) -> FactIdentityKey:
@@ -181,7 +183,8 @@ def load_routine_plans(layer5: StagedLayerRecord) -> tuple[RoutinePlan, ...]:
             for item in archive["guard_profiles"]
             if item["guard_profile_id"] == config["guard_profile_id"]
         )
-        binding = guard["bindings"][0]
+        bindings = {item["capability_id"]: item for item in guard["bindings"]}
+        binding = bindings["occupancy"]
         members = tuple(
             RoutineMember(
                 item["member"]["actuator_id"],
@@ -217,6 +220,7 @@ def load_routine_plans(layer5: StagedLayerRecord) -> tuple[RoutinePlan, ...]:
                 definition["compiled_bundle"][0]["delay_permission_id"]
                 if delay_window is not None
                 else None,
+                ambient_dark_key(bindings["ambient_dark"]) if "ambient_dark" in bindings else None,
             )
         )
     return tuple(sorted(plans, key=lambda plan: plan.reaction_id))
@@ -316,3 +320,11 @@ def evaluate_routine(
         suppressions,
         failed,
     )
+
+
+def failed_action_guards(plan: RoutinePlan, snapshot: DecisionSnapshot) -> tuple[str, ...]:
+    """Evaluate every bound action guard on the frozen snapshot, at admission only."""
+    if plan.ambient_dark_key is None:
+        return ()
+    fact = snapshot.current_layer2_facts.get(plan.ambient_dark_key)
+    return () if ambient_dark_passes(fact) else ("ambient_dark",)

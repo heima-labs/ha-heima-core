@@ -16,6 +16,11 @@ from ..storage.sqlite_composed_generation import StagedLayerRecord, stage_layer_
 from .light_state_translation import light_delay_permission, translate_light_state
 from .reaction_descriptor_labels import SHIPPED_REACTION_LOCALES
 from .reaction_descriptors import ROUTINE_ACTUATION_BUNDLE
+from .reaction_guard_capabilities import (
+    OCCUPANCY_BINDING,
+    ROUTINE_PERMITTED_CAPABILITIES,
+    validate_ambient_dark_binding,
+)
 from .reaction_presentation import reaction_composed_collision_key
 from .registry_candidate import RegistryCandidate
 from .room_staging import presentation_name_key
@@ -41,13 +46,6 @@ _DELAYED_REACTION_FIELDS = _REACTION_FIELDS | frozenset(
 )
 _TRIGGER_FIELDS = frozenset({"kind", "fact_type", "where", "from_value", "to_value"})
 _MEMBER_FIELDS = frozenset({"actuator_id", "controlled_channel", "action_intent", "parameters"})
-_OCCUPANCY_BINDING = {
-    "capability_id": "occupancy",
-    "version": "1",
-    "fact_type": "occupancy",
-    "where": {"scope": "casa", "room_id": None},
-    "pass_value": "present",
-}
 
 
 def _record(
@@ -107,6 +105,34 @@ def _window(value: object, path: str) -> Window:
         raise StagingFailure(
             "out_of_range", path, "Delay needs a positive finite value", {"min": 0}
         ) from error
+
+
+def _guard_bindings(bindings: object, subject: Location, registry: RegistryCandidate) -> None:
+    """Validate one canonical binding per permitted capability; `occupancy` is required."""
+    if type(bindings) is not list:
+        raise StagingFailure("invalid_type", "/bindings", "Guard bindings need an array")
+    ids = [item.get("capability_id") if type(item) is dict else None for item in bindings]
+    if any(item not in ROUTINE_PERMITTED_CAPABILITIES for item in ids):
+        index = next(i for i, item in enumerate(ids) if item not in ROUTINE_PERMITTED_CAPABILITIES)
+        raise StagingFailure(
+            "invalid_value",
+            f"/bindings/{index}/capability_id",
+            "Routine guard contract does not permit this capability",
+        )
+    if ids != sorted(set(cast(list[str], ids))):
+        raise StagingFailure(
+            "duplicate", "/bindings", "Guard bindings need one canonical entry per capability"
+        )
+    if "occupancy" not in ids or bindings[ids.index("occupancy")] != OCCUPANCY_BINDING:
+        raise StagingFailure(
+            "invalid_value",
+            "/bindings",
+            "Routine guard profile needs the exact casa occupancy binding",
+        )
+    if "ambient_dark" in ids:
+        validate_ambient_dark_binding(
+            cast(dict[str, object], bindings[0]), "/bindings/0", subject, registry
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,13 +306,7 @@ def stage_routine_reactions(
                         "Guard profile Room is not staged",
                         {"reference_kind": "room"},
                     )
-                bindings = row["bindings"]
-                if type(bindings) is not list or bindings != [_OCCUPANCY_BINDING]:
-                    raise StagingFailure(
-                        "invalid_value",
-                        "/bindings",
-                        "Routine guard profile needs the exact casa occupancy binding",
-                    )
+                _guard_bindings(row["bindings"], subject, registry)
                 if ("occupancy", ("casa",)) not in claims:
                     raise StagingFailure(
                         "unknown_reference",

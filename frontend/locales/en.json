@@ -221,5 +221,17 @@
   "why.disabled": "It is switched off; Heima does not use it.",
   "chip_automations": "Automations: {active} active, {stopped} stopped",
   "chip_todo": "To do: {count}",
-  "toast_done": "Done."
+  "toast_done": "Done.",
+  "reference_kind.fusion_rule": "Fusion rule",
+  "field.unit": "Unit",
+  "field.formula_id": "Formula",
+  "field.input": "Input",
+  "field.produces": "Output fact type",
+  "field.source_unit": "Source unit",
+  "field.direction": "Direction",
+  "field.entry_threshold": "Entry threshold",
+  "field.exit_threshold": "Exit threshold",
+  "kind.sensor.numeric": "numeric Sensor (lux)",
+  "kind.fusion_rule.hysteresis": "threshold condition (dark)",
+  "add_ambient_dark": "Act only when dark"
 }

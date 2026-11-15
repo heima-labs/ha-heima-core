@@ -63,6 +63,9 @@ class RegistryDefinitions:
     guest_stay_defaults: GuestStayDefaults
 
 
+_SOLAR_FACT_TYPES = frozenset({"external.solar_elevation", "external.solar_azimuth"})
+
+
 @dataclass(frozen=True, slots=True)
 class RegistryHASnapshot:
     area_names: Mapping[str, str]
@@ -135,7 +138,13 @@ def stage_registry_candidate(
     solar_required = any(
         type(rule) is FusionRule
         and type(rule.strategy) is FormulaStrategy
-        and rule.strategy.formula_id == "environment.solar_incidence.v1"
+        and (
+            rule.strategy.formula_id == "environment.solar_incidence.v1"
+            or (
+                rule.strategy.formula_id == "numeric.hysteresis_condition.v1"
+                and rule.inputs[0].fact_type in _SOLAR_FACT_TYPES
+            )
+        )
         for rule in definitions.fusions
     )
     if solar_required:

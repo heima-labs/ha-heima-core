@@ -80,6 +80,7 @@ from .routine_decision import (
     RoutinePlan,
     StateTransitionInput,
     evaluate_routine,
+    failed_action_guards,
     freeze_command_ownership_view,
     freeze_decision_snapshot,
 )
@@ -1037,10 +1038,12 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         held_keys = {entry.key for entry in snapshot.hold_admission_view.entries}
         for evaluation in evaluations:
             delayed_id = delayed.get(evaluation.plan.reaction_id)
-            activation_id, admission, admission_codes = self._admit_evaluation(
+            activation_id, admission, admission_codes, failed_actions = self._admit_evaluation(
                 ctx, snapshot, evaluation, conflicts, held_keys, delayed_id
             )
-            self._record_evaluation(ctx, evaluation, activation_id, admission, admission_codes)
+            self._record_evaluation(
+                ctx, evaluation, activation_id, admission, admission_codes, failed_actions
+            )
             if delayed_id is not None:
                 if admission == "admitted":
                     self._routine_delay.consume(
@@ -1081,6 +1084,11 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     def _delay_signature(self, plan: RoutinePlan, snapshot: DecisionSnapshot) -> tuple[object, ...]:
         trigger = snapshot.semantic_claims.get(plan.trigger_key)
         guard = snapshot.semantic_claims.get(plan.guard_key)
+        dark = (
+            snapshot.current_layer2_facts.get(plan.ambient_dark_key)
+            if plan.ambient_dark_key is not None
+            else None
+        )
         member = plan.members[0]
         key = member.actuator_id, member.controlled_channel
         observation = self._normalizer.snapshot(*key)
@@ -1089,6 +1097,8 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             trigger.how.available if trigger is not None else False,
             guard.value if guard is not None else None,
             guard.how.available if guard is not None else False,
+            dark.value if dark is not None else None,
+            dark.how.available if dark is not None else False,
             snapshot.hold_admission_view.fingerprint,
             snapshot.reaction_authority_view.fingerprint,
             observation.revision if observation is not None else None,
@@ -1132,7 +1142,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         conflicts: set[ChannelKey],
         held_keys: set[ChannelKey],
         delayed_action_id: str | None,
-    ) -> tuple[str | None, str, set[str]]:
+    ) -> tuple[str | None, str, set[str], tuple[str, ...]]:
 
         plan = evaluation.plan
         activation_id = (
@@ -1147,7 +1157,11 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         admission = "not_reached"
         admission_codes: set[str] = set()
         prepared: list[RoutineApplyStep] = []
+        failed_actions: tuple[str, ...] = ()
         if evaluation.outcome == "eligible" and evaluation.mode == "automatic":
+            failed_actions = failed_action_guards(plan, snapshot)
+            if failed_actions:
+                admission_codes.add("action_guard_active")
             if not self._interruption_closed:
                 admission_codes.add("actuator_state_unconfirmed")
             if self._light_service is None:
@@ -1204,7 +1218,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                     else:
                         ctx.emit_target(step, "decision", decision_kind="dispatched")
                         ctx.dispatch_steps.append(step)
-        return activation_id, admission, admission_codes
+        return activation_id, admission, admission_codes, failed_actions
 
     def _record_evaluation(
         self,
@@ -1213,6 +1227,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         activation_id: str | None,
         admission: str,
         admission_codes: set[str],
+        failed_actions: tuple[str, ...],
     ) -> None:
         plan = evaluation.plan
         value = {
@@ -1224,7 +1239,9 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             "outcome": evaluation.outcome,
             "evaluation_reason_codes": list(evaluation.evaluation_reason_codes),
             "suppression_reason_codes": list(evaluation.suppression_reason_codes),
-            "failed_guard_capabilities": list(evaluation.failed_guard_capabilities),
+            "failed_guard_capabilities": sorted(
+                (*evaluation.failed_guard_capabilities, *failed_actions)
+            ),
             "admission": admission,
             "admission_suppression_codes": sorted(admission_codes),
         }

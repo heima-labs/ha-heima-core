@@ -3,7 +3,7 @@ import en from '../locales/en.json';
 import it from '../locales/it.json';
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
-import {formKinds, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
+import {formKinds, formVariants, addAmbientDark, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, foreignError, setPayloadField, numericNullableFields, commonGeneration,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
@@ -271,8 +271,8 @@ class HeimaV3Panel extends LitElement {
     }
   }
 
-  _startDraft(kind, descriptor = null) {
-    const payload = newPayload(kind, descriptor);
+  _startDraft(kind, descriptor = null, variant = null) {
+    const payload = newPayload(kind, descriptor, variant);
     if (!payload) return;
     this._draft = {kind, id: '', payload, descriptor};
     this._errors = [];
@@ -551,7 +551,7 @@ class HeimaV3Panel extends LitElement {
         ${this._renderErrors(`${path}/${index}`)}
         ${this._renderFields(item, `${path}/${index}`)}
         ${value.length > 1 ? html`<button @click=${() => this._changeArray(path, index)}>${this._t('remove_item')}</button>` : ''}</div>`)}
-      ${value.length && (path !== '/bundle' || value.length < this._draft?.descriptor?.max_actuation_members)
+      ${value.length && path !== '/bindings' && (path !== '/bundle' || value.length < this._draft?.descriptor?.max_actuation_members)
         ? html`<button @click=${() => this._changeArray(path, null)}>${this._t('add_item')}</button>` : ''}
     </fieldset>`;
     if (key === 'canonical_envelope') return html`<fieldset><legend>${this._t(`field.${key}`)}</legend>
@@ -603,7 +603,11 @@ class HeimaV3Panel extends LitElement {
         @click=${() => this._startDraft(kind, descriptor)}>${this._t('add_object',
           {kind: this._t(descriptor.label_key)})}</button>`)
         : html`<button ?disabled=${this._loadingData || this._baseGeneration === undefined}
-        @click=${() => this._startDraft(kind)}>${this._t('add_object', {kind: this._t(`kind.${kind}`)})}</button>`}
+        @click=${() => this._startDraft(kind)}>${this._t('add_object', {kind: this._t(`kind.${kind}`)})}</button>
+        ${(formVariants[kind] || []).map(variant => html`<button
+          ?disabled=${this._loadingData || this._baseGeneration === undefined}
+          @click=${() => this._startDraft(kind, null, variant)}>${this._t('add_object',
+            {kind: this._t(`kind.${kind}.${variant}`)})}</button>`)}`}
     </section>`)}`;
   }
 
@@ -619,6 +623,11 @@ class HeimaV3Panel extends LitElement {
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
       ${topErrors(this._errors, this._draft.payload, this._errorOwner()).map(error => this._renderError(error))}
       ${this._renderFields(this._draft.payload)}
+      ${this._draft.kind === 'guard_profile' && !this._draft.payload.bindings.some(binding =>
+        binding.capability_id === 'ambient_dark') ? html`<button @click=${() => {
+          this._draft = {...this._draft, payload: addAmbientDark(this._draft.payload)};
+          this._validateDraft();
+        }}>${this._t('add_ambient_dark')}</button>` : ''}
       <button class="primary" @click=${() => this._stageDraft()}>${this._t('stage_edit')}</button>
       <button @click=${() => { this._draft = null; this._errors = []; }}>${this._t('cancel')}</button>`;
     if (this._address.id && !this._selected) return html`<h2>${this._t('inspector')}</h2>

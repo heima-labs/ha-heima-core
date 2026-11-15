@@ -82,7 +82,7 @@ def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
         _current_delay_permission=lambda plan: True,
         _routine_delay=SimpleNamespace(veto=lambda *args: None),
         _delay_signature=lambda plan, frozen: (),
-        _record_evaluation=lambda ctx, evaluation, activation, admission, codes: recorded.append(
+        _record_evaluation=lambda ctx, evaluation, activation, admission, codes, _: recorded.append(
             (evaluation.plan.reaction_id, admission, codes)
         ),
     )

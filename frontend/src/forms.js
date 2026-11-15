@@ -18,8 +18,30 @@ export function ownerLayer(kind) {
   return kind === 'reaction' || kind === 'guard_profile' ? 'layer5' : 'layer2';
 }
 
-export function newPayload(kind, descriptor) {
+export const HYSTERESIS = 'numeric.hysteresis_condition.v1';
+
+export const formVariants = Object.freeze({sensor: ['numeric'], fusion_rule: ['hysteresis']});
+
+export function ambientDarkBinding(subject) {
+  return {capability_id: 'ambient_dark', version: '1', fact_type: '',
+    where: {scope: 'room', room_id: subject?.room_id ?? ''}};
+}
+
+export function addAmbientDark(payload) {
+  if (payload.bindings.some(binding => binding.capability_id === 'ambient_dark')) return payload;
+  const result = structuredClone(payload);
+  result.bindings.unshift(ambientDarkBinding(result.subject));
+  return result;
+}
+
+export function newPayload(kind, descriptor, variant = null) {
   const room = {scope: 'room', room_id: ''};
+  if (kind === 'sensor' && variant === 'numeric') return {
+    sensor_id: '', entity_id: '', where: room, fact_type: '', unit: 'lx'};
+  if (kind === 'fusion_rule' && variant === 'hysteresis') return {
+    fusion_id: '', formula_id: HYSTERESIS, input: {fact_type: '', where: room},
+    configuration: {source_unit: 'lx', direction: 'below', entry_threshold: 20, exit_threshold: 40},
+    produces: ''};
   switch (kind) {
     case 'room': return {room_id: '', ha_area_id: null, display_name: '', floor: 0, enclosure: 'interior'};
     case 'sensor': return {
@@ -98,6 +120,20 @@ export function savedPayload(kind, definition) {
   }
   const row = unwrap(fields);
   if (kind === 'room' || kind === 'person') return row;
+  if (kind === 'sensor' && row.sensor_input.unit_contract) return {
+    sensor_id: row.sensor_input.read.sensor_id,
+    entity_id: row.sensor_input.read.binding.entity_id,
+    where: {scope: row.where.scope, room_id: row.where.room_id},
+    fact_type: row.fact_type,
+    unit: row.sensor_input.unit_contract.canonical_unit,
+  };
+  if (kind === 'fusion_rule' && row.strategy.formula_id === HYSTERESIS) return {
+    fusion_id: row.fusion_id, formula_id: HYSTERESIS,
+    input: {fact_type: row.inputs[0].fact_type,
+      where: {scope: row.inputs[0].where.scope, room_id: row.inputs[0].where.room_id}},
+    configuration: row.strategy.configuration,
+    produces: row.produces,
+  };
   if (kind === 'sensor') return {
     sensor_id: row.sensor_input.read.sensor_id,
     entity_id: row.sensor_input.read.binding.entity_id,

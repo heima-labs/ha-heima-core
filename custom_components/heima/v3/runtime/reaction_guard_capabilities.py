@@ -1,0 +1,123 @@
+"""Closed Initial-V3 Reaction guard capabilities used by routine bundles (Layer 5 §3.2)."""
+
+from collections.abc import Mapping
+from typing import cast
+
+from ..contracts.fact_state import FactIdentityKey, state_identity_key
+from ..contracts.house_facts import HouseFact
+from ..contracts.location import Location
+from .fusion_staging import FormulaStrategy
+from .registry_candidate import RegistryCandidate
+from .staging_error import StagingFailure
+
+OCCUPANCY_BINDING: dict[str, object] = {
+    "capability_id": "occupancy",
+    "version": "1",
+    "fact_type": "occupancy",
+    "where": {"scope": "casa", "room_id": None},
+    "pass_value": "present",
+}
+_AMBIENT_DARK_FIELDS = frozenset({"capability_id", "version", "fact_type", "where"})
+_HYSTERESIS = "numeric.hysteresis_condition.v1"
+_SOLAR_ELEVATION = ("external.solar_elevation", Location("casa"))
+
+# routine.actuation_bundle.guards.v1: permitted capabilities in canonical order; the required
+# set is `occupancy` for every member variant (CA4-192 keeps `ambient_dark` optional).
+ROUTINE_PERMITTED_CAPABILITIES = ("ambient_dark", "occupancy")
+ROUTINE_REQUIRED_CAPABILITIES = ("occupancy",)
+
+
+def binding_location(value: object, path: str) -> Location:
+    """Decode one archived binding Location: casa, one Room or one Zone."""
+    if type(value) is not dict or value.keys() not in (
+        {"scope", "room_id"},
+        {"scope", "zone_id"},
+    ):
+        raise StagingFailure("invalid_value", path, "Guard Location needs casa, a Room or a Zone")
+    row = cast(dict[str, object], value)
+    try:
+        if row == {"scope": "casa", "room_id": None}:
+            return Location("casa")
+        if row["scope"] == "room" and "room_id" in row:
+            return Location("room", room_id=cast(str, row["room_id"]))
+        if row["scope"] == "zone" and "zone_id" in row:
+            return Location("zone", zone_id=cast(str, row["zone_id"]))
+    except (TypeError, ValueError) as error:
+        raise StagingFailure("invalid_value", path, "Guard Location is invalid") from error
+    raise StagingFailure("invalid_value", path, "Guard Location needs casa, a Room or a Zone")
+
+
+def validate_ambient_dark_binding(
+    binding: Mapping[str, object], path: str, subject: Location, registry: RegistryCandidate
+) -> None:
+    """Stage `ambient_dark` v1 against the exact hysteresis producer it names.
+
+    The caller has decoded the binding list; a non-string fact type finds no producer.
+    """
+    if binding.keys() != _AMBIENT_DARK_FIELDS:
+        raise StagingFailure("invalid_value", path, "ambient_dark binding has unexpected fields")
+    if binding["version"] != "1":
+        raise StagingFailure("invalid_value", f"{path}/version", "ambient_dark needs version 1")
+    fact_type = binding["fact_type"]
+    where = binding_location(binding["where"], f"{path}/where")
+    if subject.scope != "room":
+        raise StagingFailure("invalid_value", path, "ambient_dark is legal only for a Room subject")
+    if not (
+        where == subject
+        or where.scope == "casa"
+        or (
+            where.scope == "zone"
+            and where.zone_id in registry.zones.by_id
+            and subject.room_id in registry.zones.by_id[cast(str, where.zone_id)].room_ids
+        )
+    ):
+        raise StagingFailure(
+            "invalid_value",
+            f"{path}/where",
+            "ambient_dark Location must be the subject Room, a Zone containing it or casa",
+        )
+    rule = next(
+        (
+            item
+            for item in registry.fusions.rules
+            if (item.produces, item.where) == (fact_type, where)
+        ),
+        None,
+    )
+    if rule is None:
+        raise StagingFailure(
+            "unknown_reference",
+            f"{path}/fact_type",
+            "ambient_dark needs a staged Fusion output",
+            {"reference_kind": "fusion_rule"},
+        )
+    strategy = rule.strategy
+    if not isinstance(strategy, FormulaStrategy) or strategy.formula_id != _HYSTERESIS:
+        raise StagingFailure(
+            "invalid_value", f"{path}/fact_type", "ambient_dark needs a hysteresis condition"
+        )
+    configuration = cast(Mapping[str, object], strategy.configuration)
+    if configuration["direction"] != "below":
+        raise StagingFailure(
+            "invalid_value", f"{path}/fact_type", "ambient_dark needs direction below"
+        )
+    source = (rule.inputs[0].fact_type, rule.inputs[0].where)
+    sensor = any((item.fact_type, item.where) == source for item in registry.sensors.sensors)
+    unit = configuration["source_unit"]
+    if not sensor or not (unit == "lx" or (source == _SOLAR_ELEVATION and unit == "rad")):
+        raise StagingFailure(
+            "invalid_value",
+            f"{path}/fact_type",
+            "ambient_dark needs an lx Sensor or the solar elevation Sensor",
+        )
+
+
+def ambient_dark_key(binding: Mapping[str, object]) -> FactIdentityKey:
+    return state_identity_key(
+        cast(str, binding["fact_type"]), binding_location(binding["where"], "/where")
+    )
+
+
+def ambient_dark_passes(fact: HouseFact | None) -> bool:
+    """Pure evaluator: only an available exact `True` (dark) passes."""
+    return fact is not None and fact.how.available and fact.value is True

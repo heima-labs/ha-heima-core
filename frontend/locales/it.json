@@ -221,5 +221,17 @@
   "why.disabled": "È spenta: Heima non la usa.",
   "chip_automations": "Automazioni: {active} attive, {stopped} ferme",
   "chip_todo": "Da fare: {count}",
-  "toast_done": "Fatto."
+  "toast_done": "Fatto.",
+  "reference_kind.fusion_rule": "Regola Fusion",
+  "field.unit": "Unità",
+  "field.formula_id": "Formula",
+  "field.input": "Ingresso",
+  "field.produces": "Tipo di fatto in uscita",
+  "field.source_unit": "Unità sorgente",
+  "field.direction": "Direzione",
+  "field.entry_threshold": "Soglia di entrata",
+  "field.exit_threshold": "Soglia di uscita",
+  "kind.sensor.numeric": "Sensor numerico (lux)",
+  "kind.fusion_rule.hysteresis": "condizione a soglia (buio)",
+  "add_ambient_dark": "Agisci solo quando è buio"
 }

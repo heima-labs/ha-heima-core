@@ -29,12 +29,24 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   visual check on lab 18824; 5,447 V3 tests, Node 33, all gates passed; see
   `testing/I6F1_GRAPHICS_EVIDENCE.md`.
 
-## Current slice — I7 interrupted (2026-11-15)
+## Current slice — AD done; I7 next (2026-11-15)
 
-Planning HEAD `d222e1ed` (CA4-192 added this session). No home action taken;
-docs only (`DEVELOPMENT_PLAN.md` AD block and I7 update, `CA4_RECONCILIATION.md`
-CA4-192 row, this file). Install plan given in chat: HA backup plus file copy of
-V2 `custom_components/heima/`, `.storage/heima_*`, `core.config_entries`,
+Planning HEAD `d222e1ed` checked. AD (CA4-192 `ambient_dark`) implemented by
+Claude (Codex override): closed guard-capability module, canonical guard binding
+list, admission veto (`action_guard_active`, `failed_guard_capabilities`), Devices
+`lx` Sensor and hysteresis Fusion shapes, initial core units (`deg`, `lx`, `rad`),
+quantitative Sensor decode at restart/successor, consumer impact, panel forms
+("Act only when dark" binding). Decisions D-AD-1..3 (implementation choices, for
+developer review). 5,478 V3 tests, Node 34, Ruff, mypy (320), economy (guard
+ratchet 688 → 691, trust-boundary discriminators), diff passed; CA4-192 coverage
+S1–S9, S11, S12 (S10 has no shading/quiet_hours code). Isolated lab 18823 passed
+S1–S4; mutmut 31/27 killed, 4 equivalent. See `testing/AD_AMBIENT_DARK_EVIDENCE.md`.
+Open item (not in plan): live HA core Sun Sensors are not wired (observer location
+not captured in change-set snapshots; `solar_pair_admission` unused), so the admin
+path cannot stage a solar-elevation `ambient_dark` (or `solar_incidence`) yet.
+
+I7 interrupted state (unchanged): install plan given in chat — HA backup plus file
+copy of V2 `custom_components/heima/`, `.storage/heima_*`, `core.config_entries`,
 `core.entity_registry`, `core.device_registry`; remove the V2 entry, scrub the
 registry, archive `.storage/heima_*`, restart; deploy V3 from `git archive`
 (tracked files only: the worktree has untracked V2 dirs
@@ -43,27 +55,17 @@ first start. Rollback: full HA backup, or targeted restore with HA stopped.
 Findings: V2 and V3 share domain `heima`; V3 stores only `heima_v3.sqlite3`; no
 `async_unload_entry`. V2 kitchen = `room_smart_lighting_assist` (on when lux dim)
 + `room_vacancy_lighting_off` (120 s, `light.cucina`, `light.cucina_finestra_cucina`);
-motion source `binary_sensor.browser_mod_a1a5bb60_f9d7def1`.
+motion source `binary_sensor.browser_mod_a1a5bb60_f9d7def1`. The kitchen needs a
+lux Sensor (`lx`) and a `below` hysteresis in Devices for `ambient_dark`.
 Decisions (developer, 2026-11-15): Q1 offline read-only audit script on a copy
 of `heima_v3.sqlite3` inside I7, mini-spec approval before code; L8 §14.1 after
-I8. Q2 CA4-192 implemented by slice AD before I7. Q3 V3 Persons bind only
-existing HA users and Persons; create none.
-Next: AD in a new session (v3-slice-start). Then the I7 audit mini-spec, then
-the home install only after the developer's "ok, procedi".
+I8. Q3 V3 Persons bind only existing HA users and Persons; create none.
+Next: developer review of D-AD-1..3 and the solar open item; then the I7 audit
+mini-spec (new session, v3-slice-start); home install only after "ok, procedi".
 
-Spec digest (AD, CA4-192, L5 §3.2): new core capability `ambient_dark` v1,
-`legal_subject_scopes={"room"}`; binding = one `FactRef` (`previous_cycle=False`)
-to the boolean output of a `numeric.hysteresis_condition.v1` FusionRule with
-`direction="below"` over an `lx` Sensor or core `external.solar_elevation`
-(`rad`), at the subject room, a Zone containing it, or `casa`; reject another
-room, other producer/strategy, `above`, other units, raw HA booleans. Evaluator
-on `DecisionSnapshot`: `True` passes; `False`, unavailable, stale, non-boolean
-veto with `action_guard_active`. Optional in `routine.actuation_bundle.guards.v1`
-(no new contract/descriptor version); required set stays `occupancy`, so learner
-candidates never carry it. A permitted extra binding is evaluated and vetoes
-like a required one (also `quiet_hours.v1`, `privacy`). Read only at admission.
-Scenarios CA4-192/S1–S12. Code: `runtime/routine_reaction_staging.py:44-50,284`
-hard-codes the casa occupancy binding.
+Spec digest (I7 audit, to fill at the mini-spec): Layer 0 storage tiers (L0 §4.1),
+Layer 8 §14.1 deferred after I8. AD rules now live in code:
+`runtime/reaction_guard_capabilities.py`.
 
 ## Previous slice — CF done (2026-11-14)
 

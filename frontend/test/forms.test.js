@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   changeSet, fieldErrors, topErrors, foreignError, renderedPointers, setPayloadField, commonGeneration,
-  reactionRenameEdit, savedPayload, savedEdit, unwrap} from '../src/forms.js';
+  reactionRenameEdit, savedPayload, savedEdit, unwrap, formVariants, addAmbientDark,
+  HYSTERESIS} from '../src/forms.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 
@@ -241,4 +242,48 @@ test('rendered pointers cover nested objects and array items, not the opaque env
   }
   assert.ok(!renderedPointers(newPayload('reaction', descriptor)).has('/canonical_envelope/axes'));
   assert.ok(!pointers.has('/produces'));
+});
+
+test('CA4-192: lux Sensor, dark condition and ambient_dark binding forms', () => {
+  for (const [kind, variants] of Object.entries(formVariants)) for (const variant of variants) {
+    const payload = newPayload(kind, null, variant);
+    assert.ok(en[`kind.${kind}.${variant}`] && it[`kind.${kind}.${variant}`]);
+    const check = value => {
+      if (Array.isArray(value)) { value.forEach(check); return; }
+      if (value === null || typeof value !== 'object') return;
+      for (const [key, item] of Object.entries(value)) {
+        assert.ok(en[`field.${key}`] && it[`field.${key}`], key);
+        check(item);
+      }
+    };
+    check(payload);
+  }
+  assert.deepEqual(Object.keys(newPayload('sensor', null, 'numeric')).sort(),
+    ['entity_id', 'fact_type', 'sensor_id', 'unit', 'where']);
+  assert.equal(newPayload('fusion_rule', null, 'hysteresis').configuration.direction, 'below');
+  const guard = newPayload('guard_profile');
+  guard.subject.room_id = 'kitchen';
+  const added = addAmbientDark(guard);
+  assert.deepEqual(added.bindings.map(binding => binding.capability_id), ['ambient_dark', 'occupancy']);
+  assert.deepEqual(added.bindings[0].where, {scope: 'room', room_id: 'kitchen'});
+  assert.equal(guard.bindings.length, 1);
+  assert.equal(addAmbientDark(added), added);
+  assert.deepEqual(savedPayload('guard_profile', {definition: added}).bindings, added.bindings);
+  const wrap = fields => ({$type: 'staged', $fields: fields});
+  const room = wrap({scope: 'room', room_id: 'kitchen', zone_id: null, room_ids: null});
+  const sensor = wrap({sensor_input: wrap({read: wrap({sensor_id: 'lux',
+    binding: wrap({entity_id: 'sensor.lux', source: 'state'})}),
+    unit_contract: wrap({source_unit: 'lx', canonical_unit: 'lx'})}), where: room,
+    fact_type: 'room_signal.illuminance'});
+  assert.deepEqual(savedPayload('sensor', sensor), {sensor_id: 'lux', entity_id: 'sensor.lux',
+    where: {scope: 'room', room_id: 'kitchen'}, fact_type: 'room_signal.illuminance', unit: 'lx'});
+  const fusion = wrap({fusion_id: 'dark', inputs: [wrap({fact_type: 'room_signal.illuminance',
+    where: room, previous_cycle: false}), wrap({fact_type: 'room_signal.dark', where: room,
+    previous_cycle: true})], strategy: wrap({formula_id: HYSTERESIS, configuration: {$map: [
+    ['source_unit', 'lx'], ['direction', 'below'], ['entry_threshold', 20],
+    ['exit_threshold', 40]]}}), produces: 'room_signal.dark', where: room, stability: null});
+  assert.deepEqual(savedPayload('fusion_rule', fusion), {fusion_id: 'dark', formula_id: HYSTERESIS,
+    input: {fact_type: 'room_signal.illuminance', where: {scope: 'room', room_id: 'kitchen'}},
+    configuration: {source_unit: 'lx', direction: 'below', entry_threshold: 20, exit_threshold: 40},
+    produces: 'room_signal.dark'});
 });

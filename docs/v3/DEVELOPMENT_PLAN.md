@@ -385,7 +385,8 @@ la stanza è buia). Registro chiuso delle guard capability con `occupancy` e `am
 stanza del soggetto, Zone che la contiene o casa); valutatore all'ammissione; un binding opzionale
 presente blocca come uno richiesto; binding nel guard profile dal pannello; Sensor lux e Fusion da
 Devices (nessun preset). Accettazione: CA4-192/S1–S12 coperti, gate completi, prova nel laboratorio
-isolato.
+isolato. **Stato:** completata 2026-11-15 (S10 senza codice shading/`quiet_hours.v1`;
+cablaggio live dei Sensor solari aperto) — `testing/AD_AMBIENT_DARK_EVIDENCE.md`.
 
 ### I7. Installazione a casa e raccolta per il learning
 

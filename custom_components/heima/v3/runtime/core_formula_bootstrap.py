@@ -1,9 +1,10 @@
 """One frozen catalog of all Initial V3 core Formula implementations."""
 
 from .actuator_staging import CoreChannelBinding
+from .core_solar_sensors import solar_angle_conversion
 from .formula_registry import CoreFormulaRegistry
 from .numeric_formula_binding import register_core_numeric_formulas
-from .numeric_interpretation import CoreUnitConversionRegistry
+from .numeric_interpretation import CoreUnitConversionRegistry, build_core_unit_conversion_registry
 from .physical_evidence_formula import register_physical_evidence_formula
 from .registry_candidate import (
     RegistryCandidate,
@@ -21,6 +22,13 @@ def build_core_formula_registry() -> CoreFormulaRegistry:
     register_solar_incidence_formula(registry)
     registry.freeze()
     return registry
+
+
+def build_initial_core_unit_registry() -> CoreUnitConversionRegistry:
+    """Core units with a staged consumer: `lx` for ambient_dark, solar angles (L2 §3.6)."""
+    return build_core_unit_conversion_registry(
+        frozenset({"deg", "lx", "rad"}), (solar_angle_conversion(),)
+    )
 
 
 def stage_core_registry_candidate(

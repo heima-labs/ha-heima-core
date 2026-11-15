@@ -1,6 +1,7 @@
 """Classify active direct Reaction bindings against a staged composition."""
 
 import json
+from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.location import Location
@@ -8,9 +9,12 @@ from ..storage.read_composed_generation import StoredLayerDefinition
 from ..storage.sqlite_composed_generation import StagedLayerRecord, stage_layer_record
 from .composed_impact import ComposedImpactEntry, ImpactClassification
 from .fact_consumer_impact import ProducerValueSignature
+from .layer2_impacted_sources import impacted_layer2_fact_sources
 from .layer5_invalidations import layer5_invalidations
 from .light_state_translation import ROOM_VACANCY_RETURN_DELAY
+from .reaction_guard_capabilities import ambient_dark_key, validate_ambient_dark_binding
 from .registry_candidate import RegistryCandidate
+from .registry_producer_signatures import registry_producer_signatures
 from .routine_decision import load_routine_plans
 from .routine_reaction_staging import validate_routine_channel_member
 from .semantic_static_candidate import StagedSemanticStaticCandidate
@@ -28,6 +32,32 @@ def _semantic_signatures(
         )
         for node in semantic.dag.ordered_nodes
     }
+
+
+def _ambient_dark_impact(
+    binding: dict[str, object],
+    subject: dict[str, object],
+    active: RegistryCandidate,
+    candidate: RegistryCandidate,
+) -> ImpactClassification | None:
+    """Restage the binding on the candidate; a changed producer is semantic only."""
+    where = Location("room", room_id=cast(str, subject["room_id"]))
+    try:
+        validate_ambient_dark_binding(binding, "/bindings/0", where, candidate)
+    except StagingFailure:
+        return "breaking"
+    key = ambient_dark_key(binding)
+    claim = (key.fact_type, key.where)
+    old = registry_producer_signatures(active)[claim]
+    new = registry_producer_signatures(candidate)[claim]
+    if new.value_contract != old.value_contract:
+        return "breaking"
+    if (
+        new.execution_fingerprint != old.execution_fingerprint
+        or claim in impacted_layer2_fact_sources(active, candidate)
+    ):
+        return "semantic_only"
+    return None
 
 
 def compare_reaction_consumer_impacts(
@@ -52,10 +82,12 @@ def compare_reaction_consumer_impacts(
     invalidated = layer5_invalidations(invalidated_ids)
     definitions = archive["definitions"]
     entries: list[ComposedImpactEntry] = []
+    dark_profiles: dict[str, ImpactClassification | None] = {}
     for profile in archive.get("guard_profiles", ()):
         if profile["guard_profile_id"] in invalidated.guard_profiles:
             continue
-        binding = profile["definition"]["bindings"][0]
+        bindings = {item["capability_id"]: item for item in profile["definition"]["bindings"]}
+        binding = bindings["occupancy"]
         where = binding["where"]
         guard_key = (binding["fact_type"], Location(where["scope"], room_id=where["room_id"]))
         old = old_claims.get(guard_key)
@@ -70,15 +102,26 @@ def compare_reaction_consumer_impacts(
             or claim_owners[guard_key] in impacted_layer4_ids
         ):
             classification = "semantic_only"
-        if classification is not None:
+        dark = (
+            _ambient_dark_impact(
+                bindings["ambient_dark"],
+                profile["definition"]["subject"],
+                active_registry,
+                candidate_registry,
+            )
+            if "ambient_dark" in bindings
+            else None
+        )
+        if classification is not None or dark is not None:
             entries.append(
                 ComposedImpactEntry(
                     "layer5",
                     "guard_profile:" + profile["guard_profile_id"],
-                    classification,
-                    "occupancy guard",
+                    "breaking" if "breaking" in (classification, dark) else "semantic_only",
+                    "occupancy guard" if classification is not None else "ambient_dark guard",
                 )
             )
+        dark_profiles[profile["guard_profile_id"]] = dark
     plans = load_routine_plans(stage_layer_record(active_layer5.ref, archive))
     for plan, item in zip(plans, sorted(definitions, key=lambda row: row["reaction_id"])):
         reaction_id = plan.reaction_id
@@ -103,6 +146,11 @@ def compare_reaction_consumer_impacts(
                 or claim_owners[key] in impacted_layer4_ids
             ):
                 semantic.add(cause)
+        dark = dark_profiles.get(item["configuration"]["guard_profile_id"])
+        if dark == "breaking":
+            breaking.add("guard")
+        elif dark == "semantic_only":
+            semantic.add("guard")
         for index, plan_member in enumerate(plan.members):
             member = item["compiled_bundle"][index]["member"]
             actuator_id = plan_member.actuator_id

@@ -20,9 +20,11 @@ from .change_set_staging import (
     fingerprint_change_set,
     room_from_edit,
 )
+from .core_formula_bootstrap import build_initial_core_unit_registry
 from .object_definition_fingerprint import object_definition_fingerprint
 from .object_diff import object_diff
 from .person_staging import Person
+from .read_binding_inventory import StateReadBinding
 from .registry_candidate import RegistryDefinitions
 from .registry_definition_fingerprint import project_registry_definition
 from .staging_error import StagingFailure, StaleChangeSetBase
@@ -81,7 +83,17 @@ def decode_successor_change_set(
     archive = read_layer2_definition_archive(cast(StoredLayerDefinition, active.records[0]))
     spatial = decode_layer2_spatial_definitions(archive)
     context = decode_layer2_context_definitions(archive)
-    sensors = decode_layer2_sensor_inventory(archive)
+    sensors = decode_layer2_sensor_inventory(
+        archive,
+        unit_registry=build_initial_core_unit_registry(),
+        # Staged HA-state unit contracts guarantee a StateReadBinding (sensor_input_staging).
+        staged_source_units={
+            cast(StateReadBinding, sensor.sensor_input.read.binding).entity_id: unit.source_unit
+            for sensor in active.registry.sensors.sensors
+            if (unit := sensor.sensor_input.unit_contract) is not None
+            and unit.source_unit_authority == "ha_state_metadata"
+        },
+    )
     fusions = decode_layer2_fusions(archive)
     actuators = decode_layer2_actuator_definitions(archive)
     rooms_by_id = {room.room_id: room for room in spatial.rooms}

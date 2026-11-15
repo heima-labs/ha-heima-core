@@ -8,11 +8,11 @@ from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.location import Location
 from ..contracts.timing import Window, validate_duration
 from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, ActuatorChannel, ActuatorDefinition
-from .core_formula_bootstrap import stage_core_registry_candidate
+from .core_formula_bootstrap import build_initial_core_unit_registry, stage_core_registry_candidate
 from .declared_context_staging import GuestStayDefaults
 from .fusion_staging import FactRef, FormulaStrategy, FusionRule, Stability
 from .mapping_interpretation import stage_mapping_interpretation
-from .numeric_interpretation import build_core_unit_conversion_registry
+from .numeric_interpretation import NumericInterpretation, stage_quantitative_unit_contract
 from .object_diff import object_diff
 from .person_staging import Person
 from .read_binding_inventory import StagedSensorRead, StateReadBinding
@@ -54,6 +54,7 @@ _SENSOR_FIELDS = frozenset(
         "recovery_observation",
     }
 )
+_NUMERIC_SENSOR_FIELDS = frozenset({"sensor_id", "entity_id", "where", "fact_type", "unit"})
 _ACTUATOR_FIELDS = frozenset({"actuator_id", "entity_id", "where", "channels"})
 _PERSON_FIELDS = frozenset({"ha_person_id", "household_role", "ha_user_id"})
 _CHANNEL_FIELDS = frozenset(
@@ -68,6 +69,8 @@ _CHANNEL_FIELDS = frozenset(
 _FUSION_FIELDS = frozenset({"fusion_id", "inputs", "configuration", "where", "stability"})
 _FUSION_INPUT_FIELDS = frozenset({"fact_type", "where"})
 _FUSION_STABILITY_FIELDS = frozenset({"to_true", "to_false", "unavailable_grace"})
+_HYSTERESIS_FIELDS = frozenset({"fusion_id", "formula_id", "input", "configuration", "produces"})
+_HYSTERESIS = "numeric.hysteresis_condition.v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,7 +192,43 @@ def _opening(value: object) -> Opening:
     )
 
 
+def _numeric_sensor(row: dict[str, object]) -> SensorDefinition:
+    """Decode one HA-state quantitative Sensor with an identity unit contract."""
+    sensor_id = _string(row["sensor_id"], "Sensor id", "/sensor_id")
+    entity_id = _string(row["entity_id"], "Sensor entity id", "/entity_id")
+    unit = _string(row["unit"], "Sensor unit", "/unit")
+    try:
+        contract = stage_quantitative_unit_contract(
+            source_unit=unit,
+            canonical_unit=unit,
+            source_unit_authority="ha_state_metadata",
+            conversion_ref=None,
+            registry=build_initial_core_unit_registry(),
+        )
+    except (TypeError, ValueError) as error:
+        raise StagingFailure("invalid_value", "/unit", "Sensor unit is not a core unit") from error
+    try:
+        sensor_input = stage_sensor_input(
+            StagedSensorRead(sensor_id, StateReadBinding(entity_id)),
+            NumericInterpretation(),
+            unit_contract=contract,
+            expected_unit=unit,
+            staged_source_unit=unit,
+        )
+    except (TypeError, ValueError) as error:
+        raise StagingFailure(
+            "invalid_value", "/entity_id", "Sensor read binding is invalid"
+        ) from error
+    return SensorDefinition(
+        sensor_input,
+        _location(row["where"], "/where"),
+        _string(row["fact_type"], "Sensor fact type", "/fact_type"),
+    )
+
+
 def _sensor(value: object) -> SensorDefinition:
+    if type(value) is dict and value.keys() == _NUMERIC_SENSOR_FIELDS:
+        return _numeric_sensor(cast(dict[str, object], value))
     row = _record(value, _SENSOR_FIELDS, "Sensor")
     mapping = row["mapping"]
     if type(mapping) is not dict or any(
@@ -316,8 +355,30 @@ def _person(value: object) -> Person:
     )
 
 
+def _hysteresis_fusion(row: dict[str, object]) -> FusionRule:
+    """Decode one numeric hysteresis condition; its output sits at the input Location."""
+    try:
+        source = _record(row["input"], _FUSION_INPUT_FIELDS, "Hysteresis input")
+        source_ref = FactRef(
+            _string(source["fact_type"], "Hysteresis input fact type", "/fact_type"),
+            _location(source["where"], "/where"),
+        )
+    except StagingFailure as failure:
+        raise failure.prefix("/input") from failure
+    produces = _string(row["produces"], "Hysteresis output fact type", "/produces")
+    return FusionRule(
+        _string(row["fusion_id"], "Fusion id", "/fusion_id"),
+        (source_ref, FactRef(produces, source_ref.where, previous_cycle=True)),
+        FormulaStrategy(_HYSTERESIS, cast(dict[str, object], row["configuration"])),
+        produces,
+        source_ref.where,
+    )
+
+
 def _physical_fusion(value: object) -> FusionRule:
-    """Decode the one currently consumed physical-evidence Fusion shape."""
+    """Decode the physical-evidence Fusion shape or one numeric hysteresis condition."""
+    if type(value) is dict and value.get("formula_id") == _HYSTERESIS:
+        return _hysteresis_fusion(_record(value, _HYSTERESIS_FIELDS, "Hysteresis Fusion"))
     row = _record(value, _FUSION_FIELDS, "Physical Fusion")
     raw_inputs = row["inputs"]
     if type(raw_inputs) is not list or not raw_inputs:
@@ -503,5 +564,5 @@ def stage_change_set(decoded: DecodedChangeSet, snapshot: RegistryHASnapshot) ->
         decoded.definitions,
         snapshot,
         core_channel_bindings=INITIAL_CORE_CHANNEL_BINDINGS,
-        core_unit_registry=build_core_unit_conversion_registry(frozenset(), ()),
+        core_unit_registry=build_initial_core_unit_registry(),
     )
