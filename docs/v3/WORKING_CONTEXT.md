@@ -29,7 +29,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   visual check on lab 18824; 5,447 V3 tests, Node 33, all gates passed; see
   `testing/I6F1_GRAPHICS_EVIDENCE.md`.
 
-## Current slice — AD done; I7 next (2026-11-15)
+## Current slice — AD done; AD-r1 next (2026-11-15)
 
 Planning HEAD `d222e1ed` checked. AD (CA4-192 `ambient_dark`) implemented by
 Claude (Codex override): closed guard-capability module, canonical guard binding
@@ -150,63 +150,6 @@ residents, with revoke preconditions only for authority residents and granted
 Reactions. CA4-190 adds admin governance preconditions to `overview`, including
 current authority list/grants. Layer 5 §4.2 fences promotion and consent to current generation/head;
 authority-list changes require dispositions for every grant by a removed actor.
-
-## Previous slice — S3 done (2026-11-08)
-
-Guided websocket sequence passed in the isolated HA V3 lab, 5,376 V3 tests passed;
-see `testing/S3_GUIDED_SEQUENCE_EVIDENCE.md`. Commit `219a4f20`.
-
-## Previous slice — IMb done (2026-11-08)
-
-IMb committed durable `configuration_invalid` effects for breaking Reaction
-impacts; see `testing/IMB_CONFIGURATION_INVALID_EVIDENCE.md`. Gates: 5,376 passed;
-C-08: 115/117 killed, two message-only survivors.
-
-## Previous slice — IMa done (2026-11-08)
-
-IMa committed Layer-4/5 impact classification, persistence and confirmation.
-See `testing/IMA_IMPACT_EVIDENCE.md`. Gates: 5,373 passed; CA4-188 covered.
-
-## Previous slice — S2b-3 done (2026-11-08)
-
-Reaction remove drops the Layer-5 catalog entry while retaining the durable root,
-configuration history and prior authority transitions. The same commit appends a
-disabled authority transition; the active cycle cancels jobs, invalidates held
-targets under `authority_revoked` and schedules the decision's terminal
-`available=False` fact. Existing HA catalog reconciliation removes the entity.
-Replacement and removal ID sets are computed once in composition staging and
-carried to runtime consumers. Advisory and consent-request event types currently
-have no live owner, so there are no open requests at this phase. Changed: successor
-decoder, Layer-5 staging/preview, governance, active owner, tests, evidence and
-this context. Planning HEAD `9063fe4c` clean; avatar kit untouched. No open spec
-question. Next: IMa in a fresh session; do not start it here.
-Final gates: 5,337 tests; Ruff, mypy (310 files), economy and diff passed.
-CA4-180/S5 remains informational (proposal/adoption UI in I9). C-08:
-546 selected mutants, 464 killed before triage; a surviving constant-hash
-mutant was killed by the added two-removal test. See
-`testing/S2B3_REACTION_REMOVAL_EVIDENCE.md`.
-
-## Previous slice — S2b-2 done (2026-11-08)
-
-Reaction `display_name` is accepted in the direct payload, archived as catalog
-metadata and shown by the HA entity feed. A `rename` successor edit changes only
-the Layer-5 catalog entry: the configuration generation, plan fingerprint and
-authority are preserved. Effective names are unique under trim, NFC and casefold;
-composed names compare descriptor labels and stable subjects in both shipped
-locales. Old archives restage byte-identically. Changed: routine Reaction staging,
-successor decoding, entity feed, four test/fixture files, evidence and context.
-Full gates: 5,330 tests; Ruff, mypy (310 files), economy and diff passed.
-CA4-180/S5 remains informational (proposal/adoption UI). C-08: 360 changed-line
-mutants run, 256 killed; survivors triaged and behavioral gaps addressed in
-`testing/S2B2_REACTION_RENAME_EVIDENCE.md`. Planning HEAD
-`9063fe4c` clean; avatar kit untouched. No open spec question.
-
-## Previous slice — S2b-1 done (2026-11-06)
-
-Commit `d9cdf8e8`: Reaction replacement appends a configuration under the
-same root, starts `notification_only`, and cancels predecessor jobs at swap.
-Full gates: 5,316 tests, Ruff, mypy, economy and diff check passed. C-08:
-384/466 killed; see `testing/S2B1_REACTION_REPLACE_EVIDENCE.md`.
 
 ## Relevant decisions and limits
 
