@@ -248,18 +248,18 @@ var f = class extends HTMLElement {
 f.elementStyles = [], f.shadowRootOptions = { mode: "open" }, f[R("elementProperties")] = /* @__PURE__ */ new Map(), f[R("finalized")] = /* @__PURE__ */ new Map(), mt?.({ ReactiveElement: f }), (N.reactiveElementVersions ??= []).push("2.1.2");
 
 // node_modules/lit-html/lit-html.js
-var oe = globalThis, Ae = (o) => o, q = oe.trustedTypes, ke = q ? q.createPolicy("lit-html", { createHTML: (o) => o }) : void 0, Pe = "$lit$", v = `lit$${Math.random().toFixed(9).slice(2)}$`, Oe = "?" + v, gt = `<${Oe}>`, w = document, O = () => w.createComment(""), z = (o) => o === null || typeof o != "object" && typeof o != "function", re = Array.isArray, vt = (o) => re(o) || typeof o?.[Symbol.iterator] == "function", Y = `[ \t\n\f\r]`, P = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, Se = /-->/g, Ee = />/g, y = RegExp(`>|${Y}(?:([^\\s"'>=/]+)(${Y}*=${Y}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), je = /'/g, Ce = /"/g, ze = /^(?:script|style|textarea|title)$/i, se = (o) => (e, ...t) => ({ _$litType$: o, strings: e, values: t }), a = se(1), Rt = se(2), Pt = se(3), x = Symbol.for("lit-noChange"), u = Symbol.for("lit-nothing"), Re = /* @__PURE__ */ new WeakMap(), $ = w.createTreeWalker(w, 129);
+var oe = globalThis, Ae = (o) => o, q = oe.trustedTypes, ke = q ? q.createPolicy("lit-html", { createHTML: (o) => o }) : void 0, Oe = "$lit$", v = `lit$${Math.random().toFixed(9).slice(2)}$`, Pe = "?" + v, gt = `<${Pe}>`, w = document, P = () => w.createComment(""), z = (o) => o === null || typeof o != "object" && typeof o != "function", re = Array.isArray, vt = (o) => re(o) || typeof o?.[Symbol.iterator] == "function", Y = `[ \t\n\f\r]`, O = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, Se = /-->/g, Ee = />/g, y = RegExp(`>|${Y}(?:([^\\s"'>=/]+)(${Y}*=${Y}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), je = /'/g, Ce = /"/g, ze = /^(?:script|style|textarea|title)$/i, se = (o) => (e, ...t) => ({ _$litType$: o, strings: e, values: t }), a = se(1), Rt = se(2), Ot = se(3), x = Symbol.for("lit-noChange"), u = Symbol.for("lit-nothing"), Re = /* @__PURE__ */ new WeakMap(), $ = w.createTreeWalker(w, 129);
 function De(o, e) {
   if (!re(o) || !o.hasOwnProperty("raw")) throw Error("invalid template strings array");
   return ke !== void 0 ? ke.createHTML(e) : e;
 }
 var bt = (o, e) => {
-  let t = o.length - 1, i = [], r, s = e === 2 ? "<svg>" : e === 3 ? "<math>" : "", n = P;
+  let t = o.length - 1, i = [], r, s = e === 2 ? "<svg>" : e === 3 ? "<math>" : "", n = O;
   for (let d = 0; d < t; d++) {
     let l = o[d], _, h, c = -1, p = 0;
-    for (; p < l.length && (n.lastIndex = p, h = n.exec(l), h !== null); ) p = n.lastIndex, n === P ? h[1] === "!--" ? n = Se : h[1] !== void 0 ? n = Ee : h[2] !== void 0 ? (ze.test(h[2]) && (r = RegExp("</" + h[2], "g")), n = y) : h[3] !== void 0 && (n = y) : n === y ? h[0] === ">" ? (n = r ?? P, c = -1) : h[1] === void 0 ? c = -2 : (c = n.lastIndex - h[2].length, _ = h[1], n = h[3] === void 0 ? y : h[3] === '"' ? Ce : je) : n === Ce || n === je ? n = y : n === Se || n === Ee ? n = P : (n = y, r = void 0);
+    for (; p < l.length && (n.lastIndex = p, h = n.exec(l), h !== null); ) p = n.lastIndex, n === O ? h[1] === "!--" ? n = Se : h[1] !== void 0 ? n = Ee : h[2] !== void 0 ? (ze.test(h[2]) && (r = RegExp("</" + h[2], "g")), n = y) : h[3] !== void 0 && (n = y) : n === y ? h[0] === ">" ? (n = r ?? O, c = -1) : h[1] === void 0 ? c = -2 : (c = n.lastIndex - h[2].length, _ = h[1], n = h[3] === void 0 ? y : h[3] === '"' ? Ce : je) : n === Ce || n === je ? n = y : n === Se || n === Ee ? n = O : (n = y, r = void 0);
     let g = n === y && o[d + 1].startsWith("/>") ? " " : "";
-    s += n === P ? l + gt : c >= 0 ? (i.push(_), l.slice(0, c) + Pe + l.slice(c) + v + g) : l + v + (c === -2 ? d : g);
+    s += n === O ? l + gt : c >= 0 ? (i.push(_), l.slice(0, c) + Oe + l.slice(c) + v + g) : l + v + (c === -2 ? d : g);
   }
   return [De(o, s + (o[t] || "<?>") + (e === 2 ? "</svg>" : e === 3 ? "</math>" : "")), i];
 }, D = class o {
@@ -273,7 +273,7 @@ var bt = (o, e) => {
     }
     for (; (r = $.nextNode()) !== null && l.length < d; ) {
       if (r.nodeType === 1) {
-        if (r.hasAttributes()) for (let c of r.getAttributeNames()) if (c.endsWith(Pe)) {
+        if (r.hasAttributes()) for (let c of r.getAttributeNames()) if (c.endsWith(Oe)) {
           let p = h[n++], g = r.getAttribute(c).split(v), I = /([.?@])?(.*)/.exec(p);
           l.push({ type: 1, index: s, name: I[2], strings: g, ctor: I[1] === "." ? Z : I[1] === "?" ? ee : I[1] === "@" ? te : E }), r.removeAttribute(c);
         } else c.startsWith(v) && (l.push({ type: 6, index: s }), r.removeAttribute(c));
@@ -281,11 +281,11 @@ var bt = (o, e) => {
           let c = r.textContent.split(v), p = c.length - 1;
           if (p > 0) {
             r.textContent = q ? q.emptyScript : "";
-            for (let g = 0; g < p; g++) r.append(c[g], O()), $.nextNode(), l.push({ type: 2, index: ++s });
-            r.append(c[p], O());
+            for (let g = 0; g < p; g++) r.append(c[g], P()), $.nextNode(), l.push({ type: 2, index: ++s });
+            r.append(c[p], P());
           }
         }
-      } else if (r.nodeType === 8) if (r.data === Oe) l.push({ type: 2, index: s });
+      } else if (r.nodeType === 8) if (r.data === Pe) l.push({ type: 2, index: s });
       else {
         let c = -1;
         for (; (c = r.data.indexOf(v, c + 1)) !== -1; ) l.push({ type: 7, index: s }), c += v.length - 1;
@@ -374,7 +374,7 @@ var X = class {
   k(e) {
     re(this._$AH) || (this._$AH = [], this._$AR());
     let t = this._$AH, i, r = 0;
-    for (let s of e) r === t.length ? t.push(i = new o(this.O(O()), this.O(O()), this, this.options)) : i = t[r], i._$AI(s), r++;
+    for (let s of e) r === t.length ? t.push(i = new o(this.O(P()), this.O(P()), this, this.options)) : i = t[r], i._$AI(s), r++;
     r < t.length && (this._$AR(i && i._$AB.nextSibling, r), t.length = r);
   }
   _$AR(e = this._$AA.nextSibling, t) {
@@ -451,7 +451,7 @@ var Ue = (o, e, t) => {
   let i = t?.renderBefore ?? e, r = i._$litPart$;
   if (r === void 0) {
     let s = t?.renderBefore ?? null;
-    i._$litPart$ = r = new U(e.insertBefore(O(), s), s, void 0, t ?? {});
+    i._$litPart$ = r = new U(e.insertBefore(P(), s), s, void 0, t ?? {});
   }
   return r._$AI(o), r;
 };
@@ -605,7 +605,6 @@ var M = {
   "field.subject": "Subject",
   "field.capability_id": "Capability ID",
   "field.version": "Version",
-  "field.pass_value": "Pass value",
   "field.reaction_descriptor_id": "Reaction descriptor",
   "field.reaction_descriptor_version": "Descriptor version",
   "field.trigger": "Trigger",
@@ -844,7 +843,6 @@ var Ie = {
   "field.subject": "Soggetto",
   "field.capability_id": "ID capacit\xE0",
   "field.version": "Versione",
-  "field.pass_value": "Valore valido",
   "field.reaction_descriptor_id": "Descrittore Reaction",
   "field.reaction_descriptor_version": "Versione descrittore",
   "field.trigger": "Attivazione",
@@ -1117,8 +1115,7 @@ function _e(o, e, t = null) {
         capability_id: "occupancy",
         version: "1",
         fact_type: "occupancy",
-        where: { scope: "casa", room_id: null },
-        pass_value: "present"
+        where: { scope: "casa", room_id: null }
       }] };
     case "reaction":
       return e ? {

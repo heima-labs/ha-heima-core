@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import cast
 
 from ..runtime.calendar_interpretation import CalendarInterpretation
 from ..runtime.mapping_interpretation import MappingInterpretation
@@ -10,11 +11,12 @@ from ..runtime.numeric_interpretation import (
     CoreUnitConversionRegistry,
     NumericInterpretation,
 )
+from ..runtime.read_binding_inventory import StateReadBinding
 from ..runtime.registry_candidate import RegistryDefinitions
 from ..runtime.sensor_input_staging import StagedSensorInput
 from ..runtime.sensor_staging import SensorDefinition
 from .decode_layer2_calendar_sensor import decode_layer2_calendar_sensor
-from .decode_layer2_mapping_sensor import _record
+from .decode_layer2_mapping_sensor import _read, _record
 from .decode_layer2_mapping_sensor import _sensor as _mapping_sensor
 from .decode_layer2_quantitative_sensor import _sensor as _quantitative_sensor
 from .layer2_definition_archive import Layer2DefinitionArchive
@@ -102,3 +104,28 @@ def decode_layer2_sensor_inventory(
         else:
             raise ValueError("Sensor archive has an unsupported interpretation")
     return DecodedSensorInventory(tuple(sensors))
+
+
+def archived_state_source_units(archive: Layer2DefinitionArchive) -> Mapping[str, str]:
+    """First restart pass: the source unit each archived HA-state quantitative Sensor expects.
+
+    These units only let the archive decode before the HA snapshot exists; the restage then
+    decodes again against the live snapshot units, which must match (L2 §3.3).
+    """
+    row = _record(
+        _decode(archive.definitions_bytes),
+        RegistryDefinitions,
+        set(RegistryDefinitions.__dataclass_fields__),
+    )
+    units: dict[str, str] = {}
+    for item in cast(list[object], row["sensors"]):
+        fields = _record(item, SensorDefinition, set(SensorDefinition.__dataclass_fields__))
+        source = _record(
+            fields["sensor_input"],
+            StagedSensorInput,
+            {"read", "interpretation", "unit_contract", "expected_unit"},
+        )
+        binding = _read(source["read"]).binding
+        if source["unit_contract"] is not None and isinstance(binding, StateReadBinding):
+            units[binding.entity_id] = cast(str, source["expected_unit"])
+    return units

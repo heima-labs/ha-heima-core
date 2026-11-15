@@ -63,7 +63,6 @@ def candidate() -> dict[str, object]:
                         "version": "1",
                         "fact_type": "occupancy",
                         "where": {"scope": "casa", "room_id": None},
-                        "pass_value": "present",
                     }
                 ],
             },

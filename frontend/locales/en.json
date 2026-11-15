@@ -118,7 +118,6 @@
   "field.subject": "Subject",
   "field.capability_id": "Capability ID",
   "field.version": "Version",
-  "field.pass_value": "Pass value",
   "field.reaction_descriptor_id": "Reaction descriptor",
   "field.reaction_descriptor_version": "Descriptor version",
   "field.trigger": "Trigger",

@@ -20,7 +20,11 @@ from .divergence_hold import HoldAdmissionView
 from .frozen_calendar_view import FrozenCalendarView
 from .frozen_history_view import FrozenHistoryView
 from .reaction_authority import FrozenReactionAuthorityView, ReactionMode
-from .reaction_guard_capabilities import ambient_dark_key, ambient_dark_passes
+from .reaction_guard_capabilities import (
+    OCCUPANCY_PASS_VALUE,
+    ambient_dark_key,
+    ambient_dark_passes,
+)
 
 type RoutineOutcome = Literal["not_triggered", "guards_unsatisfied", "abstained", "eligible"]
 
@@ -301,7 +305,7 @@ def evaluate_routine(
                 ("missing_required_input",),
                 (),
             )
-        elif guard.value != "present":
+        elif guard.value != OCCUPANCY_PASS_VALUE:
             outcome, reasons, suppressions, failed = (
                 "guards_unsatisfied",
                 ("semantic_guard_unsatisfied",),

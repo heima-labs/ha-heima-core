@@ -1,6 +1,6 @@
 """Collect current HA state-unit metadata for Layer-2 candidate staging."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from types import MappingProxyType
 
 from ...runtime.read_binding_inventory import StateReadBinding
@@ -35,23 +35,3 @@ def snapshot_quantitative_state_units(
         if type(value) is str:
             result[entity_id] = value
     return MappingProxyType(result)
-
-
-class LiveStateUnits(Mapping[str, str]):
-    """Read-only view of current HA state units, for the restart decode before snapshot."""
-
-    def __init__(self, states: HAStateRegistry) -> None:
-        self._states = states
-
-    def __getitem__(self, entity_id: str) -> str:
-        state = self._states.get(entity_id)
-        value = state.attributes.get("unit_of_measurement") if state is not None else None
-        if type(value) is not str:
-            raise KeyError(entity_id)
-        return value
-
-    def __iter__(self) -> Iterator[str]:
-        return iter(())
-
-    def __len__(self) -> int:
-        return 0

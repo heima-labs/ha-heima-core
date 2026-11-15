@@ -118,7 +118,6 @@
   "field.subject": "Soggetto",
   "field.capability_id": "ID capacità",
   "field.version": "Versione",
-  "field.pass_value": "Valore valido",
   "field.reaction_descriptor_id": "Descrittore Reaction",
   "field.reaction_descriptor_version": "Versione descrittore",
   "field.trigger": "Attivazione",

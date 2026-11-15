@@ -141,7 +141,6 @@ def first_start_change_set(person_id: str, resident_user_id: str) -> dict[str, A
                         "version": "1",
                         "fact_type": "occupancy",
                         "where": {"scope": "casa", "room_id": None},
-                        "pass_value": "present",
                     }
                 ],
             },

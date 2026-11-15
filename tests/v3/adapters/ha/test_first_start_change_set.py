@@ -318,7 +318,6 @@ def _routine_change_set(*, member_count=1, power=False, maximum=None):
                                 "version": "1",
                                 "fact_type": "occupancy",
                                 "where": {"scope": "casa", "room_id": None},
-                                "pass_value": "present",
                             }
                         ],
                     },

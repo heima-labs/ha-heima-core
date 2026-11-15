@@ -60,8 +60,15 @@ lux Sensor (`lx`) and a `below` hysteresis in Devices for `ambient_dark`.
 Decisions (developer, 2026-11-15): Q1 offline read-only audit script on a copy
 of `heima_v3.sqlite3` inside I7, mini-spec approval before code; L8 §14.1 after
 I8. Q3 V3 Persons bind only existing HA users and Persons; create none.
-Next: developer review of D-AD-1..3 and the solar open item; then the I7 audit
-mini-spec (new session, v3-slice-start); home install only after "ok, procedi".
+AD review (developer, 2026-11-15): D-AD-1 fixed (guard bindings carry only the
+FactRef; `occupancy` pass value lives in the guard contract; stored archives with
+`pass_value` no longer restage — no backward compatibility); restart unit decode
+in two passes (`archived_state_source_units`); D-AD-3 dropped (it is L0 §4.7).
+D-AD-2 open: Devices payloads must be the complete typed definition (L8 §6.2), but
+the JSON encoding of union-typed fields is unspecified; affects the I6 mapping
+Sensor and physical Fusion shapes too. Spec gap proposed as a CA4 issue.
+Next: developer answer on the CA4 issue for payload encoding; then align the
+Devices payloads; then the I7 audit mini-spec; home install only after "ok, procedi".
 
 Spec digest (I7 audit, to fill at the mini-spec): Layer 0 storage tiers (L0 §4.1),
 Layer 8 §14.1 deferred after I8. AD rules now live in code:

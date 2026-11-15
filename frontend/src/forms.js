@@ -64,8 +64,7 @@ export function newPayload(kind, descriptor, variant = null) {
     };
     case 'person': return {ha_person_id: '', household_role: 'resident', ha_user_id: null};
     case 'guard_profile': return {subject: room, bindings: [{capability_id: 'occupancy',
-      version: '1', fact_type: 'occupancy', where: {scope: 'casa', room_id: null},
-      pass_value: 'present'}]};
+      version: '1', fact_type: 'occupancy', where: {scope: 'casa', room_id: null}}]};
     case 'reaction':
       if (!descriptor) return null;
       return {

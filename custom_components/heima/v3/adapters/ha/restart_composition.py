@@ -13,14 +13,16 @@ from ...runtime.core_formula_bootstrap import (
 )
 from ...storage.decode_layer2_actuator import decode_layer2_actuator_definitions
 from ...storage.decode_layer2_context import decode_layer2_context_definitions
-from ...storage.decode_layer2_sensor_inventory import decode_layer2_sensor_inventory
+from ...storage.decode_layer2_sensor_inventory import (
+    archived_state_source_units,
+    decode_layer2_sensor_inventory,
+)
 from ...storage.empty_layer_generation import restage_empty_layer_generation
 from ...storage.layer2_definition_archive import read_layer2_definition_archive
 from ...storage.restage_layer2_layer4_pair import restage_layer2_layer4_pair
 from .binding_reader import HAStateRegistry
 from .change_set_snapshot import snapshot_registry_ha, snapshot_registry_ha_with_persons
 from .reaction_resources import reaction_descriptor_labels
-from .sensor_unit_snapshot import LiveStateUnits
 from .startup import HAStartupRuntime
 
 
@@ -38,7 +40,9 @@ async def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime
     archive = read_layer2_definition_archive(stored.layers[0])
     unit_registry = build_initial_core_unit_registry()
     sensors = decode_layer2_sensor_inventory(
-        archive, unit_registry=unit_registry, staged_source_units=LiveStateUnits(hass.states)
+        archive,
+        unit_registry=unit_registry,
+        staged_source_units=archived_state_source_units(archive),
     ).sensors
     actuators = decode_layer2_actuator_definitions(archive).actuators
     persons = decode_layer2_context_definitions(archive).persons

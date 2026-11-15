@@ -15,8 +15,9 @@ OCCUPANCY_BINDING: dict[str, object] = {
     "version": "1",
     "fact_type": "occupancy",
     "where": {"scope": "casa", "room_id": None},
-    "pass_value": "present",
 }
+# The routine guard contract owns the passing value (L5 §3.2); bindings carry only the FactRef.
+OCCUPANCY_PASS_VALUE = "present"
 _AMBIENT_DARK_FIELDS = frozenset({"capability_id", "version", "fact_type", "where"})
 _HYSTERESIS = "numeric.hysteresis_condition.v1"
 _SOLAR_ELEVATION = ("external.solar_elevation", Location("casa"))

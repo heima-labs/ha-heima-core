@@ -498,7 +498,7 @@ def test_guard_binding_list_is_canonical_and_closed(bindings, expected):
     elif bindings == "unknown":
         items[0] = {**dark, "capability_id": "quiet_hours.v1"}
     elif bindings == "extra_field":
-        items[0] = {**dark, "pass_value": True}
+        items[0] = {**dark, "previous_cycle": False}
     else:
         items[0] = {**dark, "version": "2"}
     assert _staging_failure(change_set) == expected
