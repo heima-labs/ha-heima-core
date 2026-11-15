@@ -300,7 +300,7 @@ class ReactionGuardProfileGeneration:
 
 The initial core registry assembles the following capability ids, each at version `1`:
 `opening_security`, `precipitation`, `wind`, `thermal_bounds`, `co2_bounds`, `humidity_bounds`,
-`outdoor_air_quality`, `occupancy`, `privacy`, and `quiet_hours.v1`. The list is a bootstrap registry inventory,
+`outdoor_air_quality`, `occupancy`, `privacy`, `quiet_hours.v1` and `ambient_dark` (CA4-192). The list is a bootstrap registry inventory,
 not a `Literal`: a future core entry is added in one reviewed registry registration with a new
 contract/version, while existing configurations retain their exact references. The `occupancy`
 capability (CA4-120, formerly `presence`) binds exactly the casa `occupancy` claim (Layer 4 §9.2):
@@ -327,10 +327,30 @@ The pure evaluator reads the frozen current `DecisionSnapshot`: `False` passes,
 `True` vetoes, and an unavailable, stale or non-boolean value also vetoes as
 `action_guard_active`. It neither checks Layer-6 delivery policy nor reads a
 room-scoped `activity.sleeping` claim as a house-wide quiet-hours assertion.
-Only a descriptor version whose exact guard contract requires this capability
-for an action variant applies the veto; no global action block or administrator-added
-ad hoc condition is created. The Initial-V3 descriptors retain their existing
-required-capability sets unless their own versioned contract explicitly names it.
+The veto applies only where the Reaction's exact guard contract requires this capability
+for an action variant, or permits it and the retained guard-profile generation binds it (CA4-192);
+no global action block or administrator-added ad hoc condition is created. The Initial-V3
+descriptors retain their existing required-capability sets unless their own versioned contract
+explicitly names it.
+
+The core `ReactionGuardCapabilityRef(capability_id="ambient_dark", version="1")` (CA4-192) has
+one exact current input: a registered Layer-2 boolean state produced by a `FusionRule` whose
+strategy is `numeric.hysteresis_condition.v1` (Layer 2 §5.3) with `direction="below"`. That rule's
+numeric input is either a quantitative `Sensor` with canonical unit `lx`, indoor or outdoor, or
+the core-reserved `external.solar_elevation` Sensor (Layer 2 §3.6, canonical unit `rad`). The
+binding contains only that canonical `FactRef` with `previous_cycle=False`. Its `Location` is
+the Reaction subject's room, a staged `Zone` whose membership includes that room, or `casa`;
+another room's Location is rejected, because one room's light does not describe another. Staging
+requires the exact producer, strategy, direction, input unit, boolean output contract and current
+generation, and rejects a raw HA entity, an arbitrary boolean fact, a fact from any other
+producer, or an unbound reference. The Fusion thresholds own the hysteresis; the binding adds no
+threshold. The pure evaluator reads the frozen current `DecisionSnapshot`: `True` (dark) passes,
+`False` vetoes, and an unavailable, stale or non-boolean value also vetoes as
+`action_guard_active`. Because guards are read only when a decision is admitted, light that the
+Reaction itself switches on cannot revoke an admitted action, and the capability never initiates
+a command. An outdoor or solar-elevation input does not observe closed curtains or room
+orientation; the administrator chooses the input, and the binding states only where it is
+measured. The capability is room-subject only (`legal_subject_scopes={"room"}`).
 
 The Initial-V3 direct descriptor guard contract is
 `ReactionGuardContractRef(guard_contract_id="security.presence_simulation.interior_lighting.v1",
@@ -404,7 +424,8 @@ setpoint and are not a guard (§7.1).
 
 `routine.actuation_bundle` uses `ReactionGuardContractRef(guard_contract_id=
 "routine.actuation_bundle.guards.v1", version="1")` for its direct path and its learned profile. It
-permits `occupancy`, `privacy`, `quiet_hours.v1`, `opening_security`, `precipitation` and `wind`. Every
+permits `occupancy`, `privacy`, `quiet_hours.v1`, `opening_security`, `precipitation`, `wind` and
+`ambient_dark` (CA4-192, optional; no variant requires it). Every
 member variant requires `occupancy`, whose binding references the casa `occupancy` claim (Layer 4
 §9.2) even for a room-scoped Reaction: a routine never acts while the house is empty, and it does act
 for whoever is inside, resident or not. A member also
@@ -439,7 +460,8 @@ descriptor may require only entries permitted by its applicable contract; a
 learner candidate may carry only that exact required set, never a threshold or a new capability. A
 profile generation is valid only when it has exactly one validator-approved binding for every capability
 required by a Reaction configuration; an extra binding is permitted only when its capability is also
-permitted by that configuration's contract.
+permitted by that configuration's contract. A permitted extra binding is evaluated and vetoes exactly
+like a required one (CA4-192); a Reaction that does not bind it is not affected by it.
 
 The root and its generations are immutable and append-only. Profile creation atomically persists one
 root and generation index `0`, or neither; a retry returns that complete aggregate. A reaction
@@ -449,9 +471,10 @@ guard-profile generation; it cannot silently change an active reaction. A config
 is a new `ReactionConfigurationGeneration` under §4.2, starts `notification_only`, cancels predecessor
 jobs and requires ordinary revalidation/promotion.
 
-At evaluation every required capability reads only the immutable `DecisionSnapshot` through its registered
+At evaluation every capability bound by the retained guard-profile generation (each required one and
+each permitted extra binding) reads only the immutable `DecisionSnapshot` through its registered
 pure evaluator. `pass` is required from all of them. A missing, stale, invalid, out-of-limit or
-unconfirmed required guard input, and every failed guard, prevents automatic application and
+unconfirmed bound guard input, and every failed guard, prevents automatic application and
 contributes only `action_guard_active`. A hold instead contributes `manual_hold_active`;
 unverifiable physical state contributes `actuator_state_unconfirmed`. These common gates never
 become descriptor guard failures or add `action_guard_active` solely for the same condition. A
@@ -3676,7 +3699,10 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   three living-room lights to low brightness, the zero-axis empty-key envelope and a guard-profile
   generation binding `occupancy`; the required capabilities are exactly `occupancy`. The same bundle
   with an `open_for_exchange` member, where admitted, also requires `opening_security`,
-  `precipitation` and `wind`.
+  `precipitation` and `wind`. A room-entry lighting bundle (trigger
+  `room_occupancy: absent -> present`) that should act only when dark adds the optional
+  `ambient_dark` binding to its guard-profile generation (§3.2, CA4-192); the required set stays
+  `occupancy`, so a learner candidate never carries it.
 
   For historical routine discovery, the descriptor version registers a
   bounded, pure `ObservedMemberProjection` for each permitted
@@ -4954,11 +4980,22 @@ class PostureCheckConfiguration:
   §6.5 of Layer 3, §7).
 - `quiet_hours.v1` stages only against the exact casa `quiet_hours.active` boolean
   Layer-2 state claim, including an HA `schedule.*` binding using the ordinary
-  Layer-2 mapping. A descriptor that requires it blocks on `True`, unavailable,
+  Layer-2 mapping. A Reaction whose contract requires it, or whose guard-profile
+  generation binds it as a permitted extra binding, blocks on `True`, unavailable,
   stale or invalid input and passes on `False`, with `action_guard_active` as
-  its suppression reason. A descriptor without that required capability acts
+  its suppression reason. A Reaction that neither requires nor binds it acts
   under its other gates even when quiet hours are active. Layer-6 notification
   quiet hours do not change this action result (§3.2, §6.0).
+- `ambient_dark` (CA4-192) stages only against the boolean output of a
+  `numeric.hysteresis_condition.v1` FusionRule with `direction="below"` over an `lx` Sensor or the
+  core `external.solar_elevation` Sensor, at the subject room, a Zone containing it or `casa`.
+  A routine bundle whose guard-profile generation binds it admits on `True`
+  and blocks on `False`, unavailable, stale or invalid input with
+  `action_guard_active`; the same routine without the binding is unaffected.
+  Staging rejects another room's Location, a different producer or strategy,
+  `direction="above"`, a non-`lx` numeric input other than solar elevation, and a binding on a
+  non-room subject. The lights switched on by an admitted bundle cannot revoke
+  it (§3.2, §7.0.4).
 
 - Layer 4 has no dependency on the registry, configured policies, candidates, Reaction proposals or
   action results. Layer 5 receives only its post-DAG immutable snapshot.
