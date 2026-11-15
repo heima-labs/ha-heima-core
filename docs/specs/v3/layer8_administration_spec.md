@@ -363,8 +363,13 @@ of dataclasses (for example `Sensor.binding`, `Sensor.interpretation`, `FusionRu
 that dataclass name in snake_case (`"state_read_binding"`, `"numeric_interpretation"`,
 `"formula_strategy"`, `"window"`), following the `{"kind": ...}` precedent of Layer 3's
 `BucketValue`. A `None` member stays `null`. No union member may declare its own field named
-`kind`. Staging rejects an unknown or missing `kind`. `objects/get` returns the definition in this
-encoding, so the read form is the editable form, and a `StagingError.field_path` and a diff
+`kind`. Staging rejects an unknown or missing `kind`. The definition is the
+administrator-authored part of the owning dataclass (D4): it includes the object's own id field
+when the dataclass declares one (equal to `object_id`) and excludes only the fields the owning
+layer assigns at staging — generation id, generation index, definition fingerprint, staging actor
+and instant, and compiled plans. The owning layer names those fields (Layer 5 §3.2 for
+`guard_profile`, §4.2 for `reaction`); a Layer-2 configuration dataclass has none. `objects/get`
+returns the definition in this encoding, so the read form is the editable form, and a `StagingError.field_path` and a diff
 `field_path` are RFC 6901 pointers into it. `rename` keeps its `{"display_name"}` payload.
 
 The change set lives in the administrator's browser session; it is not persisted or shared, and
@@ -1342,3 +1347,5 @@ developer or a script.
   Sensor carries `interpretation.kind="numeric_interpretation"` and a mapping Sensor
   `"mapping_interpretation"`; a payload with a missing optional field, an extra field, or a union
   member without `kind` is rejected with a `StagingError` whose `field_path` points into the payload.
+  A `guard_profile` or `reaction` payload carrying a staging-assigned field (for example
+  `definition_fingerprint`) is rejected; its binding is `{capability, canonical_binding}`.

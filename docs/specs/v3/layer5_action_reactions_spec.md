@@ -298,6 +298,14 @@ class ReactionGuardProfileGeneration:
     staged_when: EvidenceInstant
 ```
 
+The Layer-8 `guard_profile` definition (Layer 8 §6.2, CA4-193) is `ReactionGuardProfileGeneration`
+without the staging-assigned `guard_profile_generation_id`, `generation_index`,
+`definition_fingerprint`, `staged_by` and `staged_when`: `{guard_profile_id, subject, bindings}`,
+each binding a `ReactionGuardBinding` field object
+`{capability: {capability_id, version}, canonical_binding: {...}}` whose `canonical_binding` holds
+only the capability's typed fields (for `occupancy` and `ambient_dark`, the current `FactRef`:
+`fact_type` and `where`).
+
 The initial core registry assembles the following capability ids, each at version `1`:
 `opening_security`, `precipitation`, `wind`, `thermal_bounds`, `co2_bounds`, `humidity_bounds`,
 `outdoor_air_quality`, `occupancy`, `privacy`, `quiet_hours.v1` and `ambient_dark` (CA4-192). The list is a bootstrap registry inventory,
@@ -1764,6 +1772,14 @@ simulation has zero axes and exactly one empty-key cell (§7.2). A descriptor
 that permits administrator selection of direct cells stages a bounded subset
 of its versioned permitted set; a later expansion is a semantic configuration
 successor with ordinary authority review, not a live edit.
+
+**Layer-8 `reaction` definition (CA4-193).** It is `ReactionConfigurationGeneration` without the
+staging-assigned `configuration_generation_id`, `generation_index`, `evaluation_plan` (compiled from
+the configuration), `definition_fingerprint`, `staged_by` and `staged_when`, plus the catalog
+entry's `display_name`: `{reaction_id, reaction_descriptor_id, reaction_descriptor_version,
+relation_profile, subject, canonical_descriptor_configuration, display_name}`. The descriptor's own
+configuration fields (trigger, bundle, guard profile reference, timing) live inside
+`canonical_descriptor_configuration`, as the descriptor version defines them.
 
 **Reaction catalog and display names.** The Layer-5 layer generation referenced by the composed
 configuration generation (Layer 0 §4.7) is the catalog of configured Reactions: each entry maps a
