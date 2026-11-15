@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `8b41451b`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `d222e1ed`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-10
@@ -26,34 +26,44 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 - CF verified (2026-11-14): Heima starts from a single config entry; 5,447 V3
   tests and all gates passed; developer added the entry on lab 18824.
 - I6f (1) verified (2026-11-14): panel graphics pass accepted by the developer's
-  visual check on lab 18824; 5,447 V3 tests, Node 33, all gates passed.
+  visual check on lab 18824; 5,447 V3 tests, Node 33, all gates passed; see
+  `testing/I6F1_GRAPHICS_EVIDENCE.md`.
 
-## Current slice — I6f (1) done (2026-11-14)
+## Current slice — I7 interrupted (2026-11-15)
 
-Planning HEAD `8b41451b` (unchanged). Implemented by Claude while Codex is
-unavailable. Frontend only, against mockup `docs/v3/reference/mappa_heima_mockup.html`
-(D-I6-5, CA4-103): `frontend/src/panel.js` (app frame, header chips, tablist,
-automation card with pill + plain "why" per `mode` + admin-only `reaction_id · mode`,
-hints, alert/ok blocks, primary buttons, dialog, toast, CSS from HA theme variables,
-inspector uncapped under 900 px); `governance.js` `modeTone` + test; `en`/`it`
-locales (short `mode.*` pills, `why.*`, chips, toast); bundle rebuilt. No backend
-or websocket change. Gates: 5,447 passed, Ruff format/check, mypy (319 files),
-economy, diff passed; Node 33 passed. Lab 18824: bundle copied into the lab mount
-(`/private/tmp/.../79895dff.../scratchpad/heima-i6e`), container restarted;
-developer accepted all 12 sections. Kept differences: map-only items, HA font,
-mockup demo controls, mode-level "why" until the §8 "Why?" view.
-Evidence: `testing/I6F1_GRAPHICS_EVIDENCE.md`.
-Next: I7 (home installation) in a new chat; each home install needs explicit
-developer authorization.
+Planning HEAD `d222e1ed` (CA4-192 added this session). No home action taken;
+docs only (`DEVELOPMENT_PLAN.md` AD block and I7 update, `CA4_RECONCILIATION.md`
+CA4-192 row, this file). Install plan given in chat: HA backup plus file copy of
+V2 `custom_components/heima/`, `.storage/heima_*`, `core.config_entries`,
+`core.entity_registry`, `core.device_registry`; remove the V2 entry, scrub the
+registry, archive `.storage/heima_*`, restart; deploy V3 from `git archive`
+(tracked files only: the worktree has untracked V2 dirs
+`custom_components/heima/{runtime,entities}`); restart, add the entry, guided
+first start. Rollback: full HA backup, or targeted restore with HA stopped.
+Findings: V2 and V3 share domain `heima`; V3 stores only `heima_v3.sqlite3`; no
+`async_unload_entry`. V2 kitchen = `room_smart_lighting_assist` (on when lux dim)
++ `room_vacancy_lighting_off` (120 s, `light.cucina`, `light.cucina_finestra_cucina`);
+motion source `binary_sensor.browser_mod_a1a5bb60_f9d7def1`.
+Decisions (developer, 2026-11-15): Q1 offline read-only audit script on a copy
+of `heima_v3.sqlite3` inside I7, mini-spec approval before code; L8 §14.1 after
+I8. Q2 CA4-192 implemented by slice AD before I7. Q3 V3 Persons bind only
+existing HA users and Persons; create none.
+Next: AD in a new session (v3-slice-start). Then the I7 audit mini-spec, then
+the home install only after the developer's "ok, procedi".
 
-Spec digest (I7): plan I7: direct replacement of V2 (option C): uninstall V2,
-no V2 data migrated (Layer 3 §2 "No V2 model migration"); the V2 kitchen
-presence-light automation is recreated as a V3 Reaction from the panel. Result:
-V3 in production at home with the real configuration; Layer 3 collects history
-and episodes without proposals. Every home installation needs the developer's
-explicit authorization. Acceptance: one week without runtime errors; the kitchen
-Reaction behaves as in V2 or better; facts and provenance verified with the
-audit scripts. Reread plan I7 before starting.
+Spec digest (AD, CA4-192, L5 §3.2): new core capability `ambient_dark` v1,
+`legal_subject_scopes={"room"}`; binding = one `FactRef` (`previous_cycle=False`)
+to the boolean output of a `numeric.hysteresis_condition.v1` FusionRule with
+`direction="below"` over an `lx` Sensor or core `external.solar_elevation`
+(`rad`), at the subject room, a Zone containing it, or `casa`; reject another
+room, other producer/strategy, `above`, other units, raw HA booleans. Evaluator
+on `DecisionSnapshot`: `True` passes; `False`, unavailable, stale, non-boolean
+veto with `action_guard_active`. Optional in `routine.actuation_bundle.guards.v1`
+(no new contract/descriptor version); required set stays `occupancy`, so learner
+candidates never carry it. A permitted extra binding is evaluated and vetoes
+like a required one (also `quiet_hours.v1`, `privacy`). Read only at admission.
+Scenarios CA4-192/S1–S12. Code: `runtime/routine_reaction_staging.py:44-50,284`
+hard-codes the casa occupancy binding.
 
 ## Previous slice — CF done (2026-11-14)
 

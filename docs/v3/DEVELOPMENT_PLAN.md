@@ -374,13 +374,33 @@ l'integrazione (Layer 8 §2 L8-C1, §11); l'avvio passa da `async_setup` (YAML) 
 `async_setup_entry`; laboratorio e script aggiornati.
 
 **Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → IMb-r → I6d → I6e → I6g → I6g-r → I6g-r2 → I6f (2) avatar →
-CF → I6f (1) grafica → I7 (ordine CF/I6f (1) rivisto 2026-11-14).
+CF → I6f (1) grafica → AD → I7 (ordine CF/I6f (1) rivisto 2026-11-14; AD inserito 2026-11-15).
+
+### AD. Guardia `ambient_dark` (CA4-192, prima di I7)
+
+Approvata 2026-11-15 per la parità con la cucina V2 (`room_smart_lighting_assist`: accende solo se
+la stanza è buia). Registro chiuso delle guard capability con `occupancy` e `ambient_dark`
+(Layer 5 §3.2) al posto del binding `occupancy` fisso; validatore di staging (FusionRule
+`numeric.hysteresis_condition.v1` `below` su Sensor `lx` o `external.solar_elevation`; Location
+stanza del soggetto, Zone che la contiene o casa); valutatore all'ammissione; un binding opzionale
+presente blocca come uno richiesto; binding nel guard profile dal pannello; Sensor lux e Fusion da
+Devices (nessun preset). Accettazione: CA4-192/S1–S12 coperti, gate completi, prova nel laboratorio
+isolato.
 
 ### I7. Installazione a casa e raccolta per il learning
 
 - **Decisione:** sostituzione diretta di V2 (opzione C): si disinstalla V2, nessun dato V2 viene
-  migrato (Layer 3 §2, "No V2 model migration"). L'automazione V2 della cucina (luce per presenza)
-  si ricrea come Reaction V3 dal pannello.
+  migrato (Layer 3 §2, "No V2 model migration"). Le due reaction V2 della cucina
+  (`room_smart_lighting_assist` per l'accensione con lux basso, `room_vacancy_lighting_off` 120 s su
+  `light.cucina` e `light.cucina_finestra_cucina`) si ricreano come Reaction V3 dal pannello:
+  un bundle all'ingresso con binding `ambient_dark` (AD) e due Reaction di spegnimento per
+  vacanza (percorso a membro singolo, Layer 5 §7.0.4). Person V3 legate solo a utenti e Person HA
+  esistenti (2026-11-15).
+- **Script di audit (2026-11-15):** script offline in sola lettura su una copia di
+  `heima_v3.sqlite3` che decodifica i fatti con il codec esistente e riporta conteggi, continuità,
+  `FactSource` e catene decisione→apply. Mini-spec da approvare prima del codice. I diagnostics
+  scaricabili di Layer 8 §14.1 (esclusi da I7: non includono lo storico dei fatti e richiedono store
+  nuovi in ~6 layer) diventano una fase dopo I8.
 - **Risultato:** V3 in produzione a casa con la configurazione reale; Layer 3 raccoglie storia ed
   episodi senza ancora produrre proposte. Ogni installazione a casa richiede l'autorizzazione esplicita
   dello sviluppatore.
