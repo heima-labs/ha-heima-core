@@ -388,6 +388,25 @@ Devices (nessun preset). Accettazione: CA4-192/S1–S12 coperti, gate completi, 
 isolato. **Stato:** completata 2026-11-15 (S10 senza codice shading/`quiet_hours.v1`;
 cablaggio live dei Sensor solari aperto) — `testing/AD_AMBIENT_DARK_EVIDENCE.md`.
 
+### AD-r. Codifica dei payload e delle definizioni canoniche (CA4-193, prima di I7)
+
+Approvata 2026-11-15 (CA4-193 D1–D4, planning `25e6f517`). Ogni payload `add`/`replace`, la
+definizione canonica dietro `expected_fingerprint` e la definizione di `objects/get` sono la parte
+scritta dall'amministratore del dataclass proprietario dello spec, campo per campo (regola JSON
+canonica di Layer 1, tutti i campi, `null`), con `kind` snake_case sui membri di unioni di
+dataclass. L'archivio Layer-2 (`$type/$fields`, Layer 0) non cambia. Implementa Codex.
+
+- **AD-r1 (Layer 2):** codifica/decodifica generica tra dataclass dello spec e JSON; proiezioni
+  per `room`, `opening`, `sensor`, `fusion_rule`, `actuator`, `person`; decoder del change set
+  (prima installazione e successor), definizione canonica e fingerprint, `objects/get`; form del
+  pannello (scelta del `kind` per le unioni); fixture e script del laboratorio. Accettazione:
+  CA4-193/S1–S8, S10; gate completi; prova nel laboratorio isolato (preview/apply e restart).
+- **AD-r2 (Layer 5):** `guard_profile` `{guard_profile_id, subject, bindings}` con binding
+  `{capability, canonical_binding}`; `reaction` con i campi di configurazione del descriptor in
+  `canonical_descriptor_configuration`; definizione canonica, `objects/get`, pannello, fixture,
+  laboratorio (incluso `ad_ambient_dark_acceptance.py`). Accettazione: CA4-193/S9, S11–S13, nessuna
+  regressione CA4-192; gate completi; prova nel laboratorio isolato.
+
 ### I7. Installazione a casa e raccolta per il learning
 
 - **Decisione:** sostituzione diretta di V2 (opzione C): si disinstalla V2, nessun dato V2 viene

@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `beeb8a5e`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `25e6f517`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-10
@@ -70,14 +70,26 @@ Sensor and physical Fusion shapes too. Closed by CA4-193 (planning `beeb8a5e`):
 payload = canonical definition = owning dataclass field for field (L1 canonical
 JSON, all fields, `null`), union members tagged `kind` = snake_case dataclass
 name, `objects/get` in the same encoding.
-Next: slice AD-r (new session, v3-slice-start): implement CA4-193 for every
-editable `object_kind` (staging decoders, canonical definition/fingerprint,
-`objects/get`, panel forms, lab scripts), S1–S10; then the I7 audit mini-spec;
-home install only after "ok, procedi".
+CA4-193 D4 (planning `8b1b83bf`): the definition is the administrator-authored
+part of the owning dataclass (own id included; generation id/index, fingerprint,
+staging actor/instant, compiled plans excluded); guard binding
+`{capability, canonical_binding}`; reaction descriptor fields inside
+`canonical_descriptor_configuration`.
+Codex is unblocked (2026-11-15): Codex implements again; Claude reviews.
+Next: AD-r1 by Codex (new session, v3-slice-start; prompt from Claude), then
+AD-r2, then the I7 audit mini-spec; home install only after "ok, procedi".
 
-Spec digest (I7 audit, to fill at the mini-spec): Layer 0 storage tiers (L0 §4.1),
-Layer 8 §14.1 deferred after I8. AD rules now live in code:
-`runtime/reaction_guard_capabilities.py`.
+Spec digest (AD-r1, CA4-193, L8 §6.2): payload `add`/`replace` = canonical
+definition = `objects/get` definition = owning spec dataclass (L2 `Sensor`,
+`FusionRule`, `Actuator`, `Room`, `Opening`, `Person`), field for field under
+L1 §3 shared canonical JSON (RFC 8785): every field present, `null` for absent
+optional, missing/extra field = StagingError with RFC 6901 `field_path`; nested
+dataclass = field object; tuple = array; set = array in contract order; mapping
+= string-keyed object. Union-of-dataclasses member (`Sensor.binding`,
+`Sensor.interpretation`, `FusionRule.strategy`, `FusionRule.stability`) adds
+`kind` = snake_case dataclass name; `None` stays `null`; unknown/missing `kind`
+rejected. `expected_fingerprint` = SHA-256 of that JSON. Layer-2 archive
+(`$type/$fields`) unchanged. Scenarios CA4-193/S1–S8, S10 (S9, S11–S13 in AD-r2).
 
 ## Previous slice — CF done (2026-11-14)
 
