@@ -37,24 +37,24 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — I7a SPEC-GAP (2026-11-16)
+## Current slice — I7a offline audit (2026-11-16)
 
-Planning HEAD `25e6f517` and implementation HEAD `cec8a35b` match the
-I7a prompt. The unrelated untracked `docs/assets/heima-avatar-kit/` remains
-untouched. The developer approved `docs/v3/testing/I7_AUDIT_MINI_SPEC.md` for
-script implementation. I read the full mini-spec, loaded slice procedures and
-inspected the codec, writer, schemas, decision and target emitters. No script,
-tests, runtime code or planning files were retained; no gates or mutation run.
+Planning HEAD `25e6f517` is unchanged. The approved mini-spec is
+`docs/v3/testing/I7_AUDIT_MINI_SPEC.md`. Implemented the read-only audit in
+`scripts/v3_audit_offline.py`, synthetic SQLite acceptance tests in
+`tests/v3/test_audit_offline.py`, and added the script to Ruff, mypy and
+mutmut configuration in `scripts/v3_gates.sh` and `pyproject.toml`.
+The unrelated untracked `docs/assets/heima-avatar-kit/` remains untouched.
+The script opens a coherent copy only; no home database or HA installation
+was accessed. Target lifecycle facts require same-cycle canonical operation
+bytes. Only recorded loss intervals explain ordinal or cycle gaps. Append-once
+operations do not explain gaps; a failed cross-cycle re-emission has no durable
+trace. The `sqlite_cycle_batch.py` drop branch has no production trigger and
+remains a P-13 candidate for the next drift review, outside I7.
 
-Resolved SPEC-GAP (developer decision 2026-11-16): an append-once operation
-never explains an ordinal gap. Lifecycle facts carry the unique cycle
-`correlation_id`, so no byte-identical fact can enter another cycle's batch;
-a cross-cycle re-emission fails the batch closed before commit. Only a
-`stream_queue_losses_v1` time overlap explains an ordinal gap. The mini-spec
-is updated. Out of I7: the drop branch in `sqlite_cycle_batch.py` has no
-production trigger (P-13 candidate for the next drift review).
-Exact next action: resume I7a in a new session with the I7a prompt. Home
-installation still awaits explicit approval.
+Acceptance tests, gates, mutation triage and limits are in
+`testing/I7A_AUDIT_EVIDENCE.md`. Exact next action: developer runs the script
+on a coherent copy from the lab, then I7 home install awaits explicit approval.
 
 Spec digest (I7): L0 §§4.1–4.4 owns committed fact rows, retention and durable
 observation continuity; cycle facts and `CycleCommitMarker` commit atomically.
