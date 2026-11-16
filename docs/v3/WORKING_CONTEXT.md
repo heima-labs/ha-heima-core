@@ -37,7 +37,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — AD-r2 done (2026-11-16)
+## Current slice — I7-spec documentation (2026-11-16)
 
 Planning HEAD `25e6f517` checked; its two unrelated untracked files were untouched.
 AD-r2 implements CA4-193/S9,S11–S13 for Layer 5. Guard Profile public
@@ -81,17 +81,15 @@ and planning HEAD `25e6f517` match the handoff; both worktrees have only their
 previously noted unrelated untracked files. No tests or gates ran for this
 documentation-only approval checkpoint.
 
-Open design questions for approval: (1) `decode_queued_fact` requires a staged
-`FactValueDecoder`, but no general offline decoder is present; define the exact
-decoder policy before treating every fact type as audited. (2) A per-Reaction
-`reaction.decision.*` state is write-on-change; an apply can have no same-cycle
-decision row, so a complete one-to-one decision-to-apply join cannot be claimed
-from persisted facts alone. Report such links as unproven rather than missing.
-(3) Offline continuity can inspect durable metadata, but a copy lacks live
-queue acknowledgement/staged binding proofs needed by `ReadHistoricalResult`;
-its verdict must be limited to recorded boundaries and explicit uncertainty.
-Exact next action: obtain approval of the I7 audit mini-spec, then implement only
-the approved offline read-only script against a copy of `heima_v3.sqlite3`.
+The revised I7 mini-spec is `docs/v3/testing/I7_AUDIT_MINI_SPEC.md`, pending
+developer approval. It incorporates the approved identity decoder with
+`test_mode=False`, decision-to-target joins, row invariants, interval and
+offline continuity limits. The prior three open questions are resolved for
+this design. Changed: this context and the mini-spec only. `git diff --check`
+passed; no tests or code gates ran (documentation only). No open spec question.
+No script, tests, home install or planning edit in I7-spec.
+Exact next action: developer approval of I7_AUDIT_MINI_SPEC.md, then implement
+the script.
 
 Spec digest (I7): L0 §§4.1–4.4 owns committed fact rows, retention and durable
 observation continuity; cycle facts and `CycleCommitMarker` commit atomically.
