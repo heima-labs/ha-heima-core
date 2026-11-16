@@ -46,19 +46,15 @@ script implementation. I read the full mini-spec, loaded slice procedures and
 inspected the codec, writer, schemas, decision and target emitters. No script,
 tests, runtime code or planning files were retained; no gates or mutation run.
 
-Open SPEC-GAP: The mini-spec says an ordinal gap is explained by an append-once
-event of *that cycle's batch* already present in an earlier cycle's
-`cycle_event_operations_v1` row. The database stores the original operation
-row `(fact_type, operation_id, fact_bytes, run_id, cycle_id)` and only the
-included facts of the later batch. It does not store the omitted candidate or
-the later batch's attempted operation IDs. An earlier operation row therefore
-cannot prove which later cycle (if any) retried it. Question for developer:
-what durable evidence or revised classification rule permits an offline audit
-to attribute a particular missing ordinal to an earlier append-once operation?
-An unrelated earlier operation must not explain a gap. Per the I7a stop rule,
-implementation ends pending this answer. Exact next action: resolve this
-question, then resume I7a in a new session. Home installation still awaits
-explicit approval.
+Resolved SPEC-GAP (developer decision 2026-11-16): an append-once operation
+never explains an ordinal gap. Lifecycle facts carry the unique cycle
+`correlation_id`, so no byte-identical fact can enter another cycle's batch;
+a cross-cycle re-emission fails the batch closed before commit. Only a
+`stream_queue_losses_v1` time overlap explains an ordinal gap. The mini-spec
+is updated. Out of I7: the drop branch in `sqlite_cycle_batch.py` has no
+production trigger (P-13 candidate for the next drift review).
+Exact next action: resume I7a in a new session with the I7a prompt. Home
+installation still awaits explicit approval.
 
 Spec digest (I7): L0 §§4.1–4.4 owns committed fact rows, retention and durable
 observation continuity; cycle facts and `CycleCommitMarker` commit atomically.
