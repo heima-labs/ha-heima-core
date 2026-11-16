@@ -399,7 +399,10 @@ def audit(db: sqlite3.Connection, interval: HistoryInterval) -> dict[str, object
     rejected: list[dict[str, object]] = []
     accepted: list[dict[str, Any]] = []
     by_cycle: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
+    all_by_cycle: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
+    accepted_when: dict[tuple[str, int, int], str] = {}
     for row in facts:
+        all_by_cycle[(row["run_id"], row["cycle_id"])].append(row)
         key = {name: row[name] for name in ("run_id", "cycle_id", "ordinal")}
         try:
             decoded = decode_queued_fact(
@@ -455,6 +458,7 @@ def audit(db: sqlite3.Connection, interval: HistoryInterval) -> dict[str, object
         }
         accepted.append(record)
         by_cycle[(row["run_id"], row["cycle_id"])].append(record)
+        accepted_when[(row["run_id"], row["cycle_id"], row["ordinal"])] = fact.when
     for fact_type, operation_id in sorted(operations.keys() - matched_operations):
         operation = operations[(fact_type, operation_id)]
         anomalies.append(
@@ -483,7 +487,6 @@ def audit(db: sqlite3.Connection, interval: HistoryInterval) -> dict[str, object
     global_losses = raw["global_queue_loss_epochs_v1"]
     gaps: list[dict[str, object]] = []
     for cycle_key, rows in sorted(by_cycle.items(), key=lambda pair: (pair[0][1], pair[0][0])):
-        marker = marker_by_key.get(cycle_key)
         for left, right in zip(rows, rows[1:]):
             if right["decoded_order"].ordinal <= left["decoded_order"].ordinal:
                 anomalies.append(
@@ -494,8 +497,18 @@ def audit(db: sqlite3.Connection, interval: HistoryInterval) -> dict[str, object
                         ordinal=right["ordinal"],
                     )
                 )
-            if right["ordinal"] > left["ordinal"] + 1:
-                instant = marker["completed_at"] if marker else right["fact"].when
+    for cycle_key, rows in sorted(all_by_cycle.items(), key=lambda pair: (pair[0][1], pair[0][0])):
+        marker = marker_by_key.get(cycle_key)
+        for raw_left, raw_right in zip((None, *rows), rows):
+            left_ordinal = raw_left["ordinal"] if raw_left else 0
+            if raw_right["ordinal"] > left_ordinal + 1:
+                right_when = accepted_when.get((*cycle_key, raw_right["ordinal"]))
+                left_when = (
+                    accepted_when.get((*cycle_key, raw_left["ordinal"])) if raw_left else None
+                )
+                instant = marker["completed_at"] if marker else right_when
+                if instant is None:
+                    continue
                 if not _within(instant, interval):
                     continue
                 overlap = next(
@@ -503,8 +516,13 @@ def audit(db: sqlite3.Connection, interval: HistoryInterval) -> dict[str, object
                         loss
                         for loss in stream_losses
                         if loss["first_lost_at"] <= instant <= loss["last_lost_at"]
-                        and loss["first_lost_at"] <= left["fact"].when <= loss["last_lost_at"]
-                        and loss["first_lost_at"] <= right["fact"].when <= loss["last_lost_at"]
+                        and (
+                            raw_left is None
+                            or left_when is not None
+                            and loss["first_lost_at"] <= left_when <= loss["last_lost_at"]
+                        )
+                        and right_when is not None
+                        and loss["first_lost_at"] <= right_when <= loss["last_lost_at"]
                     ),
                     None,
                 )
@@ -513,8 +531,8 @@ def audit(db: sqlite3.Connection, interval: HistoryInterval) -> dict[str, object
                         "ordinal_gap",
                         run_id=cycle_key[0],
                         cycle_id=cycle_key[1],
-                        first_missing=left["ordinal"] + 1,
-                        last_missing=right["ordinal"] - 1,
+                        first_missing=left_ordinal + 1,
+                        last_missing=raw_right["ordinal"] - 1,
                         reason="stream_queue_loss_overlap" if overlap else "unexplained",
                         stream_ref=overlap["stream_ref"] if overlap else None,
                     )
@@ -556,13 +574,7 @@ def audit(db: sqlite3.Connection, interval: HistoryInterval) -> dict[str, object
         field: dict(
             sorted(
                 Counter(
-                    (
-                        row["fact"].fact_type
-                        if field == "fact_type"
-                        else row[field]
-                        if field in ("kind", "run_id")
-                        else ""
-                    )
+                    (row["fact"].fact_type if field == "fact_type" else row[field])
                     for row in selected
                 ).items()
             )
@@ -737,7 +749,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         if interval.empty or not args.db.is_file():
             raise ValueError("invalid_interval_or_copy")
-        uri = f"{args.db.resolve().as_uri()}?mode=ro"
+        copy_path = args.db.resolve()
+        has_wal = Path(f"{copy_path}-wal").exists()
+        uri = f"{copy_path.as_uri()}?mode=ro" + ("" if has_wal else "&immutable=1")
         with sqlite3.connect(uri, uri=True) as db:
             db.execute("PRAGMA query_only=ON")
             db.execute("BEGIN")

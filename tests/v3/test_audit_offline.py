@@ -7,6 +7,7 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 import pytest
@@ -227,6 +228,51 @@ def test_empty_cycle_counts_and_read_only_deterministic(
     assert "pre-retention events" in report["limits"][2]
 
 
+def test_backup_copy_reads_without_sidecars(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source_path = tmp_path / "source.db"
+    copy_path = tmp_path / "copy.db"
+    database(source_path)
+    write(source_path, 1, (item(1, 1, 1),))
+    with sqlite3.connect(source_path) as source_db, sqlite3.connect(copy_path) as copy_db:
+        source_db.backup(copy_db)
+    before = copy_path.read_bytes()
+    assert v3_audit_offline.main(["--db", str(copy_path), "--from", at(0), "--to", at(10)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["counts"]["accepted_facts"] == 1
+    assert copy_path.read_bytes() == before
+    assert not Path(f"{copy_path}-wal").exists()
+    assert not Path(f"{copy_path}-shm").exists()
+
+
+def test_copy_with_wal_reads_committed_rows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source_path = tmp_path / "source.db"
+    copy_path = tmp_path / "copy.db"
+    database(source_path)
+    with sqlite3.connect(source_path) as source_db:
+        source_db.execute("PRAGMA wal_autocheckpoint=0")
+        pending = item(1, 1, 1)
+        source_db.execute("INSERT INTO cycle_commit_markers_v1 VALUES (?, ?, ?)", ("run", 1, at(1)))
+        source_db.execute(
+            "INSERT INTO cycle_facts_v1 VALUES (?, ?, ?, ?, ?)",
+            ("run", 1, 1, "state", pending.encoded),
+        )
+        source_db.commit()
+        for suffix in ("", "-wal", "-shm"):
+            copyfile(Path(f"{source_path}{suffix}"), Path(f"{copy_path}{suffix}"))
+        db_before = copy_path.read_bytes()
+        wal_before = Path(f"{copy_path}-wal").read_bytes()
+        assert v3_audit_offline.main(["--db", str(copy_path), "--from", at(0), "--to", at(10)]) == 0
+        report = json.loads(capsys.readouterr().out)
+        assert report["counts"]["accepted_facts"] == 1
+        assert report["counts"]["markers"] == 1
+        assert copy_path.read_bytes() == db_before
+        assert Path(f"{copy_path}-wal").read_bytes() == wal_before
+
+
 def test_single_marked_empty_cycle(tmp_path: Path) -> None:
     path = tmp_path / "copy.db"
     database(path)
@@ -319,6 +365,190 @@ def test_gap_decision_table(tmp_path: Path) -> None:
         "reason": "stream_queue_loss_overlap",
         "stream_ref": "stream",
     } in report["gaps"]
+    leading_path = tmp_path / "leading.db"
+    database(leading_path)
+    write(leading_path, 1, (item(1, 3, 1),), second=1)
+    assert audit(leading_path)["gaps"][0]["reason"] == "unexplained"
+    with sqlite3.connect(leading_path) as db:
+        db.execute("INSERT INTO stream_queue_losses_v1 VALUES (?, ?, ?)", ("stream", at(1), at(1)))
+    assert audit(leading_path)["gaps"][0]["reason"] == "stream_queue_loss_overlap"
+    rejected_path = tmp_path / "rejected.db"
+    database(rejected_path)
+    write(rejected_path, 1, (item(1, 1, 1), item(1, 3, 1)), second=1)
+    pending = item(1, 2, 1)
+    envelope = json.loads(pending.encoded)
+    envelope["fact"]["how"]["source"]["kind"] = "test"
+    with sqlite3.connect(rejected_path) as db:
+        db.execute(
+            "INSERT INTO cycle_facts_v1 VALUES (?, ?, ?, ?, ?)",
+            ("run", 1, 2, "state", canonical_json_bytes(envelope)),
+        )
+    assert audit(rejected_path)["gaps"] == []
+
+
+def test_rejected_ordinal_is_present_and_rejected_neighbour_blocks_overlap(tmp_path: Path) -> None:
+    path = tmp_path / "copy.db"
+    database(path)
+    write(path, 1, (item(1, 1, 1), item(1, 4, 1)), second=1)
+    bad = item(1, 2, 1)
+    envelope = json.loads(bad.encoded)
+    envelope["fact"]["how"]["source"]["kind"] = "test"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "INSERT INTO cycle_facts_v1 VALUES (?, ?, ?, ?, ?)",
+            ("run", 1, 2, "state", canonical_json_bytes(envelope)),
+        )
+        db.execute("INSERT INTO stream_queue_losses_v1 VALUES (?, ?, ?)", ("stream", at(1), at(1)))
+    report = audit(path)
+    assert report["rejected_rows"] == [
+        {"code": "ValueError", "run_id": "run", "cycle_id": 1, "ordinal": 2}
+    ]
+    assert report["gaps"] == [
+        {
+            "code": "ordinal_gap",
+            "run_id": "run",
+            "cycle_id": 1,
+            "first_missing": 3,
+            "last_missing": 3,
+            "reason": "unexplained",
+            "stream_ref": None,
+        }
+    ]
+
+
+def test_rejected_right_neighbour_blocks_overlap(tmp_path: Path) -> None:
+    path = tmp_path / "copy.db"
+    database(path)
+    write(path, 1, (item(1, 1, 1),), second=1)
+    bad = item(1, 3, 1)
+    envelope = json.loads(bad.encoded)
+    envelope["fact"]["how"]["source"]["kind"] = "test"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "INSERT INTO cycle_facts_v1 VALUES (?, ?, ?, ?, ?)",
+            ("run", 1, 3, "state", canonical_json_bytes(envelope)),
+        )
+        db.execute("INSERT INTO stream_queue_losses_v1 VALUES (?, ?, ?)", ("stream", at(1), at(1)))
+    assert audit(path)["gaps"] == [
+        {
+            "code": "ordinal_gap",
+            "run_id": "run",
+            "cycle_id": 1,
+            "first_missing": 2,
+            "last_missing": 2,
+            "reason": "unexplained",
+            "stream_ref": None,
+        }
+    ]
+
+
+@pytest.mark.parametrize("first_ordinal", [2, 3])
+@pytest.mark.parametrize("with_loss", [False, True])
+def test_leading_ordinal_gap(tmp_path: Path, first_ordinal: int, with_loss: bool) -> None:
+    path = tmp_path / "copy.db"
+    database(path)
+    write(path, 1, (item(1, first_ordinal, 1),), second=1)
+    if with_loss:
+        with sqlite3.connect(path) as db:
+            db.execute(
+                "INSERT INTO stream_queue_losses_v1 VALUES (?, ?, ?)",
+                ("stream", at(1), at(1)),
+            )
+    assert audit(path)["gaps"] == [
+        {
+            "code": "ordinal_gap",
+            "run_id": "run",
+            "cycle_id": 1,
+            "first_missing": 1,
+            "last_missing": first_ordinal - 1,
+            "reason": "stream_queue_loss_overlap" if with_loss else "unexplained",
+            "stream_ref": "stream" if with_loss else None,
+        }
+    ]
+
+
+def test_gap_without_marker_uses_right_fact_time(tmp_path: Path) -> None:
+    path = tmp_path / "copy.db"
+    database(path)
+    raw_fact(path, item(1, 1, 0))
+    raw_fact(path, item(1, 3, 0))
+    raw_fact(path, item(1, 5, 2))
+    report = audit(path, 1, 10)
+    assert [(gap["first_missing"], gap["last_missing"]) for gap in report["gaps"]] == [(4, 4)]
+
+
+def test_rejected_right_without_marker_does_not_hide_later_gap(tmp_path: Path) -> None:
+    path = tmp_path / "copy.db"
+    database(path)
+    raw_fact(path, item(1, 1, 1))
+    bad = item(1, 3, 1)
+    envelope = json.loads(bad.encoded)
+    envelope["fact"]["how"]["source"]["kind"] = "test"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "INSERT INTO cycle_facts_v1 VALUES (?, ?, ?, ?, ?)",
+            ("run", 1, 3, "state", canonical_json_bytes(envelope)),
+        )
+    raw_fact(path, item(1, 5, 2))
+    report = audit(path)
+    assert report["gaps"] == [
+        {
+            "code": "ordinal_gap",
+            "run_id": "run",
+            "cycle_id": 1,
+            "first_missing": 4,
+            "last_missing": 4,
+            "reason": "unexplained",
+            "stream_ref": None,
+        }
+    ]
+
+
+def test_gap_and_anomaly_output_order_is_stable(tmp_path: Path) -> None:
+    path = tmp_path / "copy.db"
+    database(path)
+    write(
+        path,
+        1,
+        (item(1, 1, 1), item(1, 3, 1), item(1, 10, 1), item(1, 12, 1)),
+        second=1,
+    )
+    write(path, 3)
+    report = audit(path)
+    assert [(gap["code"], gap["first_missing"]) for gap in report["gaps"]] == [
+        ("cycle_id_gap", 2),
+        ("ordinal_gap", 11),
+        ("ordinal_gap", 2),
+        ("ordinal_gap", 4),
+    ]
+    assert report["anomalies"] == report["gaps"]
+
+
+def test_gap_sort_prioritizes_cycle_before_run(tmp_path: Path) -> None:
+    path = tmp_path / "copy.db"
+    database(path)
+    write(path, 1, (item(1, 1, 1), item(1, 3, 1)), run="z", second=1)
+    write(path, 2, (item(2, 1, 2), item(2, 3, 2)), run="a", second=2)
+    report = audit(path)
+    assert [(gap["cycle_id"], gap["run_id"]) for gap in report["gaps"]] == [
+        (1, "z"),
+        (2, "a"),
+    ]
+    assert report["anomalies"] == report["gaps"]
+
+
+def test_raw_cycle_gap_order_with_reused_cycle_id(tmp_path: Path) -> None:
+    path = tmp_path / "copy.db"
+    database(path)
+    write(path, 1, (item(1, 1, 1), item(1, 3, 1)), run="z", second=1)
+    write(path, 1, (item(1, 1, 1), item(1, 3, 1)), run="a", second=1)
+    report = audit(path)
+    assert [
+        (gap["run_id"], gap["first_missing"], gap["last_missing"]) for gap in report["gaps"]
+    ] == [
+        ("a", 2, 2),
+        ("z", 2, 2),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -688,6 +918,50 @@ def test_decision_rejects_non_string_codes(field: str, value: object) -> None:
         v3_audit_offline._typed_value("reaction.decision." + digest, decision, True)
 
 
+def test_decision_rejects_non_mapping_value() -> None:
+    digest = sha256(canonical_json_bytes(["r"])).hexdigest()
+    for value in ([], list(v3_audit_offline.DECISION_FIELDS)):
+        with pytest.raises(ValueError, match="decision_shape"):
+            v3_audit_offline._typed_value("reaction.decision." + digest, value, True)
+
+
+@pytest.mark.parametrize(
+    ("value", "available"),
+    [([], True), (list(v3_audit_offline.TARGET_FIELDS), True), (target_value(), False)],
+)
+def test_target_rejects_shape_or_unavailability(value: object, available: bool) -> None:
+    with pytest.raises(ValueError, match="target_shape"):
+        v3_audit_offline._typed_value("actuator.target_lifecycle", value, available)
+
+
+def test_target_rejects_truthy_non_string_id() -> None:
+    value = target_value()
+    value["actuator_id"] = 1
+    with pytest.raises(ValueError, match="target_shape"):
+        v3_audit_offline._typed_value("actuator.target_lifecycle", value, True)
+
+
+def test_target_rejects_non_sequence_facets_in_closed_phase() -> None:
+    value = target_value(phase="closed")
+    value["targeted_facets"] = ""
+    with pytest.raises(ValueError, match="target_shape"):
+        v3_audit_offline._typed_value("actuator.target_lifecycle", value, True)
+
+
+def test_target_rejects_extra_expected_facet() -> None:
+    value = target_value()
+    value["expected_facets"] = {"power": "on", "extra": "value"}
+    with pytest.raises(ValueError, match="target_phase_fields"):
+        v3_audit_offline._typed_value("actuator.target_lifecycle", value, True)
+
+
+@pytest.mark.parametrize("reason", ["superseded_apply", "authority_revoked"])
+def test_target_accepts_closed_reason_vocabulary(reason: str) -> None:
+    value = target_value(phase="closed")
+    value["close_reason"] = reason
+    v3_audit_offline._typed_value("actuator.target_lifecycle", value, True)
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -725,6 +999,12 @@ def test_rejects_invalid_target_value(tmp_path: Path, change: dict[str, object])
     assert result["rejected_rows"][0]["code"] == (
         "target_phase" if change.get("phase") == "invalid" else "target_phase_fields"
     )
+    assert {
+        "code": "target_phase" if change.get("phase") == "invalid" else "target_phase_fields",
+        "run_id": "run",
+        "cycle_id": 1,
+        "ordinal": 1,
+    } in result["anomalies"]
 
 
 @pytest.mark.parametrize("power", ["on", "off"])
@@ -870,6 +1150,10 @@ def test_report_contract_omits_payloads(tmp_path: Path) -> None:
         "limits",
     }
     assert report["claim_status"] == {"signal": "unverified_staged_claim"}
+    assert (
+        report["provenance"]["note"]
+        == "Correlation IDs are causal context, not authorization proof."
+    )
     assert "sentinel-private-value" not in json.dumps(report)
 
 
@@ -896,6 +1180,12 @@ def test_decoded_order_regression_and_when_regression(tmp_path: Path) -> None:
     assert {"code": "regressing_when", "run_id": "run", "cycle_id": 1, "ordinal": 2} in audit(path)[
         "anomalies"
     ]
+    assert {
+        "code": "non_increasing_ordinal",
+        "run_id": "run",
+        "cycle_id": 1,
+        "ordinal": 2,
+    } in audit(path)["anomalies"]
 
 
 def test_core_claim_kind_and_source_mismatch(tmp_path: Path) -> None:
@@ -915,6 +1205,9 @@ def test_core_claim_kind_and_source_mismatch(tmp_path: Path) -> None:
     raw_fact(path, bad)
     result = audit(path)
     assert "core_claim_mismatch" in {row["code"] for row in result["anomalies"]}
+    assert {"code": "core_claim_mismatch", "run_id": "run", "cycle_id": 1, "ordinal": 1} in result[
+        "anomalies"
+    ]
     assert result["claim_status"] == {"reaction.decision." + digest: "core_reserved_checked"}
 
 
@@ -944,7 +1237,30 @@ def test_core_claim_rejects_wrong_source_with_correct_kind(tmp_path: Path, fact_
             src=source("reaction", "wrong"),
         )
     raw_fact(path, pending)
-    assert "core_claim_mismatch" in {row["code"] for row in audit(path)["anomalies"]}
+    assert {"code": "core_claim_mismatch", "run_id": "run", "cycle_id": 1, "ordinal": 1} in audit(
+        path
+    )["anomalies"]
+
+
+def test_target_core_claim_mismatch_blocks_physical_confirmation(tmp_path: Path) -> None:
+    path = tmp_path / "copy.db"
+    database(path)
+    for cycle, phase in ((1, "decision"), (2, "complete_observation")):
+        pending = item(
+            cycle,
+            1,
+            cycle,
+            kind="event",
+            fact_type="actuator.target_lifecycle",
+            value=target_value(phase=phase),
+            src=source("reaction", "wrong" if phase == "decision" else "layer5.target_evidence"),
+        )
+        write(path, cycle, (pending,))
+    report = audit(path)
+    assert {"code": "core_claim_mismatch", "run_id": "run", "cycle_id": 1, "ordinal": 1} in report[
+        "anomalies"
+    ]
+    assert report["chains"][0]["physical_confirmation"] is False
 
 
 def test_interval_skips_earlier_gap_but_reports_later_gap(tmp_path: Path) -> None:

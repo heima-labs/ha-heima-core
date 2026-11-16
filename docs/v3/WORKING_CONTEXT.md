@@ -37,13 +37,16 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — I7a offline audit (2026-11-16)
+## Current slice — I7a-r offline audit correction (2026-11-16)
 
 Planning HEAD `25e6f517` is unchanged. The approved mini-spec is
-`docs/v3/testing/I7_AUDIT_MINI_SPEC.md`. Implemented the read-only audit in
-`scripts/v3_audit_offline.py`, synthetic SQLite acceptance tests in
-`tests/v3/test_audit_offline.py`, and added the script to Ruff, mypy and
-mutmut configuration in `scripts/v3_gates.sh` and `pyproject.toml`.
+`docs/v3/testing/I7_AUDIT_MINI_SPEC.md`. Corrected `scripts/v3_audit_offline.py`
+to derive ordinal gaps from all stored rows, including rejected rows, detect
+leading gaps from 1, and require accepted neighbour times for loss explanation.
+The script uses `mode=ro&immutable=1` for a copy without `-wal`, or `mode=ro`
+when `-wal` exists. `tests/v3/test_audit_offline.py` has 109 passing focused
+tests. All 5,607 V3 tests and Ruff, mypy, economy and diff gates pass; C-05/C-08
+mutation results and survivor equivalences are in `testing/I7A_AUDIT_EVIDENCE.md`.
 The unrelated untracked `docs/assets/heima-avatar-kit/` remains untouched.
 The script opens a coherent copy only; no home database or HA installation
 was accessed. Target lifecycle facts require same-cycle canonical operation
@@ -52,9 +55,9 @@ operations do not explain gaps; a failed cross-cycle re-emission has no durable
 trace. The `sqlite_cycle_batch.py` drop branch has no production trigger and
 remains a P-13 candidate for the next drift review, outside I7.
 
-Acceptance tests, gates, mutation triage and limits are in
-`testing/I7A_AUDIT_EVIDENCE.md`. Exact next action: developer runs the script
-on a coherent copy from the lab, then I7 home install awaits explicit approval.
+No new spec decision or open spec question arose. Exact next action: developer
+runs the script on a coherent copy from the lab, then I7 home install awaits
+explicit approval.
 
 Spec digest (I7): L0 §§4.1–4.4 owns committed fact rows, retention and durable
 observation continuity; cycle facts and `CycleCommitMarker` commit atomically.
