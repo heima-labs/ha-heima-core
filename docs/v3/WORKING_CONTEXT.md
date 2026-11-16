@@ -75,17 +75,33 @@ parity needs a lux Sensor and `below` hysteresis for `ambient_dark`; Q3 binds
 V3 Persons to existing HA users/Persons only. The live solar-elevation Sensor
 wiring remains an open item outside AD-r2. CA4-192/S10 still awaits the shading
 and `quiet_hours.v1` kinds. Preserve unrelated `docs/assets/heima-avatar-kit/`.
-Exact next action: begin I7 audit mini-spec in a new chat with `v3-slice-start`.
+I7 audit mini-spec drafted for developer approval; no script, test, home install
+or planning edit. Only `docs/v3/WORKING_CONTEXT.md` changed. Git HEAD `2b2ca23a`
+and planning HEAD `25e6f517` match the handoff; both worktrees have only their
+previously noted unrelated untracked files. No tests or gates ran for this
+documentation-only approval checkpoint.
 
-Spec digest (AD-r2, CA4-193, L8 §6.2; L5 §§3.2,4.2): public Layer-5
-`add`/`replace` payload = `objects/get` definition = SHA-256 fingerprint image
-under L1 canonical JSON, all administrator-authored fields and null optionals
-present; missing/extra fields produce RFC 6901 `field_path`. Guard Profile has
-own id, subject and canonical-order binding objects. Direct Reaction has own id,
-descriptor id/version, null relation profile, subject, descriptor configuration
-and display name. Descriptor-owned fields stay nested. Generation ids/indexes,
-compiled plan, definition fingerprint, actor and instant are excluded. `rename`
-uses only `{display_name}`. Runtime archive coding is unchanged.
+Open design questions for approval: (1) `decode_queued_fact` requires a staged
+`FactValueDecoder`, but no general offline decoder is present; define the exact
+decoder policy before treating every fact type as audited. (2) A per-Reaction
+`reaction.decision.*` state is write-on-change; an apply can have no same-cycle
+decision row, so a complete one-to-one decision-to-apply join cannot be claimed
+from persisted facts alone. Report such links as unproven rather than missing.
+(3) Offline continuity can inspect durable metadata, but a copy lacks live
+queue acknowledgement/staged binding proofs needed by `ReadHistoricalResult`;
+its verdict must be limited to recorded boundaries and explicit uncertainty.
+Exact next action: obtain approval of the I7 audit mini-spec, then implement only
+the approved offline read-only script against a copy of `heima_v3.sqlite3`.
+
+Spec digest (I7): L0 §§4.1–4.4 owns committed fact rows, retention and durable
+observation continuity; cycle facts and `CycleCommitMarker` commit atomically.
+State is write-on-change and events append occurrences; retained count is not
+an intake or cycle count. L0 §4.4 separates retention truncation from observation
+gaps and treats unknown metadata as incomplete. L0 §5 owns `FactSource` and
+correlation origins; provenance is not authorization proof. L1 §§3.1,4 owns
+`HouseFact` event/value and provenance envelopes. L5 §5.2 owns per-Reaction
+decision state; §6.1 owns `actuator.target_lifecycle` decision/observation/close
+phases keyed by `apply_step_id`; L0 §4.2 owns append-once event behavior.
 
 ## Previous slice — CF done (2026-11-14)
 
