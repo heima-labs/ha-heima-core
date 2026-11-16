@@ -37,59 +37,28 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — I7-spec documentation (2026-11-16)
+## Current slice — I7a SPEC-GAP (2026-11-16)
 
-Planning HEAD `25e6f517` checked; its two unrelated untracked files were untouched.
-AD-r2 implements CA4-193/S9,S11–S13 for Layer 5. Guard Profile public
-payload/read definition is `{guard_profile_id, subject, bindings}`, each binding
-`{capability, canonical_binding}`. Reaction public definition has its own id,
-descriptor id/version, `relation_profile`, subject, descriptor configuration and
-`display_name`; trigger, bundle, guard reference and timing are nested inside
-`canonical_descriptor_configuration`. The same image drives `add`/`replace`,
-`objects/get`, `expected_fingerprint` and diff pointers. `rename` retains its
-single-field payload. Existing Layer-5 archives and durable schemas are unchanged.
+Planning HEAD `25e6f517` and implementation HEAD `cec8a35b` match the
+I7a prompt. The unrelated untracked `docs/assets/heima-avatar-kit/` remains
+untouched. The developer approved `docs/v3/testing/I7_AUDIT_MINI_SPEC.md` for
+script implementation. I read the full mini-spec, loaded slice procedures and
+inspected the codec, writer, schemas, decision and target emitters. No script,
+tests, runtime code or planning files were retained; no gates or mutation run.
 
-Changed: `runtime/layer5_definition_json.py`, Layer-5 staging/restaging, object
-fingerprint/websocket and successor diff; panel forms/locales/bundle, fixtures,
-lab scripts, tests, economy ratchet, CA4 reconciliation and evidence. Full V3
-gates passed: 5,498 Python tests, Ruff format/check, mypy 322 files, economy,
-diff and CA4-193 coverage. Node 34/34. CA4-192 remains green in the full suite.
-C-08: exact error tuple/fuzz tests cover Layer-5 boundary; selected fingerprint
-mutants 22, 21 killed, one equivalent type-only `cast`. The isolated HA V3 lab
-passed first-start preview/apply, `objects/get` definitions, ambient-dark S1–S4
-and restart; it restored config and revoked credentials. No home installation.
-See `testing/AD_R2_DEFINITION_EVIDENCE.md`. No AD-r2 spec question or new
-implementation decision. Guard ratchet 701 → 704 for three JSON trust-boundary
-checks.
-
-I7 remains the next slice. Its approved Q1 is an offline read-only audit of a
-copy of `heima_v3.sqlite3`; draft its mini-spec for developer approval before
-code. Home install still requires explicit "ok, procedi". Prior I7 plan: full
-HA backup plus copy of V2 `custom_components/heima/`, `.storage/heima_*`,
-`core.config_entries`, `core.entity_registry`, `core.device_registry`; remove V2
-entry, scrub registry, archive V2 storage, restart; deploy tracked V3 from
-`git archive`, restart, add entry and run guided first start. Rollback with full
-backup or targeted restore while HA is stopped. V2/V3 share domain `heima`;
-V3 stores only `heima_v3.sqlite3` and has no `async_unload_entry`. Kitchen
-parity needs a lux Sensor and `below` hysteresis for `ambient_dark`; Q3 binds
-V3 Persons to existing HA users/Persons only. The live solar-elevation Sensor
-wiring remains an open item outside AD-r2. CA4-192/S10 still awaits the shading
-and `quiet_hours.v1` kinds. Preserve unrelated `docs/assets/heima-avatar-kit/`.
-I7 audit mini-spec drafted for developer approval; no script, test, home install
-or planning edit. Only `docs/v3/WORKING_CONTEXT.md` changed. Git HEAD `2b2ca23a`
-and planning HEAD `25e6f517` match the handoff; both worktrees have only their
-previously noted unrelated untracked files. No tests or gates ran for this
-documentation-only approval checkpoint.
-
-The revised I7 mini-spec is `docs/v3/testing/I7_AUDIT_MINI_SPEC.md`, pending
-developer approval. It incorporates the approved identity decoder with
-`test_mode=False`, decision-to-target joins, row invariants, interval and
-offline continuity limits. The prior three open questions are resolved for
-this design. Changed: this context and the mini-spec only. `git diff --check`
-passed; no tests or code gates ran (documentation only). No open spec question.
-No script, tests, home install or planning edit in I7-spec.
-Exact next action: developer approval of I7_AUDIT_MINI_SPEC.md, then implement
-the script.
+Open SPEC-GAP: The mini-spec says an ordinal gap is explained by an append-once
+event of *that cycle's batch* already present in an earlier cycle's
+`cycle_event_operations_v1` row. The database stores the original operation
+row `(fact_type, operation_id, fact_bytes, run_id, cycle_id)` and only the
+included facts of the later batch. It does not store the omitted candidate or
+the later batch's attempted operation IDs. An earlier operation row therefore
+cannot prove which later cycle (if any) retried it. Question for developer:
+what durable evidence or revised classification rule permits an offline audit
+to attribute a particular missing ordinal to an earlier append-once operation?
+An unrelated earlier operation must not explain a gap. Per the I7a stop rule,
+implementation ends pending this answer. Exact next action: resolve this
+question, then resume I7a in a new session. Home installation still awaits
+explicit approval.
 
 Spec digest (I7): L0 §§4.1–4.4 owns committed fact rows, retention and durable
 observation continuity; cycle facts and `CycleCommitMarker` commit atomically.
