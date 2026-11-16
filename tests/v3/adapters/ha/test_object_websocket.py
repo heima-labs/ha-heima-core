@@ -4,6 +4,8 @@ import json
 from hashlib import sha256
 from types import SimpleNamespace
 
+import pytest
+
 from custom_components.heima.v3.adapters.ha import object_websocket
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.location import Location
@@ -23,6 +25,8 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
 )
 
 
+@pytest.mark.spec("CA4-193/S11")
+@pytest.mark.spec("CA4-193/S12")
 def test_active_routine_and_guard_profile_are_queryable(monkeypatch):
     active = _stage_routine(_routine_change_set())
     commands, hass = _commands(monkeypatch, active_composition=active)
@@ -34,11 +38,24 @@ def test_active_routine_and_guard_profile_are_queryable(monkeypatch):
         {"id": 21, "object_kind": "guard_profile", "object_id": "living_occupancy"},
     )
     assert admin.results[0][1]["objects"][0]["object_id"] == "living_lights"
-    assert admin.results[0][1]["objects"][0]["definition"]["execution_mode"] == (
-        "notification_only"
-    )
+    assert admin.results[0][1]["objects"][0]["definition"]["reaction_id"] == "living_lights"
+    reaction_definition = admin.results[0][1]["objects"][0]["definition"]
+    assert set(reaction_definition) == {
+        "reaction_id",
+        "reaction_descriptor_id",
+        "reaction_descriptor_version",
+        "relation_profile",
+        "subject",
+        "canonical_descriptor_configuration",
+        "display_name",
+    }
+    assert reaction_definition["relation_profile"] is None
+    assert "trigger" in reaction_definition["canonical_descriptor_configuration"]
+    assert "compiled_bundle" not in reaction_definition
     assert admin.results[1][1]["object"]["object_id"] == "living_occupancy"
     profile = admin.results[1][1]["object"]
+    assert set(profile["definition"]) == {"guard_profile_id", "subject", "bindings"}
+    assert set(profile["definition"]["bindings"][0]) == {"capability", "canonical_binding"}
     assert profile["fingerprint"] == sha256(canonical_json_bytes(profile["definition"])).hexdigest()
     queried = admin.results[0][1]["objects"][0]
     edit = {

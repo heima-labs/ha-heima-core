@@ -7,6 +7,7 @@ from typing import Protocol, TypedDict, cast
 
 from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.layer2_definition_json import encode_layer2_definition
+from ...runtime.layer5_definition_json import encode_layer5_definition
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
 from .startup import HAStartupRuntime
@@ -66,7 +67,7 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
             {
                 "object_kind": kind,
                 "object_id": item[id_key],
-                "definition": item,
+                "definition": encode_layer5_definition(kind, item),
                 "fingerprint": object_definition_fingerprint(kind, item),
             }
             for item in archive.get(key, ())

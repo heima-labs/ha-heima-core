@@ -1,0 +1,128 @@
+"""Editable Layer-5 definitions projected from the unchanged runtime archive."""
+
+from typing import cast
+
+from .staging_error import StagingFailure
+
+_PROFILE_FIELDS = frozenset({"guard_profile_id", "subject", "bindings"})
+_REACTION_FIELDS = frozenset(
+    {
+        "reaction_id",
+        "reaction_descriptor_id",
+        "reaction_descriptor_version",
+        "relation_profile",
+        "subject",
+        "canonical_descriptor_configuration",
+        "display_name",
+    }
+)
+_CONFIG_FIELDS = frozenset(
+    {
+        "trigger",
+        "canonical_envelope",
+        "bundle",
+        "guard_profile_id",
+        "timing_path_id",
+        "maximum_delay_seconds",
+    }
+)
+
+
+def _record(value: object, expected: frozenset[str], path: str) -> dict[str, object]:
+    if type(value) is not dict:
+        raise StagingFailure("invalid_type", path or None, "Definition needs an object")
+    row = cast(dict[str, object], value)
+    missing = sorted(expected - row.keys())
+    extra = sorted(row.keys() - expected)
+    if missing:
+        raise StagingFailure("required", f"{path}/{missing[0]}", "Definition field is required")
+    if extra:
+        raise StagingFailure("invalid_value", f"{path}/{extra[0]}", "Unexpected definition field")
+    return row
+
+
+def _binding_from_archive(binding: dict[str, object]) -> dict[str, object]:
+    return {
+        "capability": {"capability_id": binding["capability_id"], "version": binding["version"]},
+        "canonical_binding": {"fact_type": binding["fact_type"], "where": binding["where"]},
+    }
+
+
+def encode_layer5_definition(kind: str, item: dict[str, object]) -> dict[str, object]:
+    """Return the Layer-8 edit image of one archived Layer-5 object."""
+    if kind == "guard_profile":
+        definition = cast(dict[str, object], item["definition"])
+        return {
+            "guard_profile_id": item["guard_profile_id"],
+            "subject": definition["subject"],
+            "bindings": [
+                _binding_from_archive(cast(dict[str, object], binding))
+                for binding in cast(list[object], definition["bindings"])
+            ],
+        }
+    config = cast(dict[str, object], item["configuration"])
+    return {
+        "reaction_id": item["reaction_id"],
+        "reaction_descriptor_id": config["reaction_descriptor_id"],
+        "reaction_descriptor_version": config["reaction_descriptor_version"],
+        "relation_profile": None,
+        "subject": config["subject"],
+        "canonical_descriptor_configuration": {
+            key: value
+            for key, value in config.items()
+            if key not in ("reaction_descriptor_id", "reaction_descriptor_version", "subject")
+        },
+        "display_name": item.get("display_name"),
+    }
+
+
+def decode_layer5_definition(kind: str, value: object, object_id: str) -> dict[str, object]:
+    """Validate the complete public definition and return the legacy archive input."""
+    if kind == "guard_profile":
+        row = _record(value, _PROFILE_FIELDS, "")
+        if row["guard_profile_id"] != object_id:
+            raise StagingFailure("conflict", "/guard_profile_id", "Definition id differs from edit")
+        if type(row["bindings"]) is not list:
+            raise StagingFailure("invalid_type", "/bindings", "Bindings need an array")
+        bindings: list[dict[str, object]] = []
+        for index, binding in enumerate(cast(list[object], row["bindings"])):
+            path = f"/bindings/{index}"
+            entry = _record(binding, frozenset({"capability", "canonical_binding"}), path)
+            capability = _record(
+                entry["capability"], frozenset({"capability_id", "version"}), path + "/capability"
+            )
+            fact = _record(
+                entry["canonical_binding"],
+                frozenset({"fact_type", "where"}),
+                path + "/canonical_binding",
+            )
+            bindings.append({**capability, **fact})
+        return {"subject": row["subject"], "bindings": bindings}
+    row = _record(value, _REACTION_FIELDS, "")
+    if row["reaction_id"] != object_id:
+        raise StagingFailure("conflict", "/reaction_id", "Definition id differs from edit")
+    if row["relation_profile"] is not None:
+        raise StagingFailure(
+            "unsupported", "/relation_profile", "Direct routine has no relation profile"
+        )
+    config = row["canonical_descriptor_configuration"]
+    if type(config) is not dict:
+        raise StagingFailure(
+            "invalid_type",
+            "/canonical_descriptor_configuration",
+            "Descriptor configuration needs an object",
+        )
+    config_row = cast(dict[str, object], config)
+    fields = _CONFIG_FIELDS | (
+        frozenset({"minimum_delay_seconds", "seed_delay_seconds"})
+        if config_row.get("timing_path_id") is not None
+        else frozenset()
+    )
+    _record(config_row, fields, "/canonical_descriptor_configuration")
+    return {
+        "reaction_descriptor_id": row["reaction_descriptor_id"],
+        "reaction_descriptor_version": row["reaction_descriptor_version"],
+        "subject": row["subject"],
+        **config_row,
+        "display_name": row["display_name"],
+    }

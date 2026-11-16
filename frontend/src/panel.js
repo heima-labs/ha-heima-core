@@ -297,7 +297,7 @@ class HeimaV3Panel extends LitElement {
     if (!current) return;
     const descriptor = current.object_kind === 'reaction'
       ? this._descriptors.find(item => item.reaction_descriptor_id ===
-        current.definition.configuration.reaction_descriptor_id) : null;
+        current.definition.reaction_descriptor_id) : null;
     const payload = savedPayload(current.object_kind, current.definition);
     if (!payload) return;
     this._draft = {kind: current.object_kind, id: current.object_id, payload,
@@ -307,7 +307,9 @@ class HeimaV3Panel extends LitElement {
   }
 
   _setId(event) {
-    this._draft = {...this._draft, id: event.target.value};
+    const payload = structuredClone(this._draft.payload);
+    payload[this._draft.kind === 'reaction' ? 'reaction_id' : 'guard_profile_id'] = event.target.value;
+    this._draft = {...this._draft, id: event.target.value, payload};
     this._validateDraft();
   }
 
@@ -597,7 +599,7 @@ class HeimaV3Panel extends LitElement {
         ${this._renderErrors(`${path}/${index}`)}
         ${this._renderFields(item, `${path}/${index}`)}
         ${value.length > 1 ? html`<button @click=${() => this._changeArray(path, index)}>${this._t('remove_item')}</button>` : ''}</div>`)}
-      ${value.length && path !== '/bindings' && (path !== '/bundle' || value.length < this._draft?.descriptor?.max_actuation_members)
+      ${value.length && path !== '/bindings' && (path !== '/canonical_descriptor_configuration/bundle' || value.length < this._draft?.descriptor?.max_actuation_members)
         ? html`<button @click=${() => this._changeArray(path, null)}>${this._t('add_item')}</button>` : ''}
     </fieldset>`;
     if (key === 'canonical_envelope') return html`<fieldset><legend>${this._t(`field.${key}`)}</legend>
@@ -606,7 +608,8 @@ class HeimaV3Panel extends LitElement {
       <legend>${this._t(`field.${key}`)}</legend>${this._renderErrors(path)}
       ${this._renderFields(value, path)}</fieldset>`;
     return html`<label>${this._t(`field.${key}`)}
-      ${key === 'reaction_descriptor_id' || key === 'reaction_descriptor_version' ||
+      ${key === 'reaction_id' || key === 'guard_profile_id' ||
+          key === 'reaction_descriptor_id' || key === 'reaction_descriptor_version' ||
           (key === 'display_name' && this._draft?.current?.object_kind === 'reaction')
         ? html`<input .value=${value === null ? '' : String(value)} readonly>`
         : key === 'action_intent' ? html`<select .value=${value}
@@ -670,7 +673,7 @@ class HeimaV3Panel extends LitElement {
       ${topErrors(this._errors, this._draft.payload, this._errorOwner()).map(error => this._renderError(error))}
       ${this._renderFields(this._draft.payload)}
       ${this._draft.kind === 'guard_profile' && !this._draft.payload.bindings.some(binding =>
-        binding.capability_id === 'ambient_dark') ? html`<button @click=${() => {
+        binding.capability.capability_id === 'ambient_dark') ? html`<button @click=${() => {
           this._draft = {...this._draft, payload: addAmbientDark(this._draft.payload)};
           this._validateDraft();
         }}>${this._t('add_ambient_dark')}</button>` : ''}

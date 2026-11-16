@@ -145,7 +145,14 @@ def _dark_change_set(binding=None, *, extra=(), power=True, maximum=None):
     )
     profile = next(e for e in change_set["edits"] if e["object_kind"] == "guard_profile")
     if binding is not False:
-        profile["payload"]["bindings"].insert(0, binding or _dark_binding("living_dark", LIVING))
+        selected = binding or _dark_binding("living_dark", LIVING)
+        profile["payload"]["bindings"].insert(
+            0,
+            {
+                "capability": {key: selected[key] for key in ("capability_id", "version")},
+                "canonical_binding": {key: selected[key] for key in ("fact_type", "where")},
+            },
+        )
     change_set["edits"].sort(key=lambda e: (e["owner_layer"], e["object_kind"], e["object_id"]))
     return change_set
 
@@ -430,7 +437,11 @@ def test_solar_binding_rejects_above_and_azimuth(kwargs, message):
 @pytest.mark.spec("CA4-192/S7")
 def test_other_room_dark_output_is_rejected():
     change_set = _dark_change_set(_dark_binding("kitchen_dark", KITCHEN), extra=_kitchen_edits())
-    assert _staging_failure(change_set) == ("invalid_value", "/bindings/0/where", {})
+    assert _staging_failure(change_set) == (
+        "invalid_value",
+        "/bindings/0/canonical_binding/where",
+        {},
+    )
 
 
 @pytest.mark.spec("CA4-192/S8")
@@ -441,7 +452,7 @@ def test_above_hysteresis_is_rejected():
     )
     assert _staging_failure(change_set) == (
         "invalid_value",
-        "/bindings/0/fact_type",
+        "/bindings/0/canonical_binding/fact_type",
         {},
     )
 
@@ -476,7 +487,7 @@ def test_non_lx_input_is_rejected():
         stage_first_start_preview(registry, layer5_edits=decode_change_set(change_set).layer5_edits)
     assert (caught.value.code, caught.value.field_path) == (
         "invalid_value",
-        "/bindings/0/fact_type",
+        "/bindings/0/canonical_binding/fact_type",
     )
 
 
@@ -490,7 +501,11 @@ def test_other_strategy_and_raw_boolean_are_rejected():
             "where": LIVING,
         }
     )
-    assert _staging_failure(physical) == ("invalid_value", "/bindings/0/fact_type", {})
+    assert _staging_failure(physical) == (
+        "invalid_value",
+        "/bindings/0/canonical_binding/fact_type",
+        {},
+    )
     raw = _dark_change_set(
         {
             "capability_id": "ambient_dark",
@@ -501,7 +516,7 @@ def test_other_strategy_and_raw_boolean_are_rejected():
     )
     assert _staging_failure(raw) == (
         "unknown_reference",
-        "/bindings/0/fact_type",
+        "/bindings/0/canonical_binding/fact_type",
         {"reference_kind": "fusion_rule"},
     )
 
@@ -550,9 +565,9 @@ def test_required_set_stays_occupancy_and_binding_is_admin_added():
         ("missing_occupancy", ("invalid_value", "/bindings", {})),
         ("duplicate", ("duplicate", "/bindings", {})),
         ("unordered", ("duplicate", "/bindings", {})),
-        ("unknown", ("invalid_value", "/bindings/0/capability_id", {})),
-        ("extra_field", ("invalid_value", "/bindings/0", {})),
-        ("version", ("invalid_value", "/bindings/0/version", {})),
+        ("unknown", ("invalid_value", "/bindings/0/capability/capability_id", {})),
+        ("extra_field", ("invalid_value", "/bindings/0/previous_cycle", {})),
+        ("version", ("invalid_value", "/bindings/0/capability/version", {})),
     ],
 )
 def test_guard_binding_list_is_canonical_and_closed(bindings, expected):
@@ -567,11 +582,11 @@ def test_guard_binding_list_is_canonical_and_closed(bindings, expected):
     elif bindings == "unordered":
         items.reverse()
     elif bindings == "unknown":
-        items[0] = {**dark, "capability_id": "quiet_hours.v1"}
+        items[0] = {**dark, "capability": {**dark["capability"], "capability_id": "quiet_hours.v1"}}
     elif bindings == "extra_field":
         items[0] = {**dark, "previous_cycle": False}
     else:
-        items[0] = {**dark, "version": "2"}
+        items[0] = {**dark, "capability": {**dark["capability"], "version": "2"}}
     assert _staging_failure(change_set) == expected
 
 

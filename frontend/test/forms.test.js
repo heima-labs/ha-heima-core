@@ -37,13 +37,13 @@ test('Reaction form uses the backend descriptor without sharing its envelope', (
   assert.equal(payload.reaction_descriptor_id, descriptor.reaction_descriptor_id);
   assert.ok(en[descriptor.label_key] && it[descriptor.label_key]);
   assert.equal(payload.reaction_descriptor_version, descriptor.version);
-  assert.equal(payload.bundle[0].action_intent, descriptor.legal_action_intents[0]);
-  assert.deepEqual(payload.canonical_envelope, descriptor.permitted_direct_envelope);
-  payload.canonical_envelope.supported_cells[0].support = 1;
+  assert.equal(payload.canonical_descriptor_configuration.bundle[0].action_intent, descriptor.legal_action_intents[0]);
+  assert.deepEqual(payload.canonical_descriptor_configuration.canonical_envelope, descriptor.permitted_direct_envelope);
+  payload.canonical_descriptor_configuration.canonical_envelope.supported_cells[0].support = 1;
   assert.equal(descriptor.permitted_direct_envelope.supported_cells[0].support, null);
   payload.subject.room_id = 'living';
-  assert.equal(payload.trigger.where.room_id, '');
-  assert.equal(setPayloadField(payload, '/subject/room_id', 'kitchen').trigger.where.room_id,
+  assert.equal(payload.canonical_descriptor_configuration.trigger.where.room_id, '');
+  assert.equal(setPayloadField(payload, '/subject/room_id', 'kitchen').canonical_descriptor_configuration.trigger.where.room_id,
     'kitchen');
 });
 
@@ -51,7 +51,7 @@ test('session edit replaces the same object and sorts by owner, kind and id', ()
   const room = newPayload('room');
   room.room_id = 'living';
   assert.equal(objectIdFor('room', room), 'living');
-  assert.equal(objectIdFor('reaction', {}, 'lights'), 'lights');
+  assert.equal(objectIdFor('reaction', {reaction_id: 'lights'}), 'lights');
   const first = makeEdit('room', 'living', room);
   const reaction = makeEdit('reaction', 'lights', newPayload('reaction', descriptor));
   const revised = makeEdit('room', 'living', {...room, display_name: 'Living room'});
@@ -93,18 +93,16 @@ test('Layer-2 saved definitions round trip exact direct dataclass JSON', () => {
 });
 
 test('saved Layer-5 objects use only editable configuration', () => {
-  const guard = {guard_profile_id: 'guard', definition: newPayload('guard_profile')};
-  assert.deepEqual(savedPayload('guard_profile', guard), guard.definition);
+  const guard = newPayload('guard_profile');
+  guard.guard_profile_id = 'guard';
+  assert.deepEqual(savedPayload('guard_profile', guard), guard);
   const config = newPayload('reaction', descriptor);
+  config.reaction_id = 'reaction';
   config.display_name = 'Old';
-  config.timing_path_id = 'room_vacancy_return_delay';
-  config.minimum_delay_seconds = 60;
-  config.seed_delay_seconds = 60;
-  const saved = {reaction_id: 'reaction', configuration: config, display_name: 'New',
-    configuration_generation_id: 'generation', compiled_bundle: []};
-  const payload = savedPayload('reaction', saved);
-  assert.deepEqual(payload, {...config, display_name: 'New'});
-  assert.equal(payload.configuration_generation_id, undefined);
+  config.canonical_descriptor_configuration.timing_path_id = 'room_vacancy_return_delay';
+  config.canonical_descriptor_configuration.minimum_delay_seconds = 60;
+  config.canonical_descriptor_configuration.seed_delay_seconds = 60;
+  assert.deepEqual(savedPayload('reaction', config), config);
 });
 
 test('unwrapped saved definition retains fields omitted by the edit form', () => {
@@ -161,16 +159,19 @@ test('Actuator Window seconds stay numeric after clearing and re-entering', () =
 
 test('delayed Reaction exposes its required fields only when a descriptor timing path is selected', () => {
   const reaction = newPayload('reaction', descriptor);
-  const delayed = setPayloadField(reaction, '/timing_path_id', 'room_vacancy_return_delay');
-  assert.deepEqual([delayed.minimum_delay_seconds, delayed.seed_delay_seconds], [null, null]);
-  assert.deepEqual([delayed.trigger.from_value, delayed.trigger.to_value], ['present', 'absent']);
-  const configured = setPayloadField(delayed, '/minimum_delay_seconds', '60');
-  assert.equal(configured.minimum_delay_seconds, 60);
-  assert.equal(reaction.minimum_delay_seconds, undefined);
-  const immediate = setPayloadField(configured, '/timing_path_id', '');
-  assert.equal(immediate.timing_path_id, null);
-  assert.equal(immediate.minimum_delay_seconds, undefined);
-  assert.equal(immediate.seed_delay_seconds, undefined);
+  const base = '/canonical_descriptor_configuration';
+  const delayed = setPayloadField(reaction, `${base}/timing_path_id`, 'room_vacancy_return_delay');
+  assert.deepEqual([delayed.canonical_descriptor_configuration.minimum_delay_seconds,
+    delayed.canonical_descriptor_configuration.seed_delay_seconds], [null, null]);
+  assert.deepEqual([delayed.canonical_descriptor_configuration.trigger.from_value,
+    delayed.canonical_descriptor_configuration.trigger.to_value], ['present', 'absent']);
+  const configured = setPayloadField(delayed, `${base}/minimum_delay_seconds`, '60');
+  assert.equal(configured.canonical_descriptor_configuration.minimum_delay_seconds, 60);
+  assert.equal(reaction.canonical_descriptor_configuration.minimum_delay_seconds, undefined);
+  const immediate = setPayloadField(configured, `${base}/timing_path_id`, '');
+  assert.equal(immediate.canonical_descriptor_configuration.timing_path_id, null);
+  assert.equal(immediate.canonical_descriptor_configuration.minimum_delay_seconds, undefined);
+  assert.equal(immediate.canonical_descriptor_configuration.seed_delay_seconds, undefined);
 });
 
 test('errors without a rendered field go to the form top instead of being dropped', () => {
@@ -178,11 +179,11 @@ test('errors without a rendered field go to the form top instead of being droppe
   const own = {kind: 'reaction', id: 'evening'};
   const errors = [
     {field_path: null, code: 'duplicate'},
-    {field_path: '/bundle/0/actuator_id', code: 'unknown_reference'},
-    {field_path: '/bundle/0', code: 'invalid_value'},
-    {field_path: '/minimum_delay_seconds', code: 'required'},
-    {field_path: '/canonical_envelope/axes', code: 'invalid_value'},
-    {field_path: '/canonical_envelope', code: 'invalid_value'},
+    {field_path: '/canonical_descriptor_configuration/bundle/0/actuator_id', code: 'unknown_reference'},
+    {field_path: '/canonical_descriptor_configuration/bundle/0', code: 'invalid_value'},
+    {field_path: '/canonical_descriptor_configuration/minimum_delay_seconds', code: 'required'},
+    {field_path: '/canonical_descriptor_configuration/canonical_envelope/axes', code: 'invalid_value'},
+    {field_path: '/canonical_descriptor_configuration/canonical_envelope', code: 'invalid_value'},
   ].map(error => ({object_kind: 'reaction', object_id: 'evening', ...error}));
   assert.deepEqual(topErrors(errors, payload, own), [errors[0], errors[3], errors[4]]);
 });
@@ -246,9 +247,9 @@ test('Layer-2 unions switch between spec tagged dataclass JSON variants', () => 
   const guard = newPayload('guard_profile');
   guard.subject.room_id = 'kitchen';
   const added = addAmbientDark(guard);
-  assert.deepEqual(added.bindings.map(binding => binding.capability_id), ['ambient_dark', 'occupancy']);
-  assert.deepEqual(added.bindings[0].where, {scope: 'room', room_id: 'kitchen'});
+  assert.deepEqual(added.bindings.map(binding => binding.capability.capability_id), ['ambient_dark', 'occupancy']);
+  assert.deepEqual(added.bindings[0].canonical_binding.where, {scope: 'room', room_id: 'kitchen'});
   assert.equal(guard.bindings.length, 1);
   assert.equal(addAmbientDark(added), added);
-  assert.deepEqual(savedPayload('guard_profile', {definition: added}).bindings, added.bindings);
+  assert.deepEqual(savedPayload('guard_profile', added).bindings, added.bindings);
 });

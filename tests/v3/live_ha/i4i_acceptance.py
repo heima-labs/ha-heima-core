@@ -44,6 +44,28 @@ def add_aux_motion(configuration: str) -> str:
 
 
 def _layer5(kind: str, object_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    if kind == "guard_profile":
+        payload = {
+            "guard_profile_id": object_id,
+            "subject": payload["subject"],
+            "bindings": [
+                {
+                    "capability": {key: binding[key] for key in ("capability_id", "version")},
+                    "canonical_binding": {key: binding[key] for key in ("fact_type", "where")},
+                }
+                for binding in payload["bindings"]
+            ],
+        }
+    elif kind == "reaction":
+        payload = {
+            "reaction_id": object_id,
+            "reaction_descriptor_id": payload.pop("reaction_descriptor_id"),
+            "reaction_descriptor_version": payload.pop("reaction_descriptor_version"),
+            "relation_profile": None,
+            "subject": payload.pop("subject"),
+            "canonical_descriptor_configuration": payload,
+            "display_name": payload.pop("display_name", None),
+        }
     return {
         "owner_layer": "layer5",
         "object_kind": kind,

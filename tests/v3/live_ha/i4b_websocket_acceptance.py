@@ -56,13 +56,15 @@ def candidate() -> dict[str, object]:
             "guard_profile",
             "lab_occupancy",
             {
+                "guard_profile_id": "lab_occupancy",
                 "subject": room,
                 "bindings": [
                     {
-                        "capability_id": "occupancy",
-                        "version": "1",
-                        "fact_type": "occupancy",
-                        "where": {"scope": "casa", "room_id": None},
+                        "capability": {"capability_id": "occupancy", "version": "1"},
+                        "canonical_binding": {
+                            "fact_type": "occupancy",
+                            "where": {"scope": "casa", "room_id": None},
+                        },
                     }
                 ],
             },
@@ -74,31 +76,38 @@ def candidate() -> dict[str, object]:
             "reaction",
             "lab_lights",
             {
+                "reaction_id": "lab_lights",
                 "reaction_descriptor_id": "routine.actuation_bundle",
                 "reaction_descriptor_version": "1",
+                "relation_profile": None,
                 "subject": room,
-                "trigger": {
-                    "kind": "state_transition",
-                    "fact_type": "occupancy",
-                    "where": room,
-                    "from_value": "absent",
-                    "to_value": "present",
+                "display_name": None,
+                "canonical_descriptor_configuration": {
+                    "trigger": {
+                        "kind": "state_transition",
+                        "fact_type": "occupancy",
+                        "where": room,
+                        "from_value": "absent",
+                        "to_value": "present",
+                    },
+                    "canonical_envelope": {
+                        "axes": [],
+                        "supported_cells": [
+                            {"axis_values": [], "support": None, "calibrated": None}
+                        ],
+                    },
+                    "bundle": [
+                        {
+                            "actuator_id": "lab_light",
+                            "controlled_channel": "on_off",
+                            "action_intent": "light_state",
+                            "parameters": {"power": True},
+                        }
+                    ],
+                    "guard_profile_id": "lab_occupancy",
+                    "timing_path_id": None,
+                    "maximum_delay_seconds": None,
                 },
-                "canonical_envelope": {
-                    "axes": [],
-                    "supported_cells": [{"axis_values": [], "support": None, "calibrated": None}],
-                },
-                "bundle": [
-                    {
-                        "actuator_id": "lab_light",
-                        "controlled_channel": "on_off",
-                        "action_intent": "light_state",
-                        "parameters": {"power": True},
-                    }
-                ],
-                "guard_profile_id": "lab_occupancy",
-                "timing_path_id": None,
-                "maximum_delay_seconds": None,
             },
         ),
         "owner_layer": "layer5",

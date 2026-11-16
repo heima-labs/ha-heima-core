@@ -459,6 +459,31 @@ def _routine_change_set(*, member_count=1, power=False, maximum=None):
     change_set["edits"].sort(
         key=lambda item: (item["owner_layer"], item["object_kind"], item["object_id"])
     )
+    for edit in change_set["edits"]:
+        if edit["object_kind"] == "guard_profile":
+            profile = edit["payload"]
+            edit["payload"] = {
+                "guard_profile_id": edit["object_id"],
+                "subject": profile["subject"],
+                "bindings": [
+                    {
+                        "capability": {key: binding[key] for key in ("capability_id", "version")},
+                        "canonical_binding": {key: binding[key] for key in ("fact_type", "where")},
+                    }
+                    for binding in profile["bindings"]
+                ],
+            }
+        elif edit["object_kind"] == "reaction":
+            config = edit["payload"]
+            edit["payload"] = {
+                "reaction_id": edit["object_id"],
+                "reaction_descriptor_id": config.pop("reaction_descriptor_id"),
+                "reaction_descriptor_version": config.pop("reaction_descriptor_version"),
+                "relation_profile": None,
+                "subject": config.pop("subject"),
+                "canonical_descriptor_configuration": config,
+                "display_name": None,
+            }
     return change_set
 
 
@@ -466,6 +491,48 @@ def _stage_routine(change_set):
     decoded = decode_change_set(change_set)
     registry = stage_first_start_change_set(change_set, area_names={}, states=_states())
     return stage_first_start_preview(registry, layer5_edits=decoded.layer5_edits)
+
+
+@pytest.mark.spec("CA4-193/S11")
+def test_guard_profile_flat_binding_is_rejected_at_its_definition_path():
+    request = _routine_change_set()
+    edit = _routine_edit(request, "guard_profile")
+    edit["payload"]["bindings"][0] = {
+        "capability_id": "occupancy",
+        "version": "1",
+        "fact_type": "occupancy",
+        "where": {"scope": "casa", "room_id": None},
+    }
+    _assert_staging_failure(
+        lambda: _stage_routine(request),
+        "required",
+        "/bindings/0/canonical_binding",
+        {},
+        ("layer5", "guard_profile", edit["object_id"]),
+    )
+
+
+@pytest.mark.spec("CA4-193/S13")
+@pytest.mark.parametrize(
+    "kind,field",
+    [
+        ("guard_profile", "definition_fingerprint"),
+        ("guard_profile", "generation_index"),
+        ("reaction", "evaluation_plan"),
+        ("reaction", "staged_by"),
+    ],
+)
+def test_layer5_definition_rejects_staging_assigned_fields(kind, field):
+    request = _routine_change_set()
+    edit = _routine_edit(request, kind)
+    edit["payload"][field] = "not administrator-authored"
+    _assert_staging_failure(
+        lambda: _stage_routine(request),
+        "invalid_value",
+        "/" + field,
+        {},
+        ("layer5", kind, edit["object_id"]),
+    )
 
 
 def test_routine_bundle_eight_members_stages_and_nine_rejects():
@@ -536,7 +603,7 @@ def test_routine_light_translation_and_delay_permission_are_exact():
 def test_vacancy_delay_rejects_invalid_window(field, value, message):
     change_set = _routine_change_set(maximum=60)
     reaction = next(item for item in change_set["edits"] if item["object_kind"] == "reaction")
-    reaction["payload"][field] = value
+    reaction["payload"]["canonical_descriptor_configuration"][field] = value
     with pytest.raises(ValueError, match=message):
         _stage_routine(change_set)
 
@@ -544,7 +611,9 @@ def test_vacancy_delay_rejects_invalid_window(field, value, message):
 def test_routine_rejects_wrong_target_and_adapter():
     target = _routine_change_set()
     reaction = next(item for item in target["edits"] if item["object_kind"] == "reaction")
-    reaction["payload"]["bundle"][0]["parameters"] = {"brightness": 0.5}
+    reaction["payload"]["canonical_descriptor_configuration"]["bundle"][0]["parameters"] = {
+        "brightness": 0.5
+    }
     with pytest.raises(ValueError, match="Light target"):
         _stage_routine(target)
     adapter = _routine_change_set()
@@ -560,8 +629,10 @@ def _isolated_routine(*, maximum=None, member_count=1):
         if edit["object_kind"] in ("guard_profile", "reaction"):
             edit["payload"] = copy.deepcopy(edit["payload"])
             if edit["object_kind"] == "reaction":
-                edit["payload"]["trigger"]["where"] = copy.deepcopy(
-                    edit["payload"]["trigger"]["where"]
+                edit["payload"]["canonical_descriptor_configuration"]["trigger"]["where"] = (
+                    copy.deepcopy(
+                        edit["payload"]["canonical_descriptor_configuration"]["trigger"]["where"]
+                    )
                 )
     return request
 
@@ -571,6 +642,25 @@ def _routine_edit(request, kind):
 
 
 def _replace_pointer(payload, pointer, value):
+    if "canonical_descriptor_configuration" in payload:
+        head = pointer.split("/")[1]
+        if head not in {
+            "reaction_id",
+            "reaction_descriptor_id",
+            "reaction_descriptor_version",
+            "relation_profile",
+            "subject",
+            "display_name",
+            "canonical_descriptor_configuration",
+        }:
+            pointer = "/canonical_descriptor_configuration" + pointer
+    elif "guard_profile_id" in payload and pointer.startswith("/bindings/"):
+        parts = pointer.split("/")
+        if len(parts) > 3 and parts[3] not in ("capability", "canonical_binding"):
+            parts.insert(
+                3, "capability" if parts[3] in ("capability_id", "version") else "canonical_binding"
+            )
+            pointer = "/".join(parts)
     parts = pointer.strip("/").split("/")
     parent = payload
     for part in parts[:-1]:
@@ -589,6 +679,26 @@ def _assert_staging_failure(action, code, path, params, identity):
     with pytest.raises(StagingFailure) as caught:
         action()
     failure = caught.value
+    if identity[1] == "reaction" and path is not None:
+        head = path.split("/")[1]
+        if head in {
+            "trigger",
+            "canonical_envelope",
+            "bundle",
+            "guard_profile_id",
+            "timing_path_id",
+            "maximum_delay_seconds",
+            "minimum_delay_seconds",
+            "seed_delay_seconds",
+        }:
+            path = "/canonical_descriptor_configuration" + path
+    elif identity[1] == "guard_profile" and path is not None and path.startswith("/bindings/"):
+        parts = path.split("/")
+        if len(parts) > 3 and parts[3] not in ("capability", "canonical_binding"):
+            parts.insert(
+                3, "capability" if parts[3] in ("capability_id", "version") else "canonical_binding"
+            )
+            path = "/".join(parts)
     assert (
         failure.code,
         failure.field_path,
@@ -976,7 +1086,11 @@ def test_r2b_whole_payload_controls(kind, value, code):
     _assert_staging_failure(
         lambda: _stage_routine(request),
         code,
-        None,
+        "/bindings"
+        if value == {} and kind == "guard_profile"
+        else "/canonical_descriptor_configuration"
+        if value == {}
+        else None,
         {},
         ("layer5", kind, edit["object_id"]),
     )
@@ -985,7 +1099,7 @@ def test_r2b_whole_payload_controls(kind, value, code):
 def test_r2b_member_index_pointer():
     request = _isolated_routine(member_count=2)
     edit = _routine_edit(request, "reaction")
-    edit["payload"]["bundle"][1]["actuator_id"] = "missing"
+    edit["payload"]["canonical_descriptor_configuration"]["bundle"][1]["actuator_id"] = "missing"
     _assert_staging_failure(
         lambda: _stage_routine(request),
         "unknown_reference",
@@ -1039,10 +1153,12 @@ def test_r2b_delayed_configuration_conditions_are_independent(pointer, value, co
     ],
 )
 def test_r2b_millisecond_controls(minimum, seed, maximum, path):
-    request = _isolated_routine(maximum=maximum)
+    request = _isolated_routine(maximum=60)
     payload = _routine_edit(request, "reaction")["payload"]
-    payload["minimum_delay_seconds"] = minimum
-    payload["seed_delay_seconds"] = seed
+    config = payload["canonical_descriptor_configuration"]
+    config["minimum_delay_seconds"] = minimum
+    config["seed_delay_seconds"] = seed
+    config["maximum_delay_seconds"] = maximum
     _assert_staging_failure(
         lambda: _stage_routine(request),
         "invalid_value",
@@ -1119,7 +1235,9 @@ def test_r2b_candidate_dependent_controls(case, kind, code, path, params):
         )
         _routine_edit(request, "guard_profile")["payload"]["subject"]["room_id"] = "other"
     elif case == "trigger_where":
-        _routine_edit(request, "reaction")["payload"]["trigger"]["where"]["room_id"] = "other"
+        _routine_edit(request, "reaction")["payload"]["canonical_descriptor_configuration"][
+            "trigger"
+        ]["where"]["room_id"] = "other"
     else:
         _routine_edit(request, "actuator")["payload"]["hold_duration"] = None
     _assert_staging_failure(

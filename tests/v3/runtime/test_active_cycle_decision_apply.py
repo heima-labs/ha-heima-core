@@ -124,12 +124,17 @@ async def test_entry_and_vacancy_reactions_share_channel_without_cycle_failure(
     entry = next(x for x in change_set["edits"] if x["object_kind"] == "reaction")
     vacancy = deepcopy(entry)
     vacancy["object_id"] = "vacancy_off"
+    vacancy["payload"]["reaction_id"] = "vacancy_off"
     vacancy["payload"]["display_name"] = "Vacancy lights"
-    vacancy["payload"]["trigger"]["from_value"] = "present"
-    vacancy["payload"]["trigger"]["to_value"] = "absent"
-    vacancy["payload"]["bundle"][0]["parameters"]["power"] = False
-    vacancy["payload"]["timing_path_id"] = "room_vacancy_return_delay"
-    vacancy["payload"].update(
+    vacancy["payload"]["canonical_descriptor_configuration"]["trigger"]["from_value"] = "present"
+    vacancy["payload"]["canonical_descriptor_configuration"]["trigger"]["to_value"] = "absent"
+    vacancy["payload"]["canonical_descriptor_configuration"]["bundle"][0]["parameters"]["power"] = (
+        False
+    )
+    vacancy["payload"]["canonical_descriptor_configuration"]["timing_path_id"] = (
+        "room_vacancy_return_delay"
+    )
+    vacancy["payload"]["canonical_descriptor_configuration"].update(
         minimum_delay_seconds=60, seed_delay_seconds=60, maximum_delay_seconds=60
     )
     change_set["edits"].append(vacancy)

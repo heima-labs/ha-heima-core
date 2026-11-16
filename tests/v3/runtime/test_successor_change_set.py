@@ -38,6 +38,7 @@ from custom_components.heima.v3.runtime.change_set_staging import (
 from custom_components.heima.v3.runtime.composed_impact import (
     validate_composed_impact_confirmation,
 )
+from custom_components.heima.v3.runtime.layer5_definition_json import encode_layer5_definition
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
@@ -82,6 +83,7 @@ from tests.v3.live_ha.i3_prepare_composition import change_set as lab_change_set
 from tests.v3.support.no_bus_control import NoBusControlIngress
 
 
+@pytest.mark.spec("CA4-193/S9")
 @pytest.mark.spec("CA4-188/S1")
 @pytest.mark.asyncio
 async def test_reaction_rename_preserves_configuration_authority_and_catalog(tmp_path):
@@ -173,7 +175,7 @@ def test_reaction_name_collision_rejects_composed_and_casefolded_explicit_names(
         next(edit for edit in source["edits"] if edit["object_kind"] == "reaction"),
         "second_lights",
     )
-    second["payload"].pop("display_name")
+    second["payload"]["display_name"] = None
     with pytest.raises(StagingFailure) as caught:
         _successor_layer5(first, [second])
     assert (
@@ -264,6 +266,7 @@ def test_reaction_replace_without_name_clears_catalog_name():
     ] = "Living lights"
     base = _stage_routine(source)
     edit = _layer5_replace_reaction(base, "living_lights")
+    edit["payload"]["display_name"] = None
     _request, candidate = _successor_layer5(base, [edit])
     archive = json.loads(candidate.records[3].definition_bytes)
     assert archive["definitions"][0]["display_name"] is None
@@ -395,6 +398,10 @@ def _layer5_add(edit, object_id=None):
     }
     if edit["object_kind"] == "reaction" and object_id != edit["object_id"]:
         added["payload"]["display_name"] = object_id
+    if object_id is not None:
+        added["payload"][
+            "reaction_id" if edit["object_kind"] == "reaction" else "guard_profile_id"
+        ] = object_id
     return added
 
 
@@ -409,7 +416,7 @@ def _layer5_rename_reaction(active, reaction_id, display_name):
         "object_kind": "reaction",
         "object_id": reaction_id,
         "operation": "rename",
-        "expected_fingerprint": sha256(canonical_json_bytes(definition)).hexdigest(),
+        "expected_fingerprint": object_definition_fingerprint("reaction", definition),
         "payload": {"display_name": display_name},
     }
 
@@ -453,9 +460,9 @@ def test_reaction_revalidation_with_rename_creates_successor_configuration():
 
 def test_reaction_revalidation_without_name_change_has_no_name_diff():
     source = _routine_change_set()
-    next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")["payload"].pop(
-        "display_name", None
-    )
+    next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")["payload"][
+        "display_name"
+    ] = None
     base = _stage_routine(source)
     edit = _layer5_replace_reaction(base, "living_lights")
     request = {
@@ -1003,8 +1010,9 @@ def test_combined_change_restages_valid_reaction_and_preserves_invalid_one():
         next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")
     )
     reaction["object_id"] = "spare_lights"
+    reaction["payload"]["reaction_id"] = "spare_lights"
     reaction["payload"]["display_name"] = "Spare"
-    reaction["payload"]["bundle"][0]["actuator_id"] = "spare"
+    reaction["payload"]["canonical_descriptor_configuration"]["bundle"][0]["actuator_id"] = "spare"
     source["edits"].extend((actuator, reaction))
     source["edits"].sort(
         key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
@@ -1577,8 +1585,10 @@ def _layer5_replace_reaction(active, reaction_id, payload=None):
         "object_kind": "reaction",
         "object_id": reaction_id,
         "operation": "replace",
-        "expected_fingerprint": sha256(canonical_json_bytes(definition)).hexdigest(),
-        "payload": copy.deepcopy(definition["configuration"] if payload is None else payload),
+        "expected_fingerprint": object_definition_fingerprint("reaction", definition),
+        "payload": copy.deepcopy(
+            encode_layer5_definition("reaction", definition) if payload is None else payload
+        ),
     }
 
 
@@ -1593,7 +1603,7 @@ def _layer5_remove_reaction(active, reaction_id):
         "object_kind": "reaction",
         "object_id": reaction_id,
         "operation": "remove",
-        "expected_fingerprint": sha256(canonical_json_bytes(definition)).hexdigest(),
+        "expected_fingerprint": object_definition_fingerprint("reaction", definition),
         "payload": None,
     }
 
@@ -1740,6 +1750,19 @@ def _successor_layer5(active, edits, retained_roots=None):
 def _layer5_error(call, edit, code, path, params):
     with pytest.raises(StagingFailure) as caught:
         call()
+    if edit["object_kind"] == "reaction" and path is not None:
+        head = path.split("/")[1]
+        if head in {
+            "trigger",
+            "canonical_envelope",
+            "bundle",
+            "guard_profile_id",
+            "timing_path_id",
+            "maximum_delay_seconds",
+            "minimum_delay_seconds",
+            "seed_delay_seconds",
+        }:
+            path = "/canonical_descriptor_configuration" + path
     assert (
         caught.value.code,
         caught.value.field_path,
@@ -1748,6 +1771,31 @@ def _layer5_error(call, edit, code, path, params):
         caught.value.object_kind,
         caught.value.object_id,
     ) == (code, path, params, "layer5", edit["object_kind"], edit["object_id"])
+
+
+@pytest.mark.spec("CA4-193/S12")
+def test_reaction_editable_definition_round_trips_replace_and_diff():
+    base = _stage_routine(_routine_change_set())
+    archived = json.loads(base.records[3].definition_bytes)["definitions"][0]
+    definition = encode_layer5_definition("reaction", archived)
+    edit = _layer5_replace_reaction(base, "living_lights", definition)
+    request, candidate = _successor_layer5(base, [edit])
+    assert decode_successor_change_set(request, base).changes[0]["fields"] == []
+    next_archived = json.loads(candidate.records[3].definition_bytes)["definitions"][0]
+    assert encode_layer5_definition("reaction", next_archived) == definition
+    assert edit["expected_fingerprint"] == sha256(canonical_json_bytes(definition)).hexdigest()
+    changed = copy.deepcopy(definition)
+    changed["canonical_descriptor_configuration"]["bundle"][0]["parameters"]["power"] = True
+    changed_edit = _layer5_replace_reaction(base, "living_lights", changed)
+    changed_request = {
+        "base_composed_generation_id": request["base_composed_generation_id"],
+        "edits": [changed_edit],
+    }
+    assert {
+        "field_path": "/canonical_descriptor_configuration/bundle/0/parameters/power",
+        "old": False,
+        "new": True,
+    } in decode_successor_change_set(changed_request, base).changes[0]["fields"]
 
 
 async def _commit_layer5(runtime, edits, operation_id):
@@ -1943,8 +1991,8 @@ async def test_removed_guard_profile_readd_appends_generation(tmp_path):
 async def test_guard_profile_replace_appends_new_fingerprint_generation(tmp_path):
     source = _routine_change_set()
     guard_edit = next(e for e in source["edits"] if e["object_kind"] == "guard_profile")
-    source["edits"].append({**copy.deepcopy(guard_edit), "object_id": "spare_guard"})
-    source["edits"].append({**copy.deepcopy(guard_edit), "object_id": "spare_guard_2"})
+    source["edits"].append(_layer5_add(guard_edit, "spare_guard"))
+    source["edits"].append(_layer5_add(guard_edit, "spare_guard_2"))
     source["edits"].append(
         {
             "owner_layer": "layer2",
@@ -1980,7 +2028,7 @@ async def test_guard_profile_replace_appends_new_fingerprint_generation(tmp_path
             ]
             if p["guard_profile_id"] == "spare_guard"
         )
-        changed = copy.deepcopy(profile["definition"])
+        changed = encode_layer5_definition("guard_profile", profile)
         changed["subject"] = {"scope": "room", "room_id": "other"}
         edit = {
             "owner_layer": "layer5",
@@ -2001,6 +2049,7 @@ async def test_guard_profile_replace_appends_new_fingerprint_generation(tmp_path
             **edit,
             "object_id": "spare_guard_2",
             "expected_fingerprint": object_definition_fingerprint("guard_profile", second),
+            "payload": {**changed, "guard_profile_id": "spare_guard_2"},
         }
         candidate = await _commit_layer5(runtime, [edit, second_edit], "replace-profile")
         assert candidate.replaced_guard_profile_ids == frozenset({"spare_guard", "spare_guard_2"})
@@ -2009,9 +2058,14 @@ async def test_guard_profile_replace_appends_new_fingerprint_generation(tmp_path
                 "SELECT generation_index, definition_fingerprint FROM reaction_guard_profiles_v1 "
                 "WHERE guard_profile_id='spare_guard' ORDER BY generation_index"
             ).fetchall()
+        archived_profile = next(
+            item
+            for item in json.loads(candidate.records[3].definition_bytes)["guard_profiles"]
+            if item["guard_profile_id"] == "spare_guard"
+        )
         assert rows == [
             (0, sha256(canonical_json_bytes(profile["definition"])).hexdigest()),
-            (1, sha256(canonical_json_bytes(changed)).hexdigest()),
+            (1, sha256(canonical_json_bytes(archived_profile["definition"])).hexdigest()),
         ]
         with sqlite3.connect(path) as connection:
             successors = connection.execute(
@@ -2062,7 +2116,7 @@ def test_stored_reaction_error_binds_to_removed_or_replaced_guard_profile():
         None,
         {"reference_kind": "guard_profile"},
     )
-    moved = copy.deepcopy(profile["definition"])
+    moved = encode_layer5_definition("guard_profile", profile)
     moved["subject"]["room_id"] = "other"
     replacement = {**edit, "operation": "replace", "payload": moved}
     _layer5_error(
@@ -2344,7 +2398,9 @@ async def test_alternating_reaction_replace_appends_distinct_generations(tmp_pat
         configurations = []
         for step, value in enumerate((not power, power, not power, power), start=1):
             edit = _layer5_replace_reaction(runtime.active_composition, "living_lights")
-            edit["payload"]["bundle"][0]["parameters"]["power"] = value
+            edit["payload"]["canonical_descriptor_configuration"]["bundle"][0]["parameters"][
+                "power"
+            ] = value
             await _commit_layer5(runtime, [edit], f"alternate-{step}")
             configurations.append(
                 json.loads(runtime.active_composition.records[3].definition_bytes)["definitions"][0]
@@ -2434,7 +2490,9 @@ async def test_identical_revalidation_appends_generations_and_preserves_untouche
                 "definitions"
             ][0]["plan_fingerprint"]
             if index == 3:
-                edit["payload"]["bundle"][0]["parameters"]["power"] = True
+                edit["payload"]["canonical_descriptor_configuration"]["bundle"][0]["parameters"][
+                    "power"
+                ] = True
             request, candidate = _successor_layer5(
                 runtime.active_composition,
                 [edit],
@@ -2600,7 +2658,7 @@ def test_successor_reaction_replace_error_quadruples():
         {},
     )
     invalid_guard = copy.deepcopy(valid)
-    invalid_guard["payload"]["guard_profile_id"] = "missing"
+    invalid_guard["payload"]["canonical_descriptor_configuration"]["guard_profile_id"] = "missing"
     _layer5_error(
         lambda: _successor_layer5(base, [invalid_guard]),
         invalid_guard,
@@ -2691,7 +2749,7 @@ def test_successor_layer5_add_error_quadruples():
         {},
     )
     missing = _layer5_add(reaction, "new_lights")
-    missing["payload"]["guard_profile_id"] = "absent"
+    missing["payload"]["canonical_descriptor_configuration"]["guard_profile_id"] = "absent"
     _layer5_error(
         lambda: _successor_layer5(base, [missing]),
         missing,
@@ -2749,7 +2807,7 @@ def test_successor_layer5_add_preview_change_summary():
     ) == ("layer5", "guard_profile", "fresh_profile", "add")
     assert {"field_path": "/subject/room_id", "old": None, "new": "living"} in change["fields"]
     assert {
-        "field_path": "/bindings/0/capability_id",
+        "field_path": "/bindings/0/capability/capability_id",
         "old": None,
         "new": "occupancy",
     } in change["fields"]
@@ -2780,7 +2838,7 @@ def test_successor_guard_profile_replace_and_remove_use_exact_fingerprint():
     archive = json.loads(base.records[3].definition_bytes)
     guard = archive["guard_profiles"][0]
     fingerprint = object_definition_fingerprint("guard_profile", guard)
-    changed = copy.deepcopy(guard["definition"])
+    changed = encode_layer5_definition("guard_profile", guard)
     edit = {
         "owner_layer": "layer5",
         "object_kind": "guard_profile",
@@ -2791,7 +2849,7 @@ def test_successor_guard_profile_replace_and_remove_use_exact_fingerprint():
     }
     request, candidate = _successor_layer5(base, [edit])
     updated = json.loads(candidate.records[3].definition_bytes)
-    assert updated["guard_profiles"][0]["definition"] == changed
+    assert encode_layer5_definition("guard_profile", updated["guard_profiles"][0]) == changed
     assert request["edits"][0]["expected_fingerprint"] == fingerprint
     stale = {**edit, "expected_fingerprint": "stale"}
     _layer5_error(
@@ -2822,7 +2880,7 @@ def test_unreferenced_guard_profile_can_move_to_another_staged_room():
     original_guard = next(
         edit for edit in source["edits"] if edit["object_kind"] == "guard_profile"
     )
-    source["edits"].append({**copy.deepcopy(original_guard), "object_id": "spare_guard"})
+    source["edits"].append(_layer5_add(original_guard, "spare_guard"))
     source["edits"].append(
         {
             "owner_layer": "layer2",
@@ -2847,7 +2905,7 @@ def test_unreferenced_guard_profile_can_move_to_another_staged_room():
     guard = next(
         item for item in archive["guard_profiles"] if item["guard_profile_id"] == "spare_guard"
     )
-    moved_guard = copy.deepcopy(guard["definition"])
+    moved_guard = encode_layer5_definition("guard_profile", guard)
     moved_guard["subject"] = {"scope": "room", "room_id": "other"}
     edits = [
         {
@@ -2871,7 +2929,7 @@ def test_unreferenced_guard_profile_can_move_to_another_staged_room():
 def test_guard_profile_removal_keeps_another_profile_and_its_reaction():
     source = _routine_change_set()
     guard = next(edit for edit in source["edits"] if edit["object_kind"] == "guard_profile")
-    source["edits"].append({**copy.deepcopy(guard), "object_id": "a_spare"})
+    source["edits"].append(_layer5_add(guard, "a_spare"))
     source["edits"].sort(
         key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
     )
@@ -2912,7 +2970,7 @@ def test_guard_profile_removal_keeps_another_profile_and_its_reaction():
 def test_guard_profile_id_can_equal_reaction_id_during_reaction_replace():
     source = _routine_change_set()
     guard = next(edit for edit in source["edits"] if edit["object_kind"] == "guard_profile")
-    source["edits"].append({**copy.deepcopy(guard), "object_id": "living_lights"})
+    source["edits"].append(_layer5_add(guard, "living_lights"))
     source["edits"].sort(
         key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
     )
@@ -4156,7 +4214,7 @@ def test_guard_profile_restage_detects_drift_but_allows_replacement():
             "object_id": profile["guard_profile_id"],
             "operation": "replace",
             "expected_fingerprint": object_definition_fingerprint("guard_profile", profile),
-            "payload": profile["definition"],
+            "payload": encode_layer5_definition("guard_profile", profile),
         }
         staging.restage_routine_reactions(
             base.records[3],

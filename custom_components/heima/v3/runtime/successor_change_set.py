@@ -22,6 +22,7 @@ from .change_set_staging import (
 )
 from .core_formula_bootstrap import build_initial_core_unit_registry
 from .layer2_definition_json import encode_layer2_definition
+from .layer5_definition_json import encode_layer5_definition
 from .object_definition_fingerprint import object_definition_fingerprint
 from .object_diff import object_diff
 from .person_staging import Person
@@ -209,21 +210,11 @@ def decode_successor_change_set(
             before_layer5 = (
                 {}
                 if previous_layer5 is None
-                else cast(
-                    dict[str, object],
-                    previous_layer5["configuration" if kind == "reaction" else "definition"],
-                )
+                else encode_layer5_definition(cast(str, kind), previous_layer5)
             )
-            if previous_layer5 is not None and kind == "reaction":
-                before_layer5 = {
-                    **before_layer5,
-                    "display_name": previous_layer5.get("display_name"),
-                }
             if operation == "rename":
                 before_layer5 = {"display_name": before_layer5["display_name"]}
             payload = {} if operation == "remove" else cast(dict[str, object], raw["payload"])
-            if kind == "reaction" and operation == "replace" and "display_name" not in payload:
-                payload = {**payload, "display_name": None}
             changes.append(object_diff(layer, kind, object_id, operation, before_layer5, payload))
             continue
         inventory = cast(

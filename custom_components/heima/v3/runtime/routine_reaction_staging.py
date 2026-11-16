@@ -13,6 +13,7 @@ from ..contracts.location import Location
 from ..contracts.timing import LearnedWindow, Window
 from ..storage.read_composed_generation import StoredLayerDefinition
 from ..storage.sqlite_composed_generation import StagedLayerRecord, stage_layer_record
+from .layer5_definition_json import decode_layer5_definition, encode_layer5_definition
 from .light_state_translation import light_delay_permission, translate_light_state
 from .reaction_descriptor_labels import SHIPPED_REACTION_LOCALES
 from .reaction_descriptors import ROUTINE_ACTUATION_BUNDLE
@@ -133,6 +134,27 @@ def _guard_bindings(bindings: object, subject: Location, registry: RegistryCandi
         validate_ambient_dark_binding(
             cast(dict[str, object], bindings[0]), "/bindings/0", subject, registry
         )
+
+
+def _definition_failure(kind: str, failure: StagingFailure) -> StagingFailure:
+    """Address public fields after the archive-input validation has run."""
+    path = failure.field_path
+    if path is None:
+        return failure
+    if kind == "reaction" and path.split("/")[1] in _REACTION_FIELDS - {
+        "reaction_descriptor_id",
+        "reaction_descriptor_version",
+        "subject",
+    } | {"minimum_delay_seconds", "seed_delay_seconds"}:
+        path = "/canonical_descriptor_configuration" + path
+    elif kind == "guard_profile" and path.startswith("/bindings/"):
+        parts = path.split("/")
+        if len(parts) > 3 and parts[3] in ("capability_id", "version", "fact_type", "where"):
+            parts.insert(
+                3, "capability" if parts[3] in ("capability_id", "version") else "canonical_binding"
+            )
+            path = "/".join(parts)
+    return StagingFailure(failure.code, path, str(failure), failure.params)
 
 
 @dataclass(frozen=True, slots=True)
@@ -296,6 +318,11 @@ def stage_routine_reactions(
         kind = edit["object_kind"]
         object_id = cast(str, edit["object_id"])
         try:
+            if kind in ("guard_profile", "reaction"):
+                edit = {
+                    **edit,
+                    "payload": decode_layer5_definition(kind, edit["payload"], object_id),
+                }
             if kind == "guard_profile":
                 row = _record(edit["payload"], _PROFILE_FIELDS, "Guard profile", "")
                 subject = _room(row["subject"], "Guard profile subject", "/subject")
@@ -318,7 +345,9 @@ def stage_routine_reactions(
             elif kind == "reaction":
                 reactions.append(edit)
         except StagingFailure as failure:
-            raise failure.bind("layer5", cast(str, kind), object_id) from failure
+            raise _definition_failure(cast(str, kind), failure).bind(
+                "layer5", cast(str, kind), object_id
+            ) from failure
     definitions: list[dict[str, object]] = []
     for edit in reactions:
         reaction_id = cast(str, edit["object_id"])
@@ -524,7 +553,9 @@ def stage_routine_reactions(
             definition["display_name"] = display_name
             definitions.append(definition)
         except StagingFailure as failure:
-            raise failure.bind("layer5", "reaction", reaction_id) from failure
+            raise _definition_failure("reaction", failure).bind(
+                "layer5", "reaction", reaction_id
+            ) from failure
     validate_routine_catalog_names(definitions, registry, labels)
     archive = {
         "layer": "layer5",
@@ -641,7 +672,7 @@ def restage_routine_reactions(
                 "object_kind": "guard_profile",
                 "object_id": profile["guard_profile_id"],
                 "payload": profile_replacements.get(profile["guard_profile_id"], {}).get(
-                    "payload", profile["definition"]
+                    "payload", encode_layer5_definition("guard_profile", profile)
                 ),
             }
         )
@@ -681,7 +712,7 @@ def restage_routine_reactions(
             continue
         rename = renames.get(definition["reaction_id"])
         payload = replacements.get(definition["reaction_id"], {}).get(
-            "payload", definition["configuration"]
+            "payload", encode_layer5_definition("reaction", definition)
         )
         name = (
             cast(dict[str, object], rename["payload"])["display_name"]
@@ -732,7 +763,7 @@ def restage_routine_reactions(
                 if profile_edit is not None and (
                     failure.params.get("reference_kind") == "guard_profile"
                     or failure.code == "conflict"
-                    and failure.field_path == "/guard_profile_id"
+                    and failure.field_path == "/canonical_descriptor_configuration/guard_profile_id"
                 ):
                     raise StagingFailure(failure.code, None, str(failure), failure.params).bind(
                         "layer5", "guard_profile", profile_id

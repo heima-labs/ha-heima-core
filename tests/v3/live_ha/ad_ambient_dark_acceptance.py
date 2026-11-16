@@ -185,6 +185,17 @@ async def scenario(args, session, connect):
     applied = await admin.cmd("heima/v3/change_set/apply", change_set=args["change_set"],
                               impact_fingerprint=preview["impact_fingerprint"],
                               operation_id=args["operation_id"])
+    profile = (await admin.cmd("heima/v3/objects/get", object_kind="guard_profile",
+                               object_id="lab_occupancy"))["object"]["definition"]
+    reaction_definition = (await admin.cmd("heima/v3/objects/get", object_kind="reaction",
+                                         object_id="lab_entry_on"))["object"]["definition"]
+    assert set(profile) == {"guard_profile_id", "subject", "bindings"}
+    assert set(profile["bindings"][0]) == {"capability", "canonical_binding"}
+    assert set(reaction_definition) == {"reaction_id", "reaction_descriptor_id",
+        "reaction_descriptor_version", "relation_profile", "subject",
+        "canonical_descriptor_configuration", "display_name"}
+    assert reaction_definition["relation_profile"] is None
+    assert "trigger" in reaction_definition["canonical_descriptor_configuration"]
     reaction = "heima_v3_automation_lab_entry_on"
     entity = await admin.wait(lambda: admin.entity(reaction), "Reaction entity")
     if entity.get("disabled_by") is not None:

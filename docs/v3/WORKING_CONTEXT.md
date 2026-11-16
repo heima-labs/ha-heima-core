@@ -32,79 +32,60 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   5,492 V3 tests, Node 34, all blocking gates and both isolated lab sequences
   passed. C-08 selected mutants: 78 checked, 72 killed, 6 equivalent/message-only.
   See `testing/AD_R1_DEFINITION_EVIDENCE.md`.
+- AD-r2 verified (2026-11-16): Layer-5 editable definitions use CA4-193 JSON;
+  5,498 V3 tests, Node 34, all blocking gates and isolated HA acceptance passed.
+  C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
+  `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — AD-r1 done (2026-11-15)
+## Current slice — AD-r2 done (2026-11-16)
 
-Planning HEAD `d222e1ed` checked. AD (CA4-192 `ambient_dark`) implemented by
-Claude (Codex override): closed guard-capability module, canonical guard binding
-list, admission veto (`action_guard_active`, `failed_guard_capabilities`), Devices
-`lx` Sensor and hysteresis Fusion shapes, initial core units (`deg`, `lx`, `rad`),
-quantitative Sensor decode at restart/successor, consumer impact, panel forms
-("Act only when dark" binding). Decisions D-AD-1..3 (implementation choices, for
-developer review). 5,478 V3 tests, Node 34, Ruff, mypy (320), economy (guard
-ratchet 688 → 691, trust-boundary discriminators), diff passed; CA4-192 coverage
-S1–S9, S11, S12 (S10 has no shading/quiet_hours code). Isolated lab 18823 passed
-S1–S4; mutmut 31/27 killed, 4 equivalent. See `testing/AD_AMBIENT_DARK_EVIDENCE.md`.
-Open item (not in plan): live HA core Sun Sensors are not wired (observer location
-not captured in change-set snapshots; `solar_pair_admission` unused), so the admin
-path cannot stage a solar-elevation `ambient_dark` (or `solar_incidence`) yet.
+Planning HEAD `25e6f517` checked; its two unrelated untracked files were untouched.
+AD-r2 implements CA4-193/S9,S11–S13 for Layer 5. Guard Profile public
+payload/read definition is `{guard_profile_id, subject, bindings}`, each binding
+`{capability, canonical_binding}`. Reaction public definition has its own id,
+descriptor id/version, `relation_profile`, subject, descriptor configuration and
+`display_name`; trigger, bundle, guard reference and timing are nested inside
+`canonical_descriptor_configuration`. The same image drives `add`/`replace`,
+`objects/get`, `expected_fingerprint` and diff pointers. `rename` retains its
+single-field payload. Existing Layer-5 archives and durable schemas are unchanged.
 
-I7 interrupted state (unchanged): install plan given in chat — HA backup plus file
-copy of V2 `custom_components/heima/`, `.storage/heima_*`, `core.config_entries`,
-`core.entity_registry`, `core.device_registry`; remove the V2 entry, scrub the
-registry, archive `.storage/heima_*`, restart; deploy V3 from `git archive`
-(tracked files only: the worktree has untracked V2 dirs
-`custom_components/heima/{runtime,entities}`); restart, add the entry, guided
-first start. Rollback: full HA backup, or targeted restore with HA stopped.
-Findings: V2 and V3 share domain `heima`; V3 stores only `heima_v3.sqlite3`; no
-`async_unload_entry`. V2 kitchen = `room_smart_lighting_assist` (on when lux dim)
-+ `room_vacancy_lighting_off` (120 s, `light.cucina`, `light.cucina_finestra_cucina`);
-motion source `binary_sensor.browser_mod_a1a5bb60_f9d7def1`. The kitchen needs a
-lux Sensor (`lx`) and a `below` hysteresis in Devices for `ambient_dark`.
-Decisions (developer, 2026-11-15): Q1 offline read-only audit script on a copy
-of `heima_v3.sqlite3` inside I7, mini-spec approval before code; L8 §14.1 after
-I8. Q3 V3 Persons bind only existing HA users and Persons; create none.
-AD review (developer, 2026-11-15): D-AD-1 fixed (guard bindings carry only the
-FactRef; `occupancy` pass value lives in the guard contract; stored archives with
-`pass_value` no longer restage — no backward compatibility); restart unit decode
-in two passes (`archived_state_source_units`); D-AD-3 dropped (it is L0 §4.7).
-D-AD-2 open: Devices payloads must be the complete typed definition (L8 §6.2), but
-the JSON encoding of union-typed fields is unspecified; affects the I6 mapping
-Sensor and physical Fusion shapes too. Closed by CA4-193 (planning `beeb8a5e`):
-payload = canonical definition = owning dataclass field for field (L1 canonical
-JSON, all fields, `null`), union members tagged `kind` = snake_case dataclass
-name, `objects/get` in the same encoding.
-CA4-193 D4 (planning `8b1b83bf`): the definition is the administrator-authored
-part of the owning dataclass (own id included; generation id/index, fingerprint,
-staging actor/instant, compiled plans excluded); guard binding
-`{capability, canonical_binding}`; reaction descriptor fields inside
-`canonical_descriptor_configuration`.
-Codex is unblocked (2026-11-15): Codex implements again; Claude reviews.
-Next: AD-r2, then the I7 audit mini-spec; home install only after "ok, procedi".
+Changed: `runtime/layer5_definition_json.py`, Layer-5 staging/restaging, object
+fingerprint/websocket and successor diff; panel forms/locales/bundle, fixtures,
+lab scripts, tests, economy ratchet, CA4 reconciliation and evidence. Full V3
+gates passed: 5,498 Python tests, Ruff format/check, mypy 322 files, economy,
+diff and CA4-193 coverage. Node 34/34. CA4-192 remains green in the full suite.
+C-08: exact error tuple/fuzz tests cover Layer-5 boundary; selected fingerprint
+mutants 22, 21 killed, one equivalent type-only `cast`. The isolated HA V3 lab
+passed first-start preview/apply, `objects/get` definitions, ambient-dark S1–S4
+and restart; it restored config and revoked credentials. No home installation.
+See `testing/AD_R2_DEFINITION_EVIDENCE.md`. No AD-r2 spec question or new
+implementation decision. Guard ratchet 701 → 704 for three JSON trust-boundary
+checks.
 
-AD-r1 changed the Layer-2 JSON codec, change-set decoder, successor diff and
-fingerprint, object websocket, panel forms/bundle, fixtures and lab scripts.
-Full V3 gates passed (5,492 Python tests, Ruff format/check, mypy 321 files,
-economy, diff); Node 34 passed. S3 guided sequence and AD ambient-dark
-acceptance passed in the isolated HA V3 lab; config restored and temporary
-credentials revoked. C-08: 78 selected mutants, 72 killed, 6 equivalent or
-message-only. No open AD-r1 spec question or decision. CA4-193/S9,S11–S13
-remain for AD-r2; CA4-192/S10 requires shading/quiet_hours kinds. Exact next
-action: start AD-r2 in a new session with `v3-slice-start`. See
-`testing/AD_R1_DEFINITION_EVIDENCE.md`. Preserve unrelated
-`docs/assets/heima-avatar-kit/`.
+I7 remains the next slice. Its approved Q1 is an offline read-only audit of a
+copy of `heima_v3.sqlite3`; draft its mini-spec for developer approval before
+code. Home install still requires explicit "ok, procedi". Prior I7 plan: full
+HA backup plus copy of V2 `custom_components/heima/`, `.storage/heima_*`,
+`core.config_entries`, `core.entity_registry`, `core.device_registry`; remove V2
+entry, scrub registry, archive V2 storage, restart; deploy tracked V3 from
+`git archive`, restart, add entry and run guided first start. Rollback with full
+backup or targeted restore while HA is stopped. V2/V3 share domain `heima`;
+V3 stores only `heima_v3.sqlite3` and has no `async_unload_entry`. Kitchen
+parity needs a lux Sensor and `below` hysteresis for `ambient_dark`; Q3 binds
+V3 Persons to existing HA users/Persons only. The live solar-elevation Sensor
+wiring remains an open item outside AD-r2. CA4-192/S10 still awaits the shading
+and `quiet_hours.v1` kinds. Preserve unrelated `docs/assets/heima-avatar-kit/`.
+Exact next action: begin I7 audit mini-spec in a new chat with `v3-slice-start`.
 
-Spec digest (AD-r1, CA4-193, L8 §6.2): payload `add`/`replace` = canonical
-definition = `objects/get` definition = owning spec dataclass (L2 `Sensor`,
-`FusionRule`, `Actuator`, `Room`, `Opening`, `Person`), field for field under
-L1 §3 shared canonical JSON (RFC 8785): every field present, `null` for absent
-optional, missing/extra field = StagingError with RFC 6901 `field_path`; nested
-dataclass = field object; tuple = array; set = array in contract order; mapping
-= string-keyed object. Union-of-dataclasses member (`Sensor.binding`,
-`Sensor.interpretation`, `FusionRule.strategy`, `FusionRule.stability`) adds
-`kind` = snake_case dataclass name; `None` stays `null`; unknown/missing `kind`
-rejected. `expected_fingerprint` = SHA-256 of that JSON. Layer-2 archive
-(`$type/$fields`) unchanged. Scenarios CA4-193/S1–S8, S10 (S9, S11–S13 in AD-r2).
+Spec digest (AD-r2, CA4-193, L8 §6.2; L5 §§3.2,4.2): public Layer-5
+`add`/`replace` payload = `objects/get` definition = SHA-256 fingerprint image
+under L1 canonical JSON, all administrator-authored fields and null optionals
+present; missing/extra fields produce RFC 6901 `field_path`. Guard Profile has
+own id, subject and canonical-order binding objects. Direct Reaction has own id,
+descriptor id/version, null relation profile, subject, descriptor configuration
+and display name. Descriptor-owned fields stay nested. Generation ids/indexes,
+compiled plan, definition fingerprint, actor and instant are excluded. `rename`
+uses only `{display_name}`. Runtime archive coding is unchanged.
 
 ## Previous slice — CF done (2026-11-14)
 

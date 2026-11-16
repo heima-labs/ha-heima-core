@@ -1,0 +1,11 @@
+# AD-r2 Layer-5 editable definitions (CA4-193)
+
+- Planning HEAD `25e6f517` checked before code; implementation parent `8271f9d4`. Scope: CA4-193/S9,S11–S13, Layer 5 §§3.2/4.2 and Layer 8 §6.2.
+- `add`/`replace`, `objects/get`, expected fingerprints and successor diffs use the same administrator-authored Guard Profile/Reaction JSON. Guard bindings have `{capability, canonical_binding}`; descriptor fields are nested in `canonical_descriptor_configuration`. `rename` remains `{display_name}`.
+- The Layer-5 archive still stores flat binding and Reaction configuration fields with compiled plan metadata. Durable SQLite schemas and public HA entities, services and IDs did not change.
+- Tagged tests: S9 on Reaction rename; S11 on object query and flat-binding rejection; S12 on object query, unchanged replace/fingerprint and nested diff path; S13 on four staging-assigned fields. Existing Layer-5 error tables and pointer fuzz assert typed boundaries. The full suite also covers CA4-192.
+- V3 gate: 5,498 Python tests passed; Ruff format/check, mypy (322 files), economy, diff check and CA4-193 coverage passed. Node: 34 passed; panel bundle rebuilt.
+- Economy guard ratchet 701 → 704 for three exact JSON trust-boundary checks in the Layer-5 decoder. No new unimported production module.
+- C-08: typed staging-error paths used exact `(code, field_path, params, edit identity)` checks and payload pointer fuzz, so mutmut is excluded there. One selected `mutmut run` on `object_definition_fingerprint`: 22 mutants, 21 killed, one surviving `cast(dict[str, object], ...)` → `cast(None, ...)` (runtime-equivalent type hint). Shape-only adapter and panel wiring use behavioral tests under P-14.
+- Isolated HA V3 lab on port 18823: first-start preview/apply and `objects/get` Guard Profile/Reaction shape assertions passed. After restart, daylight and unavailable lux blocked the routine, 5 lx admitted it, and the light stayed on after lux rose to 400; two `ambient_dark` blocks, one admission. The lab restored config byte for byte and revoked temporary credentials. No home installation was touched.
+- No AD-r2 spec gap or new implementation decision. CA4-192/S10 remains outside this slice because shading and `quiet_hours.v1` are absent. The previously recorded live solar Sensor wiring gap also remains outside this slice.

@@ -24,12 +24,12 @@ export const PHYSICAL_EVIDENCE = 'physical_evidence.weighted_evidence';
 export const formVariants = Object.freeze({sensor: ['numeric'], fusion_rule: ['hysteresis']});
 
 export function ambientDarkBinding(subject) {
-  return {capability_id: 'ambient_dark', version: '1', fact_type: '',
-    where: {scope: 'room', room_id: subject?.room_id ?? ''}};
+  return {capability: {capability_id: 'ambient_dark', version: '1'},
+    canonical_binding: {fact_type: '', where: {scope: 'room', room_id: subject?.room_id ?? ''}}};
 }
 
 export function addAmbientDark(payload) {
-  if (payload.bindings.some(binding => binding.capability_id === 'ambient_dark')) return payload;
+  if (payload.bindings.some(binding => binding.capability.capability_id === 'ambient_dark')) return payload;
   const result = structuredClone(payload);
   result.bindings.unshift(ambientDarkBinding(result.subject));
   return result;
@@ -81,21 +81,26 @@ export function newPayload(kind, descriptor, variant = null) {
       produces: 'occupancy.physical', where: room, stability: null,
     };
     case 'person': return {ha_person_id: '', household_role: 'resident', ha_user_id: null};
-    case 'guard_profile': return {subject: room, bindings: [{capability_id: 'occupancy',
-      version: '1', fact_type: 'occupancy', where: {scope: 'casa', room_id: null}}]};
+    case 'guard_profile': return {guard_profile_id: '', subject: room, bindings: [
+      {capability: {capability_id: 'occupancy', version: '1'},
+        canonical_binding: {fact_type: 'occupancy', where: {scope: 'casa', room_id: null}}}]};
     case 'reaction':
       if (!descriptor) return null;
       return {
+        reaction_id: '',
         reaction_descriptor_id: descriptor.reaction_descriptor_id,
         reaction_descriptor_version: descriptor.version,
+        relation_profile: null,
         display_name: null,
         subject: room,
+        canonical_descriptor_configuration: {
         trigger: {kind: 'state_transition', fact_type: 'occupancy', where: structuredClone(room),
           from_value: 'absent', to_value: 'present'},
         canonical_envelope: structuredClone(descriptor.permitted_direct_envelope),
         bundle: [{actuator_id: '', controlled_channel: 'on_off',
           action_intent: descriptor.legal_action_intents[0], parameters: {power: true}}],
         guard_profile_id: '', timing_path_id: null, maximum_delay_seconds: null,
+        },
       };
     default: return null;
   }
@@ -118,24 +123,8 @@ export function unwrap(value) {
 }
 
 export function savedPayload(kind, definition) {
-  if (ownerLayer(kind) === 'layer2') return unwrap(definition);
+  if (ownerLayer(kind) === 'layer2' || kind === 'reaction' || kind === 'guard_profile') return unwrap(definition);
   const fields = definition?.$fields || definition;
-  if (kind === 'reaction' || kind === 'guard_profile') {
-    const config = kind === 'reaction' ? definition.configuration : (definition.definition ?? definition);
-    const starter = newPayload(kind, kind === 'reaction' ? {
-      reaction_descriptor_id: config.reaction_descriptor_id,
-      version: config.reaction_descriptor_version,
-      permitted_direct_envelope: config.canonical_envelope,
-      legal_action_intents: [config.bundle[0]?.action_intent],
-    } : null);
-    const payload = Object.fromEntries(Object.keys(starter).filter(key =>
-      Object.hasOwn(config, key)).map(key => [key, structuredClone(config[key])]));
-    if (kind === 'reaction') for (const key of ['minimum_delay_seconds', 'seed_delay_seconds']) {
-      if (Object.hasOwn(config, key)) payload[key] = config[key];
-    }
-    if (kind === 'reaction') payload.display_name = definition.display_name ?? null;
-    return payload;
-  }
   const row = unwrap(fields);
   if (kind === 'room' || kind === 'person') return row;
   if (kind === 'sensor' && row.sensor_input.unit_contract) return {
@@ -194,7 +183,8 @@ export function reactionRenameEdit(current, name) {
 }
 
 export function objectIdFor(kind, payload, requestedId = '') {
-  return identityField[kind] ? payload[identityField[kind]] : requestedId;
+  return identityField[kind] ? payload[identityField[kind]]
+    : kind === 'reaction' ? payload.reaction_id : kind === 'guard_profile' ? payload.guard_profile_id : requestedId;
 }
 
 export function setPayloadField(payload, path, raw) {
@@ -253,20 +243,21 @@ export function setPayloadField(payload, path, raw) {
     if (raw === 'casa') parent.room_id = null;
     else if (raw === 'room' && parent.room_id === null) parent.room_id = '';
   }
-  if (parts[0] === 'subject' && result.trigger) {
-    result.trigger.where = structuredClone(result.subject);
+  if (parts[0] === 'subject' && result.canonical_descriptor_configuration?.trigger) {
+    result.canonical_descriptor_configuration.trigger.where = structuredClone(result.subject);
   }
-  if (path === '/timing_path_id') {
+  if (path === '/canonical_descriptor_configuration/timing_path_id') {
+    const config = result.canonical_descriptor_configuration;
     if (raw) {
-      result.minimum_delay_seconds ??= null;
-      result.seed_delay_seconds ??= null;
-      result.trigger.from_value = 'present';
-      result.trigger.to_value = 'absent';
+      config.minimum_delay_seconds ??= null;
+      config.seed_delay_seconds ??= null;
+      config.trigger.from_value = 'present';
+      config.trigger.to_value = 'absent';
     } else {
-      result.timing_path_id = null;
-      delete result.minimum_delay_seconds;
-      delete result.seed_delay_seconds;
-      result.maximum_delay_seconds = null;
+      config.timing_path_id = null;
+      delete config.minimum_delay_seconds;
+      delete config.seed_delay_seconds;
+      config.maximum_delay_seconds = null;
     }
   }
   return result;
