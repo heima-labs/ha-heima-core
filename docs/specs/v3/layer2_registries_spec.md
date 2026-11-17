@@ -507,10 +507,15 @@ rejected (`conflict`), and the `fusion_id` `casa_occupancy` is reserved for the 
   so a second dwell would only add to theirs (§5.6). The administrator may edit
   this `stability` on the generated rule and nothing else; a commit that changes the inputs keeps
   the edited `stability`.
-- **No input.** With no Room producer, no casa evidence Sensor and no Person, the core generates no
-  rule; it keeps the `occupancy.physical` claim at casa and emits one `available=False` state fact
-  with a diagnostic at activation, as the untracked household presence producer does (§2.8.1), with
-  `core_producer_id="layer2.casa_occupancy.no_input"`, `implementation_version="1"`.
+- **No confirming input.** The core generates the rule only when its derived true weights sum to at
+  least `true_threshold` (§2.4): at least one Room producer, one `immediate` casa evidence Sensor, or
+  enough independent corroborating weight. Otherwise (no input at all, only Person inputs, or one
+  corroborating casa Sensor with Person inputs below the threshold) the house can never read
+  occupied, so the core generates no rule; it keeps the `occupancy.physical` claim at casa and emits
+  one `available=False` state fact at activation, as the untracked household presence producer does
+  (§2.8.1), with `core_producer_id="layer2.casa_occupancy.no_input"`, `implementation_version="1"`.
+  Its diagnostic names the inputs that exist but cannot confirm occupancy, or states that there is
+  no input.
 - **Fingerprint and impact.** The generated rule's fingerprint is the ordinary `FusionRule` one over
   its derived inputs, bindings and `stability`. Adding or removing a Room producer, a casa evidence
   Sensor or a Person changes it; the impact is the ordinary producer change for every consumer of
@@ -2802,8 +2807,9 @@ this layer.
   `True` in the same cycle, an exterior Room included; the house reads `False` only when every
   available input reads `False`; phones alone never produce `True` but keep the house from reading
   `False`; one corroborating casa Sensor alone cannot produce `True`, two independent ones can; a
-  Room without a producer is excluded with a diagnostic; a house with no input produces
-  `available=False` with a diagnostic; an administrator-authored casa `occupancy.physical` rule or
+  Room without a producer is excluded with a diagnostic; a house with no input, or with
+  only inputs that cannot reach the true threshold (only Person inputs, one corroborating casa
+  Sensor), produces `available=False` with a diagnostic naming them; an administrator-authored casa `occupancy.physical` rule or
   the `fusion_id` `casa_occupancy` is rejected; adding a Room producer changes the generated
   fingerprint and keeps an edited `stability`.
   A new evidence sensor is added through a binding with no formula-code change. A low-confidence sole
