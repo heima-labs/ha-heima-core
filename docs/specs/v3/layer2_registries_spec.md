@@ -500,8 +500,9 @@ rejected (`conflict`), and the `fusion_id` `casa_occupancy` is reserved for the 
   registered admission and correlation group: `primary` with `true_weight=1` when `immediate`,
   `supporting` with `true_weight=0.5` when `corroborating`, so two independent corroborating
   groups confirm and one cannot. Person evidence is `supporting` with
-  `true_weight=1/(2*P)` for `P` person inputs: all phones together stay below `0.5`, so they never
-  make the house occupied without a physical reading, and the rule needs no true confirmation dwell.
+  `true_weight=1/(2*P+1)` for `P` person inputs: all phones together stay strictly below `0.5`, so
+  they never help reach the true threshold, not even with one corroborating casa Sensor. They only
+  keep the house from reading empty, and the rule needs no true confirmation dwell.
 - **Stability.** Default `Stability(to_true=None, to_false=None,
   unavailable_grace=Window(seconds=300))`. Room inputs are already stabilized by their own rules,
   so a second dwell would only add to theirs (§5.6). The administrator may edit
