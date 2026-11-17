@@ -1,7 +1,10 @@
 """Closed, presentation-free edit staging error at the Layer-8 boundary."""
 
+import logging
 from dataclasses import dataclass, field
 from typing import Literal
+
+_LOGGER = logging.getLogger(__name__)
 
 type StagingErrorCode = Literal[
     "required",
@@ -86,6 +89,16 @@ class StagingFailure(ValueError):
     def as_error(self) -> StagingError:
         if self.owner_layer is None or self.object_kind is None or self.object_id is None:
             raise RuntimeError("Staging failure lacks its edit identity")
+        # The reason stays server-side; only the closed StagingError crosses to Layer 8.
+        _LOGGER.debug(
+            "Staging rejected %s %s %s at %s: %s (%s)",
+            self.owner_layer,
+            self.object_kind,
+            self.object_id,
+            self.field_path,
+            self.code,
+            self,
+        )
         return StagingError(
             self.owner_layer,
             self.object_kind,

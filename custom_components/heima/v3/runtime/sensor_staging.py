@@ -294,7 +294,11 @@ def _physical_evidence(sensor: SensorDefinition, *, core_person: bool) -> None:
     if not reserved:
         if sensor.physical_evidence_admission is not None or sensor.correlation_group is not None:
             raise StagingFailure(
-                "invalid_value", None, "Non-evidence Sensor cannot declare physical evidence policy"
+                "invalid_value",
+                "/physical_evidence_admission"
+                if sensor.physical_evidence_admission is not None
+                else "/correlation_group",
+                "Non-evidence Sensor cannot declare physical evidence policy",
             )
         return
     if len(parts) != 4 or parts[3] != sensor.sensor_id or "." in sensor.sensor_id:

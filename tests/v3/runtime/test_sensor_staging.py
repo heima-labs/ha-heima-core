@@ -32,6 +32,7 @@ from custom_components.heima.v3.runtime.sensor_staging import (
     SensorDefinition,
     stage_sensor_candidates,
 )
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
 from custom_components.heima.v3.runtime.zone_staging import Zone, stage_zones
 from tests.v3.support.sensor_staging import build_rooms as _rooms
@@ -542,16 +543,27 @@ def test_household_person_evidence_is_reserved_for_core_derivation():
         _stage(sensor)
 
 
-def test_nonphysical_sensor_cannot_claim_evidence_policy():
+@pytest.mark.parametrize(
+    ("admission", "group", "path"),
+    [
+        ("immediate", "bridge", "/physical_evidence_admission"),
+        ("immediate", None, "/physical_evidence_admission"),
+        (None, "bridge", "/correlation_group"),
+    ],
+)
+def test_nonphysical_sensor_cannot_claim_evidence_policy(
+    admission: str | None, group: str | None, path: str
+):
     sensor = SensorDefinition(
         _mapped(),
         Location("casa"),
         "light.enabled",
-        physical_evidence_admission="immediate",
-        correlation_group="bridge",
+        physical_evidence_admission=admission,  # type: ignore[arg-type]
+        correlation_group=group,
     )
-    with pytest.raises(ValueError, match="Non-evidence"):
+    with pytest.raises(StagingFailure, match="Non-evidence") as captured:
         _stage(sensor)
+    assert (captured.value.code, captured.value.field_path) == ("invalid_value", path)
 
 
 def test_age_gate_and_numeric_bounds_are_checked_at_staging():

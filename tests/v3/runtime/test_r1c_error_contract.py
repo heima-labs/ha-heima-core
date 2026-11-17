@@ -170,7 +170,13 @@ def _evidence(sensor_id="pir", **changes):
         (
             lambda: stage(_sensor(physical_evidence_admission="immediate")),
             "invalid_value",
-            None,
+            "/physical_evidence_admission",
+            "sensor-a",
+        ),
+        (
+            lambda: stage(_sensor(correlation_group="bridge")),
+            "invalid_value",
+            "/correlation_group",
             "sensor-a",
         ),
         (

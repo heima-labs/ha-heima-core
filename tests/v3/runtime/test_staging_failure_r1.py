@@ -192,3 +192,19 @@ def test_r1_validator_has_no_untyped_value_error(name):
         and node.exc.func.id == "ValueError"
     ]
     assert untyped == []
+
+
+def test_as_error_logs_the_internal_reason_at_debug_only(caplog) -> None:
+    failure = StagingFailure("invalid_value", "/unit", "Unit must be lx").bind(
+        "layer2", "sensor", "lux_cucina"
+    )
+    with caplog.at_level("DEBUG", logger="custom_components.heima.v3.runtime.staging_error"):
+        error = failure.as_error()
+    assert error.as_dict()["params"] == {}
+    assert "Unit must be lx" not in str(error.as_dict())
+    assert [(record.levelname, record.getMessage()) for record in caplog.records] == [
+        (
+            "DEBUG",
+            "Staging rejected layer2 sensor lux_cucina at /unit: invalid_value (Unit must be lx)",
+        )
+    ]
