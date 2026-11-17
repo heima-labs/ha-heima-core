@@ -427,6 +427,21 @@ dataclass. L'archivio Layer-2 (`$type/$fields`, Layer 0) non cambia. Implementa 
 - **Accettazione:** una settimana di funzionamento senza errori di runtime; la Reaction della cucina
   si comporta come in V2 o meglio; fatti e provenienza verificati con gli script di audit.
 
+### After I7 — admin form usability (developer decision 2026-11-17, mandatory)
+
+The I7 home configuration showed that the panel forms are too hard to use. Do both items right
+after I7 is accepted, before I8 work starts, unless the developer reorders them explicitly.
+
+1. **Implement L8 §6.5 configuration suggestions (CA4-107)** as specified: Rooms from HA areas,
+   Sensors from Layer 2 §3.4 discovery candidates, device siblings, the Person `ha_user_id` from the
+   linked HA user, and their use in the §11 first start. Decided in the spec; not implemented
+   (excluded from I6 above).
+2. **Open a new CA4 on L8 form presentation** (not in the spec today): closed vocabularies as
+   choice widgets instead of free text; HA references (`ha_person_id`, `entity_id`, areas) chosen
+   from HA registries; purpose templates that prefill or hide technical fields (unit contract,
+   reliability, correlation group, recovery role). Also fix the `unknown_reference` error without
+   `reference_kind` on the Person form and audit `StagingFailure` paths without a field.
+
 ### I8. Notifiche minime (Layer 6)
 
 Richiesta di consenso al residente, avviso di proposta da rivedere, salute di Heima. Spec e
