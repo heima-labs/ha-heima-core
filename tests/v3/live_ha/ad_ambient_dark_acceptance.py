@@ -16,7 +16,7 @@ from tests.v3.live_ha import lab_session
 from tests.v3.live_ha.i3_prepare_composition import change_set as i3_change_set
 from tests.v3.live_ha.i4i_acceptance import _layer5, _reaction_generation, _routine
 
-ROOM = {"scope": "room", "room_id": "lab_room"}
+ROOM = {"scope": "room", "room_id": "lab_room", "zone_id": None, "room_ids": None}
 OPERATION = "heima-v3-ad-first-start"
 
 
@@ -164,7 +164,12 @@ def first_start_change_set(person_id: str, resident_user_id: str) -> dict[str, A
                         "capability_id": "occupancy",
                         "version": "1",
                         "fact_type": "occupancy",
-                        "where": {"scope": "casa", "room_id": None},
+                        "where": {
+                            "scope": "casa",
+                            "room_id": None,
+                            "zone_id": None,
+                            "room_ids": None,
+                        },
                     },
                 ],
             },

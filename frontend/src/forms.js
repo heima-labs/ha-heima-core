@@ -29,7 +29,8 @@ export const formVariants = Object.freeze({sensor: ['numeric'], fusion_rule: ['h
 
 export function ambientDarkBinding(subject) {
   return {capability: {capability_id: 'ambient_dark', version: '1'},
-    canonical_binding: {fact_type: '', where: {scope: 'room', room_id: subject?.room_id ?? ''}}};
+    canonical_binding: {fact_type: '', where: {scope: 'room', room_id: subject?.room_id ?? '',
+      zone_id: null, room_ids: null}}};
 }
 
 export function addAmbientDark(payload) {
@@ -90,7 +91,8 @@ export function newPayload(kind, descriptor, variant = null) {
     case 'person': return {ha_person_id: '', household_role: 'resident', ha_user_id: null};
     case 'guard_profile': return {guard_profile_id: '', subject: room, bindings: [
       {capability: {capability_id: 'occupancy', version: '1'},
-        canonical_binding: {fact_type: 'occupancy', where: {scope: 'casa', room_id: null}}}]};
+        canonical_binding: {fact_type: 'occupancy', where: {scope: 'casa', room_id: null,
+          zone_id: null, room_ids: null}}}]};
     case 'reaction':
       if (!descriptor) return null;
       return {

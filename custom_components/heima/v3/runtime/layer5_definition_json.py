@@ -41,11 +41,49 @@ def _record(value: object, expected: frozenset[str], path: str) -> dict[str, obj
     return row
 
 
+_LOCATION_FIELDS = frozenset({"scope", "room_id", "zone_id", "room_ids"})
+
+
+def _public_location(value: object) -> dict[str, object]:
+    """Project an archived Location onto the complete `Location` field object (CA4-193)."""
+    row = cast(dict[str, object], value)
+    return {
+        "scope": row["scope"],
+        "room_id": row.get("room_id"),
+        "zone_id": row.get("zone_id"),
+        "room_ids": None,
+    }
+
+
+def _archive_location(value: object, path: str) -> dict[str, object]:
+    """Decode the complete `Location` field object into the archive's single-key form."""
+    row = _record(value, _LOCATION_FIELDS, path)
+    if row["room_ids"] is not None:
+        raise StagingFailure(
+            "unsupported", f"{path}/room_ids", "Layer-5 Location names one place, not a room set"
+        )
+    if row["scope"] == "zone":
+        if row["room_id"] is not None:
+            raise StagingFailure("invalid_value", f"{path}/room_id", "Zone Location has no Room")
+        return {"scope": row["scope"], "zone_id": row["zone_id"]}
+    if row["zone_id"] is not None:
+        raise StagingFailure("invalid_value", f"{path}/zone_id", "Location names no Zone")
+    return {"scope": row["scope"], "room_id": row["room_id"]}
+
+
 def _binding_from_archive(binding: dict[str, object]) -> dict[str, object]:
     return {
         "capability": {"capability_id": binding["capability_id"], "version": binding["version"]},
-        "canonical_binding": {"fact_type": binding["fact_type"], "where": binding["where"]},
+        "canonical_binding": {
+            "fact_type": binding["fact_type"],
+            "where": _public_location(binding["where"]),
+        },
     }
+
+
+def _public_trigger(value: object) -> object:
+    row = cast(dict[str, object], value)  # archived routine trigger: always a state transition
+    return {**row, "where": _public_location(row["where"])}
 
 
 def encode_layer5_definition(kind: str, item: dict[str, object]) -> dict[str, object]:
@@ -54,7 +92,7 @@ def encode_layer5_definition(kind: str, item: dict[str, object]) -> dict[str, ob
         definition = cast(dict[str, object], item["definition"])
         return {
             "guard_profile_id": item["guard_profile_id"],
-            "subject": definition["subject"],
+            "subject": _public_location(definition["subject"]),
             "bindings": [
                 _binding_from_archive(cast(dict[str, object], binding))
                 for binding in cast(list[object], definition["bindings"])
@@ -66,9 +104,9 @@ def encode_layer5_definition(kind: str, item: dict[str, object]) -> dict[str, ob
         "reaction_descriptor_id": config["reaction_descriptor_id"],
         "reaction_descriptor_version": config["reaction_descriptor_version"],
         "relation_profile": None,
-        "subject": config["subject"],
+        "subject": _public_location(config["subject"]),
         "canonical_descriptor_configuration": {
-            key: value
+            key: _public_trigger(value) if key == "trigger" else value
             for key, value in config.items()
             if key not in ("reaction_descriptor_id", "reaction_descriptor_version", "subject")
         },
@@ -96,8 +134,9 @@ def decode_layer5_definition(kind: str, value: object, object_id: str) -> dict[s
                 frozenset({"fact_type", "where"}),
                 path + "/canonical_binding",
             )
-            bindings.append({**capability, **fact})
-        return {"subject": row["subject"], "bindings": bindings}
+            where = _archive_location(fact["where"], path + "/canonical_binding/where")
+            bindings.append({**capability, **fact, "where": where})
+        return {"subject": _archive_location(row["subject"], "/subject"), "bindings": bindings}
     row = _record(value, _REACTION_FIELDS, "")
     if row["reaction_id"] != object_id:
         raise StagingFailure("conflict", "/reaction_id", "Definition id differs from edit")
@@ -119,10 +158,21 @@ def decode_layer5_definition(kind: str, value: object, object_id: str) -> dict[s
         else frozenset()
     )
     _record(config_row, fields, "/canonical_descriptor_configuration")
+    trigger = config_row["trigger"]
+    if type(trigger) is dict and "where" in trigger:
+        config_row = {
+            **config_row,
+            "trigger": {
+                **cast(dict[str, object], trigger),
+                "where": _archive_location(
+                    trigger["where"], "/canonical_descriptor_configuration/trigger/where"
+                ),
+            },
+        }
     return {
         "reaction_descriptor_id": row["reaction_descriptor_id"],
         "reaction_descriptor_version": row["reaction_descriptor_version"],
-        "subject": row["subject"],
+        "subject": _archive_location(row["subject"], "/subject"),
         **config_row,
         "display_name": row["display_name"],
     }

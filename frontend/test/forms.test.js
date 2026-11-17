@@ -272,7 +272,7 @@ test('Layer-2 unions switch between spec tagged dataclass JSON variants', () => 
   guard.subject.room_id = 'kitchen';
   const added = addAmbientDark(guard);
   assert.deepEqual(added.bindings.map(binding => binding.capability.capability_id), ['ambient_dark', 'occupancy']);
-  assert.deepEqual(added.bindings[0].canonical_binding.where, {scope: 'room', room_id: 'kitchen'});
+  assert.deepEqual(added.bindings[0].canonical_binding.where, {scope: 'room', room_id: 'kitchen', zone_id: null, room_ids: null});
   assert.equal(guard.bindings.length, 1);
   assert.equal(addAmbientDark(added), added);
   assert.deepEqual(savedPayload('guard_profile', added).bindings, added.bindings);

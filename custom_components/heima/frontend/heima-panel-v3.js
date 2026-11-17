@@ -1099,7 +1099,12 @@ var le = "numeric.hysteresis_condition.v1", Et = "physical_evidence.weighted_evi
 function jt(n) {
   return {
     capability: { capability_id: "ambient_dark", version: "1" },
-    canonical_binding: { fact_type: "", where: { scope: "room", room_id: n?.room_id ?? "" } }
+    canonical_binding: { fact_type: "", where: {
+      scope: "room",
+      room_id: n?.room_id ?? "",
+      zone_id: null,
+      room_ids: null
+    } }
   };
 }
 function Be(n) {
@@ -1199,7 +1204,12 @@ function L(n, e, t = null) {
       return { guard_profile_id: "", subject: i, bindings: [
         {
           capability: { capability_id: "occupancy", version: "1" },
-          canonical_binding: { fact_type: "occupancy", where: { scope: "casa", room_id: null } }
+          canonical_binding: { fact_type: "occupancy", where: {
+            scope: "casa",
+            room_id: null,
+            zone_id: null,
+            room_ids: null
+          } }
         }
       ] };
     case "reaction":

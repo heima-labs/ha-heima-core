@@ -389,7 +389,7 @@ def _routine_change_set(*, member_count=1, power=False, maximum=None):
     change_set = _physical_room_and_casa_change_set()
     actuator = next(item for item in change_set["edits"] if item["object_id"] == "lamp")
     actuator["payload"]["hold_duration"] = {"seconds": 1800}
-    subject = {"scope": "room", "room_id": "living"}
+    subject = {"scope": "room", "room_id": "living", "zone_id": None, "room_ids": None}
     change_set["edits"].extend(
         (
             {
@@ -403,7 +403,12 @@ def _routine_change_set(*, member_count=1, power=False, maximum=None):
                                 "capability_id": "occupancy",
                                 "version": "1",
                                 "fact_type": "occupancy",
-                                "where": {"scope": "casa", "room_id": None},
+                                "where": {
+                                    "scope": "casa",
+                                    "room_id": None,
+                                    "zone_id": None,
+                                    "room_ids": None,
+                                },
                             }
                         ],
                     },
@@ -501,7 +506,7 @@ def test_guard_profile_flat_binding_is_rejected_at_its_definition_path():
         "capability_id": "occupancy",
         "version": "1",
         "fact_type": "occupancy",
-        "where": {"scope": "casa", "room_id": None},
+        "where": {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None},
     }
     _assert_staging_failure(
         lambda: _stage_routine(request),

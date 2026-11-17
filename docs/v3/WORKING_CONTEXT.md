@@ -62,6 +62,9 @@ checked as `on`/`off`; L5 CA4-168 requires canonical JSON `true`/`false`. Fixed;
 Panel labels (2026-11-17): 23 form-starter fields rendered without a caption
 (L8 §12); en/it `field.*` labels added, Node test checks every starter key; bundle
 rebuilt. Node 35, 5,609 V3 tests and all gates pass.
+Panel/backend contract (2026-11-17): Layer-5 definitions use the full CA4-193
+`Location` field object; a pytest contract test now stages panel-built payloads
+end to end. See `testing/I7_PANEL_CONTRACT_EVIDENCE.md`. 5,624 V3 tests, Node 37.
 
 No new spec decision or open spec question arose. Exact next action: I7 home
 install awaits explicit approval.

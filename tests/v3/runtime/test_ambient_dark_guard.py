@@ -44,9 +44,9 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
 from tests.v3.support import registry_solar_candidate as solar
 from tests.v3.support.no_bus_control import NoBusControlIngress
 
-LIVING = {"scope": "room", "room_id": "living"}
-CASA = {"scope": "casa", "room_id": None}
-KITCHEN = {"scope": "room", "room_id": "kitchen"}
+LIVING = {"scope": "room", "room_id": "living", "zone_id": None, "room_ids": None}
+CASA = {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None}
+KITCHEN = {"scope": "room", "room_id": "kitchen", "zone_id": None, "room_ids": None}
 
 
 def _location_spec(where):
@@ -402,7 +402,7 @@ SUN_BINDING = {
     "capability_id": "ambient_dark",
     "version": "1",
     "fact_type": "external.sun_dark",
-    "where": CASA,
+    "where": {"scope": "casa", "room_id": None},  # archive form (direct binding validation)
 }
 
 
@@ -539,7 +539,7 @@ def test_non_room_subject_is_rejected():
     preview = _stage(_dark_change_set())
     with pytest.raises(StagingFailure, match="Room subject"):
         validate_ambient_dark_binding(
-            _dark_binding("living_dark", LIVING),
+            _dark_binding("living_dark", {"scope": "room", "room_id": "living"}),
             "/bindings/0",
             Location("casa"),
             preview.registry,
@@ -907,7 +907,7 @@ def test_zone_location_rule_is_membership_exact(subject, zone_id, accepted):
         "capability_id": "ambient_dark",
         "version": "1",
         "fact_type": "room_signal.dark",
-        "where": {"scope": "zone", "zone_id": zone_id},
+        "where": {"scope": "zone", "zone_id": zone_id},  # archive form
     }
 
     def call():

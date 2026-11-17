@@ -2029,7 +2029,12 @@ async def test_guard_profile_replace_appends_new_fingerprint_generation(tmp_path
             if p["guard_profile_id"] == "spare_guard"
         )
         changed = encode_layer5_definition("guard_profile", profile)
-        changed["subject"] = {"scope": "room", "room_id": "other"}
+        changed["subject"] = {
+            "scope": "room",
+            "room_id": "other",
+            "zone_id": None,
+            "room_ids": None,
+        }
         edit = {
             "owner_layer": "layer5",
             "object_kind": "guard_profile",
@@ -2906,7 +2911,12 @@ def test_unreferenced_guard_profile_can_move_to_another_staged_room():
         item for item in archive["guard_profiles"] if item["guard_profile_id"] == "spare_guard"
     )
     moved_guard = encode_layer5_definition("guard_profile", guard)
-    moved_guard["subject"] = {"scope": "room", "room_id": "other"}
+    moved_guard["subject"] = {
+        "scope": "room",
+        "room_id": "other",
+        "zone_id": None,
+        "room_ids": None,
+    }
     edits = [
         {
             "owner_layer": "layer5",

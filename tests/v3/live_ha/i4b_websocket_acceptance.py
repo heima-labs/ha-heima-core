@@ -50,7 +50,7 @@ def candidate() -> dict[str, object]:
     requested = change_set()
     actuator = next(item for item in requested["edits"] if item["object_id"] == "lab_light")
     actuator["payload"]["hold_duration"] = {"seconds": 1800}
-    room = {"scope": "room", "room_id": "lab_room"}
+    room = {"scope": "room", "room_id": "lab_room", "zone_id": None, "room_ids": None}
     profile = {
         **edit(
             "guard_profile",
@@ -63,7 +63,12 @@ def candidate() -> dict[str, object]:
                         "capability": {"capability_id": "occupancy", "version": "1"},
                         "canonical_binding": {
                             "fact_type": "occupancy",
-                            "where": {"scope": "casa", "room_id": None},
+                            "where": {
+                                "scope": "casa",
+                                "room_id": None,
+                                "zone_id": None,
+                                "room_ids": None,
+                            },
                         },
                     }
                 ],
