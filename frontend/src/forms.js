@@ -115,6 +115,17 @@ export function newPayload(kind, descriptor, variant = null) {
   }
 }
 
+// Identity fields are read-only only at the top of their own form; a reference to another
+// object (for example a Reaction's `guard_profile_id`) stays editable.
+const IDENTITY_FIELDS = Object.freeze(['reaction_id', 'guard_profile_id',
+  'reaction_descriptor_id', 'reaction_descriptor_version']);
+
+export function isReadonlyField(path, currentKind = null) {
+  const key = path.slice(path.lastIndexOf('/') + 1);
+  if (path === `/${key}` && IDENTITY_FIELDS.includes(key)) return true;
+  return path === '/display_name' && currentKind === 'reaction';
+}
+
 // Stability delays are typed Windows on the wire (CA4-193); the form edits plain seconds.
 export function wirePayload(kind, payload) {
   const stability = payload?.stability;

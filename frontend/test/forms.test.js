@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   changeSet, fieldErrors, topErrors, foreignError, renderedPointers, setPayloadField, commonGeneration,
   reactionRenameEdit, savedPayload, savedEdit, unwrap, formVariants, addAmbientDark,
-  HYSTERESIS, PHYSICAL_EVIDENCE, wirePayload} from '../src/forms.js';
+  HYSTERESIS, PHYSICAL_EVIDENCE, wirePayload, isReadonlyField} from '../src/forms.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 
@@ -304,4 +304,14 @@ test('stability delays are sent as typed windows', () => {
   const window = setPayloadField(newPayload('fusion_rule'), '/stability/kind', 'window');
   assert.deepEqual(wirePayload('fusion_rule', window), window);
   assert.equal(savedEdit(saved, 'remove').payload, null);
+});
+
+test('only top-level identity fields are read-only', () => {
+  assert.equal(isReadonlyField('/guard_profile_id'), true);
+  assert.equal(isReadonlyField('/reaction_id'), true);
+  assert.equal(isReadonlyField('/reaction_descriptor_version'), true);
+  assert.equal(isReadonlyField('/canonical_descriptor_configuration/guard_profile_id'), false);
+  assert.equal(isReadonlyField('/display_name', 'reaction'), true);
+  assert.equal(isReadonlyField('/display_name', 'sensor'), false);
+  assert.equal(isReadonlyField('/display_name'), false);
 });

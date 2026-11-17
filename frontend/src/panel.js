@@ -5,6 +5,7 @@ import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
 import {formKinds, formVariants, addAmbientDark, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, foreignError, setPayloadField, numericNullableFields, commonGeneration,
+  isReadonlyField,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId} from './change-set.js';
@@ -608,9 +609,7 @@ class HeimaV3Panel extends LitElement {
       <legend>${this._t(`field.${key}`)}</legend>${this._renderErrors(path)}
       ${this._renderFields(value, path)}</fieldset>`;
     return html`<label>${this._t(`field.${key}`)}
-      ${key === 'reaction_id' || key === 'guard_profile_id' ||
-          key === 'reaction_descriptor_id' || key === 'reaction_descriptor_version' ||
-          (key === 'display_name' && this._draft?.current?.object_kind === 'reaction')
+      ${isReadonlyField(path, this._draft?.current?.object_kind)
         ? html`<input .value=${value === null ? '' : String(value)} readonly>`
         : key === 'action_intent' ? html`<select .value=${value}
           @change=${event => this._setField(path, event.target.value)}>
