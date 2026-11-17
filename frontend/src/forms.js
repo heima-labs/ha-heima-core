@@ -113,9 +113,20 @@ export function newPayload(kind, descriptor, variant = null) {
   }
 }
 
+// Stability delays are typed Windows on the wire (CA4-193); the form edits plain seconds.
+export function wirePayload(kind, payload) {
+  const stability = payload?.stability;
+  if (kind !== 'fusion_rule' || stability?.kind !== 'stability') return payload;
+  const result = structuredClone(payload);
+  for (const key of ['to_true', 'to_false', 'unavailable_grace']) {
+    if (typeof stability[key] === 'number') result.stability[key] = {seconds: stability[key]};
+  }
+  return result;
+}
+
 export function makeEdit(kind, objectId, payload) {
   return {owner_layer: ownerLayer(kind), object_kind: kind, object_id: objectId,
-    operation: 'add', expected_fingerprint: null, payload};
+    operation: 'add', expected_fingerprint: null, payload: wirePayload(kind, payload)};
 }
 
 export function unwrap(value) {
@@ -180,7 +191,7 @@ export function savedPayload(kind, definition) {
 export function savedEdit(current, operation, payload = null) {
   return {owner_layer: ownerLayer(current.object_kind), object_kind: current.object_kind,
     object_id: current.object_id, operation, expected_fingerprint: current.fingerprint,
-    payload: operation === 'remove' ? null : payload};
+    payload: operation === 'remove' ? null : wirePayload(current.object_kind, payload)};
 }
 
 export function reactionRenameEdit(current, name) {

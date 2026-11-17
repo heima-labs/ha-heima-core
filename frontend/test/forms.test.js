@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   changeSet, fieldErrors, topErrors, foreignError, renderedPointers, setPayloadField, commonGeneration,
   reactionRenameEdit, savedPayload, savedEdit, unwrap, formVariants, addAmbientDark,
-  HYSTERESIS, PHYSICAL_EVIDENCE} from '../src/forms.js';
+  HYSTERESIS, PHYSICAL_EVIDENCE, wirePayload} from '../src/forms.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 
@@ -288,4 +288,20 @@ test('clearing evidence policy text restores null', () => {
     .physical_evidence_admission, null);
   assert.equal(setPayloadField(motion, '/physical_evidence_admission', 'corroborating')
     .physical_evidence_admission, 'corroborating');
+});
+
+test('stability delays are sent as typed windows', () => {
+  let fusion = setPayloadField(newPayload('fusion_rule'), '/stability/kind', 'stability');
+  fusion = setPayloadField(fusion, '/stability/to_false', '1');
+  assert.equal(fusion.stability.to_false, 1);
+  const edit = makeEdit('fusion_rule', 'cucina_physical', fusion);
+  assert.deepEqual(edit.payload.stability,
+    {kind: 'stability', to_true: null, to_false: {seconds: 1}, unavailable_grace: null});
+  assert.equal(fusion.stability.to_false, 1);
+  const saved = {object_kind: 'fusion_rule', object_id: 'cucina_physical', fingerprint: 'f'};
+  const kept = {...fusion, stability: {...fusion.stability, to_true: {seconds: 2}}};
+  assert.deepEqual(savedEdit(saved, 'replace', kept).payload.stability.to_true, {seconds: 2});
+  const window = setPayloadField(newPayload('fusion_rule'), '/stability/kind', 'window');
+  assert.deepEqual(wirePayload('fusion_rule', window), window);
+  assert.equal(savedEdit(saved, 'remove').payload, null);
 });

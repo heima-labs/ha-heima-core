@@ -586,7 +586,7 @@ class HeimaV3Panel extends LitElement {
       const choices = this._unionKinds(unionPath);
       if (choices.length) return html`<label>${this._t('field.kind')}<select .value=${value}
         @change=${event => this._setField(path, event.target.value)}>
-        ${choices.map(choice => html`<option value=${choice}>${this._t(`kind.${choice}`)}</option>`)}</select>
+        ${choices.map(choice => html`<option value=${choice} ?selected=${choice === value}>${this._t(`kind.${choice}`)}</option>`)}</select>
         ${this._renderErrors(path)}</label>`;
     }
     if (key === 'stability' && value === null && path === '/stability') return html`<label>${this._t('field.stability')}
