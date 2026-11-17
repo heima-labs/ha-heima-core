@@ -15,7 +15,7 @@ Values in `<angle brackets>` are home-specific. Fill them in before step 1.
 
 | Item | Value |
 |---|---|
-| V3 commit to install | `17172525` (or a later accepted commit) on `feat/v3-implementation` |
+| V3 commit to install | `c0e9e1cb` (or a later accepted commit) on `feat/v3-implementation` |
 | Home host / HA config path | `<REMOTE_HOST>` / `<REMOTE_PROD_BASE>` (from the V2 `scripts/.env`) |
 | HA container name | `<HA_CONTAINER>` |
 | Home HA version | `<x>`; the lab runs 2026.6.3 (Python 3.14). Do not install on an older HA. |
