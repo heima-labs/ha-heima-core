@@ -172,7 +172,7 @@ def target_value(step: str = "step", phase: str = "decision") -> dict[str, objec
         "controlled_channel": "power",
         "target_contract_id": "light_state_target_v1" if decision else None,
         "targeted_facets": ["power"] if decision else [],
-        "expected_facets": {"power": "on"} if decision else {},
+        "expected_facets": {"power": "true"} if decision else {},
         "matcher_id": "light_state_v1.power.eq.v1" if decision else None,
         "decision_kind": "dispatched" if decision else None,
         "linked_edge_id": None,
@@ -950,7 +950,7 @@ def test_target_rejects_non_sequence_facets_in_closed_phase() -> None:
 
 def test_target_rejects_extra_expected_facet() -> None:
     value = target_value()
-    value["expected_facets"] = {"power": "on", "extra": "value"}
+    value["expected_facets"] = {"power": "true", "extra": "value"}
     with pytest.raises(ValueError, match="target_phase_fields"):
         v3_audit_offline._typed_value("actuator.target_lifecycle", value, True)
 
@@ -971,6 +971,8 @@ def test_target_accepts_closed_reason_vocabulary(reason: str) -> None:
         {"decision_kind": None},
         {"targeted_facets": []},
         {"expected_facets": {"power": "unknown"}},
+        {"expected_facets": {"power": "on"}},
+        {"expected_facets": {"power": "off"}},
         {"linked_edge_id": "edge"},
         {"close_reason": "observation_break"},
     ],
@@ -1007,7 +1009,7 @@ def test_rejects_invalid_target_value(tmp_path: Path, change: dict[str, object])
     } in result["anomalies"]
 
 
-@pytest.mark.parametrize("power", ["on", "off"])
+@pytest.mark.parametrize("power", ["true", "false"])
 def test_target_decision_power_vocabulary(power: str) -> None:
     value = target_value()
     value["expected_facets"] = {"power": power}
@@ -1021,7 +1023,7 @@ def test_target_decision_power_vocabulary(power: str) -> None:
         ("complete_observation", {"matcher_id": "light_state_v1.power.eq.v1"}),
         ("complete_observation", {"decision_kind": "dispatched"}),
         ("complete_observation", {"targeted_facets": ["power"]}),
-        ("complete_observation", {"expected_facets": {"power": "on"}}),
+        ("complete_observation", {"expected_facets": {"power": "true"}}),
         ("complete_observation", {"close_reason": "observation_break"}),
         ("closed", {"close_reason": None}),
         ("closed", {"linked_edge_id": "edge"}),

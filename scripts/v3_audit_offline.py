@@ -211,7 +211,7 @@ def _typed_value(fact_type: str, value: object, available: bool) -> None:
                 or tuple(value["targeted_facets"]) != ("power",)
                 or not isinstance(value["expected_facets"], Mapping)
                 or set(value["expected_facets"]) != {"power"}
-                or value["expected_facets"]["power"] not in ("on", "off")
+                or value["expected_facets"]["power"] not in ("true", "false")
                 or value["linked_edge_id"] is not None
                 or value["close_reason"] is not None
             ):

@@ -55,9 +55,13 @@ operations do not explain gaps; a failed cross-cycle re-emission has no durable
 trace. The `sqlite_cycle_batch.py` drop branch has no production trigger and
 remains a P-13 candidate for the next drift review, outside I7.
 
-No new spec decision or open spec question arose. Exact next action: developer
-runs the script on a coherent copy from the lab, then I7 home install awaits
-explicit approval.
+I7a-r2 (2026-11-17): the lab run on lab 18824 found decision `expected_facets.power`
+checked as `on`/`off`; L5 CA4-168 requires canonical JSON `true`/`false`. Fixed;
+5,609 V3 tests and all gates pass; lab rerun has 0 anomalies and 19 matched chains
+(`testing/I7A_AUDIT_EVIDENCE.md`). Run the script with `PYTHONPATH=.` from the root.
+
+No new spec decision or open spec question arose. Exact next action: I7 home
+install awaits explicit approval.
 
 Spec digest (I7): L0 §§4.1–4.4 owns committed fact rows, retention and durable
 observation continuity; cycle facts and `CycleCommitMarker` commit atomically.
