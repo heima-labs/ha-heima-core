@@ -141,27 +141,74 @@ Actuators (button **Luce**), one per light:
 | Power recovery policy | `never` | same |
 | Other optional fields | empty | empty |
 
-Fusion `cucina_physical` (room occupancy): input
-`occupancy.evidence.motion.pir_cucina` at room `cucina`; one primary binding at index `0`,
-weights `1/1`, required for false; true/false thresholds `1/1`; produces
-`occupancy.physical` at room `cucina`; stability `to_true` empty, `to_false` `1` s,
-unavailable grace empty. With several kitchen detectors, add one binding per Sensor.
+#### Fusion rules
 
-Fusion `casa_physical` (casa occupancy): produces `occupancy.physical` at `casa` from the
-casa-scope evidence chosen above. For choice (b)/(c), add the core Person evidence
-`occupancy.evidence.person.<ha_person_id>` (corroborating) and a positive `to_true`
-confirmation dwell, as Layer 2 §2.4 requires.
+A Fusion combines Sensor readings into one new fact. Panel field names are in bold.
+**Ingressi** lists the facts read; each **Associazione** (binding) says how much one input
+counts, by its position in **Ingressi** (**Indice ingresso** `0` = first input).
+How the evidence formula decides (`physical_evidence.weighted_evidence`, Layer 2 §5.3):
 
-Fusion `cucina_dark` (button **condizione a soglia (buio)**): inputs `room_signal.illuminance` at
-`cucina` (previous cycle off) and `room_signal.dark` at `cucina` (previous cycle on);
-formula `numeric.hysteresis_condition.v1`, source unit `lx`, direction `below`, entry
-`<on_lx>`, exit `<off_lx>` (exit above entry; the lab used 20/40); produces
-`room_signal.dark` at room `cucina`; stability empty.
+- **true** at once when a `primary` binding of an `immediate` Sensor reads true; otherwise
+  when the sum of **Peso vero** of the inputs reading true reaches **Soglia vero**;
+- **false** only when every input with **Necessario per falso** reads false and the sum of
+  **Peso falso** reaches **Soglia falso**;
+- **Stabilità** then delays the change: **Ritardo verso vero** / **Ritardo verso falso** in
+  seconds (empty = no delay).
+
+**Fusion `cucina_physical` — "is someone in the kitchen?"** (button **Regola Fusion**)
+
+| Field | Value | Meaning |
+|---|---|---|
+| ID Fusion | `cucina_physical` | |
+| Ingressi → 1st | **Tipo di fatto** `occupancy.evidence.motion.pir_cucina`, **Posizione** Room `cucina`, **Leggi il ciclo precedente** off | the kitchen PIR |
+| Strategia → Formula | `physical_evidence.weighted_evidence` (prefilled) | |
+| Associazioni → 1st | **Indice ingresso** `0`, **Ruolo** `primary`, **Peso vero** `1`, **Peso falso** `1`, **Necessario per falso** on | the PIR alone decides |
+| Soglia vero / Soglia falso | `1` / `1` | |
+| Tipo di fatto in uscita | `occupancy.physical` | |
+| Posizione (output) | Room `cucina` | |
+| Stabilità | **Tipo** `Stabilità`; **Ritardo verso vero** empty; **Ritardo verso falso** `1`; **Tolleranza indisponibilità** empty | occupied at once; empty after 1 s of PIR off |
+
+With a second kitchen detector: add it to **Ingressi** (index `1`) and one more
+**Associazione** with **Indice ingresso** `1` and the same values. Both must read off before
+the kitchen is empty.
+
+**Fusion `casa_physical` — "is someone in the house?"** (button **Regola Fusion**). The
+inputs depend on the open choice in §4:
+
+| Field | (a) casa motion Sensor `<id>` | (b) residents' phones (one input per resident) |
+|---|---|---|
+| Ingressi | `occupancy.evidence.motion.<id>`, Posizione **casa** | `occupancy.evidence.person.<ha_person_id>`, Posizione **casa** |
+| Associazione per input | **Ruolo** `primary`, **Peso vero** `1`, **Peso falso** `1`, **Necessario per falso** on | **Ruolo** `supporting`, **Peso vero** `1`, **Peso falso** `1`, **Necessario per falso** on |
+| Soglia vero / Soglia falso | `1` / `1` | `1` / number of residents |
+| Tipo di fatto in uscita / Posizione | `occupancy.physical` / **casa** | same |
+| Stabilità | **Ritardo verso vero** empty, **Ritardo verso falso** `<s>` | **Ritardo verso vero** `120` (required: phone evidence is `corroborating`, Layer 2 §2.4), **Ritardo verso falso** `<s>` |
+
+For (c) put both kinds of inputs in the same Fusion with the bindings above; the motion input
+makes casa `present` at once, the phones keep it `present` when nobody moves. The person
+inputs are core-derived from §4.3: create the People first (§4.3), then this Fusion.
+Not yet exercised in the lab: if the panel rejects a person input, read the debug log line.
+
+**Fusion `cucina_dark` — "is the kitchen dark?"** (button **condizione a soglia (buio)**;
+the inputs and formula are prefilled)
+
+| Field | Value | Meaning |
+|---|---|---|
+| ID Fusion | `cucina_dark` | |
+| Ingressi → 1st | `room_signal.illuminance`, Room `cucina`, **Leggi il ciclo precedente** off | the lux reading |
+| Ingressi → 2nd | `room_signal.dark`, Room `cucina`, **Leggi il ciclo precedente** on | its own previous result |
+| Formula | `numeric.hysteresis_condition.v1` | |
+| Unità sorgente | `lx` | |
+| Direzione | `below` | dark = lux low |
+| Soglia di entrata | `<on_lx>` | becomes dark when lux ≤ this |
+| Soglia di uscita | `<off_lx>`, greater than entry | stops being dark when lux ≥ this (lab: 20 / 40) |
+| Tipo di fatto in uscita / Posizione | `room_signal.dark` / Room `cucina` | |
+| Stabilità | empty | |
 
 Preview all and apply.
 
 ### 4.3 People
 
+For choice (b)/(c), do this before the `casa_physical` Fusion.
 One Person per resident: HA Person ID `<person.…>`, HA user ID `<id>`, role `resident`.
 Preview and apply.
 
