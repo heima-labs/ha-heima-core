@@ -37,7 +37,33 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-194a core-generated casa occupancy (2026-11-17)
+## Current state — I7 installed at home (2026-11-17)
+
+V3 replaced V2 at home on commit `12c7a55d` (planning `71c0665b`). The V3
+database was recreated empty after CA4-194a (the pre-194 Layer-2 archive no
+longer restages; V3-CLEAN-START). Configured from the panel: Room `cucina`,
+kitchen motion and lux Sensors, two lights, kitchen Fusion, dark hysteresis
+Fusion, Persons, guard profiles (entry with `ambient_dark`, switch-off without)
+and three Reactions (entry on; per-light vacancy off, 120 s). Casa occupancy is
+core-generated. Developer smoke test: entering turns the light on, leaving
+turns it off. Still to check (procedure §5): daylight block, return before due,
+manual hold, clean restart (health `degraded` seen during configuration,
+cause not exposed). Then the acceptance week with `scripts/v3_audit_offline.py`
+(procedure §6, `testing/I7_HOME_INSTALL_PROCEDURE.md`).
+
+Home fixes found during configuration, all committed with gates green: panel
+labels, lux starter, error field paths and debug reason log, Stability windows,
+Layer-5 full `Location` plus panel/backend contract test, HA `PersonData`
+layout (`d6b66b47`), editable Reaction guard reference (`12c7a55d`).
+
+Open, in order: C-08 mutmut for CA4-194a (pending); CA4-194b (stability edit of
+generated rules, L8 Devices view) not needed for I7; after I7 acceptance the
+mandatory form-usability work in `DEVELOPMENT_PLAN.md` ("After I7"). Do not
+deploy core changes during the I7 week: a changed core producer makes the
+stored archive fail restage. The lab runs HA 2026.6.3, older than home; align
+it after I7.
+
+## Previous slice — CA4-194a core-generated casa occupancy (2026-11-17)
 
 Done on planning `71c0665b`. Codex wrote the implementation and fixture
 migration and stopped (token limit) before closing; Claude added the missing
