@@ -25,9 +25,18 @@ from .declared_context_staging import (
     stage_declared_context,
 )
 from .formula_registry import CoreFormulaRegistry
-from .fusion_staging import FormulaStrategy, FusionCandidate, FusionRule, stage_fusion_candidates
+from .fusion_staging import (
+    FormulaStrategy,
+    FusionCandidate,
+    FusionRule,
+    stage_fusion_candidates,
+)
 from .numeric_interpretation import CoreUnitConversionRegistry
-from .person_producers import HAPersonSource, PersonProducerPlan, derive_person_producers
+from .person_producers import (
+    HAPersonSource,
+    PersonProducerPlan,
+    derive_person_producers,
+)
 from .person_staging import Person, StagedPersonInventory, stage_persons
 from .producer_staging import (
     CORE_FACT_TYPE_CLAIMS,
@@ -150,7 +159,9 @@ def stage_registry_candidate(
     if solar_required:
         if type(core_unit_registry) is not CoreUnitConversionRegistry:
             raise StagingFailure(
-                "unknown_reference", None, "Solar Formula needs the current core unit registry"
+                "unknown_reference",
+                None,
+                "Solar Formula needs the current core unit registry",
             )
         solar_sensors = core_solar_sensor_definitions(core_unit_registry)
     else:
@@ -173,11 +184,15 @@ def stage_registry_candidate(
         binding = sensor.sensor_input.read.binding
         if type(binding) is not StateReadBinding:
             raise StagingFailure(
-                "invalid_value", "/entity_id", "HA state unit contract needs a state Sensor binding"
+                "invalid_value",
+                "/entity_id",
+                "HA state unit contract needs a state Sensor binding",
             ).bind("layer2", "sensor", sensor.sensor_id)
         if snapshot.sensor_state_units.get(binding.entity_id) != unit.source_unit:
             raise StagingFailure(
-                "conflict", "/entity_id", "Sensor HA source unit differs from candidate snapshot"
+                "conflict",
+                "/entity_id",
+                "Sensor HA source unit differs from candidate snapshot",
             ).bind("layer2", "sensor", sensor.sensor_id)
     fusions = stage_fusion_candidates(
         definitions.fusions,
@@ -213,7 +228,7 @@ def stage_registry_candidate(
     recovery = compose_recovery_generation_handoff(
         generation_id, sensors, actuators.recovery_channels
     )
-    core_household_records = core_household_producer_records(declared, person_producers)
+    core_household_records = core_household_producer_records(declared, person_producers, fusions)
     candidate = object.__new__(RegistryCandidate)
     for field, value in (
         ("generation_id", generation_id),

@@ -21,6 +21,7 @@ def test_empty_candidate_freezes_exact_core_layer2_contracts():
     casa = Location("casa")
     assert inventory == {
         ("presence.household", casa): FactValueContract("boolean"),
+        ("occupancy.physical", casa): FactValueContract("boolean"),
         ("household.guest_stay", casa): _stage().fusions.value_contracts[
             ("household.guest_stay", casa)
         ],
@@ -65,4 +66,4 @@ def test_property_one_staged_sensor_has_one_exact_contract(name):
     assert inventory[(fact_type, Location("room", room_id="living"))] == FactValueContract(
         "boolean"
     )
-    assert len(inventory) == 4
+    assert len(inventory) == 5

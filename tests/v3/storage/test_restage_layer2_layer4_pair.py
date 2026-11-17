@@ -6,6 +6,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from custom_components.heima.v3.runtime.core_formula_bootstrap import build_core_formula_registry
 from custom_components.heima.v3.runtime.semantic_static_candidate import (
     stage_semantic_static_candidate,
 )
@@ -43,6 +44,7 @@ def test_genuine_records_restage_in_dependency_order():
         semantic,
         _snapshot(),
         core_channel_bindings=(),
+        formulas=build_core_formula_registry(),
         core_versions=VERSIONS,
         indirect_contracts=(),
     )
@@ -58,6 +60,7 @@ def test_current_core_upgrade_is_reported_after_lower_restage():
         semantic,
         _snapshot(),
         core_channel_bindings=(),
+        formulas=build_core_formula_registry(),
         core_versions={**VERSIONS, "room_occupancy": 2},
         indirect_contracts=(),
     )
@@ -74,6 +77,7 @@ def test_current_signal_contract_upgrade_is_reported_after_lower_restage():
         _record(stage_layer4_semantic_record("semantic-g1", semantic)),
         _snapshot(),
         core_channel_bindings=(),
+        formulas=build_core_formula_registry(),
         core_versions=VERSIONS,
         indirect_contracts=(replace(signal(), contract_version=2),),
     )
@@ -92,6 +96,7 @@ def test_rejects_missing_lower_claim_before_semantic_restage():
             semantic,
             _snapshot(),
             core_channel_bindings=(),
+            formulas=build_core_formula_registry(),
             core_versions=VERSIONS,
             indirect_contracts=(),
         )
@@ -106,6 +111,7 @@ def test_rejects_corrupt_lower_record_before_semantic_restage():
             semantic,
             _snapshot(),
             core_channel_bindings=(),
+            formulas=build_core_formula_registry(),
             core_versions=VERSIONS,
             indirect_contracts=(),
         )
@@ -121,6 +127,7 @@ def test_definition_order_yields_the_same_restage_identity(reverse):
         semantic,
         _snapshot(),
         core_channel_bindings=(),
+        formulas=build_core_formula_registry(),
         core_versions=VERSIONS,
         indirect_contracts=(),
     )

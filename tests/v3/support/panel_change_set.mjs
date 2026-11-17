@@ -47,10 +47,6 @@ const room = {scope: 'room', room_id: 'cucina', zone_id: null, room_ids: null};
 const casaWhere = {scope: 'casa', room_id: null, zone_id: null, room_ids: null};
 add('fusion_rule', 'cucina_physical', evidence('cucina_physical',
   [['occupancy.evidence.motion.pir_cucina', room]], 'room', {to_false: '1'}, 'primary', 1));
-if (casa === 'motion') add('fusion_rule', 'casa_physical', evidence('casa_physical',
-  [['occupancy.evidence.motion.pir_ingresso', casaWhere]], 'casa', {to_false: '60'}, 'primary', 1));
-else add('fusion_rule', 'casa_physical', evidence('casa_physical',
-  [['occupancy.evidence.person.resident', casaWhere]], 'casa', {to_true: '120', to_false: '60'}, 'supporting', 1));
 
 let dark = fill(newPayload('fusion_rule', null, 'hysteresis'), {'/fusion_id': 'cucina_dark',
   '/inputs/0/fact_type': 'room_signal.illuminance', '/inputs/0/where/room_id': 'cucina',

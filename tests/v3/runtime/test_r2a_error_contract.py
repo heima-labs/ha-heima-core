@@ -633,7 +633,7 @@ def test_every_fusion_payload_mutation_fails_typed_and_bound_to_its_edit():
             assert identity == ("layer2", "fusion_rule", edit["object_id"]), (pointer, name)
         except Exception as error:  # noqa: BLE001 - the guard reports any untyped failure
             pytest.fail(f"untyped {type(error).__name__} at {pointer} ({name}): {error}")
-    assert tried > 400
+    assert tried > 300  # one admin-authored casa Fusion fixture was removed
 
 
 _ZONE = Location("zone", zone_id="ground")

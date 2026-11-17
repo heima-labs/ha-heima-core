@@ -120,12 +120,12 @@ def test_fusion_variable_route_and_semantic_fixed_route_share_one_generation():
 
 
 @settings(max_examples=12, deadline=None)
-@given(st.permutations((0, 1, 2, 3)))
+@given(st.permutations((0, 1, 2, 3, 4)))
 def test_lower_registration_order_does_not_change_claim_coverage(order):
     lower, semantic = staged()
     partial = prepare(lower, semantic)
     registrations = lower_registrations(lower)
-    assert len(registrations) == 4
+    assert len(registrations) == 5
     combined = assemble_composed_semantic_state_generation(
         partial, tuple(registrations[index] for index in order)
     )

@@ -71,6 +71,7 @@ def test_empty_candidate_reserves_three_household_claims_without_activation():
         ("presence.household", Location("casa")),
         ("household.guest_stay", Location("casa")),
         ("household.planned_absence", Location("casa")),
+        ("occupancy.physical", Location("casa")),
     }
     assert candidate.fusions.rules == ()
     assert candidate.recovery.observation_set.generation_id == "g1"
@@ -292,6 +293,7 @@ def test_layer2_impact_bootstrap_and_zero_tracked_presence_handoff():
             ("core", "layer2.household.guest_stay"),
             ("core", "layer2.household.planned_absence"),
             ("core", "layer2.presence_household.untracked"),
+            ("core", "layer2.casa_occupancy.no_input"),
         }
     )
     tracked = _stage(

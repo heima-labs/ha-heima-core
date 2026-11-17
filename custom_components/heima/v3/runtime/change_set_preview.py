@@ -19,7 +19,11 @@ from ..storage.sqlite_composed_generation import (
     stage_layer4_semantic_record,
 )
 from ..storage.sqlite_reaction_governance import RetainedReactionRoots
-from .composed_impact import ComposedImpactEntry, ComposedImpactRecord, stage_composed_impact
+from .composed_impact import (
+    ComposedImpactEntry,
+    ComposedImpactRecord,
+    stage_composed_impact,
+)
 from .composed_semantic_state_generation import (
     assemble_composed_semantic_state_generation,
 )
@@ -94,6 +98,19 @@ def core_occupancy_definitions(
                 Location(rule.where.scope, room_id=rule.where.room_id),
                 (),
                 (SemanticInputBinding("physical", "layer2", rule.produces, rule.where),),
+                (),
+                True,
+            )
+        )
+    if registry.fusions.initial_casa_unavailable_claim is not None:
+        casa = Location("casa")
+        definitions.append(
+            SemanticResolverDefinition(
+                "casa_occupancy:casa",
+                "casa_occupancy",
+                casa,
+                (),
+                (SemanticInputBinding("physical", "layer2", "occupancy.physical", casa),),
                 (),
                 True,
             )

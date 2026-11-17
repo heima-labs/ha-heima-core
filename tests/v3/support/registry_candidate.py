@@ -3,8 +3,15 @@
 from dataclasses import replace
 
 from custom_components.heima.v3.contracts.location import Location
-from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
-from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
+from custom_components.heima.v3.runtime.core_formula_bootstrap import (
+    build_core_formula_registry,
+)
+from custom_components.heima.v3.runtime.declared_context_staging import (
+    GuestStayDefaults,
+)
+from custom_components.heima.v3.runtime.mapping_interpretation import (
+    stage_mapping_interpretation,
+)
 from custom_components.heima.v3.runtime.read_binding_inventory import (
     StagedSensorRead,
     StateReadBinding,
@@ -50,7 +57,7 @@ def stage(definitions=None, snapshot=None, bindings=(), formulas=None):
         build_definitions() if definitions is None else definitions,
         build_snapshot() if snapshot is None else snapshot,
         core_channel_bindings=bindings,
-        formulas=formulas,
+        formulas=build_core_formula_registry() if formulas is None else formulas,
     )
 
 

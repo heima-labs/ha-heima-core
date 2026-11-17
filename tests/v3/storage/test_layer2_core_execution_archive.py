@@ -80,7 +80,7 @@ def test_projection_archives_exact_core_producer_ids_and_restages():
         for record in candidate.core_household_records
     }
     assert execution["core_producers"] == expected
-    assert len(expected) == 3
+    assert len(expected) == 4
     assert all(len(digest) == 64 for digest in expected.values())
     resumed = restage_supported_layer2_archive(archive, SNAPSHOT, core_channel_bindings=())
     assert resumed.definition_bytes == candidate.definition_bytes

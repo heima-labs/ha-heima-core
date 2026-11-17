@@ -63,11 +63,13 @@ def test_core_claim_signatures_are_available_to_exact_consumers():
         "layer2.household.guest_stay",
         "layer2.household.planned_absence",
         "layer2.presence_household.untracked",
+        "layer2.casa_occupancy.no_input",
     }
     assert {key for key in signatures if key[1] == HOUSE} == {
         ("household.guest_stay", HOUSE),
         ("household.planned_absence", HOUSE),
         ("presence.household", HOUSE),
+        ("occupancy.physical", HOUSE),
     }
 
 

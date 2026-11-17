@@ -248,37 +248,7 @@ def _physical_room_and_casa_change_set(*, false_dwell=0.04):
             "display_name": None,
         },
     )
-    casa_fusion = _edit(
-        "fusion_rule",
-        "casa_physical",
-        {
-            **next(
-                item["payload"]
-                for item in change_set["edits"]
-                if item["object_id"] == "living_physical"
-            ),
-            "fusion_id": "casa_physical",
-            "inputs": [
-                {
-                    "fact_type": "occupancy.evidence.motion.casa_motion",
-                    "where": {
-                        "scope": "casa",
-                        "room_id": None,
-                        "zone_id": None,
-                        "room_ids": None,
-                    },
-                    "previous_cycle": False,
-                }
-            ],
-            "where": {
-                "scope": "casa",
-                "room_id": None,
-                "zone_id": None,
-                "room_ids": None,
-            },
-        },
-    )
-    change_set["edits"].extend((casa_sensor, casa_fusion))
+    change_set["edits"].append(casa_sensor)
     change_set["edits"].sort(key=lambda item: (item["object_kind"], item["object_id"]))
     return change_set
 
@@ -305,10 +275,11 @@ def test_physical_room_fusion_stages_exact_semantic_claim():
     )
     preview = stage_first_start_preview(candidate)
     claims = {(claim.fact_type, claim.where.scope) for claim in preview.semantic.state_claims}
-    assert claims == {("occupancy", "room")}
-    assert preview.semantic.resolved_definitions[0].definition.resolver_id == (
-        "room_occupancy:living"
-    )
+    assert claims == {("occupancy", "room"), ("occupancy", "casa")}
+    assert {item.definition.resolver_id for item in preview.semantic.resolved_definitions} == {
+        "room_occupancy:living",
+        "casa_occupancy:casa",
+    }
 
 
 def test_physical_room_fusion_rejects_missing_sensor_input():
@@ -382,7 +353,7 @@ def test_complete_preview_stages_five_layers_and_exact_producer_claims():
     assert preview.impact.base_composed_generation_id is None
     assert preview.impact.entries == ()
     assert preview.producers.manifest.layers == tuple(record.ref for record in preview.records)
-    assert len(preview.producers.composition.state_claims) == 5
+    assert len(preview.producers.composition.state_claims) == 7
 
 
 def _routine_change_set(*, member_count=1, power=False, maximum=None):
@@ -663,7 +634,8 @@ def _replace_pointer(payload, pointer, value):
         parts = pointer.split("/")
         if len(parts) > 3 and parts[3] not in ("capability", "canonical_binding"):
             parts.insert(
-                3, "capability" if parts[3] in ("capability_id", "version") else "canonical_binding"
+                3,
+                "capability" if parts[3] in ("capability_id", "version") else "canonical_binding",
             )
             pointer = "/".join(parts)
     parts = pointer.strip("/").split("/")
@@ -701,7 +673,8 @@ def _assert_staging_failure(action, code, path, params, identity):
         parts = path.split("/")
         if len(parts) > 3 and parts[3] not in ("capability", "canonical_binding"):
             parts.insert(
-                3, "capability" if parts[3] in ("capability_id", "version") else "canonical_binding"
+                3,
+                "capability" if parts[3] in ("capability_id", "version") else "canonical_binding",
             )
             path = "/".join(parts)
     assert (

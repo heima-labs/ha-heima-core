@@ -13,6 +13,7 @@ from .declared_context_staging import (
     declared_context_value_contracts,
 )
 from .fact_consumer_impact import ProducerValueSignature
+from .fusion_staging import FusionCandidate
 from .person_producers import PersonProducerPlan
 
 _GUEST_VERSION = "1"
@@ -72,6 +73,7 @@ def _source_inputs(staged: StagedDeclaredContext, fact_type: str) -> dict[str, l
 def core_household_producer_records(
     staged: StagedDeclaredContext,
     person_plan: PersonProducerPlan,
+    fusions: FusionCandidate | None = None,
 ) -> tuple[CoreHouseholdProducerRecord, ...]:
     """Extract exact core signatures without runtime data or presentation metadata.
 
@@ -114,6 +116,19 @@ def core_household_producer_records(
                     _UNTRACKED_PRESENCE_VERSION,
                     FactValueContract("boolean"),
                     {"tracked_ha_person_ids": []},
+                ),
+            )
+        )
+    if fusions is not None and fusions.initial_casa_unavailable_claim is not None:
+        records.append(
+            _record(
+                "layer2.casa_occupancy.no_input",
+                ("occupancy.physical", house),
+                _signature(
+                    "layer2.casa_occupancy.no_input",
+                    "1",
+                    FactValueContract("boolean"),
+                    {"diagnostics": list(fusions.casa_diagnostics)},
                 ),
             )
         )

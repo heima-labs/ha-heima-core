@@ -79,7 +79,12 @@ def _setup(*, stability=None, sensor_value=True):
         "system",
         WHEN,
     )
-    sensor_claim, fusion_claim = candidate.producers.state_claims
+    sensor_claim = next(
+        claim for claim in candidate.producers.state_claims if claim.fact_type == "sensor.value"
+    )
+    fusion_claim = next(
+        claim for claim in candidate.producers.state_claims if claim.fact_type == "fusion.value"
+    )
     prepared = prepare_state_producer_generation(
         manifest,
         candidate.producers,

@@ -73,6 +73,7 @@ def test_signatures_include_exact_sensor_fusion_and_core_claims():
         ("household.guest_stay", Location("casa")),
         ("household.planned_absence", Location("casa")),
         ("presence.household", Location("casa")),
+        ("occupancy.physical", Location("casa")),
     }
     assert all(
         signature.value_contract == FactValueContract("boolean")

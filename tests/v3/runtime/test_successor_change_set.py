@@ -38,7 +38,9 @@ from custom_components.heima.v3.runtime.change_set_staging import (
 from custom_components.heima.v3.runtime.composed_impact import (
     validate_composed_impact_confirmation,
 )
-from custom_components.heima.v3.runtime.layer5_definition_json import encode_layer5_definition
+from custom_components.heima.v3.runtime.layer5_definition_json import (
+    encode_layer5_definition,
+)
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
 )
@@ -632,7 +634,6 @@ def _preview_after_layer2_removals(base, *targets):
     ("targets", "cause"),
     [
         (("fusion_rule", "living_physical"), "trigger"),
-        (("fusion_rule", "casa_physical"), "guard"),
         (("actuator", "lamp"), "channel:lamp:on_off"),
     ],
 )
@@ -651,13 +652,6 @@ def test_reaction_dependency_index_identifies_exact_breaking_cause(targets, caus
         "breaking",
         cause,
     )
-    if cause == "guard":
-        assert any(
-            entry.consumer_id == "guard_profile:living_occupancy"
-            and entry.classification == "breaking"
-            and entry.cause == "occupancy guard"
-            for entry in preview.impact.entries
-        )
 
 
 def test_reaction_dependency_index_orders_multiple_causes():
@@ -665,7 +659,6 @@ def test_reaction_dependency_index_orders_multiple_causes():
     preview = _preview_after_layer2_removals(
         base,
         ("fusion_rule", "living_physical"),
-        ("fusion_rule", "casa_physical"),
         ("actuator", "lamp"),
     )
     reaction_entry = next(
@@ -674,7 +667,6 @@ def test_reaction_dependency_index_orders_multiple_causes():
     assert reaction_entry.classification == "breaking"
     assert json.loads(reaction_entry.cause) == [
         "channel:lamp:on_off",
-        "guard",
         "trigger",
     ]
 
@@ -863,14 +855,14 @@ def test_breaking_reaction_does_not_exempt_directly_added_reaction_from_validati
     assert caught.value.code == "unknown_reference"
 
 
-def test_breaking_guard_profile_survives_a_direct_reaction_removal():
+def test_generated_casa_guard_profile_survives_a_direct_reaction_removal():
     base = _stage_routine(_routine_change_set())
-    fusion = base.registry.fusions.by_id["casa_physical"]
+    fusion = base.registry.fusions.by_id["living_physical"]
     edits = [
         {
             "owner_layer": "layer2",
             "object_kind": "fusion_rule",
-            "object_id": "casa_physical",
+            "object_id": "living_physical",
             "operation": "remove",
             "expected_fingerprint": object_definition_fingerprint("fusion_rule", fusion),
             "payload": None,
@@ -894,9 +886,10 @@ def test_breaking_guard_profile_survives_a_direct_reaction_removal():
     original = json.loads(base.records[3].definition_bytes)
     assert archive["definitions"] == []
     assert archive["guard_profiles"] == original["guard_profiles"]
-    assert ("guard_profile:living_occupancy", "breaking") in [
-        (item.consumer_id, item.classification) for item in candidate.impact.entries
-    ]
+    assert "casa_occupancy" in candidate.registry.fusions.by_id
+    assert any(
+        item.consumer_id == "guard_profile:living_occupancy" for item in candidate.impact.entries
+    )
 
 
 def test_combined_change_preserves_only_unedited_invalidated_reaction():
@@ -1400,6 +1393,8 @@ def test_reaction_upstream_execution_change_is_semantic_only():
         (entry.layer, entry.consumer_id, entry.classification) for entry in candidate.impact.entries
     } == {
         ("layer4", "room_occupancy:living", "semantic_only"),
+        ("layer4", "casa_occupancy:casa", "semantic_only"),
+        ("layer5", "guard_profile:living_occupancy", "semantic_only"),
         ("layer5", "living_lights", "semantic_only"),
     }
     assert candidate.records[3].definition_bytes == base.records[3].definition_bytes
@@ -2070,7 +2065,10 @@ async def test_guard_profile_replace_appends_new_fingerprint_generation(tmp_path
         )
         assert rows == [
             (0, sha256(canonical_json_bytes(profile["definition"])).hexdigest()),
-            (1, sha256(canonical_json_bytes(archived_profile["definition"])).hexdigest()),
+            (
+                1,
+                sha256(canonical_json_bytes(archived_profile["definition"])).hexdigest(),
+            ),
         ]
         with sqlite3.connect(path) as connection:
             successors = connection.execute(
@@ -3767,6 +3765,7 @@ async def test_first_start_steps_commit_against_each_updated_base(tmp_path):
             decoded = decode_successor_change_set(request, active)
             candidate = stage_change_set_preview(
                 _stage(decoded, with_person=index == 2),
+                active=active,
                 stored_layer5=active.records[3],
                 base_composed_generation_id=base_id,
                 labels=reaction_descriptor_labels(),
@@ -3952,7 +3951,9 @@ def test_unreferenced_room_sensor_fusion_removal_drops_room_occupancy_entity_key
         labels=reaction_descriptor_labels(),
     )
     assert candidate.registry.rooms.room_ids == frozenset()
-    assert not candidate.semantic.state_claims
+    assert {(claim.fact_type, claim.where.scope) for claim in candidate.semantic.state_claims} == {
+        ("occupancy", "casa")
+    }
     assert candidate.impact.entries == ()
 
 

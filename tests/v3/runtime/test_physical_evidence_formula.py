@@ -18,7 +18,9 @@ from custom_components.heima.v3.runtime.formula_registry import (
     StagedFormulaInput,
     evaluate_formula_result,
 )
-from custom_components.heima.v3.runtime.formula_topology_view import freeze_formula_topology
+from custom_components.heima.v3.runtime.formula_topology_view import (
+    freeze_formula_topology,
+)
 from custom_components.heima.v3.runtime.fusion_staging import (
     FactRef,
     FormulaStrategy,
@@ -116,9 +118,11 @@ def test_registered_physical_formula_resolves_exact_sensor_profiles():
     )
     assert plan.output_contract == FactValueContract("boolean")
     casa_rule, casa_compiled, casa_inputs = _binding_case(where=_CASA)
-    assert validate_physical_evidence_binding(
-        casa_rule, casa_rule.strategy, casa_compiled, casa_inputs, _TOPOLOGY
-    ).output_contract == FactValueContract("boolean")
+    with pytest.raises(StagingFailure) as caught:
+        validate_physical_evidence_binding(
+            casa_rule, casa_rule.strategy, casa_compiled, casa_inputs, _TOPOLOGY
+        )
+    assert (caught.value.code, caught.value.field_path) == ("conflict", "/where")
 
 
 _ZONE = Location("zone", zone_id="ground")
@@ -139,7 +143,10 @@ def _renamed(rule, index, fact_type):
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        (lambda rule, inputs: (rule, inputs[:1]), ("conflict", "/configuration/bindings")),
+        (
+            lambda rule, inputs: (rule, inputs[:1]),
+            ("conflict", "/configuration/bindings"),
+        ),
         (
             lambda rule, inputs: (
                 rule,
@@ -174,7 +181,10 @@ def _renamed(rule, index, fact_type):
             lambda rule, inputs: (
                 FusionRule(
                     rule.fusion_id,
-                    (FactRef("occupancy.evidence.motion.wrong", _ROOM), *rule.inputs[1:]),
+                    (
+                        FactRef("occupancy.evidence.motion.wrong", _ROOM),
+                        *rule.inputs[1:],
+                    ),
                     rule.strategy,
                     rule.produces,
                     rule.where,
@@ -199,7 +209,11 @@ def _renamed(rule, index, fact_type):
         (
             lambda rule, inputs: (
                 FusionRule(
-                    rule.fusion_id, rule.inputs, rule.strategy, "occupancy.other", rule.where
+                    rule.fusion_id,
+                    rule.inputs,
+                    rule.strategy,
+                    "occupancy.other",
+                    rule.where,
                 ),
                 inputs,
             ),
@@ -208,23 +222,40 @@ def _renamed(rule, index, fact_type):
         (
             lambda rule, inputs: (
                 FusionRule(
-                    rule.fusion_id, rule.inputs, rule.strategy, rule.produces, _ROOM, rule.stability
+                    rule.fusion_id,
+                    rule.inputs,
+                    rule.strategy,
+                    rule.produces,
+                    _ROOM,
+                    rule.stability,
                 ),
                 inputs,
             ),
             None,
         ),
-        (lambda rule, inputs: (_moved(rule, 1, _CASA), inputs), ("invalid_value", "/inputs/1")),
         (
-            lambda rule, inputs: (_renamed(rule, 1, "occupancy.evidence.motion.s1.x"), inputs),
+            lambda rule, inputs: (_moved(rule, 1, _CASA), inputs),
             ("invalid_value", "/inputs/1"),
         ),
         (
-            lambda rule, inputs: (_renamed(rule, 1, "other.evidence.motion.s1"), inputs),
+            lambda rule, inputs: (
+                _renamed(rule, 1, "occupancy.evidence.motion.s1.x"),
+                inputs,
+            ),
             ("invalid_value", "/inputs/1"),
         ),
         (
-            lambda rule, inputs: (_renamed(rule, 1, "occupancy.other.motion.s1"), inputs),
+            lambda rule, inputs: (
+                _renamed(rule, 1, "other.evidence.motion.s1"),
+                inputs,
+            ),
+            ("invalid_value", "/inputs/1"),
+        ),
+        (
+            lambda rule, inputs: (
+                _renamed(rule, 1, "occupancy.other.motion.s1"),
+                inputs,
+            ),
             ("invalid_value", "/inputs/1"),
         ),
         (
@@ -324,8 +355,14 @@ def _bindings_update(position, **changes):
     ("change", "expected"),
     [
         (lambda item: item.update(extra=1), ("required", "/configuration", {})),
-        (lambda item: item.update(bindings=[]), ("required", "/configuration/bindings", {})),
-        (lambda item: item.update(bindings=[1]), ("required", "/configuration/bindings/0", {})),
+        (
+            lambda item: item.update(bindings=[]),
+            ("required", "/configuration/bindings", {}),
+        ),
+        (
+            lambda item: item.update(bindings=[1]),
+            ("required", "/configuration/bindings/0", {}),
+        ),
         (_bindings_update(1, extra=1), ("required", "/configuration/bindings/1", {})),
         (
             _bindings_update(1, input_index=0),
@@ -343,7 +380,10 @@ def _bindings_update(position, **changes):
             _bindings_update(0, role="observer"),
             ("invalid_value", "/configuration/bindings/0/role", {}),
         ),
-        (_bindings_update(1, role=7), ("invalid_value", "/configuration/bindings/1/role", {})),
+        (
+            _bindings_update(1, role=7),
+            ("invalid_value", "/configuration/bindings/1/role", {}),
+        ),
         (
             _bindings_update(0, required_for_false=1),
             ("invalid_type", "/configuration/bindings/0/required_for_false", {}),
@@ -434,7 +474,11 @@ def _plan(*groups, true_threshold=1.5, false_threshold=1.0, required=()):
         tuple(
             ResolvedPhysicalEvidenceBinding(
                 PhysicalEvidenceBinding(
-                    index, "primary" if index == 0 else "supporting", 1.0, 1.0, group in required
+                    index,
+                    "primary" if index == 0 else "supporting",
+                    1.0,
+                    1.0,
+                    group in required,
                 ),
                 "immediate" if index == 0 else "corroborating",
                 group,
@@ -486,7 +530,9 @@ def test_available_non_boolean_is_formula_contract_violation():
         compute_physical_evidence,
     )
     result = evaluate_formula_result(
-        formula, (_fact("yes"),), ResolvedFormulaPlan(_plan("g", true_threshold=1.0), contract)
+        formula,
+        (_fact("yes"),),
+        ResolvedFormulaPlan(_plan("g", true_threshold=1.0), contract),
     )
     assert not result.available and result.contract_violation
 
@@ -552,9 +598,9 @@ def test_corroborating_group_weight_against_instant_threshold(
         return
     with pytest.raises(StagingFailure) as caught:
         validate()
-    assert (caught.value.code, caught.value.field_path) == (
-        "conflict",
-        "/configuration/true_threshold",
+    assert caught.value.code == "conflict"
+    assert caught.value.field_path == (
+        "/configuration/bindings/1" if weights == (0.6, 0.5) else "/configuration/true_threshold"
     )
 
 
@@ -564,7 +610,10 @@ def test_staged_inputs_must_be_staged_formula_inputs():
         validate_physical_evidence_binding(
             rule, rule.strategy, compiled, (inputs[0], "x"), _TOPOLOGY
         )
-    assert (caught.value.code, caught.value.field_path) == ("conflict", "/configuration/bindings")
+    assert (caught.value.code, caught.value.field_path) == (
+        "conflict",
+        "/configuration/bindings",
+    )
 
 
 @pytest.mark.parametrize(

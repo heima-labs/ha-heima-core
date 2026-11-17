@@ -269,10 +269,8 @@ async def test_restart_restages_manifest_before_exposing_active_generation(
         )
         assert len(restarted.active_composition.semantic.state_claims) == (
             2
-            if change_set is _physical_room_and_casa_change_set
+            if change_set in (_physical_room_and_casa_change_set, _physical_room_change_set)
             else 1
-            if change_set is _physical_room_change_set
-            else 0
         )
     finally:
         await restarted.aclose()

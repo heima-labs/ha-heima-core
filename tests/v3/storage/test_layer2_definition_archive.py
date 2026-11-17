@@ -77,6 +77,7 @@ def test_valid_archive_returns_canonical_immutable_sections():
         "layer2.household.guest_stay",
         "layer2.household.planned_absence",
         "layer2.presence_household.untracked",
+        "layer2.casa_occupancy.no_input",
     }
     assert archive.definitions_bytes != archive.resolved_execution_bytes
 

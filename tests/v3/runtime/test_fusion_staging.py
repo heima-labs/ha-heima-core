@@ -165,6 +165,7 @@ def test_fusion_semantic_fingerprint_changes_with_stability_and_spatial_coverage
 
 def _formulas(*, validator=None, declarer=None, min_inputs=1, version="1"):
     registry = CoreFormulaRegistry()
+    register_physical_evidence_formula(registry)
     registry.register(
         RegisteredFormula(
             "test.formula",
@@ -221,7 +222,11 @@ def test_cooking_heat_fusion_uses_aggregate_id_and_boolean_room_contract():
 def test_cooking_heat_fusion_invalid_identity_or_scope_rejects(fact_type, where):
     input_where = HOUSE if where == HOUSE else LIVING
     rule = _rule(
-        "burners", (FactRef("motion.seen", input_where),), fact_type, where, DirectStrategy()
+        "burners",
+        (FactRef("motion.seen", input_where),),
+        fact_type,
+        where,
+        DirectStrategy(),
     )
     sensors = (_sensor("motion", "motion.seen", input_where),)
     with pytest.raises(ValueError, match="Cooking heat source"):
@@ -403,7 +408,9 @@ def test_registered_physical_evidence_formula_stages_enriched_plan_and_direction
         "contact",
     )
     changed = _stage(
-        rule, sensors=(motion, replace(contact, correlation_group="linked")), formulas=registry
+        rule,
+        sensors=(motion, replace(contact, correlation_group="linked")),
+        formulas=registry,
     )
     assert first.semantic_fingerprints["physical"] != changed.semantic_fingerprints["physical"]
 
@@ -573,7 +580,7 @@ def test_chained_fusion_dag_is_sorted_independent_of_input_order():
             "b": ("b", "c"),
             "c": ("c",),
         }
-        assert len(candidate.producers.state_claims) == 5
+    assert len(candidate.producers.state_claims) == 6  # includes the core casa no-input claim
 
 
 def test_targeted_recompute_closure_deduplicates_diamond_and_excludes_sibling():

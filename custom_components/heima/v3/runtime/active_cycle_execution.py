@@ -12,7 +12,12 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from ..contracts.canonical_json import canonical_json_bytes
-from ..contracts.fact_sources import ControlActor, FactSource, UserActor, control_actor_for_user
+from ..contracts.fact_sources import (
+    ControlActor,
+    FactSource,
+    UserActor,
+    control_actor_for_user,
+)
 from ..contracts.fact_state import FactIdentityKey, state_identity_key
 from ..contracts.house_facts import HouseFact
 from ..contracts.instants import EvidenceInstant, format_instant, parse_instant
@@ -189,6 +194,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     _pending_force_channels: frozenset[FactIdentityKey]
     _pending_force_fusions: frozenset[str]
     _pending_initial_unavailable_presence: bool
+    _pending_initial_unavailable_casa: bool
     _pending_terminals: tuple[PendingTerminal, ...]
     _active_state_horizons: dict[FactIdentityKey, Window]
     _closed: bool
@@ -209,10 +215,21 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             | (
                 {
                     state_identity_key(
-                        config.initial_presence_claim.fact_type, config.initial_presence_claim.where
+                        config.initial_presence_claim.fact_type,
+                        config.initial_presence_claim.where,
                     ): Window(900)
                 }
                 if config.initial_presence_claim is not None
+                else {}
+            )
+            | (
+                {
+                    state_identity_key(
+                        config.initial_casa_claim.fact_type,
+                        config.initial_casa_claim.where,
+                    ): Window(900)
+                }
+                if config.initial_casa_claim is not None
                 else {}
             )
             | {
@@ -556,6 +573,11 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 self._pending_force_channels = frozenset()
             if baseline_target is not None and baseline_target not in batch.pending_seed_keys:
                 claim = self._preview.registry.person_producers.initial_unavailable_claim
+                casa_claim = self._preview.registry.fusions.initial_casa_unavailable_claim
+                if claim is None or baseline_target != state_identity_key(
+                    claim.fact_type, claim.where
+                ):
+                    claim = casa_claim
                 if claim is not None and baseline_target == state_identity_key(
                     claim.fact_type, claim.where
                 ):
@@ -875,6 +897,21 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                     self._preview.registry.person_producers.untracked_resident_ids,
                 )
             self._pending_initial_unavailable_presence = False
+        if deadline is None and self._pending_initial_unavailable_casa:
+            claim = self._preview.registry.fusions.initial_casa_unavailable_claim
+            if claim is not None:
+                port = self._preview.producers.bind(claim, self._read_active)
+                transition = self._coordinator.accept(
+                    lease.state, port, value=None, confidence=None, available=False
+                )
+                if transition is not None:
+                    self._forward_cycle_state(ctx, transition)
+            if self._preview.registry.fusions.casa_diagnostics:
+                _LOGGER.warning(
+                    "Heima V3 casa occupancy diagnostics: %s",
+                    self._preview.registry.fusions.casa_diagnostics,
+                )
+            self._pending_initial_unavailable_casa = False
         fusion = self._fusion
         if fusion is not None:
             reading = lease.tick.comparison.execution_clock
@@ -1042,7 +1079,12 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 ctx, snapshot, evaluation, conflicts, held_keys, delayed_id
             )
             self._record_evaluation(
-                ctx, evaluation, activation_id, admission, admission_codes, failed_actions
+                ctx,
+                evaluation,
+                activation_id,
+                admission,
+                admission_codes,
+                failed_actions,
             )
             if delayed_id is not None:
                 if admission == "admitted":

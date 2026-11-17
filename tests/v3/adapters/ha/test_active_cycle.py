@@ -122,6 +122,7 @@ async def _commit_added_sensor(runtime):
             decoded,
             RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
         ),
+        active=active,
         stored_layer5=active.records[3],
         base_composed_generation_id=base,
         labels=reaction_descriptor_labels(),
@@ -224,6 +225,7 @@ def _replacement_preview(active, kind, changes):
             decoded,
             RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
         ),
+        active=active,
         stored_layer5=active.records[3],
         base_composed_generation_id=request["base_composed_generation_id"],
         labels=reaction_descriptor_labels(),
@@ -336,6 +338,7 @@ async def test_first_tracked_person_keeps_presence_stream_ref_across_swap_and_re
                     {"light.lamp": "Lamp"},
                 ),
             ),
+            active=active,
             stored_layer5=active.records[3],
             base_composed_generation_id=request["base_composed_generation_id"],
             labels=reaction_descriptor_labels(),
@@ -402,6 +405,7 @@ async def _commit_terminal_successor(runtime, edits, operation_id):
             decoded,
             RegistryHASnapshot({}, (), frozenset(), frozenset(), {"light.lamp": "Lamp"}),
         ),
+        active=active,
         stored_layer5=active.records[3],
         base_composed_generation_id=base,
         labels=reaction_descriptor_labels(),
@@ -577,7 +581,7 @@ def test_removed_state_resolver_claim_uses_predecessor_source():
         stage_first_start_change_set(_change_set(), area_names={}, states=_states()),
         labels=reaction_descriptor_labels(),
     )
-    resolver = old.semantic.state_claims[0]
+    resolver = next(claim for claim in old.semantic.state_claims if claim.where.scope == "room")
     key = state_identity_key(resolver.fact_type, resolver.where)
     plan = plan_layer2_cutover(
         old.registry,
@@ -1602,7 +1606,7 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
             scope: [fact["value"] for fact in semantic if fact["where"]["scope"] == scope]
             for scope in ("room", "casa")
         }
-        assert by_scope == {"room": ["present", "absent"], "casa": ["present"]}
+        assert by_scope == {"room": ["present", "absent"], "casa": ["present", "present"]}
         casa_motion.state = "off"
         casa_motion.last_reported = datetime.now(UTC)
         await owner.run_once()
@@ -1619,7 +1623,7 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
             if json.loads(data)["fact"]["fact_type"] == "occupancy"
             and json.loads(data)["fact"]["where"]["scope"] == "casa"
         ]
-        assert [fact["value"] for fact in semantic] == ["present", "absent"]
+        assert [fact["value"] for fact in semantic] == ["present", "present", "absent"]
         episodes = [
             json.loads(data)["fact"]
             for (data,) in rows
@@ -1659,8 +1663,7 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
             "occupancy.return",
         ]
         returned = episodes[-1]["value"]
-        assert returned["value"]["continuity"] == "reconciled_after_gap"
-        assert returned["value"]["last_available_when"] < returned["value"]["observed_at"]
+        assert returned["value"]["continuity"] == "contiguous"
         assert len(returned["episode_key"]) == 64
     finally:
         await owner.aclose()
@@ -1699,9 +1702,15 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
             ).fetchall()
         facts = [(cycle, json.loads(data)["fact"]) for cycle, data in rows]
         physical = [
-            (cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy.physical"
+            (cycle, fact)
+            for cycle, fact in facts
+            if fact["fact_type"] == "occupancy.physical" and fact["where"]["scope"] == "room"
         ]
-        semantic = [(cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy"]
+        semantic = [
+            (cycle, fact)
+            for cycle, fact in facts
+            if fact["fact_type"] == "occupancy" and fact["where"]["scope"] == "room"
+        ]
         assert [fact["value"] for _, fact in physical] == [True]
         assert [fact["value"] for _, fact in semantic] == ["present"]
         assert semantic[0][0] == physical[0][0]
@@ -1715,9 +1724,15 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
             ).fetchall()
         facts = [(cycle, json.loads(data)["fact"]) for cycle, data in rows]
         physical = [
-            (cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy.physical"
+            (cycle, fact)
+            for cycle, fact in facts
+            if fact["fact_type"] == "occupancy.physical" and fact["where"]["scope"] == "room"
         ]
-        semantic = [(cycle, fact) for cycle, fact in facts if fact["fact_type"] == "occupancy"]
+        semantic = [
+            (cycle, fact)
+            for cycle, fact in facts
+            if fact["fact_type"] == "occupancy" and fact["where"]["scope"] == "room"
+        ]
         assert [fact["value"] for _, fact in physical] == [True, False]
         assert [fact["value"] for _, fact in semantic] == ["present", "absent"]
         assert semantic[1][0] == physical[1][0]
@@ -1732,6 +1747,7 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
             fact
             for (data,) in rows
             if (fact := json.loads(data)["fact"])["fact_type"] == "occupancy"
+            and fact["where"]["scope"] == "room"
         ]
         assert [fact["how"]["available"] for fact in semantic] == [True, True, False]
         assert semantic[-1]["value"] is None
@@ -1782,7 +1798,7 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
             intake = connection.execute(
                 "SELECT binding_count, cycle_id FROM process_interruption_closures_v1"
             ).fetchone()
-        assert [kind for kind, _ in records] == ["state"] * 4
+        assert [kind for kind, _ in records] == ["state"] * 6
         assert len(markers) == 3
         assert closure == (markers[0][0], None)
         assert intake == (2, markers[0][0])
@@ -1856,15 +1872,18 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path, m
         facts = [(cycle, json.loads(data)["fact"]) for cycle, _, data in rows]
         assert facts[0][1]["fact_type"].startswith("actuator.channel_state.")
         assert [
-            fact["fact_type"] for _, fact in facts[1:] if fact["fact_type"] != "presence.household"
+            fact["fact_type"]
+            for _, fact in facts[1:]
+            if fact["fact_type"] in ("occupancy.evidence.motion.motion", "occupancy.direct.motion")
         ] == [
             "occupancy.evidence.motion.motion",
             "occupancy.direct.motion",
         ]
         assert len({cycle for cycle, _ in facts}) == 1
-        assert facts[-1][1]["value"] is False
-        assert facts[-1][1]["how"]["source"]["kind"] == "analyzer"
-        assert facts[-1][1]["how"]["source"]["source_id"] == "motion_copy"
+        copied = next(fact for _, fact in facts if fact["fact_type"] == "occupancy.direct.motion")
+        assert copied["value"] is False
+        assert copied["how"]["source"]["kind"] == "analyzer"
+        assert copied["how"]["source"]["source_id"] == "motion_copy"
         states.get("binary_sensor.motion").state = "on"
         states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
         await owner.run_once()
@@ -2048,7 +2067,12 @@ async def test_observation_only_actuator_without_channel_does_not_need_manual_st
                 json.loads(data)["fact"]["fact_type"]
                 for (data,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
             ]
-        assert facts == ["occupancy.evidence.motion.motion", "presence.household"]
+        assert facts == [
+            "occupancy.evidence.motion.motion",
+            "presence.household",
+            "occupancy.physical",
+            "occupancy",
+        ]
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -2207,7 +2231,7 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
             assert connection.execute(
                 "SELECT intake_cycle_id, binding_count, accounted_through "
                 "FROM global_queue_loss_closures_v1"
-            ).fetchone() == (2, 2, 9)
+            ).fetchone() == (2, 2, 13)
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await owner.run_once()
         with connect(path) as connection:
@@ -2334,10 +2358,10 @@ async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path
             rows = connection.execute(
                 "SELECT fact_type FROM state_baseline_seeds_v1 ORDER BY fact_type"
             ).fetchall()
-        assert len(rows) == 4
+        assert len(rows) == 5
         assert ("occupancy.direct.motion",) in rows
         assert ("presence.household",) in rows
-        assert len(owner._seeded_keys) == 4
+        assert len(owner._seeded_keys) == 5
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -2850,7 +2874,7 @@ async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(tmp_path, 
         captured["callback"](object())
         await owner._task
         with connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (4,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (6,)
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -3139,7 +3163,7 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
         assert calls == 2
         assert runtime.writer_host.active is None
         with connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (3,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (5,)
         with pytest.raises(RuntimeError, match="closed or blocked"):
             await owner.run_once()
     finally:

@@ -61,6 +61,7 @@ def _panel_change_set(tmp_path: Path, casa: str) -> dict[str, object]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.spec("CA4-194/S16")
 @pytest.mark.parametrize("casa", ["motion", "person"])
 async def test_panel_built_kitchen_change_set_stages_and_commits(tmp_path, casa):
     change_set = _panel_change_set(tmp_path, casa)

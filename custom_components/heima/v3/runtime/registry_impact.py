@@ -19,6 +19,7 @@ class Layer2ProducerImpact:
     force_rewrite_keys: frozenset[FactIdentityKey]
     changed_actuators: frozenset[str]
     emit_initial_unavailable_presence: bool
+    emit_initial_unavailable_casa: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +32,7 @@ class Layer2CutoverPlan:
     force_rewrite_keys: frozenset[FactIdentityKey]
     terminal_unavailable_keys: frozenset[FactIdentityKey]
     emit_initial_unavailable_presence: bool
+    emit_initial_unavailable_casa: bool
     changed_actuators: frozenset[str]
 
 
@@ -107,6 +109,7 @@ def compare_layer2_candidates(
         force_rewrite,
         changed_actuators,
         candidate.person_producers.initial_unavailable_claim is not None,
+        candidate.fusions.initial_casa_unavailable_claim is not None,
     )
 
 
@@ -157,5 +160,6 @@ def plan_layer2_cutover(
         impact.force_rewrite_keys,
         terminal_keys,
         impact.emit_initial_unavailable_presence,
+        impact.emit_initial_unavailable_casa,
         impact.changed_actuators,
     )

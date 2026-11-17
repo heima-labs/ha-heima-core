@@ -55,7 +55,9 @@ class ResolvedPhysicalEvidencePlan:
 def _weight(value: object, path: str, *, positive: bool) -> float:
     if type(value) not in (int, float):
         raise StagingFailure(
-            "invalid_type", path, "Physical evidence weight or threshold must be numeric"
+            "invalid_type",
+            path,
+            "Physical evidence weight or threshold must be numeric",
         )
     try:
         number = float(cast(int | float, value))
@@ -83,7 +85,9 @@ def compile_physical_evidence_configuration(
         "false_threshold",
     }:
         raise StagingFailure(
-            "required", _CONFIGURATION, "Physical evidence configuration has the wrong fields"
+            "required",
+            _CONFIGURATION,
+            "Physical evidence configuration has the wrong fields",
         )
     raw_bindings = payload["bindings"]
     if type(raw_bindings) not in (list, tuple) or not raw_bindings:
@@ -122,11 +126,15 @@ def compile_physical_evidence_configuration(
             )
         if index in seen:
             raise StagingFailure(
-                "duplicate", f"{path}/input_index", "Physical evidence binding index must be unique"
+                "duplicate",
+                f"{path}/input_index",
+                "Physical evidence binding index must be unique",
             )
         if type(role) is not str or role not in ("primary", "supporting"):
             raise StagingFailure(
-                "invalid_value", f"{path}/role", "Physical evidence binding has an unknown role"
+                "invalid_value",
+                f"{path}/role",
+                "Physical evidence binding has an unknown role",
             )
         if type(required) is not bool:
             raise StagingFailure(
@@ -190,7 +198,9 @@ def declare_physical_evidence_output(
     """Declare the fixed boolean output before binding staged Sensor profiles."""
     if type(compiled) is not PhysicalEvidenceWeightedConfig:
         raise StagingFailure(
-            "invalid_type", _CONFIGURATION, "Physical evidence needs its compiled configuration"
+            "invalid_type",
+            _CONFIGURATION,
+            "Physical evidence needs its compiled configuration",
         )
     if len(partial_contracts) != len(compiled.bindings):
         raise StagingFailure(
@@ -234,7 +244,7 @@ def validate_physical_evidence_binding(
     if (
         len(inputs) != len(rule.inputs)
         or len(inputs) != len(compiled.bindings)
-        or any((type(item) is not StagedFormulaInput for item in inputs))
+        or any(type(item) is not StagedFormulaInput for item in inputs)
     ):
         raise StagingFailure(
             "conflict",
@@ -243,12 +253,18 @@ def validate_physical_evidence_binding(
         )
     if rule.produces != "occupancy.physical":
         raise StagingFailure(
-            "invalid_value", "/produces", "Physical evidence output must be occupancy.physical"
+            "invalid_value",
+            "/produces",
+            "Physical evidence output must be occupancy.physical",
         )
     if rule.where.scope not in ("room", "casa"):
         raise StagingFailure(
-            "invalid_value", "/where", "Physical evidence output must be at room or casa"
+            "invalid_value",
+            "/where",
+            "Physical evidence output must be at room or casa",
         )
+    if rule.where.scope == "casa" and rule.fusion_id != "casa_occupancy":
+        raise StagingFailure("conflict", "/where", "Casa aggregate is core-derived")
     by_index = {binding.input_index: binding for binding in compiled.bindings}
     for position, binding in enumerate(compiled.bindings):
         if binding.input_index >= len(inputs):
@@ -260,38 +276,59 @@ def validate_physical_evidence_binding(
             )
     resolved: list[ResolvedPhysicalEvidenceBinding] = []
     corroborating_weight_by_group: dict[str, float] = {}
+    profiles: dict[str, tuple[str, str, float, float, bool]] = {}
     for index, (ref, item) in enumerate(zip(rule.inputs, inputs, strict=True)):
         parts = ref.fact_type.split(".")
+        room_aggregate = (
+            rule.where.scope == "casa"
+            and ref.fact_type == "occupancy.physical"
+            and ref.where.scope == "room"
+            and item.producer_kind in ("sensor", "fusion")
+        )
+        admission = "immediate" if room_aggregate else item.physical_evidence_admission
+        group = f"room:{ref.where.room_id}" if room_aggregate else item.correlation_group
         if (
             ref.previous_cycle
-            or ref.where != rule.where
-            or len(parts) != 4
-            or parts[:2] != ["occupancy", "evidence"]
-            or not parts[2]
-            or parts[3] != item.producer_id
-            or item.producer_kind != "sensor"
+            or not (
+                room_aggregate
+                or (
+                    ref.where == rule.where
+                    and len(parts) == 4
+                    and parts[:2] == ["occupancy", "evidence"]
+                    and bool(parts[2])
+                    and parts[3] == item.producer_id
+                    and item.producer_kind == "sensor"
+                )
+            )
             or item.contract != FactValueContract("boolean")
-            or item.physical_evidence_admission not in ("immediate", "corroborating")
-            or item.correlation_group is None
+            or admission not in ("immediate", "corroborating")
+            or group is None
         ):
             raise StagingFailure(
                 "invalid_value",
                 f"/inputs/{index}",
-                "Physical evidence needs same-scope profiled Sensor inputs",
+                "Physical evidence needs profiled evidence or a generated Room input",
             )
-        assert item.physical_evidence_admission is not None
-        assert item.correlation_group is not None
+        assert admission is not None and group is not None
         binding = by_index[index]
-        resolved.append(
-            ResolvedPhysicalEvidenceBinding(
-                binding, item.physical_evidence_admission, item.correlation_group
-            )
+        profile = (
+            binding.role,
+            admission,
+            binding.true_weight,
+            binding.false_weight,
+            binding.required_for_false,
         )
-        if item.physical_evidence_admission == "corroborating":
-            previous = corroborating_weight_by_group.get(item.correlation_group, 0.0)
-            corroborating_weight_by_group[item.correlation_group] = max(
-                previous, binding.true_weight
+        if group in profiles and profiles[group] != profile:
+            raise StagingFailure(
+                "conflict",
+                f"{_CONFIGURATION}/bindings/{index}",
+                "One physical evidence group needs one profile",
             )
+        profiles[group] = profile
+        resolved.append(ResolvedPhysicalEvidenceBinding(binding, admission, group))
+        if admission == "corroborating":
+            previous = corroborating_weight_by_group.get(group, 0.0)
+            corroborating_weight_by_group[group] = max(previous, binding.true_weight)
     stability = rule.stability
     no_true_dwell = stability is None or (
         type(stability) is Stability and stability.to_true is None

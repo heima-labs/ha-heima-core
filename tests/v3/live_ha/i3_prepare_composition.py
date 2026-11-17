@@ -155,10 +155,7 @@ def change_set() -> dict[str, Any]:
             },
         )
     )
-    for scope, fusion_id, sensor_id, dwell in (
-        ("room", "lab_room_physical", "lab_motion", 120),
-        ("casa", "lab_casa_physical", "lab_casa_motion", 120),
-    ):
+    for scope, fusion_id, sensor_id, dwell in (("room", "lab_room_physical", "lab_motion", 120),):
         where = {
             "scope": scope,
             "room_id": "lab_room" if scope == "room" else None,

@@ -31,6 +31,7 @@ class ActiveCycleConfiguration:
     semantic_nodes: tuple[SemanticDAGNode, ...]
     channel_claims: tuple[StaticStateClaim, ...]
     initial_presence_claim: StaticStateClaim | None
+    initial_casa_claim: StaticStateClaim | None
     event_streams: tuple[EventBufferStream, ...]
     routine_plans: tuple[RoutinePlan, ...]
     decision_claims: dict[str, StaticStateClaim]
@@ -50,11 +51,16 @@ def _stream_ref(kind: FactEmissionKind, fact_type: str, where: Location) -> str:
 def terminal_loss_binding(key: FactIdentityKey) -> LossStreamBinding:
     """Resolve a former state stream from its identity alone (D-LS-6)."""
     return LossStreamBinding(
-        _stream_ref("state", key.fact_type, key.where), "state", key.fact_type, key.where
+        _stream_ref("state", key.fact_type, key.where),
+        "state",
+        key.fact_type,
+        key.where,
     )
 
 
-def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleConfiguration:
+def build_active_cycle_configuration(
+    preview: ChangeSetPreview,
+) -> ActiveCycleConfiguration:
     """Freeze exact state/event streams and baseline identities before HA activation."""
     sensors = preview.registry.sensors.sensors
     actuators = preview.registry.actuators.actuators
@@ -86,6 +92,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
     )
     channel_claims = actuator_channel_state_claims(preview.registry.actuators)
     initial_presence_claim = preview.registry.person_producers.initial_unavailable_claim
+    initial_casa_claim = preview.registry.fusions.initial_casa_unavailable_claim
     channel_binding_ids = tuple(
         "actuator:" + actuator.actuator_id + ":" + channel.controlled_channel
         for actuator in actuators
@@ -105,10 +112,16 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
                 *(
                     (
                         state_identity_key(
-                            initial_presence_claim.fact_type, initial_presence_claim.where
+                            initial_presence_claim.fact_type,
+                            initial_presence_claim.where,
                         ),
                     )
                     if initial_presence_claim is not None
+                    else ()
+                ),
+                *(
+                    (state_identity_key(initial_casa_claim.fact_type, initial_casa_claim.where),)
+                    if initial_casa_claim is not None
                     else ()
                 ),
                 *(state_identity_key(rule.produces, rule.where) for rule in fusion_rules),
@@ -235,7 +248,9 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
             (
                 LossStreamBinding(
                     _stream_ref(
-                        "state", initial_presence_claim.fact_type, initial_presence_claim.where
+                        "state",
+                        initial_presence_claim.fact_type,
+                        initial_presence_claim.where,
                     ),
                     "state",
                     initial_presence_claim.fact_type,
@@ -243,6 +258,18 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
                 ),
             )
             if initial_presence_claim is not None
+            else ()
+        ),
+        *(
+            (
+                LossStreamBinding(
+                    _stream_ref("state", initial_casa_claim.fact_type, initial_casa_claim.where),
+                    "state",
+                    initial_casa_claim.fact_type,
+                    initial_casa_claim.where,
+                ),
+            )
+            if initial_casa_claim is not None
             else ()
         ),
         *(
@@ -284,6 +311,7 @@ def build_active_cycle_configuration(preview: ChangeSetPreview) -> ActiveCycleCo
         semantic_nodes,
         channel_claims,
         initial_presence_claim,
+        initial_casa_claim,
         event_streams,
         routine_plans,
         decision_claims,

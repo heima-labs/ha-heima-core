@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `e6f5118a`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `71c0665b`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-10
@@ -39,34 +39,25 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
 
 ## Current slice — CA4-194a core-generated casa occupancy (2026-11-17)
 
-Blocked by a new SPEC-GAP in planning `e6f5118a`. Layer 2 §2.8.2 assigns each
-of P Person inputs true weight `1/(2*P)`, so all P contribute exactly 0.5.
-One corroborating casa Sensor adds 0.5: configured true weights sum to 1,
-meeting decision 8's rule-generation condition. If that Sensor and every
-Person read True in independent groups, §5.3 also yields true score 1 and
-casa True with no true dwell. CA4-194/S18 instead says one corroborating casa
-Sensor, with or without Persons, generates no rule; §2.8.2 says two independent
-corroborating Sensors confirm. The claim that all phones stay *below* 0.5 is
-also inconsistent with `1/(2*P)` (their sum equals 0.5).
-Question for planning: does Person weight count toward the generation threshold
-and true score alongside one corroborating casa Sensor? If yes, amend S18 and
-the two-Sensor claim. If no, specify the distinct threshold calculation and
-formula behavior while preserving Person evidence's stated role.
-An implementation attempt and fixtures passed 5,630 V3 tests plus Ruff,
-mypy, economy and diff gates; coverage INFO reported only S13/S14. Those
-results were for the attempt, not the current source. C-08 mutation generation
-was interrupted at the gap (996 not checked). All source and test edits from
-the attempt were removed; only this handoff and the CA4 reconciliation row
-remain changed. The unrelated untracked `audit.json` and
-`docs/assets/heima-avatar-kit/` remain untouched. Exact next action: resolve
-this threshold case in planning, then restart CA4-194a in a new session.
+Done on planning `71c0665b`. Codex wrote the implementation and fixture
+migration and stopped (token limit) before closing; Claude added the missing
+scenario tests and closed the slice. The core derives `casa_occupancy` in
+`fusion_staging._derive_casa_occupancy` (Room producers, casa evidence Sensors,
+Person evidence; weights 1 / 0.5 / `1/(2P+1)`), generates it only when true
+weights reach 1, else emits the `layer2.casa_occupancy.no_input` unavailable
+fact with diagnostics. Admin casa rules, the reserved id and a casa Sensor
+reusing a core group with another profile reject `conflict`. Gates: 5,640 V3
+tests, Ruff, mypy, economy, diff; CA4-194 coverage S1–S12, S15–S18 (S13/S14
+belong to CA4-194b). C-08 mutmut not run on the new branches (pending). Evidence:
+`testing/CA4_194A_CASA_OCCUPANCY_EVIDENCE.md`. Next: CA4-194b (stability edit of
+generated rules, L8 Devices view), then resume the I7 home configuration.
 
 Spec digest (CA4-194): Layer 2 §2.8.2 derives one casa `occupancy.physical`
 rule from Room producers, casa evidence Sensors and core person evidence, in
 that order, with no previous-cycle refs. Room input is immediate primary weight
 1, group `room:<room_id>`; casa Sensors retain admission/group, immediate primary
 weight 1 or corroborating supporting weight 0.5; P persons each support at
-weight `1/(2*P)` (the interaction with one corroborating casa Sensor is open).
+weight `1/(2*P+1)`.
 All inputs false weight 1 and required for false; both
 thresholds 1. Default Stability has no true/false dwell and grace 300 s. True
 weight sum below 1 yields a core no-input claim and activation unavailable fact.

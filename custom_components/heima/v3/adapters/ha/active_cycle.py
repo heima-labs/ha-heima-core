@@ -112,6 +112,7 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         self._pending_force_fusions: frozenset[str] = frozenset()
         self._pending_force_channels: frozenset[FactIdentityKey] = frozenset()
         self._pending_initial_unavailable_presence = True
+        self._pending_initial_unavailable_casa = True
         active_keys = frozenset(
             state_identity_key(claim.fact_type, claim.where)
             for claim in preview.producers.composition.state_claims
@@ -233,7 +234,9 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         )
 
     def set_pending_composition(
-        self, composition: ChangeSetPreview, on_swapped: Callable[[], None] | None = None
+        self,
+        composition: ChangeSetPreview,
+        on_swapped: Callable[[], None] | None = None,
     ) -> None:
         plan = plan_layer2_cutover(
             self._preview.registry,
@@ -261,7 +264,8 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         )
         if cutover.unrepresentable:
             _LOGGER.warning(
-                "Heima V3 Fusion diagnostics: cutover.unrepresentable %s", cutover.unrepresentable
+                "Heima V3 Fusion diagnostics: cutover.unrepresentable %s",
+                cutover.unrepresentable,
             )
         self._deadlines.clear()
         old_generation = self._preview.producers
@@ -307,13 +311,15 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         )
         self._pending_force_channels = frozenset(
             state_identity_key(
-                actuator_channel_state_claim(actuator, channel).fact_type, actuator.where
+                actuator_channel_state_claim(actuator, channel).fact_type,
+                actuator.where,
             )
             for actuator in composition.registry.actuators.actuators
             if actuator.actuator_id in plan.changed_actuators
             for channel in actuator.channels
         )
         self._pending_initial_unavailable_presence = plan.emit_initial_unavailable_presence
+        self._pending_initial_unavailable_casa = plan.emit_initial_unavailable_casa
         config = build_active_cycle_configuration(composition)
         self._reconfigure_cycle_state(config)
         self._previous_cycle.activate(self._previous_keys(config), plan.invalidated_previous_keys)
