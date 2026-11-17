@@ -60,8 +60,9 @@ Open, in order: C-08 mutmut for CA4-194a (pending); CA4-194b (stability edit of
 generated rules, L8 Devices view) not needed for I7; after I7 acceptance the
 mandatory form-usability work in `DEVELOPMENT_PLAN.md` ("After I7"). Do not
 deploy core changes during the I7 week: a changed core producer makes the
-stored archive fail restage. The lab runs HA 2026.6.3, older than home; align
-it after I7.
+stored archive fail restage. Both labs run HA 2026.11.2 like home (`feedb2f4`);
+lab 18824 now mounts the worktree code with a fresh V3 database (its pre-194
+database is in `config/v3-db-pre-194/`).
 
 ## Previous slice — CA4-194a core-generated casa occupancy (2026-11-17)
 
