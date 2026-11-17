@@ -29,9 +29,24 @@ class _PersonCollection(Protocol):
     def async_items(self) -> list[dict[str, object]]: ...
 
 
+class _PersonData(Protocol):
+    """HA `PersonData` (newer HA); older HA stores `(yaml, storage, component)`."""
+
+    yaml_collection: _PersonCollection
+    storage_collection: _PersonCollection
+
+
 class _HassWithPersons(_Hass, Protocol):
     auth: _HAAuth
-    data: dict[str, tuple[_PersonCollection, _PersonCollection, object]]
+    data: dict[str, _PersonData | tuple[_PersonCollection, _PersonCollection, object]]
+
+
+def _person_collections(data: object) -> tuple[_PersonCollection, ...]:
+    """Read HA's YAML and storage person collections across both HA data layouts."""
+    if hasattr(data, "storage_collection"):
+        person_data = cast(_PersonData, data)
+        return (person_data.yaml_collection, person_data.storage_collection)
+    return cast(tuple[_PersonCollection, ...], data)[:2]
 
 
 def snapshot_registry_ha(
@@ -79,7 +94,7 @@ async def snapshot_registry_ha_with_persons(
         )
     items = {
         cast(str, item["id"]): item
-        for collection in collections[:2]
+        for collection in _person_collections(collections)
         for item in collection.async_items()
     }
     entity_registry = import_module("homeassistant.helpers.entity_registry")

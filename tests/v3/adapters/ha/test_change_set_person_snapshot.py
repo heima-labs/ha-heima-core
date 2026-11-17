@@ -9,7 +9,8 @@ from custom_components.heima.v3.runtime.person_staging import Person
 
 
 @pytest.mark.asyncio
-async def test_person_snapshot_resolves_stable_id_and_linked_user(monkeypatch):
+@pytest.mark.parametrize("layout", ["tuple", "person_data"])
+async def test_person_snapshot_resolves_stable_id_and_linked_user(monkeypatch, layout):
     area = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
     entities = SimpleNamespace(
         async_get=lambda _hass: SimpleNamespace(
@@ -38,7 +39,16 @@ async def test_person_snapshot_resolves_stable_id_and_linked_user(monkeypatch):
 
     hass = SimpleNamespace(
         states=SimpleNamespace(get=lambda _entity_id: None),
-        data={"person": (Collection(), Collection(), object())},
+        data={
+            "person": (Collection(), Collection(), object())
+            if layout == "tuple"
+            # Newer HA: dataclass PersonData(entity_component, storage_collection, yaml_collection).
+            else SimpleNamespace(
+                entity_component=object(),
+                storage_collection=Collection(),
+                yaml_collection=Collection(),
+            )
+        },
         auth=SimpleNamespace(async_get_users=users),
     )
     snapshot = await change_set_snapshot.snapshot_registry_ha_with_persons(
