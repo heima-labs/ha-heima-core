@@ -444,10 +444,9 @@ author them, and they change only with a `Person` commit.
 - **Person evidence for casa occupancy.** For each `Person`, resident or guest, one Sensor
   `occupancy.evidence.person.<ha_person_id>` at casa reads the HA person's state: `home` maps to
   `True`, `not_home` or any zone to `False`, `unknown`/`unavailable` to `available=False`. It is
-  always `physical_evidence_admission="corroborating"`, with its own `correlation_group`. An
-  administrator may include it in the casa occupancy `FusionRule`; a phone at home is a supporting
-  vote that someone is inside, never sufficient alone without the rule's explicit confirmation
-  dwell (§5.3).
+  always `physical_evidence_admission="corroborating"`, with its own `correlation_group`. The core
+  includes it in the generated casa occupancy rule (§2.8.2, CA4-194): a phone at home keeps the
+  house from reading empty but never makes it occupied on its own.
 - **Household presence evidence.** No second Sensor reads the same HA person (§3, one owner per
   readable signal path): the fact `occupancy.evidence.person.<ha_person_id>` above is the person's
   "HA person home" signal and serves both consumers. A `Person` with `household_role="resident"`
@@ -477,6 +476,46 @@ author them, and they change only with a `Person` commit.
 - **Untracked residents.** Household presence is computed over tracked residents only. An untracked
   resident alone at home reads as household `away` while casa occupancy is `present`: the house is
   "occupied without residents" for every consumer, which is harmless by design.
+
+#### 2.8.2 Core-generated casa occupancy (CA4-194)
+
+A person in any room is a person in the house, so casa occupancy is a consequence of the
+registry, not an administrator's rule. The core derives the one producer of `occupancy.physical`
+at casa at staging, like household presence (§2.8.1); it changes only with a commit that changes
+its inputs. An administrator-authored `FusionRule` that produces `occupancy.physical` at casa is
+rejected (`conflict`), and the `fusion_id` `casa_occupancy` is reserved for the generated rule.
+
+- **Inputs, in canonical order.** (1) `occupancy.physical` of every Room that has a producer, in
+  `room_id` order; interior and exterior Rooms alike (Layer 4 §9.2). (2) Every casa
+  `occupancy.evidence.<kind>.<sensor_id>` Sensor the administrator registered (an entrance PIR, a
+  door contact), in `sensor_id` order. (3) Every core-derived person evidence fact of §2.8.1, in
+  `ha_person_id` order. A Room without an `occupancy.physical` producer is not an input; a
+  diagnostic names it, as for an untracked resident. No input is `previous_cycle`.
+- **Formula and bindings.** The rule uses `physical_evidence.weighted_evidence` in its casa
+  aggregate shape (§5.3) with `true_threshold=1` and `false_threshold=1`. Every binding has
+  `false_weight=1` and `required_for_false=true`, so the house reads empty only when every
+  available input reads empty. A Room input is `primary` with `true_weight=1`; the core assigns it
+  `admission="immediate"` and the correlation group `room:<room_id>`, because the Room's own fusion
+  has already applied its Sensors' admission and correlation. A casa evidence Sensor keeps its
+  registered admission and correlation group: `primary` with `true_weight=1` when `immediate`,
+  `supporting` with `true_weight=0.5` when `corroborating`, so two independent corroborating
+  groups confirm and one cannot. Person evidence is `supporting` with
+  `true_weight=1/(2*P)` for `P` person inputs: all phones together stay below `0.5`, so they never
+  make the house occupied without a physical reading, and the rule needs no true confirmation dwell.
+- **Stability.** Default `Stability(to_true=None, to_false=None,
+  unavailable_grace=Window(seconds=300))`. Room inputs are already stabilized by their own rules,
+  so a second dwell would only add to theirs (§5.6). The administrator may edit
+  this `stability` on the generated rule and nothing else; a commit that changes the inputs keeps
+  the edited `stability`.
+- **No input.** With no Room producer, no casa evidence Sensor and no Person, the core generates no
+  rule; it keeps the `occupancy.physical` claim at casa and emits one `available=False` state fact
+  with a diagnostic at activation, as the untracked household presence producer does (§2.8.1), with
+  `core_producer_id="layer2.casa_occupancy.no_input"`, `implementation_version="1"`.
+- **Fingerprint and impact.** The generated rule's fingerprint is the ordinary `FusionRule` one over
+  its derived inputs, bindings and `stability`. Adding or removing a Room producer, a casa evidence
+  Sensor or a Person changes it; the impact is the ordinary producer change for every consumer of
+  `occupancy@casa` (Layer 4 §9.2). Its facts carry `FactSource(kind="analyzer",
+  source_id="casa_occupancy", ...)` like every `FusionRule` output.
 
 ### 2.9 Declared household context (CA4-121)
 
@@ -738,10 +777,11 @@ exactly the physical conclusion, and a runtime path that triggers on resolved oc
 training and serving signal identical (Layer 3 §4.4.1). Only the evidence layer carries a per-sensor suffix.
 
 **Casa occupancy evidence follows the same boundary.** Whether anyone is physically in the house is
-occupancy at casa scope, the same fact family as a room (CA4-120). A physical reading that
-contributes to it produces `occupancy.evidence.<kind>.<sensor_id>` at `Location(scope="casa")`; a
-Layer-2 `FusionRule` may aggregate only those declared inputs into the boolean `occupancy.physical`
-at casa. Casa occupancy evidence is physical only (motion, mmWave, contact, a person classification
+occupancy at casa scope, the same fact family as a room (CA4-120). A physical reading registered
+for the house rather than a Room produces `occupancy.evidence.<kind>.<sensor_id>` at
+`Location(scope="casa")`. The one producer of `occupancy.physical` at casa is the core-generated rule
+of §2.8.2 (CA4-194): it aggregates every Room's `occupancy.physical`, those casa evidence inputs and
+the core person evidence. Casa occupancy evidence is physical only (motion, mmWave, contact, a person classification
 from vision): a Sensor in this namespace may not bind an identity tracker (`device_tracker.*`,
 `person.*`). The one exception is the core-derived person evidence of §2.8.1, always
 `corroborating`. Layer 2 never claims the semantic `occupancy` fact itself.
@@ -1844,10 +1884,13 @@ configuration JSON object with exactly `bindings`, `true_threshold`, and `false_
 Neither step nor `compute` consumes raw JSON. The admin therefore assigns a source's quality profile
 once, in its Sensor registration, instead of copying it into every fusion that uses the source.
 
-Its `validate_binding` permits exactly one of two homogeneous shapes: it either produces
-`occupancy.physical` at a room from same-room `occupancy.evidence.<kind>.<sensor_id>` inputs, or it
-produces `occupancy.physical` at `casa` from casa `occupancy.evidence.<kind>.<sensor_id>` inputs. It permits
-no `previous_cycle=True` input. Every referenced Sensor has the required evidence profile from §2.4,
+Its `validate_binding` permits exactly two shapes. The **room shape** produces
+`occupancy.physical` at a room from same-room `occupancy.evidence.<kind>.<sensor_id>` inputs. The
+**casa aggregate shape** exists only in the core-generated rule of §2.8.2 (CA4-194): it produces
+`occupancy.physical` at `casa` from Room `occupancy.physical` inputs, casa
+`occupancy.evidence.<kind>.<sensor_id>` inputs and core person evidence. For a Room
+`occupancy.physical` input, the core supplies `admission="immediate"` and the correlation group
+`room:<room_id>` in place of a Sensor profile. It permits no `previous_cycle=True` input. Every referenced Sensor has the required evidence profile from §2.4,
 and the one-to-one configuration binding/index contract is verified during staging. `<kind>` remains
 opaque: a new normalized evidence kind needs a Sensor binding, not a formula-code change.
 
@@ -1907,8 +1950,9 @@ staged, distinct corroborating groups can jointly reach the threshold
 without any immediate source. Otherwise it has only the immediate route.
 The one fusion owns the ordinary declared false stability. No intermediate
 physical fact, FusionRule input to this formula, separate true dwell, or
-special deadline is needed. This recipe applies only to the two admitted
-`occupancy.physical` shapes (room and casa); another physical boolean family
+special deadline is needed; the only FusionRule outputs this formula reads are
+the Room `occupancy.physical` inputs of the casa aggregate shape. This recipe applies only to the two admitted
+`occupancy.physical` shapes (room and casa aggregate); another physical boolean family
 needs a reviewed new formula version. Other legal
 formula configurations may still use an explicitly positive true dwell;
 they are not this two-route recipe.
@@ -2754,6 +2798,14 @@ this layer.
   same correlation group never add two votes; a group with contrary observations contributes neither.
   With no true dwell, a corroborating group alone cannot reach the true threshold; with a positive
   true dwell, that same explicit confirmation path is legal.
+- Core-generated casa occupancy (CA4-194): one occupied Room makes `occupancy.physical` at casa
+  `True` in the same cycle, an exterior Room included; the house reads `False` only when every
+  available input reads `False`; phones alone never produce `True` but keep the house from reading
+  `False`; one corroborating casa Sensor alone cannot produce `True`, two independent ones can; a
+  Room without a producer is excluded with a diagnostic; a house with no input produces
+  `available=False` with a diagnostic; an administrator-authored casa `occupancy.physical` rule or
+  the `fusion_id` `casa_occupancy` is rejected; adding a Room producer changes the generated
+  fingerprint and keeps an edited `stability`.
   A new evidence sensor is added through a binding with no formula-code change. A low-confidence sole
   immediate primary source produces `True` with correspondingly low categorical confidence (§5.3).
   Numerical fixtures prove `true_weight=2, confidence=0.2` yields `0.2`,

@@ -417,8 +417,9 @@ Two distinct casa claims answer two distinct questions; every consumer names the
 
 **`casa_occupancy`** materializes the casa-scoped `occupancy` claim with the closed vocabulary
 `present | absent`. It has exactly one required Layer-2 boolean input `occupancy.physical` at
-`Location(scope="casa")`, fused from physical evidence only plus optional corroborating person
-evidence (Layer 2 §2.8.1), and no `InferenceSignal` input. Physical `True` resolves to `present`,
+`Location(scope="casa")`, produced by the core-generated Layer-2 rule from every Room's
+`occupancy.physical`, casa physical evidence and corroborating person evidence (Layer 2 §2.8.2,
+CA4-194), and no `InferenceSignal` input. Physical `True` resolves to `present`,
 `False` to `absent`, unavailable to `available=False`. A room whose enclosure is `exterior` (terrace,
 garden) is part of `casa`: evidence the administrator binds from it is ordinary occupancy evidence,
 and enclosure never excludes it (Layer 1 §7). It says that someone is physically inside, whoever it is.

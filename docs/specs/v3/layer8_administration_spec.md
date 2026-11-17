@@ -973,6 +973,9 @@ automations are only the descriptors whose staged prerequisites are met by what 
 opens an ordinary direct-staging form, and nothing is created without apply. Each step is an
 ordinary change set with its preview. Applied steps stay applied; on return the procedure derives
 its progress from what is configured, so only the unapplied edits of the current step can be lost.
+No step asks for a casa occupancy rule: the core generates it from Rooms, casa Sensors and People
+(Layer 2 §2.8.2, CA4-194). Devices lists that generated rule read-only, with its derived inputs, and
+only its `stability` editable.
 
 **Map check (CA4-114).** After topology, the procedure shows the house map so the administrator can
 see whether Heima understood the house before devices and automations depend on it:
@@ -1188,6 +1191,10 @@ developer or a script.
   with base `None` previews with an empty impact and applies without confirmation. Then both
   queries return the new id, health leaves `error` when no other cause holds, and a second change
   set still based on `None` is rejected without mutation and rebased.
+- Casa occupancy (CA4-194): the guided procedure never asks for a casa occupancy rule; after
+  Rooms, Sensors and People are applied, Devices shows the generated `casa_occupancy` rule with its
+  derived inputs read-only; editing its `stability` is accepted and editing anything else is
+  rejected.
 
 - A resident cannot call any administrator command even by crafting a request; an administrator
   without consent authority cannot grant consent; both are rejected before the owning layer.
