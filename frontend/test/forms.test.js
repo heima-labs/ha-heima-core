@@ -29,6 +29,27 @@ test('all approved lab kinds have complete form starters and correct owners', ()
     {scope: 'room', room_id: '', zone_id: null, room_ids: null});
 });
 
+test('every form starter field has a label in both locales', () => {
+  const keys = new Set();
+  const walk = value => {
+    if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === 'object') {
+      for (const [key, item] of Object.entries(value)) { keys.add(key); walk(item); }
+    }
+  };
+  for (const kind of Object.values(formKinds).flat()) {
+    for (const variant of [null, ...(formVariants[kind] || [])]) {
+      const payload = newPayload(kind, descriptor, variant);
+      walk(payload);
+      if (kind === 'guard_profile') walk(addAmbientDark(payload));
+    }
+  }
+  for (const key of keys) {
+    assert.ok(en[`field.${key}`], `en field.${key}`);
+    assert.ok(it[`field.${key}`], `it field.${key}`);
+  }
+});
+
 test('Reaction form uses the backend descriptor without sharing its envelope', () => {
   const payload = newPayload('reaction', descriptor);
   assert.equal(payload.display_name, null);

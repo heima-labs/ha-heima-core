@@ -59,6 +59,9 @@ I7a-r2 (2026-11-17): the lab run on lab 18824 found decision `expected_facets.po
 checked as `on`/`off`; L5 CA4-168 requires canonical JSON `true`/`false`. Fixed;
 5,609 V3 tests and all gates pass; lab rerun has 0 anomalies and 19 matched chains
 (`testing/I7A_AUDIT_EVIDENCE.md`). Run the script with `PYTHONPATH=.` from the root.
+Panel labels (2026-11-17): 23 form-starter fields rendered without a caption
+(L8 §12); en/it `field.*` labels added, Node test checks every starter key; bundle
+rebuilt. Node 35, 5,609 V3 tests and all gates pass.
 
 No new spec decision or open spec question arose. Exact next action: I7 home
 install awaits explicit approval.
