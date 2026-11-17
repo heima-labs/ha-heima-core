@@ -1,7 +1,7 @@
 name: heima-v3-lab
 services:
   homeassistant:
-    image: ghcr.io/home-assistant/home-assistant@sha256:aed891b8f801072302815b4b0fab5adb714182967e9d2e2d4a2be558241c73ad
+    image: ghcr.io/home-assistant/home-assistant@sha256:493a07e8f6530fc640223f4a0a5248f20a61ca2f718bb1d31efbf08a2c5ea28f
     ports:
       - "18823:8123"
     environment:

@@ -1,6 +1,7 @@
 # Isolated V3 Home Assistant lab
 
-The pinned local image is Home Assistant 2026.6.3. This Compose project uses
+The pinned local image is Home Assistant 2026.11.2 (Python 3.14.10), the version of the home
+installation since 2026-11-17; keep the lab on the home version. This Compose project uses
 port 18823 and its own `config` directory. It does not use the V2 test instance.
 
 Run `docker compose -f tests/v3/live_ha/compose.yaml up -d`, then inspect
