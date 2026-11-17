@@ -96,14 +96,27 @@ Preview and apply.
 
 ### 4.2 Devices
 
-Motion Sensor (button **Sensore**), one per physical kitchen detector:
+**Fact type rule for motion Sensors (Layer 2 §2.4).** An occupancy evidence fact type has
+exactly four parts: `occupancy.evidence.<kind>.<Sensor ID>`.
+
+- The last part must be **identical to the Sensor ID** of the same form. It identifies the
+  reading, so two Sensors can never write the same evidence fact.
+- `<kind>` is a free word for the kind of reading: `motion`, `mmwave`, `contact`, …
+- The Sensor ID must not contain dots.
+
+So `occupancy.evidence.motion.presenza_cucina` is valid **only** with Sensor ID
+`presenza_cucina`. With Sensor ID `pir_cucina` it is rejected under **Tipo di fatto**
+(`invalid_value`; debug log: "Physical evidence namespace must end in the stable Sensor id").
+Choose the Sensor ID first, then copy it into the fact type.
+
+Kitchen motion Sensor (button **Sensore**), one per physical kitchen detector:
 
 | Field | Value |
 |---|---|
-| Sensor ID | `pir_cucina` |
-| HA reading | state read, `<binary_sensor.…>`, source `state` |
+| Sensor ID | `presenza_cucina` (any id without dots; it must match the fact type suffix) |
+| HA reading | state read, `<binary_sensor.…>` of the kitchen detector, source `state` |
 | Location | Room, `cucina` |
-| Fact type | `occupancy.evidence.motion.pir_cucina` (suffix = Sensor ID) |
+| Fact type | `occupancy.evidence.motion.presenza_cucina` |
 | Interpretation | mapping `on=true`, `off=false`, no default |
 | Device ID, opening, unit, unit contract, max age, numeric bounds, device/state class | empty |
 | Reliability | `1` |
@@ -111,9 +124,21 @@ Motion Sensor (button **Sensore**), one per physical kitchen detector:
 | Recovery observation | `observed` |
 | Correlation group | `cucina-pir` (same group only for entities of the same physical device) |
 
-Casa motion Sensor(s), only for choice (a) or (c): same fields with Location `casa`, fact type
-`occupancy.evidence.motion.<id>`, a different HA entity from the kitchen ones (one owner per
-readable signal path), own correlation group.
+Casa motion Sensor, only for choice (a) or (c). It answers "is anyone in the house", so it
+must be a **different physical detector and HA entity** from the kitchen one: one HA entity has
+one owner Sensor (Layer 2, readable signal path), and a Room Sensor cannot feed the casa
+Fusion. Use a detector in a passage room (entrance, hallway, living room):
+
+| Field | Value |
+|---|---|
+| Sensor ID | `presenza_ingresso` (name it after the detector's place) |
+| HA reading | state read, `<binary_sensor.…>` of that detector, source `state` |
+| Location | **Casa** (no Room) |
+| Fact type | `occupancy.evidence.motion.presenza_ingresso` |
+| Interpretation, reliability, admission, recovery | as the kitchen Sensor |
+| Correlation group | `ingresso-pir` (its own physical device) |
+
+Several casa detectors: one Sensor each, each with its own Sensor ID and matching fact type.
 
 Lux Sensor (button **Sensor numerico (lux)**):
 
@@ -143,24 +168,14 @@ Actuators (button **Luce**), one per light:
 
 #### Fusion rules
 
-A Fusion combines Sensor readings into one new fact. Panel field names are in bold.
-**Ingressi** lists the facts read; each **Associazione** (binding) says how much one input
-counts, by its position in **Ingressi** (**Indice ingresso** `0` = first input).
-How the evidence formula decides (`physical_evidence.weighted_evidence`, Layer 2 §5.3):
-
-- **true** at once when a `primary` binding of an `immediate` Sensor reads true; otherwise
-  when the sum of **Peso vero** of the inputs reading true reaches **Soglia vero**;
-- **false** only when every input with **Necessario per falso** reads false and the sum of
-  **Peso falso** reaches **Soglia falso**;
-- **Stabilità** then delays the change: **Ritardo verso vero** / **Ritardo verso falso** in
-  seconds (empty = no delay).
+Field names in bold are the panel captions.
 
 **Fusion `cucina_physical` — "is someone in the kitchen?"** (button **Regola Fusion**)
 
 | Field | Value | Meaning |
 |---|---|---|
 | ID Fusion | `cucina_physical` | |
-| Ingressi → 1st | **Tipo di fatto** `occupancy.evidence.motion.pir_cucina`, **Posizione** Room `cucina`, **Leggi il ciclo precedente** off | the kitchen PIR |
+| Ingressi → 1st | **Tipo di fatto** `occupancy.evidence.motion.presenza_cucina`, **Posizione** Room `cucina`, **Leggi il ciclo precedente** off | the kitchen PIR |
 | Strategia → Formula | `physical_evidence.weighted_evidence` (prefilled) | |
 | Associazioni → 1st | **Indice ingresso** `0`, **Ruolo** `primary`, **Peso vero** `1`, **Peso falso** `1`, **Necessario per falso** on | the PIR alone decides |
 | Soglia vero / Soglia falso | `1` / `1` | |
@@ -175,9 +190,9 @@ the kitchen is empty.
 **Fusion `casa_physical` — "is someone in the house?"** (button **Regola Fusion**). The
 inputs depend on the open choice in §4:
 
-| Field | (a) casa motion Sensor `<id>` | (b) residents' phones (one input per resident) |
+| Field | (a) casa motion Sensor `presenza_ingresso` | (b) residents' phones (one input per resident) |
 |---|---|---|
-| Ingressi | `occupancy.evidence.motion.<id>`, Posizione **casa** | `occupancy.evidence.person.<ha_person_id>`, Posizione **casa** |
+| Ingressi | `occupancy.evidence.motion.presenza_ingresso`, Posizione **casa** | `occupancy.evidence.person.<ha_person_id>`, Posizione **casa** |
 | Associazione per input | **Ruolo** `primary`, **Peso vero** `1`, **Peso falso** `1`, **Necessario per falso** on | **Ruolo** `supporting`, **Peso vero** `1`, **Peso falso** `1`, **Necessario per falso** on |
 | Soglia vero / Soglia falso | `1` / `1` | `1` / number of residents |
 | Tipo di fatto in uscita / Posizione | `occupancy.physical` / **casa** | same |
