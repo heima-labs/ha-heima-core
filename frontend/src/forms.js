@@ -10,6 +10,10 @@ const identityField = Object.freeze({
   fusion_rule: 'fusion_id', person: 'ha_person_id',
 });
 
+// Optional text fields: clearing the input restores null, never an empty string.
+export const textNullableFields = Object.freeze(['physical_evidence_admission',
+  'correlation_group']);
+
 export const numericNullableFields = Object.freeze(['to_true', 'to_false',
   'unavailable_grace', 'maximum_delay_seconds', 'minimum_delay_seconds',
   'seed_delay_seconds', 'hold_duration', 'support', 'seconds']);
@@ -45,6 +49,9 @@ export function newPayload(kind, descriptor, variant = null) {
     payload.unit = 'lx';
     payload.unit_contract = {source_unit: 'lx', canonical_unit: 'lx',
       source_unit_authority: 'ha_state_metadata', conversion_ref: null};
+    // Not occupancy evidence (Layer 2 §2.4): no evidence policy, no recovery role.
+    payload.physical_evidence_admission = null;
+    payload.recovery_observation = 'none';
     return payload;
   }
   if (kind === 'fusion_rule' && variant === 'hysteresis') {
@@ -235,7 +242,8 @@ export function setPayloadField(payload, path, raw) {
       return result;
     }
   }
-  parent[key] = typeof previous === 'boolean' ? raw === 'true'
+  parent[key] = raw === '' && textNullableFields.includes(key) ? null
+    : typeof previous === 'boolean' ? raw === 'true'
     : typeof previous === 'number' ? raw === '' ? null : Number(raw)
       : previous === null ? raw === '' ? null : numericNullableFields.includes(key) ? Number(raw) : raw
         : raw;

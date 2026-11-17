@@ -259,6 +259,9 @@ test('Layer-2 unions switch between spec tagged dataclass JSON variants', () => 
   const numericStarter = newPayload('sensor', null, 'numeric');
   assert.deepEqual(numericStarter.interpretation, {kind: 'numeric_interpretation'});
   assert.equal(numericStarter.unit_contract.canonical_unit, 'lx');
+  assert.equal(numericStarter.physical_evidence_admission, null);
+  assert.equal(numericStarter.recovery_observation, 'none');
+  assert.equal(numericStarter.correlation_group, null);
   const hysteresisStarter = newPayload('fusion_rule', null, 'hysteresis');
   assert.equal(hysteresisStarter.strategy.formula_id, HYSTERESIS);
   assert.deepEqual(hysteresisStarter.inputs, [
@@ -273,4 +276,16 @@ test('Layer-2 unions switch between spec tagged dataclass JSON variants', () => 
   assert.equal(guard.bindings.length, 1);
   assert.equal(addAmbientDark(added), added);
   assert.deepEqual(savedPayload('guard_profile', added).bindings, added.bindings);
+});
+
+test('clearing evidence policy text restores null', () => {
+  const motion = newPayload('sensor');
+  assert.equal(motion.physical_evidence_admission, 'immediate');
+  const grouped = setPayloadField(motion, '/correlation_group', 'cucina-pir');
+  assert.equal(grouped.correlation_group, 'cucina-pir');
+  assert.equal(setPayloadField(grouped, '/correlation_group', '').correlation_group, null);
+  assert.equal(setPayloadField(motion, '/physical_evidence_admission', '')
+    .physical_evidence_admission, null);
+  assert.equal(setPayloadField(motion, '/physical_evidence_admission', 'corroborating')
+    .physical_evidence_admission, 'corroborating');
 });

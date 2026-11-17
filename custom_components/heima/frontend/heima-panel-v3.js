@@ -248,7 +248,7 @@ var m = class extends HTMLElement {
 m.elementStyles = [], m.shadowRootOptions = { mode: "open" }, m[R("elementProperties")] = /* @__PURE__ */ new Map(), m[R("finalized")] = /* @__PURE__ */ new Map(), gt?.({ ReactiveElement: m }), (N.reactiveElementVersions ??= []).push("2.1.2");
 
 // node_modules/lit-html/lit-html.js
-var ne = globalThis, Ae = (n) => n, q = ne.trustedTypes, Se = q ? q.createPolicy("lit-html", { createHTML: (n) => n }) : void 0, Pe = "$lit$", b = `lit$${Math.random().toFixed(9).slice(2)}$`, Oe = "?" + b, bt = `<${Oe}>`, w = document, P = () => w.createComment(""), O = (n) => n === null || typeof n != "object" && typeof n != "function", re = Array.isArray, vt = (n) => re(n) || typeof n?.[Symbol.iterator] == "function", Z = `[ \t\n\f\r]`, z = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, Ee = /-->/g, je = />/g, y = RegExp(`>|${Z}(?:([^\\s"'>=/]+)(${Z}*=${Z}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), Ce = /'/g, Re = /"/g, De = /^(?:script|style|textarea|title)$/i, ae = (n) => (e, ...t) => ({ _$litType$: n, strings: e, values: t }), s = ae(1), Pt = ae(2), Ot = ae(3), x = Symbol.for("lit-noChange"), h = Symbol.for("lit-nothing"), ze = /* @__PURE__ */ new WeakMap(), $ = w.createTreeWalker(w, 129);
+var ne = globalThis, Ae = (n) => n, q = ne.trustedTypes, Se = q ? q.createPolicy("lit-html", { createHTML: (n) => n }) : void 0, Pe = "$lit$", b = `lit$${Math.random().toFixed(9).slice(2)}$`, Oe = "?" + b, bt = `<${Oe}>`, w = document, P = () => w.createComment(""), O = (n) => n === null || typeof n != "object" && typeof n != "function", re = Array.isArray, vt = (n) => re(n) || typeof n?.[Symbol.iterator] == "function", Z = `[ \t\n\f\r]`, z = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, Ee = /-->/g, je = />/g, y = RegExp(`>|${Z}(?:([^\\s"'>=/]+)(${Z}*=${Z}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), Ce = /'/g, Re = /"/g, De = /^(?:script|style|textarea|title)$/i, ae = (n) => (e, ...t) => ({ _$litType$: n, strings: e, values: t }), s = ae(1), Ot = ae(2), Dt = ae(3), x = Symbol.for("lit-noChange"), h = Symbol.for("lit-nothing"), ze = /* @__PURE__ */ new WeakMap(), $ = w.createTreeWalker(w, 129);
 function Ie(n, e) {
   if (!re(n) || !n.hasOwnProperty("raw")) throw Error("invalid template strings array");
   return Se !== void 0 ? Se.createHTML(e) : e;
@@ -1078,7 +1078,10 @@ var ce = Object.freeze({
   actuator: "actuator_id",
   fusion_rule: "fusion_id",
   person: "ha_person_id"
-}), _e = Object.freeze([
+}), At = Object.freeze([
+  "physical_evidence_admission",
+  "correlation_group"
+]), _e = Object.freeze([
   "to_true",
   "to_false",
   "unavailable_grace",
@@ -1092,8 +1095,8 @@ var ce = Object.freeze({
 function ue(n) {
   return n === "reaction" || n === "guard_profile" ? "layer5" : "layer2";
 }
-var le = "numeric.hysteresis_condition.v1", At = "physical_evidence.weighted_evidence", We = Object.freeze({ sensor: ["numeric"], fusion_rule: ["hysteresis"] });
-function St(n) {
+var le = "numeric.hysteresis_condition.v1", St = "physical_evidence.weighted_evidence", We = Object.freeze({ sensor: ["numeric"], fusion_rule: ["hysteresis"] });
+function Et(n) {
   return {
     capability: { capability_id: "ambient_dark", version: "1" },
     canonical_binding: { fact_type: "", where: { scope: "room", room_id: n?.room_id ?? "" } }
@@ -1102,7 +1105,7 @@ function St(n) {
 function Be(n) {
   if (n.bindings.some((t) => t.capability.capability_id === "ambient_dark")) return n;
   let e = structuredClone(n);
-  return e.bindings.unshift(St(e.subject)), e;
+  return e.bindings.unshift(Et(e.subject)), e;
 }
 function L(n, e, t = null) {
   let i = { scope: "room", room_id: "", zone_id: null, room_ids: null }, o = {
@@ -1117,7 +1120,7 @@ function L(n, e, t = null) {
       canonical_unit: "lx",
       source_unit_authority: "ha_state_metadata",
       conversion_ref: null
-    }, r;
+    }, r.physical_evidence_admission = null, r.recovery_observation = "none", r;
   }
   if (n === "fusion_rule" && t === "hysteresis") {
     let r = L(n);
@@ -1175,7 +1178,7 @@ function L(n, e, t = null) {
       return {
         fusion_id: "",
         inputs: [{ fact_type: "", where: i, previous_cycle: !1 }],
-        strategy: { kind: "formula_strategy", formula_id: At, configuration: {
+        strategy: { kind: "formula_strategy", formula_id: St, configuration: {
           bindings: [{
             input_index: 0,
             role: "primary",
@@ -1351,7 +1354,7 @@ function Ke(n, e, t) {
       return _ === "/interpretation/default" ? u.default = structuredClone(l[_][t]) : _ === "/stability" && i.stability === null ? i.stability = structuredClone(l[_][t]) : u[a === "kind" ? _.split("/").at(-1) : a] = structuredClone(l[_][t]), i;
     }
   }
-  if (r[a] = typeof d == "boolean" ? t === "true" : typeof d == "number" ? t === "" ? null : Number(t) : d === null ? t === "" ? null : _e.includes(a) ? Number(t) : t : t, a === "scope" && Object.hasOwn(r, "room_id") && (t === "casa" ? r.room_id = null : t === "room" && r.room_id === null && (r.room_id = "")), o[0] === "subject" && i.canonical_descriptor_configuration?.trigger && (i.canonical_descriptor_configuration.trigger.where = structuredClone(i.subject)), e === "/canonical_descriptor_configuration/timing_path_id") {
+  if (r[a] = t === "" && At.includes(a) ? null : typeof d == "boolean" ? t === "true" : typeof d == "number" ? t === "" ? null : Number(t) : d === null ? t === "" ? null : _e.includes(a) ? Number(t) : t : t, a === "scope" && Object.hasOwn(r, "room_id") && (t === "casa" ? r.room_id = null : t === "room" && r.room_id === null && (r.room_id = "")), o[0] === "subject" && i.canonical_descriptor_configuration?.trigger && (i.canonical_descriptor_configuration.trigger.where = structuredClone(i.subject)), e === "/canonical_descriptor_configuration/timing_path_id") {
     let l = i.canonical_descriptor_configuration;
     t ? (l.minimum_delay_seconds ??= null, l.seed_delay_seconds ??= null, l.trigger.from_value = "present", l.trigger.to_value = "absent") : (l.timing_path_id = null, delete l.minimum_delay_seconds, delete l.seed_delay_seconds, l.maximum_delay_seconds = null);
   }
@@ -1473,7 +1476,7 @@ function lt(n, e) {
 }
 
 // frontend/src/panel.js
-var Et = { en: F, it: Ue }, dt = {
+var jt = { en: F, it: Ue }, dt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -1561,7 +1564,7 @@ var Et = { en: F, it: Ue }, dt = {
   }
   _t(e, t = {}) {
     let i = this.hass?.locale?.language?.split("-")[0] || "en";
-    return ((Et[i] || F)[e] || dt[i]?.[e] || F[e] || dt.en[e] || "").replace(/\{([a-z_]+)\}/g, (r, a) => String(t[a] ?? ""));
+    return ((jt[i] || F)[e] || dt[i]?.[e] || F[e] || dt.en[e] || "").replace(/\{([a-z_]+)\}/g, (r, a) => String(t[a] ?? ""));
   }
   _showToast() {
     this._toast = this._t("toast_done"), clearTimeout(this._toastTimer), this._toastTimer = setTimeout(() => {
