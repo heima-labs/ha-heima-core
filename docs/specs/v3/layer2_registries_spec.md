@@ -358,6 +358,42 @@ class Room:
   Removing a room is a configuration edit whose impact record lists every dependent (Sensors,
   Actuators, openings, zones, semantic resolvers, Reactions).
 
+#### 2.6.1 Core-generated room occupancy (CA4-196)
+
+A room's physical occupancy is a consequence of the evidence Sensors registered in it, not an
+administrator's rule. The core derives the one producer of `occupancy.physical` at each Room at
+staging, like casa occupancy (§2.8.2); it changes only with a commit that changes its inputs. An
+administrator-authored `FusionRule` that produces `occupancy.physical` at a room is rejected
+(`conflict`), and every `fusion_id` that starts with `room_occupancy.` is reserved for the generated
+rules.
+
+- **Inputs, in canonical order.** Every `occupancy.evidence.<kind>.<sensor_id>` Sensor registered at
+  that Room, in `sensor_id` order, with its registered admission and correlation group. A Room
+  without such a Sensor has no rule and no `occupancy.physical` claim. No input is `previous_cycle`.
+- **Formula and bindings.** The rule has `fusion_id` `room_occupancy.<room_id>` and uses
+  `physical_evidence.weighted_evidence` in its room shape (§5.3) with `true_threshold=1`. An
+  `immediate` Sensor is `primary` with `true_weight=1`; a `corroborating` Sensor is `supporting` with
+  `true_weight=0.5`, so two independent corroborating groups confirm and one cannot. Every binding
+  has `false_weight=1` and `required_for_false=true`, so the room reads empty only when every
+  evidence group reads empty. `false_threshold` is the sum, over correlation groups, of the lowest
+  `reliability` among the group's Sensors, capped at `1`: a group's `False` vote carries at least
+  that confidence (§5.3), so the threshold is reached exactly when every group votes `False`, also
+  with a Sensor whose `reliability` is below `1`.
+- **Stability.** Default `Stability(to_true=None, to_false=Window(seconds=120))`, the physical room
+  occupancy default (§4). The administrator may edit this `stability` on the generated rule and
+  nothing else; a commit that changes the inputs keeps the edited `stability`.
+- **No confirming input.** The core generates the rule only when its derived true weights sum to at
+  least `true_threshold` (§2.4) and its `false_threshold` is positive: at least one `immediate` Sensor
+  or two independent corroborating groups, and at least one Sensor with positive `reliability`.
+  Otherwise (for example one corroborating Sensor) the Room has no rule and no `occupancy.physical`
+  claim; a staging diagnostic names its evidence Sensors and the missing confirmation. Such a Room
+  is not an input of the casa rule (§2.8.2).
+- **Fingerprint and impact.** The generated rule's fingerprint is the ordinary `FusionRule` one over
+  its derived inputs, bindings and `stability`. Adding or removing an evidence Sensor of the Room
+  changes it; adding the first confirming Sensor adds a producer, removing the last one removes it
+  (Layer 4 §4.2 terminal fact). Its facts carry `FactSource(kind="analyzer",
+  source_id="room_occupancy.<room_id>", ...)` like every `FusionRule` output.
+
 ### 2.7 Presentation names
 
 One rule governs the name of every object shown to people: `Room`, `Zone` (Layer 1 §6), `Opening`
@@ -485,8 +521,8 @@ at casa at staging, like household presence (§2.8.1); it changes only with a co
 its inputs. An administrator-authored `FusionRule` that produces `occupancy.physical` at casa is
 rejected (`conflict`), and the `fusion_id` `casa_occupancy` is reserved for the generated rule.
 
-- **Inputs, in canonical order.** (1) `occupancy.physical` of every Room that has a producer, in
-  `room_id` order; interior and exterior Rooms alike (Layer 4 §9.2). (2) Every casa
+- **Inputs, in canonical order.** (1) `occupancy.physical` of every Room that has a producer (the
+  core-generated rule of §2.6.1), in `room_id` order; interior and exterior Rooms alike (Layer 4 §9.2). (2) Every casa
   `occupancy.evidence.<kind>.<sensor_id>` Sensor the administrator registered (an entrance PIR, a
   door contact), in `sensor_id` order. (3) Every core-derived person evidence fact of §2.8.1, in
   `ha_person_id` order. A Room without an `occupancy.physical` producer is not an input; a
@@ -1052,9 +1088,22 @@ usable attribute through `AttributeReadBinding`, never one opaque "weather senso
 Heima preserves HA's established threshold logic and offers its output only as a guard source; it does
 not recreate the threshold from raw measurements.
 
+**Occupancy evidence candidates (CA4-196).** A `binary_sensor` whose device class is `motion`,
+`occupancy` or `presence` yields one `review_required` candidate with `suggested_slot`
+`occupancy_evidence`. It prefills a room-scoped evidence Sensor (§3): `suggested_location` is the Room
+linked to the entity's HA area, or else to its device's area; `<kind>` is `motion` for `motion` and
+`presence` for `occupancy` and `presence`; `sensor_id` is `<room_id>_<kind>`, with the suffix `_2`,
+`_3`, ... when that id is taken; `fact_type` is `occupancy.evidence.<kind>.<sensor_id>`; the
+interpretation maps `on` to `True` and `off` to `False`; `correlation_group` is
+`device:<device_id>` when the entity has a device, else `sensor:<sensor_id>`. Its
+`required_admin_decisions` are the Room, the `<kind>` and `physical_evidence_admission`; admission
+is never prefilled (§2.4). An entity that is already a Sensor's readable signal path yields no
+candidate.
+
 Discovery must never infer indoor versus outdoor placement, an opening relationship, comfort or
 safety thresholds, security/privacy meaning, occupancy meaning, an acceptable outdoor-air condition,
-or an automation policy. In particular an AQI/device-class label is not equivalent to the normalized
+or an automation policy. An occupancy evidence candidate only prefills: its Room, `<kind>` and
+admission remain administrator decisions. In particular an AQI/device-class label is not equivalent to the normalized
 `outdoor_air_quality` guard required by Layer 3: the explicit Sensor/Interpretation or a dedicated
 Layer 2 normalizer must state its scale and acceptable condition. Area and device-registry information
 may suggest a location, but remain `required_admin_decisions`; only the accepted generation records
@@ -1268,7 +1317,7 @@ and in admin-authored config.
 
 **Room occupancy, casa occupancy and household presence — independently tuned, never a shared timing policy.**
 Layer 2 consumes the per-sensor evidence namespace above and produces `occupancy.physical` through
-its own `FusionRule` per room and at casa; Layer 4 resolves the canonical semantic `occupancy` from
+one core-generated `FusionRule` per room (§2.6.1) and one at casa (§2.8.2); Layer 4 resolves the canonical semantic `occupancy` from
 that conclusion (and, for a room, an optional authorized indirect hint). Layer 2 separately produces
 `presence.household` from residents' persons (§2.8.1); Layer 4 resolves the semantic `presence`
 claim. Each carries its own strategy and `stability` (§5.2) — physical room occupancy keeps a
@@ -1890,8 +1939,9 @@ configuration JSON object with exactly `bindings`, `true_threshold`, and `false_
 Neither step nor `compute` consumes raw JSON. The admin therefore assigns a source's quality profile
 once, in its Sensor registration, instead of copying it into every fusion that uses the source.
 
-Its `validate_binding` permits exactly two shapes. The **room shape** produces
-`occupancy.physical` at a room from same-room `occupancy.evidence.<kind>.<sensor_id>` inputs. The
+Its `validate_binding` permits exactly two shapes. The **room shape** exists only in the
+core-generated rules of §2.6.1 (CA4-196): it produces `occupancy.physical` at a room from same-room
+`occupancy.evidence.<kind>.<sensor_id>` inputs. The
 **casa aggregate shape** exists only in the core-generated rule of §2.8.2 (CA4-194): it produces
 `occupancy.physical` at `casa` from Room `occupancy.physical` inputs, casa
 `occupancy.evidence.<kind>.<sensor_id>` inputs and core person evidence. For a Room
@@ -2110,8 +2160,8 @@ own. The actual risk is that **debounce windows accumulate across levels, silent
 configures a higher tier without knowing what a lower tier already waited.** Worked through with
 concrete numbers:
 
-- Tier 1 — `physical_room_occupancy` (`FusionRule`, `physical_evidence.weighted_evidence` over
-  the room's evidence Sensors,
+- Tier 1 — `physical_room_occupancy` (the core-generated `FusionRule` of §2.6.1,
+  `physical_evidence.weighted_evidence` over the room's evidence Sensors,
   producing `occupancy.physical`):
   `Stability(to_true=None, to_false=Window(seconds=120))`. Occupied is reported instantly; vacant is
   reported only after the room has read empty for 120s.
@@ -2813,6 +2863,14 @@ this layer.
   Sensor), produces `available=False` with a diagnostic naming them; an administrator-authored casa `occupancy.physical` rule or
   the `fusion_id` `casa_occupancy` is rejected; adding a Room producer changes the generated
   fingerprint and keeps an edited `stability`.
+- Core-generated room occupancy (CA4-196): one `immediate` evidence Sensor makes the Room's
+  `occupancy.physical` `True` in the same cycle; the Room reads `False` only when every evidence
+  group reads `False`, after the 120 s default exit dwell, also when a Sensor's `reliability` is below
+  `1`; an unavailable group keeps the Room from reading `False`; one corroborating Sensor alone yields
+  no rule and a diagnostic, two independent ones generate it; two Sensors in one correlation group
+  count once; an administrator-authored room `occupancy.physical` rule or a `fusion_id` starting with
+  `room_occupancy.` is rejected; adding an evidence Sensor changes the generated fingerprint and keeps
+  an edited `stability`; a Room without a confirming rule is not a casa input.
   A new evidence sensor is added through a binding with no formula-code change. A low-confidence sole
   immediate primary source produces `True` with correspondingly low categorical confidence (§5.3).
   Numerical fixtures prove `true_weight=2, confidence=0.2` yields `0.2`,
@@ -2996,6 +3054,11 @@ this layer.
   produces independent attribute-binding candidates, and an AQI or helper candidate is rejected for
   an `outdoor_air_quality` guard until an explicit scale/normalizer or accepted helper output defines
   the required meaning (§3.4).
+- A `binary_sensor` with device class `motion`, `occupancy` or `presence` in a Room's HA area yields
+  one `review_required` occupancy evidence candidate with the §3.4 prefill; accepting it without a
+  Room, `<kind>` and admission is rejected; an entity already bound by a Sensor yields no candidate;
+  a second entity of the same device gets the same `correlation_group` and the next free `sensor_id`
+  (CA4-196).
 - An actuable channel with fixed-duration holds requires a positive configured `hold_duration`;
   two fixed-duration channels on one Actuator read that same Window but arm
   independent deadlines from their own hold activation instants (Layer 0 §13).

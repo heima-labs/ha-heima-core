@@ -439,7 +439,7 @@ an accepted one into an ordinary edit. The sources form a closed list:
 |---|---|---|
 | A `Room` for an HA area not yet linked: name from the area, floor from the area's HA floor level when it has one | Layer 2 §2.6 | House |
 | A `Zone` from an HA label on areas, or from the rooms of one floor | Layer 1 §6, §7.1 | House |
-| A `Sensor` from an `EnvironmentalDiscoveryCandidate` (`auto_compatible` or `review_required`) | Layer 2 §3.4 | Devices, under the room of its suggested location |
+| A `Sensor` from an `EnvironmentalDiscoveryCandidate` (`auto_compatible` or `review_required`, including occupancy evidence, CA4-196) | Layer 2 §3.4 | Devices, under the room of its suggested location |
 | Another role of a registered device: an unregistered entity with the same HA `device_id` | Layer 2 §3 (`device_id`) | Devices, on that device |
 | A `Sensor` for an extension input key that no registered producer provides | Layer 7 §4 | Extensions, on that instance |
 | A `Person`'s `ha_user_id` from the HA person's linked user | Layer 2 §2.8 | People, on that person |
@@ -973,9 +973,13 @@ automations are only the descriptors whose staged prerequisites are met by what 
 opens an ordinary direct-staging form, and nothing is created without apply. Each step is an
 ordinary change set with its preview. Applied steps stay applied; on return the procedure derives
 its progress from what is configured, so only the unapplied edits of the current step can be lost.
-No step asks for a casa occupancy rule: the core generates it from Rooms, casa Sensors and People
-(Layer 2 §2.8.2, CA4-194). Devices lists that generated rule read-only, with its derived inputs, and
-only its `stability` editable.
+No step asks for an occupancy rule or an occupancy resolver: the core generates each Room's rule
+from its evidence Sensors (Layer 2 §2.6.1, CA4-196), the casa rule from Rooms, casa Sensors and People
+(Layer 2 §2.8.2, CA4-194), and their `room_occupancy`/`casa_occupancy` resolvers (Layer 4 §9.1).
+Devices lists each generated rule read-only, with its derived inputs, and only its `stability`
+editable; a Room whose evidence Sensors cannot confirm occupancy shows that diagnostic there.
+Understanding lists the generated resolvers read-only, with only a room resolver's optional indirect
+binding editable.
 
 **Map check (CA4-114).** After topology, the procedure shows the house map so the administrator can
 see whether Heima understood the house before devices and automations depend on it:
@@ -1195,6 +1199,11 @@ developer or a script.
   Rooms, Sensors and People are applied, Devices shows the generated `casa_occupancy` rule with its
   derived inputs read-only; editing its `stability` is accepted and editing anything else is
   rejected.
+- Room occupancy (CA4-196): accepting the occupancy evidence suggestion of a PIR in "Bagno piccolo"
+  with a Room, `<kind>` and admission, then applying, makes Devices show the generated
+  `room_occupancy.bagno_piccolo` rule and Understanding the `room_occupancy:bagno_piccolo` resolver,
+  both without a further form; a lone corroborating Sensor shows the missing-confirmation diagnostic
+  instead.
 
 - A resident cannot call any administrator command even by crafting a request; an administrator
   without consent authority cannot grant consent; both are rejected before the owning layer.

@@ -411,6 +411,18 @@ The indirect signal never overrides an available physical conclusion and never p
 owns fast-on/slow-off temporal behavior. Its provenance identifies whether the semantic state came from
 physical fusion or the bounded indirect assist; the latter is never eligible as the model's own label.
 
+**Core-generated occupancy definitions (CA4-196).** The core derives the occupancy resolver
+definitions at staging from the candidate Layer-2 generation; the administrator never authors one.
+For each Room with an `occupancy.physical` producer (Layer 2 §2.6.1) it generates the
+`SemanticResolverDefinition` `room_occupancy:<room_id>` of kind `room_occupancy`, scope that Room,
+with the one physical binding; and for casa (Layer 2 §2.8.2, including its no-input producer) the
+definition `casa_occupancy:casa` of kind `casa_occupancy` (§9.2). Both have no parameters and are
+enabled. An administrator-authored definition of either kind, or with either reserved
+`resolver_id`, is rejected (`conflict`). On a generated `room_occupancy` definition the administrator
+may add or remove only the optional `occupancy.room_present.indirect.v1` signal binding; a commit
+that changes the physical producer keeps that choice. A Room that loses its producer loses its
+definition in the same commit, with the terminal fact of §4.2.
+
 ### 9.2 `casa_occupancy` and `presence` (CA4-120)
 
 Two distinct casa claims answer two distinct questions; every consumer names the one it reads.
@@ -730,6 +742,12 @@ room; it cannot suppress urgent safety/security communication or establish an ac
   `occupancy=present`. A light/clock/charger/low-motion context, a routine signal without occupancy,
   an unknown contract, a stale signal, or an `inactive` assertion produces no sleep conclusion. Direct
   contradictory anchor evidence makes the result unavailable; an indirect result never overrides it.
+- Occupancy definitions are core-generated (CA4-196): staging a Room's first confirming evidence
+  Sensor creates `room_occupancy:<room_id>` with its physical binding, and removing the last one
+  removes it with one terminal `available=False` fact; `casa_occupancy:casa` exists in every
+  generation; an administrator-authored `room_occupancy` or `casa_occupancy` definition is rejected;
+  adding the optional indirect binding to a generated room definition is accepted and survives a
+  change of the Room's evidence Sensors.
 - `room_occupancy` accepts only `occupancy.room_present.indirect.v1` with
   `assertion="present"` and `confidence_kind="calibrated_probability"`; it still cannot override an
   available `occupancy.physical` result or produce `absent`.
