@@ -433,10 +433,15 @@ setpoint and are not a guard (§7.1).
 `routine.actuation_bundle` uses `ReactionGuardContractRef(guard_contract_id=
 "routine.actuation_bundle.guards.v1", version="1")` for its direct path and its learned profile. It
 permits `occupancy`, `privacy`, `quiet_hours.v1`, `opening_security`, `precipitation`, `wind` and
-`ambient_dark` (CA4-192, optional; no variant requires it). Every
-member variant requires `occupancy`, whose binding references the casa `occupancy` claim (Layer 4
-§9.2) even for a room-scoped Reaction: a routine never acts while the house is empty, and it does act
-for whoever is inside, resident or not. A member also
+`ambient_dark` (CA4-192, optional; no variant requires it). The descriptor derives each member's
+`semantic_variant_id`: `safe_direction` when the member's translation entry declares a
+`TranslationSafeDirection` whose validator accepts the member's complete target (§6, CA4-195), and
+`default` otherwise. Every `default` member variant requires `occupancy`, whose binding references
+the casa `occupancy` claim (Layer 4 §9.2) even for a room-scoped Reaction: a routine never acts
+while the house is empty, and it does act for whoever is inside, resident or not. A
+`safe_direction` member variant requires none: moving a channel toward its safe state needs no
+occupied house, and the house becoming empty or unresolved is exactly when a vacancy routine must
+still act. A member also
 requires the safety capabilities that an environmental descriptor requires for the same physical
 action, so a routine cannot bypass them: `open_for_exchange` adds `opening_security`,
 `precipitation` and `wind`; `increase_shading` on a `weather_exposed` cover (variant
@@ -448,7 +453,9 @@ with no relation profile instead names one exact descriptor-level guard contract
 frozen contract defines the capabilities the configuration may use and the subset required
 for each action variant. That subset is non-empty, except for a variant whose `action_intent` the
 descriptor declares in `safe_direction_intents`, such as closing an exterior opening, or in
-`low_risk_intents`, such as starting a room extraction fan, with a registered rationale: neither
+`low_risk_intents`, such as starting a room extraction fan, with a registered rationale, and except
+for a `safe_direction` variant that a descriptor derives from a translation entry's
+`TranslationSafeDirection` (§6, CA4-195), such as switching a light off: neither
 moving toward the safe physical state nor an intrinsically low-risk action needs a descriptor veto,
 while hold, physical confirmation, ownership and channel arbitration still apply under §6.0. A
 low-risk declaration is a reviewed descriptor-version fact, never an administrator setting. The variant key is a frozen pair of the existing
@@ -3036,6 +3043,12 @@ class TranslationDelayPermission:
     target_validator: PureValidator     # checks the complete typed target and affected facets
 
 @dataclass(frozen=True)
+class TranslationSafeDirection:
+    declaration_id: str                 # unique core-owned versioned id, ending in .vN
+    target_validator: PureValidator     # accepts exactly the targets that move toward the safe state
+    rationale: str                      # registered review rationale (§3.2)
+
+@dataclass(frozen=True)
 class ApplyCall:
     service: str
     data: CanonicalJsonObject            # no HA target selector
@@ -3084,7 +3097,24 @@ value. Any other value, facet or intent rejects translation. The entry registers
 `permission_id="light_state.power_off.room_vacancy_return_delay.v1"`,
 `timing_path_id="room_vacancy_return_delay"`, `max_delay` 60 minutes, and a `target_validator`
 that accepts only `values={"power": false}` with `targeted_facets=("power",)`. A delayed
-`power=True` target has no permission and cannot stage the delayed path.
+`power=True` target has no permission and cannot stage the delayed path. It also declares one
+`TranslationSafeDirection` (CA4-195): `declaration_id="light_state.power_off.safe_direction.v1"`,
+a `target_validator` that accepts only `values={"power": false}` with `targeted_facets=("power",)`,
+and the rationale that switching a light off creates no exterior, security, thermal or safety
+hazard and is the state a vacated room or empty house should reach.
+
+Each frozen core translation entry may declare at most one `TranslationSafeDirection`. It is the
+developer's versioned assertion that every target its validator accepts moves the channel toward
+its safe physical state. A descriptor may derive a `safe_direction` member variant from it (§3.2);
+it never grants a command, bypasses hold, ownership, physical confirmation or channel arbitration
+(§6.0), or extends the identical-safe-target coalescing exception, which stays intent-based. The
+validator has the same inputs and limits as a `TranslationDelayPermission` validator below.
+Registration rejects a duplicate declaration id, an empty rationale or a validator that cannot
+decide every admitted target shape; changing the validator or rationale requires a new
+`declaration_id` version, and an old Reaction never silently adopts that change. An entry without a
+declaration yields no `safe_direction` variant. A safe direction is per target, never per channel
+kind: a future entry decides for itself whether any of its targets is safe (closing a heating valve
+in winter may not be).
 
 Each frozen core translation entry may declare a finite, unique
 `TranslationDelayPermission` for a descriptor timing path. This is the
@@ -3718,7 +3748,12 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   `precipitation` and `wind`. A room-entry lighting bundle (trigger
   `room_occupancy: absent -> present`) that should act only when dark adds the optional
   `ambient_dark` binding to its guard-profile generation (§3.2, CA4-192); the required set stays
-  `occupancy`, so a learner candidate never carries it.
+  `occupancy`, so a learner candidate never carries it. A room-vacancy bundle (trigger
+  `room_occupancy: present -> absent`) whose members all switch lights off has only
+  `safe_direction` members and an empty required set (CA4-195): it acts when the house has just
+  become empty or its casa occupancy is unavailable. Its guard-profile generation should not bind
+  `occupancy`, because a permitted extra binding vetoes like a required one (§3.2, CA4-192). A
+  bundle mixing an on and an off member keeps the union, so it still requires `occupancy`.
 
   For historical routine discovery, the descriptor version registers a
   bounded, pure `ObservedMemberProjection` for each permitted
@@ -3767,7 +3802,10 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   a fresh sustained `absent` state starts a new full wait, with no synthetic
   `present -> absent` training transition. Every due decision uses the
   current bundle target and the common authority, hold, guard and physical
-  confirmation admission. This path does not change the descriptor's
+  confirmation admission. Its sole member is a delay-permitted target; when that target is also
+  accepted by its entry's `TranslationSafeDirection` (the Initial-V3 light power-off is), the
+  member is `safe_direction` and its required guard set is empty, so the room's own sustained
+  `absent` is the only occupancy condition (CA4-195). This path does not change the descriptor's
   `normal_exit_contract=None` or `hold_release_mode="fixed_duration"`.
 
 #### 7.0.5 Common command surface and program kinds
@@ -5012,6 +5050,16 @@ class PostureCheckConfiguration:
   `direction="above"`, a non-`lx` numeric input other than solar elevation, and a binding on a
   non-room subject. The lights switched on by an admitted bundle cannot revoke
   it (§3.2, §7.0.4).
+- `routine.actuation_bundle` safe direction (CA4-195): a member whose target the translation
+  entry's `TranslationSafeDirection` accepts derives `safe_direction` and requires no capability;
+  any other member derives `default` and requires `occupancy`; a bundle requires the union. A
+  power-off vacancy bundle without an `occupancy` binding switches the light off at its due
+  boundary with casa `absent` (everyone left) and with casa unavailable (phones home, no motion),
+  and a `present` return still cancels it; the same bundle with a bound `occupancy` binding still
+  vetoes. A power-on member, an on/off bundle and a learner candidate for a power-on bundle still
+  require exactly `occupancy`. Hold, ownership, physical confirmation and coalescing are unchanged.
+  Registration rejects a duplicate `declaration_id`, an empty rationale and an undecidable
+  validator; an entry without a declaration yields only `default`.
 
 - Layer 4 has no dependency on the registry, configured policies, candidates, Reaction proposals or
   action results. Layer 5 receives only its post-DAG immutable snapshot.
