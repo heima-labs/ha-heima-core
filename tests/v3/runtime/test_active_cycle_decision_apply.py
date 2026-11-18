@@ -248,7 +248,20 @@ def test_delay_permission_requires_all_three_staged_conditions(missing):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("permission_case", ["valid", "withdrawn", "translation_unavailable"])
+@pytest.mark.spec("CA4-195/S1")
+@pytest.mark.spec("CA4-195/S2")
+@pytest.mark.spec("CA4-195/S5")
+@pytest.mark.parametrize(
+    "permission_case",
+    [
+        "valid",
+        "withdrawn",
+        "translation_unavailable",
+        "guardless",
+        "bound_absent",
+        "hold_then_release",
+    ],
+)
 async def test_vacancy_due_rechecks_permission_before_power_off(
     tmp_path, monkeypatch, permission_case
 ):
@@ -258,6 +271,11 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
     change_set = _routine_change_set(maximum=60)
+    if permission_case in ("guardless", "hold_then_release"):
+        profile = next(
+            item for item in change_set["edits"] if item["object_kind"] == "guard_profile"
+        )
+        profile["payload"]["bindings"] = []
     registry = stage_first_start_change_set(change_set, area_names={}, states=states)
     preview = stage_change_set_preview(
         registry,
@@ -303,6 +321,19 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
         states=states, services=services, loop=asyncio.get_running_loop(), is_running=True
     )
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
+    hold_state = {"active": False}
+    if permission_case == "hold_then_release":
+        original_view = owner.hold_admission_view()
+        held_view = replace(
+            original_view,
+            entries=(SimpleNamespace(key=("lamp", "on_off")),),
+            fingerprint="held-view",
+        )
+        monkeypatch.setattr(
+            owner._holds,
+            "view",
+            lambda: held_view if hold_state["active"] else original_view,
+        )
     try:
         await owner.run_once()
         await asyncio.sleep(0.12)
@@ -324,17 +355,28 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
 
             monkeypatch.setattr(active_cycle_execution, "translate_light_state", no_translation)
         monkeypatch.setattr(owner._routine_delay, "observe", lambda *args, **kwargs: "due-action")
+        if permission_case == "hold_then_release":
+            hold_state["active"] = True
         for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
             states.get(entity_id).state = "off"
             states.get(entity_id).last_reported = datetime.now(UTC)
-        states.get("binary_sensor.casa_motion").state = "on"
+        states.get("binary_sensor.casa_motion").state = (
+            "off" if permission_case in ("guardless", "bound_absent", "hold_then_release") else "on"
+        )
         await owner.run_once()
         await asyncio.sleep(0.12)
         if owner._task is not None:
             await owner._task
+        if permission_case == "hold_then_release":
+            assert services.calls == []
+            hold_state["active"] = False
+            await owner.run_once()
+            await asyncio.sleep(0.12)
+            if owner._task is not None:
+                await owner._task
         assert services.calls == (
             [("light", "turn_off", {"entity_id": "light.lamp"})]
-            if permission_case == "valid"
+            if permission_case in ("valid", "guardless", "hold_then_release")
             else []
         )
         with connect(path) as connection:
@@ -347,10 +389,16 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
             if (fact := json.loads(data)["fact"])["fact_type"].startswith("reaction.decision.")
         ]
         assert decisions[-1]["admission"] == (
-            "admitted" if permission_case == "valid" else "blocked"
+            "admitted"
+            if permission_case in ("valid", "guardless", "hold_then_release")
+            else "not_reached"
+            if permission_case == "bound_absent"
+            else "blocked"
         )
-        if permission_case != "valid":
+        if permission_case in ("withdrawn", "translation_unavailable"):
             assert "actuator_capability_unavailable" in decisions[-1]["admission_suppression_codes"]
+        if permission_case == "bound_absent":
+            assert decisions[-1]["outcome"] in ("guards_unsatisfied", "abstained")
     finally:
         await owner.aclose()
         await runtime.aclose()

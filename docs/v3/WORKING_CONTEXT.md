@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `71c0665b`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `e50b720e`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-10
@@ -37,60 +37,57 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current state — I7 installed at home (2026-11-17)
+## Current state — I7f CA4-195 home-found fixes (2026-11-18)
 
-V3 replaced V2 at home on commit `12c7a55d` (planning `71c0665b`). The V3
-database was recreated empty after CA4-194a (the pre-194 Layer-2 archive no
-longer restages; V3-CLEAN-START). Configured from the panel: Room `cucina`,
-kitchen motion and lux Sensors, two lights, kitchen Fusion, dark hysteresis
-Fusion, Persons, guard profiles (entry with `ambient_dark`, switch-off without)
-and three Reactions (entry on; per-light vacancy off, 120 s). Casa occupancy is
-core-generated. Developer smoke test: entering turns the light on, leaving
-turns it off. Still to check (procedure §5): daylight block, return before due,
-manual hold, clean restart (health `degraded` seen during configuration,
-cause not exposed). Then the acceptance week with `scripts/v3_audit_offline.py`
-(procedure §6, `testing/I7_HOME_INSTALL_PROCEDURE.md`).
+Planning HEAD checked: `e50b720e`. V3 is installed at home on `12c7a55d` with
+the I7 configuration and acceptance week in progress; this slice is not
+deployed there. The home smoke test found that entry turns the kitchen light
+on and leaving turns it off. The remaining §5 checks are daylight block,
+return before due, manual hold and clean restart; then run the offline audit
+(`testing/I7_HOME_INSTALL_PROCEDURE.md`).
 
-Home fixes found during configuration, all committed with gates green: panel
-labels, lux starter, error field paths and debug reason log, Stability windows,
-Layer-5 full `Location` plus panel/backend contract test, HA `PersonData`
-layout (`d6b66b47`), editable Reaction guard reference (`12c7a55d`).
+I7f changes the Layer-5 light safe-direction translation, per-bundle guard
+requirements, optional occupancy guard handling in staging, archived plan
+loading, due evaluation, delay signatures and consumer impact. It also types
+Formula compiler rejection at staging and repairs panel numeric re-entry,
+guard occupancy remove/add and draft Cancel alert clearing. The bundle and
+en/it labels are rebuilt. CA4-195/S1–S8 and S11 have behavioral tests; S9,
+S10 and S12 are exempt for the stated out-of-scope features. Existing
+occupancy-bound archive restage has a regression test. No archive shape or
+casa occupancy producer changed.
 
-Open, in order: C-08 mutmut for CA4-194a (pending); CA4-194b (stability edit of
-generated rules, L8 Devices view) not needed for I7; after I7 acceptance the
-mandatory form-usability work in `DEVELOPMENT_PLAN.md` ("After I7"). Do not
-deploy core changes during the I7 week: a changed core producer makes the
-stored archive fail restage. Both labs run HA 2026.11.2 like home (`feedb2f4`);
-lab 18824 now mounts the worktree code with a fresh V3 database (its pre-194
-database is in `config/v3-db-pre-194/`).
+Verified: 5,656 V3 tests, Node 40, Ruff format/check, mypy (323 files),
+economy, diff and CA4-195 coverage passed. C-08 selected-function triage
+found 193 killed and a redundant branch that was removed; its focused rerun
+killed 43, with four runtime-no-op `cast` survivors. Other survivors are
+equivalent or outside changed decision lines. No new spec question or
+approved implementation decision arose.
+The changed code and tests are in the runtime, panel and frontend files named
+in the I7f request; evidence is `testing/I7F_CA4_195_EVIDENCE.md`.
+
+Open: C-08 mutmut for CA4-194a remains pending; CA4-194b (stability edit of
+generated rules, L8 Devices view) and the mandatory post-I7 form usability
+work remain separate slices. Exact next action: continue the I7 home
+acceptance procedure in a new session without deploying this change during
+the acceptance week.
+
+Spec digest (CA4-195): the registered light translation accepts exactly a
+power-off-only target as `safe_direction`; other complete targets derive
+`default`. A bundle requires the union of member capabilities: `default`
+requires occupancy, `safe_direction` requires none. A bound optional guard
+still vetoes. A missing required occupancy binding fails staging; a guardless
+routine matches directly to eligible and omits guard values from its delay
+signature. Due actions still use common admission. Formula compiler
+`ValueError`/`TypeError` maps to typed `/strategy/configuration` `invalid_value`.
 
 ## Previous slice — CA4-194a core-generated casa occupancy (2026-11-17)
 
-Done on planning `71c0665b`. Codex wrote the implementation and fixture
-migration and stopped (token limit) before closing; Claude added the missing
-scenario tests and closed the slice. The core derives `casa_occupancy` in
-`fusion_staging._derive_casa_occupancy` (Room producers, casa evidence Sensors,
-Person evidence; weights 1 / 0.5 / `1/(2P+1)`), generates it only when true
-weights reach 1, else emits the `layer2.casa_occupancy.no_input` unavailable
-fact with diagnostics. Admin casa rules, the reserved id and a casa Sensor
-reusing a core group with another profile reject `conflict`. Gates: 5,640 V3
-tests, Ruff, mypy, economy, diff; CA4-194 coverage S1–S12, S15–S18 (S13/S14
-belong to CA4-194b). C-08 mutmut not run on the new branches (pending). Evidence:
-`testing/CA4_194A_CASA_OCCUPANCY_EVIDENCE.md`. Next: CA4-194b (stability edit of
-generated rules, L8 Devices view), then resume the I7 home configuration.
-
-Spec digest (CA4-194): Layer 2 §2.8.2 derives one casa `occupancy.physical`
-rule from Room producers, casa evidence Sensors and core person evidence, in
-that order, with no previous-cycle refs. Room input is immediate primary weight
-1, group `room:<room_id>`; casa Sensors retain admission/group, immediate primary
-weight 1 or corroborating supporting weight 0.5; P persons each support at
-weight `1/(2*P+1)`.
-All inputs false weight 1 and required for false; both
-thresholds 1. Default Stability has no true/false dwell and grace 300 s. True
-weight sum below 1 yields a core no-input claim and activation unavailable fact.
-Admin casa rules and reserved id reject `conflict`. Layer 2 §5.3 keeps Room shape unchanged
-and gives the casa aggregate only to the generated rule. L4 §9.2 and L5 §3.2
-consumers are unchanged.
+Planning `71c0665b`: core-generated casa `occupancy.physical` derives Room,
+casa Sensor and Person evidence with the approved weights and threshold.
+5,640 V3 tests and all gates passed; S1–S12 and S15–S18 covered. CA4-194b
+owns stability editing and the Layer-8 view (S13/S14). The pre-194 archive
+cannot restage; home began with a fresh V3 database. C-08 for this slice is
+pending. See `testing/CA4_194A_CASA_OCCUPANCY_EVIDENCE.md`.
 
 ## Previous slice — I7a-r offline audit correction (2026-11-16)
 
@@ -133,12 +130,6 @@ correlation origins; provenance is not authorization proof. L1 §§3.1,4 owns
 `HouseFact` event/value and provenance envelopes. L5 §5.2 owns per-Reaction
 decision state; §6.1 owns `actuator.target_lifecycle` decision/observation/close
 phases keyed by `apply_step_id`; L0 §4.2 owns append-once event behavior.
-
-## Previous slice — CF done (2026-11-14)
-
-Minimal config flow: one empty `Heima` entry, `async_setup_entry`, platforms
-forwarded; lab YAML without `heima:`. No `async_unload_entry` (removal needs a
-restart). See `testing/CF_CONFIG_FLOW_EVIDENCE.md`.
 
 ## Previous slice — I6f (2) avatar done (2026-11-14)
 

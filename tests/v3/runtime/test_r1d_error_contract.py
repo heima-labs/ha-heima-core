@@ -130,6 +130,21 @@ def _failure(action, code, path, identity):
     assert (failure.owner_layer, failure.object_kind, failure.object_id) == identity
 
 
+@pytest.mark.parametrize("field", ["entry_threshold", "exit_threshold"])
+def test_hysteresis_compiler_type_error_has_full_edit_identity(field):
+    from tests.v3.runtime.test_ambient_dark_guard import _dark_change_set, _stage
+
+    request = _dark_change_set()
+    fusion = next(edit for edit in request["edits"] if edit["object_id"] == "living_dark")
+    fusion["payload"]["strategy"]["configuration"][field] = "4"
+    _failure(
+        lambda: _stage(request),
+        "invalid_value",
+        "/strategy/configuration",
+        ("layer2", "fusion_rule", "living_dark"),
+    )
+
+
 def test_successor_change_set_level_failures_have_no_object():
     base, _room, _payload, request = _successor()
     for changed, code in (

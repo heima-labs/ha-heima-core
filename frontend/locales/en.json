@@ -260,5 +260,6 @@
   "field.exit_threshold": "Exit threshold",
   "kind.sensor.numeric": "numeric Sensor (lux)",
   "kind.fusion_rule.hysteresis": "threshold condition (dark)",
-  "add_ambient_dark": "Act only when dark"
+  "add_ambient_dark": "Act only when dark",
+  "add_occupancy": "Require someone at home"
 }

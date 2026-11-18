@@ -1,9 +1,11 @@
 """Frozen room-entry decisions require a coherent transition and casa guard."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
+from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import LearnedWindow, Window
 from custom_components.heima.v3.runtime.routine_decision import (
@@ -69,6 +71,37 @@ def test_delayed_vacancy_requires_due_current_absence_and_casa_guard(
     assert evaluate_routine(DELAYED_PLAN, frozen, delayed_ready=ready).outcome == outcome
     if not ready:
         assert evaluate_routine(DELAYED_PLAN, frozen).outcome == outcome
+
+
+@pytest.mark.spec("CA4-195/S1")
+@pytest.mark.spec("CA4-195/S2")
+@pytest.mark.spec("CA4-195/S3")
+@pytest.mark.spec("CA4-195/S4")
+@pytest.mark.parametrize(
+    ("room", "available", "ready", "outcome"),
+    [
+        ("absent", True, True, "eligible"),
+        ("present", True, True, "not_triggered"),
+        ("absent", False, True, "abstained"),
+        ("absent", True, False, "not_triggered"),
+    ],
+)
+def test_guardless_vacancy_keeps_room_due_decision(room, available, ready, outcome):
+    plan = replace(DELAYED_PLAN, guard_where=None)
+    claims = {
+        plan.trigger_key: fact(room, available=available),
+        state_identity_key("occupancy", CASA): fact("absent", available=False),
+    }
+    frozen = SimpleNamespace(
+        snapshot_id="snapshot",
+        reaction_authority_view=SimpleNamespace(
+            active_modes=(("routine", "generation", "automatic"),)
+        ),
+        semantic_claims=claims,
+        state_transition_inputs=(),
+    )
+    assert plan.guard_key is None
+    assert evaluate_routine(plan, frozen, delayed_ready=ready).outcome == outcome
 
 
 def fact(value, *, available=True, configuration="same", route="route"):

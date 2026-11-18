@@ -16,7 +16,10 @@ export const textNullableFields = Object.freeze(['physical_evidence_admission',
 
 export const numericNullableFields = Object.freeze(['to_true', 'to_false',
   'unavailable_grace', 'maximum_delay_seconds', 'minimum_delay_seconds',
-  'seed_delay_seconds', 'hold_duration', 'support', 'seconds']);
+  'seed_delay_seconds', 'hold_duration', 'support', 'seconds',
+  'entry_threshold', 'exit_threshold', 'floor', 'reliability', 'input_index',
+  'true_weight', 'false_weight', 'true_threshold', 'false_threshold',
+  'threshold', 'min_available', 'min_available_weight', 'upper_bound']);
 
 export function ownerLayer(kind) {
   return kind === 'reaction' || kind === 'guard_profile' ? 'layer5' : 'layer2';
@@ -37,6 +40,15 @@ export function addAmbientDark(payload) {
   if (payload.bindings.some(binding => binding.capability.capability_id === 'ambient_dark')) return payload;
   const result = structuredClone(payload);
   result.bindings.unshift(ambientDarkBinding(result.subject));
+  return result;
+}
+
+export function addOccupancy(payload) {
+  if (payload.bindings.some(binding => binding.capability.capability_id === 'occupancy')) return payload;
+  const result = structuredClone(payload);
+  result.bindings.push({capability: {capability_id: 'occupancy', version: '1'},
+    canonical_binding: {fact_type: 'occupancy', where: {scope: 'casa', room_id: null,
+      zone_id: null, room_ids: null}}});
   return result;
 }
 
@@ -269,7 +281,7 @@ export function setPayloadField(payload, path, raw) {
   parent[key] = raw === '' && textNullableFields.includes(key) ? null
     : typeof previous === 'boolean' ? raw === 'true'
     : typeof previous === 'number' ? raw === '' ? null : Number(raw)
-      : previous === null ? raw === '' ? null : numericNullableFields.includes(key) ? Number(raw) : raw
+      : previous === null ? raw === '' ? null : numericNullableFields.includes(key) || path.startsWith('/strategy/configuration/weights/') ? Number(raw) : raw
         : raw;
   if (key === 'scope' && Object.hasOwn(parent, 'room_id')) {
     if (raw === 'casa') parent.room_id = null;

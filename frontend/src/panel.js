@@ -3,7 +3,7 @@ import en from '../locales/en.json';
 import it from '../locales/it.json';
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
-import {formKinds, formVariants, addAmbientDark, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
+import {formKinds, formVariants, addAmbientDark, addOccupancy, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, foreignError, setPayloadField, numericNullableFields, commonGeneration,
   isReadonlyField,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
@@ -599,7 +599,7 @@ class HeimaV3Panel extends LitElement {
       ${value.map((item, index) => html`<div class="array-item">
         ${this._renderErrors(`${path}/${index}`)}
         ${this._renderFields(item, `${path}/${index}`)}
-        ${value.length > 1 ? html`<button @click=${() => this._changeArray(path, index)}>${this._t('remove_item')}</button>` : ''}</div>`)}
+        ${value.length > 1 || path === '/bindings' ? html`<button @click=${() => this._changeArray(path, index)}>${this._t('remove_item')}</button>` : ''}</div>`)}
       ${value.length && path !== '/bindings' && (path !== '/canonical_descriptor_configuration/bundle' || value.length < this._draft?.descriptor?.max_actuation_members)
         ? html`<button @click=${() => this._changeArray(path, null)}>${this._t('add_item')}</button>` : ''}
     </fieldset>`;
@@ -676,8 +676,18 @@ class HeimaV3Panel extends LitElement {
           this._draft = {...this._draft, payload: addAmbientDark(this._draft.payload)};
           this._validateDraft();
         }}>${this._t('add_ambient_dark')}</button>` : ''}
+      ${this._draft.kind === 'guard_profile' && !this._draft.payload.bindings.some(binding =>
+        binding.capability.capability_id === 'occupancy') ? html`<button @click=${() => {
+          this._draft = {...this._draft, payload: addOccupancy(this._draft.payload)};
+          this._validateDraft();
+        }}>${this._t('add_occupancy')}</button>` : ''}
       <button class="primary" @click=${() => this._stageDraft()}>${this._t('stage_edit')}</button>
-      <button @click=${() => { this._draft = null; this._errors = []; }}>${this._t('cancel')}</button>`;
+      <button @click=${() => {
+        this._validateSerial += 1;
+        this._draft = null;
+        this._errors = [];
+        this._validationUnavailable = false;
+      }}>${this._t('cancel')}</button>`;
     if (this._address.id && !this._selected) return html`<h2>${this._t('inspector')}</h2>
       <p class="hint">${this._t(this._loadingData ? 'loading' : 'unavailable_item')}</p>`;
     if (this._selected) return html`<h2>${this._t('inspector')}</h2>

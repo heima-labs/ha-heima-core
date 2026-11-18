@@ -260,5 +260,6 @@
   "field.exit_threshold": "Soglia di uscita",
   "kind.sensor.numeric": "Sensor numerico (lux)",
   "kind.fusion_rule.hysteresis": "condizione a soglia (buio)",
-  "add_ambient_dark": "Agisci solo quando è buio"
+  "add_ambient_dark": "Agisci solo quando è buio",
+  "add_occupancy": "Richiedi qualcuno in casa"
 }

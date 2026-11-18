@@ -902,7 +902,18 @@ def stage_fusion_candidates(
                 )
             try:
                 configuration = freeze_formula_configuration(strategy.configuration)
+            except StagingFailure as failure:
+                raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure
+            try:
                 compiled = registered.compile_configuration(configuration)
+            except (ValueError, TypeError) as error:
+                raise _rule_failure(
+                    rule,
+                    "invalid_value",
+                    "/strategy/configuration",
+                    "Formula configuration rejected by its compiler",
+                ) from error
+            try:
                 declared = registered.declare_output_contract(compiled, tuple(partial))
             except StagingFailure as failure:
                 raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure

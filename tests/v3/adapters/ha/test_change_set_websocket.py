@@ -196,6 +196,37 @@ async def test_sensor_edit_is_validated_with_room_added_in_same_session(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_hysteresis_compiler_rejection_is_a_typed_edit_error(monkeypatch):
+    from tests.v3.runtime.test_ambient_dark_guard import _dark_change_set, _lux_states
+
+    handler, hass = _registered(monkeypatch)
+    hass.states = _lux_states()
+    request = _dark_change_set()
+    fusion = next(edit for edit in request["edits"] if edit["object_id"] == "living_dark")
+    fusion["payload"]["strategy"]["configuration"]["exit_threshold"] = "4"
+    connection = _Connection()
+    await handler(hass, connection, _request(13, fusion, edits=request["edits"]))
+    assert connection.errors == []
+    assert connection.results == [
+        (
+            13,
+            {
+                "errors": [
+                    {
+                        "owner_layer": "layer2",
+                        "object_kind": "fusion_rule",
+                        "object_id": "living_dark",
+                        "field_path": "/strategy/configuration",
+                        "code": "invalid_value",
+                        "params": {},
+                    }
+                ]
+            },
+        )
+    ]
+
+
+@pytest.mark.asyncio
 async def test_unbound_typed_failure_is_invalid_format(monkeypatch):
     from custom_components.heima.v3.runtime.staging_error import StagingFailure
 

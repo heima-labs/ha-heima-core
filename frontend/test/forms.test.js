@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   changeSet, fieldErrors, topErrors, foreignError, renderedPointers, setPayloadField, commonGeneration,
-  reactionRenameEdit, savedPayload, savedEdit, unwrap, formVariants, addAmbientDark,
+  reactionRenameEdit, savedPayload, savedEdit, unwrap, formVariants, addAmbientDark, addOccupancy,
   HYSTERESIS, PHYSICAL_EVIDENCE, wirePayload, isReadonlyField} from '../src/forms.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
@@ -178,6 +179,34 @@ test('Actuator Window seconds stay numeric after clearing and re-entering', () =
   assert.equal(typeof reentered.hold_duration.seconds, 'number');
 });
 
+test('cleared numeric fields regain numbers across formula and ordinary forms', () => {
+  const cases = [
+    [newPayload('fusion_rule', null, 'hysteresis'), '/strategy/configuration/entry_threshold', 180],
+    [newPayload('fusion_rule', null, 'hysteresis'), '/strategy/configuration/exit_threshold', 180],
+    [newPayload('sensor'), '/reliability', 0.8],
+  ];
+  for (const [payload, path, expected] of cases) {
+    const cleared = setPayloadField(payload, path, '');
+    const entered = setPayloadField(cleared, path, String(expected));
+    const value = path.slice(1).split('/').reduce((item, part) => item[part], entered);
+    assert.equal(value, expected, path);
+    assert.equal(typeof value, 'number', path);
+  }
+});
+
+test('draft Cancel clears a validation alert', () => {
+  const panel = readFileSync(new URL('../src/panel.js', import.meta.url), 'utf8');
+  const cancel = panel.match(/<button @click=\$\{\(\) => \{\s*(this\._validateSerial \+= 1;[\s\S]*?)\}\}>\$\{this\._t\('cancel'\)\}<\/button>/);
+  assert.ok(cancel);
+  const state = {_draft: {}, _errors: [{code: 'invalid_value'}],
+    _validationUnavailable: true, _validateSerial: 7};
+  Function(cancel[1]).call(state);
+  assert.equal(state._draft, null);
+  assert.deepEqual(state._errors, []);
+  assert.equal(state._validationUnavailable, false);
+  assert.equal(state._validateSerial, 8);
+});
+
 test('delayed Reaction exposes its required fields only when a descriptor timing path is selected', () => {
   const reaction = newPayload('reaction', descriptor);
   const base = '/canonical_descriptor_configuration';
@@ -275,6 +304,11 @@ test('Layer-2 unions switch between spec tagged dataclass JSON variants', () => 
   assert.deepEqual(added.bindings[0].canonical_binding.where, {scope: 'room', room_id: 'kitchen', zone_id: null, room_ids: null});
   assert.equal(guard.bindings.length, 1);
   assert.equal(addAmbientDark(added), added);
+  const withoutOccupancy = structuredClone(guard);
+  withoutOccupancy.bindings = [];
+  const restored = addOccupancy(withoutOccupancy);
+  assert.deepEqual(restored.bindings, guard.bindings);
+  assert.equal(addOccupancy(restored), restored);
   assert.deepEqual(savedPayload('guard_profile', added).bindings, added.bindings);
 });
 

@@ -14,12 +14,17 @@ from ..contracts.timing import LearnedWindow, Window
 from ..storage.read_composed_generation import StoredLayerDefinition
 from ..storage.sqlite_composed_generation import StagedLayerRecord, stage_layer_record
 from .layer5_definition_json import decode_layer5_definition, encode_layer5_definition
-from .light_state_translation import light_delay_permission, translate_light_state
+from .light_state_translation import (
+    compiled_light_variant,
+    light_delay_permission,
+    translate_light_state,
+)
 from .reaction_descriptor_labels import SHIPPED_REACTION_LOCALES
 from .reaction_descriptors import ROUTINE_ACTUATION_BUNDLE
 from .reaction_guard_capabilities import (
     OCCUPANCY_BINDING,
     ROUTINE_PERMITTED_CAPABILITIES,
+    routine_required_capabilities,
     validate_ambient_dark_binding,
 )
 from .reaction_presentation import reaction_composed_collision_key
@@ -109,7 +114,7 @@ def _window(value: object, path: str) -> Window:
 
 
 def _guard_bindings(bindings: object, subject: Location, registry: RegistryCandidate) -> None:
-    """Validate one canonical binding per permitted capability; `occupancy` is required."""
+    """Validate one canonical binding per permitted capability."""
     if type(bindings) is not list:
         raise StagingFailure("invalid_type", "/bindings", "Guard bindings need an array")
     ids = [item.get("capability_id") if type(item) is dict else None for item in bindings]
@@ -124,7 +129,7 @@ def _guard_bindings(bindings: object, subject: Location, registry: RegistryCandi
         raise StagingFailure(
             "duplicate", "/bindings", "Guard bindings need one canonical entry per capability"
         )
-    if "occupancy" not in ids or bindings[ids.index("occupancy")] != OCCUPANCY_BINDING:
+    if "occupancy" in ids and bindings[ids.index("occupancy")] != OCCUPANCY_BINDING:
         raise StagingFailure(
             "invalid_value",
             "/bindings",
@@ -334,7 +339,13 @@ def stage_routine_reactions(
                         {"reference_kind": "room"},
                     )
                 _guard_bindings(row["bindings"], subject, registry)
-                if ("occupancy", ("casa",)) not in claims:
+                if (
+                    any(
+                        binding["capability_id"] == "occupancy"
+                        for binding in cast(list[dict[str, object]], row["bindings"])
+                    )
+                    and ("occupancy", ("casa",)) not in claims
+                ):
                     raise StagingFailure(
                         "unknown_reference",
                         "/bindings",
@@ -540,6 +551,19 @@ def stage_routine_reactions(
                         timing_path_id=path,
                         maximum_delay_seconds=cast(float | None, maximum),
                     )
+                )
+            required = routine_required_capabilities(
+                tuple(compiled_light_variant(item) for item in compiled)
+            )
+            bound = {
+                binding["capability_id"]
+                for binding in cast(list[dict[str, object]], profiles[profile_id][1]["bindings"])
+            }
+            if not set(required) <= bound:
+                raise StagingFailure(
+                    "invalid_value",
+                    "/guard_profile_id",
+                    "Guard profile lacks a required capability",
                 )
             profile_fingerprint = sha256(canonical_json_bytes(profiles[profile_id][1])).hexdigest()
             definition: dict[str, object] = {

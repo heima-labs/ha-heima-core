@@ -708,7 +708,6 @@ def _assert_staging_failure(action, code, path, params, identity):
             "/subject/scope",
             {},
         ),
-        ("guard_profile", None, "/bindings", [], "invalid_value", "/bindings", {}),
         ("reaction", None, "/reaction_descriptor_id", "other", "unsupported", None, {}),
         (
             "reaction",

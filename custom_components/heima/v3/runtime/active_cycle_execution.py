@@ -1125,7 +1125,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
 
     def _delay_signature(self, plan: RoutinePlan, snapshot: DecisionSnapshot) -> tuple[object, ...]:
         trigger = snapshot.semantic_claims.get(plan.trigger_key)
-        guard = snapshot.semantic_claims.get(plan.guard_key)
+        guard = snapshot.semantic_claims.get(plan.guard_key) if plan.guard_key is not None else None
         dark = (
             snapshot.current_layer2_facts.get(plan.ambient_dark_key)
             if plan.ambient_dark_key is not None
@@ -1134,11 +1134,18 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         member = plan.members[0]
         key = member.actuator_id, member.controlled_channel
         observation = self._normalizer.snapshot(*key)
+        guard_signature = (
+            (
+                guard.value if guard is not None else None,
+                guard.how.available if guard is not None else False,
+            )
+            if plan.guard_key is not None
+            else ()
+        )
         return (
             trigger.value if trigger is not None else None,
             trigger.how.available if trigger is not None else False,
-            guard.value if guard is not None else None,
-            guard.how.available if guard is not None else False,
+            *guard_signature,
             dark.value if dark is not None else None,
             dark.how.available if dark is not None else False,
             snapshot.hold_admission_view.fingerprint,

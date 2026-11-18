@@ -87,21 +87,22 @@ def compare_reaction_consumer_impacts(
         if profile["guard_profile_id"] in invalidated.guard_profiles:
             continue
         bindings = {item["capability_id"]: item for item in profile["definition"]["bindings"]}
-        binding = bindings["occupancy"]
-        where = binding["where"]
-        guard_key = (binding["fact_type"], Location(where["scope"], room_id=where["room_id"]))
-        old = old_claims.get(guard_key)
-        new = new_claims.get(guard_key)
-        if old is None:
-            raise ValueError("Active guard profile has no occupancy claim")
         classification: ImpactClassification | None = None
-        if new is None or new.value_contract != old.value_contract:
-            classification = "breaking"
-        elif (
-            new.execution_fingerprint != old.execution_fingerprint
-            or claim_owners[guard_key] in impacted_layer4_ids
-        ):
-            classification = "semantic_only"
+        if "occupancy" in bindings:
+            binding = bindings["occupancy"]
+            where = binding["where"]
+            guard_key = (binding["fact_type"], Location(where["scope"], room_id=where["room_id"]))
+            old = old_claims.get(guard_key)
+            new = new_claims.get(guard_key)
+            if old is None:
+                raise ValueError("Active guard profile has no occupancy claim")
+            if new is None or new.value_contract != old.value_contract:
+                classification = "breaking"
+            elif (
+                new.execution_fingerprint != old.execution_fingerprint
+                or claim_owners[guard_key] in impacted_layer4_ids
+            ):
+                classification = "semantic_only"
         dark = (
             _ambient_dark_impact(
                 bindings["ambient_dark"],
@@ -127,10 +128,9 @@ def compare_reaction_consumer_impacts(
         reaction_id = plan.reaction_id
         if reaction_id in directly_edited_ids or reaction_id in invalidated.reactions:
             continue
-        keys = (
-            (plan.trigger_key.fact_type, plan.trigger_key.where),
-            (plan.guard_key.fact_type, plan.guard_key.where),
-        )
+        keys = [(plan.trigger_key.fact_type, plan.trigger_key.where)]
+        if plan.guard_key is not None:
+            keys.append((plan.guard_key.fact_type, plan.guard_key.where))
         breaking: set[str] = set()
         semantic: set[str] = set()
         for index, key in enumerate(keys):

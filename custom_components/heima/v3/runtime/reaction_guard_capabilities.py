@@ -22,10 +22,13 @@ _AMBIENT_DARK_FIELDS = frozenset({"capability_id", "version", "fact_type", "wher
 _HYSTERESIS = "numeric.hysteresis_condition.v1"
 _SOLAR_ELEVATION = ("external.solar_elevation", Location("casa"))
 
-# routine.actuation_bundle.guards.v1: permitted capabilities in canonical order; the required
-# set is `occupancy` for every member variant (CA4-192 keeps `ambient_dark` optional).
+# routine.actuation_bundle.guards.v1: permitted capabilities in canonical order.
 ROUTINE_PERMITTED_CAPABILITIES = ("ambient_dark", "occupancy")
-ROUTINE_REQUIRED_CAPABILITIES = ("occupancy",)
+
+
+def routine_required_capabilities(member_variants: tuple[str, ...]) -> tuple[str, ...]:
+    """Union the required guard capabilities of the compiled bundle members."""
+    return ("occupancy",) if any(variant != "safe_direction" for variant in member_variants) else ()
 
 
 def binding_location(value: object, path: str) -> Location:

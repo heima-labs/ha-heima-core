@@ -19,6 +19,7 @@ from ..storage.sqlite_composed_generation import StagedLayerRecord
 from .divergence_hold import HoldAdmissionView
 from .frozen_calendar_view import FrozenCalendarView
 from .frozen_history_view import FrozenHistoryView
+from .light_state_translation import compiled_light_variant
 from .reaction_authority import FrozenReactionAuthorityView, ReactionMode
 from .reaction_guard_capabilities import (
     OCCUPANCY_PASS_VALUE,
@@ -148,6 +149,7 @@ class RoutineMember:
     controlled_channel: str
     power: bool
     action_intent: str = "light_state"
+    semantic_variant_id: str = "default"
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,7 +160,7 @@ class RoutinePlan:
     subject: Location
     trigger_from: str
     trigger_to: str
-    guard_where: Location
+    guard_where: Location | None
     members: tuple[RoutineMember, ...]
     plan_fingerprint: str
     delay_window: LearnedWindow | None = None
@@ -170,8 +172,12 @@ class RoutinePlan:
         return state_identity_key("occupancy", self.subject)
 
     @property
-    def guard_key(self) -> FactIdentityKey:
-        return state_identity_key("occupancy", self.guard_where)
+    def guard_key(self) -> FactIdentityKey | None:
+        return (
+            state_identity_key("occupancy", self.guard_where)
+            if self.guard_where is not None
+            else None
+        )
 
 
 def load_routine_plans(layer5: StagedLayerRecord) -> tuple[RoutinePlan, ...]:
@@ -188,13 +194,14 @@ def load_routine_plans(layer5: StagedLayerRecord) -> tuple[RoutinePlan, ...]:
             if item["guard_profile_id"] == config["guard_profile_id"]
         )
         bindings = {item["capability_id"]: item for item in guard["bindings"]}
-        binding = bindings["occupancy"]
+        binding = bindings.get("occupancy")
         members = tuple(
             RoutineMember(
                 item["member"]["actuator_id"],
                 item["member"]["controlled_channel"],
                 item["target"]["power"],
                 item["member"]["action_intent"],
+                compiled_light_variant(item),
             )
             for item in definition["compiled_bundle"]
         )
@@ -217,7 +224,9 @@ def load_routine_plans(layer5: StagedLayerRecord) -> tuple[RoutinePlan, ...]:
                 Location(subject["scope"], room_id=subject["room_id"]),
                 trigger["from_value"],
                 trigger["to_value"],
-                Location(binding["where"]["scope"], room_id=binding["where"]["room_id"]),
+                Location(binding["where"]["scope"], room_id=binding["where"]["room_id"])
+                if binding is not None
+                else None,
                 members,
                 definition["plan_fingerprint"],
                 delay_window,
@@ -297,8 +306,10 @@ def evaluate_routine(
     elif trigger == "unmatched":
         outcome, reasons, suppressions, failed = "not_triggered", ("trigger_not_matched",), (), ()
     else:
-        guard = snapshot.semantic_claims.get(plan.guard_key)
-        if guard is None or not guard.how.available:
+        guard = snapshot.semantic_claims.get(plan.guard_key) if plan.guard_key is not None else None
+        if plan.guard_key is None:
+            outcome, reasons, suppressions, failed = "eligible", (), (), ()
+        elif guard is None or not guard.how.available:
             outcome, reasons, suppressions, failed = (
                 "abstained",
                 (),

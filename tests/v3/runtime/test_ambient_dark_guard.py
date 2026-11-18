@@ -22,13 +22,14 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FormulaStrategy,
     FusionRule,
 )
+from custom_components.heima.v3.runtime.light_state_translation import compiled_light_variant
 from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionAuthorityState,
     ReactionIdentity,
     freeze_reaction_authority,
 )
 from custom_components.heima.v3.runtime.reaction_guard_capabilities import (
-    ROUTINE_REQUIRED_CAPABILITIES,
+    routine_required_capabilities,
     validate_ambient_dark_binding,
 )
 from custom_components.heima.v3.runtime.routine_decision import (
@@ -549,7 +550,7 @@ def test_non_room_subject_is_rejected():
 @pytest.mark.spec("CA4-192/S11")
 def test_required_set_stays_occupancy_and_binding_is_admin_added():
     """A learner candidate carries only the required set; the admin adds the optional one."""
-    assert ROUTINE_REQUIRED_CAPABILITIES == ("occupancy",)
+    assert routine_required_capabilities(("default",)) == ("occupancy",)
     without = _stage(_dark_change_set(False))
     with_dark = _stage(_dark_change_set())
     old = json.loads(without.records[3].definition_bytes)["definitions"][0]
@@ -559,10 +560,61 @@ def test_required_set_stays_occupancy_and_binding_is_admin_added():
     )
 
 
+@pytest.mark.spec("CA4-195/S8")
+def test_required_capability_union_follows_member_variants():
+    assert routine_required_capabilities(("default",)) == ("occupancy",)
+    assert routine_required_capabilities(("safe_direction", "safe_direction")) == ()
+    assert routine_required_capabilities(("safe_direction", "default")) == ("occupancy",)
+
+
+@pytest.mark.spec("CA4-195/S11")
+def test_unaccepted_compiled_target_derives_default_variant():
+    preview = _stage(_dark_change_set(power=False, maximum=120))
+    compiled = json.loads(preview.records[3].definition_bytes)["definitions"][0]["compiled_bundle"][
+        0
+    ]
+    assert compiled_light_variant(compiled) == "safe_direction"
+    changed = {**compiled, "targeted_facets": ["power", "brightness"]}
+    assert compiled_light_variant(changed) == "default"
+
+
+@pytest.mark.spec("CA4-195/S1")
+@pytest.mark.spec("CA4-195/S5")
+def test_power_off_profile_may_omit_or_keep_occupancy_binding():
+    change_set = _dark_change_set(power=False, maximum=120)
+    profile = next(item for item in change_set["edits"] if item["object_kind"] == "guard_profile")
+    profile["payload"]["bindings"] = []
+    preview = _stage(change_set)
+    plan = load_routine_plans(preview.records[3])[0]
+    assert plan.guard_key is None
+    assert plan.members[0].semantic_variant_id == "safe_direction"
+    with_binding = _stage(_dark_change_set(power=False, maximum=120))
+    assert load_routine_plans(with_binding.records[3])[0].guard_key is not None
+
+
+@pytest.mark.spec("CA4-195/S6")
+@pytest.mark.spec("CA4-195/S7")
+@pytest.mark.parametrize("mixed", [False, True])
+def test_power_on_member_requires_bound_occupancy(mixed):
+    change_set = _dark_change_set(power=True)
+    reaction = next(item for item in change_set["edits"] if item["object_kind"] == "reaction")
+    if mixed:
+        off = copy.deepcopy(reaction["payload"]["canonical_descriptor_configuration"]["bundle"][0])
+        off["parameters"]["power"] = False
+        reaction["payload"]["canonical_descriptor_configuration"]["bundle"].append(off)
+    profile = next(item for item in change_set["edits"] if item["object_kind"] == "guard_profile")
+    profile["payload"]["bindings"] = []
+    code, path, _ = _staging_failure(change_set)
+    assert (code, path) == ("invalid_value", "/canonical_descriptor_configuration/guard_profile_id")
+
+
 @pytest.mark.parametrize(
     ("bindings", "expected"),
     [
-        ("missing_occupancy", ("invalid_value", "/bindings", {})),
+        (
+            "missing_occupancy",
+            ("invalid_value", "/canonical_descriptor_configuration/guard_profile_id", {}),
+        ),
         ("duplicate", ("duplicate", "/bindings", {})),
         ("unordered", ("duplicate", "/bindings", {})),
         ("unknown", ("invalid_value", "/bindings/0/capability/capability_id", {})),
@@ -590,6 +642,7 @@ def test_guard_binding_list_is_canonical_and_closed(bindings, expected):
     assert _staging_failure(change_set) == expected
 
 
+@pytest.mark.spec("CA4-195/S5")
 @pytest.mark.asyncio
 async def test_lux_sensor_and_dark_guard_survive_restart(tmp_path, monkeypatch):
     """The quantitative lx Sensor restages at restart from the live HA unit."""
@@ -697,6 +750,15 @@ def test_dark_fusion_threshold_change_impacts_guard_and_reaction_semantically():
         ("guard_profile:living_occupancy", "semantic_only", "ambient_dark guard"),
         ("living_lights", "semantic_only", "guard"),
     }
+
+
+def test_guardless_vacancy_has_no_occupancy_or_dark_impact_key():
+    change_set = _dark_change_set(power=False, maximum=120)
+    profile = next(item for item in change_set["edits"] if item["object_kind"] == "guard_profile")
+    profile["payload"]["bindings"] = []
+    base = _stage(change_set)
+    preview = _successor_preview(base, _fusion_replace(base, change_set, exit_threshold=60.0))
+    assert all(entry.layer != "layer5" for entry in preview.impact.entries)
 
 
 @pytest.mark.spec("CA4-192/S8")
