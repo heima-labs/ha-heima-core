@@ -6,7 +6,7 @@ Planning HEAD: `e50b720e`. The home installation was not accessed or changed.
 
 - The registered `light_state.power_off.safe_direction.v1` validator accepts only the complete power-off-only light target. Compiled routine members derive `safe_direction` or `default` at staging and archive reload without changing stored Layer-5 data.
 - The required guard set is the union of member requirements. All-off bundles can use a profile without occupancy; power-on or mixed bundles reject such a profile with `invalid_value` at `/guard_profile_id`. An occupancy binding, when present, remains exact and still vetoes at admission. Guardless due decisions omit the occupancy value from their delay signature and still pass through common hold, ownership and action-guard admission.
-- A Formula compiler's `ValueError` or `TypeError` is a typed `invalid_value` staging error at `/strategy/configuration`; other staging exceptions retain their existing handling.
+- A Formula compiler's plain `ValueError` or `TypeError` is a typed `invalid_value` staging error at `/strategy/configuration`. In this commit the wrap also replaced a compiler's own `StagingFailure` (a `ValueError` subclass); I7f-r (`2c0b75e9`) restores its code, path, params and `fusion_rule` identity.
 - Panel numeric fields re-enter as numbers after clearing. Draft Cancel clears validation alerts, and a guard profile can remove or restore its occupancy binding. The en/it label and bundled panel were rebuilt.
 
 ## Verification

@@ -60,7 +60,6 @@ physical-evidence regression test. Full gates passed: 5,657 V3 tests, Ruff,
 mypy (323 files), economy and diff; coverage lacks only S9, S10 and S12.
 The first run lacked Node on PATH; the focused rerun and full gate rerun passed
 with installed Node 22. C-08 used a typed-error table check, without mutmut.
-See `testing/I7F_R_TYPED_FORMULA_EVIDENCE.md`.
 
 Open: C-08 mutmut for CA4-194a remains pending; CA4-194b (stability edit of
 generated rules, L8 Devices view) and the mandatory post-I7 form usability
