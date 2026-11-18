@@ -11,7 +11,7 @@ Run `git diff --stat` and `git status --short`. Check:
 
 1. The diff solves the slice goal stated in the prompt or in `DEVELOPMENT_PLAN.md`.
 2. No file or function outside the declared scope changed. If one changed, either revert it or
-   state why it was necessary and record it in the evidence.
+   state why it was necessary in the commit message.
 3. Tests and evidence cover the behaviors and CA4 scenarios of the slice, not only "the command
    ran". Name any behavior without a test.
 4. No temporary code remains (debug log lines, probes, skipped tests).
@@ -26,8 +26,7 @@ recording an interrupted or blocked slice; then state the failure in the context
 ## 3. Update `docs/v3/WORKING_CONTEXT.md` (update rules)
 
 - Overwrite the current state in place. Never append dated checkpoint sections.
-- Keep the file under about 200 lines. Put per-slice detail in the slice's evidence record in
-  `testing/`.
+- Keep the file under about 200 lines. Per-slice detail goes in the commit message (C-06).
 - `Verified state` and `Current slice` record: changed files, tests and results (counts),
   gate results, unresolved decisions, open spec questions, and the exact next action.
 - Keep the `Spec digest` (at most about 15 lines) current for the next slice.
@@ -43,7 +42,11 @@ Also:
 
 ## 4. Commit
 
-- One focused commit with the code, tests, evidence and the updated handoff.
+- One focused commit with the code, tests and the updated handoff.
+- Evidence (C-06, `docs/v3/DEVELOPMENT_POLICY.md`): the commit message states the tests run,
+  results, the mutmut line and the gates that did not run. Write a separate evidence file in
+  `testing/` only for a limitation, a non-obvious equivalence, an accepted risk or a decision
+  the developer needs to see; keep it under about 40 lines.
 - Stage files by name. Preserve unrelated changes (for example untracked
   `docs/assets/heima-avatar-kit/`). Never use `git add -A` or `git add .`.
 - `git commit -s` (DCO sign-off). Give one-line reasons for uncovered CA4 scenarios in the

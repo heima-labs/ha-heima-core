@@ -20,7 +20,7 @@ artificially.
 4. Triage with `.venv-v3/bin/python scripts/v3_mutmut_triage.py <module-or-function>`: true
    status counts, message-only survivors counted, every other survivor printed.
 5. Usual equivalents: `cast(None, …)` and `cast` type arguments (runtime no-op), a label
-   used only in the message, `None` for a falsy default. Explain each in the evidence.
+   used only in the message, `None` for a falsy default. Explain each in the commit message.
 6. To check one mutant by hand: `cd mutants && MUTANT_UNDER_TEST=<full mutant name>
    ../.venv-v3/bin/python -m pytest -c pytest-v3.ini -p no:randomly <test file>`;
    `mutmut show` also needs the full mutant name.

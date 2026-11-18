@@ -27,7 +27,7 @@ pass. Exit status is non-zero if a blocking gate fails. A full run takes about 7
   `.venv-v3/bin/python -m pytest -c pytest-v3.ini --tb=short <test ids>`.
 - Ruff format: `.venv-v3/bin/ruff format --config ruff-v3.toml <files>`, then rerun the gates.
 - economy: the ratchet grew. Remove the growth, or record the justified ratchet change in the
-  slice evidence and `WORKING_CONTEXT.md`.
+  commit message and `WORKING_CONTEXT.md`.
 - Do not commit with a failing blocking gate. Do not report a gate as passed if it did not run.
 
 ## Focused tests
