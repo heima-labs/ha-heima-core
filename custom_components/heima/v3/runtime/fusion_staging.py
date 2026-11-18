@@ -906,6 +906,8 @@ def stage_fusion_candidates(
                 raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure
             try:
                 compiled = registered.compile_configuration(configuration)
+            except StagingFailure as failure:
+                raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure
             except (ValueError, TypeError) as error:
                 raise _rule_failure(
                     rule,

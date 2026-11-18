@@ -415,6 +415,51 @@ def test_registered_physical_evidence_formula_stages_enriched_plan_and_direction
     assert first.semantic_fingerprints["physical"] != changed.semantic_fingerprints["physical"]
 
 
+def test_registered_physical_evidence_compiler_failure_keeps_typed_error():
+    registry = CoreFormulaRegistry()
+    register_physical_evidence_formula(registry)
+    registry.freeze()
+    rule = _rule(
+        "physical",
+        (
+            FactRef("occupancy.evidence.motion.motion", LIVING),
+            FactRef("occupancy.evidence.contact.contact", LIVING),
+        ),
+        "occupancy.physical",
+        LIVING,
+        FormulaStrategy(
+            "physical_evidence.weighted_evidence",
+            {"bindings": [], "true_threshold": 1.5, "false_threshold": 1.0},
+        ),
+        Stability(to_false=Window(120)),
+    )
+    sensors = (
+        replace(
+            _sensor("motion", "occupancy.evidence.motion.motion", LIVING),
+            physical_evidence_admission="immediate",
+            correlation_group="motion",
+        ),
+        replace(
+            _sensor("contact", "occupancy.evidence.contact.contact", LIVING),
+            physical_evidence_admission="corroborating",
+            correlation_group="contact",
+        ),
+    )
+
+    with pytest.raises(StagingFailure) as caught:
+        _stage(rule, sensors=sensors, formulas=registry)
+
+    failure = caught.value
+    assert (
+        failure.code,
+        failure.field_path,
+        failure.params,
+        failure.owner_layer,
+        failure.object_kind,
+        failure.object_id,
+    ) == ("required", "/configuration/bindings", {}, "layer2", "fusion_rule", "physical")
+
+
 @pytest.mark.parametrize(
     ("kind", "admission", "group", "valid"),
     [

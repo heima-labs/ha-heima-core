@@ -37,7 +37,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current state — I7f CA4-195 home-found fixes (2026-11-18)
+## Current state — I7f-r typed Formula compiler failure (2026-11-18)
 
 Planning HEAD checked: `e50b720e`. V3 is installed at home on `12c7a55d` with
 the I7 configuration and acceptance week in progress; this slice is not
@@ -46,24 +46,21 @@ on and leaving turns it off. The remaining §5 checks are daylight block,
 return before due, manual hold and clean restart; then run the offline audit
 (`testing/I7_HOME_INSTALL_PROCEDURE.md`).
 
-I7f changes the Layer-5 light safe-direction translation, per-bundle guard
-requirements, optional occupancy guard handling in staging, archived plan
-loading, due evaluation, delay signatures and consumer impact. It also types
-Formula compiler rejection at staging and repairs panel numeric re-entry,
-guard occupancy remove/add and draft Cancel alert clearing. The bundle and
-en/it labels are rebuilt. CA4-195/S1–S8 and S11 have behavioral tests; S9,
-S10 and S12 are exempt for the stated out-of-scope features. Existing
-occupancy-bound archive restage has a regression test. No archive shape or
-casa occupancy producer changed.
+I7f covers Layer-5 safe-direction translation, guard handling, archive loading,
+due evaluation, delay signatures, consumer impact, Formula compiler rejection,
+panel numeric re-entry, guard occupancy remove/add and draft Cancel alerts.
+CA4-195/S1–S8 and S11 have tests; S9, S10 and S12 remain out of scope.
 
-Verified: 5,656 V3 tests, Node 40, Ruff format/check, mypy (323 files),
-economy, diff and CA4-195 coverage passed. C-08 selected-function triage
-found 193 killed and a redundant branch that was removed; its focused rerun
-killed 43, with four runtime-no-op `cast` survivors. Other survivors are
-equivalent or outside changed decision lines. No new spec question or
-approved implementation decision arose.
-The changed code and tests are in the runtime, panel and frontend files named
-in the I7f request; evidence is `testing/I7F_CA4_195_EVIDENCE.md`.
+I7f verified: 5,656 V3 tests, Node 40, Ruff, mypy, economy, diff and coverage
+passed. C-08 triage and changed files are in `testing/I7F_CA4_195_EVIDENCE.md`.
+No new spec question or approved implementation decision arose.
+
+I7f-r fixes the `b756854c` compiler wrap in `fusion_staging.py` and adds a
+physical-evidence regression test. Full gates passed: 5,657 V3 tests, Ruff,
+mypy (323 files), economy and diff; coverage lacks only S9, S10 and S12.
+The first run lacked Node on PATH; the focused rerun and full gate rerun passed
+with installed Node 22. C-08 used a typed-error table check, without mutmut.
+See `testing/I7F_R_TYPED_FORMULA_EVIDENCE.md`.
 
 Open: C-08 mutmut for CA4-194a remains pending; CA4-194b (stability edit of
 generated rules, L8 Devices view) and the mandatory post-I7 form usability
@@ -78,7 +75,8 @@ requires occupancy, `safe_direction` requires none. A bound optional guard
 still vetoes. A missing required occupancy binding fails staging; a guardless
 routine matches directly to eligible and omits guard values from its delay
 signature. Due actions still use common admission. Formula compiler
-`ValueError`/`TypeError` maps to typed `/strategy/configuration` `invalid_value`.
+`StagingFailure` retains code, path and params and binds to the Fusion rule;
+other `ValueError`/`TypeError` maps to typed `/strategy/configuration` `invalid_value`.
 
 ## Previous slice — CA4-194a core-generated casa occupancy (2026-11-17)
 
