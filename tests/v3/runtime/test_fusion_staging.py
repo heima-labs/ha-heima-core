@@ -322,7 +322,7 @@ def test_formula_receives_exact_sensor_profile_and_fingerprints_resolved_plan():
     rule = _rule(
         "physical",
         (FactRef("occupancy.evidence.motion.motion", LIVING),),
-        "occupancy.physical",
+        "lab.physical",
         LIVING,
         FormulaStrategy("test.formula"),
     )
@@ -365,31 +365,6 @@ def test_registered_physical_evidence_formula_stages_enriched_plan_and_direction
     registry = CoreFormulaRegistry()
     register_physical_evidence_formula(registry)
     registry.freeze()
-    config = {
-        "bindings": [
-            {
-                "input_index": index,
-                "role": role,
-                "true_weight": 1.0,
-                "false_weight": 1.0,
-                "required_for_false": index == 0,
-            }
-            for index, role in enumerate(("primary", "supporting"))
-        ],
-        "true_threshold": 1.5,
-        "false_threshold": 1.0,
-    }
-    rule = _rule(
-        "physical",
-        (
-            FactRef("occupancy.evidence.motion.motion", LIVING),
-            FactRef("occupancy.evidence.contact.contact", LIVING),
-        ),
-        "occupancy.physical",
-        LIVING,
-        FormulaStrategy("physical_evidence.weighted_evidence", config),
-        Stability(to_false=Window(120)),
-    )
     motion = replace(
         _sensor("motion", "occupancy.evidence.motion.motion", LIVING),
         physical_evidence_admission="immediate",
@@ -400,19 +375,23 @@ def test_registered_physical_evidence_formula_stages_enriched_plan_and_direction
         physical_evidence_admission="corroborating",
         correlation_group="contact",
     )
-    first = _stage(rule, sensors=(motion, contact), formulas=registry)
-    plan = first.formula_plans["physical"].binding
+    first = _stage(sensors=(motion, contact), formulas=registry)
+    rule = first.by_id["room_occupancy.living"]
+    plan = first.formula_plans["room_occupancy.living"].binding
     assert type(plan.configuration) is ResolvedPhysicalEvidencePlan
     assert tuple(item.correlation_group for item in plan.configuration.bindings) == (
-        "motion",
         "contact",
+        "motion",
     )
+    assert rule.stability == Stability(to_false=Window(120))
     changed = _stage(
-        rule,
         sensors=(motion, replace(contact, correlation_group="linked")),
         formulas=registry,
     )
-    assert first.semantic_fingerprints["physical"] != changed.semantic_fingerprints["physical"]
+    assert (
+        first.semantic_fingerprints["room_occupancy.living"]
+        != changed.semantic_fingerprints["room_occupancy.living"]
+    )
 
 
 def test_registered_physical_evidence_compiler_failure_keeps_typed_error():
@@ -425,7 +404,7 @@ def test_registered_physical_evidence_compiler_failure_keeps_typed_error():
             FactRef("occupancy.evidence.motion.motion", LIVING),
             FactRef("occupancy.evidence.contact.contact", LIVING),
         ),
-        "occupancy.physical",
+        "lab.physical",
         LIVING,
         FormulaStrategy(
             "physical_evidence.weighted_evidence",
@@ -523,7 +502,7 @@ def test_property_resolved_sensor_group_has_stable_distinct_formula_fingerprint(
     rule = _rule(
         "physical",
         (FactRef("occupancy.evidence.motion.motion", LIVING),),
-        "occupancy.physical",
+        "lab.physical",
         LIVING,
         FormulaStrategy("test.formula"),
     )

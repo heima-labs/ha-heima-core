@@ -10,6 +10,9 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("fast_room_exit")
+
+
 from custom_components.heima.v3.adapters.ha.active_cycle import HAActiveCycle
 from custom_components.heima.v3.adapters.ha.reaction_resources import (
     reaction_descriptor_labels,
@@ -44,85 +47,16 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
 )
 from tests.v3.support import registry_solar_candidate as solar
 from tests.v3.support.no_bus_control import NoBusControlIngress
+from tests.v3.support.occupancy_builders import (
+    hysteresis_edit as _hysteresis,
+)
+from tests.v3.support.occupancy_builders import (
+    numeric_sensor_edit as _sensor,
+)
 
 LIVING = {"scope": "room", "room_id": "living", "zone_id": None, "room_ids": None}
 CASA = {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None}
 KITCHEN = {"scope": "room", "room_id": "kitchen", "zone_id": None, "room_ids": None}
-
-
-def _location_spec(where):
-    return {**where, "zone_id": None, "room_ids": None}
-
-
-def _sensor(sensor_id, where, *, unit="lx"):
-    return _edit(
-        "sensor",
-        sensor_id,
-        {
-            "sensor_id": sensor_id,
-            "binding": {
-                "kind": "state_read_binding",
-                "entity_id": f"sensor.{sensor_id}",
-                "source": "state",
-            },
-            "where": _location_spec(where),
-            "fact_type": f"room_signal.illuminance_{sensor_id}",
-            "interpretation": {"kind": "numeric_interpretation"},
-            "device_id": None,
-            "related_opening_id": None,
-            "unit": unit,
-            "unit_contract": {
-                "source_unit": unit,
-                "canonical_unit": unit,
-                "source_unit_authority": "ha_state_metadata",
-                "conversion_ref": None,
-            },
-            "max_source_age": None,
-            "numeric_bounds": None,
-            "expected_device_class": None,
-            "expected_state_class": None,
-            "reliability": 1.0,
-            "physical_evidence_admission": None,
-            "recovery_observation": "none",
-            "correlation_group": None,
-            "display_name": None,
-        },
-    )
-
-
-def _hysteresis(fusion_id, sensor_id, where, *, direction="below", unit="lx"):
-    return _edit(
-        "fusion_rule",
-        fusion_id,
-        {
-            "fusion_id": fusion_id,
-            "inputs": [
-                {
-                    "fact_type": f"room_signal.illuminance_{sensor_id}",
-                    "where": _location_spec(where),
-                    "previous_cycle": False,
-                },
-                {
-                    "fact_type": f"room_signal.dark_{fusion_id}",
-                    "where": _location_spec(where),
-                    "previous_cycle": True,
-                },
-            ],
-            "strategy": {
-                "kind": "formula_strategy",
-                "formula_id": "numeric.hysteresis_condition.v1",
-                "configuration": {
-                    "source_unit": unit,
-                    "direction": direction,
-                    "entry_threshold": 20.0 if direction == "below" else 40.0,
-                    "exit_threshold": 40.0 if direction == "below" else 20.0,
-                },
-            },
-            "produces": f"room_signal.dark_{fusion_id}",
-            "where": _location_spec(where),
-            "stability": None,
-        },
-    )
 
 
 def _dark_binding(fusion_id, where):

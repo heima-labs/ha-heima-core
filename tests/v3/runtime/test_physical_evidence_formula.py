@@ -1,6 +1,6 @@
 """Closed physical-evidence configuration compilation before Fusion binding."""
 
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 
 import pytest
 from hypothesis import given, settings
@@ -77,7 +77,7 @@ def _binding_case(*, where=_ROOM, stability=None, count=2, threshold=1.5):
     payload["true_threshold"] = threshold
     compiled = compile_physical_evidence_configuration(payload)
     rule = FusionRule(
-        "physical",
+        "room_occupancy.living" if where == _ROOM else "physical",
         tuple(FactRef(f"occupancy.evidence.motion.s{index}", where) for index in range(count)),
         FormulaStrategy("physical_evidence.weighted_evidence", payload),
         "occupancy.physical",
@@ -123,6 +123,19 @@ def test_registered_physical_formula_resolves_exact_sensor_profiles():
             casa_rule, casa_rule.strategy, casa_compiled, casa_inputs, _TOPOLOGY
         )
     assert (caught.value.code, caught.value.field_path) == ("conflict", "/where")
+
+
+def test_room_physical_formula_rejects_non_generated_id():
+    rule, compiled, inputs = _binding_case()
+    with pytest.raises(StagingFailure) as caught:
+        validate_physical_evidence_binding(
+            replace(rule, fusion_id="admin"), rule.strategy, compiled, inputs, _TOPOLOGY
+        )
+    assert (caught.value.code, caught.value.field_path, caught.value.params) == (
+        "conflict",
+        "/where",
+        {},
+    )
 
 
 _ZONE = Location("zone", zone_id="ground")
@@ -554,7 +567,7 @@ def _corroborating(weights, threshold, groups=None, stability=None):
     }
     compiled = compile_physical_evidence_configuration(payload)
     rule = FusionRule(
-        "physical",
+        "room_occupancy.living",
         tuple(
             FactRef(f"occupancy.evidence.motion.s{index}", _ROOM) for index in range(len(weights))
         ),

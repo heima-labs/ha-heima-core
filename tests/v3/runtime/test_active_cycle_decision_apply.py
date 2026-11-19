@@ -10,6 +10,9 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("fast_room_exit")
+
+
 from custom_components.heima.v3.adapters.ha.active_cycle import (
     HAActiveCycle,
 )

@@ -153,64 +153,12 @@ def _change_set():
     }
 
 
-def _physical_room_change_set(*, false_dwell=0.04):
-    change_set = _change_set()
-    fusion = _edit(
-        "fusion_rule",
-        "living_physical",
-        {
-            "fusion_id": "living_physical",
-            "inputs": [
-                {
-                    "fact_type": "occupancy.evidence.motion.motion",
-                    "where": {
-                        "scope": "room",
-                        "room_id": "living",
-                        "zone_id": None,
-                        "room_ids": None,
-                    },
-                    "previous_cycle": False,
-                }
-            ],
-            "strategy": {
-                "kind": "formula_strategy",
-                "formula_id": "physical_evidence.weighted_evidence",
-                "configuration": {
-                    "bindings": [
-                        {
-                            "input_index": 0,
-                            "role": "primary",
-                            "true_weight": 1.0,
-                            "false_weight": 1.0,
-                            "required_for_false": True,
-                        }
-                    ],
-                    "true_threshold": 1.0,
-                    "false_threshold": 1.0,
-                },
-            },
-            "produces": "occupancy.physical",
-            "where": {
-                "scope": "room",
-                "room_id": "living",
-                "zone_id": None,
-                "room_ids": None,
-            },
-            "stability": {
-                "kind": "stability",
-                "to_true": None,
-                "to_false": {"seconds": false_dwell},
-                "unavailable_grace": None,
-            },
-        },
-    )
-    change_set["edits"].append(fusion)
-    change_set["edits"].sort(key=lambda item: (item["object_kind"], item["object_id"]))
-    return change_set
+def _physical_room_change_set():
+    return _change_set()
 
 
-def _physical_room_and_casa_change_set(*, false_dwell=0.04):
-    change_set = _physical_room_change_set(false_dwell=false_dwell)
+def _physical_room_and_casa_change_set():
+    change_set = _physical_room_change_set()
     casa_sensor = _edit(
         "sensor",
         "casa_motion",
@@ -285,8 +233,8 @@ def test_physical_room_fusion_stages_exact_semantic_claim():
 def test_physical_room_fusion_rejects_missing_sensor_input():
     change_set = _physical_room_change_set()
     change_set["edits"] = [item for item in change_set["edits"] if item["object_kind"] != "sensor"]
-    with pytest.raises(ValueError, match="input|Sensor"):
-        stage_first_start_change_set(change_set, area_names={}, states=_states())
+    candidate = stage_first_start_change_set(change_set, area_names={}, states=_states())
+    assert "room_occupancy.living" not in candidate.fusions.by_id
 
 
 def _states():
@@ -300,6 +248,7 @@ def _states():
         "light.lamp": lamp,
         "binary_sensor.motion": motion,
         "binary_sensor.casa_motion": SimpleNamespace(state="off", attributes={}),
+        "sensor.illuminance": SimpleNamespace(state="10", attributes={"unit_of_measurement": "lx"}),
     }
     return SimpleNamespace(get=items.get)
 
@@ -353,7 +302,7 @@ def test_complete_preview_stages_five_layers_and_exact_producer_claims():
     assert preview.impact.base_composed_generation_id is None
     assert preview.impact.entries == ()
     assert preview.producers.manifest.layers == tuple(record.ref for record in preview.records)
-    assert len(preview.producers.composition.state_claims) == 7
+    assert len(preview.producers.composition.state_claims) == 9
 
 
 def _routine_change_set(*, member_count=1, power=False, maximum=None):

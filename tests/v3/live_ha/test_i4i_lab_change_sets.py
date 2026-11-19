@@ -6,6 +6,9 @@ fails here instead of costing a live lab run.
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("fast_room_exit")
+
+
 from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.runtime.change_set_preview import (

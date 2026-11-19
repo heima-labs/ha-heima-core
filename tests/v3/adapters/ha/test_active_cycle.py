@@ -10,6 +10,9 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("fast_room_exit")
+
+
 from custom_components.heima.v3.adapters.ha import active_cycle
 from custom_components.heima.v3.adapters.ha.active_cycle import (
     HAActiveCycle,
@@ -577,8 +580,13 @@ def test_removed_state_resolver_claim_uses_predecessor_source():
         stage_first_start_change_set(_physical_room_change_set(), area_names={}, states=_states()),
         labels=reaction_descriptor_labels(),
     )
+    without_evidence = _change_set()
+    source = next(edit for edit in without_evidence["edits"] if edit["object_kind"] == "sensor")
+    source["payload"].update(
+        fact_type="lab.motion", physical_evidence_admission=None, correlation_group=None
+    )
     new = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=_states()),
+        stage_first_start_change_set(without_evidence, area_names={}, states=_states()),
         labels=reaction_descriptor_labels(),
     )
     resolver = next(claim for claim in old.semantic.state_claims if claim.where.scope == "room")
@@ -1143,7 +1151,10 @@ async def test_swap_force_writes_sensor_and_transitive_fusion_once(tmp_path, mon
         monkeypatch.setattr(owner._fusion, "run", observed_run)
         await owner.run_once()
         await owner.run_once()
-        assert calls == [frozenset({"swap_fusion"}), frozenset()]
+        assert calls == [
+            frozenset({"swap_fusion", "room_occupancy.living", "casa_occupancy"}),
+            frozenset(),
+        ]
         facts = _recorded_facts(path)
         assert (
             sum(fact["fact_type"].startswith("actuator.channel_state.") for _, fact in facts) == 1
@@ -1254,13 +1265,11 @@ async def test_untracked_presence_writes_at_activation_and_restart(tmp_path, cap
         )
         assert fact["how"]["source"]["correlation_id"] == sensor["how"]["source"]["correlation_id"]
         await owner.run_once()
-        plan = _plan_layer2(owner._preview.registry, owner._preview.registry)
-        owner._swap_composition(owner._preview, plan, None)
         await owner.run_once()
         assert (
             sum(fact["fact_type"] == "presence.household" for _, fact in _recorded_facts(path)) == 1
         )
-        assert caplog.text.count("no_tracked_resident") == 2
+        assert caplog.text.count("no_tracked_resident") == 1
         assert "no_tracked_resident ()" in caplog.text
     finally:
         await owner.aclose()
@@ -1272,7 +1281,7 @@ async def test_untracked_presence_writes_at_activation_and_restart(tmp_path, cap
         assert (
             sum(fact["fact_type"] == "presence.household" for _, fact in _recorded_facts(path)) == 2
         )
-        assert caplog.text.count("no_tracked_resident") == 3
+        assert caplog.text.count("no_tracked_resident") == 2
     finally:
         await restarted.aclose()
         await runtime.aclose()
@@ -1714,6 +1723,8 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
         assert [fact["value"] for _, fact in physical] == [True]
         assert [fact["value"] for _, fact in semantic] == ["present"]
         assert semantic[0][0] == physical[0][0]
+        assert physical[0][1]["how"]["source"]["kind"] == "analyzer"
+        assert physical[0][1]["how"]["source"]["source_id"] == "room_occupancy.living"
         assert semantic[0][1]["how"]["source"]["kind"] == "semantic_resolver"
         await asyncio.sleep(0.12)
         if owner._task is not None:
@@ -1798,7 +1809,7 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
             intake = connection.execute(
                 "SELECT binding_count, cycle_id FROM process_interruption_closures_v1"
             ).fetchone()
-        assert [kind for kind, _ in records] == ["state"] * 6
+        assert [kind for kind, _ in records] == ["state"] * 11
         assert len(markers) == 3
         assert closure == (markers[0][0], None)
         assert intake == (2, markers[0][0])
@@ -1894,7 +1905,11 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path, m
                 (facts[0][0],),
             ).fetchall()
         changed_facts = [(cycle, json.loads(data)["fact"]) for cycle, data in changed]
-        assert [fact["fact_type"] for _, fact in changed_facts] == [
+        assert [
+            fact["fact_type"]
+            for _, fact in changed_facts
+            if fact["fact_type"] in ("occupancy.evidence.motion.motion", "occupancy.direct.motion")
+        ] == [
             "occupancy.evidence.motion.motion",
             "occupancy.direct.motion",
         ]
@@ -2072,6 +2087,7 @@ async def test_observation_only_actuator_without_channel_does_not_need_manual_st
             "presence.household",
             "occupancy.physical",
             "occupancy",
+            "occupancy",
         ]
     finally:
         await owner.aclose()
@@ -2231,7 +2247,7 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
             assert connection.execute(
                 "SELECT intake_cycle_id, binding_count, accounted_through "
                 "FROM global_queue_loss_closures_v1"
-            ).fetchone() == (2, 2, 13)
+            ).fetchone() == (2, 2, 15)
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
         await owner.run_once()
         with connect(path) as connection:
@@ -2358,10 +2374,10 @@ async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path
             rows = connection.execute(
                 "SELECT fact_type FROM state_baseline_seeds_v1 ORDER BY fact_type"
             ).fetchall()
-        assert len(rows) == 5
+        assert len(rows) == 4
         assert ("occupancy.direct.motion",) in rows
         assert ("presence.household",) in rows
-        assert len(owner._seeded_keys) == 5
+        assert len(owner._seeded_keys) == 4
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -2874,7 +2890,7 @@ async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(tmp_path, 
         captured["callback"](object())
         await owner._task
         with connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (6,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (11,)
     finally:
         await owner.aclose()
         await runtime.aclose()
@@ -3163,7 +3179,7 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
         assert calls == 2
         assert runtime.writer_host.active is None
         with connect(path) as connection:
-            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (5,)
+            assert connection.execute("SELECT count(*) FROM cycle_facts_v1").fetchone() == (6,)
         with pytest.raises(RuntimeError, match="closed or blocked"):
             await owner.run_once()
     finally:

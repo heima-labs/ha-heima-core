@@ -9,7 +9,6 @@ from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.composed_semantic_state_generation import (
     assemble_composed_semantic_state_generation,
 )
-from custom_components.heima.v3.runtime.fusion_staging import DirectStrategy, FactRef, FusionRule
 from custom_components.heima.v3.runtime.semantic_static_candidate import (
     stage_semantic_static_candidate,
 )
@@ -19,8 +18,8 @@ from custom_components.heima.v3.runtime.state_producers import (
     VariableRouteStateProducerRegistration,
 )
 from tests.v3.runtime.test_semantic_state_generation_staging import prepare, staged
+from tests.v3.support.occupancy_builders import evidence_sensor
 from tests.v3.support.registry_candidate import definitions as _definitions
-from tests.v3.support.registry_candidate import sensor as _sensor
 from tests.v3.support.registry_candidate import stage as _stage
 from tests.v3.support.semantic_static_candidate import VERSIONS, room
 
@@ -85,20 +84,19 @@ def test_empty_semantic_claims_still_require_complete_lower_inventory():
 
 def test_fusion_variable_route_and_semantic_fixed_route_share_one_generation():
     where = Location("room", room_id="living")
-    fusion = FusionRule(
-        "fusion", (FactRef("raw", where),), DirectStrategy(), "occupancy.physical", where
-    )
-    lower = _stage(_definitions(sensors=(_sensor("raw"),), fusions=(fusion,)))
+    lower = _stage(_definitions(sensors=(evidence_sensor("pir", where),)))
     semantic = stage_semantic_static_candidate(
         lower, (room(),), core_versions=VERSIONS, indirect_contracts=()
     )
     partial = prepare(lower, semantic)
     fusion_claim = next(
-        claim for claim in lower.producers.state_claims if claim.fact_type == "occupancy.physical"
+        claim
+        for claim in lower.producers.state_claims
+        if claim.fact_type == "occupancy.physical" and claim.where == where
     )
     variable = VariableRouteStateProducerRegistration(
         fusion_claim,
-        FactSourceFingerprint("analyzer", "fusion", None, "heima", "d" * 64, None),
+        FactSourceFingerprint("analyzer", "room_occupancy.living", None, "heima", "d" * 64, None),
     )
     fixed = tuple(
         registration

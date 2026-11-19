@@ -265,6 +265,8 @@ def validate_physical_evidence_binding(
         )
     if rule.where.scope == "casa" and rule.fusion_id != "casa_occupancy":
         raise StagingFailure("conflict", "/where", "Casa aggregate is core-derived")
+    if rule.where.scope == "room" and not rule.fusion_id.startswith("room_occupancy."):
+        raise StagingFailure("conflict", "/where", "Room aggregate is core-derived")
     by_index = {binding.input_index: binding for binding in compiled.bindings}
     for position, binding in enumerate(compiled.bindings):
         if binding.input_index >= len(inputs):

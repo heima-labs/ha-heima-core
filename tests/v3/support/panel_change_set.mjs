@@ -29,25 +29,6 @@ for (const [id, entity] of [['luce_cucina', 'light.cucina'], ['luce_finestra_cuc
   add('actuator', id, fill(newPayload('actuator'), {'/actuator_id': id, '/entity_id': entity, '/where/room_id': 'cucina'}));
 }
 
-const evidence = (id, inputs, scope, stab, roles, falseThreshold) => {
-  let p = fill(newPayload('fusion_rule'), {'/fusion_id': id});
-  p.inputs = []; p.strategy.configuration.bindings = [];
-  inputs.forEach(([fact, where], index) => {
-    p.inputs.push({fact_type: fact, where, previous_cycle: false});
-    p.strategy.configuration.bindings.push({input_index: index, role: roles, true_weight: 1,
-      false_weight: 1, required_for_false: true});
-  });
-  p = set(p, '/strategy/configuration/false_threshold', String(falseThreshold));
-  if (scope === 'casa') p = set(p, '/where/scope', 'casa'); else p = set(p, '/where/room_id', 'cucina');
-  p = set(p, '/stability/kind', 'stability');
-  for (const [k, v] of Object.entries(stab)) p = set(p, `/stability/${k}`, v);
-  return p;
-};
-const room = {scope: 'room', room_id: 'cucina', zone_id: null, room_ids: null};
-const casaWhere = {scope: 'casa', room_id: null, zone_id: null, room_ids: null};
-add('fusion_rule', 'cucina_physical', evidence('cucina_physical',
-  [['occupancy.evidence.motion.pir_cucina', room]], 'room', {to_false: '1'}, 'primary', 1));
-
 let dark = fill(newPayload('fusion_rule', null, 'hysteresis'), {'/fusion_id': 'cucina_dark',
   '/inputs/0/fact_type': 'room_signal.illuminance', '/inputs/0/where/room_id': 'cucina',
   '/inputs/1/where/room_id': 'cucina', '/where/room_id': 'cucina',

@@ -53,16 +53,6 @@ def _sensor(
     )
 
 
-def _room_rule() -> FusionRule:
-    return FusionRule(
-        "living_physical",
-        (FactRef("occupancy.evidence.motion.living_pir", LIVING),),
-        DirectStrategy(),
-        "occupancy.physical",
-        LIVING,
-    )
-
-
 @pytest.mark.spec("CA4-194/S11")
 def test_empty_candidate_has_one_casa_claim_and_no_input_signature():
     candidate = stage()
@@ -111,6 +101,19 @@ def test_two_independent_corroborating_sensors_generate_casa_rule():
     assert candidate.fusions.by_id["casa_occupancy"].produces == "occupancy.physical"
 
 
+def test_two_corroborating_sensors_in_one_group_do_not_generate_casa_rule():
+    candidate = stage(
+        definitions(
+            sensors=(
+                _sensor("door_a", CASA, "corroborating", "doors"),
+                _sensor("door_b", CASA, "corroborating", "doors"),
+            )
+        )
+    )
+    assert "casa_occupancy" not in candidate.fusions.by_id
+    assert candidate.fusions.initial_casa_unavailable_claim is not None
+
+
 @pytest.mark.spec("CA4-194/S10")
 def test_room_and_casa_inputs_are_ordered_and_bound():
     candidate = stage(
@@ -124,7 +127,6 @@ def test_room_and_casa_inputs_are_ordered_and_bound():
                 _sensor("door_b", CASA, "corroborating"),
                 _sensor("door_a", CASA),
             ),
-            fusions=(_room_rule(),),
             persons=(Person("p2", "resident", None), Person("p1", "resident", None)),
         ),
         snapshot(
@@ -190,7 +192,7 @@ def test_admin_casa_rule_and_reserved_id_reject(rule, field):
 def test_casa_sensor_cannot_override_core_group_profile():
     sensor = replace(_sensor("door", CASA, "corroborating"), correlation_group="room:living")
     with pytest.raises(StagingFailure) as caught:
-        stage(definitions(sensors=(_sensor("living_pir", LIVING), sensor), fusions=(_room_rule(),)))
+        stage(definitions(sensors=(_sensor("living_pir", LIVING), sensor)))
     assert (caught.value.code, caught.value.field_path, caught.value.object_id) == (
         "conflict",
         "/correlation_group",
@@ -199,16 +201,6 @@ def test_casa_sensor_cannot_override_core_group_profile():
 
 
 GARDEN = Location("room", room_id="garden")
-
-
-def _garden_rule() -> FusionRule:
-    return FusionRule(
-        "garden_physical",
-        (FactRef("occupancy.evidence.motion.garden_cam", GARDEN),),
-        DirectStrategy(),
-        "occupancy.physical",
-        GARDEN,
-    )
 
 
 def _house():
@@ -225,7 +217,6 @@ def _house():
                 _sensor("door_a", CASA, "corroborating"),
                 _sensor("door_b", CASA, "corroborating"),
             ),
-            fusions=(_room_rule(), _garden_rule()),
             persons=(Person("p1", "resident", None), Person("p2", "resident", None)),
         ),
         snapshot(

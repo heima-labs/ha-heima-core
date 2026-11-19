@@ -23,6 +23,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     WeightedQuorumStrategy,
     stage_fusion_candidates,
 )
+from custom_components.heima.v3.runtime.layer2_definition_json import encode_layer2_definition
 from custom_components.heima.v3.runtime.person_producers import PersonProducerPlan
 from custom_components.heima.v3.runtime.physical_evidence_formula import (
     PhysicalEvidenceWeightedConfig,
@@ -599,8 +600,35 @@ def test_physical_evidence_declare_and_binding_pointers():
     )
 
 
+def _first_start_with_fusion():
+    request = _first_start()
+    room = Location("room", room_id="lab_room")
+    rule = FusionRule(
+        "lab_motion_copy",
+        (FactRef("occupancy.evidence.motion.lab_motion", room),),
+        UnanimityStrategy(1),
+        "lab.motion_copy",
+        room,
+        Stability(to_false=Window(120)),
+    )
+    request["edits"].append(
+        {
+            "owner_layer": "layer2",
+            "object_kind": "fusion_rule",
+            "object_id": rule.fusion_id,
+            "operation": "add",
+            "expected_fingerprint": None,
+            "payload": encode_layer2_definition("fusion_rule", rule),
+        }
+    )
+    request["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    return request
+
+
 def _fusion_mutations():
-    for index, edit in enumerate(_first_start()["edits"]):
+    for index, edit in enumerate(_first_start_with_fusion()["edits"]):
         if edit["object_kind"] != "fusion_rule":
             continue
         for pointer in _pointers(edit["payload"]):
@@ -622,7 +650,7 @@ def test_every_fusion_payload_mutation_fails_typed_and_bound_to_its_edit():
     """Guard: from the Fusion validators only bound StagingFailures reach the adapters."""
     tried = 0
     for index, pointer, name, value in _fusion_mutations():
-        request = _first_start()
+        request = _first_start_with_fusion()
         edit = request["edits"][index]
         _apply(edit["payload"], pointer, name, value)
         tried += 1
@@ -633,7 +661,7 @@ def test_every_fusion_payload_mutation_fails_typed_and_bound_to_its_edit():
             assert identity == ("layer2", "fusion_rule", edit["object_id"]), (pointer, name)
         except Exception as error:  # noqa: BLE001 - the guard reports any untyped failure
             pytest.fail(f"untyped {type(error).__name__} at {pointer} ({name}): {error}")
-    assert tried > 300  # one admin-authored casa Fusion fixture was removed
+    assert tried > 100
 
 
 _ZONE = Location("zone", zone_id="ground")
@@ -741,7 +769,7 @@ def test_formula_configuration_depth_and_size_boundaries():
     ],
 )
 def test_fusion_stability_duration_below_minimum_is_out_of_range(value, code, params):
-    request = _first_start()
+    request = _first_start_with_fusion()
     index, edit = next(
         (i, e) for i, e in enumerate(request["edits"]) if e["object_kind"] == "fusion_rule"
     )

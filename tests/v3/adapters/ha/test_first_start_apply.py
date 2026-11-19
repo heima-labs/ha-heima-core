@@ -7,6 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("fast_room_exit")
+
+
 from custom_components.heima.v3.adapters.ha import (
     change_set_snapshot,
     restart_composition,
@@ -267,10 +270,6 @@ async def test_restart_restages_manifest_before_exposing_active_generation(
         assert restarted.active_composition.registry.actuators.by_id["lamp"].entity_id == (
             "light.lamp"
         )
-        assert len(restarted.active_composition.semantic.state_claims) == (
-            2
-            if change_set in (_physical_room_and_casa_change_set, _physical_room_change_set)
-            else 1
-        )
+        assert len(restarted.active_composition.semantic.state_claims) == 2
     finally:
         await restarted.aclose()

@@ -261,6 +261,7 @@ class FusionCandidate:
     value_contracts: Mapping[tuple[str, Location], FactValueContract]
     initial_casa_unavailable_claim: StaticStateClaim | None
     casa_diagnostics: tuple[str, ...]
+    room_occupancy_diagnostics: tuple[str, ...]
 
     def __init__(self) -> None:
         raise TypeError("Stage Fusion rules before composition")
@@ -558,6 +559,71 @@ def _recompute_orders(
     return MappingProxyType(result)
 
 
+def _derive_room_occupancy(
+    sensors: SensorCandidate, rooms: StagedRoomInventory
+) -> tuple[tuple[FusionRule, ...], tuple[str, ...]]:
+    """Derive each Room producer from its registered evidence Sensors."""
+    generated: list[FusionRule] = []
+    diagnostics: list[str] = []
+    for room in sorted(rooms.rooms, key=lambda item: item.room_id):
+        where = Location("room", room_id=room.room_id)
+        evidence = sorted(
+            (
+                sensor
+                for sensor in sensors.sensors
+                if sensor.where == where and sensor.fact_type.startswith("occupancy.evidence.")
+            ),
+            key=lambda sensor: sensor.sensor_id,
+        )
+        if not evidence:
+            continue
+        weights: dict[str, float] = {}
+        reliability_by_group: dict[str, float] = {}
+        bindings: list[dict[str, object]] = []
+        for index, sensor in enumerate(evidence):
+            admission = cast(str, sensor.physical_evidence_admission)
+            group = cast(str, sensor.correlation_group)
+            weight = 1.0 if admission == "immediate" else 0.5
+            weights.setdefault(group, weight)
+            reliability_by_group[group] = min(
+                reliability_by_group.get(group, sensor.reliability), sensor.reliability
+            )
+            bindings.append(
+                {
+                    "input_index": index,
+                    "role": "primary" if admission == "immediate" else "supporting",
+                    "true_weight": weight,
+                    "false_weight": 1.0,
+                    "required_for_false": True,
+                }
+            )
+        false_threshold = min(1.0, sum(reliability_by_group.values()))
+        if sum(weights.values()) < 1.0 or false_threshold <= 0:
+            diagnostics.append(
+                f"insufficient_inputs:{room.room_id}:"
+                + ",".join(sensor.sensor_id for sensor in evidence)
+            )
+            continue
+        generated.append(
+            FusionRule(
+                f"room_occupancy.{room.room_id}",
+                tuple(FactRef(sensor.fact_type, where) for sensor in evidence),
+                FormulaStrategy(
+                    "physical_evidence.weighted_evidence",
+                    {
+                        "bindings": bindings,
+                        "true_threshold": 1.0,
+                        "false_threshold": false_threshold,
+                    },
+                ),
+                "occupancy.physical",
+                where,
+                Stability(to_false=Window(120)),
+            )
+        )
+    return tuple(generated), tuple(diagnostics)
+
+
 def _derive_casa_occupancy(
     rules: tuple[FusionRule, ...],
     sensors: SensorCandidate,
@@ -632,7 +698,10 @@ def _derive_casa_occupancy(
             )
         )
     diagnostics = tuple(f"room_without_occupancy_producer:{room_id}" for room_id in missing_rooms)
-    if sum(item[2] for item in selected) < 1.0:
+    true_weight_by_group: dict[str, float] = {}
+    for _, _, weight, _, group in selected:
+        true_weight_by_group.setdefault(group, weight)
+    if sum(true_weight_by_group.values()) < 1.0:
         detail = (
             "insufficient_inputs:"
             + ",".join(ref.fact_type + "@" + str(ref.where.key) for ref, *_ in selected)
@@ -696,12 +765,20 @@ def stage_fusion_candidates(
             "Person Fusion requires its core Sensors in the same candidate",
         )
     for rule in rules:
+        if rule.fusion_id.startswith("room_occupancy."):
+            raise _rule_failure(
+                rule, "conflict", "/fusion_id", "Room occupancy Fusion id is reserved"
+            )
+        if rule.produces == "occupancy.physical" and rule.where.scope == "room":
+            raise _rule_failure(rule, "conflict", "/where", "Room occupancy Fusion is core-derived")
         if rule.fusion_id == "casa_occupancy":
             raise _rule_failure(
                 rule, "conflict", "/fusion_id", "Casa occupancy Fusion id is reserved"
             )
         if rule.produces == "occupancy.physical" and rule.where == Location("casa"):
             raise _rule_failure(rule, "conflict", "/where", "Casa occupancy Fusion is core-derived")
+    room_rules, room_occupancy_diagnostics = _derive_room_occupancy(sensors, rooms)
+    rules = (*rules, *room_rules)
     casa_rule, casa_diagnostics = _derive_casa_occupancy(rules, sensors, rooms, person_plan)
     initial_casa_claim = (
         StaticStateClaim("occupancy.physical", Location("casa"), "layer2.registry")
@@ -1072,6 +1149,7 @@ def stage_fusion_candidates(
     object.__setattr__(result, "value_contracts", MappingProxyType(contracts))
     object.__setattr__(result, "initial_casa_unavailable_claim", initial_casa_claim)
     object.__setattr__(result, "casa_diagnostics", casa_diagnostics)
+    object.__setattr__(result, "room_occupancy_diagnostics", room_occupancy_diagnostics)
     object.__setattr__(
         result,
         "semantic_fingerprints",

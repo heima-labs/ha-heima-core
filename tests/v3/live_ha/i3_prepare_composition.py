@@ -155,54 +155,6 @@ def change_set() -> dict[str, Any]:
             },
         )
     )
-    for scope, fusion_id, sensor_id, dwell in (("room", "lab_room_physical", "lab_motion", 120),):
-        where = {
-            "scope": scope,
-            "room_id": "lab_room" if scope == "room" else None,
-            "zone_id": None,
-            "room_ids": None,
-        }
-        candidate["edits"].append(
-            edit(
-                "fusion_rule",
-                fusion_id,
-                {
-                    "fusion_id": fusion_id,
-                    "inputs": [
-                        {
-                            "fact_type": f"occupancy.evidence.motion.{sensor_id}",
-                            "where": where,
-                            "previous_cycle": False,
-                        }
-                    ],
-                    "strategy": {
-                        "kind": "formula_strategy",
-                        "formula_id": "physical_evidence.weighted_evidence",
-                        "configuration": {
-                            "bindings": [
-                                {
-                                    "input_index": 0,
-                                    "role": "primary",
-                                    "true_weight": 1.0,
-                                    "false_weight": 1.0,
-                                    "required_for_false": True,
-                                }
-                            ],
-                            "true_threshold": 1.0,
-                            "false_threshold": 1.0,
-                        },
-                    },
-                    "produces": "occupancy.physical",
-                    "where": where,
-                    "stability": {
-                        "kind": "stability",
-                        "to_true": None,
-                        "to_false": {"seconds": dwell},
-                        "unavailable_grace": None,
-                    },
-                },
-            )
-        )
     candidate["edits"].sort(key=lambda item: (item["object_kind"], item["object_id"]))
     return candidate
 

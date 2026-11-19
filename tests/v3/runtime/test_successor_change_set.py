@@ -83,6 +83,7 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
 )
 from tests.v3.live_ha.i3_prepare_composition import change_set as lab_change_set
 from tests.v3.support.no_bus_control import NoBusControlIngress
+from tests.v3.support.occupancy_builders import hysteresis_edit, numeric_sensor_edit
 
 
 @pytest.mark.spec("CA4-193/S9")
@@ -383,7 +384,7 @@ def test_reaction_display_name_at_limit_is_catalog_metadata():
 
 
 def _base():
-    original = _physical_room_change_set()
+    original = _with_admin_copy(_physical_room_change_set())
     original["edits"] = [
         item for item in original["edits"] if item["object_kind"] not in ("actuator", "opening")
     ]
@@ -391,6 +392,23 @@ def _base():
         stage_first_start_change_set(original, area_names={}, states=_states()),
         labels=reaction_descriptor_labels(),
     ), original
+
+
+def _with_admin_copy(original):
+    room = {"scope": "room", "room_id": "living", "zone_id": None, "room_ids": None}
+    original["edits"].append(numeric_sensor_edit("illuminance", room))
+    fusion = hysteresis_edit("living_motion_copy", "illuminance", room)
+    fusion["payload"]["stability"] = {
+        "kind": "stability",
+        "to_true": None,
+        "to_false": {"seconds": 0.04},
+        "unavailable_grace": None,
+    }
+    original["edits"].append(fusion)
+    original["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    return original
 
 
 def _layer5_add(edit, object_id=None):
@@ -600,6 +618,7 @@ def _breaking_reaction_preview():
 
 def _preview_after_layer2_removals(base, *targets):
     inventories = {
+        "sensor": base.registry.sensors.by_id,
         "fusion_rule": base.registry.fusions.by_id,
         "actuator": base.registry.actuators.by_id,
     }
@@ -633,7 +652,7 @@ def _preview_after_layer2_removals(base, *targets):
 @pytest.mark.parametrize(
     ("targets", "cause"),
     [
-        (("fusion_rule", "living_physical"), "trigger"),
+        (("sensor", "motion"), "trigger"),
         (("actuator", "lamp"), "channel:lamp:on_off"),
     ],
 )
@@ -658,7 +677,7 @@ def test_reaction_dependency_index_orders_multiple_causes():
     base = _stage_routine(_routine_change_set())
     preview = _preview_after_layer2_removals(
         base,
-        ("fusion_rule", "living_physical"),
+        ("sensor", "motion"),
         ("actuator", "lamp"),
     )
     reaction_entry = next(
@@ -857,14 +876,14 @@ def test_breaking_reaction_does_not_exempt_directly_added_reaction_from_validati
 
 def test_generated_casa_guard_profile_survives_a_direct_reaction_removal():
     base = _stage_routine(_routine_change_set())
-    fusion = base.registry.fusions.by_id["living_physical"]
+    sensor = base.registry.sensors.by_id["motion"]
     edits = [
         {
             "owner_layer": "layer2",
-            "object_kind": "fusion_rule",
-            "object_id": "living_physical",
+            "object_kind": "sensor",
+            "object_id": "motion",
             "operation": "remove",
-            "expected_fingerprint": object_definition_fingerprint("fusion_rule", fusion),
+            "expected_fingerprint": object_definition_fingerprint("sensor", sensor),
             "payload": None,
         },
         _layer5_remove_reaction(base, "living_lights"),
@@ -3087,7 +3106,7 @@ def _payload(kind, original):
 
 
 def _base_with_actuator():
-    original = _physical_room_change_set()
+    original = _with_admin_copy(_physical_room_change_set())
     original["edits"] = [item for item in original["edits"] if item["object_kind"] != "opening"]
     return stage_change_set_preview(
         stage_first_start_change_set(original, area_names={}, states=_states()),
@@ -3118,7 +3137,7 @@ def _s1b_case(kind, operation):
     base, original = _base_with_actuator() if kind == "actuator" else _base()
     object_id = {
         "sensor": "motion",
-        "fusion_rule": "living_physical",
+        "fusion_rule": "living_motion_copy",
         "actuator": "lamp",
     }[kind]
     previous = getattr(
@@ -3126,7 +3145,11 @@ def _s1b_case(kind, operation):
         {"sensor": "sensors", "fusion_rule": "fusions", "actuator": "actuators"}[kind],
     ).by_id[object_id]
     payload = copy.deepcopy(
-        next(e["payload"] for e in original["edits"] if e["object_kind"] == kind)
+        next(
+            e["payload"]
+            for e in original["edits"]
+            if e["object_kind"] == kind and e["object_id"] == object_id
+        )
     )
     if operation == "replace":
         if kind == "sensor":
@@ -3239,6 +3262,7 @@ def test_successor_add_rejections_are_typed_and_bound(kind):
                 frozenset({"u"}),
                 frozenset(),
                 {"light.heima_v3_light": "Heima V3 light"},
+                {"sensor.illuminance": "lx"},
             ),
         )
         base = stage_change_set_preview(
@@ -3643,7 +3667,9 @@ async def test_commit_rechecks_authority_added_after_person_preview(tmp_path):
 
 def test_successor_sensor_remove_leaves_fusion_failure_bound_to_fusion():
     base, _original = _base()
-    edit = _edit("sensor", "motion", base.registry.sensors.by_id["motion"], "remove", None)
+    edit = _edit(
+        "sensor", "illuminance", base.registry.sensors.by_id["illuminance"], "remove", None
+    )
     request = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
         "edits": [edit],
@@ -3660,7 +3686,7 @@ def test_successor_sensor_remove_leaves_fusion_failure_bound_to_fusion():
     assert (failure.owner_layer, failure.object_kind, failure.object_id) == (
         "layer2",
         "fusion_rule",
-        "living_physical",
+        "living_motion_copy",
     )
 
 
@@ -3697,7 +3723,7 @@ def test_successor_actuator_remove_leaves_reaction_restage_failure_unbound():
 @pytest.mark.spec("CA4-167/S7")
 @pytest.mark.asyncio
 async def test_first_start_steps_commit_against_each_updated_base(tmp_path):
-    original = _physical_room_change_set()
+    original = _with_admin_copy(_physical_room_change_set())
     rooms = {
         **original,
         "edits": [e for e in original["edits"] if e["object_kind"] == "room"],
@@ -3783,7 +3809,7 @@ async def test_first_start_steps_commit_against_each_updated_base(tmp_path):
         active = runtime.active_composition
         assert active.registry.sensors.by_id["motion"]
         assert active.registry.actuators.by_id["lamp"]
-        assert active.registry.fusions.by_id["living_physical"]
+        assert active.registry.fusions.by_id["room_occupancy.living"]
         assert any(person.ha_person_id == "p" for person in active.registry.persons.persons)
         with pytest.raises(StagingFailure):
             decode_successor_change_set(
@@ -3923,20 +3949,22 @@ def test_unreferenced_room_sensor_fusion_removal_drops_room_occupancy_entity_key
     edits = [
         _edit(
             "fusion_rule",
-            "living_physical",
-            base.registry.fusions.by_id["living_physical"],
+            "living_motion_copy",
+            base.registry.fusions.by_id["living_motion_copy"],
             "remove",
             None,
         ),
         _edit("room", "living", base.registry.rooms.by_id["living"], "remove", None),
         _edit("sensor", "motion", base.registry.sensors.by_id["motion"], "remove", None),
+        _edit("sensor", "illuminance", base.registry.sensors.by_id["illuminance"], "remove", None),
     ]
+    edits.sort(key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"]))
     change_set = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
         "edits": edits,
     }
     decoded = decode_successor_change_set(change_set, base)
-    assert len(decoded.changes) == 3
+    assert len(decoded.changes) == 4
     assert all(change["operation"] == "remove" for change in decoded.changes)
     removed_room = next(change for change in decoded.changes if change["object_kind"] == "room")
     assert {
