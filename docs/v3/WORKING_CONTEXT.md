@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `e5be1384`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `61bc385a`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-10
@@ -37,37 +37,33 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-197a-r review corrections (2026-11-19)
+## Current slice — CA4-200-B1 stopped at SIZE (2026-11-19)
 
-Planning HEAD `e5be1384` adds only CA4-199, outside this slice. Implementation
-branch `feat/v3-implementation`.
-V3 home installation stays on `12c7a55d` during I7 acceptance week. Do not
-deploy this slice. Unrelated untracked audit files and avatar kit remain untouched.
+Planning HEAD `61bc385a` matches the slice prompt. Implementation HEAD was
+`2933e2a6`. Existing untracked `audit.json`, `audit_home.json`, and avatar kit
+were left untouched. No implementation files changed; no gates or mutmut ran.
 
-Review fixes in `control_context_ingress.py`, `routine_apply.py` and
-`light_state_translation.py`: HA light zero brightness uses target entity domain;
-adapter ids are explicit in ApplyStep preparation and compiled archive lookup;
-the unused safe-direction declaration ids and function are removed. Related
-tests updated. The new HA-domain light regression failed on `d2937e4d` as
-expected; the switch case passed. Focused tests: 207 passed. Full gate: 5,706 V3
-tests, Ruff format/check, mypy (323 files), economy and diff passed. CA4-197
-coverage is informational: S3 and S13 covered; other scenarios remain outside
-this correction or use ordinary handling. C-08: the 15 changed-condition mutants
-in `_expected_power` were killed by focused ingress tests; a full-tree
-instrumented-test baseline failed in unrelated `test_active_cycle.py`. No spec
-gap or new approved implementation decision arose.
+Measured SIZE: the required `12c7a55d` pre-CA4-196 fixture was generated
+offline in `/private/tmp` with five stored layer records and one routine Reaction.
+After removing its authored Room `occupancy.physical` rule, current Layer-2
+first-start staging succeeds, but `stage_change_set_preview` of its stored
+Layer-5 record raises `StagingFailure: Stored Layer-5 Reaction differs from current
+core staging`. This is one additional Layer-5 restage-mismatch behavior, required
+by the B1 fixture and assigned to B2 by the prompt. B1 cannot meet its required
+S6 test without changing Layer-5 staging or sequencing B2 first. No spec gap or
+new implementation decision was found.
 
-Spec digest: L2 §6.1 registers `light`/`light_state_v1`/`ha_light_v1` on `light`
-and `light`/`light_state_v1`/`ha_switch_v1` on `switch`; both read `on`/`off`,
-break on unavailable, and require channel hold scope. An unmatched endpoint has
-zero channels. L5 §6 translates switch power to `switch.turn_on/off`; switch
-power-off delay permission has its own id and the same path, bound and validators
-as the light entry. Safe direction is a Boolean check of the complete target.
-CA4-174: zero brightness on an HA light expects power off even through
-`homeassistant.turn_on`; a switch target still expects on.
+Spec digest: L0 §4.7 requires system-actor code-upgrade manifests, automatic
+impact/invalidation, and diagnostics; an unwritable manifest excludes invalid
+consumers in memory. CA4-200 requires unchanged-version Layer-5 plan mismatches
+to be excluded in memory with no manifest, handled by B2. L2 §9 CA4-157 drops
+an archived object rejected by current staging; L2 §2.6.1 reserves generated
+Room `occupancy.physical`. L5 §4.2 preserves generation and authority for
+`semantic_only` consumers.
 
-Exact next action: continue I7 home acceptance in a new session; do not deploy
-CA4-197a-r to the home installation during the acceptance week.
+Exact next action: decide whether to sequence CA4-200-B2 before B1 or provide
+a B1 fixture whose stored Reaction plan restages identically at HEAD. Then
+restart B1 from this context; do not deploy.
 
 ## Previous slice — CA4-196a generated Room occupancy (2026-11-19)
 
