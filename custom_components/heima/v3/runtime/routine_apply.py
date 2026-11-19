@@ -55,7 +55,7 @@ def prepare_routine_step(
     snapshot_id: str,
     hold_duration: Window,
     observation: ChannelObservationSnapshot,
-    actuation_adapter_id: str = "ha_light_v1",
+    actuation_adapter_id: str,
 ) -> RoutineApplyStep:
     service = translate_light_state(
         "light_state", "light", actuation_adapter_id, expected_power

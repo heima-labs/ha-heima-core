@@ -7,9 +7,7 @@ from ..contracts.timing import Window
 from .staging_error import StagingFailure
 
 LIGHT_POWER_OFF_DELAY_PERMISSION = "light_state.power_off.room_vacancy_return_delay.v1"
-LIGHT_POWER_OFF_SAFE_DIRECTION = "light_state.power_off.safe_direction.v1"
 SWITCH_POWER_OFF_DELAY_PERMISSION = "light_state.power_off.room_vacancy_return_delay.switch.v1"
-SWITCH_POWER_OFF_SAFE_DIRECTION = "light_state.power_off.safe_direction.switch.v1"
 LIGHT_POWER_OFF_SAFE_DIRECTION_RATIONALE = (
     "Turning a light off reduces its active output without increasing occupancy exposure."
 )
@@ -32,40 +30,32 @@ _POWER_OFF_ENTRIES = {
     "ha_light_v1": (
         "light.turn_off",
         LIGHT_POWER_OFF_DELAY_PERMISSION,
-        LIGHT_POWER_OFF_SAFE_DIRECTION,
     ),
     "ha_switch_v1": (
         "switch.turn_off",
         SWITCH_POWER_OFF_DELAY_PERMISSION,
-        SWITCH_POWER_OFF_SAFE_DIRECTION,
     ),
 }
 
 
-def light_safe_direction_declaration(translated: LightStateTranslation) -> str | None:
+def light_safe_direction(translated: LightStateTranslation) -> bool:
+    """Accept only the complete reviewed power-off target of this frozen translation."""
     entry = _POWER_OFF_ENTRIES.get(translated.actuation_adapter_id)
     if entry is None:
-        return None
-    if (
+        return False
+    return (
         translated.target_contract_id == "light_state_target_v1"
         and translated.targeted_facets == ("power",)
         and translated.values == {"power": False}
         and translated.expected_channel_state == {"power": False}
         and translated.service == entry[0]
-    ):
-        return entry[2]
-    return None
-
-
-def light_safe_direction(translated: LightStateTranslation) -> bool:
-    """Accept only the complete reviewed power-off target of this frozen translation."""
-    return light_safe_direction_declaration(translated) is not None
+    )
 
 
 def compiled_light_variant(compiled: dict[str, object]) -> str:
     """Derive a member variant from an archived compiled target."""
     values = cast(dict[str, bool], compiled["target"])
-    adapter_id = cast(str, compiled.get("actuation_adapter_id", "ha_light_v1"))
+    adapter_id = cast(str, compiled["actuation_adapter_id"])
     translated = LightStateTranslation(
         cast(str, compiled["target_contract_id"]),
         values,

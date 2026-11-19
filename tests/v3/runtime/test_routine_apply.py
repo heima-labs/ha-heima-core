@@ -29,6 +29,7 @@ def step():
         snapshot_id="snapshot-1",
         hold_duration=Window(30),
         observation=ChannelObservationSnapshot("epoch", 2, (("power", "false"),)),
+        actuation_adapter_id="ha_light_v1",
     )
 
 

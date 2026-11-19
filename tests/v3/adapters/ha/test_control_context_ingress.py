@@ -220,6 +220,37 @@ def test_projection_follows_ha_core_zero_brightness(monkeypatch, power, service,
     assert [dict(call.expected_powers)["light.lamp"] for call in pending] == queued
 
 
+def test_homeassistant_turn_on_zero_brightness_projects_light_off(monkeypatch):
+    ingress = _configured_ingress(monkeypatch, power="on")
+    _call(
+        ingress,
+        "user",
+        0,
+        "turn_on",
+        domain="homeassistant",
+        service_data={"entity_id": "light.lamp", "brightness": 0},
+    )
+    _, pending = ingress.edge_evidence(None, "light.lamp", _BASE.timestamp() + 1)
+    assert [dict(call.expected_powers)["light.lamp"] for call in pending] == ["off"]
+
+
+def test_homeassistant_turn_on_zero_brightness_projects_switch_on(monkeypatch):
+    ingress = _configured_ingress(monkeypatch, power="off")
+    ingress.configure_entities(frozenset({"switch.lamp"}))
+    ingress._states = SimpleNamespace(get=lambda _entity_id: SimpleNamespace(state="off"))
+    _call(
+        ingress,
+        "user",
+        0,
+        "turn_on",
+        domain="homeassistant",
+        entity_id="switch.lamp",
+        service_data={"entity_id": "switch.lamp", "brightness": 0},
+    )
+    _, pending = ingress.edge_evidence(None, "switch.lamp", _BASE.timestamp() + 1)
+    assert [dict(call.expected_powers)["switch.lamp"] for call in pending] == ["on"]
+
+
 def test_multi_target_toggle_projects_each_entity_independently(monkeypatch):
     ingress = _configured_ingress(monkeypatch)
     ingress.configure_entities(frozenset({"light.lamp", "light.other"}))

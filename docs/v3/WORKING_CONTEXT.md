@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `3757dab6`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `e5be1384`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-10
@@ -37,30 +37,37 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-197a switch light channel (2026-11-19)
+## Current slice — CA4-197a-r review corrections (2026-11-19)
 
-Planning HEAD `3757dab6`; implementation branch `feat/v3-implementation`.
+Planning HEAD `e5be1384` adds only CA4-199, outside this slice. Implementation
+branch `feat/v3-implementation`.
 V3 home installation stays on `12c7a55d` during I7 acceptance week. Do not
 deploy this slice. Unrelated untracked audit files and avatar kit remain untouched.
 
-The switch catalog row, adapter-aware light translation, delay permission,
-safe-direction declaration, ApplyStep service and manual switch edge are coded.
-Focused tests pass. Full gate: 5,705 V3 tests, Ruff format/check, mypy (323 files),
-economy and diff passed with Node on PATH. CA4-197 coverage is informational:
-S3 and S13 covered; other scenarios belong to later slices or ordinary handling.
-C-08 selected mutmut: 187 translation and 40 apply mutants killed; 19 survivors
-triaged as message-only or equivalent (see `testing/CA4_197A_MUTATION_EVIDENCE.md`).
-No spec gap or new approved implementation decision arose.
+Review fixes in `control_context_ingress.py`, `routine_apply.py` and
+`light_state_translation.py`: HA light zero brightness uses target entity domain;
+adapter ids are explicit in ApplyStep preparation and compiled archive lookup;
+the unused safe-direction declaration ids and function are removed. Related
+tests updated. The new HA-domain light regression failed on `d2937e4d` as
+expected; the switch case passed. Focused tests: 207 passed. Full gate: 5,706 V3
+tests, Ruff format/check, mypy (323 files), economy and diff passed. CA4-197
+coverage is informational: S3 and S13 covered; other scenarios remain outside
+this correction or use ordinary handling. C-08: the 15 changed-condition mutants
+in `_expected_power` were killed by focused ingress tests; a full-tree
+instrumented-test baseline failed in unrelated `test_active_cycle.py`. No spec
+gap or new approved implementation decision arose.
 
 Spec digest: L2 §6.1 registers `light`/`light_state_v1`/`ha_light_v1` on `light`
 and `light`/`light_state_v1`/`ha_switch_v1` on `switch`; both read `on`/`off`,
 break on unavailable, and require channel hold scope. An unmatched endpoint has
 zero channels. L5 §6 translates switch power to `switch.turn_on/off`; switch
-power-off delay permission and safe-direction declaration have their own ids,
-with the light entry's path, bound and validators.
+power-off delay permission has its own id and the same path, bound and validators
+as the light entry. Safe direction is a Boolean check of the complete target.
+CA4-174: zero brightness on an HA light expects power off even through
+`homeassistant.turn_on`; a switch target still expects on.
 
 Exact next action: continue I7 home acceptance in a new session; do not deploy
-CA4-197a to the home installation during the acceptance week.
+CA4-197a-r to the home installation during the acceptance week.
 
 ## Previous slice — CA4-196a generated Room occupancy (2026-11-19)
 

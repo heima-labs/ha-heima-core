@@ -25,8 +25,7 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     stage_change_set,
 )
 from custom_components.heima.v3.runtime.light_state_translation import (
-    compiled_light_variant,
-    light_safe_direction_declaration,
+    light_safe_direction,
     translate_light_state,
 )
 from custom_components.heima.v3.runtime.routine_apply import prepare_routine_step
@@ -1385,11 +1384,8 @@ def test_switch_routine_compiles_with_own_delay_and_safe_direction():
     plan = load_routine_plans(delayed.records[3])[0]
     assert plan.members[0].semantic_variant_id == "safe_direction"
     assert plan.delay_permission_id == compiled["delay_permission_id"]
-    assert (
-        light_safe_direction_declaration(
-            translate_light_state("light_state", "light", "ha_switch_v1", False)
-        )
-        == "light_state.power_off.safe_direction.switch.v1"
+    assert light_safe_direction(
+        translate_light_state("light_state", "light", "ha_switch_v1", False)
     )
     on = _stage_switch(_switch_request(power=True))
     on_compiled = json.loads(on.records[3].definition_bytes)["definitions"][0]["compiled_bundle"][0]
@@ -1412,15 +1408,6 @@ def test_switch_routine_compiles_with_own_delay_and_safe_direction():
         actuation_adapter_id="ha_switch_v1",
     )
     assert step.service == "switch.turn_on"
-
-
-def test_prior_light_archive_without_adapter_keeps_safe_direction():
-    preview = _stage_switch(_switch_request(maximum=3600))
-    compiled = json.loads(preview.records[3].definition_bytes)["definitions"][0]["compiled_bundle"][
-        0
-    ]
-    compiled.pop("actuation_adapter_id")
-    assert compiled_light_variant(compiled) == "safe_direction"
 
 
 def test_switch_changed_facets_hold_scope_rejects():

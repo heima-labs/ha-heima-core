@@ -18,7 +18,7 @@ from custom_components.heima.v3.runtime.actuator_staging import (
 )
 from custom_components.heima.v3.runtime.light_state_translation import (
     light_delay_permission,
-    light_safe_direction_declaration,
+    light_safe_direction,
     translate_light_state,
 )
 from custom_components.heima.v3.runtime.manual_origin_classifier import (
@@ -38,7 +38,7 @@ def test_registered_light_state_entries_preserve_power_and_service(adapter, powe
     domain = {"ha_light_v1": "light", "ha_switch_v1": "switch"}[adapter]
     assert translated.values == translated.expected_channel_state == {"power": power}
     assert translated.service == f"{domain}.turn_{'on' if power else 'off'}"
-    assert (light_safe_direction_declaration(translated) is not None) is (not power)
+    assert light_safe_direction(translated) is (not power)
 
 
 @pytest.mark.parametrize(

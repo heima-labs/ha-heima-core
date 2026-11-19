@@ -153,7 +153,7 @@ class HAControlContextIngress:
                 previous = None if state is None else state.state
             # Explicit targets exist only in a Mapping payload.
             expected = self._expected_power(
-                domain, service, previous, cast(Mapping[str, object], service_data)
+                entity_id, service, previous, cast(Mapping[str, object], service_data)
             )
             if expected is not None and expected == previous:
                 continue
@@ -186,14 +186,16 @@ class HAControlContextIngress:
 
     @staticmethod
     def _expected_power(
-        domain: str, service: str, previous: object, data: Mapping[str, object]
+        entity_id: str, service: str, previous: object, data: Mapping[str, object]
     ) -> Power | None:
         if previous not in ("on", "off"):
             return None
         if service == "turn_off" or (service == "toggle" and previous == "on"):
             return "off"
-        # CA4-174 (lab-confirmed, D-I5-4): HA core `light.turn_on` at zero brightness turns it off.
-        if domain == "light" and (data.get("brightness") == 0 or data.get("brightness_pct") == 0):
+        # CA4-174: HA core turns a light off at zero brightness, including via homeassistant.
+        if entity_id.startswith("light.") and (
+            data.get("brightness") == 0 or data.get("brightness_pct") == 0
+        ):
             return "off"
         return "on"
 
