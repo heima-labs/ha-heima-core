@@ -485,6 +485,79 @@ class SuggestionKey:
 - Automations are not suggested here: suggested automations remain Layer 5 proposals (Automations
   section) and the first-start descriptor list (§11).
 
+### 6.6 Form presentation (CA4-198)
+
+Every configuration form is drawn from a backend description, as admin-direct Reaction forms are
+from `reactions/descriptors` (§13): the panel holds no copy of a vocabulary, default or template.
+The payload stays the owning dataclass of §6.2; this section governs only how its fields are
+presented and what a new form contains.
+
+```python
+FieldWidget = Literal["choice", "ha_picker", "text", "number", "duration", "object", "list"]
+
+@dataclass(frozen=True)
+class HAPickerFilter:
+    registry: Literal["entity", "area", "device", "person"]
+    domains: tuple[str, ...] = ()         # entity only; empty: any domain
+    device_classes: tuple[str, ...] = ()  # entity only; empty: any device class
+
+@dataclass(frozen=True)
+class FieldPresentation:
+    field_path: str                       # RFC 6901 pointer into the definition (§6.2)
+    widget: FieldWidget
+    choices: tuple[str, ...] | None       # choice only: canonical values in owner order
+    picker: HAPickerFilter | None         # ha_picker only
+    default: object | None                # canonical JSON placed in a new form; None: no default
+    advanced: bool
+    required_decision: bool               # no default; the administrator must choose
+
+@dataclass(frozen=True)
+class PurposeTemplate:
+    template_id: str                      # the owning prefill rule, e.g. "layer2.occupancy_evidence",
+                                          # "layer2.environmental.temperature", "layer2.channel.ha_switch_v1"
+    object_kind: str
+    picker: HAPickerFilter                # the entities the template accepts
+    question: str | None                  # translation key of a review_required question
+
+@dataclass(frozen=True)
+class FormSchema:
+    object_kind: str
+    fields: tuple[FieldPresentation, ...]
+    templates: tuple[PurposeTemplate, ...]
+```
+
+- **Choices.** A field whose owning type is a closed vocabulary is a `choice`, never free text:
+  a `Literal` of the owning dataclass (`physical_evidence_admission`, `recovery_observation`,
+  `power_recovery_policy`, `hold_scope`, `enclosure`, `household_role`, `Location.scope`); a closed
+  core registry (channel catalog rows, Layer 2 §6.1; registered formulas, Layer 2 §5.3;
+  semantic resolver kinds, Layer 4 §4.1); and a reference to a Heima object (`room_id`, `zone_id`,
+  `opening_id`, a `FactRef` producer), whose choices are the active generation's ids, to which the
+  panel adds the ids of its own change set's pending `add` edits. A channel is chosen as one catalog
+  row: choosing it sets `channel_kind`, `observable_state_contract_id` and `actuation_adapter_id`
+  together. Each value is shown through its translation key (§12).
+- **HA references.** A field that names an HA registry object is an `ha_picker`: `entity_id` (filtered
+  by the template or field), `ha_area_id`, `device_id` and `ha_person_id`. The panel uses Home
+  Assistant's own picker components with the schema's filter; the backend lists no HA registry.
+  Choosing an HA person fills `ha_user_id` from that person's linked user, the §6.5 `person_user`
+  rule. Choosing an entity fills `device_id` from the entity.
+- **Advanced fields.** A field is `advanced` when it has a default or a value derived by a template
+  and is not a `required_decision`: for example `reliability` (1.0), `recovery_observation`
+  (`none`), `power_recovery_policy` (`never`), `hold_scope` (`channel`), `correlation_group`,
+  `unit_contract`, the generated `sensor_id` or `actuator_id`, `display_name`. Advanced fields sit
+  in a closed "Advanced" section with their values filled in. The section opens when one of its
+  fields has a `StagingError` (§6.2), which stays next to that field. A field without a default that
+  the owning layer requires to be explicit (`physical_evidence_admission`, Layer 2 §2.4) is a
+  `required_decision`: always visible, empty, mandatory.
+- **Purpose templates.** A new Sensor or Actuator form starts with a template choice, or an empty
+  form. The templates are exactly the prefill rules of Layer 2 §3.4 (each `auto_compatible` slot
+  and the occupancy evidence candidate) and Layer 2 §6.1 (each catalog row); Layer 8 defines none
+  of its own. After the template, the entity picker accepts only entities its filter matches; the
+  chosen entity produces exactly the prefill a suggestion for that entity produces (§6.5), and the
+  template's `required_admin_decisions` and question are marked as for a suggestion. A new prefill
+  rule in Layer 2 is a new template with no Layer 8 change.
+- **Not presentation.** A schema never changes validation: the owning layer's staging validator
+  still checks every field, and a value outside `choices` from a stale panel is a `StagingError`.
+
 ## 7. History and restore (L8-C4a)
 
 System → History is one timeline built only from existing durable records:
@@ -1018,6 +1091,8 @@ displays or interprets a V2 export.
   for `notification_only`, "block" for a suppression, …), shared by panel, templates, entities and
   user documentation. Internal concepts (generation, binding, envelope) never appear in resident
   views and appear in administrator views only with their glossary explanation.
+- Each `choice` value of §6.6 and each purpose template has a translation key and, where it is an
+  internal concept, a glossary explanation; the canonical value is never the visible label alone.
 - Extension names, descriptions, parameter labels and input-slot labels are translation keys in the
   Layer-8 resources, keyed by `extension_id`, slot id and parameter name; a blueprint carries no
   user-facing text (Layer 7 §3).
@@ -1087,6 +1162,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 | `proposals/review` | command | admin | Layer 5 §4.2 |
 | `findings/acknowledge` | command | admin | Layer-8 view state |
 | `suggestions/list` | query | admin | §6.5, computed from the active generation and HA registries |
+| `forms/schema` | query | admin | §6.6 `FormSchema` for one `object_kind`, from the owning layers' contracts and core registries and the active generation's ids |
 | `suggestions/dismiss`, `suggestions/restore` | command | admin | Layer-8 view state (§6.5) |
 | `map/save_layout` | command | admin | §9.9, rejected on a stale `revision` |
 | `map/set_user_scope` | command | admin | §9.8.1 `UserControlScope`, rejected on a stale `revision` |
@@ -1203,6 +1279,14 @@ developer or a script.
   Rooms, Sensors and People are applied, Devices shows the generated `casa_occupancy` rule with its
   derived inputs read-only; editing its `stability` is accepted and editing anything else is
   rejected.
+- Form presentation (CA4-198): the new-Sensor form offers the occupancy evidence template;
+  choosing it filters the entity picker to `binary_sensor` with device class `motion`, `occupancy`
+  or `presence`; choosing an entity fills the same values as its suggestion; admission is a visible,
+  empty, mandatory choice; `reliability`, `correlation_group` and `recovery_observation` sit filled
+  in the closed Advanced section; a stale value outside `choices` is rejected by staging next to its
+  field and opens Advanced when the field is there. The Person form picks an HA person and fills
+  `ha_user_id`. The Actuator channel is one choice per catalog row. No form shows free text for a
+  closed vocabulary.
 - Actuator suggestions (CA4-197): with three `light` entities and the Shelly `switch` in the
   living room's HA area, Devices shows three light suggestions, selectable together, and one switch
   suggestion asking whether it controls a light; accepting the three lights with one Room answer

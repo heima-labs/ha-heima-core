@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-197 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-198 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -14,7 +14,8 @@ guard capability and the optional-binding rule and needs no map change; CA4-193 
 Layer 8 §6.2 payload encoding and needs no map change; CA4-194 adds the core-generated casa
 occupancy rule to the Layer 2 key types; CA4-195 is a Layer 5 §3.2/§6 guard-variant rule and needs
 no map change; CA4-196 adds the core-generated room occupancy rule to the Layer 2 key types; CA4-197 adds the
-switch catalog row and Actuator suggestions to the `Actuator` entry).
+switch catalog row and Actuator suggestions to the `Actuator` entry; CA4-198 adds form presentation
+to the Layer 8 entry).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -589,7 +590,8 @@ Layer-2 `Person`) [L8-ROLES]; text registers and resident-data visibility [L8-TE
 (L8 §4). Navigation, addresses, panel states, accessibility, Extensions section [L8-PANEL-ADDRESSES,
 L8-PANEL-STATES, L8-ACCESSIBILITY, L8-EXTENSIONS] (L8 §5). Session change set → preview → atomic
 apply; governance actions are immediate [L8-CHANGE-SET, L8-PREVIEW-APPLY]; configuration
-suggestions [L8-SUGGESTIONS] (L8 §6). History and restore as a new change set
+suggestions [L8-SUGGESTIONS]; forms drawn from a backend schema with choices, HA pickers,
+advanced fields and the Layer 2 prefill rules as purpose templates [L8-FORM-PRESENTATION] (L8 §6). History and restore as a new change set
 [L8-HISTORY-RESTORE]; "Why?" explanations from durable records [L8-EXPLANATIONS] (L8 §7–§8).
 Native house map with control scope and Lovelace card [L8-HOUSE-MAP, L8-CONTROL-SCOPE,
 L8-MAP-CARD] (L8 §9). Read-only published HA entities fed by observers and owner projections

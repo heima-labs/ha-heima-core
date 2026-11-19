@@ -1098,7 +1098,9 @@ interpretation maps `on` to `True` and `off` to `False`; `correlation_group` is
 `device:<device_id>` when the entity has a device, else `sensor:<sensor_id>`. Its
 `required_admin_decisions` are the Room, the `<kind>` and `physical_evidence_admission`; admission
 is never prefilled (§2.4). An entity that is already a Sensor's readable signal path yields no
-candidate.
+candidate. Each candidate slot and the occupancy evidence candidate are also purpose templates of
+the Sensor form (Layer 8 §6.6, CA4-198): the same prefill, starting from a template instead of an
+entity.
 
 Discovery must never infer indoor versus outdoor placement, an opening relationship, comfort or
 safety thresholds, security/privacy meaning, occupancy meaning, an acceptable outdoor-air condition,
@@ -2495,7 +2497,7 @@ as is `opening_id` for a row whose endpoint operates an opening. An `auto` match
 channel; a `review_required` match asks the row's question first, and the answer "no" keeps the
 suggestion as a zero-channel `Actuator` or lets the administrator dismiss it. An entity that
 matches no row yields no Actuator suggestion. A new row adds its own predicate and match with no
-Layer 8 change.
+Layer 8 change. Each row is also a purpose template of the Actuator form (Layer 8 §6.6, CA4-198).
 
 Two concrete changes from today's model, both already decided, restated here for completeness:
 `light` is added as a role in active use (today lights bypass the registry entirely, duplicated as
