@@ -50,33 +50,15 @@ def _old_layer2_fingerprints(
     current_rules = current.fusions.by_id
     for rule_id, fingerprint in execution["fusions"].items():
         rule = declared.get(rule_id) or current_rules.get(rule_id)
-        if rule is None and rule_id.startswith("room_occupancy."):
-            old[
-                (
-                    "occupancy.physical",
-                    Location("room", room_id=rule_id.removeprefix("room_occupancy.")),
-                )
-            ] = fingerprint
-        elif rule is None and rule_id == "casa_occupancy":
-            old[("occupancy.physical", Location("casa"))] = fingerprint
-        elif rule is None:
-            raise ValueError("Stored Fusion execution has no declared claim")
-        else:
+        if rule is not None:
             old[(rule.produces, rule.where)] = fingerprint
     core_claims = {
-        "layer2.household.guest_stay": ("household.guest_stay", Location("casa")),
-        "layer2.household.planned_absence": ("household.planned_absence", Location("casa")),
-        "layer2.presence_household.untracked": ("presence.household", Location("casa")),
-        "layer2.casa_occupancy.no_input": ("occupancy.physical", Location("casa")),
+        record.core_producer_id: record.claim for record in current.core_household_records
     }
-    core_claims.update(
-        {record.core_producer_id: record.claim for record in current.core_household_records}
-    )
     for producer_id, fingerprint in execution["core_producers"].items():
         claim = core_claims.get(producer_id)
-        if claim is None:
-            raise ValueError("Stored core execution has no declared claim")
-        old[claim] = fingerprint
+        if claim is not None:
+            old[claim] = fingerprint
     return old
 
 
@@ -111,11 +93,11 @@ def classify_bootstrap_impacts(
                 continue
             source = (cast(str, binding["fact_type"]), _location(binding["where"]))
             prior = old_layer2.get(source)
-            if prior is None:
-                raise ValueError("Stored semantic input has no archived producer")
             current = new_layer2.get(source)
             if current is None:
                 causes.append(("breaking", "producer missing"))
+            elif prior is None:
+                causes.append(("semantic_only", "producer replaced"))
             elif prior != current.execution_fingerprint:
                 causes.append(("semantic_only", "execution semantic changed"))
         if causes:
@@ -175,14 +157,12 @@ def classify_bootstrap_impacts(
             else:
                 source = (cast(str, binding["fact_type"]), _location(binding["where"]))
                 prior = old_layer2.get(source)
-                if prior is None:
-                    raise ValueError("Stored guard has no archived Layer-2 producer")
                 current = new_layer2.get(source)
                 result = (
                     "breaking"
                     if current is None
                     else "semantic_only"
-                    if current.execution_fingerprint != prior
+                    if prior is None or current.execution_fingerprint != prior
                     else None
                 )
             if result is not None:

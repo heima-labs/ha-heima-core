@@ -4,7 +4,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 `feat/v3-planning` HEAD `61bc385a`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
-## Verified state — 2026-11-10
+## Verified state — 2026-11-19
 
 - Branch `feat/v3-implementation`. I1–I3 and I4a–I4i accepted in the isolated HA
   V3 lab; I5a–I5c and I6a–I6c accepted. I4h covers the two-Reaction lab house.
@@ -37,34 +37,33 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-200-B1 bootstrap code upgrade, complete (2026-11-19)
+## Current slice — CA4-200-B1-r generic bootstrap impact, complete (2026-11-19)
 
-Implementation base `4f490a11`; planning HEAD `61bc385a` unchanged. Bootstrap
-drops bound rejected Layer-2 objects, classifies Layer-4/5 consumers, and writes
-an unreviewed system manifest with deterministic id. Semantic-only Reactions
-retain generation and authority. Changed Layer-4 bytes get a new generation id;
-invalid Reactions are excluded before write retry. Changed bootstrap, preview,
-startup, writer and Layer-2 restager; added impact and archive-drop modules,
-tests, and a `12c7a55d` synthetic records fixture.
+Implementation base `8bfe728f`; planning HEAD `61bc385a` unchanged. Changed
+`bootstrap_composed_impact.py` and `test_first_start_apply.py`: stored generated
+producers without a declared or current claim are omitted; missing archived
+Layer-2 fingerprints classify by current claim existence. The opt-in home-copy
+snapshot retains tracked Persons. A generated `presence.household` Fusion
+replaced by the untracked core producer yields a system manifest and
+`semantic_only` presence consumer; removal of a Room Sensor yields breaking
+Room resolver and Reaction invalidations. The first regression failed on the
+base at `Stored Fusion execution has no declared claim`.
 
-Gate with Node v22.12.0: 5,723 passed, one opt-in home-copy test skipped
-(`HEIMA_HOME_DB_COPY` unset); Ruff format/check, mypy (325 files), economy and
-diff passed. Coverage: S1/S6/S9; S2–S5, S7, S8, S10 remain B2. C-08 focused
-mutmut: 245 killed, 32 survived, six message-only. Survivors are old snapshot
-wiring, staging-only fingerprint, falsy Layer-4 default, and four invalidation
-arguments unobserved in the selected branch. No home data, deployment, spec gap
-or new approved implementation decision.
+Node gate: 5,724 passed, one opt-in home-copy skip (`HEIMA_HOME_DB_COPY` unset);
+Ruff format/check, mypy (325 files), economy and diff passed. S1/S6/S9 remain
+green. CA4-200 S2–S5, S7, S8, S10 remain B2. Focused mutmut ran 16 changed-line
+mutants: 5 killed, 11 survived; three survivors' extra branch was removed,
+three are observationally equivalent, and five need a valid direct Layer-2
+guard fixture. No deployment, spec gap or new approved implementation decision.
 
-Spec digest: L0 §4.7 rebuilds every layer at bootstrap and commits code-upgrade
-invalidations under actor `system` without confirmation; if persistence fails,
-invalid consumers remain excluded in memory and the write is retried. L2 §9
-invalidates archived objects rejected by current staging; history keeps old
-generations. L2 §2.6.1 reserves Room physical occupancy for core-generated rules.
-L5 §4.2 keeps generation and authority for semantic-only consumers; L8 History
-shows the system commit. CA4-200 S2–S5, S7, S8, S10 belong to B2.
+Spec digest: L0 §4.7 classifies missing producer as breaking and a validating
+binding with changed upstream execution as semantic_only; producer replacement
+impacts its consumers. L2 §9 (CA4-158) lists tracked-resident consumers as
+impacted by producer replacement. L5 §4.2 keeps generation and authority for
+semantic-only consumers. V3-GENERIC-MECHANISMS requires one generic rule.
 
-Exact next action: start CA4-200-B2 in a new session and cover S2–S5, S7, S8,
-S10. Do not deploy.
+Exact next action: start CA4-200-B2 in a new session for S2–S5, S7, S8, S10.
+Do not deploy.
 
 ## Previous slice — CA4-200-B1 stopped at SIZE (2026-11-19)
 

@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import shutil
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from sqlite3 import connect
@@ -23,6 +24,10 @@ from custom_components.heima.v3.contracts.canonical_json import canonical_json_b
 from custom_components.heima.v3.contracts.generations import (
     ComposedGenerationManifest,
     LayerGenerationRef,
+)
+from custom_components.heima.v3.runtime.change_set_staging import (
+    decode_change_set,
+    stage_change_set,
 )
 from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
@@ -212,6 +217,102 @@ async def _seed_stored_composition(path, records):
 
 
 @pytest.mark.asyncio
+async def test_generated_household_presence_replaced_by_untracked_core(tmp_path, monkeypatch):
+    request = _routine_change_set()
+    request["edits"].append(
+        {
+            "owner_layer": "layer2",
+            "object_kind": "person",
+            "object_id": "resident",
+            "operation": "add",
+            "expected_fingerprint": None,
+            "payload": {
+                "ha_person_id": "resident",
+                "household_role": "resident",
+                "ha_user_id": "user",
+            },
+        }
+    )
+    request["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    decoded = decode_change_set(request)
+    snapshot = RegistryHASnapshot(
+        {},
+        (HAPersonSource("resident", "person.resident", 1),),
+        frozenset({"user"}),
+        frozenset(),
+        {"light.lamp": "Lamp"},
+        {"sensor.illuminance": "lx"},
+    )
+    preview = stage_first_start_preview(
+        stage_change_set(decoded, snapshot), layer5_edits=decoded.layer5_edits
+    )
+    assert (
+        "presence.household"
+        in json.loads(preview.records[0].definition_bytes)["resolved_execution"]["fusions"]
+    )
+    layer4 = json.loads(preview.records[2].definition_bytes)
+    presence = json.loads(json.dumps(layer4["resolved_definitions"][0]))
+    presence["definition"]["resolver_id"] = "presence:casa"
+    presence["definition"]["resolver_kind_id"] = "presence"
+    presence["definition"]["input_bindings"] = [
+        {
+            "capability_id": "household",
+            "origin": "layer2",
+            "fact_type": "presence.household",
+            "where": {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None},
+        }
+    ]
+    layer4["resolved_definitions"].append(presence)
+    layer4["archive_digest"] = sha256(
+        canonical_json_bytes(layer4["resolved_definitions"])
+    ).hexdigest()
+    layer4_fingerprint = sha256(
+        canonical_json_bytes(
+            [
+                [item["definition"]["resolver_id"], item["definition_fingerprint"]]
+                for item in layer4["resolved_definitions"]
+            ]
+        )
+    ).hexdigest()
+    records = (
+        *preview.records[:2],
+        stage_layer_record(
+            LayerGenerationRef("layer4", "layer4-" + layer4_fingerprint, layer4_fingerprint),
+            layer4,
+        ),
+        *preview.records[3:],
+    )
+    path = tmp_path / "heima.sqlite3"
+    await _seed_stored_composition(path, records)
+
+    async def snapshot_without_trackers(*args, **kwargs):
+        return replace(snapshot, person_sources=(HAPersonSource("resident", "person.resident", 0),))
+
+    monkeypatch.setattr(
+        restart_composition, "snapshot_registry_ha_with_persons", snapshot_without_trackers
+    )
+    restarted = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(
+            SimpleNamespace(states=_states()), restarted
+        )
+        active = restarted.active_composition
+        assert active is not None
+        assert active.producers.manifest.actor_ref == "system"
+        assert any(
+            entry.layer == "layer4"
+            and entry.consumer_id == "presence:casa"
+            and entry.classification == "semantic_only"
+            and entry.cause == "producer replaced"
+            for entry in active.impact.entries
+        )
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
 @pytest.mark.spec("CA4-200/S9")
 async def test_core_generated_producer_change_writes_system_manifest(tmp_path, monkeypatch):
     preview = _stage_routine(_routine_change_set())
@@ -286,18 +387,7 @@ async def test_layer4_archive_bytes_change_with_same_reference_get_new_generatio
 async def test_rejected_sensor_invalidates_reaction_without_producer(
     tmp_path, monkeypatch, caplog, write_failures
 ):
-    fixture = json.loads(
-        (Path(__file__).parents[2] / "data/ca4_200_pre_room_occupancy.json").read_text()
-    )
-    records = tuple(
-        stage_layer_record(
-            LayerGenerationRef(
-                item["layer"], item["generation_id"], item["definition_fingerprint"]
-            ),
-            item["definition"],
-        )
-        for item in fixture["records"]
-    )
+    records = _stage_routine(_routine_change_set()).records
     path = tmp_path / "heima.sqlite3"
     await _seed_stored_composition(path, records)
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
@@ -342,7 +432,22 @@ async def test_rejected_sensor_invalidates_reaction_without_producer(
             )
         active = restarted.active_composition
         assert active is not None
+        assert "room_occupancy.living" not in active.registry.fusions.by_id
+        assert any(
+            entry.layer == "layer4"
+            and entry.consumer_id == "room_occupancy:living"
+            and entry.classification == "breaking"
+            and entry.cause == "producer missing"
+            for entry in active.impact.entries
+        )
+        assert any(
+            entry.layer == "layer5"
+            and entry.consumer_id == "living_lights"
+            and entry.classification == "breaking"
+            for entry in active.impact.entries
+        )
         assert "layer5:living_lights" in active.producers.manifest.invalidated_dependents
+        assert "layer4:room_occupancy:living" in active.producers.manifest.invalidated_dependents
         assert "layer2:sensor:motion" in active.producers.manifest.invalidated_dependents
         assert "Bootstrap invalidated layer2 sensor motion: unsupported" in caplog.text
         assert (
@@ -431,7 +536,7 @@ async def test_opt_in_home_copy_restarts_offline(tmp_path, monkeypatch):
     snapshot = RegistryHASnapshot(
         {room.ha_area_id: room.display_name for room in spatial.rooms if room.ha_area_id},
         tuple(
-            HAPersonSource(person.ha_person_id, "person." + person.ha_person_id, 0)
+            HAPersonSource(person.ha_person_id, "person." + person.ha_person_id, 1)
             for person in context.persons
         ),
         frozenset(person.ha_user_id for person in context.persons if person.ha_user_id),
