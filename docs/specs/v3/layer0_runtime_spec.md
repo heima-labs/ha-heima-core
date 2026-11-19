@@ -1751,6 +1751,24 @@ automatically under the closed system actor, records a new manifest, and reports
 invalidated dependent as a diagnostic; there is no administrator to confirm at bootstrap.
 If that manifest cannot be written, the invalid consumers are still excluded from evaluation in
 memory, the write is retried, and a persistence diagnostic is raised; no invalid consumer runs.
+A code upgrade that changes a rebuilt layer generation without invalidating anything (for example
+a core-generated producer whose execution semantic fingerprint changed, Layer 2 §2.5) records the
+new manifest the same way, with its impact entries; a consumer it lists as `semantic_only` keeps
+its generation and authority (Layer 5 §4.2).
+
+**Restage mismatch (CA4-200).** A Layer-5 Reaction whose canonical descriptor configuration,
+descriptor/profile version and guard-profile generation are unchanged must recompile to exactly its
+stored `ReactionEvaluationPlan` (Layer 5 §4.2). A different plan is a core defect, not a code
+upgrade: no version declares it. Bootstrap then activates the rebuilt composition in memory without
+each such Reaction and writes no manifest and no invalidation; code-upgrade invalidations found by
+the same bootstrap apply in memory only, as for an unwritable manifest above. It holds
+`stored_composition_restage_mismatch` (§10.1) with one diagnostic per excluded Reaction
+(`reaction_id`, configuration generation id). An excluded Reaction neither evaluates, shadows nor
+schedules work, and the dispatch fence (Layer 5 §6.0) rejects any unsent call of it; its stored
+configuration generation, authority and consent are unchanged. While the cause holds, a
+configuration commit (§4.7 "Confirmation") is rejected without mutation, so no commit makes the
+defective plan durable. A later bootstrap whose core code recompiles every stored plan exactly ends
+the cause, and each excluded Reaction resumes with its unchanged authority.
 
 **Bootstrap orphan reconciliation (CA4-187).** A process can stop between a commit and the first
 cycle under the new generation, so the terminal facts of Layer 2 §2.5 and Layer 4 §8 may be
@@ -3256,6 +3274,8 @@ Heima is in **error** while at least one closed cause holds:
 RuntimeErrorCause = Literal[
     "no_active_manifest",          # no committed composed configuration is active (§4.7)
     "persistence_write_failing",   # durable writes are failing (§4.1, §4.4, §4.5)
+    "stored_composition_restage_mismatch",  # bootstrap excluded Reactions whose stored plan
+                                            # no longer recompiles exactly (§4.7, CA4-200)
 ]
 
 @dataclass(frozen=True)
@@ -3745,6 +3765,14 @@ concrete checklist rather than re-deriving one:
   of layer generations. A code upgrade invalidating part of the committed
   composition is applied at bootstrap under the system actor with a
   diagnostic for every invalidated dependent (§4.7).
+- Restage mismatch (CA4-200): a stored Reaction whose configuration and versions are unchanged but
+  whose plan recompiles differently is excluded in memory at bootstrap; the rest of the rebuilt
+  composition runs, no manifest or invalidation is written, health is `error` with
+  `stored_composition_restage_mismatch`, and a configuration commit is rejected without mutation. A
+  restart with core code that recompiles the stored plan exactly ends the cause, and the Reaction
+  resumes with unchanged authority and consent. A code upgrade that only changes a core-generated
+  producer's execution fingerprint records a system manifest and lists its consumers as
+  `semantic_only`.
 - A configuration-generation swap assigns a new non-forgeable `configuration_fingerprint` to every
   impacted source, forcing an otherwise unchanged state fact to persist; an Actuator recovery snapshot
   whose fingerprint no longer matches is discarded before recovery can propose or apply it (§5/§7.4).
