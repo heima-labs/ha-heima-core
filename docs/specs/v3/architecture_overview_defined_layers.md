@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-198 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-199 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -15,7 +15,7 @@ Layer 8 §6.2 payload encoding and needs no map change; CA4-194 adds the core-ge
 occupancy rule to the Layer 2 key types; CA4-195 is a Layer 5 §3.2/§6 guard-variant rule and needs
 no map change; CA4-196 adds the core-generated room occupancy rule to the Layer 2 key types; CA4-197 adds the
 switch catalog row and Actuator suggestions to the `Actuator` entry; CA4-198 adds form presentation
-to the Layer 8 entry).
+to the Layer 8 entry; CA4-199 adds core-derived learning instances to the Layer 3 entry).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -401,7 +401,9 @@ never authority (L3 §1–§2).
 **Key mechanisms.**
 
 - `LearningDefinition` from a core learning-type registry; one admin toggle per family covers
-  analyzer and live signal (L3 §4.1) [L3-LEARNER-SCOPE, L3-EXTENSION-BOUNDARY].
+  analyzer and live signal (L3 §4.1) [L3-LEARNER-SCOPE, L3-EXTENSION-BOUNDARY]; the core derives
+  the Initial-V3 room survival and routine instances from Rooms and Actuators (L3 §4.1.3)
+  [L3-DERIVED-INSTANCES].
 - `SampleBinding`: typed anchors, causal window features and outcomes over declared streams;
   requiredness and household-context censoring (behavior samples are censored while the house is
   occupied without residents and, during a guest stay, in guest rooms; physical learning continues) (L3 §4.2) [L3-SAMPLE-TIME, L3-CAUSAL-WINDOW, L3-REQUIREDNESS-SCOPE,

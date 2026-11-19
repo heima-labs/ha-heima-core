@@ -1056,7 +1056,9 @@ from its evidence Sensors (Layer 2 §2.6.1, CA4-196), the casa rule from Rooms, 
 Devices lists each generated rule read-only, with its derived inputs, and only its `stability`
 editable; a Room whose evidence Sensors cannot confirm occupancy shows that diagnostic there.
 Understanding lists the generated resolvers read-only, with only a room resolver's optional indirect
-binding editable.
+binding editable. No step asks for a learning definition either: the core derives the Initial-V3
+learning instances from Rooms and Actuators (Layer 3 §4.1.3, CA4-199). Learning lists each derived
+instance read-only, with only its exposed parameters and enabled state editable.
 
 **Map check (CA4-114).** After topology, the procedure shows the house map so the administrator can
 see whether Heima understood the house before devices and automations depend on it:
@@ -1279,6 +1281,10 @@ developer or a script.
   Rooms, Sensors and People are applied, Devices shows the generated `casa_occupancy` rule with its
   derived inputs read-only; editing its `stability` is accepted and editing anything else is
   rejected.
+- Learning (CA4-199): after the Rooms, occupancy Sensors and lights of the first start are applied,
+  Learning lists the derived survival and routine instances of each Room without any form;
+  disabling one and changing an exposed parameter are accepted; editing its scope, bindings or
+  trigger is rejected.
 - Form presentation (CA4-198): the new-Sensor form offers the occupancy evidence template;
   choosing it filters the entity picker to `binary_sensor` with device class `motion`, `occupancy`
   or `presence`; choosing an entity fills the same values as its suggestion; admission is a visible,

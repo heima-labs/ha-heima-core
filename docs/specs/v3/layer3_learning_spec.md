@@ -120,7 +120,8 @@ population, binding, retention demand, resource cost and evidence meaning when r
 canonical `LocationKey` and resolved ordered membership are included in the
 definition fingerprint. A Zone or set membership change
 therefore stages a new generation under the composed-generation impact rule (Layer 0 §4.7); it never
-adds a room to an active learner implicitly.
+adds a room to an active learner implicitly. Core-derived instances (§4.1.3) follow the same rule:
+each has one explicit scope, re-derived only by a commit.
 
 The admin cannot register a type, provide code, substitute a binding/model implementation, or create
 an egress path. A Layer-7 extension may contribute an analyzer instance, staged in the Layer-3
@@ -175,7 +176,8 @@ A learning definition is also a consumer in the composed configuration generatio
 fingerprint. When a confirmed upstream change makes one of its bindings fail validation (**breaking**),
 the commit invalidates that definition: no analysis, refresh, finding, signal or candidate is
 produced under it, its artifacts are unavailable for every egress, its pending proposals become
-not approvable (Layer 5 §4.1), and its live-signal adoption chain closes. It stays invalid until an administrator stages a successor definition that
+not approvable (Layer 5 §4.1), and its live-signal adoption chain closes. A core-derived instance is
+re-derived in the same commit instead (§4.1.3). An administrator-authored one stays invalid until an administrator stages a successor definition that
 validates. A **semantic_only** upstream change keeps the definition; its source-generation
 fingerprint changes, so existing artifacts become unavailable and the ordinary warm-up and
 rebuild apply (§4.5).
@@ -200,6 +202,51 @@ This keeps an administrative instance a typed declaration rather than a user-pro
 It follows the separation of component implementation from typed parameters in
 [TFX](https://www.tensorflow.org/tfx/guide/understanding_tfx_pipelines) and the explicit
 input/output/parameter contract enforced by [MLflow model signatures](https://mlflow.org/docs/latest/ml/model/signatures).
+
+### 4.1.3 Core-derived learning instances (CA4-199)
+
+Learning starts from the first installation without an administrator authoring one instance per
+room and family. A registered core type may declare one pure **derivation rule** over the frozen
+candidate Layer-2 generation. At staging, Layer 3 runs every rule and adds the instances it
+derives to the generation beside the administrator-authored ones; the derivation changes only with
+a commit that changes its inputs, like the core-generated occupancy rules (Layer 2 §2.6.1, §2.8.2).
+This is not a wildcard scope (§4.1.1): every derived instance has one explicit scope, its population
+is fixed per generation, and a commit that adds or removes one carries the ordinary impact record
+(Layer 0 §4.7). Derivation performs no I/O and no HA access.
+
+- **Identity.** A derived instance's learning definition id is
+  `core.<kind_id>.<scope key>.<variant>`, where `<variant>` names the rule's case (for example
+  `entry`). The prefix `core.` is reserved: an administrator-authored instance with that prefix, or
+  with the same kind, scope, descriptor and trigger as a derived instance, is rejected
+  (`conflict`). The administrator may still author other instances of the same type, for example a
+  routine triggered by `projector.power: off -> on`.
+- **Bindings.** A rule binds only slots its blueprint declares, each to the one compatible producer
+  of the candidate generation. A required slot with no or several compatible producers derives no
+  instance; an optional slot with several is left unbound. Both cases emit a staging diagnostic that
+  names the slot and the producers.
+- **Parameters.** Every exposed parameter is persisted in the derived instance with the
+  blueprint's declared seed value, so the instance carries one explicit canonical value for each
+  parameter (§4.1.2); no ambient default exists. The administrator may change the exposed parameters
+  and the enabled state of a derived instance, and nothing else. A commit that re-derives it keeps
+  those choices; an edited value that no longer validates reverts to the seed with a diagnostic.
+- **Re-derivation.** A confirmed upstream change re-derives the instance in the same commit instead
+  of leaving it invalid until an administrator stages a successor (§4.1.2). A changed binding is an
+  `analysis_semantics` change: the instance restarts its warm-up. When its inputs disappear, the
+  instance is removed: its artifacts become unavailable, its pending proposals become not approvable
+  (Layer 5 §4.1), and its live-signal chain closes.
+
+**Initial-V3 derivation rules.**
+
+| Core type | Derived for | Instances |
+|---|---|---|
+| `RoomOccupancySurvivalModel` (§4.4.1) | each Room with an `occupancy.physical` producer | one, profile `return_delay` (variant `return_delay`) |
+| `ActuationRoutinePatternModel-v1` (§4.4.3) | each Room with an `occupancy.physical` producer and at least one Actuator channel in that Room that `routine.actuation_bundle` version `"1"` admits | two, descriptor `routine.actuation_bundle` `"1"`, `relation_profile` `routine_actuation_bundle@1`, trigger `room_occupancy@<room>: absent -> present` (variant `entry`) and `present -> absent` (variant `exit`) |
+| `EnvironmentalEpisodeLearner` (§4.8) | each Room and profile whose evidence facet's required slots resolve to one compatible producer each | one per such profile (variant = profile id); none in Initial V3, because the channel catalog has no fan or cover row (Layer 2 §6.1) |
+
+Every other core type has no derivation rule in Initial V3. `stay_duration` is not derived: it
+has no operational consumer. A derived instance's context bindings are the blueprint's declared
+context slots under the binding rule above; a later Sensor that fills an optional context slot
+changes the instance and restarts its warm-up.
 
 ### 4.2 Historical input binding and sample construction
 
@@ -4252,6 +4299,18 @@ persistence/review transition, policy evaluation and translation into a `Reactio
 only by [Layer 5](layer5_action_reactions_spec.md); they are not unresolved Layer-3 decisions.
 
 ## 9. Initial acceptance criteria
+
+- Core-derived learning instances (CA4-199): a Room with an `occupancy.physical` producer and one
+  light channel derives `core.RoomOccupancySurvivalModel.<room>.return_delay` and the routine
+  `entry` and `exit` instances, each with every exposed parameter at its seed value; a Room
+  without a light channel derives only the survival instance; a Room without an occupancy producer
+  derives none; an administrator-authored instance with the `core.` prefix, or with the same kind,
+  scope, descriptor and trigger, is rejected; an edited parameter and a disabled state survive a
+  commit that adds a Sensor; an edited value that no longer validates reverts to the seed with a
+  diagnostic; removing the Room's last light channel removes the two routine instances and makes
+  their pending proposals not approvable; an optional context slot with two compatible producers
+  stays unbound with a diagnostic; filling it later restarts that instance's warm-up; no
+  environmental instance is derived with the Initial-V3 catalog.
 
 - An `environmental_response.v1` cell is eligible only under its profile's frozen
   `EnvironmentalResponseGateCalibration`, at a calibrated horizon and with every support, block,
