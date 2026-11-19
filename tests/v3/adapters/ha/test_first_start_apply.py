@@ -1,7 +1,11 @@
 """First-install apply is atomic, reviewed and installs only after durable completion."""
 
 import asyncio
+import json
+import os
+import shutil
 from hashlib import sha256
+from pathlib import Path
 from sqlite3 import connect
 from types import SimpleNamespace
 
@@ -16,8 +20,40 @@ from custom_components.heima.v3.adapters.ha import (
 )
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
+from custom_components.heima.v3.contracts.generations import (
+    ComposedGenerationManifest,
+    LayerGenerationRef,
+)
+from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
+from custom_components.heima.v3.runtime.person_producers import HAPersonSource
+from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
+from custom_components.heima.v3.storage.decode_layer2_actuator import (
+    decode_layer2_actuator_definitions,
+)
+from custom_components.heima.v3.storage.decode_layer2_context import (
+    decode_layer2_context_definitions,
+)
+from custom_components.heima.v3.storage.decode_layer2_sensor_inventory import (
+    archived_state_source_units,
+)
+from custom_components.heima.v3.storage.decode_layer2_spatial import (
+    decode_layer2_spatial_definitions,
+)
+from custom_components.heima.v3.storage.layer2_definition_archive import (
+    read_layer2_definition_archive,
+)
 from custom_components.heima.v3.storage.read_composed_generation import (
     read_latest_composed_generation,
+)
+from custom_components.heima.v3.storage.sqlite_composed_generation import (
+    ComposedGenerationWrite,
+    SystemComposedGenerationWrite,
+    stage_layer_record,
+)
+from custom_components.heima.v3.storage.sqlite_reaction_governance import (
+    append_initial_reactions,
+    read_reaction_authority,
 )
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
@@ -32,6 +68,7 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
 
 
 @pytest.mark.asyncio
+@pytest.mark.spec("CA4-200/S1")
 async def test_direct_routine_preview_commit_and_restart_are_identical(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     preview = _stage_routine(_routine_change_set())
@@ -66,6 +103,375 @@ async def test_direct_routine_preview_commit_and_restart_are_identical(tmp_path,
         )
     finally:
         await restarted.aclose()
+    with connect(path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM composed_generations_v1").fetchone() == (1,)
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-200/S6")
+async def test_old_authored_room_rule_bootstraps_as_system_upgrade(tmp_path, monkeypatch, caplog):
+    fixture = json.loads(
+        (Path(__file__).parents[2] / "data/ca4_200_pre_room_occupancy.json").read_text()
+    )
+    records = tuple(
+        stage_layer_record(
+            LayerGenerationRef(
+                item["layer"], item["generation_id"], item["definition_fingerprint"]
+            ),
+            item["definition"],
+        )
+        for item in fixture["records"]
+    )
+    path = tmp_path / "heima.sqlite3"
+    old_manifest = await _seed_stored_composition(path, records)
+    with connect(path) as connection:
+        old_authority = read_reaction_authority(connection, "living_lights")
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+    restarted = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(
+            SimpleNamespace(states=_states()), restarted
+        )
+        active = restarted.active_composition
+        assert active is not None
+        assert active.producers.manifest.actor_ref == "system"
+        assert (
+            active.producers.manifest.previous_composed_generation_id
+            == old_manifest.composed_generation_id
+        )
+        assert (
+            "layer2:fusion_rule:living_physical" in active.producers.manifest.invalidated_dependents
+        )
+        assert "room_occupancy.living" in active.registry.fusions.by_id
+        assert active.records[0].ref.generation_id == (
+            "layer2-" + active.records[0].ref.definition_fingerprint
+        )
+        assert "Bootstrap invalidated layer2 fusion_rule living_physical: conflict" in caplog.text
+        assert active.records[3].ref == records[3].ref
+        assert any(
+            entry.layer == "layer5"
+            and entry.consumer_id == "living_lights"
+            and entry.classification == "semantic_only"
+            for entry in active.impact.entries
+        )
+        system_id = active.producers.manifest.composed_generation_id
+        operation_id = (
+            "bootstrap-"
+            + sha256(
+                canonical_json_bytes(
+                    (
+                        old_manifest.composed_generation_id,
+                        tuple(record.ref for record in active.records),
+                    )
+                )
+            ).hexdigest()
+        )
+        assert system_id == "composed-" + sha256(canonical_json_bytes(operation_id)).hexdigest()
+        with connect(path) as connection:
+            assert read_reaction_authority(connection, "living_lights") == old_authority
+    finally:
+        await restarted.aclose()
+    again = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(
+            SimpleNamespace(states=_states()), again
+        )
+        assert again.active_composition is not None
+        assert again.active_composition.producers.manifest.composed_generation_id == system_id
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM composed_generations_v1"
+            ).fetchone() == (2,)
+    finally:
+        await again.aclose()
+
+
+async def _seed_stored_composition(path, records):
+    impact = stage_composed_impact(None, tuple(record.ref for record in records), ())
+    manifest = ComposedGenerationManifest(
+        "composed-ca4-200-old",
+        None,
+        tuple(record.ref for record in records),
+        impact.fingerprint,
+        (),
+        "admin-1",
+        "2026-11-19T00:00:00.000000+00:00",
+    )
+    initialized = await start_ha_runtime(path)
+    await initialized.aclose()
+    with connect(path) as connection:
+        connection.execute("BEGIN")
+        ComposedGenerationWrite(
+            manifest,
+            records,
+            (lambda sql: append_initial_reactions(sql, manifest, records[3]),),
+        )(connection)
+        connection.commit()
+    return manifest
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-200/S9")
+async def test_core_generated_producer_change_writes_system_manifest(tmp_path, monkeypatch):
+    preview = _stage_routine(_routine_change_set())
+    archive = json.loads(preview.records[0].definition_bytes)
+    archive["resolved_execution"]["fusions"]["room_occupancy.living"] = "0" * 64
+    encoded = canonical_json_bytes(archive)
+    digest = sha256(encoded).hexdigest()
+    records = (
+        stage_layer_record(LayerGenerationRef("layer2", "layer2-" + digest, digest), archive),
+        *preview.records[1:],
+    )
+    path = tmp_path / "heima.sqlite3"
+    await _seed_stored_composition(path, records)
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+    restarted = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(
+            SimpleNamespace(states=_states()), restarted
+        )
+        active = restarted.active_composition
+        assert active is not None
+        assert active.producers.manifest.actor_ref == "system"
+        assert active.producers.manifest.invalidated_dependents == ()
+        assert any(
+            entry.layer == "layer5"
+            and entry.consumer_id == "living_lights"
+            and entry.classification == "semantic_only"
+            for entry in active.impact.entries
+        )
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
+async def test_layer4_archive_bytes_change_with_same_reference_get_new_generation(
+    tmp_path, monkeypatch
+):
+    preview = _stage_routine(_routine_change_set())
+    archive = json.loads(preview.records[2].definition_bytes)
+    archive["resolved_definitions"][0]["execution_fingerprint"] = "0" * 64
+    archive["archive_digest"] = sha256(
+        canonical_json_bytes(archive["resolved_definitions"])
+    ).hexdigest()
+    records = (
+        *preview.records[:2],
+        stage_layer_record(preview.records[2].ref, archive),
+        *preview.records[3:],
+    )
+    path = tmp_path / "heima.sqlite3"
+    await _seed_stored_composition(path, records)
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+    restarted = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(
+            SimpleNamespace(states=_states()), restarted
+        )
+        active = restarted.active_composition
+        assert active is not None
+        assert active.producers.manifest.actor_ref == "system"
+        assert active.records[2].ref.generation_id == (
+            "layer4-" + sha256(active.records[2].definition_bytes).hexdigest()
+        )
+        assert active.records[2].ref.definition_fingerprint == records[2].ref.definition_fingerprint
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("write_failures", [1, 2])
+async def test_rejected_sensor_invalidates_reaction_without_producer(
+    tmp_path, monkeypatch, caplog, write_failures
+):
+    fixture = json.loads(
+        (Path(__file__).parents[2] / "data/ca4_200_pre_room_occupancy.json").read_text()
+    )
+    records = tuple(
+        stage_layer_record(
+            LayerGenerationRef(
+                item["layer"], item["generation_id"], item["definition_fingerprint"]
+            ),
+            item["definition"],
+        )
+        for item in fixture["records"]
+    )
+    path = tmp_path / "heima.sqlite3"
+    await _seed_stored_composition(path, records)
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+    original_stage = restart_composition.stage_supported_layer2_archive
+    first = True
+
+    def reject_sensor_once(*args, **kwargs):
+        nonlocal first
+        if first:
+            first = False
+            raise StagingFailure("unsupported", None, "Test rejection").bind(
+                "layer2", "sensor", "motion"
+            )
+        return original_stage(*args, **kwargs)
+
+    monkeypatch.setattr(restart_composition, "stage_supported_layer2_archive", reject_sensor_once)
+    restarted = await start_ha_runtime(path)
+    original_write = SystemComposedGenerationWrite.__call__
+    attempts = 0
+    excluded_before_retry = False
+
+    def fail_write(operation, connection):
+        nonlocal attempts, excluded_before_retry
+        attempts += 1
+        if attempts == 2:
+            excluded_before_retry = "layer5:living_lights" in restarted.current_invalidated
+        if attempts <= write_failures:
+            raise RuntimeError("Test transient manifest write failure")
+        return original_write(operation, connection)
+
+    monkeypatch.setattr(SystemComposedGenerationWrite, "__call__", fail_write)
+    try:
+        if write_failures == 2:
+            with pytest.raises(RuntimeError, match="bootstrap composed generation commit failed"):
+                await restart_composition.restage_first_start_composition(
+                    SimpleNamespace(states=_states()), restarted
+                )
+        else:
+            await restart_composition.restage_first_start_composition(
+                SimpleNamespace(states=_states()), restarted
+            )
+        active = restarted.active_composition
+        assert active is not None
+        assert "layer5:living_lights" in active.producers.manifest.invalidated_dependents
+        assert "layer2:sensor:motion" in active.producers.manifest.invalidated_dependents
+        assert "Bootstrap invalidated layer2 sensor motion: unsupported" in caplog.text
+        assert (
+            "Bootstrap invalidated layer5 consumer living_lights: configuration_invalid"
+            in caplog.text
+        )
+        assert attempts == 2
+        assert excluded_before_retry
+        if write_failures == 1:
+            assert active.producers.manifest.actor_ref == "system"
+        else:
+            assert "layer5:living_lights" in restarted.current_invalidated
+            with connect(path) as connection:
+                assert connection.execute(
+                    "SELECT COUNT(*) FROM composed_generations_v1"
+                ).fetchone() == (1,)
+    finally:
+        await restarted.aclose()
+    if write_failures == 1:
+        again = await start_ha_runtime(path)
+        try:
+            await restart_composition.restage_first_start_composition(
+                SimpleNamespace(states=_states()), again
+            )
+            assert "layer5:living_lights" in again.current_invalidated
+            assert again.active_composition is not None
+            assert again.active_composition.producers.manifest == active.producers.manifest
+        finally:
+            await again.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("layer", "kind", "object_id"),
+    [
+        ("layer2", "fusion_rule", None),
+        ("layer2", None, "living_physical"),
+        ("layer5", "reaction", "living_lights"),
+    ],
+)
+async def test_bootstrap_only_drops_bound_layer2_object(
+    tmp_path, monkeypatch, layer, kind, object_id
+):
+    preview = _stage_routine(_routine_change_set())
+    path = tmp_path / "heima.sqlite3"
+    await _seed_stored_composition(path, preview.records)
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+    failure = StagingFailure("conflict", None, "Test unbound failure")
+    failure.owner_layer = layer
+    failure.object_kind = kind
+    failure.object_id = object_id
+
+    def reject(*args, **kwargs):
+        raise failure
+
+    monkeypatch.setattr(restart_composition, "stage_supported_layer2_archive", reject)
+    restarted = await start_ha_runtime(path)
+    try:
+        with pytest.raises(StagingFailure) as captured:
+            await restart_composition.restage_first_start_composition(
+                SimpleNamespace(states=_states()), restarted
+            )
+        assert captured.value is failure
+        assert restarted.active_composition is None
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-200/S6")
+async def test_opt_in_home_copy_restarts_offline(tmp_path, monkeypatch):
+    source = os.environ.get("HEIMA_HOME_DB_COPY")
+    if not source:
+        pytest.skip("Set HEIMA_HOME_DB_COPY to a coherent SQLite copy")
+    path = tmp_path / "home-copy.sqlite3"
+    shutil.copyfile(source, path)
+    with connect(path) as connection:
+        connection.execute("BEGIN")
+        stored = read_latest_composed_generation(connection)
+    assert stored is not None
+    archive = read_layer2_definition_archive(stored.layers[0])
+    spatial = decode_layer2_spatial_definitions(archive)
+    context = decode_layer2_context_definitions(archive)
+    actuators = decode_layer2_actuator_definitions(archive)
+    snapshot = RegistryHASnapshot(
+        {room.ha_area_id: room.display_name for room in spatial.rooms if room.ha_area_id},
+        tuple(
+            HAPersonSource(person.ha_person_id, "person." + person.ha_person_id, 0)
+            for person in context.persons
+        ),
+        frozenset(person.ha_user_id for person in context.persons if person.ha_user_id),
+        frozenset(
+            entity_id
+            for source in context.calendar_sources
+            for entity_id in source.calendar_entity_ids
+        ),
+        {item.entity_id: item.display_name or item.entity_id for item in actuators.actuators},
+        archived_state_source_units(archive),
+    )
+    monkeypatch.setattr(
+        restart_composition, "snapshot_registry_ha", lambda *args, **kwargs: snapshot
+    )
+
+    async def snapshot_with_persons(*args, **kwargs):
+        return snapshot
+
+    monkeypatch.setattr(
+        restart_composition, "snapshot_registry_ha_with_persons", snapshot_with_persons
+    )
+    runtime = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(
+            SimpleNamespace(states=_states()), runtime
+        )
+        active = runtime.active_composition
+        assert active is not None
+        assert active.producers.manifest.actor_ref == "system"
+        assert "room_occupancy.cucina" in active.registry.fusions.by_id
+        assert (
+            "layer2:fusion_rule:cucina_physical" in active.producers.manifest.invalidated_dependents
+        )
+        assert all(
+            entry.classification != "breaking"
+            for entry in active.impact.entries
+            if entry.layer == "layer5"
+        )
+    finally:
+        await runtime.aclose()
 
 
 def _preview():

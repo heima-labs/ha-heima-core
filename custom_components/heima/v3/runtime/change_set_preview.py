@@ -130,6 +130,8 @@ def stage_change_set_preview(
     base_composed_generation_id: str | None = None,
     current_invalidated: frozenset[str] | None = None,
     retained_roots: RetainedReactionRoots | None = None,
+    bootstrap_impact_entries: tuple[ComposedImpactEntry, ...] = (),
+    bootstrap_layer4_generation_id: str | None = None,
 ) -> ChangeSetPreview:
     """Complete five-layer empty-owner staging without installing a pointer."""
     semantic = stage_semantic_static_candidate(
@@ -140,7 +142,9 @@ def stage_change_set_preview(
     )
     layer2 = stage_layer2_registry_record(registry)
     layer3 = stage_empty_layer_generation("layer3")
-    layer4 = stage_layer4_semantic_record(f"layer4-{semantic.generation_fingerprint}", semantic)
+    layer4 = stage_layer4_semantic_record(
+        bootstrap_layer4_generation_id or f"layer4-{semantic.generation_fingerprint}", semantic
+    )
     replaced_reaction_ids = frozenset(
         str(edit["object_id"])
         for edit in layer5_edits
@@ -183,8 +187,10 @@ def stage_change_set_preview(
         if active is not None
         else frozenset()
     )
-    impact_entries: tuple[ComposedImpactEntry, ...] = ()
+    impact_entries: tuple[ComposedImpactEntry, ...] = bootstrap_impact_entries
     if active is not None:
+        if bootstrap_impact_entries:
+            raise ValueError("Bootstrap impact entries need an inactive composition")
         layer4_impacts = compare_semantic_input_impacts(
             active.semantic, semantic, active.registry, registry
         )

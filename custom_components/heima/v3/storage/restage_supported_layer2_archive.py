@@ -32,10 +32,42 @@ def restage_supported_layer2_archive(
     Unsupported archive variants reject in their typed decoders. This does not
     install an active generation or make a complete composed-generation claim.
     """
+    candidate = stage_supported_layer2_archive(
+        archive,
+        snapshot,
+        core_channel_bindings=core_channel_bindings,
+        unit_registry=unit_registry,
+        formulas=formulas,
+    )
+    archived_bytes = canonical_json_bytes(
+        {
+            "definitions": _decode(archive.definitions_bytes),
+            "resolved_execution": _decode(archive.resolved_execution_bytes),
+        }
+    )
+    if (
+        candidate.definition_bytes != archived_bytes
+        or candidate.definition_fingerprint != archive.ref.definition_fingerprint
+    ):
+        raise ValueError("Restaged Layer-2 execution differs from stored archive")
+    return candidate
+
+
+def stage_supported_layer2_archive(
+    archive: Layer2DefinitionArchive,
+    snapshot: RegistryHASnapshot,
+    *,
+    core_channel_bindings: tuple[CoreChannelBinding, ...],
+    unit_registry: CoreUnitConversionRegistry | None = None,
+    formulas: CoreFormulaRegistry | None = None,
+) -> RegistryCandidate:
+    """Stage archived declarations with the current core, including code upgrades."""
     spatial = decode_layer2_spatial_definitions(archive)
     context = decode_layer2_context_definitions(archive)
     sensors = decode_layer2_sensor_inventory(
-        archive, unit_registry=unit_registry, staged_source_units=snapshot.sensor_state_units
+        archive,
+        unit_registry=unit_registry,
+        staged_source_units=snapshot.sensor_state_units,
     )
     fusions = decode_layer2_fusions(archive)
     actuators = decode_layer2_actuator_definitions(archive)
@@ -59,15 +91,4 @@ def restage_supported_layer2_archive(
         formulas=formulas,
         core_unit_registry=unit_registry,
     )
-    archived_bytes = canonical_json_bytes(
-        {
-            "definitions": _decode(archive.definitions_bytes),
-            "resolved_execution": _decode(archive.resolved_execution_bytes),
-        }
-    )
-    if (
-        candidate.definition_bytes != archived_bytes
-        or candidate.definition_fingerprint != archive.ref.definition_fingerprint
-    ):
-        raise ValueError("Restaged Layer-2 execution differs from stored archive")
     return candidate

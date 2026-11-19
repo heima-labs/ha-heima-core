@@ -26,6 +26,7 @@ from ..storage.sqlite_clean_shutdown import (
 from ..storage.sqlite_composed_generation import (
     ComposedGenerationWrite,
     ConfirmedComposedGenerationWrite,
+    SystemComposedGenerationWrite,
 )
 from ..storage.sqlite_reaction_governance import (
     RetainedReactionRoots,
@@ -228,7 +229,10 @@ class StartupRuntimeCore:
                 raise ValueError("Apply needs an authenticated actor and operation id")
             async with self._composition_lock:
                 replay = self.replay_successor(
-                    operation_id, change_set_fingerprint, actor_ref, reviewed_fingerprint
+                    operation_id,
+                    change_set_fingerprint,
+                    actor_ref,
+                    reviewed_fingerprint,
                 )
                 if replay is not None:
                     return replay
@@ -299,7 +303,8 @@ class StartupRuntimeCore:
                         committed.records,
                         (
                             lambda connection: invalidate_recovery_targets_for_generation(
-                                connection, dict(committed.registry.recovery.active_channels)
+                                connection,
+                                dict(committed.registry.recovery.active_channels),
                             ),
                         )
                         + (
@@ -318,7 +323,10 @@ class StartupRuntimeCore:
                         + (
                             (
                                 lambda connection: append_reaction_successors(
-                                    connection, manifest, committed.records[3], replaced_reactions
+                                    connection,
+                                    manifest,
+                                    committed.records[3],
+                                    replaced_reactions,
                                 ),
                             )
                             if replaced_reactions
@@ -327,7 +335,10 @@ class StartupRuntimeCore:
                         + (
                             (
                                 lambda connection: append_guard_profile_successors(
-                                    connection, manifest, committed.records[3], successor_profiles
+                                    connection,
+                                    manifest,
+                                    committed.records[3],
+                                    successor_profiles,
                                 ),
                             )
                             if successor_profiles
@@ -336,7 +347,9 @@ class StartupRuntimeCore:
                         + (
                             (
                                 lambda connection: disable_removed_reactions(
-                                    connection, manifest, removed_reactions | newly_invalidated
+                                    connection,
+                                    manifest,
+                                    removed_reactions | newly_invalidated,
                                 ),
                             )
                             if removed_reactions or newly_invalidated
@@ -385,6 +398,63 @@ class StartupRuntimeCore:
         ):
             raise ValueError("Restaged composition does not match startup manifest")
         self._publish_active(preview)
+
+    async def commit_bootstrap_upgrade(self, preview: ChangeSetPreview) -> None:
+        """Durably install one unreviewed code upgrade from the stored base."""
+        async with self._host.exclusive():
+            async with self._composition_lock:
+                stored = self._stored_composition
+                if stored is None or self._active_composition is not None:
+                    raise ValueError("Bootstrap upgrade needs an inactive stored composition")
+                manifest = preview.producers.manifest
+                if (
+                    manifest.previous_composed_generation_id
+                    != stored.manifest.composed_generation_id
+                ):
+                    raise ValueError("Bootstrap upgrade base differs from stored composition")
+                invalidated_reactions = layer5_invalidations(
+                    manifest.invalidated_dependents
+                ).reactions
+                operation = SystemComposedGenerationWrite(
+                    ComposedGenerationWrite(
+                        manifest,
+                        preview.records,
+                        (
+                            lambda connection: invalidate_recovery_targets_for_generation(
+                                connection,
+                                dict(preview.registry.recovery.active_channels),
+                            ),
+                        )
+                        + (
+                            (
+                                lambda connection: disable_removed_reactions(
+                                    connection, manifest, invalidated_reactions
+                                ),
+                            )
+                            if invalidated_reactions
+                            else ()
+                        ),
+                    ),
+                    preview.impact,
+                )
+                for retry in (False, True):
+                    attempt = self._composition_writer.dispatch(operation, retry_failed=retry)
+                    try:
+                        completion = await self._host.wait(attempt)
+                    except BaseException:
+                        completion = await self._host.wait(attempt)
+                        self._composition_writer.settle(attempt, completion)
+                        if completion.error is not None:
+                            self._publish_active(preview)
+                        raise
+                    self._composition_writer.settle(attempt, completion)
+                    if completion.error is None:
+                        self._publish_active(preview)
+                        return
+                    self._publish_active(preview)
+                raise RuntimeError(
+                    "V3 bootstrap composed generation commit failed"
+                ) from completion.error
 
     def replay_first_start(
         self,

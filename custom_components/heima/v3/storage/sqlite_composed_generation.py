@@ -10,6 +10,7 @@ from ..contracts.generations import ComposedGenerationManifest, LayerGenerationR
 from ..contracts.instants import parse_instant
 from ..runtime.composed_impact import (
     ComposedImpactRecord,
+    stage_composed_impact,
     validate_composed_impact_confirmation,
 )
 from ..runtime.registry_candidate import RegistryCandidate
@@ -163,7 +164,9 @@ class ConfirmedComposedGenerationWrite:
             "SELECT composed_generation_id FROM composed_generations_v1 ORDER BY sequence DESC LIMIT 1"
         ).fetchone()
         validate_composed_impact_confirmation(
-            None if latest is None else latest[0], self.impact, self.reviewed_fingerprint
+            None if latest is None else latest[0],
+            self.impact,
+            self.reviewed_fingerprint,
         )
         result = self.write(connection)
         self._persist_impact(connection, result)
@@ -172,18 +175,60 @@ class ConfirmedComposedGenerationWrite:
     def _persist_impact(
         self, connection: Connection, result: ComposedGenerationWriteResult
     ) -> None:
-        encoded = canonical_json_bytes(self.impact)
-        prior = connection.execute(
-            "SELECT impact_bytes FROM composed_impacts_v1 WHERE composed_generation_id = ?",
-            (result.manifest.composed_generation_id,),
-        ).fetchone()
-        if prior is None:
-            connection.execute(
-                "INSERT INTO composed_impacts_v1 (composed_generation_id, impact_bytes) VALUES (?, ?)",
-                (result.manifest.composed_generation_id, encoded),
-            ).close()
-        elif prior[0] != encoded:
-            raise ValueError("Composed impact record differs from prior commit")
+        _persist_impact(connection, result, self.impact)
+
+
+def _persist_impact(
+    connection: Connection,
+    result: ComposedGenerationWriteResult,
+    impact: ComposedImpactRecord,
+) -> None:
+    encoded = canonical_json_bytes(impact)
+    prior = connection.execute(
+        "SELECT impact_bytes FROM composed_impacts_v1 WHERE composed_generation_id = ?",
+        (result.manifest.composed_generation_id,),
+    ).fetchone()
+    if prior is None:
+        connection.execute(
+            "INSERT INTO composed_impacts_v1 (composed_generation_id, impact_bytes) VALUES (?, ?)",
+            (result.manifest.composed_generation_id, encoded),
+        ).close()
+    elif prior[0] != encoded:
+        raise ValueError("Composed impact record differs from prior commit")
+
+
+@dataclass(frozen=True, slots=True)
+class SystemComposedGenerationWrite:
+    """Apply an unreviewed bootstrap upgrade against the latest stored base."""
+
+    write: "ComposedGenerationWrite"
+    impact: ComposedImpactRecord
+
+    def __post_init__(self) -> None:
+        self.write.__post_init__()
+        manifest = self.write.manifest
+        if manifest.actor_ref != "system" or (
+            manifest.previous_composed_generation_id != self.impact.base_composed_generation_id
+            or manifest.layers != self.impact.candidate_layers
+            or manifest.impact_fingerprint != self.impact.fingerprint
+        ):
+            raise ValueError("System manifest differs from its bootstrap impact")
+        if (
+            stage_composed_impact(
+                self.impact.base_composed_generation_id,
+                self.impact.candidate_layers,
+                self.impact.entries,
+            )
+            != self.impact
+        ):
+            raise ValueError("Bootstrap impact is not canonical")
+
+    def __call__(self, connection: Connection) -> ComposedGenerationWriteResult:
+        self.__post_init__()
+        _transaction(connection)
+        result = self.write(connection)
+        _persist_impact(connection, result, self.impact)
+        return result
 
 
 @dataclass(frozen=True, slots=True)

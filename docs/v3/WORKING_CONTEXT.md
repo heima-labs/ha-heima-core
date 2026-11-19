@@ -37,36 +37,34 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-197a-r2 persisted routine plan correction (2026-11-19)
+## Current slice — CA4-200-B1 bootstrap code upgrade, complete (2026-11-19)
 
-Planning HEAD `61bc385a` unchanged. The synthetic `12c7a55d` Layer-5 archive
-has six compiled member keys; current code had added `actuation_adapter_id` and
-changed the plan fingerprint with no descriptor version bump. Removed that key
-from compilation. `compiled_light_variant` now classifies only the persisted
-target, using one shared power-off target check with translation safety and
-delay permission. The pre-adapter archive regression failed on `2933e2a6` for
-the expected restage mismatch and now passes byte for byte. Changed
-`light_state_translation.py`, `routine_reaction_staging.py`,
-`test_first_start_change_set.py`, and synthetic fixture data under `tests/v3/data/`.
+Implementation base `4f490a11`; planning HEAD `61bc385a` unchanged. Bootstrap
+drops bound rejected Layer-2 objects, classifies Layer-4/5 consumers, and writes
+an unreviewed system manifest with deterministic id. Semantic-only Reactions
+retain generation and authority. Changed Layer-4 bytes get a new generation id;
+invalid Reactions are excluded before write retry. Changed bootstrap, preview,
+startup, writer and Layer-2 restager; added impact and archive-drop modules,
+tests, and a `12c7a55d` synthetic records fixture.
 
-Focused tests: 272 passed. Full gate: 5,715 passed; Ruff format/check, mypy
-(323 source files), economy and diff passed. CA4-197 coverage informational:
-S3 and S13 covered; other scenarios remain outside this correction or use
-ordinary handling. C-08: 57 scoped mutants, 53 killed, four equivalent `cast`
-argument changes. Full-tree instrumented baseline failed in unrelated
-`test_active_cycle.py`; focused baseline and run passed. No spec gap or new
-approved implementation decision. No deployment.
+Gate with Node v22.12.0: 5,723 passed, one opt-in home-copy test skipped
+(`HEIMA_HOME_DB_COPY` unset); Ruff format/check, mypy (325 files), economy and
+diff passed. Coverage: S1/S6/S9; S2–S5, S7, S8, S10 remain B2. C-08 focused
+mutmut: 245 killed, 32 survived, six message-only. Survivors are old snapshot
+wiring, staging-only fingerprint, falsy Layer-4 default, and four invalidation
+arguments unobserved in the selected branch. No home data, deployment, spec gap
+or new approved implementation decision.
 
-Spec digest: L5 §4.2 makes the Reaction plan canonical for exact descriptor
-and profile versions and excludes HA endpoints/services and ApplyCalls from
-it; the configuration generation covers its plan fingerprint. L5 §6 gives
-switch-backed light its own delay permission and safe-direction ids with the
-same validator as light. L2 §9 requires identical restage fingerprints for
-unchanged configuration/versions. L0 §4.7 treats an unchanged-version plan
-mismatch as a core defect.
+Spec digest: L0 §4.7 rebuilds every layer at bootstrap and commits code-upgrade
+invalidations under actor `system` without confirmation; if persistence fails,
+invalid consumers remain excluded in memory and the write is retried. L2 §9
+invalidates archived objects rejected by current staging; history keeps old
+generations. L2 §2.6.1 reserves Room physical occupancy for core-generated rules.
+L5 §4.2 keeps generation and authority for semantic-only consumers; L8 History
+shows the system commit. CA4-200 S2–S5, S7, S8, S10 belong to B2.
 
-Exact next action: resume CA4-200-B1 in a new session with the synthetic old
-archive; do not deploy.
+Exact next action: start CA4-200-B2 in a new session and cover S2–S5, S7, S8,
+S10. Do not deploy.
 
 ## Previous slice — CA4-200-B1 stopped at SIZE (2026-11-19)
 

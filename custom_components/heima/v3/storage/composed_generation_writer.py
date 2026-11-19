@@ -6,8 +6,14 @@ from ..runtime.persistence_health import DurableWriteOutcome
 from .sqlite_composed_generation import (
     ComposedGenerationWriteResult,
     ConfirmedComposedGenerationWrite,
+    SystemComposedGenerationWrite,
 )
-from .writer_host import SQLiteWriterHost, TransactionResult, WriterAttempt, WriterCompletion
+from .writer_host import (
+    SQLiteWriterHost,
+    TransactionResult,
+    WriterAttempt,
+    WriterCompletion,
+)
 
 
 class ComposedGenerationWriter:
@@ -16,10 +22,15 @@ class ComposedGenerationWriter:
     def __init__(self, host: SQLiteWriterHost) -> None:
         self._host = host
         self._active: WriterAttempt[ComposedGenerationWriteResult] | None = None
-        self._pending: ConfirmedComposedGenerationWrite | None = None
+        self._pending: ConfirmedComposedGenerationWrite | SystemComposedGenerationWrite | None = (
+            None
+        )
 
     def dispatch(
-        self, operation: ConfirmedComposedGenerationWrite, *, retry_failed: bool = False
+        self,
+        operation: ConfirmedComposedGenerationWrite | SystemComposedGenerationWrite,
+        *,
+        retry_failed: bool = False,
     ) -> WriterAttempt[ComposedGenerationWriteResult]:
         if self._active is not None:
             raise RuntimeError("Composed generation write is already active")
@@ -29,7 +40,9 @@ class ComposedGenerationWriter:
         if self._pending is not None and not retry_failed:
             raise RuntimeError("Retry the retained composition explicitly")
 
-        def write(connection: Connection) -> TransactionResult[ComposedGenerationWriteResult]:
+        def write(
+            connection: Connection,
+        ) -> TransactionResult[ComposedGenerationWriteResult]:
             result = operation(connection)
             return TransactionResult(result, result.inserted)
 
@@ -57,7 +70,9 @@ class ComposedGenerationWriter:
         self._pending = None
         return outcome, result
 
-    def abandon_failed(self) -> ConfirmedComposedGenerationWrite:
+    def abandon_failed(
+        self,
+    ) -> ConfirmedComposedGenerationWrite | SystemComposedGenerationWrite:
         """Release a settled failed command; caller owns health disposition."""
         if self._active is not None or self._pending is None:
             raise RuntimeError("No settled failed composition to abandon")
