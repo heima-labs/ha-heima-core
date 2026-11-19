@@ -91,7 +91,7 @@ def _reader(tmp_path, *, facets=(CoreObservedFacet("power", 5),), extract=None, 
         ActuatorObservationEdgeNormalizer(), owner, owner._coordinator, lease
     )
     reader = HAActuatorChannelReader(
-        _inventory(),
+        changes.get("inventory", _inventory()),
         changes.get("actuator_id", "lamp"),
         changes.get("controlled_channel", "on_off"),
         contract_id=changes.get("contract_id", "light_state_v1"),
@@ -197,6 +197,46 @@ async def test_core_light_unknown_breaks_observation_and_other_state_rejects(tmp
         ha.current = _State("standby", {})
         with pytest.raises(ValueError, match="outside light_state_v1"):
             reader.read(EDGE_WHEN)
+    finally:
+        runner.abort(lease)
+        await host.aclose()
+
+
+@pytest.mark.spec("CA4-197/S13")
+@pytest.mark.asyncio
+async def test_switch_unavailable_breaks_observation_in_shared_light_state_reader(tmp_path):
+    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    inventory = stage_actuators(
+        (
+            ActuatorDefinition(
+                "lamp",
+                "switch.lamp",
+                ROOM,
+                channels=(ActuatorChannel("on_off", "light", "light_state_v1", "ha_switch_v1"),),
+            ),
+        ),
+        rooms=rooms,
+        zones=stage_zones((), (), rooms=rooms),
+        topology=stage_topology((), rooms=rooms),
+        ha_entity_names={"switch.lamp": "Lamp"},
+        core_bindings=(
+            CoreChannelBinding(
+                "light", "light_state_v1", "ha_switch_v1", frozenset({"switch"}), True
+            ),
+        ),
+    )
+    reader, ha, host, runner, lease, _, _, _, _ = _reader(
+        tmp_path,
+        extract=extract_light_state_v1,
+        inventory=inventory,
+        adapter_id="ha_switch_v1",
+    )
+    try:
+        assert reader.read(EDGE_WHEN) is not None
+        ha.current = _State("unavailable", {})
+        broken = reader.read(EDGE_WHEN)
+        assert broken is not None and not broken.fact.how.available
+        assert broken.fact.value is None
     finally:
         runner.abort(lease)
         await host.aclose()

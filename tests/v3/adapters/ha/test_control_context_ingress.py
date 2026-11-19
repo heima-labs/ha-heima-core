@@ -173,6 +173,31 @@ def test_double_toggle_and_ambiguous_projection(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    ("initial", "service", "expected"),
+    [("off", "turn_on", "on"), ("on", "turn_off", "off"), ("off", "toggle", "on")],
+)
+def test_switch_service_projection_uses_switch_power_semantics(
+    monkeypatch, initial, service, expected
+):
+    ingress = _configured_ingress(monkeypatch)
+    ingress.configure_entities(frozenset({"switch.lamp"}))
+    ingress._states = SimpleNamespace(get=lambda _entity_id: SimpleNamespace(state=initial))
+    _call(
+        ingress,
+        "switch-call",
+        0,
+        service,
+        domain="switch",
+        entity_id="switch.lamp",
+        service_data={"entity_id": "switch.lamp", "brightness": 0},
+    )
+    _, pending = ingress.edge_evidence(
+        None, "switch.lamp", (_BASE + timedelta(seconds=1)).timestamp()
+    )
+    assert dict(pending[0].expected_powers)["switch.lamp"] == expected
+
+
+@pytest.mark.parametrize(
     ("power", "service", "extra", "queued"),
     [
         ("on", "turn_on", {"brightness": 0}, ["off"]),
@@ -674,7 +699,7 @@ class _Services:
             raise RuntimeError("service failed")
 
 
-_STEP = SimpleNamespace(expected_power=True, entity_id="light.lamp")
+_STEP = SimpleNamespace(expected_power=True, entity_id="light.lamp", service="light.turn_on")
 
 
 class _ExactServices:
@@ -694,7 +719,7 @@ async def test_light_call_shape_with_and_without_control(power, service, with_co
     ingress, _ = _ingress()
     services = _ExactServices()
     apply = HALightApplyService(services, ingress if with_control else None)
-    step = SimpleNamespace(expected_power=power, entity_id="light.lamp")
+    step = SimpleNamespace(expected_power=power, entity_id="light.lamp", service=f"light.{service}")
     check = await apply.apply(step)
     ((domain, called, data, kw),) = services.calls
     assert (domain, called, data) == ("light", service, {"entity_id": "light.lamp"})

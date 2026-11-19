@@ -1,6 +1,7 @@
 """One first-install edit set stages cross-referenced Layer-2 declarations."""
 
 import copy
+import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -11,6 +12,8 @@ from custom_components.heima.v3.adapters.ha import change_set_snapshot
 from custom_components.heima.v3.adapters.ha.reaction_resources import (
     reaction_descriptor_labels,
 )
+from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.actuator_observation_edge import ChannelObservationSnapshot
 from custom_components.heima.v3.runtime.actuator_staging import (
     INITIAL_CORE_CHANNEL_BINDINGS,
 )
@@ -21,6 +24,13 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
     stage_change_set,
 )
+from custom_components.heima.v3.runtime.light_state_translation import (
+    compiled_light_variant,
+    light_safe_direction_declaration,
+    translate_light_state,
+)
+from custom_components.heima.v3.runtime.routine_apply import prepare_routine_step
+from custom_components.heima.v3.runtime.routine_decision import load_routine_plans
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 
 
@@ -262,11 +272,13 @@ def test_full_first_start_set_stages_room_motion_and_light_together():
     assert len(candidate.definition_fingerprint) == 64
 
 
-def test_initial_core_catalog_is_one_light_row_and_legacy_binding_rejects():
+def test_initial_core_catalog_has_light_and_switch_rows_and_legacy_binding_rejects():
     assert tuple(binding.key for binding in INITIAL_CORE_CHANNEL_BINDINGS) == (
         ("light", "light_state_v1", "ha_light_v1"),
+        ("light", "light_state_v1", "ha_switch_v1"),
     )
     assert INITIAL_CORE_CHANNEL_BINDINGS[0].ha_domains == frozenset({"light"})
+    assert INITIAL_CORE_CHANNEL_BINDINGS[1].ha_domains == frozenset({"switch"})
     old = _change_set()
     old_channel = old["edits"][0]["payload"]["channels"][0]
     old_channel.update(
@@ -1337,4 +1349,87 @@ def test_r2b_restaged_archive_failure_has_no_edit_reference(case, code, params):
         None,
         params,
         (None, None, None),
+    )
+
+
+def _switch_request(*, power=False, maximum=None):
+    request = _routine_change_set(power=power, maximum=maximum)
+    actuator = next(item for item in request["edits"] if item["object_id"] == "lamp")
+    actuator["payload"]["entity_id"] = "switch.lamp"
+    actuator["payload"]["channels"][0]["actuation_adapter_id"] = "ha_switch_v1"
+    return request
+
+
+def _stage_switch(request):
+    decoded = decode_change_set(request)
+    old_states = _states()
+    lamp = old_states.get("light.lamp")
+    states = SimpleNamespace(
+        get=lambda entity_id: lamp if entity_id == "switch.lamp" else old_states.get(entity_id)
+    )
+    registry = stage_first_start_change_set(request, area_names={}, states=states)
+    return stage_first_start_preview(registry, layer5_edits=decoded.layer5_edits)
+
+
+@pytest.mark.spec("CA4-197/S3")
+def test_switch_routine_compiles_with_own_delay_and_safe_direction():
+    delayed = _stage_switch(_switch_request(maximum=3600))
+    compiled = json.loads(delayed.records[3].definition_bytes)["definitions"][0]["compiled_bundle"][
+        0
+    ]
+    assert compiled["target"] == {"power": False}
+    assert compiled["actuation_adapter_id"] == "ha_switch_v1"
+    assert compiled["delay_permission_id"] == (
+        "light_state.power_off.room_vacancy_return_delay.switch.v1"
+    )
+    plan = load_routine_plans(delayed.records[3])[0]
+    assert plan.members[0].semantic_variant_id == "safe_direction"
+    assert plan.delay_permission_id == compiled["delay_permission_id"]
+    assert (
+        light_safe_direction_declaration(
+            translate_light_state("light_state", "light", "ha_switch_v1", False)
+        )
+        == "light_state.power_off.safe_direction.switch.v1"
+    )
+    on = _stage_switch(_switch_request(power=True))
+    on_compiled = json.loads(on.records[3].definition_bytes)["definitions"][0]["compiled_bundle"][0]
+    assert on_compiled["target"] == {"power": True}
+    assert translate_light_state("light_state", "light", "ha_switch_v1", True).service == (
+        "switch.turn_on"
+    )
+    assert load_routine_plans(on.records[3])[0].members[0].semantic_variant_id == "default"
+    step = prepare_routine_step(
+        actuator_id="lamp",
+        controlled_channel="on_off",
+        entity_id="switch.lamp",
+        expected_power=True,
+        reaction_id="living_lights",
+        configuration_generation_id="generation",
+        reaction_activation_id="activation",
+        snapshot_id="snapshot",
+        hold_duration=Window(1800),
+        observation=ChannelObservationSnapshot("epoch", 1, (("power", "false"),)),
+        actuation_adapter_id="ha_switch_v1",
+    )
+    assert step.service == "switch.turn_on"
+
+
+def test_prior_light_archive_without_adapter_keeps_safe_direction():
+    preview = _stage_switch(_switch_request(maximum=3600))
+    compiled = json.loads(preview.records[3].definition_bytes)["definitions"][0]["compiled_bundle"][
+        0
+    ]
+    compiled.pop("actuation_adapter_id")
+    assert compiled_light_variant(compiled) == "safe_direction"
+
+
+def test_switch_changed_facets_hold_scope_rejects():
+    request = _switch_request()
+    actuator = next(item for item in request["edits"] if item["object_id"] == "lamp")
+    actuator["payload"]["channels"][0]["hold_scope"] = "changed_facets"
+    with pytest.raises(StagingFailure) as caught:
+        _stage_switch(request)
+    assert (caught.value.code, caught.value.field_path) == (
+        "invalid_value",
+        "/channels/0/hold_scope",
     )

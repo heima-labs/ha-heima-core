@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `69cdfbab`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `3757dab6`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-10
@@ -37,51 +37,38 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-196a generated Room occupancy (2026-11-19)
+## Current slice — CA4-197a switch light channel (2026-11-19)
 
-Planning HEAD `69cdfbab`; the implementation checkout is `feat/v3-implementation`.
-V3 home installation remains on `12c7a55d` during I7 acceptance week. Do not
-install this slice at home. Unrelated untracked audit files and avatar kit remain
-untouched.
+Planning HEAD `3757dab6`; implementation branch `feat/v3-implementation`.
+V3 home installation stays on `12c7a55d` during I7 acceptance week. Do not
+deploy this slice. Unrelated untracked audit files and avatar kit remain untouched.
 
-The core now derives one Room `occupancy.physical` FusionRule from each Room's
-evidence Sensors when correlation groups supply confirming true weight and a
-positive false threshold. It rejects administrator Room rules and reserves
-`room_occupancy.` IDs. Casa derives after Room, and its own readiness sum now
-counts each correlation group once. `FusionCandidate.room_occupancy_diagnostics`
-records Rooms with evidence but no confirming rule. Tests/fixtures that authored
-Room rules were migrated to evidence Sensors; cycle integration tests use a
-scoped fast exit fixture while CA4-196 tests assert the production 120 s default.
-The panel Fusion default template in `frontend/src/forms.js:96-102` still proposes
-a Room rule that staging rejects; the post-I7 form slice owns that UI change.
+The switch catalog row, adapter-aware light translation, delay permission,
+safe-direction declaration, ApplyStep service and manual switch edge are coded.
+Focused tests pass. Full gate: 5,705 V3 tests, Ruff format/check, mypy (323 files),
+economy and diff passed with Node on PATH. CA4-197 coverage is informational:
+S3 and S13 covered; other scenarios belong to later slices or ordinary handling.
+C-08 selected mutmut: 187 translation and 40 apply mutants killed; 19 survivors
+triaged as message-only or equivalent (see `testing/CA4_197A_MUTATION_EVIDENCE.md`).
+No spec gap or new approved implementation decision arose.
 
-Full gate: 5,677 V3 tests, Ruff format/check, mypy (323 files), economy and diff
-passed with `/private/tmp/node-v22.12.0-darwin-arm64/bin` on PATH. Coverage is
-informational: S12, S14–S20 and S22 are outside this slice. C-08 selected mutmut
-triaged 347 mutants: 305 killed and 42 survivors. Room derivation's 10 initial
-survivors were resolved by removing an equivalent assertion and adding tests
-that kill the other nine; casa's 32 survivors are on unchanged lines. No spec
-gap or new approved implementation decision arose.
+Spec digest: L2 §6.1 registers `light`/`light_state_v1`/`ha_light_v1` on `light`
+and `light`/`light_state_v1`/`ha_switch_v1` on `switch`; both read `on`/`off`,
+break on unavailable, and require channel hold scope. An unmatched endpoint has
+zero channels. L5 §6 translates switch power to `switch.turn_on/off`; switch
+power-off delay permission and safe-direction declaration have their own ids,
+with the light entry's path, bound and validators.
 
-Spec digest (CA4-196a): L2 §2.6.1 derives `room_occupancy.<room_id>` from sorted
-same-Room evidence Sensors. Immediate groups vote weight 1; corroborating groups
-vote 0.5, once per correlation group. `false_threshold` is the capped sum of each
-group's minimum Sensor reliability. All bindings require false; default exit
-stability is 120 s. Without confirming true weight or a positive false threshold,
-there is no Room rule/claim and a diagnostic names its Sensors. L2 §2.8.2 casa
-consumes only generated Room producers. L2 §5.3 reduces correlated votes once.
+Exact next action: continue I7 home acceptance in a new session; do not deploy
+CA4-197a to the home installation during the acceptance week.
 
-Exact next action: continue I7 home acceptance in a new session without
-deploying this slice.
+## Previous slice — CA4-196a generated Room occupancy (2026-11-19)
 
-## Previous slice — CA4-194a core-generated casa occupancy (2026-11-17)
-
-Planning `71c0665b`: core-generated casa `occupancy.physical` derives Room,
-casa Sensor and Person evidence with the approved weights and threshold.
-5,640 V3 tests and all gates passed; S1–S12 and S15–S18 covered. CA4-194b
-owns stability editing and the Layer-8 view (S13/S14). The pre-194 archive
-cannot restage; home began with a fresh V3 database. C-08 for this slice is
-pending. See `testing/CA4_194A_CASA_OCCUPANCY_EVIDENCE.md`.
+Planning `69cdfbab`: core-generated Room `occupancy.physical` derives same-Room
+evidence Sensors once per correlation group, reserves `room_occupancy.` IDs and
+feeds casa derivation. Full gate: 5,677 V3 tests, Ruff, mypy, economy and diff
+passed. C-08 triaged 347 selected mutants. The post-I7 panel Fusion form still
+needs its Room-rule default corrected; no home deployment during I7 acceptance.
 
 ## Previous slice — I7a-r offline audit correction (2026-11-16)
 

@@ -148,6 +148,7 @@ class CoreChannelBinding:
 
 INITIAL_CORE_CHANNEL_BINDINGS = (
     CoreChannelBinding("light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True),
+    CoreChannelBinding("light", "light_state_v1", "ha_switch_v1", frozenset({"switch"}), True),
 )
 
 
@@ -310,7 +311,9 @@ def stage_actuators(
                     "Actuator channel has no compatible core binding",
                 )
             if channel.hold_scope == "changed_facets":
-                if resolved_binding.key == INITIAL_CORE_CHANNEL_BINDINGS[0].key:
+                if resolved_binding.key in {
+                    binding.key for binding in INITIAL_CORE_CHANNEL_BINDINGS
+                }:
                     raise actuator_failure(
                         "invalid_value",
                         f"/channels/{index}/hold_scope",

@@ -137,7 +137,7 @@ class HAControlContextIngress:
             self._pending_users[call_id] = user_id
         if targets and self._request_cycle is not None:
             self._request_cycle()
-        if domain not in ("light", "homeassistant") or service not in (
+        if domain not in ("light", "switch", "homeassistant") or service not in (
             "turn_on",
             "turn_off",
             "toggle",
@@ -153,7 +153,7 @@ class HAControlContextIngress:
                 previous = None if state is None else state.state
             # Explicit targets exist only in a Mapping payload.
             expected = self._expected_power(
-                service, previous, cast(Mapping[str, object], service_data)
+                domain, service, previous, cast(Mapping[str, object], service_data)
             )
             if expected is not None and expected == previous:
                 continue
@@ -185,13 +185,15 @@ class HAControlContextIngress:
         )
 
     @staticmethod
-    def _expected_power(service: str, previous: object, data: Mapping[str, object]) -> Power | None:
+    def _expected_power(
+        domain: str, service: str, previous: object, data: Mapping[str, object]
+    ) -> Power | None:
         if previous not in ("on", "off"):
             return None
         if service == "turn_off" or (service == "toggle" and previous == "on"):
             return "off"
         # CA4-174 (lab-confirmed, D-I5-4): HA core `light.turn_on` at zero brightness turns it off.
-        if data.get("brightness") == 0 or data.get("brightness_pct") == 0:
+        if domain == "light" and (data.get("brightness") == 0 or data.get("brightness_pct") == 0):
             return "off"
         return "on"
 

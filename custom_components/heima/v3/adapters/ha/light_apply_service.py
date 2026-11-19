@@ -31,17 +31,17 @@ class HALightApplyService:
         With control ingress the call runs under its own Heima context, and the
         result reports the CA4-171 self-check of a completed call.
         """
-        service = "turn_on" if step.expected_power else "turn_off"
+        domain, _, service = step.service.partition(".")
         data = {"entity_id": step.entity_id}
         if self._control is None:
             await self._services.async_call(
-                "light", service, data, blocking=True, return_response=False
+                domain, service, data, blocking=True, return_response=False
             )
             return "unchecked"
         context = self._control.mint_heima_context()
         try:
             await self._services.async_call(
-                "light",
+                domain,
                 service,
                 data,
                 blocking=True,

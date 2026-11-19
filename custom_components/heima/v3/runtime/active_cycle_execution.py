@@ -1230,6 +1230,11 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 if observation is None or actuator.hold_duration is None:
                     admission_codes.add("actuator_state_unconfirmed")
                 elif activation_id is not None:
+                    channel = next(
+                        channel
+                        for channel in actuator.channels
+                        if channel.controlled_channel == member.controlled_channel
+                    )
                     prepared.append(
                         prepare_routine_step(
                             actuator_id=member.actuator_id,
@@ -1242,6 +1247,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                             snapshot_id=snapshot.snapshot_id,
                             hold_duration=actuator.hold_duration,
                             observation=observation,
+                            actuation_adapter_id=channel.actuation_adapter_id,
                         )
                     )
             admission = "blocked" if admission_codes else "admitted"

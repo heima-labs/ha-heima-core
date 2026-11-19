@@ -254,6 +254,7 @@ def validate_routine_channel_member(
         "target": translated.values,
         "targeted_facets": translated.targeted_facets,
         "expected_channel_state": translated.expected_channel_state,
+        "actuation_adapter_id": channel.actuation_adapter_id,
         "delay_permission_id": permission,
     }
 

@@ -67,7 +67,7 @@ def _direct(call: CallFact, entity_id: str, edge_at: float) -> bool:
         and call.actor_class == "user"
         and call.user_actor is not None
         and not call.has_parent
-        and call.domain in ("light", "homeassistant")
+        and call.domain in ("light", "switch", "homeassistant")
         and call.service in _DIRECT_SERVICES
         and entity_id in call.explicit_targets
         and entity_id not in call.consumed_entities

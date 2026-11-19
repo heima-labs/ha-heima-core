@@ -11,6 +11,7 @@ from .actuator_observation_edge import (
     NormalizedActuatorObservationEdge,
 )
 from .divergence_hold import ConfirmedChannelTarget
+from .light_state_translation import translate_light_state
 
 type ApplyKey = tuple[str, str]
 type ApplyAdmission = Literal["blocked", "already_satisfied", "dispatch"]
@@ -31,6 +32,7 @@ class RoutineApplyStep:
     target_fingerprint: str
     hold_duration: Window
     observation: ChannelObservationSnapshot
+    service: str
 
     @property
     def key(self) -> ApplyKey:
@@ -53,7 +55,11 @@ def prepare_routine_step(
     snapshot_id: str,
     hold_duration: Window,
     observation: ChannelObservationSnapshot,
+    actuation_adapter_id: str = "ha_light_v1",
 ) -> RoutineApplyStep:
+    service = translate_light_state(
+        "light_state", "light", actuation_adapter_id, expected_power
+    ).service
     target_fingerprint = sha256(
         canonical_json_bytes(("light_state_target_v1", expected_power))
     ).hexdigest()
@@ -82,6 +88,7 @@ def prepare_routine_step(
         target_fingerprint,
         hold_duration,
         observation,
+        service,
     )
 
 
