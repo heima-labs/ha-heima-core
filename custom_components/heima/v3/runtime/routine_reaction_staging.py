@@ -127,7 +127,9 @@ def _guard_bindings(bindings: object, subject: Location, registry: RegistryCandi
         )
     if ids != sorted(set(cast(list[str], ids))):
         raise StagingFailure(
-            "duplicate", "/bindings", "Guard bindings need one canonical entry per capability"
+            "duplicate",
+            "/bindings",
+            "Guard bindings need one canonical entry per capability",
         )
     if "occupancy" in ids and bindings[ids.index("occupancy")] != OCCUPANCY_BINDING:
         raise StagingFailure(
@@ -154,9 +156,15 @@ def _definition_failure(kind: str, failure: StagingFailure) -> StagingFailure:
         path = "/canonical_descriptor_configuration" + path
     elif kind == "guard_profile" and path.startswith("/bindings/"):
         parts = path.split("/")
-        if len(parts) > 3 and parts[3] in ("capability_id", "version", "fact_type", "where"):
+        if len(parts) > 3 and parts[3] in (
+            "capability_id",
+            "version",
+            "fact_type",
+            "where",
+        ):
             parts.insert(
-                3, "capability" if parts[3] in ("capability_id", "version") else "canonical_binding"
+                3,
+                "capability" if parts[3] in ("capability_id", "version") else "canonical_binding",
             )
             path = "/".join(parts)
     return StagingFailure(failure.code, path, str(failure), failure.params)
@@ -254,7 +262,6 @@ def validate_routine_channel_member(
         "target": translated.values,
         "targeted_facets": translated.targeted_facets,
         "expected_channel_state": translated.expected_channel_state,
-        "actuation_adapter_id": channel.actuation_adapter_id,
         "delay_permission_id": permission,
     }
 
@@ -648,7 +655,8 @@ def restage_routine_reactions(
         fingerprint = sha256(encoded).hexdigest()
         return StagedRoutineReactions(
             stage_layer_record(
-                LayerGenerationRef("layer5", f"layer5-{fingerprint}", fingerprint), candidate
+                LayerGenerationRef("layer5", f"layer5-{fingerprint}", fingerprint),
+                candidate,
             ),
             result.reaction_ids,
         )

@@ -37,33 +37,46 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-200-B1 stopped at SIZE (2026-11-19)
+## Current slice — CA4-197a-r2 persisted routine plan correction (2026-11-19)
 
-Planning HEAD `61bc385a` matches the slice prompt. Implementation HEAD was
-`2933e2a6`. Existing untracked `audit.json`, `audit_home.json`, and avatar kit
-were left untouched. No implementation files changed; no gates or mutmut ran.
+Planning HEAD `61bc385a` unchanged. The synthetic `12c7a55d` Layer-5 archive
+has six compiled member keys; current code had added `actuation_adapter_id` and
+changed the plan fingerprint with no descriptor version bump. Removed that key
+from compilation. `compiled_light_variant` now classifies only the persisted
+target, using one shared power-off target check with translation safety and
+delay permission. The pre-adapter archive regression failed on `2933e2a6` for
+the expected restage mismatch and now passes byte for byte. Changed
+`light_state_translation.py`, `routine_reaction_staging.py`,
+`test_first_start_change_set.py`, and synthetic fixture data under `tests/v3/data/`.
 
-Measured SIZE: the required `12c7a55d` pre-CA4-196 fixture was generated
-offline in `/private/tmp` with five stored layer records and one routine Reaction.
-After removing its authored Room `occupancy.physical` rule, current Layer-2
-first-start staging succeeds, but `stage_change_set_preview` of its stored
-Layer-5 record raises `StagingFailure: Stored Layer-5 Reaction differs from current
-core staging`. This is one additional Layer-5 restage-mismatch behavior, required
-by the B1 fixture and assigned to B2 by the prompt. B1 cannot meet its required
-S6 test without changing Layer-5 staging or sequencing B2 first. No spec gap or
-new implementation decision was found.
+Focused tests: 272 passed. Full gate: 5,715 passed; Ruff format/check, mypy
+(323 source files), economy and diff passed. CA4-197 coverage informational:
+S3 and S13 covered; other scenarios remain outside this correction or use
+ordinary handling. C-08: 57 scoped mutants, 53 killed, four equivalent `cast`
+argument changes. Full-tree instrumented baseline failed in unrelated
+`test_active_cycle.py`; focused baseline and run passed. No spec gap or new
+approved implementation decision. No deployment.
 
-Spec digest: L0 §4.7 requires system-actor code-upgrade manifests, automatic
-impact/invalidation, and diagnostics; an unwritable manifest excludes invalid
-consumers in memory. CA4-200 requires unchanged-version Layer-5 plan mismatches
-to be excluded in memory with no manifest, handled by B2. L2 §9 CA4-157 drops
-an archived object rejected by current staging; L2 §2.6.1 reserves generated
-Room `occupancy.physical`. L5 §4.2 preserves generation and authority for
-`semantic_only` consumers.
+Spec digest: L5 §4.2 makes the Reaction plan canonical for exact descriptor
+and profile versions and excludes HA endpoints/services and ApplyCalls from
+it; the configuration generation covers its plan fingerprint. L5 §6 gives
+switch-backed light its own delay permission and safe-direction ids with the
+same validator as light. L2 §9 requires identical restage fingerprints for
+unchanged configuration/versions. L0 §4.7 treats an unchanged-version plan
+mismatch as a core defect.
 
-Exact next action: decide whether to sequence CA4-200-B2 before B1 or provide
-a B1 fixture whose stored Reaction plan restages identically at HEAD. Then
-restart B1 from this context; do not deploy.
+Exact next action: resume CA4-200-B1 in a new session with the synthetic old
+archive; do not deploy.
+
+## Previous slice — CA4-200-B1 stopped at SIZE (2026-11-19)
+
+At implementation `2933e2a6`, the `12c7a55d` synthetic composition had five
+stored layer records and one routine Reaction. Removing its authored Room rule
+let Layer-2 stage, but Layer-5 restaging raised `Stored Layer-5 Reaction differs
+from current core staging`. No implementation files changed; no gates or mutmut
+ran. Original next action: sequence B2 or supply a fixture whose stored
+Reaction plan restages unchanged, then restart B1. This correction addresses
+the identified Layer-5 defect; B1 remains a separate slice. No deployment.
 
 ## Previous slice — CA4-196a generated Room occupancy (2026-11-19)
 

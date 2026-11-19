@@ -3,6 +3,8 @@
 import copy
 import json
 from datetime import UTC, datetime
+from hashlib import sha256
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -12,8 +14,11 @@ from custom_components.heima.v3.adapters.ha import change_set_snapshot
 from custom_components.heima.v3.adapters.ha.reaction_resources import (
     reaction_descriptor_labels,
 )
+from custom_components.heima.v3.contracts.generations import LayerGenerationRef
 from custom_components.heima.v3.contracts.timing import Window
-from custom_components.heima.v3.runtime.actuator_observation_edge import ChannelObservationSnapshot
+from custom_components.heima.v3.runtime.actuator_observation_edge import (
+    ChannelObservationSnapshot,
+)
 from custom_components.heima.v3.runtime.actuator_staging import (
     INITIAL_CORE_CHANNEL_BINDINGS,
 )
@@ -25,12 +30,28 @@ from custom_components.heima.v3.runtime.change_set_staging import (
     stage_change_set,
 )
 from custom_components.heima.v3.runtime.light_state_translation import (
+    compiled_light_variant,
     light_safe_direction,
     translate_light_state,
 )
 from custom_components.heima.v3.runtime.routine_apply import prepare_routine_step
 from custom_components.heima.v3.runtime.routine_decision import load_routine_plans
+from custom_components.heima.v3.runtime.routine_reaction_staging import (
+    restage_routine_reactions,
+)
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
+from custom_components.heima.v3.storage.read_composed_generation import (
+    StoredLayerDefinition,
+)
+
+_HOME_COMPILED_MEMBER_KEYS = {
+    "delay_permission_id",
+    "expected_channel_state",
+    "member",
+    "target",
+    "target_contract_id",
+    "targeted_facets",
+}
 
 
 def stage_first_start_preview(*args, **kwargs):
@@ -483,21 +504,10 @@ def test_routine_bundle_eight_members_stages_and_nine_rejects():
 
 
 def test_routine_light_translation_and_delay_permission_are_exact():
-    import json
-
-    from custom_components.heima.v3.runtime.light_state_translation import (
-        translate_light_state,
-    )
-    from custom_components.heima.v3.runtime.routine_reaction_staging import (
-        restage_routine_reactions,
-    )
-    from custom_components.heima.v3.storage.read_composed_generation import (
-        StoredLayerDefinition,
-    )
-
     preview = _stage_routine(_routine_change_set(maximum=3600))
     definition = json.loads(preview.records[3].definition_bytes)["definitions"][0]
     member = definition["compiled_bundle"][0]
+    assert set(member) == _HOME_COMPILED_MEMBER_KEYS
     assert member["target"] == {"power": False}
     assert translate_light_state("light_state", "light", "ha_light_v1", False).service == (
         "light.turn_off"
@@ -524,6 +534,32 @@ def test_routine_light_translation_and_delay_permission_are_exact():
         _stage_routine(_routine_change_set(maximum=3601))
     with pytest.raises(ValueError, match="power off"):
         _stage_routine(_routine_change_set(power=True, maximum=1200))
+
+
+@pytest.mark.spec("CA4-197/S3")
+def test_pre_adapter_routine_archive_restages_unchanged():
+    """The 12c7a55d synthetic archive carries the six pre-CA4-197a member keys."""
+    encoded = (Path(__file__).parents[2] / "data/ca4_197a_pre_adapter_layer5.json").read_bytes()
+    digest = sha256(encoded).hexdigest()
+    stored = StoredLayerDefinition(
+        LayerGenerationRef("layer5", f"layer5-{digest}", digest), encoded
+    )
+    preview = _stage_routine(_routine_change_set())
+    member = json.loads(encoded)["definitions"][0]["compiled_bundle"][0]
+    assert set(member) == _HOME_COMPILED_MEMBER_KEYS
+    restaged = restage_routine_reactions(
+        stored,
+        preview.registry,
+        preview.semantic,
+        reaction_descriptor_labels(),
+        (),
+        frozenset(),
+        frozenset(),
+        frozenset(),
+    )
+    assert restaged.record == preview.records[3]
+    assert restaged.record.ref == stored.ref
+    assert restaged.record.definition_bytes == stored.definition_bytes
 
 
 @pytest.mark.parametrize(
@@ -1377,7 +1413,7 @@ def test_switch_routine_compiles_with_own_delay_and_safe_direction():
         0
     ]
     assert compiled["target"] == {"power": False}
-    assert compiled["actuation_adapter_id"] == "ha_switch_v1"
+    assert set(compiled) == _HOME_COMPILED_MEMBER_KEYS
     assert compiled["delay_permission_id"] == (
         "light_state.power_off.room_vacancy_return_delay.switch.v1"
     )
@@ -1408,6 +1444,30 @@ def test_switch_routine_compiles_with_own_delay_and_safe_direction():
         actuation_adapter_id="ha_switch_v1",
     )
     assert step.service == "switch.turn_on"
+
+
+@pytest.mark.spec("CA4-197/S3")
+@pytest.mark.parametrize("adapter", ("light", "switch"))
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (
+        ("target_contract_id", "other"),
+        ("targeted_facets", ["power", "brightness"]),
+        ("target", {"power": True}),
+        ("expected_channel_state", {"power": True}),
+    ),
+)
+def test_compiled_power_off_variant_requires_complete_target(adapter, field, value):
+    preview = (
+        _stage_switch(_switch_request())
+        if adapter == "switch"
+        else _stage_routine(_routine_change_set())
+    )
+    compiled = json.loads(preview.records[3].definition_bytes)["definitions"][0]["compiled_bundle"][
+        0
+    ]
+    assert compiled_light_variant(compiled) == "safe_direction"
+    assert compiled_light_variant({**compiled, field: value}) == "default"
 
 
 def test_switch_changed_facets_hold_scope_rejects():

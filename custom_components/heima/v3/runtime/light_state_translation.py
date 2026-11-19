@@ -38,33 +38,48 @@ _POWER_OFF_ENTRIES = {
 }
 
 
+def _power_off_target(
+    target_contract_id: str,
+    targeted_facets: tuple[str, ...],
+    target: dict[str, bool],
+    expected_channel_state: dict[str, bool],
+) -> bool:
+    return (
+        target_contract_id == "light_state_target_v1"
+        and targeted_facets == ("power",)
+        and target == {"power": False}
+        and expected_channel_state == {"power": False}
+    )
+
+
 def light_safe_direction(translated: LightStateTranslation) -> bool:
     """Accept only the complete reviewed power-off target of this frozen translation."""
     entry = _POWER_OFF_ENTRIES.get(translated.actuation_adapter_id)
     if entry is None:
         return False
     return (
-        translated.target_contract_id == "light_state_target_v1"
-        and translated.targeted_facets == ("power",)
-        and translated.values == {"power": False}
-        and translated.expected_channel_state == {"power": False}
+        _power_off_target(
+            translated.target_contract_id,
+            translated.targeted_facets,
+            translated.values,
+            translated.expected_channel_state,
+        )
         and translated.service == entry[0]
     )
 
 
 def compiled_light_variant(compiled: dict[str, object]) -> str:
     """Derive a member variant from an archived compiled target."""
-    values = cast(dict[str, bool], compiled["target"])
-    adapter_id = cast(str, compiled["actuation_adapter_id"])
-    translated = LightStateTranslation(
-        cast(str, compiled["target_contract_id"]),
-        values,
-        tuple(cast(list[str] | tuple[str, ...], compiled["targeted_facets"])),
-        _POWER_OFF_ENTRIES[adapter_id][0],
-        cast(dict[str, bool], compiled["expected_channel_state"]),
-        adapter_id,
+    return (
+        "safe_direction"
+        if _power_off_target(
+            cast(str, compiled["target_contract_id"]),
+            tuple(cast(list[str] | tuple[str, ...], compiled["targeted_facets"])),
+            cast(dict[str, bool], compiled["target"]),
+            cast(dict[str, bool], compiled["expected_channel_state"]),
+        )
+        else "default"
     )
-    return "safe_direction" if light_safe_direction(translated) else "default"
 
 
 def translate_light_state(
@@ -80,7 +95,9 @@ def translate_light_state(
         or actuation_adapter_id not in _POWER_OFF_ENTRIES
     ):
         raise StagingFailure(
-            "unsupported", None, "No core translation for this intent, channel and adapter"
+            "unsupported",
+            None,
+            "No core translation for this intent, channel and adapter",
         )
     values = {"power": power}
     domain = _POWER_OFF_ENTRIES[actuation_adapter_id][0].partition(".")[0]
@@ -103,10 +120,12 @@ def light_delay_permission(
     entry = _POWER_OFF_ENTRIES.get(translated.actuation_adapter_id)
     if (
         entry is None
-        or translated.target_contract_id != "light_state_target_v1"
-        or translated.targeted_facets != ("power",)
-        or translated.values != {"power": False}
-        or translated.expected_channel_state != {"power": False}
+        or not _power_off_target(
+            translated.target_contract_id,
+            translated.targeted_facets,
+            translated.values,
+            translated.expected_channel_state,
+        )
         or translated.service != entry[0]
     ):
         raise StagingFailure(
