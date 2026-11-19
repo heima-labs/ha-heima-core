@@ -2460,21 +2460,42 @@ the concrete service schema and whether the current endpoint supports the result
 application time. Thus channels are a bounded Heima semantic admission contract, not a duplicate HA
 capability catalog.
 
-**Initial core channel catalog (CA4-168).** The closed registries above contain exactly one row in
-Initial V3:
+**Initial core channel catalog (CA4-168, CA4-197).** The closed registries above contain exactly two
+rows in Initial V3:
 
-| `channel_kind` | `observable_state_contract_id` | `actuation_adapter_id` | HA endpoint | Facets |
-|---|---|---|---|---|
-| `light` | `light_state_v1` | `ha_light_v1` | entity domain `light` | `power: bool` |
+| `channel_kind` | `observable_state_contract_id` | `actuation_adapter_id` | HA endpoint | Facets | Suggestion match |
+|---|---|---|---|---|---|
+| `light` | `light_state_v1` | `ha_light_v1` | entity domain `light` | `power: bool` | `auto` |
+| `light` | `light_state_v1` | `ha_switch_v1` | entity domain `switch` | `power: bool` | `review_required`: the administrator declares that the switch controls a light |
+
+Both rows share `light_state_v1`; they differ only in the HA endpoint and the adapter. HA's domain
+`switch` does not say what the switch powers, so channel kind `light` on a switch records the
+administrator's declaration, and the light/outlet distinction of CA4-168 stays explicit. A switch
+that powers anything else stages as an `Actuator` with zero channels.
 
 `light_state_v1` maps the HA state `on` to `power=True` and `off` to `power=False`; `unavailable` and
 `unknown` are an observation break (Layer 0 §5.1.1.1), never `power=False`; any other state rejects
 the observation. A control edge is a change of `power` between two available observations. The
 facet's maximum canonical JSON length is 5 bytes. Only `hold_scope="channel"` stages. Brightness,
 colour and transition facets are not part of this row: adding a facet is a new contract and adapter
-version, never an in-place change of `light_state_v1`. An endpoint with no matching row (switch,
-cover, valve, climate…) stages as an `Actuator` with zero channels: it is inventory, has no
+version, never an in-place change of `light_state_v1`. An endpoint with no matching row (cover,
+valve, climate…) stages as an `Actuator` with zero channels: it is inventory, has no
 channel-state stream and cannot be a Reaction member.
+
+**Actuator suggestions (CA4-197).** Each catalog row declares its HA endpoint predicate and its
+suggestion match. An HA entity that matches a row and is no `Actuator`'s `entity_id` yields one
+Actuator suggestion (Layer 8 §6.5); an entity that already backs a Sensor still yields one (§6.1,
+command ownership is separate from observation). The suggestion prefills an ordinary `Actuator`:
+`where` is the Room linked to the entity's HA area, or else to its device's area; `actuator_id` is
+`<room_id>_<channel_kind>`, with the suffix `_2`, `_3`, ... when that id is taken; `channels` holds
+the row's channel with `controlled_channel` equal to `channel_kind`; `actuator_role` is the
+`channel_kind`; `device_id` is the entity's device; `power_recovery_policy` keeps its default. The
+Room, and `hold_duration` when a channel uses fixed-duration holds, are administrator decisions,
+as is `opening_id` for a row whose endpoint operates an opening. An `auto` match prefills the
+channel; a `review_required` match asks the row's question first, and the answer "no" keeps the
+suggestion as a zero-channel `Actuator` or lets the administrator dismiss it. An entity that
+matches no row yields no Actuator suggestion. A new row adds its own predicate and match with no
+Layer 8 change.
 
 Two concrete changes from today's model, both already decided, restated here for completeness:
 `light` is added as a role in active use (today lights bypass the registry entirely, duplicated as
@@ -3048,6 +3069,12 @@ this layer.
   `expected_state_class` emits the corresponding source-shape diagnostic without changing that
   cycle's fact. A malformed raw value still follows the independently tested interpretation-failure
   path, confirming that a metadata diagnostic never silently changes fact semantics (§3.2/§3.3).
+- Actuator suggestions (CA4-197): a `light` entity in a Room's HA area yields one suggestion with the
+  `ha_light_v1` channel prefilled; a `switch` entity yields one that asks whether it controls a
+  light and prefills the `ha_switch_v1` channel only on "yes"; a `cover` entity, with no row, yields
+  none; an entity that is already an `Actuator`'s `entity_id` yields none; a Sensor's entity still
+  yields one; a second light in the Room gets `<room_id>_light_2`. A switch Actuator with the
+  `ha_switch_v1` channel produces the same `light_state_v1` channel-state stream as a light.
 - HA-assisted discovery produces no Sensor until the admin accepts a candidate. A temperature-shaped
   state reading may prefill a candidate's binding, unit, and source-shape expectation, but cannot
   register an indoor/outdoor location without the explicit admin decision. A `weather.*` entity

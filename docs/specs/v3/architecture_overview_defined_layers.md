@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-196 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-197 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -13,7 +13,8 @@ Layer 0 §4.7/Layer 5 §4.0 result-channel rule and needs no map change; CA4-192
 guard capability and the optional-binding rule and needs no map change; CA4-193 is a field-level
 Layer 8 §6.2 payload encoding and needs no map change; CA4-194 adds the core-generated casa
 occupancy rule to the Layer 2 key types; CA4-195 is a Layer 5 §3.2/§6 guard-variant rule and needs
-no map change; CA4-196 adds the core-generated room occupancy rule to the Layer 2 key types).
+no map change; CA4-196 adds the core-generated room occupancy rule to the Layer 2 key types; CA4-197 adds the
+switch catalog row and Actuator suggestions to the `Actuator` entry).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -375,9 +376,11 @@ and 8 KiB; invalid value rejects, invalid evidence is dropped with a diagnostic 
   hint, exterior exposure, `power_recovery_policy` `reconcile | never | require_confirmation`);
   never a command. Each logical channel binds a closed core channel kind, observable-state
   contract and actuation adapter (L2 §6–§6.1) [L2-ACTUATOR-CHANNEL, L2-ACTUATOR-EXPOSURE].
-  Initial V3 registers one row, `light` / `light_state_v1` / `ha_light_v1` with a boolean `power`
-  facet, and its one Layer-5 translation `(light_state, light, ha_light_v1)` (CA4-168), whose only
-  delay permission allows `power=False` on `room_vacancy_return_delay` up to 60 min (CA4-169).
+  Initial V3 registers two rows on `light_state_v1` with a boolean `power` facet: `ha_light_v1`
+  for HA lights and `ha_switch_v1` for a switch the administrator declares a light, each with its
+  Layer-5 translation (CA4-168, CA4-197), whose only delay permission allows `power=False` on
+  `room_vacancy_return_delay` up to 60 min (CA4-169). Each row also declares the HA endpoint that
+  yields an Actuator suggestion (CA4-197).
 - Registration-time validation rejects invalid numbers and cardinalities; nothing is clamped or
   repaired later (L2 §2.4). HA metadata may only suggest ephemeral staging candidates
   (`EnvironmentalDiscoveryCandidate`), never create a Sensor or a runtime path (L2 §3.4).

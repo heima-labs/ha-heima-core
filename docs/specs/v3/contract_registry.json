@@ -940,7 +940,7 @@
       "id": "L8-SUGGESTIONS",
       "owner": "docs/specs/v3/layer8_administration_spec.md",
       "heading": "6.5 Configuration suggestions (CA4-107)",
-      "depends_on": ["L8-CHANGE-SET", "L2-ROOM-REGISTRY", "L1-TOPOLOGY", "L1-ZONE-ROLES"]
+      "depends_on": ["L8-CHANGE-SET", "L2-ROOM-REGISTRY", "L1-TOPOLOGY", "L1-ZONE-ROLES", "L2-ACTUATOR-CHANNEL"]
     },
     {
       "id": "L8-HOUSE-MAP",
@@ -2899,6 +2899,17 @@
       "review": "docs/specs/v3/reviews/CA4-196.md",
       "contracts": ["L2-ROOM-OCCUPANCY", "L2-CASA-OCCUPANCY", "L2-PHYSICAL-EVIDENCE-FORMULA", "L4-CASA-CLAIMS", "L8-SUGGESTIONS"],
       "design_constraints": ["V3-CLEAN-START", "V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-197",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-197.md",
+      "contracts": ["L2-ACTUATOR-CHANNEL", "L5-TRANSLATION-DELAY-PERMISSION", "L5-TRANSLATION-SAFE-DIRECTION", "L8-SUGGESTIONS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
       "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
       "evidence": "textual_contract_and_scenario_review",
       "runtime_test": "not_run_v3_not_implemented"

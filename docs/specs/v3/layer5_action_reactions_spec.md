@@ -3086,7 +3086,7 @@ target a canonical fraction; `hvac_state` may target mode, setpoint, fan-speed a
 therefore compile to several calls. An omitted facet means preserve current state, never an implicit
 default, and verification/correction attribution considers only `targeted_facets`.
 
-**Initial core translation entry (CA4-168).** The table contains one entry,
+**Initial core translation entries (CA4-168, CA4-197).** The table contains two entries. The first is
 `(light_state, light, ha_light_v1)`, over the Layer 2 §6.1 `light_state_v1` channel. Its target
 contract `light_state_target_v1` accepts exactly `values={"power": <bool>}` with
 `targeted_facets=("power",)`. `power=True` compiles to the single call
@@ -3102,6 +3102,19 @@ that accepts only `values={"power": false}` with `targeted_facets=("power",)`. A
 a `target_validator` that accepts only `values={"power": false}` with `targeted_facets=("power",)`,
 and the rationale that switching a light off creates no exterior, security, thermal or safety
 hazard and is the state a vacated room or empty house should reach.
+
+The second entry is `(light_state, light, ha_switch_v1)` (CA4-197), over the same `light_state_v1`
+channel registered on a `switch` endpoint that the administrator declared a light (Layer 2 §6.1).
+It is the first entry with one change: `power=True` compiles to
+`ApplyCall(service="switch.turn_on", data={})` and `power=False` to
+`ApplyCall(service="switch.turn_off", data={})`. Its target contract, matcher, delay permission
+(own `permission_id="light_state.power_off.room_vacancy_return_delay.switch.v1"`, same path, bound
+and validator) and safe direction (own
+`declaration_id="light_state.power_off.safe_direction.switch.v1"`, same validator and rationale)
+are those of the first entry. Every descriptor that admits the first entry admits this one, and
+`routine.actuation_bundle` version `"1"` registers the same `power` `ObservedMemberProjection` for
+both, so a switch-controlled lamp is learned, staged and executed exactly like a light. This is the
+"generic switch with a compatible registered light-state channel" of §7.2.
 
 Each frozen core translation entry may declare at most one `TranslationSafeDirection`. It is the
 developer's versioned assertion that every target its validator accepts moves the channel toward
@@ -5050,6 +5063,10 @@ class PostureCheckConfiguration:
   `direction="above"`, a non-`lx` numeric input other than solar elevation, and a binding on a
   non-room subject. The lights switched on by an admitted bundle cannot revoke
   it (§3.2, §7.0.4).
+- Switch light (CA4-197): a `light_state` member on an `ha_switch_v1` channel compiles to
+  `switch.turn_on`/`switch.turn_off`, stages the vacancy delay and safe direction like
+  `ha_light_v1`, is selectable by presence simulation, and yields a routine candidate from an
+  observed switch edge; a zero-channel switch Actuator cannot be a member.
 - `routine.actuation_bundle` safe direction (CA4-195): a member whose target the translation
   entry's `TranslationSafeDirection` accepts derives `safe_direction` and requires no capability;
   any other member derives `default` and requires `occupancy`; a bundle requires the union. A

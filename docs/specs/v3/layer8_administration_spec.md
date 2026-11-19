@@ -441,18 +441,20 @@ an accepted one into an ordinary edit. The sources form a closed list:
 | A `Zone` from an HA label on areas, or from the rooms of one floor | Layer 1 §6, §7.1 | House |
 | A `Sensor` from an `EnvironmentalDiscoveryCandidate` (`auto_compatible` or `review_required`, including occupancy evidence, CA4-196) | Layer 2 §3.4 | Devices, under the room of its suggested location |
 | Another role of a registered device: an unregistered entity with the same HA `device_id` | Layer 2 §3 (`device_id`) | Devices, on that device |
+| An `Actuator` for an HA entity that matches a channel catalog row and is no Actuator yet (CA4-197) | Layer 2 §6.1 | Devices, under the room of its area |
 | A `Sensor` for an extension input key that no registered producer provides | Layer 7 §4 | Extensions, on that instance |
 | A `Person`'s `ha_user_id` from the HA person's linked user | Layer 2 §2.8 | People, on that person |
 
 ```python
-SuggestionSource = Literal["ha_area", "ha_label", "floor", "discovery_entity", "device_sibling",
+SuggestionSource = Literal["ha_area", "ha_label", "floor", "discovery_entity", "actuator_entity", "device_sibling",
                            "extension_requirement", "person_user"]
 
 @dataclass(frozen=True)
 class SuggestionKey:
     source: SuggestionSource
-    source_id: str      # area id, label id, floor number, entity id plus read path, device id plus
-                        # entity id, extension instance id plus slot id, or HA person storage id
+    source_id: str      # area id, label id, floor number, entity id plus read path, entity id plus
+                        # actuation adapter id, device id plus entity id, extension instance id plus
+                        # slot id, or HA person storage id
 ```
 
 - **Computed on demand.** `suggestions/list` is a slow-path query over the active generation and
@@ -469,8 +471,10 @@ class SuggestionKey:
   add form prefilled with the slot's `fact_type`, value contract and bound `Location`; the
   administrator chooses the entity and every semantic decision. The extension declares the need, the
   administrator creates the record (AR-8).
-- **Multiple selection** is offered only for rooms from areas, whose only decisions are floor and
-  enclosure; each Sensor needs its own semantic decisions.
+- **Multiple selection** is offered for rooms from areas, whose only decisions are floor and
+  enclosure, and for Actuator suggestions of one Room and one catalog row (CA4-197), whose shared
+  decisions (the Room, the row's question, `hold_duration`) are given once for all selected
+  entities; each still becomes its own `add` edit. Each Sensor needs its own semantic decisions.
 - **Dismissing** records the `SuggestionKey` as Layer-8 view state: installation-wide, stored with
   HA's storage helper, never part of the composed generation. (Finding acknowledgement is different:
   it changes only the acknowledging administrator's view, Layer 3 §6.1.1.)
@@ -1199,6 +1203,11 @@ developer or a script.
   Rooms, Sensors and People are applied, Devices shows the generated `casa_occupancy` rule with its
   derived inputs read-only; editing its `stability` is accepted and editing anything else is
   rejected.
+- Actuator suggestions (CA4-197): with three `light` entities and the Shelly `switch` in the
+  living room's HA area, Devices shows three light suggestions, selectable together, and one switch
+  suggestion asking whether it controls a light; accepting the three lights with one Room answer
+  creates three `add` edits; answering "yes" for the switch creates an Actuator with the
+  `ha_switch_v1` channel; nothing exists before apply.
 - Room occupancy (CA4-196): accepting the occupancy evidence suggestion of a PIR in "Bagno piccolo"
   with a Room, `<kind>` and admission, then applying, makes Devices show the generated
   `room_occupancy.bagno_piccolo` rule and Understanding the `room_occupancy:bagno_piccolo` resolver,
