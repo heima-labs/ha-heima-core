@@ -356,7 +356,8 @@ threshold. The pure evaluator reads the frozen current `DecisionSnapshot`: `True
 `False` vetoes, and an unavailable, stale or non-boolean value also vetoes as
 `action_guard_active`. Because guards are read only when a decision is admitted, light that the
 Reaction itself switches on cannot revoke an admitted action, and the capability never initiates
-a command. An outdoor or solar-elevation input does not observe closed curtains or room
+a command. A `False` veto does not end a `state_transition` activation: a later `True` while the
+trigger value continues completes it (§5.1 "Guard-vetoed continuation", CA4-202). An outdoor or solar-elevation input does not observe closed curtains or room
 orientation; the administrator chooses the input, and the binding states only where it is
 measured. The capability is room-subject only (`legal_subject_scopes={"room"}`).
 
@@ -2044,6 +2045,27 @@ This is the net previous/current state transition across a cycle. If one
 intake contains multiple changes that return to the prior value, this
 primitive does not fire for an intermediate edge; a descriptor needing
 each occurrence must bind a declared event/episode through `occurrence`.
+
+**Guard-vetoed continuation (CA4-202).** A one-shot activation started by a
+`state_transition` trigger stays open while the current value of its trigger key remains
+`to_value`, as long as each of its admission attempts ends only in a guard veto
+(`action_guard_active`) or in `abstained` for an unavailable required input. While it is open, a
+change of the current value of any guard input bound by its guard-profile generation, or the
+recovery of an unavailable required input, requests one fresh evaluation of the same activation:
+the open activation satisfies the trigger, every guard is read from the new `DecisionSnapshot`,
+and every ordinary admission gate of §6.0 applies. No other cycle makes an admission attempt for
+it, and its decision records keep its `reaction_activation_id`. The activation retires at its
+first other admission result (an admitted or `already_satisfied` bundle, a `manual_hold_active`
+veto, a notification-only or consent-awaiting result), at authority revocation or configuration
+replacement, and when the trigger key's current value is valid and differs from `to_value`. An
+unavailable trigger key keeps it open without an admission attempt until the key is valid again.
+A restart forgets it, like every live activation. The rule is descriptor-independent and covers
+every guard capability; an `occurrence` trigger has no continuation and a vetoed occurrence is
+consumed. No guard transition starts an activation: a room without a qualifying entry, or one that
+has left `to_value`, is never acted on, so the darkness trigger rejected in CA4-192 stays
+rejected. A guard transition only completes an entry that was vetoed while its trigger state
+continues (for example `ambient_dark` becoming `True` during a long stay, or a first fresh lux
+reading after a self-lit sample).
 
 The relation and guards name only typed slots permitted by the descriptor's
 frozen plan grammar and, for `learner_proposal`, further restricted by the
@@ -3761,7 +3783,9 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   `precipitation` and `wind`. A room-entry lighting bundle (trigger
   `room_occupancy: absent -> present`) that should act only when dark adds the optional
   `ambient_dark` binding to its guard-profile generation (§3.2, CA4-192); the required set stays
-  `occupancy`, so a learner candidate never carries it. A room-vacancy bundle (trigger
+  `occupancy`, so a learner candidate never carries it. An entry vetoed because the room is not
+  yet dark is admitted when the output turns `True` while the room stays `present`, and retires
+  when the room becomes `absent` (§5.1 "Guard-vetoed continuation", CA4-202). A room-vacancy bundle (trigger
   `room_occupancy: present -> absent`) whose members all switch lights off has only
   `safe_direction` members and an empty required set (CA4-195): it acts when the house has just
   become empty or its casa occupancy is unavailable. Its guard-profile generation should not bind
@@ -5020,6 +5044,11 @@ class PostureCheckConfiguration:
   post-restart or producer-changed pairs abstain. A same-cycle change that
   returns to the previous value is no net transition; declared episodes
   remain the route for individual occurrences (§5.1–5.2).
+- A `state_transition` activation vetoed only by a guard, or abstaining for an unavailable required
+  input, stays open while its trigger value remains `to_value`; a change of a bound guard input
+  re-evaluates it once per change, and it retires at its first other admission result, on
+  revocation or replacement, or when the trigger value validly leaves `to_value` (CA4-202). No
+  guard transition starts an activation.
 
 - Every Initial-V3 descriptor, whether environmental, security or routine, resolves its
   declared guard references through the one core `ReactionGuardCapabilityRegistry`
