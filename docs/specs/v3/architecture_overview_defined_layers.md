@@ -16,7 +16,7 @@ occupancy rule to the Layer 2 key types; CA4-195 is a Layer 5 §3.2/§6 guard-va
 no map change; CA4-196 adds the core-generated room occupancy rule to the Layer 2 key types; CA4-197 adds the
 switch catalog row and Actuator suggestions to the `Actuator` entry; CA4-198 adds form presentation
 to the Layer 8 entry; CA4-199 adds core-derived learning instances to the Layer 3 entry; CA4-200 is a Layer 0 §4.7
-bootstrap rule and health cause and needs no map change; CA4-201 is reserved; CA4-202 is a Layer 5
+bootstrap rule and health cause and needs no map change; CA4-201 is a Layer 5 §4.1 acceptance rule and needs no map change; CA4-202 is a Layer 5
 §5.1 activation rule and needs no map change; CA4-203 is a Layer 8 §6.2 edit-encoding rule and
 needs no map change).
 

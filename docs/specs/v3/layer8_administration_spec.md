@@ -283,7 +283,9 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   configuration (including descriptor-specific preparation inputs such as the comfort-trajectory
   prerequisite generation), Layer-6 recipients and family options. They enter the session change
   set. A learner-origin Reaction's configuration is not editable from the panel (Layer 5 §4.2): it
-  changes only through a new reviewed proposal; the panel offers disablement and shows why. Any
+  changes only through a new reviewed proposal; the panel offers disablement and shows why. The one
+  exception is its guard profile (Layer 5 §4.1, CA4-201): the panel offers to choose another one,
+  which enters the change set as a `replace` that changes only that reference. Any
   Reaction, learner-origin included, can be removed (Layer 5 §4.2), and an invalid one can be
   revalidated: the panel's "revalidate" action loads a `replace` with its unchanged configuration
   into the change set (Layer 5 §4.2). Any
@@ -300,7 +302,11 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   overlap notice (Layer 5 §4.1): same-descriptor automatic learner-origin Reactions on a shared
   channel, with a link to disable them; it never blocks. Accepting a learned proposal is the one immediate action that creates
   configuration: it may name the new Reaction and commits it as one composed generation with an
-  empty impact record (Layer 5 §4.1); an open change set is then rebased (§6.4).
+  empty impact record (Layer 5 §4.1); an open change set is then rebased (§6.4). Its dialog asks for
+  the guard profile (Layer 5 §4.1, CA4-201): it lists the active profiles with the proposal's
+  subject that bind every required capability, marks which permitted extras each binds, and, when
+  none fits, offers to create one through the change set, prefilled with the required bindings
+  and the proposal's subject; the acceptance is available after that change set is applied.
 
 ### 6.2 Session change set
 
@@ -1294,6 +1300,12 @@ developer or a script.
 - Casa occupancy (CA4-194): the guided procedure never asks for a casa occupancy rule; after
   Rooms, Sensors and People are applied, Devices shows the generated `casa_occupancy` rule with its
   derived inputs read-only; editing its `stability` is accepted and editing anything else is
+  rejected.
+- Learned Reaction guard (CA4-201): accepting a routine entry proposal for the kitchen asks for a
+  guard profile; a profile binding `occupancy` and `ambient_dark` for the kitchen is accepted and
+  the new Reaction acts only when dark; a profile for another Room or without `occupancy` is
+  rejected with `validation_failed`; later choosing another profile creates a successor
+  configuration generation in `notification_only`; editing any other field of that Reaction is
   rejected.
 - Learning (CA4-199): after the Rooms, occupancy Sensors and lights of the first start are applied,
   Learning lists the derived survival and routine instances of each Room without any form;

@@ -1425,7 +1425,8 @@ new proposal for the same payload. Both codes may apply together, in canonical o
 
 An authenticated acceptance is an immediate governance command that commits one composed
 configuration generation (Layer 0 §4.7). Layer 5 revalidates the immutable admitted payload against
-the current registry generation, Actuator inventory, Topology, and guard profile, and stages a
+the current registry generation, Actuator inventory, Topology, and the guard profile that the
+command names (below, CA4-201), and stages a
 candidate composition that adds the resulting `ConfiguredReaction` (root and generation index `0`,
 in `notification_only` mode), its Reaction-catalog entry with the optional `display_name` supplied
 with the command, and the availability publication bindings Layer 5 declares for it and Layer 6
@@ -1437,6 +1438,24 @@ time, decision reason, evidence revision, and resulting reaction identity; a cra
 none of them. A catalog name collision (§4.2) rejects the command with `validation_failed` and
 changes nothing; the proposal stays `pending` and the administrator may retry with an explicit
 `display_name`.
+
+**Guard profile of a learned Reaction (CA4-201).** A guard is household policy, not learned
+content: a learner candidate carries only its required capability set (§3.2), and the plan's
+guard-profile generation is resolved at configuration staging, never from learned evidence (§4.2).
+The acceptance of a configuration proposal therefore names one `guard_profile_id` of the active
+composition, chosen by the administrator. Its current generation must have the candidate's subject,
+exactly one validator-approved binding for every required capability, and otherwise only bindings
+the descriptor's guard contract permits for that configuration (a permitted extra binding such as
+`ambient_dark` vetoes like a required one, CA4-192). The command names no profile exactly when the
+required set is empty and the administrator binds no extra capability. Any other profile, or a
+missing one, rejects the command with `validation_failed`; nothing changes and the proposal stays
+`pending`. The chosen profile is not part of the admitted payload: it changes neither the payload
+fingerprint nor the evidence. After acceptance, the guard-profile reference is the only
+administrator-editable field of a learner-origin configuration: a Layer-5 staging contribution that
+changes only that reference, under the same profile rules, stages a successor configuration
+generation, which starts `notification_only` and needs ordinary revalidation and promotion (§3.2);
+a difference in any other field is rejected `unsupported` at that field. Every other change still
+needs a new reviewed proposal.
 
 **Overlap notice.** For the confirmation dialog of a learner-proposal acceptance and of command 4,
 Layer 5 lists every current `automatic` learner-origin Reaction with the same
@@ -1930,12 +1949,14 @@ and the closed codes of §4.0; staging-contribution failures use Layer 0 §4.7 `
    reviewed first selection; it cannot enter `bounded_adaptive` by default.
    A learner-origin Reaction cannot be edited through this command; the
    unchanged-configuration revalidation of §4.2 is a separate Layer-5 staging
-   contribution available to both origins.
+   contribution available to both origins, and the guard-profile change of a
+   learner-origin Reaction (§4.1, CA4-201) is another.
 2. `review_proposal` is the existing common proposal dispatcher. An
    authenticated administrator names the exact proposal and expected
    evidence revision; initial acceptance also names one permitted
    administrator-selected adoption mode for each selected artifact role.
-   Acceptance may name an optional `display_name`; it revalidates and
+   Acceptance of a configuration proposal also names its guard profile (§4.1,
+   CA4-201) and may name an optional `display_name`; it revalidates and
    commits the learner-origin `ConfiguredReaction` in `notification_only`
    mode through one composed generation (§4.1), or,
    for a `ReactionArtifactAdoptionProposal`, appends only the reviewed
@@ -3784,7 +3805,8 @@ descriptor with a `safe_direction_intents` entry (`environment.external_exchange
   `precipitation` and `wind`. A room-entry lighting bundle (trigger
   `room_occupancy: absent -> present`) that should act only when dark adds the optional
   `ambient_dark` binding to its guard-profile generation (§3.2, CA4-192); the required set stays
-  `occupancy`, so a learner candidate never carries it. An entry vetoed because the room is not
+  `occupancy`, so a learner candidate never carries it; the administrator adds it to the guard
+  profile chosen at acceptance (§4.1, CA4-201). An entry vetoed because the room is not
   yet dark is admitted when the output turns `True` while the room stays `present`, and retires
   when the room becomes `absent` (§5.1 "Guard-vetoed continuation", CA4-202). A room-vacancy bundle (trigger
   `room_occupancy: present -> absent`) whose members all switch lights off has only
@@ -5008,7 +5030,12 @@ class PostureCheckConfiguration:
   catalog entry and its disabled availability bindings, with an empty impact record and the
   `accepted` review transition in the same transaction; a crash leaves all or none. A composed-name
   collision rejects it with `validation_failed`, no mutation and the proposal still `pending`; a
-  retry with an explicit `display_name` succeeds. `stage_admin_direct_reaction` and the
+  retry with an explicit `display_name` succeeds. The acceptance names a guard profile with the
+  candidate's subject that binds every required capability once and only permitted extras; a
+  missing or non-matching profile rejects it with `validation_failed` and no mutation; a later
+  change of only the guard-profile reference of a learner-origin Reaction stages a successor
+  generation in `notification_only`, and any other field change is rejected (CA4-201).
+  `stage_admin_direct_reaction` and the
   comfort-trajectory prerequisite change nothing until their change set commits (§4.1–4.2).
   A stale configuration or authority precondition, unauthorized actor,
   changed request under one operation id, or invalid descriptor configuration
