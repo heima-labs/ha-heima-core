@@ -2079,7 +2079,10 @@ and every ordinary admission gate of §6.0 applies. No other cycle makes an admi
 it, and its decision records keep its `reaction_activation_id`. The activation retires at its
 first other admission result (an admitted or `already_satisfied` bundle, a `manual_hold_active`
 veto, a notification-only or consent-awaiting result), at authority revocation or configuration
-replacement, and when the trigger key's current value is valid and differs from `to_value`. An
+replacement, when the trigger key's current value is valid and differs from `to_value`, and at a
+physical change edge (`changed_facets` non-empty, Layer 0 `ChannelStateValue`) on any member
+channel whose `origin` is not `heima`: a resident, another automation or an integration has taken
+that stay's decision, and a hold would not exist without a confirmed Heima target (Layer 0 §6.1). An
 unavailable trigger key keeps it open without an admission attempt until the key is valid again.
 A restart forgets it, like every live activation. The rule is descriptor-independent and covers
 every guard capability; an `occurrence` trigger has no continuation and a vetoed occurrence is
@@ -5075,7 +5078,8 @@ class PostureCheckConfiguration:
 - A `state_transition` activation vetoed only by a guard (`guards_unsatisfied` or
   `action_guard_active`), or abstaining for an unavailable required input, stays open while its trigger value remains `to_value`; a change of a bound guard input
   re-evaluates it once per change, and it retires at its first other admission result, on
-  revocation or replacement, or when the trigger value validly leaves `to_value` (CA4-202). No
+  revocation or replacement, when the trigger value validly leaves `to_value`, or at a non-Heima
+  physical change edge on a member channel (CA4-202). No
   guard transition starts an activation.
 
 - Every Initial-V3 descriptor, whether environmental, security or routine, resolves its
