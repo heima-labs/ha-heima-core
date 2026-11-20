@@ -475,8 +475,15 @@ commit. Every home deployment needs the developer's explicit authorization.
      an unavailable trigger key keeps it open without an attempt.
    Tests: CA4-202 S1–S12, S15. Expected exemptions: S13 (no routine `occurrence` trigger in code)
    and S14 (no cover member or other admission guard capability in the routine contract).
-3. **Deployment D1** (after B2 and CA4-202; authorization required). Brings: CA4-195, CA4-196
-   generated Room rule (kitchen stability 120 s), CA4-197a, CA4-200 bootstrap upgrade, CA4-202.
+3. **CA4-194b** — editable `stability` of the core-generated occupancy rules (developer decision
+   2026-11-20: in D1, so the kitchen exit dwell can be tuned after the deployment, for example
+   after adding a presence Sensor). L2 §2.6.1/§2.8.2: only `stability` is editable and an input
+   change keeps it; L8 §11 Devices view lists each generated rule read-only with its derived inputs
+   and only `stability` editable. Scenarios: CA4-194 S13, S14; CA4-196 S12. Depends on the
+   change-set encoding of an edit to a core-generated object (spec gap found 2026-11-20, CA4-203).
+4. **Deployment D1** (after B2, CA4-202 and CA4-194b; authorization required). Brings: CA4-195,
+   CA4-196 generated Room rule (kitchen stability 120 s, editable), CA4-197a, CA4-200 bootstrap
+   upgrade, CA4-202, CA4-194b.
    Before it: rerun the opt-in home-copy restart test on a fresh copy. After it, in the panel:
    remove the casa `occupancy` binding from guard profile `cucina_spegnimento` (CA4-195; allowed
    only from this version).
@@ -485,36 +492,36 @@ commit. Every home deployment needs the developer's explicit authorization.
 templates of the forms (L8 §6.6) are exactly the Layer 2 prefill rules that the suggestions use,
 so they are built once, in the backend, in SUG-2.
 
-4. **SUG-1** — `suggestions/list` core (L8 §6.5). Admin-only websocket query; pure runtime
+5. **SUG-1** — `suggestions/list` core (L8 §6.5). Admin-only websocket query; pure runtime
    function over the active generation and an adapter-read HA snapshot (area, floor, label,
    device, entity, person registries). Sources: `ha_area` (Room: name, floor from the HA floor
    level), `ha_label` and `floor` (Zone, Layer 1 §6, §7.1), `device_sibling`, `person_user`.
    `SuggestionKey`; a satisfied suggestion disappears (CA4-197 S8, CA4-196 S20).
-5. **SUG-2** — Layer 2 prefill rules as one backend module, used by SUG and FORM: `discovery_entity`
+6. **SUG-2** — Layer 2 prefill rules as one backend module, used by SUG and FORM: `discovery_entity`
    (`EnvironmentalDiscoveryCandidate`, L2 §3.4: `auto_compatible` slots and the occupancy
    evidence candidate with `<room_id>_<kind>` ids and suffixes, CA4-196 S16–S19) and
    `actuator_entity` (L2 §6.1 catalog rows with `auto`/`review_required`, `<room_id>_<channel_kind>`
    ids and suffixes, CA4-197 S1, S2, S6, S7, S9, S10).
-6. **SUG-3** — dismissal: installation-wide `SuggestionKey` set in HA's storage helper, never in the
+7. **SUG-3** — dismissal: installation-wide `SuggestionKey` set in HA's storage helper, never in the
    composed generation; "show dismissed" and restore; keys whose source disappeared are dropped;
    recomputed on restart (CA4-197 S15).
-7. **SUG-4** — panel surfaces: House (rooms, zones), Devices (Sensors under the suggested Room,
+8. **SUG-4** — panel surfaces: House (rooms, zones), Devices (Sensors under the suggested Room,
    Actuators, device siblings), People (`ha_user_id`). Accepting opens the prefilled add form with
    every required decision marked and mandatory; multiple selection for rooms from areas and for
    Actuators of one Room and one catalog row with shared decisions (CA4-197 S11, S12, S16). First
    start (L8 §11) uses the same list.
-8. **FORM-1** — `forms/schema` (L8 §6.6): one `FormSchema` per `object_kind` derived from the
+9. **FORM-1** — `forms/schema` (L8 §6.6): one `FormSchema` per `object_kind` derived from the
    owning dataclasses, core registries (channel catalog rows, formulas, resolver kinds) and active
    generation ids; admin-only; never changes validation (CA4-198 S4, S10, S11, S13).
-9. **FORM-2** — purpose templates from the SUG-2 prefill rules; template choice and filtered entity
+10. **FORM-2** — purpose templates from the SUG-2 prefill rules; template choice and filtered entity
    picker produce exactly the suggestion prefill (CA4-198 S1, S3, S7).
-10. **FORM-3** — panel renderer (`frontend/src/forms.js` today holds hard-coded templates):
+11. **FORM-3** — panel renderer (`frontend/src/forms.js` today holds hard-coded templates):
     choice widgets with translation keys, HA picker components with the schema filter, the closed
     Advanced section that opens on a field error, required decisions, pending `add` ids in
     reference choices, HA person → `ha_user_id`, entity → `device_id` (CA4-198 S2, S5, S6, S8, S9,
     S12). Includes the audit of `StagingFailure` paths without a field. If it measures more than
     five points, split by object kind.
-11. **Deployment D2** (authorization required).
+12. **Deployment D2** (authorization required).
 
 Out of these blocks, with the reason:
 - `extension_requirement` suggestions: Layer 7 extensions are not implemented.
