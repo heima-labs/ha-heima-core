@@ -441,6 +441,87 @@ after I7 is accepted, before I8 work starts, unless the developer reorders them 
    from HA registries; purpose templates that prefill or hide technical fields (unit contract,
    reliability, correlation group, recovery role). Also fix the `unknown_reference` error without
    `reference_kind` on the Person form and audit `StagingFailure` paths without a field.
+   Opened and specified as CA4-198 (Layer 8 §6.6).
+
+### Post-I7 slice map (2026-11-20, planning `1f771f0d`)
+
+Order and size of the work up to the next two home deployments. Each slice has at most five
+intervention points (distinct behaviors). The final Codex prompt of a slice is written only when
+the slice starts, after a fresh spec check and claim audit: line references drift with every
+commit. Every home deployment needs the developer's explicit authorization.
+
+**Block D1 — behavior fixes from the I7 home audit (then deployment D1).**
+
+1. **CA4-200-B2** — Layer-5 restage mismatch at bootstrap (L0 §4.7 "Restage mismatch", §10.1).
+   Prompt ready (2026-11-20). Points: move bootstrap staging out of `adapters/ha` into `runtime`;
+   per-Reaction Layer-5 restage (rejected → breaking invalidation, S7; different plan → mismatch,
+   S2); in-memory activation without write (S2, S8, S10); health cause (S2, S3, S10); successor
+   commit rejection (S4). S5 is a test only. Gate: `--coverage-gate CA4-200`.
+2. **CA4-202** — guard-vetoed `state_transition` continuation (L5 §5.1 "Guard-vetoed
+   continuation"). The immediate routine path mints `reaction_activation_id` per snapshot
+   (`active_cycle_execution.py` `_admit_evaluation`) and keeps no open activation; the delayed path
+   already has `RoutineDelayOwner`. Points:
+   - a. process-local open-activation owner per `(reaction_id, configuration_generation_id)`:
+     activation id, last guard values; restart forgets it;
+   - b. keep open on `guards_unsatisfied`, `action_guard_active` or `abstained` for an unavailable
+     required input; retire on any other admission result (admitted, `already_satisfied`,
+     `manual_hold_active`, notification-only, consent-awaiting);
+   - c. while open and the trigger key's current value is `to_value`: a change of a bound guard
+     value or recovery of a required input requests one evaluation with the trigger satisfied;
+     no other cycle attempts admission; decision records keep the activation id;
+   - d. retire on a valid trigger value other than `to_value`, on authority revocation and on
+     configuration replacement (the same hooks that drive `RoutineDelayOwner.cancel_reactions`
+     and `retain_automatic`);
+     an unavailable trigger key keeps it open without an attempt.
+   Tests: CA4-202 S1–S12, S15. Expected exemptions: S13 (no routine `occurrence` trigger in code)
+   and S14 (no cover member or other admission guard capability in the routine contract).
+3. **Deployment D1** (after B2 and CA4-202; authorization required). Brings: CA4-195, CA4-196
+   generated Room rule (kitchen stability 120 s), CA4-197a, CA4-200 bootstrap upgrade, CA4-202.
+   Before it: rerun the opt-in home-copy restart test on a fresh copy. After it, in the panel:
+   remove the casa `occupancy` binding from guard profile `cucina_spegnimento` (CA4-195; allowed
+   only from this version).
+
+**Block D2 — "After I7" form usability (then deployment D2).** Suggestions first: the purpose
+templates of the forms (L8 §6.6) are exactly the Layer 2 prefill rules that the suggestions use,
+so they are built once, in the backend, in SUG-2.
+
+4. **SUG-1** — `suggestions/list` core (L8 §6.5). Admin-only websocket query; pure runtime
+   function over the active generation and an adapter-read HA snapshot (area, floor, label,
+   device, entity, person registries). Sources: `ha_area` (Room: name, floor from the HA floor
+   level), `ha_label` and `floor` (Zone, Layer 1 §6, §7.1), `device_sibling`, `person_user`.
+   `SuggestionKey`; a satisfied suggestion disappears (CA4-197 S8, CA4-196 S20).
+5. **SUG-2** — Layer 2 prefill rules as one backend module, used by SUG and FORM: `discovery_entity`
+   (`EnvironmentalDiscoveryCandidate`, L2 §3.4: `auto_compatible` slots and the occupancy
+   evidence candidate with `<room_id>_<kind>` ids and suffixes, CA4-196 S16–S19) and
+   `actuator_entity` (L2 §6.1 catalog rows with `auto`/`review_required`, `<room_id>_<channel_kind>`
+   ids and suffixes, CA4-197 S1, S2, S6, S7, S9, S10).
+6. **SUG-3** — dismissal: installation-wide `SuggestionKey` set in HA's storage helper, never in the
+   composed generation; "show dismissed" and restore; keys whose source disappeared are dropped;
+   recomputed on restart (CA4-197 S15).
+7. **SUG-4** — panel surfaces: House (rooms, zones), Devices (Sensors under the suggested Room,
+   Actuators, device siblings), People (`ha_user_id`). Accepting opens the prefilled add form with
+   every required decision marked and mandatory; multiple selection for rooms from areas and for
+   Actuators of one Room and one catalog row with shared decisions (CA4-197 S11, S12, S16). First
+   start (L8 §11) uses the same list.
+8. **FORM-1** — `forms/schema` (L8 §6.6): one `FormSchema` per `object_kind` derived from the
+   owning dataclasses, core registries (channel catalog rows, formulas, resolver kinds) and active
+   generation ids; admin-only; never changes validation (CA4-198 S4, S10, S11, S13).
+9. **FORM-2** — purpose templates from the SUG-2 prefill rules; template choice and filtered entity
+   picker produce exactly the suggestion prefill (CA4-198 S1, S3, S7).
+10. **FORM-3** — panel renderer (`frontend/src/forms.js` today holds hard-coded templates):
+    choice widgets with translation keys, HA picker components with the schema filter, the closed
+    Advanced section that opens on a field error, required decisions, pending `add` ids in
+    reference choices, HA person → `ha_user_id`, entity → `device_id` (CA4-198 S2, S5, S6, S8, S9,
+    S12). Includes the audit of `StagingFailure` paths without a field. If it measures more than
+    five points, split by object kind.
+11. **Deployment D2** (authorization required).
+
+Out of these blocks, with the reason:
+- `extension_requirement` suggestions: Layer 7 extensions are not implemented.
+- CA4-199 derived learning instances and CA4-201 (learned-Reaction guard profile, spec not yet
+  written): Layer 3 has staging primitives only and an empty layer generation; both belong to I9.
+  Fact retention keeps at least 14 days per `fact_type` (L0 §4.3), so I9 learns from the history
+  of the last 14 days at its start.
 
 ### I8. Notifiche minime (Layer 6)
 
