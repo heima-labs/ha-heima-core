@@ -2048,8 +2048,9 @@ each occurrence must bind a declared event/episode through `occurrence`.
 
 **Guard-vetoed continuation (CA4-202).** A one-shot activation started by a
 `state_transition` trigger stays open while the current value of its trigger key remains
-`to_value`, as long as each of its admission attempts ends only in a guard veto
-(`action_guard_active`) or in `abstained` for an unavailable required input. While it is open, a
+`to_value`, as long as each of its evaluations ends only in a guard veto (a
+`guards_unsatisfied` outcome or an `action_guard_active` admission block) or in `abstained` for an
+unavailable required input. While it is open, a
 change of the current value of any guard input bound by its guard-profile generation, or the
 recovery of an unavailable required input, requests one fresh evaluation of the same activation:
 the open activation satisfies the trigger, every guard is read from the new `DecisionSnapshot`,
@@ -5044,8 +5045,8 @@ class PostureCheckConfiguration:
   post-restart or producer-changed pairs abstain. A same-cycle change that
   returns to the previous value is no net transition; declared episodes
   remain the route for individual occurrences (§5.1–5.2).
-- A `state_transition` activation vetoed only by a guard, or abstaining for an unavailable required
-  input, stays open while its trigger value remains `to_value`; a change of a bound guard input
+- A `state_transition` activation vetoed only by a guard (`guards_unsatisfied` or
+  `action_guard_active`), or abstaining for an unavailable required input, stays open while its trigger value remains `to_value`; a change of a bound guard input
   re-evaluates it once per change, and it retires at its first other admission result, on
   revocation or replacement, or when the trigger value validly leaves `to_value` (CA4-202). No
   guard transition starts an activation.
