@@ -390,7 +390,13 @@ with `conflict`; the object exists exactly while its derivation produces it. The
 records the edited values in its generation with the generated object and applies them at every
 re-derivation; an edited value that no longer validates reverts to the declared default with a
 staging diagnostic, and the values are dropped when the derivation no longer produces the object.
-Returning to the default is a `replace` with the default value; there is no reset command.
+Returning to the default is a `replace` with the default value; there is no reset command. Every
+`objects/list` item and `objects/get` result carries `editable_fields: tuple[str, ...] | None`:
+`None` when every field of the definition is editable, otherwise the RFC 6901 pointers, in the
+definition encoding, of exactly the fields the owning layer names as editable (`("/stability",)`
+for a generated rule; the guard-profile reference alone for a learner-origin Reaction, §6.1,
+CA4-201). The panel renders every other field read-only and never infers editability from an id
+or an `object_kind`; staging stays the authority and rejects any other change as above.
 
 The change set lives in the administrator's browser session; it is not persisted or shared, and
 leaving the page warns before losing it. Each edit is validated immediately by the owning layer's
@@ -1161,7 +1167,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 |---|---|---|---|
 | `session` | query | any HA user | §4 principal and roles; active `composed_generation_id` (CA4-178) |
 | `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state (CA4-184; administrator preconditions CA4-190), consent authority (admin, CA4-190), pending items (role-filtered), house avatar `{state, season}` filtered by §5.5 (CA4-189) |
-| `objects/list`, `objects/get` | query | admin | active generation, per `object_kind`; definitions in the §6.2 encoding (CA4-193) |
+| `objects/list`, `objects/get` | query | admin | active generation, per `object_kind`; definitions in the §6.2 encoding (CA4-193); `editable_fields` per object (CA4-203) |
 | `extensions/catalog` | query | admin | Layer 7 §3 registered blueprints: roles, input slots, claims, parameter schema |
 | `change_set/validate_edit` | query | admin | owning layer's staging validator |
 | `change_set/preview` | query | admin | Layer 0 §4.7 staging |
@@ -1315,6 +1321,8 @@ developer or a script.
   `stability` is accepted and survives a later Sensor addition; a change of any other field is
   rejected `unsupported` at that field; `add` or `remove` of a generated object is rejected
   `conflict`; a `replace` with the default `stability` returns to it.
+  `objects/list` and `objects/get` report `editable_fields=("/stability",)` for it and `None`
+  for an authored Sensor; the panel shows its other fields read-only.
 - Form presentation (CA4-198): the new-Sensor form offers the occupancy evidence template;
   choosing it filters the entity picker to `binary_sensor` with device class `motion`, `occupancy`
   or `presence`; choosing an entity fills the same values as its suggestion; admission is a visible,
