@@ -472,8 +472,10 @@ commit. Every home deployment needs the developer's explicit authorization.
    - d. retire on a valid trigger value other than `to_value`, on authority revocation and on
      configuration replacement (the same hooks that drive `RoutineDelayOwner.cancel_reactions`
      and `retain_automatic`);
-     an unavailable trigger key keeps it open without an attempt.
-   Tests: CA4-202 S1–S12, S15. Expected exemptions: S13 (no routine `occurrence` trigger in code)
+     an unavailable trigger key keeps it open without an attempt; a physical change edge on a
+     member channel whose `origin` is not `heima` retires it (planning correction `CA4-202`,
+     2026-11-20).
+   Tests: CA4-202 S1–S12, S15–S17. Expected exemptions: S13 (no routine `occurrence` trigger in code)
    and S14 (no cover member or other admission guard capability in the routine contract).
 3. **CA4-194b** — editable `stability` of the core-generated occupancy rules (developer decision
    2026-11-20: in D1, so the kitchen exit dwell can be tuned after the deployment, for example
