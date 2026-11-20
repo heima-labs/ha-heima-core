@@ -451,6 +451,7 @@ the slice starts, after a fresh spec check and claim audit: line references drif
 commit. Every home deployment needs the developer's explicit authorization.
 
 **Block D1 — behavior fixes from the I7 home audit (then deployment D1).**
+Microtasks: `docs/v3/D1_MICROTASKS.md`.
 
 1. **CA4-200-B2** — Layer-5 restage mismatch at bootstrap (L0 §4.7 "Restage mismatch", §10.1).
    Prompt ready (2026-11-20). Points: move bootstrap staging out of `adapters/ha` into `runtime`;
