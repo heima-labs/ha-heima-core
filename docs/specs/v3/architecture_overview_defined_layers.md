@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-202 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-203 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -17,7 +17,8 @@ no map change; CA4-196 adds the core-generated room occupancy rule to the Layer 
 switch catalog row and Actuator suggestions to the `Actuator` entry; CA4-198 adds form presentation
 to the Layer 8 entry; CA4-199 adds core-derived learning instances to the Layer 3 entry; CA4-200 is a Layer 0 §4.7
 bootstrap rule and health cause and needs no map change; CA4-201 is reserved; CA4-202 is a Layer 5
-§5.1 activation rule and needs no map change).
+§5.1 activation rule and needs no map change; CA4-203 is a Layer 8 §6.2 edit-encoding rule and
+needs no map change).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when

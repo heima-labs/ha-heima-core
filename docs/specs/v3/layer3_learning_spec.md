@@ -229,6 +229,8 @@ is fixed per generation, and a commit that adds or removes one carries the ordin
   parameter (§4.1.2); no ambient default exists. The administrator may change the exposed parameters
   and the enabled state of a derived instance, and nothing else. A commit that re-derives it keeps
   those choices; an edited value that no longer validates reverts to the seed with a diagnostic.
+  The edit is a `replace` of the derived instance (Layer 8 §6.2 "Core-generated objects",
+  CA4-203).
 - **Re-derivation.** A confirmed upstream change re-derives the instance in the same commit instead
   of leaving it invalid until an administrator stages a successor (§4.1.2). A changed binding is an
   `analysis_semantics` change: the instance restarts its warm-up. When its inputs disappear, the

@@ -381,7 +381,8 @@ rules.
   with a Sensor whose `reliability` is below `1`.
 - **Stability.** Default `Stability(to_true=None, to_false=Window(seconds=120))`, the physical room
   occupancy default (§4). The administrator may edit this `stability` on the generated rule and
-  nothing else; a commit that changes the inputs keeps the edited `stability`.
+  nothing else; a commit that changes the inputs keeps the edited `stability`. The edit is a
+  `replace` of the generated rule (Layer 8 §6.2 "Core-generated objects", CA4-203).
 - **No confirming input.** The core generates the rule only when its derived true weights sum to at
   least `true_threshold` (§2.4) and its `false_threshold` is positive: at least one `immediate` Sensor
   or two independent corroborating groups, and at least one Sensor with positive `reliability`.
@@ -506,7 +507,7 @@ author them, and they change only with a `Person` commit.
   activating cycle's `correlation_id` (CA4-165). The first tracked resident's `Person` commit replaces it
   with the generated rule, whose fingerprint is the ordinary `FusionRule` one: the impact is the
   ordinary removal and addition of a producer. Its `stability` is a `Stability` the administrator may edit on the generated
-  rule (default `Stability(to_true=Window(seconds=120), to_false=Window(seconds=600),
+  rule through a `replace` (Layer 8 §6.2, CA4-203) (default `Stability(to_true=Window(seconds=120), to_false=Window(seconds=600),
   unavailable_grace=Window(seconds=300))`); its non-null `to_true` is the return-confirmation dwell
   that Layer 5 requires (Layer 5 §3.2 `planned_absence_program`).
 - **Untracked residents.** Household presence is computed over tracked residents only. An untracked
@@ -543,7 +544,8 @@ rejected (`conflict`), and the `fusion_id` `casa_occupancy` is reserved for the 
   unavailable_grace=Window(seconds=300))`. Room inputs are already stabilized by their own rules,
   so a second dwell would only add to theirs (§5.6). The administrator may edit
   this `stability` on the generated rule and nothing else; a commit that changes the inputs keeps
-  the edited `stability`.
+  the edited `stability`. The edit is a `replace` of the generated rule (Layer 8 §6.2
+  "Core-generated objects", CA4-203).
 - **No confirming input.** The core generates the rule only when its derived true weights sum to at
   least `true_threshold` (§2.4): at least one Room producer, one `immediate` casa evidence Sensor, or
   enough independent corroborating weight. Otherwise (no input at all, only Person inputs, or one

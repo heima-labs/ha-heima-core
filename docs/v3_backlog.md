@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-203 — Editing a core-generated object had no change-set encoding
+
+**Status:** DONE (2026-11-20; specification readiness). **Severity:** P2, blocks CA4-194b (editable exit dwell of the generated Room rule). **Origin:** planning of CA4-194b, 2026-11-20. **References:** [Layer 8 §6.2](specs/v3/layer8_administration_spec.md), [Layer 2 §2.6.1, §2.8.1, §2.8.2](specs/v3/layer2_registries_spec.md), [Layer 3 §4.1.3](specs/v3/layer3_learning_spec.md), [review](specs/v3/reviews/CA4-203.md).
+
+**Problem.** Layer 2 and Layer 3 named the editable fields of core-generated objects (`stability`; derived learning parameters and enabled state) and kept them across re-derivation, but no rule said which edit expresses the change, what `add`/`remove` of a generated object does, or where the edited value lives.
+
+**Approved resolution (2026-11-20).** Layer 8 §6.2 "Core-generated objects": the only edit is a `replace` with the complete `objects/get` definition and base `expected_fingerprint`; a difference in a non-editable field is `unsupported` at its field; `add`/`remove` is `conflict`. The owning layer records edited values in its generation with the generated object, applies them at every re-derivation, reverts an invalid value to the declared default with a diagnostic and drops them with the object. Default restore is a `replace`; no reset command. See the [CA4-203 review](specs/v3/reviews/CA4-203.md); no V3 runtime test ran.
+
 #### CA4-202 — Guard-vetoed state-transition activation was lost at its trigger cycle
 
 **Status:** DONE (2026-11-20; specification readiness). **Severity:** P1, a room-entry lighting Reaction left the resident in the dark. **Origin:** I7 home audit, 2026-11-20: five kitchen re-entries shortly after Heima's own power-off were vetoed by `ambient_dark=False` from a self-lit lux sample, and the true reading about 1 s later was never evaluated. **References:** [Layer 5 §5.1, §3.2, §7.0.4, §8](specs/v3/layer5_action_reactions_spec.md), [review](specs/v3/reviews/CA4-202.md).

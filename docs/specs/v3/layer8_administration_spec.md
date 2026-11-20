@@ -372,6 +372,20 @@ and instant, and compiled plans. The owning layer names those fields (Layer 5 §
 returns the definition in this encoding, so the read form is the editable form, and a `StagingError.field_path` and a diff
 `field_path` are RFC 6901 pointers into it. `rename` keeps its `{"display_name"}` payload.
 
+**Core-generated objects (CA4-203).** An object that the owning layer generates from other
+configuration (the room and casa occupancy rules and the household presence rule, Layer 2 §2.6.1,
+§2.8.1, §2.8.2; derived learning instances, Layer 3 §4.1.3) has an `objects/get` definition in the
+encoding above, including its derived fields, and the owning layer names its editable fields
+(`stability` for the generated rules; the exposed parameters and the enabled state for a derived
+learning instance). Its only edit is a `replace` carrying that complete definition with
+`expected_fingerprint` of the base definition. Staging rejects a difference in any other field with
+`unsupported` at that field's `field_path`, and rejects an `add` or `remove` of a generated object
+with `conflict`; the object exists exactly while its derivation produces it. The owning layer
+records the edited values in its generation with the generated object and applies them at every
+re-derivation; an edited value that no longer validates reverts to the declared default with a
+staging diagnostic, and the values are dropped when the derivation no longer produces the object.
+Returning to the default is a `replace` with the default value; there is no reset command.
+
 The change set lives in the administrator's browser session; it is not persisted or shared, and
 leaving the page warns before losing it. Each edit is validated immediately by the owning layer's
 staging validator and its errors are shown next to the field: a `StagingError` (Layer 0 §4.7, CA4-180) with a `field_path` beside that field, one with `field_path=None` at the top of the object's form. Editing the same object again
@@ -1285,6 +1299,10 @@ developer or a script.
   Learning lists the derived survival and routine instances of each Room without any form;
   disabling one and changing an exposed parameter are accepted; editing its scope, bindings or
   trigger is rejected.
+- Core-generated objects (CA4-203): a `replace` of `room_occupancy.<room_id>` that changes only
+  `stability` is accepted and survives a later Sensor addition; a change of any other field is
+  rejected `unsupported` at that field; `add` or `remove` of a generated object is rejected
+  `conflict`; a `replace` with the default `stability` returns to it.
 - Form presentation (CA4-198): the new-Sensor form offers the occupancy evidence template;
   choosing it filters the entity picker to `binary_sensor` with device class `motion`, `occupancy`
   or `presence`; choosing an entity fills the same values as its suggestion; admission is a visible,
