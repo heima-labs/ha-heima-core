@@ -479,8 +479,10 @@ commit. Every home deployment needs the developer's explicit authorization.
    2026-11-20: in D1, so the kitchen exit dwell can be tuned after the deployment, for example
    after adding a presence Sensor). L2 §2.6.1/§2.8.2: only `stability` is editable and an input
    change keeps it; L8 §11 Devices view lists each generated rule read-only with its derived inputs
-   and only `stability` editable. Scenarios: CA4-194 S13, S14; CA4-196 S12. Depends on the
-   change-set encoding of an edit to a core-generated object (spec gap found 2026-11-20, CA4-203).
+   and only `stability` editable. Edit encoding: L8 §6.2 "Core-generated objects" (CA4-203,
+   planning `67210e01`): only `replace`, other fields `unsupported`, `add`/`remove` `conflict`,
+   edited value stored with the generated rule and reapplied at re-derivation. Scenarios: CA4-194
+   S13, S14; CA4-196 S12; CA4-203 S1–S8, S11 (S9, S10 need Layer 3: I9).
 4. **Deployment D1** (after B2, CA4-202 and CA4-194b; authorization required). Brings: CA4-195,
    CA4-196 generated Room rule (kitchen stability 120 s, editable), CA4-197a, CA4-200 bootstrap
    upgrade, CA4-202, CA4-194b.
