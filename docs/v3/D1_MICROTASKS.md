@@ -1,7 +1,7 @@
 # D1 microtasks (post-I7 block D1)
 
 Terse. One slice per Codex session. Order: B2 → CA4-202 → CA4-194b. Names, not line numbers:
-re-find each symbol with `rg -n` at slice start. Planning base `c8cf1996`.
+re-find each symbol with `rg -n` at slice start. Planning base `60b6dcfb`.
 Every slice: `v3-slice-start`; `v3-slice-gates`; `v3-slice-close`; commit `-s`; no deploy.
 Stop only: SIZE (more points than listed) or SPEC-GAP (case not decided by cited text).
 
@@ -94,7 +94,7 @@ Spec: L5 §5.1 "Guard-vetoed continuation". Review `reviews/CA4-202.md` S1–S17
 ## CA4-194b — editable stability of generated rules (CA4-203)
 
 Spec: L2 §2.6.1, §2.8.1, §2.8.2; L8 §6.2 "Core-generated objects"; L8 §11 Devices.
-Review `reviews/CA4-203.md` S1–S8, S11; `CA4-194` S13, S14; `CA4-196` S12.
+Review `reviews/CA4-203.md` S1–S8, S11, S12 (S13 is I9); `CA4-194` S13, S14; `CA4-196` S12.
 
 - MT1 Archive. `runtime/registry_candidate.py::RegistryDefinitions` + new field
   `generated_stability: Mapping[str, Stability]` (default empty). Layer-2 archive writes field
@@ -114,9 +114,20 @@ Review `reviews/CA4-203.md` S1–S8, S11; `CA4-194` S13, S14; `CA4-196` S12.
     payload; compare `encode_layer2_definition` field by field except `stability`; first diff →
     `unsupported` at `/<field>`; else store stability (equal to default → delete key).
     Diff entry via `object_diff`.
-- MT4 Panel (`frontend/src`): Devices lists generated rules read-only; only stability editable;
-  save = `replace` with full `objects/get` definition. PENDING developer decision: how backend
-  marks generated objects + editable paths in `objects/list`/`objects/get`.
+- MT4 Query field (L8 §6.2, §13; CA4-203 S12). `adapters/ha/object_websocket.py::_objects`:
+  every item gets `editable_fields`. `fusion_rule` with id in active `generated_ids` (MT2, reach
+  it from `active`) → `["/stability"]`; everything else → `None`. Reactions → `None` (no
+  learner-origin Reaction in code; CA4-201 pointer
+  `/canonical_descriptor_configuration/guard_profile_id` belongs to I9). `objects/get` reuses
+  `_objects`, so both carry it. No id-prefix or `object_kind` check in the adapter.
+- MT5 Panel (`frontend/src`). `forms.js::isReadonlyField(path, currentKind, editableFields)`:
+  `editableFields` array and path not equal to / under any entry → read-only. Pass
+  `this._draft.current?.editable_fields` from `panel.js::_renderField`. Same check hides array
+  add/remove buttons and disables union `kind` selects on read-only paths. Save unchanged:
+  `savedEdit(current, 'replace', payload)` with the full definition (`savedPayload` →
+  `unwrap`). Remove button unchanged: staging answers `conflict`, shown by existing error path.
+  No reset button (default = `replace` with default value). Tests: `frontend/test/forms.test.js`
+  (keep existing `isReadonlyField` asserts), `tests/v3/adapters/ha` websocket test for S12.
 - Tests: S1 120→15 s; S2 add Sensor keeps 15 s; S3 change weight → `unsupported`; S4 add/remove →
   `conflict`; S5 stale fingerprint → rebase; S6 restore default deletes key; S7 last Sensor
   removed → override gone; S8 casa; S11 restart reads stored value. Archive regression: home
