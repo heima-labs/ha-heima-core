@@ -527,8 +527,8 @@ so they are built once, in the backend, in SUG-2.
 
 Out of these blocks, with the reason:
 - `extension_requirement` suggestions: Layer 7 extensions are not implemented.
-- CA4-199 derived learning instances and CA4-201 (learned-Reaction guard profile, spec not yet
-  written): Layer 3 has staging primitives only and an empty layer generation; both belong to I9.
+- CA4-199 derived learning instances and CA4-201 (learned-Reaction guard profile chosen at
+  acceptance, specified 2026-11-20): Layer 3 has staging primitives only and an empty layer generation; both belong to I9.
   Fact retention keeps at least 14 days per `fact_type` (L0 §4.3), so I9 learns from the history
   of the last 14 days at its start.
 
