@@ -249,10 +249,15 @@ class RoutineEvaluation:
     evaluation_reason_codes: tuple[str, ...]
     suppression_reason_codes: tuple[str, ...]
     failed_guard_capabilities: tuple[str, ...]
+    triggered: bool
 
 
 def evaluate_routine(
-    plan: RoutinePlan, snapshot: DecisionSnapshot, *, delayed_ready: bool = False
+    plan: RoutinePlan,
+    snapshot: DecisionSnapshot,
+    *,
+    delayed_ready: bool = False,
+    continuation: bool = False,
 ) -> RoutineEvaluation:
     """Read only the declared transition pair, casa guard and frozen authority."""
     authority = next(
@@ -271,6 +276,14 @@ def evaluate_routine(
         if current is None or not current.how.available:
             trigger = "missing"
         elif delayed_ready and current.value == "absent":
+            trigger = "matched"
+        else:
+            trigger = "unmatched"
+    elif continuation:
+        current = snapshot.semantic_claims.get(plan.trigger_key)
+        if current is None or not current.how.available:
+            trigger = "missing"
+        elif current.value == plan.trigger_to:
             trigger = "matched"
         else:
             trigger = "unmatched"
@@ -334,6 +347,7 @@ def evaluate_routine(
         reasons,
         suppressions,
         failed,
+        trigger == "matched",
     )
 
 

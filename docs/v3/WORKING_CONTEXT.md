@@ -37,35 +37,32 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-200-B2 complete (2026-11-23)
+## Current slice — CA4-202 complete (2026-11-23)
 
-Implementation base `2c1efc93`; planning HEAD `60b6dcfb` (later CA4-201/202/203
-do not change CA4-200). The S2 regression failed on the base at whole-layer restage.
-Bootstrap staging now lives in `runtime/bootstrap_composition.py`; per-Reaction
-restaging classifies rejection as breaking and unchanged-version plan drift as a
-mismatch. Mismatches publish a trimmed image without a write, hold a health cause
-and reject successor commits. Code-upgrade invalidations remain in memory.
+Implementation base `65039986`; planning HEAD `60b6dcfb` unchanged. CA4-202
+uses a pure process-local continuation owner. Immediate state-transition
+Reactions keep a vetoed activation ID, re-evaluate on guard change or trigger
+recovery, and retire at valid exit, non-Heima member edge, authority revocation
+or composition replacement. Delayed behavior is unchanged.
 
-Changed `__init__.py`, `adapters/ha/restart_composition.py`, health contract/projection,
-`runtime/bootstrap_{composition,reaction_restage}.py`, `startup_runtime.py`,
-`test_first_start_apply.py`, `test_session_websocket.py`, and `CA4_RECONCILIATION.md`.
-CA4-200 S1–S10 covered. Full gate: 5,736 passed, one opt-in home-copy skip; Ruff,
-mypy (327 files), economy, diff and CA4-200 coverage passed. C-08: focused mutmut
-checked 180 per-Reaction and 234 successor mutants; changed successor guard
-mutants killed or message-only. New tests killed selected per-Reaction survivors
-for multi-Reaction continuation, generation/name normalization and trimmed image.
-Remaining survivors are casts, unused defaults, or equivalent kind arguments;
-unchanged successor lines are outside C-08 scope. No spec gap, new approved
-implementation decision or deployment. Unrelated untracked files untouched.
+Changed `runtime/routine_decision.py`, new `runtime/routine_continuation.py`,
+`runtime/active_cycle_execution.py`, `adapters/ha/active_cycle.py`, four runtime
+test modules, and `CA4_RECONCILIATION.md`. Focused tests: 111 passed. Full gate:
+5,762 passed, one opt-in skip; Ruff format/check, mypy (328 files), economy and
+diff passed. Coverage is informational; S13 and S14 are exempt because no
+`occurrence` trigger or cover member exists. C-08: 54 focused mutants;
+53 killed (including one targeted rerun), one equivalent `pop` default.
+No spec gap or deployment. Unrelated `audit.json`, `audit_home.json`, and avatar
+kit remain untracked and untouched.
 
-Spec digest: L0 §4.7 mismatch excludes unchanged-version changed-plan Reactions
-in memory without write or invalidation; holds
-`stored_composition_restage_mismatch`, warns once with id and generation, rejects
-configuration commits, and clears on exact later bootstrap. A stored Reaction
-rejected by current staging is a system-actor breaking invalidation. L0 §10.1
-health episodes are per run. L5 §4.2 keeps generation and authority for semantic-only.
+Spec digest: L5 §5.1 CA4-202 keeps a one-shot activation open only after guard
+veto or unavailable required input while trigger value remains `to_value`.
+Changed guard input or trigger recovery re-evaluates with the same ID and all
+ordinary admission gates. Other admission results, revocation, replacement,
+valid exit, or non-Heima physical member edge retire it. Restart forgets it.
 
-Exact next action: start CA4-202 in a new session; no deployment.
+Exact next action: start CA4-194b under the user's two-slice instruction.
+No deployment.
 
 ## Previous slice — CA4-200-B1-r complete (2026-11-19)
 

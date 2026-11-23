@@ -78,6 +78,7 @@ from .routine_apply import (
     confirmed_target,
     prepare_routine_step,
 )
+from .routine_continuation import RoutineContinuationOwner
 from .routine_decision import (
     CommandLease,
     DecisionSnapshot,
@@ -105,6 +106,27 @@ from .target_lifecycle_event import emit_target_lifecycle
 from .timing import AtJobScheduler
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _keeps_continuation_open(
+    evaluation: RoutineEvaluation, admission: str, admission_codes: set[str]
+) -> bool:
+    return (
+        evaluation.triggered
+        and evaluation.mode == "automatic"
+        and (
+            evaluation.outcome == "guards_unsatisfied"
+            or (
+                evaluation.outcome == "abstained"
+                and "missing_required_input" in evaluation.suppression_reason_codes
+            )
+            or (
+                evaluation.outcome == "eligible"
+                and admission == "blocked"
+                and admission_codes == {"action_guard_active"}
+            )
+        )
+    )
 
 
 class ActiveCycleAuthorityPort(Protocol):
@@ -188,6 +210,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
     _casa_episodes: CasaTransitionEpisodeOwner | None
     _light_service: LightApplyPort | None
     _routine_delay: RoutineDelayOwner
+    _routine_continuation: RoutineContinuationOwner
     _decision_claims: dict[str, StaticStateClaim]
     _layer2_keys: tuple[FactIdentityKey, ...]
     _semantic_keys: tuple[FactIdentityKey, ...]
@@ -454,6 +477,7 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         self._routine_delay = RoutineDelayOwner(
             self._scheduler, self._clock.read_execution, self.request_cycle
         )
+        self._routine_continuation = RoutineContinuationOwner()
         self._casa_episodes = self._new_casa_episodes()
         self._initialize_fusion(config)
 
@@ -703,13 +727,13 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
                 reaction_id: (generation_id, mode)
                 for reaction_id, generation_id, mode in authority_view.active_modes
             }
-            self._routine_delay.retain_automatic(
-                frozenset(
-                    (reaction_id, generation_id)
-                    for reaction_id, (generation_id, mode) in modes.items()
-                    if mode == "automatic"
-                )
+            automatic_pairs = frozenset(
+                (reaction_id, generation_id)
+                for reaction_id, (generation_id, mode) in modes.items()
+                if mode == "automatic"
             )
+            self._routine_delay.retain_automatic(automatic_pairs)
+            self._routine_continuation.retain_automatic(automatic_pairs)
             for key, anchor in tuple(sorted(self._target_anchors.items())):
                 if modes.get(anchor.reaction_id) == (
                     anchor.configuration_generation_id,
@@ -776,6 +800,8 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             )
         if consumed:
             return
+        if edge.origin != "heima":
+            self._routine_continuation.retire_channel(key, self._routine_plans)
         manual_actor: ControlActor | None = None
         if edge.origin == "manual":
             if edge.origin_proof == "approved_physical_control":
@@ -1059,25 +1085,114 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             for plan in self._routine_plans
             if plan.delay_window is not None
         }
-        evaluations = tuple(
-            evaluate_routine(
-                plan, snapshot, delayed_ready=delayed.get(plan.reaction_id) is not None
+        evaluations: list[tuple[RoutineEvaluation, str | None]] = []
+        for plan in self._routine_plans:
+            continuation_id: str | None = None
+            signature: tuple[object, ...] | None = None
+            if plan.delay_window is None:
+                authority = next(
+                    (
+                        entry
+                        for entry in snapshot.reaction_authority_view.active_modes
+                        if entry[0] == plan.reaction_id
+                    ),
+                    None,
+                )
+                opened = (
+                    self._routine_continuation.get(plan.reaction_id, authority[1])
+                    if authority is not None
+                    else None
+                )
+                if opened is not None and authority is not None:
+                    generation_id = authority[1]
+                    current = snapshot.semantic_claims.get(plan.trigger_key)
+                    if current is not None and current.how.available:
+                        if current.value != plan.trigger_to:
+                            self._routine_continuation.retire(plan.reaction_id, generation_id)
+                        else:
+                            signature = self._continuation_signature(plan, snapshot)
+                            trigger_pair = next(
+                                (
+                                    pair
+                                    for pair in snapshot.state_transition_inputs
+                                    if pair.claim_key == plan.trigger_key
+                                ),
+                                None,
+                            )
+                            recovered = trigger_pair is not None and (
+                                trigger_pair.previous is None
+                                or not trigger_pair.previous.how.available
+                            )
+                            if signature != opened.signature or recovered:
+                                continuation_id = opened.activation_id
+            evaluation = evaluate_routine(
+                plan,
+                snapshot,
+                delayed_ready=delayed.get(plan.reaction_id) is not None,
+                continuation=continuation_id is not None,
             )
-            for plan in self._routine_plans
-        )
+            evaluations.append((evaluation, continuation_id))
         claims: dict[ChannelKey, int] = {}
-        for evaluation in evaluations:
-            if evaluation.outcome == "eligible" and evaluation.mode == "automatic":
+        for evaluation, continuation_id in evaluations:
+            opened = self._routine_continuation.get(
+                evaluation.plan.reaction_id, evaluation.configuration_generation_id
+            )
+            if (
+                evaluation.outcome == "eligible"
+                and evaluation.mode == "automatic"
+                and (opened is None or continuation_id is not None)
+            ):
                 for member in evaluation.plan.members:
                     key = member.actuator_id, member.controlled_channel
                     claims[key] = claims.get(key, 0) + 1
         conflicts = {key for key, count in claims.items() if count > 1}
         held_keys = {entry.key for entry in snapshot.hold_admission_view.entries}
-        for evaluation in evaluations:
+        for evaluation, continuation_id in evaluations:
             delayed_id = delayed.get(evaluation.plan.reaction_id)
-            activation_id, admission, admission_codes, failed_actions = self._admit_evaluation(
-                ctx, snapshot, evaluation, conflicts, held_keys, delayed_id
+            plan = evaluation.plan
+            opened = self._routine_continuation.get(
+                plan.reaction_id, evaluation.configuration_generation_id
             )
+            activation_id: str | None
+            admission: str
+            admission_codes: set[str]
+            failed_actions: tuple[str, ...]
+            if opened is not None and continuation_id is None:
+                activation_id, admission, admission_codes, failed_actions = (
+                    opened.activation_id,
+                    "not_reached",
+                    set(),
+                    (),
+                )
+            else:
+                activation_id, admission, admission_codes, failed_actions = self._admit_evaluation(
+                    ctx, snapshot, evaluation, conflicts, held_keys, continuation_id or delayed_id
+                )
+            if plan.delay_window is None:
+                keep_open = _keeps_continuation_open(evaluation, admission, admission_codes)
+                if keep_open:
+                    if activation_id is None:
+                        activation_id = sha256(
+                            canonical_json_bytes((plan.reaction_id, snapshot.snapshot_id))
+                        ).hexdigest()
+                    current_signature = self._continuation_signature(plan, snapshot)
+                    if opened is None:
+                        self._routine_continuation.open(
+                            plan.reaction_id,
+                            evaluation.configuration_generation_id,
+                            activation_id,
+                            current_signature,
+                        )
+                    else:
+                        self._routine_continuation.update_signature(
+                            plan.reaction_id,
+                            evaluation.configuration_generation_id,
+                            current_signature,
+                        )
+                elif opened is not None and continuation_id is not None:
+                    self._routine_continuation.retire(
+                        plan.reaction_id, evaluation.configuration_generation_id
+                    )
             self._record_evaluation(
                 ctx,
                 evaluation,
@@ -1157,6 +1272,22 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
             self._current_delay_permission(plan),
         )
 
+    def _continuation_signature(
+        self, plan: RoutinePlan, snapshot: DecisionSnapshot
+    ) -> tuple[object, ...]:
+        guard = snapshot.semantic_claims.get(plan.guard_key) if plan.guard_key is not None else None
+        dark = (
+            snapshot.current_layer2_facts.get(plan.ambient_dark_key)
+            if plan.ambient_dark_key is not None
+            else None
+        )
+        return (
+            guard.value if guard is not None else None,
+            guard.how.available if guard is not None else False,
+            dark.value if dark is not None else None,
+            dark.how.available if dark is not None else False,
+        )
+
     def _current_delay_permission(self, plan: RoutinePlan) -> bool:
         if plan.delay_window is None or plan.delay_permission_id is None or len(plan.members) != 1:
             return False
@@ -1190,13 +1321,13 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         evaluation: RoutineEvaluation,
         conflicts: set[ChannelKey],
         held_keys: set[ChannelKey],
-        delayed_action_id: str | None,
+        activation_id_override: str | None,
     ) -> tuple[str | None, str, set[str], tuple[str, ...]]:
 
         plan = evaluation.plan
         activation_id = (
-            delayed_action_id
-            if delayed_action_id is not None
+            activation_id_override
+            if activation_id_override is not None
             else (
                 sha256(canonical_json_bytes((plan.reaction_id, snapshot.snapshot_id))).hexdigest()
                 if evaluation.outcome == "eligible"

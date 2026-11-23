@@ -296,13 +296,15 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
             )
             terminals[key] = PendingTerminal(key, predecessor, terminal_loss_binding(key))
         self._pending_terminals = tuple(terminals.values())
-        self._routine_delay.cancel_reactions(
+        retired_reactions = (
             composition.replaced_reaction_ids
             | composition.removed_reaction_ids
             | layer5_invalidations(
                 composition.current_invalidated - self._preview.current_invalidated
             ).reactions
         )
+        self._routine_delay.cancel_reactions(retired_reactions)
+        self._routine_continuation.retire_reactions(retired_reactions)
         self._preview = composition
         self._pending_force_fusions = frozenset(
             rule.fusion_id

@@ -36,9 +36,11 @@ from custom_components.heima.v3.runtime.reaction_authority import (
     ReactionIdentity,
     freeze_reaction_authority,
 )
+from custom_components.heima.v3.runtime.routine_continuation import RoutineContinuationOwner
 from custom_components.heima.v3.runtime.routine_decision import (
     RoutineEvaluation,
     RoutineMember,
+    StateTransitionInput,
     load_routine_plans,
 )
 from tests.v3.adapters.ha.test_first_start_change_set import (
@@ -48,6 +50,131 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     stage_first_start_change_set,
 )
 from tests.v3.support.no_bus_control import NoBusControlIngress, call_service_event
+
+
+@pytest.mark.spec("CA4-202/S8")
+@pytest.mark.spec("CA4-202/S15")
+def test_open_activation_waits_for_trigger_recovery_then_reuses_id():
+    from custom_components.heima.v3.contracts.location import Location
+    from custom_components.heima.v3.runtime.routine_decision import RoutinePlan
+
+    room = Location("room", room_id="lab")
+    plan = RoutinePlan(
+        "routine",
+        "routine.actuation_bundle",
+        "1",
+        room,
+        "absent",
+        "present",
+        Location("casa"),
+        (RoutineMember("lamp", "on_off", True),),
+        "plan",
+    )
+
+    def fact(value, available=True):
+        return SimpleNamespace(
+            value=value,
+            how=SimpleNamespace(
+                available=available,
+                source=SimpleNamespace(configuration_fingerprint="same", route_fingerprint="same"),
+            ),
+        )
+
+    owner_state = RoutineContinuationOwner()
+    recorded = []
+    snapshots = (
+        (fact("absent"), fact("present"), fact("present"), fact("absent")),
+        (fact("present"), fact("present", False), fact("present", False), fact("absent")),
+        (fact("present", False), fact("present"), fact("present"), fact("absent")),
+        (fact("present"), fact("present"), fact("present"), fact("present")),
+    )
+    owner = SimpleNamespace(
+        _routine_plans=(plan,),
+        _routine_continuation=owner_state,
+        _continuation_signature=lambda plan, snapshot: (
+            snapshot.semantic_claims[plan.guard_key].value,
+            snapshot.semantic_claims[plan.guard_key].how.available,
+        ),
+        _record_evaluation=lambda ctx, evaluation, activation_id, admission, codes, failed: (
+            recorded.append((evaluation.outcome, activation_id, admission))
+        ),
+    )
+    owner._admit_evaluation = lambda ctx, snapshot, evaluation, conflicts, held, override: (
+        (override, "admitted", set(), ())
+        if evaluation.outcome == "eligible"
+        else (override, "not_reached", set(), ())
+    )
+    for index, (previous, current, trigger, guard) in enumerate(snapshots):
+        snapshot = SimpleNamespace(
+            snapshot_id=f"snapshot-{index}",
+            reaction_authority_view=SimpleNamespace(
+                active_modes=(("routine", "generation", "automatic"),)
+            ),
+            semantic_claims={plan.trigger_key: trigger, plan.guard_key: guard},
+            state_transition_inputs=(StateTransitionInput(plan.trigger_key, previous, current),),
+            hold_admission_view=SimpleNamespace(entries=()),
+        )
+        owner._decision_snapshot = lambda ctx, hold, snapshot=snapshot: snapshot
+        active_cycle_execution.ActiveCycleExecutionOwner._decision_phase(owner, None, None)
+    assert recorded[0][0] == "guards_unsatisfied"
+    assert recorded[0][1]
+    assert recorded[1][0] == "abstained"
+    assert recorded[1][2] == "not_reached"
+    assert recorded[2] == ("guards_unsatisfied", recorded[0][1], "not_reached")
+    assert recorded[3] == ("eligible", recorded[0][1], "admitted")
+    assert owner_state.get("routine", "generation") is None
+
+
+@pytest.mark.spec("CA4-202/S11")
+def test_notification_only_continuation_retires_without_admission(monkeypatch):
+    from custom_components.heima.v3.contracts.location import Location
+    from custom_components.heima.v3.runtime.routine_decision import RoutinePlan
+
+    plan = RoutinePlan(
+        "routine",
+        "routine.actuation_bundle",
+        "1",
+        Location("room", room_id="lab"),
+        "absent",
+        "present",
+        Location("casa"),
+        (RoutineMember("lamp", "on_off", True),),
+        "plan",
+    )
+    continuation = RoutineContinuationOwner()
+    continuation.open("routine", "generation", "activation", (False,))
+    snapshot = SimpleNamespace(
+        snapshot_id="snapshot",
+        reaction_authority_view=SimpleNamespace(
+            active_modes=(("routine", "generation", "notification_only"),)
+        ),
+        semantic_claims={
+            plan.trigger_key: SimpleNamespace(value="present", how=SimpleNamespace(available=True))
+        },
+        state_transition_inputs=(),
+        hold_admission_view=SimpleNamespace(entries=()),
+    )
+    recorded = []
+    owner = SimpleNamespace(
+        _routine_plans=(plan,),
+        _routine_continuation=continuation,
+        _decision_snapshot=lambda ctx, hold: snapshot,
+        _continuation_signature=lambda plan, snapshot: (True,),
+        _admit_evaluation=lambda *args: ("activation", "not_reached", set(), ()),
+        _record_evaluation=lambda ctx, evaluation, activation, admission, codes, failed: (
+            recorded.append((evaluation.mode, activation, admission))
+        ),
+    )
+    monkeypatch.setattr(
+        active_cycle_execution,
+        "evaluate_routine",
+        lambda plan, snapshot, *, delayed_ready=False, continuation=False: RoutineEvaluation(
+            plan, "generation", "notification_only", "snapshot", "eligible", (), (), (), True
+        ),
+    )
+    active_cycle_execution.ActiveCycleExecutionOwner._decision_phase(owner, None, None)
+    assert recorded == [("notification_only", "activation", "not_reached")]
+    assert continuation.get("routine", "generation") is None
 
 
 def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
@@ -70,7 +197,11 @@ def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
         delay_permission_id="light_state.power_off.room_vacancy_return_delay.v1",
     )
     snapshot = SimpleNamespace(
-        snapshot_id="snapshot", hold_admission_view=SimpleNamespace(entries=())
+        snapshot_id="snapshot",
+        hold_admission_view=SimpleNamespace(entries=()),
+        reaction_authority_view=SimpleNamespace(
+            active_modes=((entry.reaction_id, "generation-" + entry.reaction_id, "automatic"),)
+        ),
     )
     recorded = []
     owner = SimpleNamespace(
@@ -84,6 +215,8 @@ def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
         _apply=SimpleNamespace(has_pending=lambda key: False),
         _current_delay_permission=lambda plan: True,
         _routine_delay=SimpleNamespace(veto=lambda *args: None),
+        _routine_continuation=SimpleNamespace(get=lambda *args: None, open=lambda *args: None),
+        _continuation_signature=lambda plan, frozen: (),
         _delay_signature=lambda plan, frozen: (),
         _record_evaluation=lambda ctx, evaluation, activation, admission, codes, _: recorded.append(
             (evaluation.plan.reaction_id, admission, codes)
@@ -95,7 +228,7 @@ def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
     monkeypatch.setattr(
         active_cycle_execution,
         "evaluate_routine",
-        lambda plan, frozen, *, delayed_ready=False: RoutineEvaluation(
+        lambda plan, frozen, *, delayed_ready=False, continuation=False: RoutineEvaluation(
             plan,
             "generation-" + plan.reaction_id,
             "automatic",
@@ -104,6 +237,7 @@ def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
             (),
             (),
             (),
+            True,
         ),
     )
     active_cycle_execution.ActiveCycleExecutionOwner._decision_phase(owner, None, None)

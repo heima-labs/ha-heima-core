@@ -130,6 +130,27 @@ def snapshot(previous, current, guard, *, authority=True):
     )
 
 
+@pytest.mark.spec("CA4-202/S8")
+@pytest.mark.spec("CA4-202/S12")
+@pytest.mark.parametrize(
+    ("current", "available", "guard", "outcome", "triggered"),
+    [
+        ("present", True, "present", "eligible", True),
+        ("present", True, "absent", "guards_unsatisfied", True),
+        ("present", True, None, "abstained", True),
+        ("present", False, "present", "abstained", False),
+        ("absent", True, "present", "not_triggered", False),
+    ],
+)
+def test_continuation_uses_current_value_without_transition_pair(
+    current, available, guard, outcome, triggered
+):
+    frozen = snapshot(None, fact("absent"), fact(guard) if guard is not None else None)
+    frozen.semantic_claims[PLAN.trigger_key] = fact(current, available=available)
+    result = evaluate_routine(PLAN, frozen, continuation=True)
+    assert (result.outcome, result.triggered) == (outcome, triggered)
+
+
 @pytest.mark.parametrize(
     ("previous", "current", "guard", "outcome", "reasons", "suppressions", "failed"),
     [

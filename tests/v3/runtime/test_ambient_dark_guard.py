@@ -274,6 +274,145 @@ async def test_dark_room_entry_admits_daylight_blocks_and_own_light_does_not_rev
         await runtime.aclose()
 
 
+@pytest.mark.parametrize(
+    "interruption",
+    [
+        pytest.param(
+            None,
+            marks=(
+                pytest.mark.spec("CA4-202/S1"),
+                pytest.mark.spec("CA4-202/S2"),
+                pytest.mark.spec("CA4-202/S3"),
+                pytest.mark.spec("CA4-202/S6"),
+                pytest.mark.spec("CA4-202/S7"),
+            ),
+        ),
+        pytest.param("vacancy", marks=pytest.mark.spec("CA4-202/S4")),
+        pytest.param(
+            "manual", marks=(pytest.mark.spec("CA4-202/S5"), pytest.mark.spec("CA4-202/S16"))
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_daylight_entry_continues_once_at_dusk_with_same_activation(tmp_path, interruption):
+    runtime = await start_ha_runtime(tmp_path / "continuation.sqlite3")
+    states = _lux_states(living_lux=300)
+    for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+        states.get(entity_id).last_reported = datetime.now(UTC)
+    change_set = _dark_change_set()
+    from tests.v3.adapters.ha.test_first_start_change_set import (
+        stage_first_start_change_set,
+        stage_first_start_preview,
+    )
+
+    registry = stage_first_start_change_set(change_set, area_names={}, states=states)
+    preview = stage_first_start_preview(
+        registry, layer5_edits=decode_change_set(change_set).layer5_edits
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="continuation-install",
+        change_set_fingerprint="continuation-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    authority = await runtime.frozen_reaction_authority()
+    approved = freeze_reaction_authority(
+        tuple(
+            (
+                ReactionIdentity(reaction_id, generation_id, True),
+                ReactionAuthorityState("authorized", True, True, "resident"),
+            )
+            for reaction_id, generation_id, _ in authority.active_modes
+        ),
+        authority.layer5_generation_fingerprint,
+    )
+
+    async def approved_authority():
+        return approved
+
+    runtime.frozen_reaction_authority = approved_authority
+    calls = []
+
+    class Services:
+        async def async_call(
+            self, domain, service, data, *, blocking, return_response, context=None
+        ):
+            calls.append((domain, service, data))
+            states.get("light.lamp").state = "on" if service == "turn_on" else "off"
+
+    owner = HAActiveCycle(
+        SimpleNamespace(
+            states=states,
+            services=Services(),
+            loop=asyncio.get_running_loop(),
+            is_running=True,
+        ),
+        runtime,
+        runtime.active_composition,
+        control=NoBusControlIngress(),
+    )
+
+    async def cycle():
+        await owner.run_once()
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+
+    def decisions():
+        with connect(tmp_path / "continuation.sqlite3") as connection:
+            return [
+                json.loads(blob)["fact"]["value"]
+                for (blob,) in connection.execute("SELECT fact_bytes FROM cycle_facts_v1")
+                if json.loads(blob)["fact"]["fact_type"].startswith("reaction.decision.")
+            ]
+
+    try:
+        await cycle()
+        for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+            states.get(entity_id).state = "on"
+            states.get(entity_id).last_reported = datetime.now(UTC)
+        await cycle()
+        blocked = [d for d in decisions() if d["admission"] == "blocked"]
+        assert blocked[-1]["admission_suppression_codes"] == ["action_guard_active"]
+        activation_id = blocked[-1]["reaction_activation_id"]
+        assert activation_id
+        assert calls == []
+        await cycle()
+        assert calls == []
+        if interruption == "vacancy":
+            for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
+                states.get(entity_id).state = "off"
+                states.get(entity_id).last_reported = datetime.now(UTC)
+            await cycle()
+        elif interruption == "manual":
+            states.get("light.lamp").state = "on"
+            await cycle()
+            states.get("light.lamp").state = "off"
+            await cycle()
+        states.get("sensor.living_lux").state = "5"
+        states.get("sensor.living_lux").last_reported = datetime.now(UTC)
+        await cycle()
+        admitted = [d for d in decisions() if d["admission"] == "admitted"]
+        if interruption is not None:
+            assert admitted == []
+            assert calls == []
+            return
+        assert len(admitted) == 1
+        assert admitted[0]["reaction_activation_id"] == activation_id
+        assert calls == [("light", "turn_on", {"entity_id": "light.lamp"})]
+        states.get("sensor.living_lux").state = "300"
+        states.get("sensor.living_lux").last_reported = datetime.now(UTC)
+        await cycle()
+        states.get("sensor.living_lux").state = "5"
+        states.get("sensor.living_lux").last_reported = datetime.now(UTC)
+        await cycle()
+        assert len(calls) == 1
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
 @pytest.mark.spec("CA4-192/S1")
 @pytest.mark.spec("CA4-192/S2")
 @pytest.mark.spec("CA4-192/S3")
