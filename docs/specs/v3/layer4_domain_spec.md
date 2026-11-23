@@ -409,7 +409,10 @@ result; the resolver performs the only permitted translation across this boundar
 The indirect signal never overrides an available physical conclusion and never produces `absent`.
 `room_occupancy` adds no dwell, grace, or retained state: Layer 2's `occupancy.physical` fusion alone
 owns fast-on/slow-off temporal behavior. Its provenance identifies whether the semantic state came from
-physical fusion or the bounded indirect assist; the latter is never eligible as the model's own label.
+physical fusion, continued physical fusion, or the bounded indirect assist. A continued physical
+result (Layer 2 §5.3 step 3, `Provenance.evidence["continued"]=True`, CA4-204) resolves like any
+available physical result, so an unavailable Sensor does not interrupt `present`/`absent`; like the
+indirect assist, it is never eligible as the model's own label.
 
 **Core-generated occupancy definitions (CA4-196).** The core derives the occupancy resolver
 definitions at staging from the candidate Layer-2 generation; the administrator never authors one.
@@ -751,6 +754,8 @@ room; it cannot suppress urgent safety/security communication or establish an ac
 - `room_occupancy` accepts only `occupancy.room_present.indirect.v1` with
   `assertion="present"` and `confidence_kind="calibrated_probability"`; it still cannot override an
   available `occupancy.physical` result or produce `absent`.
+- A continued `occupancy.physical` result (CA4-204) resolves `present` or `absent` with the
+  continued physical route in its provenance, and is not eligible as a Layer-3 label.
 - The `relax` profile accepts only `activity.relax.indirect.v1` with matching room scope, unexpired
   `active` routine-affinity signal, and same-room `occupancy=present`. Tests reject media playback,
   sofa state, light level, clock time, low motion, or a Heima-originated ambience bundle as sole

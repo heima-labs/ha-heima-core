@@ -1045,7 +1045,8 @@ Both profiles use only completed, resolved room-occupancy facts whose own
 occupancy labels are eligible physical evidence under Layer 4 §9.1, and named typed context bindings at or
 before their anchor. The profile declares its reset boundary, finite horizon grid, censoring reasons,
 and a closed competing-event vocabulary. A missing/stale required context at the anchor rejects the sample. After a
-valid anchor, a missing/stale occupancy input, `available=False` interval,
+valid anchor, a missing/stale occupancy input, `available=False` interval, continued occupancy
+interval (Layer 4 §9.1, CA4-204),
 process interruption, or the end of the retained complete observation span
 right-censors at Layer 0 §4.4's first incomplete instant (or the end of
 complete history).

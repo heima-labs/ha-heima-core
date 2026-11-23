@@ -179,7 +179,10 @@ result, additionally obeys Layer 1's numeric domain (Layer 1 §3), so an integer
   `casa`, declares a non-empty
   `physical_evidence_admission` and `correlation_group`; the suffix equals that Sensor's stable
   `sensor_id`. Every other Sensor leaves both fields `None`. These are explicit per-reading choices:
-  no HA device class, entity category, or `reliability` value supplies an implicit default. A
+  no HA device class, entity category, or `reliability` value supplies an implicit default.
+  Such a Sensor may also declare `physical_evidence_vacancy` (CA4-204): `None` stages as
+  `"required"`; `"sufficient"` is an explicit per-reading choice that no HA device class, entity
+  category, admission or `reliability` value implies. Every other Sensor leaves it `None`. A
   person-evidence `<kind>` is valid only when the registered interpretation maps an explicit person
   classification; generic movement, unknown-object, and another object classification are not
   person evidence.
@@ -226,11 +229,12 @@ result, additionally obeys Layer 1's numeric domain (Layer 1 §3), so an integer
   §5.3; every other formula's configuration follows the one rule of §5.3 (`configuration=None`
   unless its own core registration declares another closed compiled type). The physical-evidence
   formula's
-  bindings contain every input index exactly once, in `[0, len(inputs))`; both weights are finite,
-  `true_weight > 0`, `false_weight >= 0`, and a `required_for_false` binding has
-  `false_weight > 0`. `true_threshold` is in `(0, sum(true_weight)]` and `false_threshold` is in
+  bindings contain every input index except the room shape's self input (§5.3) exactly once, in
+  `[0, len(inputs))`; both weights are finite,
+  `true_weight > 0`, `false_weight >= 0`, and a `required_for_false` binding or a binding whose
+  input resolves to `vacancy="sufficient"` has `false_weight > 0`. `true_threshold` is in `(0, sum(true_weight)]` and `false_threshold` is in
   `(0, sum(false_weight)]` across the bindings. Bindings resolved to the same `correlation_group`
-  have the same role, admission, weights, and `required_for_false` setting, so one group has one
+  have the same role, admission, vacancy, weights, and `required_for_false` setting, so one group has one
   unambiguous effective vote profile. When the owning rule's effective true dwell is zero, every solely
   `corroborating` group's maximum possible true contribution is strictly below `true_threshold`; it
   therefore needs another independent group. A corroborating group may reach the threshold alone
@@ -286,7 +290,8 @@ FusionRule inputs/strategy/formula configuration/stability, a Zone membership ch
 scope or coverage, and a changed resolved formula `(formula_id, implementation_version)` or resolved formula plan.
 A `FormulaStrategy` rule's execution fingerprint includes the canonical form of its
 `ResolvedFormulaPlan`, which records everything its validator read (an input Sensor's
-`physical_evidence_admission` and `correlation_group`, a Topology fingerprint): changing those staged
+`physical_evidence_admission`, `physical_evidence_vacancy` and `correlation_group`, a Topology
+fingerprint): changing those staged
 values impacts the rule even when the source Sensor's own fingerprint is unchanged (CA4-162). Every
 FusionRule dependent of an impacted producer is then impacted transitively through current-cycle
 `FactRef`s. Validated prior-cycle self-memory has no cross-producer dependent edge; the impacted rule's
@@ -369,13 +374,19 @@ rules.
 
 - **Inputs, in canonical order.** Every `occupancy.evidence.<kind>.<sensor_id>` Sensor registered at
   that Room, in `sensor_id` order, with its registered admission and correlation group. A Room
-  without such a Sensor has no rule and no `occupancy.physical` claim. No input is `previous_cycle`.
+  without such a Sensor has no rule and no `occupancy.physical` claim. The last input is the rule's
+  own previous-cycle self input `FactRef("occupancy.physical", <room>, previous_cycle=True)` (§5.8,
+  CA4-204); it has no binding and no other input is `previous_cycle`.
 - **Formula and bindings.** The rule has `fusion_id` `room_occupancy.<room_id>` and uses
   `physical_evidence.weighted_evidence` in its room shape (§5.3) with `true_threshold=1`. An
   `immediate` Sensor is `primary` with `true_weight=1`; a `corroborating` Sensor is `supporting` with
   `true_weight=0.5`, so two independent corroborating groups confirm and one cannot. Every binding
-  has `false_weight=1` and `required_for_false=true`, so the room reads empty only when every
-  evidence group reads empty. `false_threshold` is the sum, over correlation groups, of the lowest
+  has `false_weight=1` and `required_for_false=true`, so without a `sufficient` group the room reads
+  empty only when every evidence group reads empty. A group's vacancy is its Sensors'
+  `physical_evidence_vacancy` (CA4-204): one available `False` from a `sufficient` group makes the
+  room empty when no group reads `True` and none is conflicted (§5.3 step 2), also while another
+  group is unavailable. A Sensor that detects a still person (for example an mmWave presence sensor)
+  may be `sufficient`; a PIR, which misses one, stays `required`. `false_threshold` is the sum, over correlation groups, of the lowest
   `reliability` among the group's Sensors, capped at `1`: a group's `False` vote carries at least
   that confidence (§5.3), so the threshold is reached exactly when every group votes `False`, also
   with a Sensor whose `reliability` is below `1`.
@@ -383,6 +394,15 @@ rules.
   occupancy default (§4). The administrator may edit this `stability` on the generated rule and
   nothing else; a commit that changes the inputs keeps the edited `stability`. The edit is a
   `replace` of the generated rule (Layer 8 §6.2 "Core-generated objects", CA4-203).
+- **Continuation (CA4-204).** When the available evidence neither confirms nor clears the room (a
+  group is unavailable, or a vote below the thresholds disagrees, for example a corroborating
+  `True` against a `sufficient` `False`), the rule keeps its previous committed value, marked
+  continued (§5.3 step 3). An unavailable Sensor therefore never erases what the room knew, and the
+  next confirmed change remains an observable transition for Layer 5 `state_transition`. A continued
+  value equals the committed one, so it arms no dwell. A conflicted group, or no available evidence
+  group, still yields `available=False`; without an available previous value (the first cycle, an
+  unclean restart, §5.8) the result stays `available=False` until the evidence concludes. A
+  continued result is never a learning label (Layer 4 §9.1, Layer 3 §4.4.1).
 - **No confirming input.** The core generates the rule only when its derived true weights sum to at
   least `true_threshold` (§2.4) and its `false_threshold` is positive: at least one `immediate` Sensor
   or two independent corroborating groups, and at least one Sensor with positive `reliability`.
@@ -394,6 +414,22 @@ rules.
   changes it; adding the first confirming Sensor adds a producer, removing the last one removes it
   (Layer 4 §4.2 terminal fact). Its facts carry `FactSource(kind="analyzer",
   source_id="room_occupancy.<room_id>", ...)` like every `FusionRule` output.
+
+#### 2.6.2 Evidence Sensor health diagnostics (CA4-204)
+
+For every `occupancy.evidence.<kind>.<sensor_id>` Sensor, Layer 2 exposes two read-only
+diagnostic ratios over the retained complete observation span of Layer 0 §4.4, computed on demand
+in the slow path, never in a cycle:
+
+- **Unavailable share:** the time the Sensor's fact was `available=False`, divided by the span.
+- **Disagreement share:** the time its available value differed from the available
+  `occupancy.physical` of its Location (the Room rule, or the casa rule for a casa Sensor),
+  divided by the time both were available. A Sensor that always contradicts its room, such as a
+  stuck reading, has a high share.
+
+The Room rule additionally exposes its continued share: the time its committed value was
+continued (§5.3 step 3), divided by its available time. The ratios carry no threshold, alarm or
+time window of their own and change no fact, rule or decision; Layer 8 §14 shows them.
 
 ### 2.7 Presentation names
 
@@ -534,12 +570,16 @@ rejected (`conflict`), and the `fusion_id` `casa_occupancy` is reserved for the 
   available input reads empty. A Room input is `primary` with `true_weight=1`; the core assigns it
   `admission="immediate"` and the correlation group `room:<room_id>`, because the Room's own fusion
   has already applied its Sensors' admission and correlation. A casa evidence Sensor keeps its
-  registered admission and correlation group: `primary` with `true_weight=1` when `immediate`,
+  registered admission, vacancy and correlation group: `primary` with `true_weight=1` when
+  `immediate`,
   `supporting` with `true_weight=0.5` when `corroborating`, so two independent corroborating
   groups confirm and one cannot. Person evidence is `supporting` with
   `true_weight=1/(2*P+1)` for `P` person inputs: all phones together stay strictly below `0.5`, so
   they never help reach the true threshold, not even with one corroborating casa Sensor. They only
-  keep the house from reading empty, and the rule needs no true confirmation dwell.
+  keep the house from reading empty, and the rule needs no true confirmation dwell. Room and person
+  inputs have vacancy `required`; a `sufficient` casa evidence Sensor's `False` makes the house
+  empty when no input reads `True` and none is conflicted (§5.3 step 2, CA4-204). The casa shape has
+  no continuation: its Room inputs already continue (§2.6.1).
 - **Stability.** Default `Stability(to_true=None, to_false=None,
   unavailable_grace=Window(seconds=300))`. Room inputs are already stabilized by their own rules,
   so a second dwell would only add to theirs (§5.6). The administrator may edit
@@ -721,6 +761,7 @@ class CalendarWindowReadBinding:
 
 ReadBinding = StateReadBinding | AttributeReadBinding | CalendarWindowReadBinding
 PhysicalEvidenceAdmission = Literal["immediate", "corroborating"]
+PhysicalEvidenceVacancy = Literal["required", "sufficient"]  # CA4-204
 
 @dataclass(frozen=True)
 class UnitConversionRef:
@@ -781,6 +822,12 @@ class Sensor:
                                      # primary positive input; "corroborating" may contribute only
                                      # through a configured quorum or confirmation path. There is no
                                      # implicit upgrade based on HA device class or reliability.
+    physical_evidence_vacancy: PhysicalEvidenceVacancy | None = None
+                                     # Only for occupancy.evidence.*.* paths (CA4-204); None
+                                     # stages as "required". "sufficient" asserts that one
+                                     # available False of this reading may establish an empty
+                                     # Location on its own (§5.3 step 2); "required" needs every
+                                     # evidence group to read False. Never implied.
     recovery_observation: Literal["none", "observed", "power_evidence"] = "none"
                                      # membership in Layer 0's RecoveryObservationSet (Layer 0 §7.1);
                                      # "power_evidence" requires a boolean state Sensor at casa
@@ -855,7 +902,8 @@ whose person classification can be confused with moving equipment is registered 
 `immediate`, unless an administrator deliberately accepts that risk for the specific logical reading.
 
 `reliability` reports confidence in one observation; admission controls whether that observation may
-be sufficient to establish a positive physical conclusion; correlation controls whether two readings
+be sufficient to establish a positive physical conclusion; vacancy controls whether its `False` may
+be sufficient to establish an empty one (CA4-204); correlation controls whether two readings
 may accumulate as independent evidence. These are deliberately separate axes. Two sibling entities
 or pipelines from one camera, bridge, or physical detector use the same `correlation_group`, even when
 their `sensor_id`s and fact types differ. A single independent sensor may use its own stable group id.
@@ -1099,7 +1147,8 @@ linked to the entity's HA area, or else to its device's area; `<kind>` is `motio
 interpretation maps `on` to `True` and `off` to `False`; `correlation_group` is
 `device:<device_id>` when the entity has a device, else `sensor:<sensor_id>`. Its
 `required_admin_decisions` are the Room, the `<kind>` and `physical_evidence_admission`; admission
-is never prefilled (§2.4). An entity that is already a Sensor's readable signal path yields no
+is never prefilled (§2.4). The candidate leaves `physical_evidence_vacancy` unset (`required`);
+`sufficient` is never prefilled (CA4-204). An entity that is already a Sensor's readable signal path yields no
 candidate. Each candidate slot and the occupancy evidence candidate are also purpose templates of
 the Sensor form (Layer 8 §6.6, CA4-198): the same prefill, starting from a template instead of an
 entity.
@@ -1671,6 +1720,9 @@ class CategoricalFormulaResult:
     value: EvidenceValue
     support: float
     total: float
+    continued: bool = False  # CA4-204: True only for the physical-evidence room shape's
+                             # continuation (step 3); Layer 2 records it as
+                             # Provenance.evidence["continued"] = True
 
 @dataclass(frozen=True)
 class InheritedFormulaResult:
@@ -1686,6 +1738,7 @@ class StagedFormulaInput:                # read-only staged facts about one Fusi
     producer_kind: Literal["sensor", "fusion", "core", "extension"]
     producer_id: str
     physical_evidence_admission: PhysicalEvidenceAdmission | None  # a Sensor's evidence profile only
+    physical_evidence_vacancy: PhysicalEvidenceVacancy | None      # a Sensor's evidence profile only
     correlation_group: str | None                                   # a Sensor's evidence profile only
 
 # FrozenTopologyView: the candidate Topology, frozen for staging. Closed reads only: an opening by
@@ -1937,8 +1990,8 @@ This registered core formula has `confidence_mode="categorical"`, `min_inputs=1`
 configuration JSON object with exactly `bindings`, `true_threshold`, and `false_threshold`. Each
 `bindings` entry has exactly `input_index`, `role`, `true_weight`, `false_weight`, and
 `required_for_false`. Its `compile_configuration` validates this JSON and builds the internal typed
-`PhysicalEvidenceWeightedConfig`. `validate_binding` then resolves `admission` and
-`correlation_group` from the corresponding `StagedFormulaInput` (CA4-162) into a
+`PhysicalEvidenceWeightedConfig`. `validate_binding` then resolves `admission`, `vacancy` and
+`correlation_group` from the corresponding `StagedFormulaInput` (CA4-162, CA4-204) into a
 `ResolvedPhysicalEvidencePlan`, which enters the rule's execution fingerprint (§2.5).
 Neither step nor `compute` consumes raw JSON. The admin therefore assigns a source's quality profile
 once, in its Sensor registration, instead of copying it into every fusion that uses the source.
@@ -1950,7 +2003,10 @@ core-generated rules of §2.6.1 (CA4-196): it produces `occupancy.physical` at a
 `occupancy.physical` at `casa` from Room `occupancy.physical` inputs, casa
 `occupancy.evidence.<kind>.<sensor_id>` inputs and core person evidence. For a Room
 `occupancy.physical` input, the core supplies `admission="immediate"` and the correlation group
-`room:<room_id>` in place of a Sensor profile. It permits no `previous_cycle=True` input. Every referenced Sensor has the required evidence profile from §2.4,
+`room:<room_id>` in place of a Sensor profile; a Room input and a person input resolve
+`vacancy="required"`. The room shape requires exactly one `previous_cycle=True` input, its own
+self input (§5.8), as the last input and without a binding (CA4-204); the casa aggregate shape
+permits none. Every referenced Sensor has the required evidence profile from §2.4,
 and the one-to-one configuration binding/index contract is verified during staging. `<kind>` remains
 opaque: a new normalized evidence kind needs a Sensor binding, not a formula-code change.
 
@@ -1969,23 +2025,33 @@ role, admission, and required-for-false setting. A `True` contributes `true_weig
 
 1. `value=True` when at least one available, non-conflicted `primary` input with
    `admission="immediate"` is `True`, or `true_score >= true_threshold`.
-2. `value=False` only when step 1 did not apply, every `required_for_false` group is represented by an
-   available non-conflicted `False` vote, and `false_score >= false_threshold`.
-3. `None` in every other case, producing `available=False`.
+2. `value=False` only when step 1 did not apply, no retained group vote is `True`, no group is
+   conflicted, and either a group with `vacancy="sufficient"` votes `False` (the vacancy shortcut,
+   CA4-204), or every `required_for_false` group is represented by an available non-conflicted
+   `False` vote and `false_score >= false_threshold`. In both shapes every binding is required for
+   false, so the two added conditions change nothing for the second path.
+3. Room shape only (CA4-204): when steps 1 and 2 did not apply, no group is conflicted, at least one
+   group vote is retained, and the self input is available, the value of the self input with
+   `continued=True`.
+4. `None` in every other case, producing `available=False`.
 
 `primary` describes the configured fusion role, while `admission` constrains what the Sensor is ever
 allowed to do: a `corroborating` source may be a weighted supporting vote but can never take the
 immediate-primary shortcut. Staging additionally prevents a single corroborating group from meeting
 an instant true threshold; it must have either an independent quorum or the rule's positive true
 confirmation dwell. For a `True` result, categorical `support` is `true_score`; for `False`, it is
-`false_score`. In both cases categorical `total` is the sum of the configured
+`false_score`, also through the vacancy shortcut. For a continued result, `support` is the score
+of the retained votes in the continued direction (`true_score` when continuing `True`,
+`false_score` when continuing `False`), so a continuation without an agreeing vote has confidence
+zero. In both cases categorical `total` is the sum of the configured
 directional weights of every retained, non-conflicted group vote **before**
 multiplication by that group's selected fact confidence: use `true_weight` for
 a `True` vote and `false_weight` for a `False` vote. The selected group's
 confidence must be finite and in `[0, 1]`, so `0 <= support <= total` even
 when weights exceed 1. A produced `True` always has `total > 0`, including
 the immediate-primary case with confidence zero; a produced `False` reaches
-a positive `false_threshold` and therefore also has `total > 0`. The formula
+a positive `false_threshold` or retains a `sufficient` vote with `false_weight > 0`, and a
+continued result retains at least one vote with a positive weight, so both also have `total > 0`. The formula
 calls Layer 1's categorical confidence only after these conditions hold.
 For example, a sole immediate primary with `true_weight=2` and confidence
 `0.2` produces `True` with `support=0.4`, `total=2`, confidence `0.2`;
@@ -1995,7 +2061,8 @@ first case to `support=0.4`, `total=3`, confidence `0.4/3` when the immediate
 primary still selects `True`. Two correlated same-direction inputs yield
 only the selected group's one weight in `total`; contradictory observations
 in one group yield no vote. An unavailable input contributes neither
-fabricated evidence nor a fake `False`. The formula has no dwell or retained state: `FusionRule.stability` remains the sole owner of
+fabricated evidence nor a fake `False`. The formula has no dwell and no hidden retained state; its
+only memory is the room shape's explicit self input (§5.8, CA4-204): `FusionRule.stability` remains the sole owner of
 delayed exit and of the separate cross-strategy unavailable-grace policy (§5.2).
 
 **Fast/confirmed use of one fusion.** When a physical conclusion has both
@@ -2703,7 +2770,8 @@ this layer.
 - Formula staging access (CA4-162): the physical-evidence validator reads each input's admission and
   correlation group only from its `StagedFormulaInput`, and the solar validator reads its opening only
   from the `FrozenTopologyView`; neither can query the registry. Changing a source Sensor's
-  `physical_evidence_admission` from `corroborating` to `immediate`, or its `correlation_group`,
+  `physical_evidence_admission` from `corroborating` to `immediate`, its
+  `physical_evidence_vacancy`, or its `correlation_group`,
   changes the physical-evidence rule's execution fingerprint and impacts it (force-write,
   `previous_cycle` reset) and its consumers; changing an opening's orientation impacts the solar
   rule. An unrelated Sensor or opening change leaves both fingerprints unchanged. Restaging identical
@@ -2891,11 +2959,24 @@ this layer.
 - Core-generated room occupancy (CA4-196): one `immediate` evidence Sensor makes the Room's
   `occupancy.physical` `True` in the same cycle; the Room reads `False` only when every evidence
   group reads `False`, after the 120 s default exit dwell, also when a Sensor's `reliability` is below
-  `1`; an unavailable group keeps the Room from reading `False`; one corroborating Sensor alone yields
+  `1`; an unavailable `required` group keeps the Room from reading `False`; one corroborating Sensor alone yields
   no rule and a diagnostic, two independent ones generate it; two Sensors in one correlation group
   count once; an administrator-authored room `occupancy.physical` rule or a `fusion_id` starting with
   `room_occupancy.` is rejected; adding an evidence Sensor changes the generated fingerprint and keeps
   an edited `stability`; a Room without a confirming rule is not a casa input.
+- Unreliable evidence (CA4-204): with an `immediate`/`sufficient` mmWave and a `corroborating`
+  camera, the camera unavailable and the mmWave `False` make the Room `False` after the exit dwell,
+  and a later mmWave `True` is an available `False -> True` transition; the camera `True` with the
+  mmWave `False` keeps a committed `True` (continued, no exit dwell armed) and keeps a committed
+  `False`; with only `required` groups, one unavailable group continues the committed value; a
+  conflicted group, every group unavailable, or no previous value (first cycle, unclean restart)
+  yields `available=False`; a continued result has `continued=True`, `Provenance.evidence
+  ["continued"]=True` and the confidence of its agreeing votes, zero without one; a `sufficient`
+  casa Sensor `False` with every Room `False` and no phone `home` makes casa `False`, and one Room
+  `True` or one phone `home` prevents it; `physical_evidence_vacancy` on a non-evidence Sensor is
+  rejected and `None` stages as `required`; the room shape without its self input, or with it
+  bound, is rejected; the health diagnostics report the unavailable, disagreement and continued
+  shares of §2.6.2 and change no fact.
   A new evidence sensor is added through a binding with no formula-code change. A low-confidence sole
   immediate primary source produces `True` with correspondingly low categorical confidence (§5.3).
   Numerical fixtures prove `true_weight=2, confidence=0.2` yields `0.2`,

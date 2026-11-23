@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-203 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-204 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -18,7 +18,8 @@ switch catalog row and Actuator suggestions to the `Actuator` entry; CA4-198 add
 to the Layer 8 entry; CA4-199 adds core-derived learning instances to the Layer 3 entry; CA4-200 is a Layer 0 §4.7
 bootstrap rule and health cause and needs no map change; CA4-201 is a Layer 5 §4.1 acceptance rule and needs no map change; CA4-202 is a Layer 5
 §5.1 activation rule and needs no map change; CA4-203 is a Layer 8 §6.2 edit-encoding rule and
-needs no map change).
+needs no map change; CA4-204 adds room occupancy continuation and evidence Sensor health to the
+`Room` entry).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -356,7 +357,9 @@ and 8 KiB; invalid value rejects, invalid evidence is dropped with a diagnostic 
 **Key types and registries.**
 
 - `Room` registry (floor, enclosure; area link is metadata) [L2-ROOM-REGISTRY]; the core-generated
-  room occupancy rule over the Room's evidence Sensors [L2-ROOM-OCCUPANCY]; presentation names
+  room occupancy rule over the Room's evidence Sensors [L2-ROOM-OCCUPANCY], which continues its
+  value through unavailable or sub-threshold evidence; evidence Sensor health diagnostics
+  [L2-EVIDENCE-HEALTH]; presentation names
   outside fingerprints [L2-PRESENTATION-NAMES] (L2 §2.6–§2.7).
 - `Person` (resident or guest, HA user link) [L2-PERSONS]; per-person evidence and the
   `presence.household` fusion [L2-HOUSEHOLD-PRESENCE]; the core-generated casa occupancy rule over

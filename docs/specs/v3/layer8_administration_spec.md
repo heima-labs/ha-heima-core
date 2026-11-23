@@ -553,7 +553,8 @@ class FormSchema:
 ```
 
 - **Choices.** A field whose owning type is a closed vocabulary is a `choice`, never free text:
-  a `Literal` of the owning dataclass (`physical_evidence_admission`, `recovery_observation`,
+  a `Literal` of the owning dataclass (`physical_evidence_admission`, `physical_evidence_vacancy`,
+  `recovery_observation`,
   `power_recovery_policy`, `hold_scope`, `enclosure`, `household_role`, `Location.scope`); a closed
   core registry (channel catalog rows, Layer 2 §6.1; registered formulas, Layer 2 §5.3;
   semantic resolver kinds, Layer 4 §4.1); and a reference to a Heima object (`room_id`, `zone_id`,
@@ -1238,7 +1239,8 @@ and each layer's own): timing, observation continuity, recovery, holds (no manua
 retry queue, committed-state observers, generation and impact history, learning and artifact state,
 extension instances (runtime state, failures, cost, class share, deferrals; Layer 7 §8, Layer 3
 §5.3.1) with the health-baseline age and forced calibration windows (Layer 3 §5.3.2),
-notification delivery. It also shows Layer 8's own counters: rejected commands by reason, preview
+notification delivery, and the evidence Sensor health ratios with each Room's continued share
+(Layer 2 §2.6.2, CA4-204). It also shows Layer 8's own counters: rejected commands by reason, preview
 and apply outcomes, rebases and conflicts, published entities and their availability.
 
 ### 14.1 Downloadable diagnostics (CA4-115)
@@ -1326,7 +1328,8 @@ developer or a script.
 - Form presentation (CA4-198): the new-Sensor form offers the occupancy evidence template;
   choosing it filters the entity picker to `binary_sensor` with device class `motion`, `occupancy`
   or `presence`; choosing an entity fills the same values as its suggestion; admission is a visible,
-  empty, mandatory choice; `reliability`, `correlation_group` and `recovery_observation` sit filled
+  empty, mandatory choice; vacancy (`physical_evidence_vacancy`, CA4-204) is a visible choice
+  filled with `required`; `reliability`, `correlation_group` and `recovery_observation` sit filled
   in the closed Advanced section; a stale value outside `choices` is rejected by staging next to its
   field and opens Advanced when the field is there. The Person form picks an HA person and fills
   `ha_user_id`. The Actuator channel is one choice per catalog row. No form shows free text for a
