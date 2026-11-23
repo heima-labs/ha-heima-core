@@ -5,7 +5,7 @@ from typing import cast
 
 from ..storage.decode_layer2_actuator import decode_layer2_actuator_definitions
 from ..storage.decode_layer2_context import decode_layer2_context_definitions
-from ..storage.decode_layer2_fusion import decode_layer2_fusions
+from ..storage.decode_layer2_fusion import decode_layer2_fusions, decode_layer2_generated_stability
 from ..storage.decode_layer2_sensor_inventory import decode_layer2_sensor_inventory
 from ..storage.decode_layer2_spatial import decode_layer2_spatial_definitions
 from ..storage.layer2_definition_archive import read_layer2_definition_archive
@@ -21,6 +21,7 @@ from .change_set_staging import (
     room_from_edit,
 )
 from .core_formula_bootstrap import build_initial_core_unit_registry
+from .fusion_staging import Stability, generated_stability_default, is_core_generated_fusion_id
 from .layer2_definition_json import encode_layer2_definition
 from .layer5_definition_json import encode_layer5_definition
 from .object_definition_fingerprint import object_definition_fingerprint
@@ -96,6 +97,7 @@ def decode_successor_change_set(
         },
     )
     fusions = decode_layer2_fusions(archive)
+    generated_stability = decode_layer2_generated_stability(archive)
     actuators = decode_layer2_actuator_definitions(archive)
     rooms_by_id = {room.room_id: room for room in spatial.rooms}
     sensors_by_id = {sensor.sensor_id: sensor for sensor in sensors.sensors}
@@ -156,6 +158,55 @@ def decode_successor_change_set(
                 "unsupported", "/operation", "Only a Reaction supports rename"
             ).bind_edit(raw)
         keys.append((layer, kind, object_id))
+        if (
+            layer == "layer2"
+            and kind == "fusion_rule"
+            and (
+                object_id in active.registry.generated_ids
+                or operation == "add"
+                and is_core_generated_fusion_id(object_id)
+            )
+        ):
+            if operation == "add":
+                raise StagingFailure(
+                    "conflict", "/fusion_id", "Core-generated rule id is reserved"
+                ).bind_edit(raw)
+            if operation == "remove":
+                raise StagingFailure(
+                    "conflict", None, "Core-generated rule cannot be removed"
+                ).bind_edit(raw)
+            previous_generated = active.registry.fusions.by_id[object_id]
+            if raw["expected_fingerprint"] != object_definition_fingerprint(
+                "fusion_rule", previous_generated
+            ):
+                raise StagingFailure(
+                    "conflict",
+                    "/expected_fingerprint",
+                    "Successor edit has a stale object fingerprint",
+                ).bind_edit(raw)
+            try:
+                replacement_generated = _physical_fusion(raw["payload"])
+            except StagingFailure as failure:
+                raise failure.bind_edit(raw) from failure
+            before_generated = encode_layer2_definition("fusion_rule", previous_generated)
+            after_generated = encode_layer2_definition("fusion_rule", replacement_generated)
+            for field in before_generated:
+                if field != "stability" and before_generated[field] != after_generated[field]:
+                    raise StagingFailure(
+                        "unsupported", "/" + field, "Only generated rule stability is editable"
+                    ).bind_edit(raw)
+            if not isinstance(replacement_generated.stability, Stability):
+                raise StagingFailure(
+                    "unsupported", "/stability", "Generated rule needs Stability"
+                ).bind_edit(raw)
+            if replacement_generated.stability == generated_stability_default(object_id):
+                generated_stability.pop(object_id, None)
+            else:
+                generated_stability[object_id] = replacement_generated.stability
+            changes.append(
+                object_diff(layer, kind, object_id, operation, before_generated, after_generated)
+            )
+            continue
         if layer5_add:
             if operation not in (
                 ("add", "replace", "rename", "remove")
@@ -324,6 +375,7 @@ def decode_successor_change_set(
         tuple(actuators_by_id.values()),
         context.calendar_sources,
         context.guest_stay_defaults,
+        generated_stability,
     )
     digest = fingerprint_change_set(change_set)
     return DecodedChangeSet(

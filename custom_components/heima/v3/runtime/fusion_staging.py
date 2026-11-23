@@ -251,6 +251,7 @@ class StagedFormulaPlan:
 @dataclass(frozen=True, slots=True, init=False)
 class FusionCandidate:
     rules: tuple[FusionRule, ...]
+    generated_ids: frozenset[str]
     evaluation_order: tuple[str, ...]
     recompute_order_by_id: Mapping[str, tuple[str, ...]]
     by_id: Mapping[str, FusionRule]
@@ -560,7 +561,9 @@ def _recompute_orders(
 
 
 def _derive_room_occupancy(
-    sensors: SensorCandidate, rooms: StagedRoomInventory
+    sensors: SensorCandidate,
+    rooms: StagedRoomInventory,
+    generated_stability: Mapping[str, Stability] | None = None,
 ) -> tuple[tuple[FusionRule, ...], tuple[str, ...]]:
     """Derive each Room producer from its registered evidence Sensors."""
     generated: list[FusionRule] = []
@@ -618,10 +621,32 @@ def _derive_room_occupancy(
                 ),
                 "occupancy.physical",
                 where,
-                Stability(to_false=Window(120)),
+                (generated_stability or {}).get(
+                    f"room_occupancy.{room.room_id}",
+                    generated_stability_default(f"room_occupancy.{room.room_id}"),
+                ),
             )
         )
     return tuple(generated), tuple(diagnostics)
+
+
+def generated_stability_default(fusion_id: str) -> Stability:
+    """Return the derivation-owned default for an existing generated rule."""
+    if fusion_id.startswith("room_occupancy."):
+        return Stability(to_false=Window(120))
+    if fusion_id == "casa_occupancy":
+        return Stability(unavailable_grace=Window(300))
+    if fusion_id == "presence.household":
+        return Stability(Window(120), Window(600), Window(300))
+    raise ValueError("Rule is not core-generated")
+
+
+def is_core_generated_fusion_id(fusion_id: str) -> bool:
+    """Reserve core derivation names even before their rules are staged."""
+    return fusion_id.startswith("room_occupancy.") or fusion_id in (
+        "casa_occupancy",
+        "presence.household",
+    )
 
 
 def _derive_casa_occupancy(
@@ -629,6 +654,7 @@ def _derive_casa_occupancy(
     sensors: SensorCandidate,
     rooms: StagedRoomInventory,
     person_plan: "PersonProducerPlan | None",
+    generated_stability: Mapping[str, Stability] | None = None,
 ) -> tuple[FusionRule | None, tuple[str, ...]]:
     """Derive the canonical casa inputs from the complete staged producer inventory."""
     casa = Location("casa")
@@ -732,7 +758,9 @@ def _derive_casa_occupancy(
         ),
         "occupancy.physical",
         casa,
-        Stability(unavailable_grace=Window(300)),
+        (generated_stability or {}).get(
+            "casa_occupancy", generated_stability_default("casa_occupancy")
+        ),
     ), diagnostics
 
 
@@ -746,6 +774,7 @@ def stage_fusion_candidates(
     formulas: CoreFormulaRegistry | None = None,
     person_plan: "PersonProducerPlan | None" = None,
     core_context_claims: tuple[StaticStateClaim, ...] = (),
+    generated_stability: Mapping[str, Stability] | None = None,
 ) -> FusionCandidate:
     """Resolve all rule contracts in one deterministic Fusion DAG order."""
     from .person_producers import PersonProducerPlan
@@ -777,9 +806,13 @@ def stage_fusion_candidates(
             )
         if rule.produces == "occupancy.physical" and rule.where == Location("casa"):
             raise _rule_failure(rule, "conflict", "/where", "Casa occupancy Fusion is core-derived")
-    room_rules, room_occupancy_diagnostics = _derive_room_occupancy(sensors, rooms)
+    room_rules, room_occupancy_diagnostics = _derive_room_occupancy(
+        sensors, rooms, generated_stability
+    )
     rules = (*rules, *room_rules)
-    casa_rule, casa_diagnostics = _derive_casa_occupancy(rules, sensors, rooms, person_plan)
+    casa_rule, casa_diagnostics = _derive_casa_occupancy(
+        rules, sensors, rooms, person_plan, generated_stability
+    )
     initial_casa_claim = (
         StaticStateClaim("occupancy.physical", Location("casa"), "layer2.registry")
         if casa_rule is None
@@ -1136,6 +1169,22 @@ def stage_fusion_candidates(
     )
     result = object.__new__(FusionCandidate)
     object.__setattr__(result, "rules", rules)
+    object.__setattr__(
+        result,
+        "generated_ids",
+        frozenset(
+            rule.fusion_id
+            for rule in (
+                *room_rules,
+                *((casa_rule,) if casa_rule is not None else ()),
+                *(
+                    (person_plan.household_rule,)
+                    if person_plan is not None and person_plan.household_rule is not None
+                    else ()
+                ),
+            )
+        ),
+    )
     object.__setattr__(result, "evaluation_order", tuple(order))
     object.__setattr__(result, "recompute_order_by_id", _recompute_orders(tuple(order), edges))
     object.__setattr__(result, "by_id", MappingProxyType(by_id))

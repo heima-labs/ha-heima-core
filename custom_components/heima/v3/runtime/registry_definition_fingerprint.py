@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from hashlib import sha256
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.payloads import PreparedPayload
@@ -86,8 +86,11 @@ def canonical_registry_definition(
         if any(character not in "0123456789abcdef" for character in digest):
             raise ValueError("Registry core producer fingerprint must be SHA-256 hex")
         core_producers[producer_id] = digest
+    definition_projection = cast(dict[str, dict[str, object]], _project(definitions, set()))
+    if not definitions.generated_stability:
+        definition_projection["$fields"].pop("generated_stability")
     projection = {
-        "definitions": _project(definitions, set()),
+        "definitions": definition_projection,
         "resolved_execution": {
             "persons": candidate.persons.semantic_fingerprints,
             "sensors": candidate.sensors.semantic_fingerprints,

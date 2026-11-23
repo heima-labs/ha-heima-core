@@ -348,4 +348,9 @@ test('only top-level identity fields are read-only', () => {
   assert.equal(isReadonlyField('/display_name', 'reaction'), true);
   assert.equal(isReadonlyField('/display_name', 'sensor'), false);
   assert.equal(isReadonlyField('/display_name'), false);
+  assert.equal(isReadonlyField('/stability', 'fusion_rule', ['/stability']), false);
+  assert.equal(isReadonlyField('/stability/to_false/seconds', 'fusion_rule', ['/stability']), false);
+  assert.equal(isReadonlyField('/strategy', 'fusion_rule', ['/stability']), true);
+  assert.equal(isReadonlyField('/stability_extra', 'fusion_rule', ['/stability']), true);
+  assert.equal(isReadonlyField('/display_name', 'sensor', null), false);
 });

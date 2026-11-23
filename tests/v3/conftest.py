@@ -14,8 +14,8 @@ def fast_room_exit(monkeypatch):
     """Keep older cycle integration tests fast while using generated Room rules."""
     derive = fusion_staging._derive_room_occupancy
 
-    def with_fast_exit(sensors, rooms):
-        rules, diagnostics = derive(sensors, rooms)
+    def with_fast_exit(sensors, rooms, generated_stability=None):
+        rules, diagnostics = derive(sensors, rooms, generated_stability)
         return (
             tuple(replace(rule, stability=Stability(to_false=Window(0.04))) for rule in rules),
             diagnostics,

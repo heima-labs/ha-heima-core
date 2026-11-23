@@ -1,11 +1,17 @@
 """Core-derived Person Sensors and household presence Fusion rule."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from re import fullmatch
 
 from ..contracts.location import Location
-from ..contracts.timing import Window
-from .fusion_staging import FactRef, FusionRule, Stability, WeightedQuorumStrategy
+from .fusion_staging import (
+    FactRef,
+    FusionRule,
+    Stability,
+    WeightedQuorumStrategy,
+    generated_stability_default,
+)
 from .person_staging import StagedPersonInventory
 from .person_state_interpretation import PersonStateInterpretation
 from .producer_staging import StaticStateClaim
@@ -43,7 +49,10 @@ class PersonProducerPlan:
 
 
 def derive_person_producers(
-    persons: StagedPersonInventory, sources: tuple[HAPersonSource, ...]
+    persons: StagedPersonInventory,
+    sources: tuple[HAPersonSource, ...],
+    *,
+    generated_stability: Mapping[str, Stability] | None = None,
 ) -> PersonProducerPlan:
     by_id: dict[str, HAPersonSource] = {}
     entity_ids: set[str] = set()
@@ -90,7 +99,9 @@ def derive_person_producers(
             ),
             "presence.household",
             casa,
-            Stability(Window(120), Window(600), Window(300)),
+            (generated_stability or {}).get(
+                "presence.household", generated_stability_default("presence.household")
+            ),
         )
     result = object.__new__(PersonProducerPlan)
     object.__setattr__(result, "sensors", tuple(sensors))

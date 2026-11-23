@@ -158,7 +158,8 @@ def decode_layer2_quantitative_sensors(
         raise TypeError("Quantitative restart needs a Layer-2 archive")
     if type(registry) is not CoreUnitConversionRegistry:
         raise TypeError("Quantitative restart needs a frozen core unit registry")
-    root = _decode(archive.definitions_bytes)
+    root = cast(dict[str, object], _decode(archive.definitions_bytes))
+    definition_fields = cast(dict[str, object], root["$fields"])
     row = _record(
         root,
         RegistryDefinitions,
@@ -173,7 +174,8 @@ def decode_layer2_quantitative_sensors(
             "actuators",
             "declared_context_sources",
             "guest_stay_defaults",
-        },
+        }
+        | ({"generated_stability"} if "generated_stability" in definition_fields else set()),
     )
     if type(row["sensors"]) is not list:
         raise ValueError("Quantitative Sensor archive has an invalid inventory")

@@ -7,11 +7,13 @@ from hypothesis import strategies as st
 from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.fusion_evaluation import evaluate_generic_fusion
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
     FusionRule,
+    Stability,
     stage_fusion_candidates,
 )
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
@@ -52,6 +54,30 @@ def _spatial():
     zones = stage_zones((), (), rooms=rooms)
     topology = stage_topology((), rooms=rooms)
     return rooms, zones, topology
+
+
+@pytest.mark.spec("CA4-203/S11")
+def test_household_generated_stability_uses_retained_override():
+    inventory = stage_persons(
+        (Person("p1", "resident", None),),
+        ha_person_ids=frozenset({"p1"}),
+        ha_user_ids=frozenset(),
+    )
+    override = Stability(Window(15), Window(600), Window(300))
+    plan = derive_person_producers(
+        inventory,
+        (HAPersonSource("p1", "person.alex", 1),),
+        generated_stability={"presence.household": override},
+    )
+    assert plan.household_rule.stability == override
+    rooms, zones, topology = _spatial()
+    sensors = stage_sensor_candidates(
+        (), rooms=rooms, zones=zones, topology=topology, person_plan=plan
+    )
+    fusion = stage_fusion_candidates(
+        (), sensors=sensors, rooms=rooms, zones=zones, person_plan=plan
+    )
+    assert "presence.household" in fusion.generated_ids
 
 
 def test_person_sources_generate_one_sensor_each_and_only_tracked_residents_feed_presence():

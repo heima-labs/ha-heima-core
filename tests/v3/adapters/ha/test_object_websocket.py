@@ -199,6 +199,21 @@ def test_active_object_queries_read_staged_room_and_manifest_id(monkeypatch):
     json.dumps(sensor_definition)
 
 
+@pytest.mark.spec("CA4-203/S12")
+def test_generated_fusion_query_exposes_stability_edit_pointer(monkeypatch):
+    from tests.v3.runtime.test_successor_change_set import _base
+
+    active, _ = _base()
+    commands, hass = _commands(monkeypatch, active_composition=active)
+    admin = _Connection()
+    commands["heima/v3/objects/get"](
+        hass, admin, {"id": 40, "object_kind": "fusion_rule", "object_id": "room_occupancy.living"}
+    )
+    commands["heima/v3/objects/list"](hass, admin, {"id": 41, "object_kind": "sensor"})
+    assert admin.results[0][1]["object"]["editable_fields"] == ["/stability"]
+    assert all(item["editable_fields"] is None for item in admin.results[1][1]["objects"])
+
+
 def test_fusion_person_and_registered_descriptor_queries(monkeypatch):
     living = Location("room", room_id="living")
     fusion = FusionRule(
@@ -212,6 +227,7 @@ def test_fusion_person_and_registered_descriptor_queries(monkeypatch):
     active = SimpleNamespace(
         records=(),
         registry=SimpleNamespace(
+            generated_ids=frozenset(),
             fusions=SimpleNamespace(by_id={"physical_living": fusion}),
             persons=SimpleNamespace(by_person_id={"ha-person": person}),
         ),

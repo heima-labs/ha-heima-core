@@ -37,7 +37,8 @@ def decode_layer2_sensor_inventory(
     """Decode Mapping/Numeric/Bucket/Calendar Sensors; reject other variants."""
     if type(archive) is not Layer2DefinitionArchive:
         raise TypeError("Sensor restart needs a Layer-2 archive")
-    root = _decode(archive.definitions_bytes)
+    root = cast(dict[str, object], _decode(archive.definitions_bytes))
+    definition_fields = cast(dict[str, object], root["$fields"])
     row = _record(
         root,
         RegistryDefinitions,
@@ -52,7 +53,8 @@ def decode_layer2_sensor_inventory(
             "actuators",
             "declared_context_sources",
             "guest_stay_defaults",
-        },
+        }
+        | ({"generated_stability"} if "generated_stability" in definition_fields else set()),
     )
     raw_sensors = row["sensors"]
     if type(raw_sensors) is not list:
@@ -112,10 +114,13 @@ def archived_state_source_units(archive: Layer2DefinitionArchive) -> Mapping[str
     These units only let the archive decode before the HA snapshot exists; the restage then
     decodes again against the live snapshot units, which must match (L2 §3.3).
     """
+    root = cast(dict[str, object], _decode(archive.definitions_bytes))
+    definition_fields = cast(dict[str, object], root["$fields"])
     row = _record(
-        _decode(archive.definitions_bytes),
+        root,
         RegistryDefinitions,
-        set(RegistryDefinitions.__dataclass_fields__),
+        set(RegistryDefinitions.__dataclass_fields__)
+        - (set() if "generated_stability" in definition_fields else {"generated_stability"}),
     )
     units: dict[str, str] = {}
     for item in cast(list[object], row["sensors"]):

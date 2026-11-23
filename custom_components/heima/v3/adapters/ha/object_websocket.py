@@ -69,6 +69,7 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
                 "object_id": item[id_key],
                 "definition": encode_layer5_definition(kind, item),
                 "fingerprint": object_definition_fingerprint(kind, item),
+                "editable_fields": None,
             }
             for item in archive.get(key, ())
         ]
@@ -94,6 +95,7 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
             "object_id": object_id,
             "definition": encode_layer2_definition(kind, definition),
             "fingerprint": object_definition_fingerprint(kind, definition),
+            "editable_fields": ["/stability"] if object_id in registry.generated_ids else None,
         }
         for object_id, definition in sorted(definitions.items())
     ]

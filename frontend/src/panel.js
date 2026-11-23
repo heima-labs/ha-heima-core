@@ -570,28 +570,32 @@ class HeimaV3Panel extends LitElement {
   }
 
   _renderField(key, value, path) {
+    const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
+      this._draft?.current?.editable_fields);
     if (key === 'default' && path === '/interpretation/default') return html`<label>${this._t('field.default')}
       <select .value=${value && typeof value === 'object' ? 'no_default'
         : typeof value === 'boolean' ? 'boolean_default' : 'string_default'}
+        ?disabled=${readonly}
         @change=${event => this._setField(path, event.target.value)}>
         <option value="no_default">${this._t('kind.no_default')}</option>
         <option value="boolean_default">${this._t('yes_no_default')}</option>
         <option value="string_default">${this._t('text_default')}</option></select>
       ${value && typeof value === 'object' ? '' : typeof value === 'boolean'
-        ? html`<select .value=${String(value)} @change=${event => this._setField(path, event.target.value === 'true')}>
+        ? html`<select .value=${String(value)} ?disabled=${readonly} @change=${event => this._setField(path, event.target.value === 'true')}>
           <option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option></select>`
-        : html`<input .value=${String(value)} @input=${event => this._setField(path, event.target.value)}>`}
+        : html`<input .value=${String(value)} ?readonly=${readonly} @input=${event => this._setField(path, event.target.value)}>`}
       ${this._renderErrors(path)}</label>`;
     if (key === 'kind') {
       const unionPath = path.slice(0, path.lastIndexOf('/'));
       const choices = this._unionKinds(unionPath);
       if (choices.length) return html`<label>${this._t('field.kind')}<select .value=${value}
+        ?disabled=${readonly}
         @change=${event => this._setField(path, event.target.value)}>
         ${choices.map(choice => html`<option value=${choice} ?selected=${choice === value}>${this._t(`kind.${choice}`)}</option>`)}</select>
         ${this._renderErrors(path)}</label>`;
     }
     if (key === 'stability' && value === null && path === '/stability') return html`<label>${this._t('field.stability')}
-      <select .value="" @change=${event => event.target.value && this._setField('/stability/kind', event.target.value)}>
+      <select .value="" ?disabled=${readonly} @change=${event => event.target.value && this._setField('/stability/kind', event.target.value)}>
         <option value=""></option><option value="window">${this._t('kind.window')}</option>
         <option value="stability">${this._t('kind.stability')}</option></select></label>`;
     if (Array.isArray(value)) return html`<fieldset><legend>${this._t(`field.${key}`)}</legend>
@@ -599,8 +603,8 @@ class HeimaV3Panel extends LitElement {
       ${value.map((item, index) => html`<div class="array-item">
         ${this._renderErrors(`${path}/${index}`)}
         ${this._renderFields(item, `${path}/${index}`)}
-        ${value.length > 1 || path === '/bindings' ? html`<button @click=${() => this._changeArray(path, index)}>${this._t('remove_item')}</button>` : ''}</div>`)}
-      ${value.length && path !== '/bindings' && (path !== '/canonical_descriptor_configuration/bundle' || value.length < this._draft?.descriptor?.max_actuation_members)
+        ${!readonly && (value.length > 1 || path === '/bindings') ? html`<button @click=${() => this._changeArray(path, index)}>${this._t('remove_item')}</button>` : ''}</div>`)}
+      ${!readonly && value.length && path !== '/bindings' && (path !== '/canonical_descriptor_configuration/bundle' || value.length < this._draft?.descriptor?.max_actuation_members)
         ? html`<button @click=${() => this._changeArray(path, null)}>${this._t('add_item')}</button>` : ''}
     </fieldset>`;
     if (key === 'canonical_envelope') return html`<fieldset><legend>${this._t(`field.${key}`)}</legend>
@@ -609,7 +613,7 @@ class HeimaV3Panel extends LitElement {
       <legend>${this._t(`field.${key}`)}</legend>${this._renderErrors(path)}
       ${this._renderFields(value, path)}</fieldset>`;
     return html`<label>${this._t(`field.${key}`)}
-      ${isReadonlyField(path, this._draft?.current?.object_kind)
+      ${readonly
         ? html`<input .value=${value === null ? '' : String(value)} readonly>`
         : key === 'action_intent' ? html`<select .value=${value}
           @change=${event => this._setField(path, event.target.value)}>

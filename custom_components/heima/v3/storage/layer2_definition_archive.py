@@ -55,9 +55,16 @@ def read_layer2_definition_archive(stored: StoredLayerDefinition) -> Layer2Defin
     if wrapper["$type"] != _DEFINITION_TAG:
         raise ValueError("Layer-2 archive has an unknown definition type")
     fields = wrapper["$fields"]
-    if type(fields) is not dict or fields.keys() != _DEFINITION_FIELDS:
+    if type(fields) is not dict or fields.keys() not in (
+        _DEFINITION_FIELDS,
+        _DEFINITION_FIELDS | {"generated_stability"},
+    ):
         raise ValueError("Layer-2 archive has an unknown definition field set")
     declared = cast(dict[str, object], fields)
+    if "generated_stability" in declared:
+        generated = declared["generated_stability"]
+        if not isinstance(generated, dict) or generated.keys() != {"$map"}:
+            raise ValueError("Layer-2 archive generated stability needs a tagged map")
     for key in _DEFINITION_FIELDS - {"guest_stay_defaults"}:
         if type(declared[key]) is not list:
             raise ValueError("Layer-2 archive definition inventory must be an array")

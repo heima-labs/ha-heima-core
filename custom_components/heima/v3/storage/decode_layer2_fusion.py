@@ -186,3 +186,26 @@ def decode_layer2_nonformula_fusions(archive: Layer2DefinitionArchive) -> Decode
     if any(type(rule.strategy) is FormulaStrategy for rule in decoded.rules):
         raise ValueError("Non-Formula archive decoder cannot accept a Formula strategy")
     return decoded
+
+
+def decode_layer2_generated_stability(
+    archive: Layer2DefinitionArchive,
+) -> dict[str, Stability]:
+    """Read only retained generated-rule edits from a validated archive."""
+    root = cast(dict[str, object], _decode(archive.definitions_bytes))
+    fields = cast(dict[str, object], root["$fields"])
+    if "generated_stability" not in fields:
+        return {}
+    pairs = cast(dict[str, object], fields["generated_stability"])["$map"]
+    if type(pairs) is not list:
+        raise ValueError("Generated stability archive needs pairs")
+    result: dict[str, Stability] = {}
+    for pair in pairs:
+        if type(pair) is not list or len(pair) != 2 or type(pair[0]) is not str:
+            raise ValueError("Generated stability archive needs text-key pairs")
+        key = pair[0]
+        stability = _stability(pair[1])
+        if not key or key in result or type(stability) is not Stability:
+            raise ValueError("Generated stability archive has an invalid entry")
+        result[key] = stability
+    return result

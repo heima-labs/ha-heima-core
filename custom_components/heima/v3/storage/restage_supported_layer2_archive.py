@@ -12,7 +12,7 @@ from ..runtime.registry_candidate import (
 )
 from .decode_layer2_actuator import decode_layer2_actuator_definitions
 from .decode_layer2_context import decode_layer2_context_definitions
-from .decode_layer2_fusion import decode_layer2_fusions
+from .decode_layer2_fusion import decode_layer2_fusions, decode_layer2_generated_stability
 from .decode_layer2_sensor_inventory import decode_layer2_sensor_inventory
 from .decode_layer2_spatial import decode_layer2_spatial_definitions
 from .layer2_definition_archive import Layer2DefinitionArchive
@@ -82,6 +82,7 @@ def stage_supported_layer2_archive(
         actuators.actuators,
         context.calendar_sources,
         context.guest_stay_defaults,
+        decode_layer2_generated_stability(archive),
     )
     candidate = stage_registry_candidate(
         archive.ref.generation_id,

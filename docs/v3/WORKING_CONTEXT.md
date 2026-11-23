@@ -37,31 +37,31 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-202 complete (2026-11-23)
+## Current slice — CA4-194b complete (2026-11-23)
 
-Implementation base `65039986`; planning HEAD `60b6dcfb` unchanged. CA4-202
-uses a pure process-local continuation owner. Immediate state-transition
-Reactions keep a vetoed activation ID, re-evaluate on guard change or trigger
-recovery, and retire at valid exit, non-Heima member edge, authority revocation
-or composition replacement. Delayed behavior is unchanged.
+Implementation base `bed48316` (CA4-202); planning HEAD `60b6dcfb` unchanged.
+Core-generated Room, casa and household presence Fusion rules accept Stability-only
+`replace` edits. The Layer-2 archive retains non-empty overrides, reapplies them
+after re-derivation and restart, and drops them when a rule is no longer generated.
+Every object query carries `editable_fields`; the panel uses the pointer set for
+read-only controls. `add` and `remove` of generated rules return `conflict`.
 
-Changed `runtime/routine_decision.py`, new `runtime/routine_continuation.py`,
-`runtime/active_cycle_execution.py`, `adapters/ha/active_cycle.py`, four runtime
-test modules, and `CA4_RECONCILIATION.md`. Focused tests: 111 passed. Full gate:
-5,762 passed, one opt-in skip; Ruff format/check, mypy (328 files), economy and
-diff passed. Coverage is informational; S13 and S14 are exempt because no
-`occurrence` trigger or cover member exists. C-08: 54 focused mutants;
-53 killed (including one targeted rerun), one equivalent `pop` default.
-No spec gap or deployment. Unrelated `audit.json`, `audit_home.json`, and avatar
-kit remain untracked and untouched.
+Changed registry and Fusion derivation, successor decoding, Layer-2 archive
+read/restage, object WebSocket, panel forms, tests, and `CA4_RECONCILIATION.md`.
+Focused generated-edit tests: 8 passed; Person producer tests: 16 passed;
+frontend forms: 22 passed. Full gate: 5,772 passed, one opt-in skip; Ruff
+format/check, mypy (328 files), economy and diff passed. Coverage is
+informational; CA4-203 S9, S10 and S13 remain in I9. No mutmut specified for
+this slice. No spec gap or deployment. Unrelated `audit.json`, `audit_home.json`,
+and avatar kit remain untracked and untouched.
 
-Spec digest: L5 §5.1 CA4-202 keeps a one-shot activation open only after guard
-veto or unavailable required input while trigger value remains `to_value`.
-Changed guard input or trigger recovery re-evaluates with the same ID and all
-ordinary admission gates. Other admission results, revocation, replacement,
-valid exit, or non-Heima physical member edge retire it. Restart forgets it.
+Spec digest: L2 §2.6.1, §2.8.1 and §2.8.2 set the generated-rule defaults.
+L8 §6.2, §11 and §13 permit a complete-definition `replace` of Stability only;
+other fields are `unsupported`, and `add`/`remove` are `conflict`. Query pointers
+drive the panel. Retained edits survive input changes and restart; removal drops
+them. Reviews: CA4-203 S1–S8, S11–S12; CA4-194 S13–S14; CA4-196 S12.
 
-Exact next action: start CA4-194b under the user's two-slice instruction.
+Exact next action: review the CA4-194b signed commit; D2 and I9 remain separate.
 No deployment.
 
 ## Previous slice — CA4-200-B1-r complete (2026-11-19)

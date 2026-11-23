@@ -132,7 +132,9 @@ export function newPayload(kind, descriptor, variant = null) {
 const IDENTITY_FIELDS = Object.freeze(['reaction_id', 'guard_profile_id',
   'reaction_descriptor_id', 'reaction_descriptor_version']);
 
-export function isReadonlyField(path, currentKind = null) {
+export function isReadonlyField(path, currentKind = null, editableFields = null) {
+  if (Array.isArray(editableFields) && !editableFields.some(field =>
+    path === field || path.startsWith(`${field}/`))) return true;
   const key = path.slice(path.lastIndexOf('/') + 1);
   if (path === `/${key}` && IDENTITY_FIELDS.includes(key)) return true;
   return path === '/display_name' && currentKind === 'reaction';

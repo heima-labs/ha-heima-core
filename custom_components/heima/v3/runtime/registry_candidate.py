@@ -1,7 +1,7 @@
 """One atomic Layer-2 candidate staging pass over frozen HA snapshots."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 
 from ..contracts.location import Location
@@ -29,6 +29,7 @@ from .fusion_staging import (
     FormulaStrategy,
     FusionCandidate,
     FusionRule,
+    Stability,
     stage_fusion_candidates,
 )
 from .numeric_interpretation import CoreUnitConversionRegistry
@@ -70,6 +71,7 @@ class RegistryDefinitions:
     actuators: tuple[ActuatorDefinition, ...]
     declared_context_sources: tuple[DeclaredContextCalendarSource, ...]
     guest_stay_defaults: GuestStayDefaults
+    generated_stability: Mapping[str, Stability] = dataclass_field(default_factory=dict)
 
 
 _SOLAR_FACT_TYPES = frozenset({"external.solar_elevation", "external.solar_azimuth"})
@@ -104,6 +106,7 @@ class RegistryCandidate:
     producers: ComposedFactProducers
     definition_bytes: bytes
     definition_fingerprint: str
+    generated_ids: frozenset[str]
 
     def __init__(self) -> None:
         raise TypeError("Stage one complete registry candidate")
@@ -137,7 +140,9 @@ def stage_registry_candidate(
         ha_person_ids=frozenset(source.ha_person_id for source in snapshot.person_sources),
         ha_user_ids=snapshot.user_ids,
     )
-    person_producers = derive_person_producers(persons, snapshot.person_sources)
+    person_producers = derive_person_producers(
+        persons, snapshot.person_sources, generated_stability=definitions.generated_stability
+    )
     declared = stage_declared_context(
         definitions.declared_context_sources,
         definitions.guest_stay_defaults,
@@ -196,6 +201,7 @@ def stage_registry_candidate(
             ).bind("layer2", "sensor", sensor.sensor_id)
     fusions = stage_fusion_candidates(
         definitions.fusions,
+        generated_stability=definitions.generated_stability,
         sensors=sensors,
         rooms=rooms,
         zones=zones,
@@ -207,6 +213,7 @@ def stage_registry_candidate(
             for fact_type in context_types
         ),
     )
+    generated_ids = fusions.generated_ids
     actuators = stage_actuators(
         definitions.actuators,
         rooms=rooms,
@@ -248,9 +255,15 @@ def stage_registry_candidate(
         ),
         ("recovery", recovery),
         ("producers", producers),
+        ("generated_ids", generated_ids),
     ):
         object.__setattr__(candidate, field, value)
-    encoded, fingerprint = canonical_registry_definition(definitions, candidate)
+    retained_stability = {
+        key: value for key, value in definitions.generated_stability.items() if key in generated_ids
+    }
+    encoded, fingerprint = canonical_registry_definition(
+        replace(definitions, generated_stability=retained_stability), candidate
+    )
     object.__setattr__(candidate, "definition_bytes", encoded)
     object.__setattr__(candidate, "definition_fingerprint", fingerprint)
     return candidate
