@@ -7,7 +7,9 @@ from typing import Literal, Protocol, get_args
 from .canonical_json import canonical_json_bytes
 from .instants import EvidenceInstant, parse_instant
 
-type RuntimeErrorCause = Literal["no_active_manifest", "persistence_write_failing"]
+type RuntimeErrorCause = Literal[
+    "no_active_manifest", "persistence_write_failing", "stored_composition_restage_mismatch"
+]
 type RuntimeHealthPhase = Literal["error_opened", "causes_changed", "restored"]
 _CAUSES = get_args(RuntimeErrorCause.__value__)
 _PHASES = get_args(RuntimeHealthPhase.__value__)

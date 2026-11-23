@@ -1,10 +1,10 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `61bc385a`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `60b6dcfb`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
-## Verified state — 2026-11-19
+## Verified state — 2026-11-23
 
 - Branch `feat/v3-implementation`. I1–I3 and I4a–I4i accepted in the isolated HA
   V3 lab; I5a–I5c and I6a–I6c accepted. I4h covers the two-Reaction lab house.
@@ -37,43 +37,45 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-200-B1-r generic bootstrap impact, complete (2026-11-19)
+## Current slice — CA4-200-B2 complete (2026-11-23)
 
-Implementation base `8bfe728f`; planning HEAD `61bc385a` unchanged. Changed
-`bootstrap_composed_impact.py` and `test_first_start_apply.py`: stored generated
-producers without a declared or current claim are omitted; missing archived
-Layer-2 fingerprints classify by current claim existence. The opt-in home-copy
-snapshot retains tracked Persons. A generated `presence.household` Fusion
-replaced by the untracked core producer yields a system manifest and
-`semantic_only` presence consumer; removal of a Room Sensor yields breaking
-Room resolver and Reaction invalidations. The first regression failed on the
-base at `Stored Fusion execution has no declared claim`.
+Implementation base `2c1efc93`; planning HEAD `60b6dcfb` (later CA4-201/202/203
+do not change CA4-200). The S2 regression failed on the base at whole-layer restage.
+Bootstrap staging now lives in `runtime/bootstrap_composition.py`; per-Reaction
+restaging classifies rejection as breaking and unchanged-version plan drift as a
+mismatch. Mismatches publish a trimmed image without a write, hold a health cause
+and reject successor commits. Code-upgrade invalidations remain in memory.
 
-Node gate: 5,724 passed, one opt-in home-copy skip (`HEIMA_HOME_DB_COPY` unset);
-Ruff format/check, mypy (325 files), economy and diff passed. S1/S6/S9 remain
-green. CA4-200 S2–S5, S7, S8, S10 remain B2. Focused mutmut ran 16 changed-line
-mutants: 5 killed, 11 survived; three survivors' extra branch was removed,
-three are observationally equivalent, and five need a valid direct Layer-2
-guard fixture. No deployment, spec gap or new approved implementation decision.
+Changed `__init__.py`, `adapters/ha/restart_composition.py`, health contract/projection,
+`runtime/bootstrap_{composition,reaction_restage}.py`, `startup_runtime.py`,
+`test_first_start_apply.py`, `test_session_websocket.py`, and `CA4_RECONCILIATION.md`.
+CA4-200 S1–S10 covered. Full gate: 5,736 passed, one opt-in home-copy skip; Ruff,
+mypy (327 files), economy, diff and CA4-200 coverage passed. C-08: focused mutmut
+checked 180 per-Reaction and 234 successor mutants; changed successor guard
+mutants killed or message-only. New tests killed selected per-Reaction survivors
+for multi-Reaction continuation, generation/name normalization and trimmed image.
+Remaining survivors are casts, unused defaults, or equivalent kind arguments;
+unchanged successor lines are outside C-08 scope. No spec gap, new approved
+implementation decision or deployment. Unrelated untracked files untouched.
 
-Spec digest: L0 §4.7 classifies missing producer as breaking and a validating
-binding with changed upstream execution as semantic_only; producer replacement
-impacts its consumers. L2 §9 (CA4-158) lists tracked-resident consumers as
-impacted by producer replacement. L5 §4.2 keeps generation and authority for
-semantic-only consumers. V3-GENERIC-MECHANISMS requires one generic rule.
+Spec digest: L0 §4.7 mismatch excludes unchanged-version changed-plan Reactions
+in memory without write or invalidation; holds
+`stored_composition_restage_mismatch`, warns once with id and generation, rejects
+configuration commits, and clears on exact later bootstrap. A stored Reaction
+rejected by current staging is a system-actor breaking invalidation. L0 §10.1
+health episodes are per run. L5 §4.2 keeps generation and authority for semantic-only.
 
-Exact next action: start CA4-200-B2 in a new session for S2–S5, S7, S8, S10.
-Do not deploy.
+Exact next action: start CA4-202 in a new session; no deployment.
+
+## Previous slice — CA4-200-B1-r complete (2026-11-19)
+
+`2c1efc93`: generic producer impact; S1/S6/S9 green, full gate 5,724 passed,
+one opt-in skip. B2 owns remaining scenarios. No deployment.
 
 ## Previous slice — CA4-200-B1 stopped at SIZE (2026-11-19)
 
-At implementation `2933e2a6`, the `12c7a55d` synthetic composition had five
-stored layer records and one routine Reaction. Removing its authored Room rule
-let Layer-2 stage, but Layer-5 restaging raised `Stored Layer-5 Reaction differs
-from current core staging`. No implementation files changed; no gates or mutmut
-ran. Original next action: sequence B2 or supply a fixture whose stored
-Reaction plan restages unchanged, then restart B1. This correction addresses
-the identified Layer-5 defect; B1 remains a separate slice. No deployment.
+At `2933e2a6`, stored Layer-5 restaging raised a whole-layer mismatch; B2
+addresses it. No implementation change or gate in that attempt.
 
 ## Previous slice — CA4-196a generated Room occupancy (2026-11-19)
 

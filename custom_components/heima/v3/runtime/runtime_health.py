@@ -39,6 +39,7 @@ class RuntimeHealthTracker:
         *,
         no_active_manifest: bool,
         persistence_write_failing: bool,
+        stored_composition_restage_mismatch: bool = False,
         detected_at: EvidenceInstant,
     ) -> RuntimeHealthOccurrence | None:
         parse_instant(detected_at)
@@ -47,6 +48,8 @@ class RuntimeHealthTracker:
             causes.append("no_active_manifest")
         if persistence_write_failing:
             causes.append("persistence_write_failing")
+        if stored_composition_restage_mismatch:
+            causes.append("stored_composition_restage_mismatch")
         current = tuple(causes)
         if current == self._causes:
             return None

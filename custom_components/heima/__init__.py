@@ -96,7 +96,8 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     health = HealthProjection()
     hass.data["heima_health"] = health
     unsubscribe_outcome = runtime.writer_host.listen_outcome(health.record_write_outcome)
-    health.rebuild(manifest_active=runtime.active_composition is not None)
+    if runtime.stored_composition is None:
+        health.rebuild(manifest_active=False)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -128,7 +129,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
             if stopping:
                 return
             try:
-                health.set_manifest_active(True)
+                health.activate_manifest(restage_mismatch=runtime.restage_mismatch)
                 if active_cycle is None:
                     owner = HAActiveCycle(hass, runtime, preview, control=control)
                     active_cycle = owner
@@ -160,6 +161,11 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
                 await restage_first_start_composition(hass, runtime)
             except Exception:
                 _LOGGER.exception("Heima V3 stored composition restage failed")
+            finally:
+                health.rebuild(
+                    manifest_active=runtime.active_composition is not None,
+                    restage_mismatch=runtime.restage_mismatch,
+                )
         else:
 
             async def restage_when_started(_event: object) -> None:
@@ -167,6 +173,11 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
                     await restage_first_start_composition(hass, runtime)
                 except Exception:
                     _LOGGER.exception("Heima V3 stored composition restage failed")
+                finally:
+                    health.rebuild(
+                        manifest_active=runtime.active_composition is not None,
+                        restage_mismatch=runtime.restage_mismatch,
+                    )
 
             hass.bus.async_listen_once(started_event, restage_when_started)
 

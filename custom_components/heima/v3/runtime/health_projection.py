@@ -17,6 +17,7 @@ class HealthProjection:
         self.runtime = RuntimeHealthTracker(uuid4().hex)
         self.state: str | None = None
         self._manifest_active = False
+        self._restage_mismatch = False
         self._degradations: set[str] = set()
         self._listeners: set[Callable[[], None]] = set()
 
@@ -25,13 +26,25 @@ class HealthProjection:
         listener()
         return lambda: self._listeners.discard(listener)
 
-    def rebuild(self, *, manifest_active: bool, degradations: Iterable[str] = ()) -> None:
+    def rebuild(
+        self,
+        *,
+        manifest_active: bool,
+        restage_mismatch: bool = False,
+        degradations: Iterable[str] = (),
+    ) -> None:
         self._manifest_active = manifest_active
+        self._restage_mismatch = restage_mismatch
         self._degradations = set(degradations)
         self._refresh()
 
     def set_manifest_active(self, active: bool) -> None:
         self._manifest_active = active
+        self._refresh()
+
+    def activate_manifest(self, *, restage_mismatch: bool) -> None:
+        self._manifest_active = True
+        self._restage_mismatch = restage_mismatch
         self._refresh()
 
     def record_write_outcome(self, outcome: DurableWriteOutcome) -> None:
@@ -50,6 +63,7 @@ class HealthProjection:
         self.runtime.observe(
             no_active_manifest=not self._manifest_active,
             persistence_write_failing=self.persistence.write_failing,
+            stored_composition_restage_mismatch=self._restage_mismatch,
             detected_at=EvidenceInstant(datetime.now(UTC).isoformat(timespec="microseconds")),
         )
         state = "error" if self.runtime.causes else "degraded" if self._degradations else "ok"

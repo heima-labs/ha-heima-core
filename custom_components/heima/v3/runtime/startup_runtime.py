@@ -131,6 +131,7 @@ class StartupRuntimeCore:
         self._composition_writer = ComposedGenerationWriter(host)
         self._composition_lock = asyncio.Lock()
         self._active_composition: ChangeSetPreview | None = None
+        self._restage_mismatches: tuple[tuple[str, str], ...] = ()
         self._first_start_operation: (
             tuple[str, str, str, str | None, ComposedGenerationManifest] | None
         ) = None
@@ -176,6 +177,10 @@ class StartupRuntimeCore:
     @property
     def current_invalidated(self) -> frozenset[str]:
         return self._current_invalidated
+
+    @property
+    def restage_mismatch(self) -> bool:
+        return bool(self._restage_mismatches)
 
     @property
     def active_composition(self) -> ChangeSetPreview | None:
@@ -228,6 +233,10 @@ class StartupRuntimeCore:
             if not actor_ref or not operation_id:
                 raise ValueError("Apply needs an authenticated actor and operation id")
             async with self._composition_lock:
+                if self._restage_mismatches:
+                    raise ValueError(
+                        "Stored composition restage mismatch blocks configuration commit"
+                    )
                 replay = self.replay_successor(
                     operation_id,
                     change_set_fingerprint,
@@ -397,6 +406,15 @@ class StartupRuntimeCore:
             or preview.producers.manifest != stored.manifest
         ):
             raise ValueError("Restaged composition does not match startup manifest")
+        self._publish_active(preview)
+
+    def publish_bootstrap_in_memory(
+        self, preview: ChangeSetPreview, mismatches: tuple[tuple[str, str], ...]
+    ) -> None:
+        """Activate the rebuilt image without making a defective plan durable."""
+        if self._active_composition is not None or not mismatches:
+            raise ValueError("Mismatch bootstrap needs an inactive composition and exclusions")
+        self._restage_mismatches = mismatches
         self._publish_active(preview)
 
     async def commit_bootstrap_upgrade(self, preview: ChangeSetPreview) -> None:

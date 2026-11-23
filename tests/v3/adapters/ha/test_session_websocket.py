@@ -162,6 +162,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
             self.closed = False
             self.stored_composition = None
             self.active_composition = None
+            self.restage_mismatch = False
             self.writer_host = SimpleNamespace(listen_outcome=lambda _listener: lambda: None)
             self.active_listener = None
 
@@ -320,6 +321,7 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
     runtime = SimpleNamespace(
         stored_composition=object(),
         active_composition=None,
+        restage_mismatch=False,
         writer_host=SimpleNamespace(listen_outcome=lambda _listener: lambda: None),
         aclose=lambda: None,
         listen_active_composition=lambda _listener: None,
