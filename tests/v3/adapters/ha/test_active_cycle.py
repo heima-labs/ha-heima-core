@@ -583,7 +583,10 @@ def test_removed_state_resolver_claim_uses_predecessor_source():
     without_evidence = _change_set()
     source = next(edit for edit in without_evidence["edits"] if edit["object_kind"] == "sensor")
     source["payload"].update(
-        fact_type="lab.motion", physical_evidence_admission=None, correlation_group=None
+        fact_type="lab.motion",
+        physical_evidence_admission=None,
+        physical_evidence_vacancy=None,
+        correlation_group=None,
     )
     new = stage_change_set_preview(
         stage_first_start_change_set(without_evidence, area_names={}, states=_states()),

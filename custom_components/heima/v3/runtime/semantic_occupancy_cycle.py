@@ -52,7 +52,15 @@ def resolve_physical_occupancy_cycle(
             value=value,
             confidence=confidence,
             available=available,
-            evidence={"route": "physical"} if available else {},
+            evidence={
+                "route": (
+                    "physical_continued"
+                    if physical is not None and physical.how.evidence.get("continued") is True
+                    else "physical"
+                )
+            }
+            if available
+            else {},
             force_assertion=output_key == baseline_target,
             can_admit_baseline=can_admit_baseline,
         )

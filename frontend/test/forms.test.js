@@ -102,7 +102,8 @@ test('Layer-2 saved definitions round trip exact direct dataclass JSON', () => {
       default: {kind: 'no_default'}}, device_id: null, related_opening_id: null,
     unit: null, unit_contract: null, max_source_age: null, numeric_bounds: null,
     expected_device_class: null, expected_state_class: null, reliability: 1,
-    physical_evidence_admission: 'immediate', recovery_observation: 'observed',
+    physical_evidence_admission: 'immediate', physical_evidence_vacancy: 'required',
+    recovery_observation: 'observed',
     correlation_group: 'pir', display_name: null};
   assert.deepEqual(savedPayload('sensor', definition), definition);
   const wrapped = {$type: 'staged', $fields: {room_ids: {$set: ['a', 'b']}}};
@@ -315,6 +316,7 @@ test('Layer-2 unions switch between spec tagged dataclass JSON variants', () => 
 test('clearing evidence policy text restores null', () => {
   const motion = newPayload('sensor');
   assert.equal(motion.physical_evidence_admission, 'immediate');
+  assert.equal(motion.physical_evidence_vacancy, 'required');
   const grouped = setPayloadField(motion, '/correlation_group', 'cucina-pir');
   assert.equal(grouped.correlation_group, 'cucina-pir');
   assert.equal(setPayloadField(grouped, '/correlation_group', '').correlation_group, null);
@@ -322,6 +324,8 @@ test('clearing evidence policy text restores null', () => {
     .physical_evidence_admission, null);
   assert.equal(setPayloadField(motion, '/physical_evidence_admission', 'corroborating')
     .physical_evidence_admission, 'corroborating');
+  assert.equal(setPayloadField(motion, '/physical_evidence_vacancy', 'sufficient')
+    .physical_evidence_vacancy, 'sufficient');
 });
 
 test('stability delays are sent as typed windows', () => {

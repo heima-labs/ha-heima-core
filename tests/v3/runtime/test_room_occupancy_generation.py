@@ -36,7 +36,9 @@ ROOM = Location("room", room_id="living")
 RULE_ID = "room_occupancy.living"
 
 
-def _sensor(sensor_id, admission="immediate", group=None, reliability=1.0, kind="motion"):
+def _sensor(
+    sensor_id, admission="immediate", group=None, reliability=1.0, kind="motion", vacancy=None
+):
     return SensorDefinition(
         stage_sensor_input(
             StagedSensorRead(sensor_id, StateReadBinding(f"binary_sensor.{sensor_id}")),
@@ -46,6 +48,7 @@ def _sensor(sensor_id, admission="immediate", group=None, reliability=1.0, kind=
         f"occupancy.evidence.{kind}.{sensor_id}",
         reliability=reliability,
         physical_evidence_admission=admission,
+        physical_evidence_vacancy=vacancy,
         correlation_group=group or sensor_id,
     )
 
@@ -79,14 +82,31 @@ def _output(value):
 
 def _evaluate(candidate, *values):
     plan = candidate.fusions.formula_plans[RULE_ID].binding.configuration
-    return compute_physical_evidence(tuple(_fact(value) for value in values), plan)
+    return compute_physical_evidence((*(_fact(value) for value in values), _output(False)), plan)
+
+
+@pytest.mark.spec("CA4-204/S18")
+def test_vacancy_change_impacts_generated_room_rule():
+    required = _candidate(_sensor("pir"))
+    sufficient = _candidate(_sensor("pir", vacancy="sufficient"))
+    first = required.fusions.formula_plans[RULE_ID]
+    second = sufficient.fusions.formula_plans[RULE_ID]
+    assert first.binding.configuration.bindings[0].vacancy == "required"
+    assert second.binding.configuration.bindings[0].vacancy == "sufficient"
+    assert (
+        required.fusions.semantic_fingerprints[RULE_ID]
+        != sufficient.fusions.semantic_fingerprints[RULE_ID]
+    )
 
 
 @pytest.mark.spec("CA4-196/S1")
 def test_immediate_sensor_generates_room_and_casa_input_in_same_cycle():
     candidate = _candidate(_sensor("pir"))
     rule = candidate.fusions.by_id[RULE_ID]
-    assert rule.inputs == (FactRef("occupancy.evidence.motion.pir", ROOM),)
+    assert rule.inputs == (
+        FactRef("occupancy.evidence.motion.pir", ROOM),
+        FactRef("occupancy.physical", ROOM, previous_cycle=True),
+    )
     assert rule.stability == Stability(to_false=Window(120))
     assert rule.strategy.configuration["bindings"] == (
         {
@@ -143,7 +163,8 @@ def test_every_required_group_false_reads_false():
 @pytest.mark.spec("CA4-196/S5")
 def test_unavailable_required_group_prevents_false():
     candidate = _candidate(_sensor("a"), _sensor("b", "corroborating"))
-    assert _evaluate(candidate, False, None) is None
+    result = _evaluate(candidate, False, None)
+    assert result.value is False and result.continued
 
 
 @pytest.mark.spec("CA4-196/S6")
@@ -151,7 +172,7 @@ def test_low_reliability_sets_reachable_false_threshold():
     candidate = _candidate(_sensor("pir", reliability=0.8))
     plan = candidate.fusions.formula_plans[RULE_ID].binding.configuration
     assert plan.false_threshold == 0.8
-    assert compute_physical_evidence((_fact(False, 0.8),), plan).value is False
+    assert compute_physical_evidence((_fact(False, 0.8), _output(False)), plan).value is False
 
 
 def test_false_threshold_uses_lowest_reliability_once_per_group():
@@ -161,7 +182,11 @@ def test_false_threshold_uses_lowest_reliability_once_per_group():
         _sensor("contact", "corroborating", reliability=0.4, kind="contact"),
     )
     rule = candidate.fusions.by_id[RULE_ID]
-    assert tuple(ref.fact_type.rsplit(".", 1)[-1] for ref in rule.inputs) == ("a", "b", "contact")
+    assert tuple(ref.fact_type.rsplit(".", 1)[-1] for ref in rule.inputs[:-1]) == (
+        "a",
+        "b",
+        "contact",
+    )
     plan = candidate.fusions.formula_plans[RULE_ID].binding.configuration
     assert plan.false_threshold == pytest.approx(0.7)
 

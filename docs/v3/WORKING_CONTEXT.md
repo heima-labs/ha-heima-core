@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `60b6dcfb`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `2b111b3f`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-23
@@ -37,42 +37,44 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-194b complete (2026-11-23)
+## Current slice — CA4-204a complete (2026-11-23)
 
-Implementation base `bed48316` (CA4-202); planning HEAD `60b6dcfb` unchanged.
-Core-generated Room, casa and household presence Fusion rules accept Stability-only
-`replace` edits. The Layer-2 archive retains non-empty overrides, reapplies them
-after re-derivation and restart, and drops them when a rule is no longer generated.
-Every object query carries `editable_fields`; the panel uses the pointer set for
-read-only controls. `add` and `remove` of generated rules return `conflict`.
+Implementation base `193bb9f5`; planning HEAD `2b111b3f` (CA4-204 spec
+`255f10e4`). Sensor vacancy stages `None` as `required`, persists in Layer-2
+archives and JSON, appears in the panel, and changes the Sensor and generated
+Fusion fingerprints. The Room rule has one unbound last previous-cycle self
+input. Formula version `2` applies the sufficient-False shortcut and Room
+continuation; continued facts carry evidence and Layer 4 uses the
+`physical_continued` route. Legacy archived Sensors without the field decode
+as unset for bootstrap restage. Generated Stability edits still rederive.
 
-Changed registry and Fusion derivation, successor decoding, Layer-2 archive
-read/restage, object WebSocket, panel forms, tests, and `CA4_RECONCILIATION.md`.
-Focused generated-edit tests: 8 passed; Person producer tests: 16 passed;
-frontend forms: 22 passed. Full gate: 5,772 passed, one opt-in skip; Ruff
-format/check, mypy (328 files), economy and diff passed. Coverage is
-informational; CA4-203 S9, S10 and S13 remain in I9. No mutmut specified for
-this slice. No spec gap or deployment. Unrelated `audit.json`, `audit_home.json`,
-and avatar kit remain untracked and untouched.
+Focused formula, Sensor, Fusion fact, room and successor tests passed. Full gate:
+5,798 passed, one opt-in skip; Ruff format/check, mypy (328 files), economy and
+diff passed. Node: 40 passed; panel bundle rebuilt. CA4-204 coverage is
+informational, S1–S11 and S13–S15, S17–S20 covered. S12 needs deferred health
+ratios; S16 needs Layer-3 I9. CA4-196 prior uncovered S14–S20 and S22 remain
+outside this slice. C-08 selected compute mutants: 117 killed, 24 message-only,
+17 others; six behavioral survivors killed in manual checks after new tests;
+the rest are unchanged lines or equivalent false/cast substitutions. No live
+lab or deployment.
 
-Spec digest: L2 §2.6.1, §2.8.1 and §2.8.2 set the generated-rule defaults.
-L8 §6.2, §11 and §13 permit a complete-definition `replace` of Stability only;
-other fields are `unsupported`, and `add`/`remove` are `conflict`. Query pointers
-drive the panel. Retained edits survive input changes and restart; removal drops
-them. Reviews: CA4-203 S1–S8, S11–S12; CA4-194 S13–S14; CA4-196 S12.
+Spec digest: L2 §2.4/§3 defines Sensor vacancy `required|sufficient`; default
+is `required` for evidence and `None` for other Sensors. L2 §5.3 step 2 needs
+no retained True/conflict; a sufficient False or all required groups and the
+false threshold concludes. Step 3 continues the previous Room value only with
+a retained vote, no conflict and available self input; support is agreeing
+score. Room shape requires an unbound last self input; casa has none. L2 §2.5/§9
+fingerprints include vacancy and formula version. L4 §9.1 routes continued
+physical occupancy normally with distinct provenance. Deferred: L2 §2.6.2,
+L8 §14 (no consumer), L3 I9 censoring and D2 suggestion prefill.
 
-Exact next action: review the CA4-194b signed commit; D2 and I9 remain separate.
-No deployment.
+Exact next action: review the CA4-204a signed commit. Deployment D1 needs
+separate authorization; no deployment in this slice.
 
 ## Previous slice — CA4-200-B1-r complete (2026-11-19)
 
 `2c1efc93`: generic producer impact; S1/S6/S9 green, full gate 5,724 passed,
 one opt-in skip. B2 owns remaining scenarios. No deployment.
-
-## Previous slice — CA4-200-B1 stopped at SIZE (2026-11-19)
-
-At `2933e2a6`, stored Layer-5 restaging raised a whole-layer mismatch; B2
-addresses it. No implementation change or gate in that attempt.
 
 ## Previous slice — CA4-196a generated Room occupancy (2026-11-19)
 

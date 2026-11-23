@@ -12,6 +12,7 @@ const identityField = Object.freeze({
 
 // Optional text fields: clearing the input restores null, never an empty string.
 export const textNullableFields = Object.freeze(['physical_evidence_admission',
+  'physical_evidence_vacancy',
   'correlation_group']);
 
 export const numericNullableFields = Object.freeze(['to_true', 'to_false',
@@ -64,6 +65,7 @@ export function newPayload(kind, descriptor, variant = null) {
       source_unit_authority: 'ha_state_metadata', conversion_ref: null};
     // Not occupancy evidence (Layer 2 §2.4): no evidence policy, no recovery role.
     payload.physical_evidence_admission = null;
+    payload.physical_evidence_vacancy = null;
     payload.recovery_observation = 'none';
     return payload;
   }
@@ -84,6 +86,7 @@ export function newPayload(kind, descriptor, variant = null) {
       related_opening_id: null, unit: null, unit_contract: null, max_source_age: null,
       numeric_bounds: null, expected_device_class: null, expected_state_class: null,
       reliability: 1, physical_evidence_admission: 'immediate',
+      physical_evidence_vacancy: 'required',
       recovery_observation: 'observed', correlation_group: null, display_name: null,
     };
     case 'actuator': return {
@@ -194,6 +197,7 @@ export function savedPayload(kind, definition) {
     mapping: row.sensor_input.interpretation.mapping,
     default: row.sensor_input.interpretation.default,
     physical_evidence_admission: row.physical_evidence_admission,
+    physical_evidence_vacancy: row.physical_evidence_vacancy,
     correlation_group: row.correlation_group,
     recovery_observation: row.recovery_observation,
   };

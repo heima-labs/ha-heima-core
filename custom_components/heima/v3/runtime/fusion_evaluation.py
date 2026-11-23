@@ -20,6 +20,7 @@ class FusionEvaluation:
     value: object = None
     confidence: float | None = None
     contract_violation: bool = False
+    continued: bool = False
 
     @property
     def available(self) -> bool:

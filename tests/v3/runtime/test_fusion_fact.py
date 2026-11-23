@@ -14,6 +14,7 @@ from custom_components.heima.v3.contracts.generations import (
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.formula_registry import (
+    CategoricalFormulaResult,
     InheritedFormulaResult,
     RegisteredFormula,
     ResolvedFormulaPlan,
@@ -153,6 +154,28 @@ def test_formula_uses_staged_version_and_result_boundary():
             formula=formula,
             plan=StagedFormulaPlan("core.test", "1", b"{}", ResolvedFormulaPlan(None, contract)),
         )
+
+
+def test_categorical_continuation_marks_only_continued_fact():
+    rule = _rule(FormulaStrategy("core.test"))
+    contract = FactValueContract("boolean")
+    result_state = {"continued": True}
+    formula = RegisteredFormula(
+        "core.test",
+        "1",
+        1,
+        "categorical",
+        lambda _config: None,
+        lambda _compiled, _partial: contract,
+        lambda _rule, _strategy, plan, _inputs, _topology: ResolvedFormulaPlan(plan, contract),
+        lambda _facts, _config: CategoricalFormulaResult(True, 0.0, 1.0, result_state["continued"]),
+    )
+    plan = StagedFormulaPlan("core.test", "1", b"null", ResolvedFormulaPlan(None, contract))
+    continued = _build(rule, (_input(),), formula=formula, plan=plan).built.fact
+    assert continued.how.evidence["continued"] is True
+    result_state["continued"] = False
+    fresh = _build(rule, (_input(),), formula=formula, plan=plan).built.fact
+    assert "continued" not in fresh.how.evidence
 
 
 def test_generation_and_input_shape_fail_before_fact_emission():

@@ -33,6 +33,7 @@ class CategoricalFormulaResult:
     value: object
     support: float
     total: float
+    continued: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +60,7 @@ class FormulaEvaluation:
     value: object = None
     confidence: float | None = None
     contract_violation: bool = False
+    continued: bool = False
 
     @property
     def available(self) -> bool:
@@ -91,6 +93,7 @@ class StagedFormulaInput:
     producer_id: str
     physical_evidence_admission: Literal["immediate", "corroborating"] | None = None
     correlation_group: str | None = None
+    physical_evidence_vacancy: Literal["required", "sufficient"] | None = None
 
     def __post_init__(self) -> None:
         self.contract.__post_init__()
@@ -100,15 +103,19 @@ class StagedFormulaInput:
             raise ValueError("Formula input needs a staged producer id")
         canonical_json_bytes(self.producer_id)
         if self.physical_evidence_admission is None:
-            if self.correlation_group is not None:
+            if self.correlation_group is not None or self.physical_evidence_vacancy is not None:
                 raise ValueError("Formula evidence group needs Sensor admission")
-        elif (
-            self.producer_kind != "sensor"
-            or self.physical_evidence_admission not in ("immediate", "corroborating")
-            or type(self.correlation_group) is not str
-            or not self.correlation_group
-        ):
-            raise ValueError("Formula evidence profile needs a staged Sensor")
+        else:
+            if self.physical_evidence_vacancy is None:
+                object.__setattr__(self, "physical_evidence_vacancy", "required")
+            if (
+                self.producer_kind != "sensor"
+                or self.physical_evidence_admission not in ("immediate", "corroborating")
+                or type(self.correlation_group) is not str
+                or not self.correlation_group
+                or self.physical_evidence_vacancy not in ("required", "sufficient")
+            ):
+                raise ValueError("Formula evidence profile needs a staged Sensor")
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +281,7 @@ def evaluate_formula_result(
         if result is None:
             return FormulaEvaluation()
         value: object
+        continued = False
         if formula.confidence_mode == "continuous" and type(result) is ContinuousFormulaResult:
             if type(result.value) is not float or not isfinite(result.value):
                 return FormulaEvaluation(contract_violation=True)
@@ -298,6 +306,7 @@ def evaluate_formula_result(
                 return FormulaEvaluation(contract_violation=True)
             confidence = categorical_confidence(result.support, result.total)
             value = result.value
+            continued = result.continued
         elif formula.confidence_mode == "inherit_input" and type(result) is InheritedFormulaResult:
             index = result.confidence_input_index
             if type(index) is not int or not 0 <= index < len(facts):
@@ -312,6 +321,6 @@ def evaluate_formula_result(
         frozen = freeze_house_fact_value(value)
         if not _value_matches_contract(frozen.value, binding.output_contract):
             return FormulaEvaluation(contract_violation=True)
-        return FormulaEvaluation(frozen.value, confidence)
+        return FormulaEvaluation(frozen.value, confidence, continued=continued)
     except Exception:
         return FormulaEvaluation(contract_violation=True)

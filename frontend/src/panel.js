@@ -628,6 +628,10 @@ class HeimaV3Panel extends LitElement {
           @change=${event => this._setField(path, event.target.value)}>
           <option value="room">${this._t('scope.room')}</option>
           <option value="casa">${this._t('scope.casa')}</option></select>`
+        : key === 'physical_evidence_vacancy' ? html`<select .value=${value || 'required'}
+          @change=${event => this._setField(path, event.target.value)}>
+          <option value="required">${this._t('vacancy.required')}</option>
+          <option value="sufficient">${this._t('vacancy.sufficient')}</option></select>`
         : typeof value === 'boolean' ? html`<select .value=${String(value)}
         @change=${event => this._setField(path, event.target.value)}>
         <option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option></select>`

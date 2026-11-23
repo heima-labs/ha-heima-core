@@ -134,7 +134,8 @@ def test_new_room_sensor_rederives_rule_and_keeps_override():
     }
     successor = _preview(_decode(edited, add))
     rule = successor.registry.fusions.by_id["room_occupancy.living"]
-    assert len(rule.inputs) == 2
+    assert len(rule.inputs) == 3
+    assert rule.inputs[-1].previous_cycle
     assert rule.stability.to_false.seconds == 15
 
 

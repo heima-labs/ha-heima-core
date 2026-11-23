@@ -22,6 +22,7 @@ from ..runtime.registry_candidate import RegistryDefinitions
 from ..runtime.sensor_input_staging import StagedSensorInput, stage_sensor_input
 from ..runtime.sensor_staging import (
     PhysicalEvidenceAdmission,
+    PhysicalEvidenceVacancy,
     RecoveryObservation,
     SensorDefinition,
 )
@@ -40,6 +41,12 @@ def _record(value: object, kind: type[object], names: set[str]) -> dict[str, obj
     if value["$type"] != f"{kind.__module__}.{kind.__qualname__}":
         raise ValueError("Sensor archive item has an unknown type")
     row = value["$fields"]
+    if (
+        kind is SensorDefinition
+        and isinstance(row, dict)
+        and row.keys() == names - {"physical_evidence_vacancy"}
+    ):
+        return {**row, "physical_evidence_vacancy": None}
     if type(row) is not dict or row.keys() != names:
         raise ValueError("Sensor archive item has an unknown field set")
     return cast(dict[str, object], row)
@@ -168,6 +175,7 @@ def _sensor(value: object) -> SensorDefinition:
             "expected_state_class",
             "reliability",
             "physical_evidence_admission",
+            "physical_evidence_vacancy",
             "recovery_observation",
             "correlation_group",
             "display_name",
@@ -187,6 +195,9 @@ def _sensor(value: object) -> SensorDefinition:
         reliability=cast(float, row["reliability"]),
         physical_evidence_admission=cast(
             PhysicalEvidenceAdmission | None, row["physical_evidence_admission"]
+        ),
+        physical_evidence_vacancy=cast(
+            PhysicalEvidenceVacancy | None, row["physical_evidence_vacancy"]
         ),
         recovery_observation=cast(RecoveryObservation, row["recovery_observation"]),
         correlation_group=cast(str | None, row["correlation_group"]),

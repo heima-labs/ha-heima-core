@@ -535,6 +535,31 @@ def test_casa_occupancy_evidence_admits_explicit_policy():
     assert _stage(sensor).by_id["camera"] is sensor
 
 
+@pytest.mark.spec("CA4-204/S17")
+def test_evidence_vacancy_defaults_required_and_other_sensors_reject_it():
+    sensor = SensorDefinition(
+        _mapped("pir"),
+        Location("room", room_id="living"),
+        "occupancy.evidence.motion.pir",
+        physical_evidence_admission="immediate",
+        correlation_group="pir",
+    )
+    assert _stage(sensor).by_id["pir"].physical_evidence_vacancy == "required"
+    with pytest.raises(StagingFailure) as caught:
+        _stage(
+            SensorDefinition(
+                _mapped("other"),
+                Location("room", room_id="living"),
+                "light.enabled",
+                physical_evidence_vacancy="sufficient",
+            )
+        )
+    assert (caught.value.code, caught.value.field_path) == (
+        "invalid_value",
+        "/physical_evidence_vacancy",
+    )
+
+
 def test_household_person_evidence_is_reserved_for_core_derivation():
     sensor = SensorDefinition(
         _mapped("camera"), Location("casa"), "presence.evidence.person.camera"

@@ -144,6 +144,7 @@ CHANGE_SET = {
                 "expected_state_class": None,
                 "reliability": 1.0,
                 "physical_evidence_admission": "immediate",
+                "physical_evidence_vacancy": "required",
                 "correlation_group": "lab-pir",
                 "recovery_observation": "observed",
                 "display_name": None,

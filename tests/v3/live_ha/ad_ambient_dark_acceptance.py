@@ -89,6 +89,7 @@ def first_start_change_set(person_id: str, resident_user_id: str) -> dict[str, A
                 "expected_state_class": "measurement",
                 "reliability": 1.0,
                 "physical_evidence_admission": None,
+                "physical_evidence_vacancy": None,
                 "recovery_observation": "none",
                 "correlation_group": None,
                 "display_name": None,

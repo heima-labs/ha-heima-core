@@ -19,6 +19,7 @@ from ..runtime.registry_candidate import RegistryDefinitions
 from ..runtime.sensor_input_staging import StagedSensorInput, stage_sensor_input
 from ..runtime.sensor_staging import (
     PhysicalEvidenceAdmission,
+    PhysicalEvidenceVacancy,
     RecoveryObservation,
     SensorDefinition,
 )
@@ -122,6 +123,7 @@ def _sensor(
             "expected_state_class",
             "reliability",
             "physical_evidence_admission",
+            "physical_evidence_vacancy",
             "recovery_observation",
             "correlation_group",
             "display_name",
@@ -140,6 +142,9 @@ def _sensor(
         reliability=cast(float, row["reliability"]),
         physical_evidence_admission=cast(
             PhysicalEvidenceAdmission | None, row["physical_evidence_admission"]
+        ),
+        physical_evidence_vacancy=cast(
+            PhysicalEvidenceVacancy | None, row["physical_evidence_vacancy"]
         ),
         recovery_observation=cast(RecoveryObservation, row["recovery_observation"]),
         correlation_group=cast(str | None, row["correlation_group"]),

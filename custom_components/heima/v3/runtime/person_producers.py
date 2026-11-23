@@ -81,6 +81,7 @@ def derive_person_producers(
                 casa,
                 fact_type,
                 physical_evidence_admission="corroborating",
+                physical_evidence_vacancy="required",
                 correlation_group=f"person.{person.ha_person_id}",
             )
         )

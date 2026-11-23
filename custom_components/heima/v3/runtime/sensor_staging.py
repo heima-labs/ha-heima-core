@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from .person_producers import PersonProducerPlan
 
 type PhysicalEvidenceAdmission = Literal["immediate", "corroborating"]
+type PhysicalEvidenceVacancy = Literal["required", "sufficient"]
 type RecoveryObservation = Literal["none", "observed", "power_evidence"]
 _SENSOR_OWNER = "layer2.registry"
 
@@ -78,12 +79,18 @@ class SensorDefinition:
     recovery_observation: RecoveryObservation = "none"
     correlation_group: str | None = None
     display_name: str | None = None
+    physical_evidence_vacancy: PhysicalEvidenceVacancy | None = None
 
     @property
     def sensor_id(self) -> str:
         return self.sensor_input.read.sensor_id
 
     def __post_init__(self) -> None:
+        if (
+            self.fact_type.startswith("occupancy.evidence.")
+            and self.physical_evidence_vacancy is None
+        ):
+            object.__setattr__(self, "physical_evidence_vacancy", "required")
         try:
             Location.__post_init__(self.where)
         except (TypeError, ValueError) as error:
@@ -279,6 +286,8 @@ def _sensor_semantic_fingerprint(
         sensor.physical_evidence_admission,
         sensor.correlation_group,
     )
+    if sensor.physical_evidence_vacancy is not None:
+        projection = (*projection, sensor.physical_evidence_vacancy)
     if solar_observer_fingerprint is not None:
         projection = (*projection, ("ha_observer_location", solar_observer_fingerprint))
     return sha256(canonical_json_bytes(projection)).hexdigest()
@@ -292,6 +301,12 @@ def _physical_evidence(sensor: SensorDefinition, *, core_person: bool) -> None:
         )
     reserved = len(parts) >= 2 and parts[:2] == ["occupancy", "evidence"]
     if not reserved:
+        if sensor.physical_evidence_vacancy is not None:
+            raise StagingFailure(
+                "invalid_value",
+                "/physical_evidence_vacancy",
+                "Non-evidence Sensor cannot declare physical evidence vacancy",
+            )
         if sensor.physical_evidence_admission is not None or sensor.correlation_group is not None:
             raise StagingFailure(
                 "invalid_value",
@@ -331,6 +346,10 @@ def _physical_evidence(sensor: SensorDefinition, *, core_person: bool) -> None:
     if sensor.physical_evidence_admission not in ("immediate", "corroborating"):
         raise StagingFailure(
             "required", "/physical_evidence_admission", "Physical evidence needs explicit admission"
+        )
+    if sensor.physical_evidence_vacancy not in ("required", "sufficient"):
+        raise StagingFailure(
+            "invalid_value", "/physical_evidence_vacancy", "Unknown physical evidence vacancy"
         )
     if sensor.correlation_group is None:
         raise StagingFailure(

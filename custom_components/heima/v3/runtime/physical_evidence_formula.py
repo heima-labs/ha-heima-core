@@ -43,6 +43,7 @@ class ResolvedPhysicalEvidenceBinding:
     binding: PhysicalEvidenceBinding
     admission: Literal["immediate", "corroborating"]
     correlation_group: str
+    vacancy: Literal["required", "sufficient"] = "required"
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +51,7 @@ class ResolvedPhysicalEvidencePlan:
     bindings: tuple[ResolvedPhysicalEvidenceBinding, ...]
     true_threshold: float
     false_threshold: float
+    self_input_index: int | None = None
 
 
 def _weight(value: object, path: str, *, positive: bool) -> float:
@@ -202,13 +204,16 @@ def declare_physical_evidence_output(
             _CONFIGURATION,
             "Physical evidence needs its compiled configuration",
         )
-    if len(partial_contracts) != len(compiled.bindings):
+    if not compiled.bindings or len(partial_contracts) not in (
+        len(compiled.bindings),
+        len(compiled.bindings) + 1,
+    ):
         raise StagingFailure(
             "conflict",
             f"{_CONFIGURATION}/bindings",
             "Physical evidence needs one binding per input",
         )
-    for index, contract in enumerate(partial_contracts):
+    for index, contract in enumerate(partial_contracts[: len(compiled.bindings)]):
         if type(contract) is not FactValueContract:
             raise StagingFailure(
                 "unsupported",
@@ -241,10 +246,8 @@ def validate_physical_evidence_binding(
             _CONFIGURATION,
             "Physical evidence needs its registered staged Formula binding",
         )
-    if (
-        len(inputs) != len(rule.inputs)
-        or len(inputs) != len(compiled.bindings)
-        or any(type(item) is not StagedFormulaInput for item in inputs)
+    if len(inputs) != len(rule.inputs) or any(
+        type(item) is not StagedFormulaInput for item in inputs
     ):
         raise StagingFailure(
             "conflict",
@@ -267,19 +270,40 @@ def validate_physical_evidence_binding(
         raise StagingFailure("conflict", "/where", "Casa aggregate is core-derived")
     if rule.where.scope == "room" and not rule.fusion_id.startswith("room_occupancy."):
         raise StagingFailure("conflict", "/where", "Room aggregate is core-derived")
+    self_index: int | None = None
+    if rule.where.scope == "room":
+        self_index = len(inputs) - 1
+        if (
+            len(inputs) != len(compiled.bindings) + 1
+            or not rule.inputs[self_index].previous_cycle
+            or rule.inputs[self_index].fact_type != rule.produces
+            or rule.inputs[self_index].where != rule.where
+            or inputs[self_index].contract != FactValueContract("boolean")
+        ):
+            raise StagingFailure(
+                "conflict", "/inputs", "Room physical evidence needs last self input"
+            )
+    elif len(inputs) != len(compiled.bindings) or any(ref.previous_cycle for ref in rule.inputs):
+        raise StagingFailure("conflict", "/inputs", "Casa physical evidence forbids self input")
     by_index = {binding.input_index: binding for binding in compiled.bindings}
     for position, binding in enumerate(compiled.bindings):
-        if binding.input_index >= len(inputs):
+        if binding.input_index >= len(compiled.bindings):
             raise StagingFailure(
                 "out_of_range",
                 f"{_CONFIGURATION}/bindings/{position}/input_index",
                 "Physical evidence binding index is outside input count",
-                {"min": 0, "max": len(inputs) - 1},
+                {"min": 0, "max": len(compiled.bindings) - 1},
             )
+    if set(by_index) != set(range(len(compiled.bindings))):
+        raise StagingFailure(
+            "conflict", f"{_CONFIGURATION}/bindings", "Bindings must cover every evidence input"
+        )
     resolved: list[ResolvedPhysicalEvidenceBinding] = []
     corroborating_weight_by_group: dict[str, float] = {}
-    profiles: dict[str, tuple[str, str, float, float, bool]] = {}
-    for index, (ref, item) in enumerate(zip(rule.inputs, inputs, strict=True)):
+    profiles: dict[str, tuple[str, str, str, float, float, bool]] = {}
+    for index, (ref, item) in enumerate(
+        zip(rule.inputs[: len(compiled.bindings)], inputs, strict=False)
+    ):
         parts = ref.fact_type.split(".")
         room_aggregate = (
             rule.where.scope == "casa"
@@ -288,6 +312,11 @@ def validate_physical_evidence_binding(
             and item.producer_kind in ("sensor", "fusion")
         )
         admission = "immediate" if room_aggregate else item.physical_evidence_admission
+        vacancy = (
+            "required"
+            if room_aggregate or parts[2:3] == ["person"]
+            else item.physical_evidence_vacancy
+        )
         group = f"room:{ref.where.room_id}" if room_aggregate else item.correlation_group
         if (
             ref.previous_cycle
@@ -304,6 +333,7 @@ def validate_physical_evidence_binding(
             )
             or item.contract != FactValueContract("boolean")
             or admission not in ("immediate", "corroborating")
+            or vacancy not in ("required", "sufficient")
             or group is None
         ):
             raise StagingFailure(
@@ -313,9 +343,17 @@ def validate_physical_evidence_binding(
             )
         assert admission is not None and group is not None
         binding = by_index[index]
+        if vacancy == "sufficient" and binding.false_weight <= 0:
+            raise StagingFailure(
+                "out_of_range",
+                f"{_CONFIGURATION}/bindings/{index}/false_weight",
+                "Sufficient vacancy needs positive false weight",
+                {"min": 0},
+            )
         profile = (
             binding.role,
             admission,
+            vacancy,
             binding.true_weight,
             binding.false_weight,
             binding.required_for_false,
@@ -327,7 +365,7 @@ def validate_physical_evidence_binding(
                 "One physical evidence group needs one profile",
             )
         profiles[group] = profile
-        resolved.append(ResolvedPhysicalEvidenceBinding(binding, admission, group))
+        resolved.append(ResolvedPhysicalEvidenceBinding(binding, admission, group, vacancy))
         if admission == "corroborating":
             previous = corroborating_weight_by_group.get(group, 0.0)
             corroborating_weight_by_group[group] = max(previous, binding.true_weight)
@@ -344,9 +382,13 @@ def validate_physical_evidence_binding(
             "One corroborating group cannot meet an instant true threshold",
         )
     plan = ResolvedPhysicalEvidencePlan(
-        tuple(resolved), compiled.true_threshold, compiled.false_threshold
+        tuple(resolved), compiled.true_threshold, compiled.false_threshold, self_index
     )
-    return ResolvedFormulaPlan(plan, FactValueContract("boolean"))
+    return ResolvedFormulaPlan(
+        plan,
+        FactValueContract("boolean"),
+        frozenset({self_index}) if self_index is not None else frozenset(),
+    )
 
 
 def register_physical_evidence_formula(registry: CoreFormulaRegistry) -> None:
@@ -354,7 +396,7 @@ def register_physical_evidence_formula(registry: CoreFormulaRegistry) -> None:
     registry.register(
         RegisteredFormula(
             "physical_evidence.weighted_evidence",
-            "1",
+            "2",
             1,
             "categorical",
             compile_physical_evidence_configuration,
@@ -372,7 +414,7 @@ def compute_physical_evidence(
     if type(configuration) is not ResolvedPhysicalEvidencePlan:
         raise TypeError("Physical evidence needs a resolved core plan")
     plan = configuration
-    if len(facts) != len(plan.bindings):
+    if len(facts) != len(plan.bindings) + (plan.self_input_index is not None):
         raise ValueError("Physical evidence input count differs from its plan")
     groups: dict[str, list[tuple[bool, float, ResolvedPhysicalEvidenceBinding]]] = {}
     required_false = {
@@ -396,9 +438,13 @@ def compute_physical_evidence(
     true_score = false_score = total = 0.0
     immediate = False
     represented_false: set[str] = set()
+    retained_true = False
+    sufficient_false = False
+    conflicted = False
     for group, observations in groups.items():
         directions = {value for value, _, _ in observations}
         if len(directions) != 1:
+            conflicted = True
             continue
         direction = next(iter(directions))
         selected = max(
@@ -414,6 +460,7 @@ def compute_physical_evidence(
         )
         _, confidence, item = selected
         if direction:
+            retained_true = True
             true_score += item.binding.true_weight * confidence
             total += item.binding.true_weight
             if item.binding.role == "primary" and item.admission == "immediate":
@@ -422,8 +469,22 @@ def compute_physical_evidence(
             false_score += item.binding.false_weight * confidence
             total += item.binding.false_weight
             represented_false.add(group)
+            if item.vacancy == "sufficient":
+                sufficient_false = True
     if immediate or true_score >= plan.true_threshold:
         return CategoricalFormulaResult(True, true_score, total)
-    if required_false <= represented_false and false_score >= plan.false_threshold:
+    if (
+        not retained_true
+        and not conflicted
+        and (
+            sufficient_false
+            or (required_false <= represented_false and false_score >= plan.false_threshold)
+        )
+    ):
         return CategoricalFormulaResult(False, false_score, total)
+    if plan.self_input_index is not None and not conflicted and total > 0:
+        previous = facts[plan.self_input_index]
+        if previous.how.available:
+            support = true_score if previous.value else false_score
+            return CategoricalFormulaResult(cast(bool, previous.value), support, total, True)
     return None

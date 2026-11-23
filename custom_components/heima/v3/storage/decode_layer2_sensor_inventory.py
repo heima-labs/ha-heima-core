@@ -76,6 +76,7 @@ def decode_layer2_sensor_inventory(
                 "expected_state_class",
                 "reliability",
                 "physical_evidence_admission",
+                "physical_evidence_vacancy",
                 "recovery_observation",
                 "correlation_group",
                 "display_name",

@@ -610,7 +610,10 @@ def _derive_room_occupancy(
         generated.append(
             FusionRule(
                 f"room_occupancy.{room.room_id}",
-                tuple(FactRef(sensor.fact_type, where) for sensor in evidence),
+                (
+                    *(FactRef(sensor.fact_type, where) for sensor in evidence),
+                    FactRef("occupancy.physical", where, previous_cycle=True),
+                ),
                 FormulaStrategy(
                     "physical_evidence.weighted_evidence",
                     {
@@ -1077,6 +1080,7 @@ def stage_fusion_candidates(
                             source_sensor.sensor_id,
                             source_sensor.physical_evidence_admission,
                             source_sensor.correlation_group,
+                            source_sensor.physical_evidence_vacancy,
                         )
                     )
                 elif (producer_id := output_by_key[key]) is not None:

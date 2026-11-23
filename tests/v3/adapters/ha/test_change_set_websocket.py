@@ -180,6 +180,7 @@ async def test_sensor_edit_is_validated_with_room_added_in_same_session(monkeypa
             "expected_state_class": None,
             "reliability": 1.0,
             "physical_evidence_admission": "immediate",
+            "physical_evidence_vacancy": "required",
             "correlation_group": "pir-living",
             "recovery_observation": "observed",
             "display_name": None,

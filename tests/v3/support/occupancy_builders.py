@@ -67,6 +67,7 @@ def numeric_sensor_edit(sensor_id, where, *, unit="lx"):
             "expected_state_class": None,
             "reliability": 1.0,
             "physical_evidence_admission": None,
+            "physical_evidence_vacancy": None,
             "recovery_observation": "none",
             "correlation_group": None,
             "display_name": None,

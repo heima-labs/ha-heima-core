@@ -71,5 +71,6 @@ def build_fusion_fact(
         confidence=evaluated.confidence,
         available=evaluated.available,
         route_fingerprint=route,
+        evidence={"continued": True} if evaluated.continued else {},
     )
     return FusionFactResult(built, evaluated.contract_violation)

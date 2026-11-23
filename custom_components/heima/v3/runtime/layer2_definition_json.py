@@ -85,6 +85,7 @@ class _Sensor:
     expected_state_class: str | None
     reliability: float
     physical_evidence_admission: Literal["immediate", "corroborating"] | None
+    physical_evidence_vacancy: Literal["required", "sufficient"] | None
     recovery_observation: Literal["none", "observed", "power_evidence"]
     correlation_group: str | None
     display_name: str | None
@@ -315,6 +316,7 @@ def _sensor_spec(sensor: SensorDefinition) -> _Sensor:
         sensor.expected_state_class,
         sensor.reliability,
         sensor.physical_evidence_admission,
+        sensor.physical_evidence_vacancy,
         sensor.recovery_observation,
         sensor.correlation_group,
         sensor.display_name,
@@ -376,6 +378,7 @@ def decode_layer2_definition(kind: str, value: object) -> object:
             sensor.recovery_observation,
             sensor.correlation_group,
             sensor.display_name,
+            sensor.physical_evidence_vacancy,
         )
     except (TypeError, ValueError) as error:
         if isinstance(error, StagingFailure):

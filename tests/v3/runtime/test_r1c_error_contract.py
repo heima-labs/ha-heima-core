@@ -436,6 +436,7 @@ def test_decode_binds_sensor_failure_to_its_edit():
             "expected_state_class": None,
             "reliability": 1.0,
             "physical_evidence_admission": "immediate",
+            "physical_evidence_vacancy": "required",
             "correlation_group": None,
             "recovery_observation": "bad",
             "display_name": None,
