@@ -1,0 +1,225 @@
+"""SUG-1 suggestions over one detached HA snapshot."""
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from custom_components.heima.v3.runtime.configuration_suggestions import (
+    SuggestionGeneration,
+    compute_configuration_suggestions,
+)
+from custom_components.heima.v3.runtime.object_definition_fingerprint import (
+    object_definition_fingerprint,
+)
+from custom_components.heima.v3.runtime.person_staging import Person
+from custom_components.heima.v3.runtime.room_staging import Room
+from custom_components.heima.v3.runtime.suggestion_snapshot import (
+    AreaSnapshot,
+    FloorSnapshot,
+    LabelSnapshot,
+    PersonSnapshot,
+    SuggestionHASnapshot,
+)
+from custom_components.heima.v3.runtime.zone_staging import Zone
+
+
+def _snapshot(*, areas=(), floors=(), labels=(), persons=()):
+    return SuggestionHASnapshot(areas, floors, labels, (), (), (), persons)
+
+
+def _items(generation, snapshot):
+    return {
+        item.key.source + ":" + item.key.source_id: item
+        for item in compute_configuration_suggestions(generation, snapshot)
+    }
+
+
+def test_area_room_prefill_and_linked_area_disappears():
+    snapshot = _snapshot(
+        areas=(AreaSnapshot("living", "Living", "ground", frozenset()),),
+        floors=(FloorSnapshot("ground", "Ground", 0),),
+    )
+    item = _items(SuggestionGeneration(), snapshot)["ha_area:living"]
+    assert item.object_kind == "room"
+    assert item.definition == {
+        "room_id": "living",
+        "ha_area_id": "living",
+        "display_name": "Living",
+        "floor": 0,
+        "enclosure": None,
+    }
+    assert item.required_decisions == ("/enclosure",)
+    assert (
+        _items(SuggestionGeneration(rooms=(Room("existing", "living", None, 0),)), snapshot) == {}
+    )
+
+
+def test_area_without_floor_needs_floor_and_id_suffix():
+    snapshot = _snapshot(areas=(AreaSnapshot("living", "Living", None, frozenset()),))
+    item = _items(SuggestionGeneration(rooms=(Room("living", None, "Other", 2),)), snapshot)[
+        "ha_area:living"
+    ]
+    assert item.definition["room_id"] == "living_2"
+    assert item.required_decisions == ("/floor", "/enclosure")
+
+
+def test_room_id_skips_multiple_taken_suffixes_and_linked_area_does_not_stop_other_suggestions():
+    rooms = (
+        Room("living", None, "Other", 2),
+        Room("living_2", None, "Other 2", 2),
+        Room("living_3", None, "Other 3", 2),
+        Room("living_4", None, "Other 4", 2),
+        Room("linked", "a1", None, 2),
+    )
+    snapshot = _snapshot(
+        areas=(
+            AreaSnapshot("a1", "Linked", None, frozenset()),
+            AreaSnapshot("living", "Living", None, frozenset()),
+        )
+    )
+    assert (
+        _items(SuggestionGeneration(rooms=rooms), snapshot)["ha_area:living"].definition["room_id"]
+        == "living_5"
+    )
+
+
+def test_label_zone_uses_linked_rooms_and_disappears_when_satisfied():
+    rooms = (Room("living", "a1", None, 0), Room("kitchen", "a2", None, 0))
+    snapshot = _snapshot(
+        areas=(
+            AreaSnapshot("a1", "Living", None, frozenset({"common"})),
+            AreaSnapshot("a2", "Kitchen", None, frozenset({"common"})),
+        ),
+        labels=(
+            LabelSnapshot(
+                "common",
+                "Common",
+            ),
+        ),
+    )
+    item = _items(SuggestionGeneration(rooms=rooms), snapshot)["ha_label:common"]
+    assert item.object_kind == "zone"
+    assert item.required_decisions == ()
+    assert item.definition == {
+        "zone_id": "common",
+        "display_name": "Common",
+        "room_ids": ["kitchen", "living"],
+    }
+    generation = SuggestionGeneration(
+        rooms=rooms, zones=(Zone("my_zone", "Common", frozenset({"living", "kitchen"})),)
+    )
+    assert "ha_label:common" not in _items(generation, snapshot)
+
+
+def test_empty_or_satisfied_label_does_not_stop_later_label():
+    rooms = (Room("a", "a1", None, 0),)
+    snapshot = _snapshot(
+        areas=(AreaSnapshot("a1", "A", None, frozenset({"used", "new"})),),
+        labels=(
+            LabelSnapshot("empty", "Empty"),
+            LabelSnapshot("used", "Used"),
+            LabelSnapshot("new", "New"),
+        ),
+    )
+    generation = SuggestionGeneration(rooms=rooms, zones=(Zone("used", "Used", frozenset({"a"})),))
+    items = _items(generation, snapshot)
+    assert "ha_label:empty" not in items
+    assert "ha_label:used" not in items
+    assert items["ha_label:new"].object_kind == "zone"
+    assert items["ha_label:new"].definition["room_ids"] == ["a"]
+
+
+def test_floor_zone_needs_two_rooms_and_name_decision_without_ha_floor():
+    rooms = (Room("a", None, "A", 1), Room("b", None, "B", 1))
+    one = _items(SuggestionGeneration(rooms=rooms[:1]), _snapshot())
+    assert "floor:1" not in one
+    item = _items(SuggestionGeneration(rooms=rooms), _snapshot())["floor:1"]
+    assert item.definition == {"zone_id": "floor_1", "display_name": None, "room_ids": ["a", "b"]}
+    assert item.required_decisions == ("/display_name",)
+    named = _items(
+        SuggestionGeneration(rooms=rooms), _snapshot(floors=(FloorSnapshot("upper", "Upper", 1),))
+    )["floor:1"]
+    assert named.definition["display_name"] == "Upper"
+    assert named.required_decisions == ()
+
+
+def test_satisfied_and_single_room_floors_do_not_stop_later_floor():
+    rooms = (
+        Room("one", None, "One", 0),
+        Room("a", None, "A", 1),
+        Room("b", None, "B", 1),
+        Room("c", None, "C", 2),
+        Room("d", None, "D", 2),
+    )
+    generation = SuggestionGeneration(
+        rooms=rooms, zones=(Zone("floor_1", "First", frozenset({"a", "b"})),)
+    )
+    snapshot = _snapshot(floors=(FloorSnapshot("f1", "First", 1), FloorSnapshot("f2", "Second", 2)))
+    items = _items(generation, snapshot)
+    assert "floor:0" not in items
+    assert "floor:1" not in items
+    assert items["floor:2"].object_kind == "zone"
+    assert items["floor:2"].definition["display_name"] == "Second"
+
+
+@pytest.mark.spec("CA4-210/S1")
+@pytest.mark.spec("CA4-210/S2")
+def test_person_link_change_is_replace_with_current_fingerprint():
+    person = Person("p1", "resident", None)
+    snapshot = _snapshot(persons=(PersonSnapshot("p1", "user-1"),))
+    item = _items(SuggestionGeneration(persons=(person,)), snapshot)["person_user:p1"]
+    assert item.object_kind == "person"
+    assert item.operation == "replace"
+    assert item.definition == {
+        "ha_person_id": "p1",
+        "household_role": "resident",
+        "ha_user_id": "user-1",
+    }
+    assert item.expected_fingerprint == object_definition_fingerprint("person", person)
+    assert item.required_decisions == ()
+    changed = Person("p1", "resident", "old-user")
+    assert (
+        _items(SuggestionGeneration(persons=(changed,)), snapshot)["person_user:p1"].operation
+        == "replace"
+    )
+
+
+@pytest.mark.spec("CA4-210/S3")
+@pytest.mark.spec("CA4-210/S4")
+def test_person_link_equal_or_absent_has_no_suggestion():
+    person = Person("p1", "resident", "user-1")
+    generation = SuggestionGeneration(persons=(person,))
+    assert _items(generation, _snapshot(persons=(PersonSnapshot("p1", "user-1"),))) == {}
+    assert _items(generation, _snapshot(persons=(PersonSnapshot("p1", None),))) == {}
+    assert _items(generation, _snapshot()) == {}
+
+
+def test_person_without_link_or_equal_link_does_not_stop_later_mismatch():
+    persons = (
+        Person("missing", "resident", None),
+        Person("unlinked", "guest", None),
+        Person("equal", "resident", "u1"),
+        Person("changed", "resident", "old"),
+    )
+    snapshot = _snapshot(
+        persons=(
+            PersonSnapshot("unlinked", None),
+            PersonSnapshot("equal", "u1"),
+            PersonSnapshot("changed", "new"),
+        )
+    )
+    items = _items(SuggestionGeneration(persons=persons), snapshot)
+    assert set(items) == {"person_user:changed"}
+    assert items["person_user:changed"].definition["ha_user_id"] == "new"
+
+
+@given(st.permutations(("a", "b", "c")))
+def test_area_order_does_not_change_suggestion_order(ids):
+    snapshot = _snapshot(
+        areas=tuple(AreaSnapshot(area_id, area_id.upper(), None, frozenset()) for area_id in ids)
+    )
+    keys = tuple(
+        item.key.source_id
+        for item in compute_configuration_suggestions(SuggestionGeneration(), snapshot)
+    )
+    assert keys == ("a", "b", "c")

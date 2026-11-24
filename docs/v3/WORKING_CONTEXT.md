@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `96477d6f`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `ecde7157`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-23
@@ -37,39 +37,39 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — ADOPT-1 CA4-207 complete (2026-11-24)
+## Current slice — SUG-1 complete (2026-11-24)
 
-Implementation base `fd4674e4`; planning HEAD `96477d6f`. A replaced guard-profile
-binding with a changed definition fingerprint classifies each unchanged, valid
-Reaction using it as `breaking` with cause `guard profile`. The invalidation path
-retains the stored Reaction; commit leaves it `configuration_invalid`. An unchanged
-Reaction `replace` in the same change set revalidates against the candidate and
-returns it to `notification_only`; failed revalidation stays bound to that Reaction.
-Guard-profile object queries expose sorted `used_by` Reaction ids. The panel
-lists adoption actions for breaking Reaction entries, stages revalidation edits,
-re-previews, and explains trial, promotion and consent. English and Italian
-strings and the built panel bundle are included. Profile remove is unchanged.
+Implementation base `a24eefc7`; planning HEAD `ecde7157` (read-only). MT1–MT3
+capture HA area, floor, label, device, entity, state and person inputs into a
+detached snapshot; derive deterministic Room, Zone and Person suggestions in
+pure runtime code; and expose admin `heima/v3/suggestions/list` on first start
+and active generations. Tests cover prefill, suppression, ordering, the Person
+replace and fingerprint, snapshot detachment and websocket authorization.
+CA4-210 S5/S6 use existing Person successor tests in
+`test_successor_change_set.py` (authority holder and fingerprint rejection).
+Full gate: 5,826 passed, one opt-in skip; Ruff format/check, mypy (331 files),
+economy and diff passed. Gate PATH used fnm Node v21.7.1 because Homebrew Node
+20.5.0 aborts at startup with missing ICU 73. C-08 MT2 decision mutants:
+201 killed, one timeout (`_next_id` loop), six equivalent kind-string survivors;
+no message-only survivors. The pre-existing untracked audit files and avatar
+kit remain untouched.
 
-Changed: runtime impact and preview, object websocket, panel source and bundle,
-locales, tests, reconciliation row. Regression failed on base with the unbound
-"Stored Layer-5 Reaction differs from current core staging" and passes after fix.
-Focused backend and frontend checks passed. Full gate: 5,813 passed, one opt-in
-skip; Ruff format/check, mypy (328 files), economy, diff passed. Node: 41 passed;
-bundle rebuilt. CA4-207 coverage informational: S1–S5, S8, S9 in pytest;
-S7 in Node; S6 exempt until learner-origin Reactions exist (I9).
-C-08 isolated mirror, changed lines only: 30 generated, 30 killed, no
-message-only or other survivors.
+CA4-210 resolved the prior `person_user` gap: it is a `replace` of the existing
+Person with the current fingerprint and HA-linked `ha_user_id` prefilled.
+CA4-211 resolved the `device_sibling` gap with one suggestion per entity and
+actuator → discovery → sibling precedence. `device_sibling` moves to SUG-2;
+SUG-1 has only `ha_area`, `ha_label`, `floor` and `person_user` sources.
 
-Spec digest: L5 §3.2 binds a Reaction to an exact guard-profile generation; L5
-§4.2 revalidation is an unchanged `replace`, successor `notification_only`. L0
-§4.7 classifies a newly invalid Reaction plan as `breaking` and commits it
-`configuration_invalid`. L8 §6.3 lists breaking entries without rejection;
-Adopt actions add revalidation edits and re-stage preview, never implicitly.
-A failing edit is bound to its Reaction (CA4-180). L8 §13 `objects/get` profile
-has `used_by` from current Reaction configurations; L8 §6.3 form states stop
-until adoption and return to trial. No impact record shape change.
+Spec digest: L8 §6.5 computes suggestions on demand from HA registries and the
+active generation; only dismissal keys are stored. `SuggestionKey` is source plus
+source id. Acceptance opens a prefilled form with every undetermined decision
+mandatory. L2 §2.6 stores Room floor and enclosure in Heima; HA area floor level
+is a creation suggestion. L1 §6/§7.1 permits HA labels and topology to suggest
+Zones without a live dependency. L2 §2.8 stores a classified Person's `ha_user_id`;
+HA link changes require an explicit Heima commit. CA4-210 uses an ordinary
+Person `replace` for a mismatched linked user.
 
-Exact next action: start SUG-1 in a new session. No deployment.
+Exact next action: start SUG-2 with `v3-slice-start` in a new session. No deployment.
 
 ## Previous slice — CA4-200-B1-r complete (2026-11-19)
 

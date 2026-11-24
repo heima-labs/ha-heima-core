@@ -16,6 +16,11 @@ from custom_components.heima.v3.runtime.fusion_staging import (
 )
 from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
+from custom_components.heima.v3.runtime.suggestion_snapshot import (
+    AreaSnapshot,
+    FloorSnapshot,
+    SuggestionHASnapshot,
+)
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
     _routine_change_set,
@@ -183,6 +188,7 @@ def _commands(monkeypatch, stored_composition=None, active_composition=None):
         "heima/v3/objects/list",
         "heima/v3/objects/get",
         "heima/v3/reactions/descriptors",
+        "heima/v3/suggestions/list",
     }
     return {name: handler for name, (_, handler) in api.commands.items()}, hass
 
@@ -198,6 +204,30 @@ def test_first_start_object_queries_return_null_generation(monkeypatch):
         (1, {"composed_generation_id": None, "objects": []}),
         (2, {"composed_generation_id": None, "object": None}),
     ]
+
+
+def test_first_start_suggestions_list_all_ha_areas_and_reject_non_admin(monkeypatch):
+    snapshot = SuggestionHASnapshot(
+        (AreaSnapshot("living", "Living", "ground", frozenset()),),
+        (FloorSnapshot("ground", "Ground", 0),),
+        (),
+        (),
+        (),
+        (),
+        (),
+    )
+    monkeypatch.setattr(object_websocket, "snapshot_suggestion_ha", lambda _hass: snapshot)
+    commands, hass = _commands(monkeypatch)
+    non_admin = _Connection(admin=False)
+    commands["heima/v3/suggestions/list"](hass, non_admin, {"id": 1})
+    assert non_admin.results == []
+    assert non_admin.errors[0][1] == "unauthorized"
+    admin = _Connection()
+    commands["heima/v3/suggestions/list"](hass, admin, {"id": 2})
+    result = admin.results[0][1]
+    assert result["composed_generation_id"] is None
+    assert result["suggestions"][0]["key"] == {"source": "ha_area", "source_id": "living"}
+    assert result["suggestions"][0]["definition"]["floor"] == 0
 
 
 def test_non_admin_rejects_before_runtime_and_unknown_kind_rejects(monkeypatch):

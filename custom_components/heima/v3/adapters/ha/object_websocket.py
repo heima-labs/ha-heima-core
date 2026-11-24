@@ -6,11 +6,16 @@ from importlib import import_module
 from typing import Protocol, TypedDict, cast
 
 from ...runtime.change_set_preview import ChangeSetPreview
+from ...runtime.configuration_suggestions import (
+    SuggestionGeneration,
+    compute_configuration_suggestions,
+)
 from ...runtime.layer2_definition_json import encode_layer2_definition
 from ...runtime.layer5_definition_json import encode_layer5_definition
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
 from .startup import HAStartupRuntime
+from .suggestion_snapshot import snapshot_suggestion_ha
 
 _OBJECT_KINDS = frozenset(
     {
@@ -183,6 +188,36 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             },
         )
 
+    def list_suggestions(
+        _hass: object, connection: _Connection, message: dict[str, object]
+    ) -> None:
+        active = runtime.active_composition
+        if runtime.stored_composition is not None and active is None:
+            connection.send_error(
+                cast(int, message["id"]),
+                "not_ready",
+                "Committed configuration has not been restaged",
+            )
+            return
+        registry = None if active is None else active.registry
+        generation = (
+            SuggestionGeneration()
+            if registry is None
+            else SuggestionGeneration(
+                registry.rooms.rooms, registry.zones.zones, registry.persons.persons
+            )
+        )
+        suggestions = compute_configuration_suggestions(generation, snapshot_suggestion_ha(_hass))
+        connection.send_result(
+            cast(int, message["id"]),
+            {
+                "composed_generation_id": (
+                    None if active is None else active.producers.manifest.composed_generation_id
+                ),
+                "suggestions": [suggestion.as_dict() for suggestion in suggestions],
+            },
+        )
+
     websocket_api.async_register_command(
         hass,
         websocket_api.websocket_command({"type": "heima/v3/objects/list", "object_kind": str})(
@@ -199,5 +234,11 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         hass,
         websocket_api.websocket_command({"type": "heima/v3/reactions/descriptors"})(
             websocket_api.require_admin(reaction_descriptors)
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        websocket_api.websocket_command({"type": "heima/v3/suggestions/list"})(
+            websocket_api.require_admin(list_suggestions)
         ),
     )
