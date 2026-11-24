@@ -78,8 +78,17 @@ Stability and fails on the prior code. Legacy archive decode is now tested
 shows the vacancy choice only for a non-null value. Gates: 5,801 passed, one
 opt-in skip; Ruff, mypy (328 files), economy, diff passed; Node 40 passed.
 
-Exact next action: deployment D1 (needs separate developer authorization),
-then set the kitchen mmWave vacancy to `sufficient`.
+Deployment D1 (2026-11-24): home-copy restart test passed on `8fb954dc`
+(`cucina_physical` invalidated, all Layer-5/4 impact `semantic_only`); the
+developer deployed `8fb954dc` with `scripts/deploy_heima_v3.sh` (`f4fcccd0`).
+Post-deploy: removing the casa `occupancy` binding from `cucina_spegnimento`
+failed ("validation unavailable"): a guard-profile replace used by a Reaction
+raises an unbound `conflict`; workaround = revalidate `luce_cucina_spegnimento`
+and `luce_cucina_finestra_spegnimento` in the same session first. Specified as
+CA4-207 (planning `96477d6f`); CA4-206 build info specified (`76bbf643`).
+
+Exact next action: slice ADOPT-1 (CA4-207, DEVELOPMENT_PLAN "Post-D1 fix"),
+then block D2 from SUG-1; INFO-1 (CA4-206) closes D2.
 
 ## Previous slice — CA4-200-B1-r complete (2026-11-19)
 
