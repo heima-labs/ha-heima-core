@@ -46,12 +46,16 @@ Sensor/Actuator registrations. Core units include compatible HA environmental
 units. Changed: `runtime/layer2_suggestion_prefill.py`, `configuration_suggestions.py`,
 `actuator_staging.py`, `core_formula_bootstrap.py`, `adapters/ha/object_websocket.py`,
 two test files and this context. Final gate: 5,858 passed, one opt-in skip;
-Ruff format/check, mypy (332 files), economy and diff passed. CA4-208/S7 remains
-informational for FORM-2. C-08 selected prefill mutants: 373 killed, none
-survived. One unrelated active-cycle test failed in an earlier full run and
-passed alone and in the final full run. No spec question or implementation
-decision remains open. Pre-existing untracked `audit.json`, `audit_home.json`
-and the avatar kit remain untouched. No deployment.
+Ruff format/check, mypy (332 files), economy and diff passed. Follow-up to
+`551a8e02`: both `rooms_by_area` maps now exclude Rooms without `ha_area_id`.
+Regression failed first on the original commit (`cantina_motion`), then passed
+for missing and unmatched entity/device areas; 44 focused tests passed. Final
+follow-up gate: 5,860 passed, one opt-in skip; Ruff, mypy, economy and diff
+passed. CA4-197/S4/S5/S14/S16 and CA4-208/S7 remain informational; S7 belongs
+to FORM-2. C-08 selected prefill mutants: 373 killed, none survived in the
+original SUG-2 run; no new mutation run for this mapping correction. No spec
+question or implementation decision remains open. Pre-existing untracked
+`audit.json`, `audit_home.json` and the avatar kit remain untouched. No deployment.
 
 Spec digest: L2 §3.4 occupancy prefill requires Room, kind and admission decisions;
 vacancy stays unset and defaults to required at staging. CA4-208 derives

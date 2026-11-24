@@ -75,6 +75,10 @@ class ConfigurationSuggestion:
         }
 
 
+def _rooms_by_area(rooms: tuple[Room, ...]) -> dict[str, str]:
+    return {room.ha_area_id: room.room_id for room in rooms if room.ha_area_id is not None}
+
+
 def compute_configuration_suggestions(
     generation: SuggestionGeneration, snapshot: SuggestionHASnapshot
 ) -> tuple[ConfigurationSuggestion, ...]:
@@ -110,7 +114,7 @@ def compute_configuration_suggestions(
             )
         )
 
-    rooms_by_area = {room.ha_area_id: room.room_id for room in generation.rooms}
+    rooms_by_area = _rooms_by_area(generation.rooms)
     for label in sorted(snapshot.labels, key=lambda item: item.label_id):
         members = frozenset(
             rooms_by_area[area.area_id]
@@ -173,7 +177,7 @@ def compute_configuration_suggestions(
                 object_definition_fingerprint("person", person),
             )
         )
-    rooms_by_area = {room.ha_area_id: room.room_id for room in generation.rooms}
+    rooms_by_area = _rooms_by_area(generation.rooms)
     devices_by_id = {device.device_id: device for device in snapshot.devices}
     sensor_entities = {sensor.sensor_input.read.binding.entity_id for sensor in generation.sensors}
     actuator_entities = {actuator.entity_id for actuator in generation.actuators}
@@ -191,8 +195,8 @@ def compute_configuration_suggestions(
         if entity.entity_id in actuator_entities:
             continue
         device = None if entity.device_id is None else devices_by_id.get(entity.device_id)
-        room_id = rooms_by_area.get(entity.area_id) or (
-            None if device is None else rooms_by_area.get(device.area_id)
+        room_id = (None if entity.area_id is None else rooms_by_area.get(entity.area_id)) or (
+            None if device is None or device.area_id is None else rooms_by_area.get(device.area_id)
         )
         prefill = actuator_prefill(entity, room_id, actuator_ids)
         if prefill is not None:

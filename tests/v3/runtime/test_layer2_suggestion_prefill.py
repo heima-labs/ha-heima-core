@@ -276,6 +276,31 @@ def test_actuator_id_suffix_and_missing_room():
     assert actuator_prefill(_entity("cover.window"), "living", set()) is None
 
 
+@pytest.mark.spec("CA4-197/S10")
+@pytest.mark.parametrize(
+    ("entity_area", "device_area"),
+    [(None, None), ("unmatched_entity", "unmatched_device")],
+)
+def test_unlinked_room_does_not_supply_missing_entity_location(entity_area, device_area):
+    generation = SuggestionGeneration(rooms=(Room("cantina", None, "Cantina", 0),))
+    device_id = None if device_area is None else "dev"
+    snapshot = _snapshot(
+        _entity("binary_sensor.motion", "motion", device_id=device_id, area_id=entity_area),
+        _entity("light.lamp", device_id=device_id, area_id=entity_area),
+        devices=() if device_id is None else (DeviceSnapshot(device_id, device_area, frozenset()),),
+    )
+    items = _suggestions(generation, snapshot)
+    discovery = next(item for item in items if item.key.source == "discovery_entity")
+    actuator = next(item for item in items if item.key.source == "actuator_entity")
+
+    assert discovery.definition["sensor_id"] is None
+    assert discovery.definition["fact_type"] is None
+    assert discovery.suggested_location is None
+    assert actuator.definition["actuator_id"] is None
+    assert "/actuator_id" in actuator.required_decisions
+    assert actuator.suggested_location is None
+
+
 @pytest.mark.spec("CA4-211/S1")
 @pytest.mark.spec("CA4-211/S2")
 @pytest.mark.spec("CA4-211/S3")
