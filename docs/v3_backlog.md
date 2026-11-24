@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-207 — A guard-profile change could not be adopted by its Reactions explicitly
+
+**Status:** DONE (2026-11-24; specification readiness). **Severity:** P1, removing the casa `occupancy` binding from `cucina_spegnimento` (CA4-195 follow-up) fails with "validation unavailable". **Origin:** home edit after deployment D1, 2026-11-24. **References:** [Layer 8 §6.1, §6.3, §13, §16](specs/v3/layer8_administration_spec.md), [Layer 0 §4.7](specs/v3/layer0_runtime_spec.md), [Layer 5 §3.2, §4.2](specs/v3/layer5_action_reactions_spec.md), [review](specs/v3/reviews/CA4-207.md).
+
+**Problem.** A guard-profile replace makes the Reactions that retain its previous generation `breaking` (Layer 0 §4.7, Layer 5 §3.2), but the only way to keep them was an implicit unchanged `replace` of each Reaction, added before the profile edit; otherwise they stopped as `configuration_invalid` until a second commit. The implementation also rejected the lone replace with an error without an object reference (an implementation defect against Layer 0 §4.7 and CA4-180).
+
+**Approved resolution (2026-11-24).** Options A and B. Layer 8 §6.3 "Adopting a change in dependent Reactions": the preview lists each `breaking` Reaction and offers "Adopt this change" (and "Adopt in all"), which adds that Reaction's Layer 5 §4.2 revalidation `replace` to the session change set; one commit then leaves it `notification_only`, never `configuration_invalid`; a failing revalidation shows its bound error. Nothing is adopted without the action. A guard profile's page lists its users (`objects/get` `used_by`) and the edit form states the consequence. No V3 runtime test ran.
+
 #### CA4-206 — The panel could not show which build and configuration were running
 
 **Status:** DONE (2026-11-24; specification readiness). **Severity:** P2, after an update the administrator cannot confirm from the panel that the new backend and panel run. **Origin:** deployment D1, 2026-11-24. **References:** [Layer 8 §5, §5.1, §5.2, §13, §14, §14.1, §14.2](specs/v3/layer8_administration_spec.md), [Layer 0 §4.7](specs/v3/layer0_runtime_spec.md), [review](specs/v3/reviews/CA4-206.md).

@@ -290,7 +290,8 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   which enters the change set as a `replace` that changes only that reference. Any
   Reaction, learner-origin included, can be removed (Layer 5 §4.2), and an invalid one can be
   revalidated: the panel's "revalidate" action loads a `replace` with its unchanged configuration
-  into the change set (Layer 5 §4.2). Any
+  into the change set (Layer 5 §4.2). The preview offers the same `replace` for each Reaction that
+  the change set would invalidate, before it is applied (§6.3, CA4-207). Any
   Reaction can be renamed: `display_name` is catalog metadata, unique across Reactions, and a
   rename never creates a configuration generation (Layer 5 §4.2).
 - **Immediate actions** are governance or answer commands that are not configuration mutations:
@@ -425,6 +426,26 @@ trial and needs promotion and consent again"), and blocking errors. A Person edi
 consent authority names the missing step ("Remove <person> from consent authority first", Layer 5
 §7.1.1) and links to that action. Preview is a slow-path
 staging run; it never mutates anything.
+
+**Adopting a change in dependent Reactions (CA4-207).** A change elsewhere that makes a Reaction's
+plan fail validation is `breaking` for it (Layer 0 §4.7, for example a replaced guard profile whose
+new generation the Reaction does not retain, Layer 5 §3.2). The preview never rejects such a change
+set for that reason; it lists the entry, and applying it makes the Reaction `configuration_invalid`.
+
+- For each `breaking` Reaction entry, the effects block offers "Adopt this change in <automation>",
+  and "Adopt in all" for every such entry. It adds the Reaction's revalidation `replace` (its
+  unchanged configuration, Layer 5 §4.2, admin-direct and learner-origin alike) to the session
+  change set and stages the preview again. Nothing is added without this action.
+- An adopted Reaction is no longer a `breaking` entry: it is an edited object whose successor
+  generation starts `notification_only`, and the effects block says so ("returns to trial; promotion
+  and consent are needed again"). With the change and its adoptions in one commit, the Reaction is
+  never `configuration_invalid`.
+- If the revalidation does not validate against the candidate composition, the preview shows its
+  errors bound to that Reaction (CA4-180); removing that edit restores the `breaking` entry.
+- **Used by.** A guard profile's page lists the Reactions whose current configuration generation
+  uses it (`objects/get` `used_by`, §13). While a guard profile is edited, the form states that
+  changing it stops those automations until the change is adopted, and that adoption returns them
+  to trial.
 
 **Object diff (CA4-181).**
 
@@ -1174,7 +1195,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 | `session` | query | any HA user | §4 principal and roles; active `composed_generation_id` (CA4-178); served `panel_bundle_id` (CA4-206) |
 | `system/info` | query | admin | §14.2 build and runtime info (CA4-206) |
 | `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state (CA4-184; administrator preconditions CA4-190), consent authority (admin, CA4-190), pending items (role-filtered), house avatar `{state, season}` filtered by §5.5 (CA4-189) |
-| `objects/list`, `objects/get` | query | admin | active generation, per `object_kind`; definitions in the §6.2 encoding (CA4-193); `editable_fields` per object (CA4-203) |
+| `objects/list`, `objects/get` | query | admin | active generation, per `object_kind`; definitions in the §6.2 encoding (CA4-193); `editable_fields` per object (CA4-203); `used_by` reaction ids for a guard profile (CA4-207) |
 | `extensions/catalog` | query | admin | Layer 7 §3 registered blueprints: roles, input slots, claims, parameter schema |
 | `change_set/validate_edit` | query | admin | owning layer's staging validator |
 | `change_set/preview` | query | admin | Layer 0 §4.7 staging |
@@ -1473,6 +1494,13 @@ configuration are running?" after an update, without access to the Home Assistan
   section filled; a section whose builder raises reports `section_error` and the others are
   complete; a 7-day window over a busy house stays within 5 MB with `truncated` markers; a resident
   calling `diagnostics` is rejected.
+- Dependent Reaction adoption (CA4-207): replacing a guard profile used by two Reactions previews
+  two `breaking` entries, never an error without an object reference; applying it alone makes both
+  `configuration_invalid`; "Adopt in all" adds two revalidation `replace` edits, the re-staged preview
+  has no `breaking` entry and two Reactions returning to trial, and one commit leaves both
+  `notification_only` without passing through `configuration_invalid`; a Reaction whose
+  revalidation fails shows its bound error and the others still adopt; `objects/get` of the profile
+  lists both in `used_by`.
 - Build and runtime info (CA4-206): after a package update and an HA restart, Info shows a new
   `build_fingerprint`, the System commit of the bootstrap and no `restart_required`; with the files
   replaced and HA not restarted, Info shows `restart_required`; a panel page loaded before the

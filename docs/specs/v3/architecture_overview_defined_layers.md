@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-206 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-207 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -19,7 +19,8 @@ to the Layer 8 entry; CA4-199 adds core-derived learning instances to the Layer 
 bootstrap rule and health cause and needs no map change; CA4-201 is a Layer 5 §4.1 acceptance rule and needs no map change; CA4-202 is a Layer 5
 §5.1 activation rule and needs no map change; CA4-203 is a Layer 8 §6.2 edit-encoding rule and
 needs no map change; CA4-204 adds room occupancy continuation and evidence Sensor health to the
-`Room` entry; CA4-206 adds build and runtime info to the Layer 8 entry).
+`Room` entry; CA4-206 adds build and runtime info to the Layer 8 entry; CA4-207 adds dependent
+Reaction adoption in the preview to the Layer 8 entry).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -597,7 +598,8 @@ most once per 60 s [L7-INVOCATION]; a failed run is discarded and stale facts ex
 Layer-2 `Person`) [L8-ROLES]; text registers and resident-data visibility [L8-TEXT-REGISTERS]
 (L8 §4). Navigation, addresses, panel states, accessibility, Extensions section [L8-PANEL-ADDRESSES,
 L8-PANEL-STATES, L8-ACCESSIBILITY, L8-EXTENSIONS] (L8 §5). Session change set → preview → atomic
-apply; governance actions are immediate [L8-CHANGE-SET, L8-PREVIEW-APPLY]; configuration
+apply, with adoption of a change by the Reactions it invalidates [L8-PREVIEW]; governance actions
+are immediate [L8-CHANGE-SET, L8-PREVIEW-APPLY]; configuration
 suggestions [L8-SUGGESTIONS]; forms drawn from a backend schema with choices, HA pickers,
 advanced fields and the Layer 2 prefill rules as purpose templates [L8-FORM-PRESENTATION] (L8 §6). History and restore as a new change set
 [L8-HISTORY-RESTORE]; "Why?" explanations from durable records [L8-EXPLANATIONS] (L8 §7–§8).

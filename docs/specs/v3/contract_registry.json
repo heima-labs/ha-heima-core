@@ -859,6 +859,12 @@
       "depends_on": []
     },
     {
+      "id": "L8-PREVIEW",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "6.3 Preview",
+      "depends_on": ["L8-CHANGE-SET", "L0-COMPOSED-GENERATION", "L5-REACTION-LIFECYCLE", "L5-REACTION-GUARDS"]
+    },
+    {
       "id": "L8-BUILD-INFO",
       "owner": "docs/specs/v3/layer8_administration_spec.md",
       "heading": "14.2 Build and runtime info (CA4-206)",
@@ -3040,6 +3046,17 @@
       "review": "docs/specs/v3/reviews/CA4-206.md",
       "contracts": ["L8-BUILD-INFO", "L8-DIAGNOSTICS-EXPORT", "L8-DIAGNOSTICS", "L8-BACKEND", "L8-PANEL-STATES", "L8-PANEL-ADDRESSES", "L8-HISTORY-RESTORE", "L0-COMPOSED-GENERATION"],
       "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-207",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-207.md",
+      "contracts": ["L8-PREVIEW", "L8-CHANGE-SET", "L8-BACKEND", "L0-COMPOSED-GENERATION", "L5-REACTION-LIFECYCLE", "L5-REACTION-GUARDS"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
       "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
       "evidence": "textual_contract_and_scenario_review",
       "runtime_test": "not_run_v3_not_implemented"
