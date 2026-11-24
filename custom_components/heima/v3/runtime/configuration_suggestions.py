@@ -1,16 +1,33 @@
 """Pure on-demand configuration suggestions over a frozen HA snapshot."""
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
+from .actuator_staging import ActuatorDefinition
 from .layer2_definition_json import encode_layer2_definition
+from .layer2_suggestion_prefill import (
+    actuator_prefill,
+    device_sibling_prefill,
+    environmental_prefill,
+    next_prefill_id,
+    occupancy_prefill,
+)
 from .object_definition_fingerprint import object_definition_fingerprint
 from .person_staging import Person
 from .room_staging import Room
+from .sensor_staging import SensorDefinition
 from .suggestion_snapshot import FloorSnapshot, SuggestionHASnapshot
 from .zone_staging import Zone
 
-type SuggestionSource = Literal["ha_area", "ha_label", "floor", "person_user"]
+type SuggestionSource = Literal[
+    "ha_area",
+    "ha_label",
+    "floor",
+    "person_user",
+    "actuator_entity",
+    "discovery_entity",
+    "device_sibling",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,16 +41,23 @@ class SuggestionGeneration:
     rooms: tuple[Room, ...] = ()
     zones: tuple[Zone, ...] = ()
     persons: tuple[Person, ...] = ()
+    sensors: tuple[SensorDefinition, ...] = ()
+    actuators: tuple[ActuatorDefinition, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class ConfigurationSuggestion:
     key: SuggestionKey
-    object_kind: Literal["room", "zone", "person"]
+    object_kind: Literal["room", "zone", "person", "sensor", "actuator"]
     definition: dict[str, object]
     required_decisions: tuple[str, ...]
     operation: Literal["add", "replace"] = "add"
     expected_fingerprint: str | None = None
+    template_id: str | None = None
+    device_id: str | None = None
+    question: str | None = None
+    grouping_key: str | None = None
+    suggested_location: dict[str, object] | None = None
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -43,25 +67,18 @@ class ConfigurationSuggestion:
             "required_decisions": list(self.required_decisions),
             "operation": self.operation,
             "expected_fingerprint": self.expected_fingerprint,
+            "template_id": self.template_id,
+            "device_id": self.device_id,
+            "question": self.question,
+            "grouping_key": self.grouping_key,
+            "suggested_location": self.suggested_location,
         }
-
-
-def _next_id(base: str, taken: set[str]) -> str:
-    if base not in taken:
-        taken.add(base)
-        return base
-    suffix = 2
-    while f"{base}_{suffix}" in taken:
-        suffix += 1
-    candidate = f"{base}_{suffix}"
-    taken.add(candidate)
-    return candidate
 
 
 def compute_configuration_suggestions(
     generation: SuggestionGeneration, snapshot: SuggestionHASnapshot
 ) -> tuple[ConfigurationSuggestion, ...]:
-    """Derive only the SUG-1 sources; never mutate a generation or HA snapshot."""
+    """Derive on-demand suggestions; never mutate a generation or HA snapshot."""
     result: list[ConfigurationSuggestion] = []
     floors_by_id: dict[str | None, FloorSnapshot] = {
         floor.floor_id: floor for floor in snapshot.floors
@@ -81,7 +98,7 @@ def compute_configuration_suggestions(
                 SuggestionKey("ha_area", area.area_id),
                 "room",
                 {
-                    "room_id": _next_id(area.area_id, room_ids),
+                    "room_id": next_prefill_id(area.area_id, room_ids),
                     "ha_area_id": area.area_id,
                     "display_name": area.name,
                     "floor": None if floor is None else floor.level,
@@ -107,7 +124,7 @@ def compute_configuration_suggestions(
                 SuggestionKey("ha_label", label.label_id),
                 "zone",
                 {
-                    "zone_id": _next_id(label.label_id, zone_ids),
+                    "zone_id": next_prefill_id(label.label_id, zone_ids),
                     "display_name": label.name,
                     "room_ids": sorted(members),
                 },
@@ -129,7 +146,7 @@ def compute_configuration_suggestions(
                 SuggestionKey("floor", str(level)),
                 "zone",
                 {
-                    "zone_id": _next_id(f"floor_{level}", zone_ids),
+                    "zone_id": next_prefill_id(f"floor_{level}", zone_ids),
                     "display_name": name,
                     "room_ids": sorted(floor_members),
                 },
@@ -154,6 +171,71 @@ def compute_configuration_suggestions(
                 (),
                 "replace",
                 object_definition_fingerprint("person", person),
+            )
+        )
+    rooms_by_area = {room.ha_area_id: room.room_id for room in generation.rooms}
+    devices_by_id = {device.device_id: device for device in snapshot.devices}
+    sensor_entities = {sensor.sensor_input.read.binding.entity_id for sensor in generation.sensors}
+    actuator_entities = {actuator.entity_id for actuator in generation.actuators}
+    registered_devices = {
+        device_id
+        for device_id in (
+            *(sensor.device_id for sensor in generation.sensors),
+            *(actuator.device_id for actuator in generation.actuators),
+        )
+        if device_id is not None
+    }
+    sensor_ids = {sensor.sensor_id for sensor in generation.sensors}
+    actuator_ids = {actuator.actuator_id for actuator in generation.actuators}
+    for entity in sorted(snapshot.entities, key=lambda item: item.entity_id):
+        if entity.entity_id in actuator_entities:
+            continue
+        device = None if entity.device_id is None else devices_by_id.get(entity.device_id)
+        room_id = rooms_by_area.get(entity.area_id) or (
+            None if device is None else rooms_by_area.get(device.area_id)
+        )
+        prefill = actuator_prefill(entity, room_id, actuator_ids)
+        if prefill is not None:
+            source: SuggestionSource = "actuator_entity"
+            source_id = (
+                f"{entity.entity_id}:"
+                f"{cast(str, prefill.template_id).removeprefix('layer2.channel.')}"
+            )
+        else:
+            if entity.entity_id in sensor_entities:
+                continue
+            prefill = occupancy_prefill(entity, room_id, sensor_ids)
+            if prefill is None:
+                prefill = environmental_prefill(entity, None, sensor_ids)
+            if prefill is not None:
+                source = "discovery_entity"
+                source_id = f"{entity.entity_id}:state"
+            elif entity.device_id in registered_devices:
+                prefill = device_sibling_prefill(entity)
+                source = "device_sibling"
+                source_id = f"{entity.device_id}:{entity.entity_id}"
+            else:
+                continue
+        result.append(
+            ConfigurationSuggestion(
+                SuggestionKey(source, source_id),
+                prefill.object_kind,
+                prefill.definition,
+                prefill.required_decisions,
+                template_id=prefill.template_id,
+                device_id=entity.device_id,
+                question=prefill.question,
+                grouping_key=prefill.grouping_key,
+                suggested_location=(
+                    None
+                    if room_id is None
+                    else {
+                        "scope": "room",
+                        "room_id": room_id,
+                        "zone_id": None,
+                        "room_ids": None,
+                    }
+                ),
             )
         )
     return tuple(sorted(result, key=lambda item: (item.key.source, item.key.source_id)))

@@ -204,7 +204,11 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             SuggestionGeneration()
             if registry is None
             else SuggestionGeneration(
-                registry.rooms.rooms, registry.zones.zones, registry.persons.persons
+                registry.rooms.rooms,
+                registry.zones.zones,
+                registry.persons.persons,
+                registry.sensors.sensors,
+                registry.actuators.actuators,
             )
         )
         suggestions = compute_configuration_suggestions(generation, snapshot_suggestion_ha(_hass))

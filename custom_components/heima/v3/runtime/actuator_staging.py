@@ -121,6 +121,8 @@ class CoreChannelBinding:
     actuation_adapter_id: str
     ha_domains: frozenset[str]
     complete_changed_facets: bool
+    suggestion_match: Literal["auto", "review_required"] | None = None
+    suggestion_question: str | None = None
 
     def __post_init__(self) -> None:
         for value in (
@@ -147,8 +149,18 @@ class CoreChannelBinding:
 
 
 INITIAL_CORE_CHANNEL_BINDINGS = (
-    CoreChannelBinding("light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True),
-    CoreChannelBinding("light", "light_state_v1", "ha_switch_v1", frozenset({"switch"}), True),
+    CoreChannelBinding(
+        "light", "light_state_v1", "ha_light_v1", frozenset({"light"}), True, "auto"
+    ),
+    CoreChannelBinding(
+        "light",
+        "light_state_v1",
+        "ha_switch_v1",
+        frozenset({"switch"}),
+        True,
+        "review_required",
+        "Does this switch control a light?",
+    ),
 )
 
 

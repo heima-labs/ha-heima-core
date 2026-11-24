@@ -18,6 +18,7 @@ from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
 from custom_components.heima.v3.runtime.suggestion_snapshot import (
     AreaSnapshot,
+    EntitySnapshot,
     FloorSnapshot,
     SuggestionHASnapshot,
 )
@@ -228,6 +229,29 @@ def test_first_start_suggestions_list_all_ha_areas_and_reject_non_admin(monkeypa
     assert result["composed_generation_id"] is None
     assert result["suggestions"][0]["key"] == {"source": "ha_area", "source_id": "living"}
     assert result["suggestions"][0]["definition"]["floor"] == 0
+
+
+@pytest.mark.spec("CA4-197/S8")
+def test_active_suggestions_use_registered_actuator_endpoints(monkeypatch):
+    active = _stage_routine(_routine_change_set())
+    snapshot = SuggestionHASnapshot(
+        (),
+        (),
+        (),
+        (),
+        (
+            EntitySnapshot("light.lamp", "light", None, None, None, None, None),
+            EntitySnapshot("light.other", "light", None, None, None, None, None),
+        ),
+        (),
+        (),
+    )
+    monkeypatch.setattr(object_websocket, "snapshot_suggestion_ha", lambda _hass: snapshot)
+    commands, hass = _commands(monkeypatch, active_composition=active)
+    admin = _Connection()
+    commands["heima/v3/suggestions/list"](hass, admin, {"id": 1})
+    keys = [item["key"]["source_id"] for item in admin.results[0][1]["suggestions"]]
+    assert keys == ["light.other:ha_light_v1"]
 
 
 def test_non_admin_rejects_before_runtime_and_unknown_kind_rejects(monkeypatch):

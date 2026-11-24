@@ -4,7 +4,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 `feat/v3-planning` HEAD `ecde7157`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
-## Verified state — 2026-11-23
+## Verified state — 2026-11-24
 
 - Branch `feat/v3-implementation`. I1–I3 and I4a–I4i accepted in the isolated HA
   V3 lab; I5a–I5c and I6a–I6c accepted. I4h covers the two-Reaction lab house.
@@ -37,42 +37,38 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — SUG-1 complete (2026-11-24)
+## Current slice — SUG-2 complete (2026-11-24)
 
-Implementation base `a24eefc7`; planning HEAD `ecde7157` (read-only). MT1–MT3
-capture HA area, floor, label, device, entity, state and person inputs into a
-detached snapshot; derive deterministic Room, Zone and Person suggestions in
-pure runtime code; and expose admin `heima/v3/suggestions/list` on first start
-and active generations. Tests cover prefill, suppression, ordering, the Person
-replace and fingerprint, snapshot detachment and websocket authorization.
-CA4-210 S5/S6 use existing Person successor tests in
-`test_successor_change_set.py` (authority holder and fingerprint rejection).
-Follow-up fix: Zone satisfaction compares exact membership alone; generated
-Room and Zone ids are reserved across suggestions in deterministic source order.
-Four regression tests failed on `5883622d` and pass after the fix. Full gate:
-5,830 passed, one opt-in skip; Ruff format/check, mypy (331 files),
-economy and diff passed. Gate PATH used fnm Node v21.7.1 because Homebrew Node
-20.5.0 aborts at startup with missing ICU 73. C-08 MT2 decision mutants:
-201 killed, one timeout (`_next_id` loop), six equivalent kind-string survivors;
-no message-only survivors. The pre-existing untracked audit files and avatar
-kit remain untouched.
+Planning HEAD `ecde7157` unchanged. Layer-2 prefill now covers occupancy evidence,
+ten environmental slots, both core channel rows and residual device siblings;
+`suggestions/list` enforces actuator → discovery → sibling precedence using active
+Sensor/Actuator registrations. Core units include compatible HA environmental
+units. Changed: `runtime/layer2_suggestion_prefill.py`, `configuration_suggestions.py`,
+`actuator_staging.py`, `core_formula_bootstrap.py`, `adapters/ha/object_websocket.py`,
+two test files and this context. Final gate: 5,858 passed, one opt-in skip;
+Ruff format/check, mypy (332 files), economy and diff passed. CA4-208/S7 remains
+informational for FORM-2. C-08 selected prefill mutants: 373 killed, none
+survived. One unrelated active-cycle test failed in an earlier full run and
+passed alone and in the final full run. No spec question or implementation
+decision remains open. Pre-existing untracked `audit.json`, `audit_home.json`
+and the avatar kit remain untouched. No deployment.
 
-CA4-210 resolved the prior `person_user` gap: it is a `replace` of the existing
-Person with the current fingerprint and HA-linked `ha_user_id` prefilled.
-CA4-211 resolved the `device_sibling` gap with one suggestion per entity and
-actuator → discovery → sibling precedence. `device_sibling` moves to SUG-2;
-SUG-1 has only `ha_area`, `ha_label`, `floor` and `person_user` sources.
+Spec digest: L2 §3.4 occupancy prefill requires Room, kind and admission decisions;
+vacancy stays unset and defaults to required at staging. CA4-208 derives
+environmental ids only after location choice, using Room or casa prefixes and
+suffixes. L2 §6.1 catalog rows own actuator predicates and review questions.
+L8 §6.5 allows one entity suggestion, ordered actuator → discovery → sibling;
+SuggestionKey includes the source and read path or adapter id. L8 §6.6 purpose
+templates reuse these Layer-2 prefill functions. Only dismissal keys persist.
 
-Spec digest: L8 §6.5 computes suggestions on demand from HA registries and the
-active generation; only dismissal keys are stored. `SuggestionKey` is source plus
-source id. Acceptance opens a prefilled form with every undetermined decision
-mandatory. L2 §2.6 stores Room floor and enclosure in Heima; HA area floor level
-is a creation suggestion. L1 §6/§7.1 permits HA labels and topology to suggest
-Zones without a live dependency. L2 §2.8 stores a classified Person's `ha_user_id`;
-HA link changes require an explicit Heima commit. CA4-210 uses an ordinary
-Person `replace` for a mismatched linked user.
+Exact next action: start SUG-3 with `v3-slice-start`. No deployment.
 
-Exact next action: start SUG-2 with `v3-slice-start`. No deployment.
+## Previous slice — SUG-1 complete (2026-11-24)
+
+`5883622d` plus `7eb02c2b`: detached HA snapshot, Room/Zone/Person suggestions,
+admin websocket, exact Zone satisfaction and deterministic ids. Gate: 5,830
+passed; C-08: 201 killed, one timeout, six equivalent. CA4-210 Person link
+suggestion is an ordinary `replace`; CA4-211 moved `device_sibling` to SUG-2.
 
 ## Previous slice — CA4-200-B1-r complete (2026-11-19)
 
