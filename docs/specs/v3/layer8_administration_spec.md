@@ -489,7 +489,7 @@ an accepted one into an ordinary edit. The sources form a closed list:
 | A `Room` for an HA area not yet linked: name from the area, floor from the area's HA floor level when it has one | Layer 2 §2.6 | House |
 | A `Zone` from an HA label on areas, or from the rooms of one floor | Layer 1 §6, §7.1 | House |
 | A `Sensor` from an `EnvironmentalDiscoveryCandidate` (`auto_compatible` or `review_required`, including occupancy evidence, CA4-196) | Layer 2 §3.4 | Devices, under the room of its suggested location |
-| Another role of a registered device: an unregistered entity with the same HA `device_id` | Layer 2 §3 (`device_id`) | Devices, on that device |
+| Another role of a registered device: an unregistered entity with the same HA `device_id` that yields no `actuator_entity` or `discovery_entity` suggestion; it prefills a `Sensor` with only the binding and `device_id` (CA4-211) | Layer 2 §3 (`device_id`), §6.1 | Devices, on that device |
 | An `Actuator` for an HA entity that matches a channel catalog row and is no Actuator yet (CA4-197) | Layer 2 §6.1 | Devices, under the room of its area |
 | A `Sensor` for an extension input key that no registered producer provides | Layer 7 §4 | Extensions, on that instance |
 | A `Person`'s `ha_user_id` from the HA person's linked user | Layer 2 §2.8 | People, on that person |
@@ -506,6 +506,12 @@ class SuggestionKey:
                         # slot id, or HA person storage id
 ```
 
+- **One suggestion per entity (CA4-211).** An HA entity yields at most one Sensor-or-Actuator
+  suggestion: `actuator_entity` when it matches a channel catalog row (an entity that matches no row
+  cannot be an Actuator, Layer 2 §6.1), else `discovery_entity` when it is a discovery candidate,
+  else `device_sibling` when its device backs a registered Sensor or Actuator. When the entity's
+  device backs a registered Sensor or Actuator, the same suggestion, with the same key, is also
+  listed on that device.
 - **Computed on demand.** `suggestions/list` is a slow-path query over the active generation and
   HA's area, floor, label, device and entity registries and current state objects; an
   `extension_requirement` suggestion is also derived from the open change set's staging errors,
