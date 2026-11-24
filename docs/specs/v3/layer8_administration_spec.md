@@ -126,7 +126,7 @@ Sections are organized by the user's question, not by layer.
 | Learning | admin | What is it learning? | Learning definitions and family enablement, artifacts, findings, lifecycle stages (shadow, proposal eligibility, rollback, disable), live-signal promotion and adoption (Layer 3) |
 | Extensions | admin | What does each extension add, and is it working? | Registered extensions; their instances (parameters, input slots, claims, analyzer bindings); runtime state, cost, produced facts and their consumers; missing requirements (Layer 7, §5.4) |
 | Notifications | admin | Who receives what? | Recipients, house endpoints (device accounts such as the guest-room tablet), family options, each recipient's preferences, notification history, the warning when every recipient of an audience and family is `off` (Layer 6) |
-| System | admin | Is Heima healthy? | Health, diagnostics, holds (read-only), recovery, history (§7) |
+| System | admin | Is Heima healthy? | Health, diagnostics, holds (read-only), recovery, history (§7), build and runtime info (§14.2) |
 | To do | resident | What do I need to answer? | Consent requests, recovery confirmations, advisories with feedback, including requests delivered without buttons |
 | Automations | resident | What do automations do for me? | Read-only state and decisions with reasons; own consents with revoke |
 | Notifications | resident | What did Heima tell me? | Notifications addressed to the resident's audiences (Layer 6 records audiences, not per-person deliveries); "My preferences": language, level per family, own endpoints (Layer 6 §5.4) |
@@ -159,7 +159,7 @@ without calling Layer 8:
 | `learning` | `definition` → learning definition id |
 | `extensions` | `extension` → `extension_id`; `instance` → extension `instance_id` |
 | `notifications` | `item` → Layer 6 item tag |
-| `system` | `history` → `composed_generation_id`; `health` (no id) |
+| `system` | `history` → `composed_generation_id`; `health` (no id); `info` (no id, CA4-206) |
 
 - Sections and types are closed English tokens, independent of the viewer's language. A `type`
   without `id` opens that list (for example `/heima/automations/proposal`).
@@ -189,9 +189,11 @@ polls.
 | `power_recovery` or `degraded_recovery` | Banner naming the recovery kind (for `degraded_recovery`, also an open power episode when `FrozenRecoveryView` carries one, Layer 0 §7.1), the pending recovery confirmations and a link to System | "Heima is resuming after an interruption"; confirmations are already in To do |
 | Health `degraded` | Banner listing the active degradation diagnostics, linked to System | No banner; affected objects already show as unavailable |
 | Health `error` | Banner with the cause, linked to System | "Heima has a problem and may not act as expected" |
+| Panel outdated: the `session` `panel_bundle_id` differs from the `panel_bundle_id` built into the loaded panel (CA4-206) | Banner "Heima was updated: reload the page" with a reload action | Same, in the public register |
 
-At most one banner shows: the most severe, ordered error, unreachable states, recovery, starting,
-degraded. `recovery_settling` and `normal` show none. Administrators are also notified of the
+At most one banner shows: the most severe, ordered error, unreachable states, panel outdated,
+recovery, starting, degraded. The panel compares the two ids on every `session` result, so a page
+left open across an update shows the banner after reconnection. `recovery_settling` and `normal` show none. Administrators are also notified of the
 error state and its end by the Layer-6 `system.health` notification, which links to
 `/heima/system/health` (CA4-109). Resident text is plain language without codes
 or identifiers (§12). Every situation's full detail stays in System (§14). A user with no role
@@ -1161,12 +1163,16 @@ The integration also registers the map card (§9.14) from the same build.
   user is a `resident`: every non-administrator gets the §5.2 "not set up yet" notice in the
   public register, and administrators get "Start setup". It reveals only whether a configuration
   is active, which §5.2 already shows to everyone.
+- **Served panel bundle in the session (CA4-206).** The `session` result also carries
+  `panel_bundle_id: str`, the id of the panel bundle the integration serves (§14.2). It reveals
+  only which panel build is served, which the served bundle itself already reveals to every HA user.
 
 Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are the §4 roles:
 
 | Message | Kind | Roles | Owner path |
 |---|---|---|---|
-| `session` | query | any HA user | §4 principal and roles; active `composed_generation_id` (CA4-178) |
+| `session` | query | any HA user | §4 principal and roles; active `composed_generation_id` (CA4-178); served `panel_bundle_id` (CA4-206) |
+| `system/info` | query | admin | §14.2 build and runtime info (CA4-206) |
 | `overview` | query | any HA user (map part only without a role) | map layout and derived proposal, automation state (CA4-184; administrator preconditions CA4-190), consent authority (admin, CA4-190), pending items (role-filtered), house avatar `{state, season}` filtered by §5.5 (CA4-189) |
 | `objects/list`, `objects/get` | query | admin | active generation, per `object_kind`; definitions in the §6.2 encoding (CA4-193); `editable_fields` per object (CA4-203) |
 | `extensions/catalog` | query | admin | Layer 7 §3 registered blueprints: roles, input slots, claims, parameter schema |
@@ -1241,7 +1247,8 @@ extension instances (runtime state, failures, cost, class share, deferrals; Laye
 §5.3.1) with the health-baseline age and forced calibration windows (Layer 3 §5.3.2),
 notification delivery, and the evidence Sensor health ratios with each Room's continued share
 (Layer 2 §2.6.2, CA4-204). It also shows Layer 8's own counters: rejected commands by reason, preview
-and apply outcomes, rebases and conflicts, published entities and their availability.
+and apply outcomes, rebases and conflicts, published entities and their availability. System → Info
+shows which code and configuration are running (§14.2).
 
 ### 14.1 Downloadable diagnostics (CA4-115)
 
@@ -1252,7 +1259,7 @@ developer or a script.
   integration use the same builder. In the panel it is the `diagnostics` query with a `window`
   parameter; HA's download passes none and uses the default.
 - **Content.** `schema: "heima_diagnostics_v1"`, `generated_at`, and one section per owner:
-  - versions: core, HA, and every persisted schema;
+  - versions: the §14.2 `versions` section, from the same builder;
   - the active composed generation id, its manifest and the full active configuration;
   - everything System renders: Layer 0 §10 and each layer's own diagnostics;
   - the health projection (§10.3) and the recovery state;
@@ -1280,6 +1287,43 @@ developer or a script.
   only HA's own logs remain.
 - **Stability.** The file is the input for scripts and snapshot comparisons. New keys may be added
   within `heima_diagnostics_v1`; a change of meaning requires a new schema version.
+
+### 14.2 Build and runtime info (CA4-206)
+
+System → Info (`/heima/system/info`, query `system/info`) answers "which code and which
+configuration are running?" after an update, without access to the Home Assistant host.
+
+- **Build identity.**
+  - `build_fingerprint`: a content hash of the integration package as loaded (its code modules and
+    bundled assets, without interpreter caches), computed once when the integration loads, outside
+    any cycle. Two packages with the same content have the same fingerprint, whatever installed
+    them.
+  - `build record`: an optional file in the package, written when the package is built. It carries
+    the `panel_bundle_id` and, when the build knows it, a `source_revision` (for example a version
+    control revision). Without it, `source_revision` is shown as unknown; nothing else depends on it.
+  - `panel_bundle_id`: an id fixed when the panel bundle is built, embedded in the bundle and in the
+    build record. The integration reports the id of the bundle it serves (§13 `session`).
+- **Restart required.** On each `system/info` query the backend recomputes the package hash from
+  the files on disk. When it differs from `build_fingerprint`, Info shows `restart_required`: the
+  files were updated but Home Assistant still runs the loaded code. The comparison is a slow-path
+  read; it never runs in a cycle and changes no health state.
+- **Content** (`versions` section, also the §14.1 `versions` section):
+  - core version (the integration manifest version), `build_fingerprint`, `source_revision`,
+    Home Assistant version and Python version;
+  - the served `panel_bundle_id`; the panel shows its own built-in id beside it and whether they
+    match (§5.2);
+  - the process start instant and the uptime derived from it;
+  - the last System commit (§7): its manifest id, instant and the number of invalidated dependents;
+  - the active `composed_generation_id`, with its commit instant and actor role (§7 rendering);
+  - every persisted schema version;
+  - every version that can make a code upgrade (Layer 0 §4.7): each registered formula's
+    `implementation_version`, each resolver kind, each Reaction descriptor and profile version and
+    each Layer-7 extension `implementation_version`.
+
+  It carries no personal data; the actor appears by role only.
+- **Availability.** Administrators only. Like §14.1 it works with health `error`, during recovery
+  and without an active manifest; a part that cannot be read shows its own error and the others
+  still render.
 
 ## 15. Decisions taken on the draft (2026-10-13)
 
@@ -1429,6 +1473,12 @@ developer or a script.
   section filled; a section whose builder raises reports `section_error` and the others are
   complete; a 7-day window over a busy house stays within 5 MB with `truncated` markers; a resident
   calling `diagnostics` is rejected.
+- Build and runtime info (CA4-206): after a package update and an HA restart, Info shows a new
+  `build_fingerprint`, the System commit of the bootstrap and no `restart_required`; with the files
+  replaced and HA not restarted, Info shows `restart_required`; a panel page loaded before the
+  update shows "reload the page" after reconnection, and the banner disappears after the reload;
+  the §14.1 file carries the same `versions` section; a resident calling `system/info` is rejected;
+  without a build record `source_revision` is unknown and the rest renders.
 - First-start map check (CA4-114): after the topology step is applied, the map step shows the
   proposal with its map checks; "Fix" on "Orientation missing" opens the topology form inside the
   procedure, and after its apply the map redraws without the check; "Continue" with open checks

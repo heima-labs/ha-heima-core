@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-206 — The panel could not show which build and configuration were running
+
+**Status:** DONE (2026-11-24; specification readiness). **Severity:** P2, after an update the administrator cannot confirm from the panel that the new backend and panel run. **Origin:** deployment D1, 2026-11-24. **References:** [Layer 8 §5, §5.1, §5.2, §13, §14, §14.1, §14.2](specs/v3/layer8_administration_spec.md), [Layer 0 §4.7](specs/v3/layer0_runtime_spec.md), [review](specs/v3/reviews/CA4-206.md).
+
+**Problem.** The core version (`3.0.0-dev`) is the same for every build; nothing showed whether Home Assistant still ran the code loaded before a file update, or whether a browser kept a panel bundle older than the one served; build facts existed only inside the downloadable diagnostics file.
+
+**Approved resolution (2026-11-24).** Layer 8 §14.2 "Build and runtime info": System → Info (`/heima/system/info`, admin query `system/info`) shows a `build_fingerprint` (content hash of the package as loaded), an optional `source_revision` from a build record, `restart_required` when the files on disk hash differently, the served and loaded `panel_bundle_id`, process start and uptime, the last System commit, the active generation, persisted schemas and every Layer 0 §4.7 code-upgrade version. The same `versions` section feeds §14.1. `session` carries the served `panel_bundle_id`; a mismatch shows the §5.2 "reload the page" banner to every role. No V3 runtime test ran.
+
 #### CA4-205 — Learned occupancy evidence: stay prediction and calibrated Sensor likelihoods
 
 **Status:** TODO. **Severity:** P2, makes occupancy under unreliable Sensors learned instead of rule-based. **Origin:** deferred from CA4-204 by the developer, 2026-11-23. **References:** [CA4-204 review](specs/v3/reviews/CA4-204.md) (decision 5, scenarios S3, S8, S12), [Layer 2 §2.6.1, §2.6.2, §5.3](specs/v3/layer2_registries_spec.md), [Layer 3 §4.4.1](specs/v3/layer3_learning_spec.md).

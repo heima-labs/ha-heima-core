@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-204 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-206 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -19,7 +19,7 @@ to the Layer 8 entry; CA4-199 adds core-derived learning instances to the Layer 
 bootstrap rule and health cause and needs no map change; CA4-201 is a Layer 5 §4.1 acceptance rule and needs no map change; CA4-202 is a Layer 5
 §5.1 activation rule and needs no map change; CA4-203 is a Layer 8 §6.2 edit-encoding rule and
 needs no map change; CA4-204 adds room occupancy continuation and evidence Sensor health to the
-`Room` entry).
+`Room` entry; CA4-206 adds build and runtime info to the Layer 8 entry).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -605,7 +605,8 @@ Native house map with control scope and Lovelace card [L8-HOUSE-MAP, L8-CONTROL-
 L8-MAP-CARD] (L8 §9). Read-only published HA entities fed by observers and owner projections
 [L8-PUBLISHED-ENTITIES, L8-PROJECTIONS] (L8 §10). Guided first start; `en` and `it`
 [L8-LANGUAGES] (L8 §11–§12). Typed websocket backend [L8-BACKEND]; downloadable diagnostics
-[L8-DIAGNOSTICS-EXPORT] (L8 §13–§14).
+[L8-DIAGNOSTICS-EXPORT]; build and runtime info with restart-required and outdated-panel checks
+[L8-BUILD-INFO] (L8 §13–§14).
 
 **Invariants.** The panel owns no configuration meaning, validation, authority or decision; it
 sends typed commands to the owning layer and never runs in an evaluation cycle. Holds have no
