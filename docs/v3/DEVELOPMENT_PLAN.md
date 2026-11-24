@@ -526,7 +526,21 @@ so they are built once, in the backend, in SUG-2.
     reference choices, HA person → `ha_user_id`, entity → `device_id` (CA4-198 S2, S5, S6, S8, S9,
     S12). Includes the audit of `StagingFailure` paths without a field. If it measures more than
     five points, split by object kind.
-12. **Deployment D2** (authorization required).
+12. **INFO-1** — CA4-206 build and runtime info (L8 §14.2, §5.2, §13; planning `76bbf643`).
+    Origin: deployment D1 (2026-11-24) could not be confirmed from the panel. Points:
+    - a. build identity: `build_fingerprint` (content hash of the loaded package, once at load, in
+      an executor); `frontend/build.js` embeds `panel_bundle_id` in the bundle and writes the build
+      record (`panel_bundle_id`, optional `source_revision`);
+    - b. `restart_required`: `system/info` rehashes the files on disk and compares;
+    - c. `system/info` admin query with the `versions` section (core, HA, Python, process start,
+      last System commit, active generation, persisted schemas, Layer 0 §4.7 code-upgrade
+      versions); works with health `error`, in recovery and without a manifest;
+    - d. `session` carries the served `panel_bundle_id`; the §5.2 "panel outdated" banner for
+      every role, after the unreachable states;
+    - e. panel System section with only the Info view at `/heima/system/info`.
+    The §14.1 download is not implemented at HEAD (`8fb954dc`); when it lands it reuses the
+    `versions` builder. Scenarios: CA4-206 S1–S7, S9–S11; S8 waits for §14.1.
+13. **Deployment D2** (authorization required).
 
 Out of these blocks, with the reason:
 - `extension_requirement` suggestions: Layer 7 extensions are not implemented.
