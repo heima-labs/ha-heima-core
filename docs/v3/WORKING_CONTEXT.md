@@ -37,7 +37,7 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-204a complete (2026-11-23)
+## Current slice — CA4-204a complete, review corrected (2026-11-24)
 
 Implementation base `193bb9f5`; planning HEAD `2b111b3f` (CA4-204 spec
 `255f10e4`). Sensor vacancy stages `None` as `required`, persists in Layer-2
@@ -68,8 +68,18 @@ fingerprints include vacancy and formula version. L4 §9.1 routes continued
 physical occupancy normally with distinct provenance. Deferred: L2 §2.6.2,
 L8 §14 (no consumer), L3 I9 censoring and D2 suggestion prefill.
 
-Exact next action: review the CA4-204a signed commit. Deployment D1 needs
-separate authorization; no deployment in this slice.
+Review correction CA4-204a-r (2026-11-24): `FusionCycleOwner` rebuilt the
+committed Fusion fact without its evidence, so `continued` never reached the
+stored fact or Layer 4; the commit and baseline paths now pass a thawed copy
+(`prepare_evidence` rejects a frozen mapping). New durable kitchen test
+(mmWave `sufficient`, camera `corroborating`) covers S2, S3, S5 through
+Stability and fails on the prior code. Legacy archive decode is now tested
+(None for non-evidence, `required` for evidence, same fingerprint). The panel
+shows the vacancy choice only for a non-null value. Gates: 5,801 passed, one
+opt-in skip; Ruff, mypy (328 files), economy, diff passed; Node 40 passed.
+
+Exact next action: deployment D1 (needs separate developer authorization),
+then set the kitchen mmWave vacancy to `sufficient`.
 
 ## Previous slice — CA4-200-B1-r complete (2026-11-19)
 

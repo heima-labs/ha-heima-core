@@ -1995,7 +1995,7 @@ var Pt = { en: F, it: Ue }, ut = {
           <option value=${r}>${this._t(`timing_path.${r}`)}</option>`)}</select>` : e === "scope" ? s`<select .value=${t}
           @change=${(r) => this._setField(i, r.target.value)}>
           <option value="room">${this._t("scope.room")}</option>
-          <option value="casa">${this._t("scope.casa")}</option></select>` : e === "physical_evidence_vacancy" ? s`<select .value=${t || "required"}
+          <option value="casa">${this._t("scope.casa")}</option></select>` : e === "physical_evidence_vacancy" && t !== null ? s`<select .value=${t}
           @change=${(r) => this._setField(i, r.target.value)}>
           <option value="required">${this._t("vacancy.required")}</option>
           <option value="sufficient">${this._t("vacancy.sufficient")}</option></select>` : typeof t == "boolean" ? s`<select .value=${String(t)}

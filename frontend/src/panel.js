@@ -628,7 +628,7 @@ class HeimaV3Panel extends LitElement {
           @change=${event => this._setField(path, event.target.value)}>
           <option value="room">${this._t('scope.room')}</option>
           <option value="casa">${this._t('scope.casa')}</option></select>`
-        : key === 'physical_evidence_vacancy' ? html`<select .value=${value || 'required'}
+        : key === 'physical_evidence_vacancy' && value !== null ? html`<select .value=${value}
           @change=${event => this._setField(path, event.target.value)}>
           <option value="required">${this._t('vacancy.required')}</option>
           <option value="sufficient">${this._t('vacancy.sufficient')}</option></select>`

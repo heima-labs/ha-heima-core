@@ -10,6 +10,7 @@ from hypothesis import strategies as st
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.core_formula_bootstrap import build_core_formula_registry
 from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
 from custom_components.heima.v3.runtime.mapping_interpretation import (
     NO_DEFAULT,
@@ -46,15 +47,16 @@ from custom_components.heima.v3.storage.read_composed_generation import StoredLa
 from custom_components.heima.v3.storage.sqlite_composed_generation import (
     stage_layer2_registry_record,
 )
+from tests.v3.support.occupancy_builders import evidence_sensor
 
 
-def _archive(*, default=NO_DEFAULT, source="state", key="on"):
+def _archive(*, default=NO_DEFAULT, source="state", key="on", sensor=None):
     binding = (
         StateReadBinding("binary_sensor.power")
         if source == "state"
         else AttributeReadBinding("sensor.power", "status")
     )
-    sensor = SensorDefinition(
+    sensor = sensor or SensorDefinition(
         stage_sensor_input(
             StagedSensorRead("power", binding),
             stage_mapping_interpretation({key: True}, default=default),
@@ -80,6 +82,7 @@ def _archive(*, default=NO_DEFAULT, source="state", key="on"):
         ),
         RegistryHASnapshot({}, (), frozenset(), frozenset(), {}),
         core_channel_bindings=(),
+        formulas=build_core_formula_registry(),
     )
     record = stage_layer2_registry_record(candidate)
     archive = read_layer2_definition_archive(
@@ -175,3 +178,19 @@ def test_property_mapping_key_survives_archive_decode(key):
     archive, _ = _archive(key=key)
     decoded = decode_layer2_mapping_sensors(archive)
     assert decoded.sensors[0].sensor_input.decode(key).value.value is True
+
+
+@pytest.mark.parametrize(
+    ("sensor", "vacancy"),
+    [(None, None), (evidence_sensor("pir", Location("room", room_id="living")), "required")],
+)
+def test_archive_sensor_without_vacancy_field_restages_with_default(sensor, vacancy):
+    archive, original = _archive(sensor=sensor)
+    legacy = _tamper(archive, lambda item: item["$fields"].pop("physical_evidence_vacancy"))
+    decoded = decode_layer2_mapping_sensors(legacy)
+    assert decoded.sensors[0].physical_evidence_vacancy == vacancy
+    rooms = stage_rooms((Room("living", None, "Living", 0),), ha_area_names={})
+    zones = stage_zones((), (), rooms=rooms)
+    topology = stage_topology((), rooms=rooms)
+    staged = stage_sensor_candidates(decoded.sensors, rooms=rooms, zones=zones, topology=topology)
+    assert staged.semantic_fingerprints == original.sensors.semantic_fingerprints

@@ -1770,6 +1770,115 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
         await runtime.aclose()
 
 
+def _kitchen_change_set():
+    change_set = _physical_room_change_set()
+    motion = next(edit for edit in change_set["edits"] if edit["object_id"] == "motion")
+    motion["payload"]["physical_evidence_vacancy"] = "sufficient"
+    camera = json.loads(json.dumps(motion))
+    camera["object_id"] = "camera"
+    camera["payload"].update(
+        sensor_id="camera",
+        binding={
+            "kind": "state_read_binding",
+            "entity_id": "binary_sensor.camera",
+            "source": "state",
+        },
+        fact_type="occupancy.evidence.camera.camera",
+        physical_evidence_admission="corroborating",
+        physical_evidence_vacancy="required",
+        correlation_group="camera-living",
+    )
+    change_set["edits"].append(camera)
+    change_set["edits"].sort(key=lambda item: (item["object_kind"], item["object_id"]))
+    return change_set
+
+
+def _room_facts(path, fact_type):
+    with connect(path) as connection:
+        rows = connection.execute(
+            "SELECT fact_bytes FROM cycle_facts_v1 ORDER BY cycle_id, ordinal"
+        ).fetchall()
+    return [
+        fact
+        for (data,) in rows
+        if (fact := json.loads(data)["fact"])["fact_type"] == fact_type
+        and fact["where"]["scope"] == "room"
+    ]
+
+
+@pytest.mark.spec("CA4-204/S2")
+@pytest.mark.spec("CA4-204/S3")
+@pytest.mark.spec("CA4-204/S5")
+@pytest.mark.asyncio
+async def test_kitchen_room_survives_camera_disagreement_and_loss_in_durable_cycles(tmp_path):
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    states = _states()
+    items = {
+        "binary_sensor.motion": states.get("binary_sensor.motion"),
+        "binary_sensor.camera": SimpleNamespace(state="off", attributes={}),
+    }
+    base_get = states.get
+    states = SimpleNamespace(get=lambda entity_id: items.get(entity_id) or base_get(entity_id))
+    mmwave, camera = items["binary_sensor.motion"], items["binary_sensor.camera"]
+
+    def observe(item, state):
+        item.state = state
+        item.last_reported = datetime.now(UTC)
+
+    observe(mmwave, "on")
+    observe(camera, "off")
+    preview = stage_change_set_preview(
+        stage_first_start_change_set(_kitchen_change_set(), area_names={}, states=states),
+        labels=reaction_descriptor_labels(),
+    )
+    await runtime.commit_first_start(
+        preview,
+        actor_ref="admin",
+        operation_id="kitchen-install",
+        change_set_fingerprint="kitchen-edit",
+        reviewed_fingerprint=preview.impact.fingerprint,
+    )
+    hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
+    owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
+
+    async def settle():
+        await asyncio.sleep(0.12)
+        if owner._task is not None:
+            await owner._task
+
+    try:
+        await owner.run_once()
+        # S3: the mmWave blind spot reads False while the camera sees the person.
+        observe(mmwave, "off")
+        observe(camera, "on")
+        await owner.run_once()
+        await settle()
+        continued = _room_facts(path, "occupancy.physical")[-1]
+        assert continued["value"] is True
+        assert continued["how"]["evidence"] == {"continued": True}
+        assert continued["how"]["confidence"] == pytest.approx(0.5 / 1.5)
+        semantic = _room_facts(path, "occupancy")
+        assert [fact["value"] for fact in semantic] == ["present", "present"]
+        assert semantic[-1]["how"]["evidence"] == {"route": "physical_continued"}
+        # S5: the camera is lost; the sufficient mmWave False empties the room after the dwell.
+        observe(camera, "unavailable")
+        await owner.run_once()
+        await settle()
+        vacancy = _room_facts(path, "occupancy.physical")[-1]
+        assert vacancy["value"] is False and vacancy["how"]["evidence"] == {}
+        # S2: entry while the camera is still lost is an available absent -> present edge.
+        observe(mmwave, "on")
+        await owner.run_once()
+        semantic = _room_facts(path, "occupancy")
+        assert [fact["value"] for fact in semantic] == ["present", "present", "absent", "present"]
+        assert all(fact["how"]["available"] for fact in semantic)
+        assert semantic[-1]["how"]["evidence"] == {"route": "physical"}
+    finally:
+        await owner.aclose()
+        await runtime.aclose()
+
+
 @pytest.mark.asyncio
 async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_path):
     path = tmp_path / "heima.sqlite3"

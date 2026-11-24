@@ -227,6 +227,7 @@ class FusionCycleOwner:
                     confidence=committed.how.confidence,
                     route_fingerprint=route,
                     available=committed.how.available,
+                    evidence=dict(committed.how.evidence),
                     force_assertion=current_id in force_reassert,
                 )
                 if transition is not None:
@@ -260,6 +261,7 @@ class FusionCycleOwner:
                     confidence=baseline_fact.how.confidence,
                     route_fingerprint=route,
                     available=baseline_fact.how.available,
+                    evidence=dict(baseline_fact.how.evidence),
                     force_assertion=True,
                     can_admit_baseline=can_admit_baseline,
                 )
