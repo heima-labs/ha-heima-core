@@ -1153,6 +1153,23 @@ candidate. Each candidate slot and the occupancy evidence candidate are also pur
 the Sensor form (Layer 8 §6.6, CA4-198): the same prefill, starting from a template instead of an
 entity.
 
+**Environmental slot prefill (CA4-208).** An `auto_compatible` candidate prefills the binding, the
+source-shape expectation (`unit`, `expected_device_class`, `expected_state_class`), the
+`numeric_interpretation` and the `unit_contract` from HA's metadata. Its location stays a
+`required_admin_decisions` item: a Room, or `casa` for an outdoor reading. Once the location is
+chosen, the prefill derives the ids, by the Layer 1 §3 registry-id suffix rule that occupancy
+evidence uses:
+
+- at a Room: `sensor_id` `<room_id>_<slot>`, `fact_type` `room_signal.<slot>.<sensor_id>`;
+- at `casa`: `sensor_id` `outdoor_<slot>`, `fact_type` `external.<slot>.<sensor_id>`;
+- with the suffix `_2`, `_3`, ... on `sensor_id` when that id is taken.
+
+`<slot>` is the candidate slot's canonical token (`temperature`, `relative_humidity`,
+`absolute_humidity`, `pressure`, `carbon_dioxide`, `illuminance`, `irradiance`, `pm25`, `wind`,
+`precipitation`). Both ids remain editable before apply; they are prefill, not a rule on
+administrator-authored Sensors. The prefill of the other `review_required` candidates (window/contact
+and cover state, weather and climate attributes, AQI, HA helpers) is not decided yet (CA4-209).
+
 Discovery must never infer indoor versus outdoor placement, an opening relationship, comfort or
 safety thresholds, security/privacy meaning, occupancy meaning, an acceptable outdoor-air condition,
 or an automation policy. An occupancy evidence candidate only prefills: its Room, `<kind>` and

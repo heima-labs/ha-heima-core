@@ -6323,6 +6323,22 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-209 — Prefill of review_required discovery candidates other than occupancy evidence
+
+**Status:** TODO. **Severity:** P3, those entities are registered by hand until decided. **Origin:** D2 planning, 2026-11-24 (developer decision 2A: out of block D2). **References:** [Layer 2 §3.4](specs/v3/layer2_registries_spec.md), [Layer 8 §6.5, §6.6](specs/v3/layer8_administration_spec.md).
+
+**Problem.** Layer 2 §3.4 lists `review_required` candidates (window/contact and cover state, weather and climate attributes via `AttributeReadBinding`, AQI, HA binary/threshold helpers) and Layer 8 §6.5 shows them as suggestions, but nothing decides what they prefill beyond the binding: `fact_type`, interpretation, `related_opening_id`, AQI scale, the helper-as-guard-source rule, and which decisions are mandatory.
+
+**Scope to analyze (not decided).** One prefill rule per kind, reusing the CA4-208 id derivation where it fits; the presentation of each semantic decision (Layer 8 §6.6); whether a weather entity yields one candidate per usable attribute as §3.4 states.
+
+#### CA4-208 — Environmental discovery prefill had no fact type or Sensor id
+
+**Status:** DONE (2026-11-24; specification readiness). **Severity:** P2, blocks D2 SUG-2 and FORM-2. **Origin:** D2 planning, 2026-11-24. **References:** [Layer 2 §3.4](specs/v3/layer2_registries_spec.md), [Layer 1 §3](specs/v3/layer1_substrate_spec.md), [Layer 8 §6.5, §6.6](specs/v3/layer8_administration_spec.md), [review](specs/v3/reviews/CA4-208.md).
+
+**Problem.** An `auto_compatible` candidate prefilled the binding and source shape, and its location stayed an administrator decision (CA4-198 S3), but nothing decided the prefilled `sensor_id` and `fact_type`; two readings of one slot at one Location need distinct fact types.
+
+**Approved resolution (2026-11-24).** Option 1A. Layer 2 §3.4 "Environmental slot prefill": after the location decision, a Room prefills `sensor_id` `<room_id>_<slot>` and `fact_type` `room_signal.<slot>.<sensor_id>`; `casa` prefills `outdoor_<slot>` and `external.<slot>.<sensor_id>`; `_2`, `_3`, ... on a taken `sensor_id`; the slot tokens are listed; both ids stay editable. Decision 2A: other `review_required` prefill is CA4-209. No V3 runtime test ran.
+
 #### CA4-207 — A guard-profile change could not be adopted by its Reactions explicitly
 
 **Status:** DONE (2026-11-24; specification readiness). **Severity:** P1, removing the casa `occupancy` binding from `cucina_spegnimento` (CA4-195 follow-up) fails with "validation unavailable". **Origin:** home edit after deployment D1, 2026-11-24. **References:** [Layer 8 §6.1, §6.3, §13, §16](specs/v3/layer8_administration_spec.md), [Layer 0 §4.7](specs/v3/layer0_runtime_spec.md), [Layer 5 §3.2, §4.2](specs/v3/layer5_action_reactions_spec.md), [review](specs/v3/reviews/CA4-207.md).
