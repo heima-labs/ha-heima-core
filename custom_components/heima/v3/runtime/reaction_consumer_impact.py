@@ -1,6 +1,7 @@
 """Classify active direct Reaction bindings against a staged composition."""
 
 import json
+from hashlib import sha256
 from typing import cast
 
 from ..contracts.canonical_json import canonical_json_bytes
@@ -70,6 +71,7 @@ def compare_reaction_consumer_impacts(
     directly_edited_ids: frozenset[str],
     impacted_layer4_ids: frozenset[str],
     invalidated_ids: frozenset[str] = frozenset(),
+    replaced_guard_profiles: dict[str, dict[str, object]] | None = None,
 ) -> tuple[ComposedImpactEntry, ...]:
     """Index the exact trigger, guard and channel uses of active Reactions."""
     old_claims = _semantic_signatures(active_semantic)
@@ -127,6 +129,15 @@ def compare_reaction_consumer_impacts(
     for plan, item in zip(plans, sorted(definitions, key=lambda row: row["reaction_id"])):
         reaction_id = plan.reaction_id
         if reaction_id in directly_edited_ids or reaction_id in invalidated.reactions:
+            continue
+        profile_id = item["configuration"]["guard_profile_id"]
+        replacement = (replaced_guard_profiles or {}).get(profile_id)
+        if (
+            replacement is not None
+            and sha256(canonical_json_bytes(replacement)).hexdigest()
+            != item["guard_profile_definition_fingerprint"]
+        ):
+            entries.append(ComposedImpactEntry("layer5", reaction_id, "breaking", "guard profile"))
             continue
         keys = [(plan.trigger_key.fact_type, plan.trigger_key.where)]
         if plan.guard_key is not None:

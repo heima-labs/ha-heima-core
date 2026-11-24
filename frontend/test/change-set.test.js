@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import en from '../locales/en.json' with {type: 'json'};
+import it from '../locales/it.json' with {type: 'json'};
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
-  discardEdit, retryOperationId} from '../src/change-set.js';
+  discardEdit, retryOperationId, adoptableReactionIds} from '../src/change-set.js';
 
 const added = {owner_layer: 'layer2', object_kind: 'room', object_id: 'living',
   operation: 'add', expected_fingerprint: null, payload: {room_id: 'living'}};
@@ -38,4 +40,20 @@ test('apply retry retains its operation ID on secure and HTTP hosts', () => {
     'secure-id');
   const http = {getRandomValues: array => array.fill(7)};
   assert.equal(retryOperationId(null, http), '07'.repeat(16));
+});
+
+test('CA4-207/S7 adopts only listed Reaction consumers with breaking Layer-5 impact', () => {
+  const entries = [
+    {layer: 'layer5', classification: 'breaking', consumer_id: 'alpha'},
+    {layer: 'layer5', classification: 'breaking', consumer_id: 'alpha'},
+    {layer: 'layer5', classification: 'semantic_only', consumer_id: 'beta'},
+    {layer: 'layer2', classification: 'breaking', consumer_id: 'gamma'},
+    {layer: 'layer5', classification: 'breaking', consumer_id: 'reaction_looks_valid'},
+  ];
+  assert.deepEqual(adoptableReactionIds(entries, [{object_id: 'alpha'}, {object_id: 'beta'}]), ['alpha']);
+  assert.deepEqual(adoptableReactionIds(entries, []), []);
+  for (const locale of [en, it]) {
+    assert.match(locale.reaction_adopted_trial, /\{id\}/);
+    assert.match(locale.reaction_adopted_trial, /consent|consenso/i);
+  }
 });

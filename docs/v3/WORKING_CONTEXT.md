@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `2b111b3f`. Read the map, decisions and code/policy rules once
+`feat/v3-planning` HEAD `96477d6f`. Read the map, decisions and code/policy rules once
 per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD changes.
 
 ## Verified state — 2026-11-23
@@ -37,58 +37,39 @@ per phase or when changed; read `CA4_RECONCILIATION.md` only after planning HEAD
   C-08 fingerprint mutants: 22 checked, 21 killed, one equivalent cast. See
   `testing/AD_R2_DEFINITION_EVIDENCE.md`.
 
-## Current slice — CA4-204a complete, review corrected (2026-11-24)
+## Current slice — ADOPT-1 CA4-207 complete (2026-11-24)
 
-Implementation base `193bb9f5`; planning HEAD `2b111b3f` (CA4-204 spec
-`255f10e4`). Sensor vacancy stages `None` as `required`, persists in Layer-2
-archives and JSON, appears in the panel, and changes the Sensor and generated
-Fusion fingerprints. The Room rule has one unbound last previous-cycle self
-input. Formula version `2` applies the sufficient-False shortcut and Room
-continuation; continued facts carry evidence and Layer 4 uses the
-`physical_continued` route. Legacy archived Sensors without the field decode
-as unset for bootstrap restage. Generated Stability edits still rederive.
+Implementation base `fd4674e4`; planning HEAD `96477d6f`. A replaced guard-profile
+binding with a changed definition fingerprint classifies each unchanged, valid
+Reaction using it as `breaking` with cause `guard profile`. The invalidation path
+retains the stored Reaction; commit leaves it `configuration_invalid`. An unchanged
+Reaction `replace` in the same change set revalidates against the candidate and
+returns it to `notification_only`; failed revalidation stays bound to that Reaction.
+Guard-profile object queries expose sorted `used_by` Reaction ids. The panel
+lists adoption actions for breaking Reaction entries, stages revalidation edits,
+re-previews, and explains trial, promotion and consent. English and Italian
+strings and the built panel bundle are included. Profile remove is unchanged.
 
-Focused formula, Sensor, Fusion fact, room and successor tests passed. Full gate:
-5,798 passed, one opt-in skip; Ruff format/check, mypy (328 files), economy and
-diff passed. Node: 40 passed; panel bundle rebuilt. CA4-204 coverage is
-informational, S1–S11 and S13–S15, S17–S20 covered. S12 needs deferred health
-ratios; S16 needs Layer-3 I9. CA4-196 prior uncovered S14–S20 and S22 remain
-outside this slice. C-08 selected compute mutants: 117 killed, 24 message-only,
-17 others; six behavioral survivors killed in manual checks after new tests;
-the rest are unchanged lines or equivalent false/cast substitutions. No live
-lab or deployment.
+Changed: runtime impact and preview, object websocket, panel source and bundle,
+locales, tests, reconciliation row. Regression failed on base with the unbound
+"Stored Layer-5 Reaction differs from current core staging" and passes after fix.
+Focused backend and frontend checks passed. Full gate: 5,813 passed, one opt-in
+skip; Ruff format/check, mypy (328 files), economy, diff passed. Node: 41 passed;
+bundle rebuilt. CA4-207 coverage informational: S1–S5, S8, S9 in pytest;
+S7 in Node; S6 exempt until learner-origin Reactions exist (I9).
+C-08 isolated mirror, changed lines only: 30 generated, 30 killed, no
+message-only or other survivors.
 
-Spec digest: L2 §2.4/§3 defines Sensor vacancy `required|sufficient`; default
-is `required` for evidence and `None` for other Sensors. L2 §5.3 step 2 needs
-no retained True/conflict; a sufficient False or all required groups and the
-false threshold concludes. Step 3 continues the previous Room value only with
-a retained vote, no conflict and available self input; support is agreeing
-score. Room shape requires an unbound last self input; casa has none. L2 §2.5/§9
-fingerprints include vacancy and formula version. L4 §9.1 routes continued
-physical occupancy normally with distinct provenance. Deferred: L2 §2.6.2,
-L8 §14 (no consumer), L3 I9 censoring and D2 suggestion prefill.
+Spec digest: L5 §3.2 binds a Reaction to an exact guard-profile generation; L5
+§4.2 revalidation is an unchanged `replace`, successor `notification_only`. L0
+§4.7 classifies a newly invalid Reaction plan as `breaking` and commits it
+`configuration_invalid`. L8 §6.3 lists breaking entries without rejection;
+Adopt actions add revalidation edits and re-stage preview, never implicitly.
+A failing edit is bound to its Reaction (CA4-180). L8 §13 `objects/get` profile
+has `used_by` from current Reaction configurations; L8 §6.3 form states stop
+until adoption and return to trial. No impact record shape change.
 
-Review correction CA4-204a-r (2026-11-24): `FusionCycleOwner` rebuilt the
-committed Fusion fact without its evidence, so `continued` never reached the
-stored fact or Layer 4; the commit and baseline paths now pass a thawed copy
-(`prepare_evidence` rejects a frozen mapping). New durable kitchen test
-(mmWave `sufficient`, camera `corroborating`) covers S2, S3, S5 through
-Stability and fails on the prior code. Legacy archive decode is now tested
-(None for non-evidence, `required` for evidence, same fingerprint). The panel
-shows the vacancy choice only for a non-null value. Gates: 5,801 passed, one
-opt-in skip; Ruff, mypy (328 files), economy, diff passed; Node 40 passed.
-
-Deployment D1 (2026-11-24): home-copy restart test passed on `8fb954dc`
-(`cucina_physical` invalidated, all Layer-5/4 impact `semantic_only`); the
-developer deployed `8fb954dc` with `scripts/deploy_heima_v3.sh` (`f4fcccd0`).
-Post-deploy: removing the casa `occupancy` binding from `cucina_spegnimento`
-failed ("validation unavailable"): a guard-profile replace used by a Reaction
-raises an unbound `conflict`; workaround = revalidate `luce_cucina_spegnimento`
-and `luce_cucina_finestra_spegnimento` in the same session first. Specified as
-CA4-207 (planning `96477d6f`); CA4-206 build info specified (`76bbf643`).
-
-Exact next action: slice ADOPT-1 (CA4-207, DEVELOPMENT_PLAN "Post-D1 fix"),
-then block D2 from SUG-1; INFO-1 (CA4-206) closes D2.
+Exact next action: start SUG-1 in a new session. No deployment.
 
 ## Previous slice — CA4-200-B1-r complete (2026-11-19)
 

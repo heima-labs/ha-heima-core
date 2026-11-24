@@ -13,7 +13,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from custom_components.heima.v3.adapters.ha import change_set_snapshot
+from custom_components.heima.v3.adapters.ha import change_set_snapshot, change_set_websocket
 from custom_components.heima.v3.adapters.ha.active_cycle import HAActiveCycle
 from custom_components.heima.v3.adapters.ha.reaction_entities import (
     ReactionAutomationFeed,
@@ -2102,7 +2102,8 @@ async def test_guard_profile_replace_appends_new_fingerprint_generation(tmp_path
 
 
 @pytest.mark.spec("CA4-180/S2")
-def test_stored_reaction_error_binds_to_removed_or_replaced_guard_profile():
+@pytest.mark.spec("CA4-207/S1")
+def test_removed_guard_profile_binds_error_but_replacement_previews_breaking():
     source = _routine_change_set()
     source["edits"].append(
         {
@@ -2141,13 +2142,10 @@ def test_stored_reaction_error_binds_to_removed_or_replaced_guard_profile():
     moved = encode_layer5_definition("guard_profile", profile)
     moved["subject"]["room_id"] = "other"
     replacement = {**edit, "operation": "replace", "payload": moved}
-    _layer5_error(
-        lambda: _successor_layer5(base, [replacement]),
-        replacement,
-        "conflict",
-        None,
-        {},
-    )
+    _request, candidate = _successor_layer5(base, [replacement])
+    assert ("living_lights", "breaking", "guard profile") in {
+        (entry.consumer_id, entry.classification, entry.cause) for entry in candidate.impact.entries
+    }
 
 
 @pytest.mark.parametrize(
@@ -2895,6 +2893,277 @@ def test_successor_guard_profile_replace_and_remove_use_exact_fingerprint():
     result = json.loads(removed.records[3].definition_bytes)
     assert result.get("guard_profiles", []) == []
     assert result.get("definitions", []) == []
+
+
+@pytest.mark.spec("CA4-207/S1")
+@pytest.mark.spec("CA4-207/S9")
+def test_replaced_used_guard_profile_previews_breaking_reaction():
+    base = _stage_routine(_routine_change_set())
+    guard = json.loads(base.records[3].definition_bytes)["guard_profiles"][0]
+    changed = encode_layer5_definition("guard_profile", guard)
+    changed["bindings"] = []
+    edit = {
+        "owner_layer": "layer5",
+        "object_kind": "guard_profile",
+        "object_id": guard["guard_profile_id"],
+        "operation": "replace",
+        "expected_fingerprint": object_definition_fingerprint("guard_profile", guard),
+        "payload": changed,
+    }
+    _request, candidate = _successor_layer5(base, [edit])
+    assert ("layer5", "living_lights", "breaking", "guard profile") in {
+        (entry.layer, entry.consumer_id, entry.classification, entry.cause)
+        for entry in candidate.impact.entries
+    }
+    assert "layer5:living_lights" in candidate.current_invalidated
+
+
+def _two_reaction_profile_change():
+    source = _routine_change_set()
+    reaction = next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")
+    source["edits"].append(_layer5_add(reaction, "second_lights"))
+    base = _stage_routine(source)
+    guard = json.loads(base.records[3].definition_bytes)["guard_profiles"][0]
+    changed = encode_layer5_definition("guard_profile", guard)
+    changed["bindings"] = []
+    return base, {
+        "owner_layer": "layer5",
+        "object_kind": "guard_profile",
+        "object_id": guard["guard_profile_id"],
+        "operation": "replace",
+        "expected_fingerprint": object_definition_fingerprint("guard_profile", guard),
+        "payload": changed,
+    }
+
+
+@pytest.mark.spec("CA4-207/S1")
+@pytest.mark.spec("CA4-207/S8")
+def test_profile_replace_marks_each_unchanged_reaction_breaking():
+    base, edit = _two_reaction_profile_change()
+    _request, candidate = _successor_layer5(base, [edit])
+    assert {
+        (entry.consumer_id, entry.classification, entry.cause) for entry in candidate.impact.entries
+    } == {
+        ("living_lights", "breaking", "guard profile"),
+        ("second_lights", "breaking", "guard profile"),
+    }
+    assert candidate.current_invalidated == frozenset(
+        {"layer5:living_lights", "layer5:second_lights"}
+    )
+
+
+@pytest.mark.spec("CA4-207/S1")
+def test_profile_replace_skips_already_invalidated_reaction():
+    base, _edit = _two_reaction_profile_change()
+    guard = json.loads(base.records[3].definition_bytes)["guard_profiles"][0]
+    changed_definition = {**guard["definition"], "bindings": []}
+    entries = compare_reaction_consumer_impacts(
+        base.records[3],
+        base.registry,
+        base.semantic,
+        base.registry,
+        base.semantic,
+        directly_edited_ids=frozenset(),
+        impacted_layer4_ids=frozenset(),
+        invalidated_ids=frozenset({"layer5:living_lights"}),
+        replaced_guard_profiles={"living_occupancy": changed_definition},
+    )
+    assert [(entry.consumer_id, entry.cause) for entry in entries] == [
+        ("second_lights", "guard profile")
+    ]
+
+
+@pytest.mark.spec("CA4-207/S3")
+@pytest.mark.spec("CA4-207/S9")
+def test_profile_replace_with_both_revalidations_keeps_reactions_in_trial():
+    base, profile_edit = _two_reaction_profile_change()
+    edits = [
+        profile_edit,
+        _layer5_replace_reaction(base, "living_lights"),
+        _layer5_replace_reaction(base, "second_lights"),
+    ]
+    _request, candidate = _successor_layer5(base, edits)
+    assert candidate.replaced_reaction_ids == frozenset({"living_lights", "second_lights"})
+    assert candidate.impact.entries == ()
+    assert candidate.current_invalidated == frozenset()
+    assert {
+        item["execution_mode"]
+        for item in json.loads(candidate.records[3].definition_bytes)["definitions"]
+    } == {"notification_only"}
+
+
+@pytest.mark.spec("CA4-207/S4")
+def test_failing_revalidation_is_bound_to_its_reaction():
+    base, profile_edit = _two_reaction_profile_change()
+    failing = _layer5_replace_reaction(base, "living_lights")
+    failing["payload"]["canonical_descriptor_configuration"]["trigger"]["fact_type"] = (
+        "missing_fact"
+    )
+    other = _layer5_replace_reaction(base, "second_lights")
+    with pytest.raises(StagingFailure) as caught:
+        _successor_layer5(base, [profile_edit, failing, other])
+    assert (caught.value.owner_layer, caught.value.object_kind, caught.value.object_id) == (
+        "layer5",
+        "reaction",
+        "living_lights",
+    )
+    _request, candidate = _successor_layer5(base, [profile_edit, other])
+    assert candidate.replaced_reaction_ids == frozenset({"second_lights"})
+    assert candidate.current_invalidated == frozenset({"layer5:living_lights"})
+
+
+@pytest.mark.spec("CA4-207/S8")
+def test_identical_guard_profile_replacement_does_not_break_reaction():
+    base, edit = _two_reaction_profile_change()
+    guard = json.loads(base.records[3].definition_bytes)["guard_profiles"][0]
+    edit["payload"] = encode_layer5_definition("guard_profile", guard)
+    _request, candidate = _successor_layer5(base, [edit])
+    assert candidate.impact.entries == ()
+    assert candidate.current_invalidated == frozenset()
+
+
+@pytest.mark.spec("CA4-207/S8")
+def test_unused_guard_profile_replacement_has_no_reaction_impact():
+    source = _routine_change_set()
+    guard_add = next(edit for edit in source["edits"] if edit["object_kind"] == "guard_profile")
+    source["edits"].append(_layer5_add(guard_add, "spare_guard"))
+    source["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    base = _stage_routine(source)
+    guard = next(
+        item
+        for item in json.loads(base.records[3].definition_bytes)["guard_profiles"]
+        if item["guard_profile_id"] == "spare_guard"
+    )
+    changed = encode_layer5_definition("guard_profile", guard)
+    changed["bindings"] = []
+    edit = {
+        "owner_layer": "layer5",
+        "object_kind": "guard_profile",
+        "object_id": "spare_guard",
+        "operation": "replace",
+        "expected_fingerprint": object_definition_fingerprint("guard_profile", guard),
+        "payload": changed,
+    }
+    _request, candidate = _successor_layer5(base, [edit])
+    assert candidate.impact.entries == ()
+    assert candidate.current_invalidated == frozenset()
+
+
+@pytest.mark.spec("CA4-207/S2")
+@pytest.mark.spec("CA4-207/S3")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("adopt", [False, True])
+async def test_committed_profile_change_invalidates_only_unadopted_reactions(tmp_path, adopt):
+    base, profile_edit = _two_reaction_profile_change()
+    runtime = await start_ha_runtime(tmp_path / "profile-adoption.sqlite3")
+    try:
+        await runtime.commit_first_start(
+            base,
+            actor_ref="admin",
+            operation_id="initial",
+            change_set_fingerprint="initial-profile",
+            reviewed_fingerprint=base.impact.fingerprint,
+        )
+        edits = [profile_edit]
+        if adopt:
+            edits.extend(
+                _layer5_replace_reaction(runtime.active_composition, reaction_id)
+                for reaction_id in ("living_lights", "second_lights")
+            )
+        candidate = await _commit_layer5(runtime, edits, "profile-change")
+        expected = (
+            frozenset() if adopt else frozenset({"layer5:living_lights", "layer5:second_lights"})
+        )
+        assert candidate.current_invalidated == expected
+        assert runtime.active_composition.current_invalidated == expected
+        if adopt:
+            assert {
+                item["execution_mode"]
+                for item in json.loads(runtime.active_composition.records[3].definition_bytes)[
+                    "definitions"
+                ]
+            } == {"notification_only"}
+    finally:
+        await runtime.aclose()
+
+
+@pytest.mark.spec("CA4-207/S9")
+@pytest.mark.asyncio
+async def test_validate_edit_accepts_profile_first_then_reaction_revalidations(monkeypatch):
+    base, profile_edit = _two_reaction_profile_change()
+
+    class WebsocketAPI:
+        def websocket_command(self, _schema):
+            return lambda handler: handler
+
+        def async_response(self, handler):
+            return handler
+
+        def require_admin(self, handler):
+            return handler
+
+        def async_register_command(self, _hass, handler):
+            self.handler = handler
+
+    class Connection:
+        def __init__(self):
+            self.user = SimpleNamespace(is_admin=True)
+            self.results = []
+            self.errors = []
+
+        def send_result(self, message_id, result):
+            self.results.append((message_id, result))
+
+        def send_error(self, message_id, code, message):
+            self.errors.append((message_id, code, message))
+
+    async def no_consent():
+        return ()
+
+    async def roots():
+        return _in_memory_roots(base)
+
+    api = WebsocketAPI()
+    monkeypatch.setattr(change_set_websocket, "import_module", lambda _name: api)
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+    hass = SimpleNamespace(states=_states())
+    runtime = SimpleNamespace(
+        stored_composition=None,
+        active_composition=base,
+        consent_authority_person_ids=no_consent,
+        retained_reaction_roots=roots,
+    )
+    change_set_websocket.register_validate_edit_websocket(hass, runtime)
+    reaction_edits = [
+        _layer5_replace_reaction(base, reaction_id)
+        for reaction_id in ("living_lights", "second_lights")
+    ]
+    for index, edits in enumerate(([profile_edit], [profile_edit, *reaction_edits]), start=1):
+        connection = Connection()
+        await api.handler(
+            hass,
+            connection,
+            {
+                "id": index,
+                "edit": profile_edit,
+                "change_set": {
+                    "base_composed_generation_id": base.producers.manifest.composed_generation_id,
+                    "edits": sorted(
+                        edits,
+                        key=lambda edit: (
+                            edit["owner_layer"],
+                            edit["object_kind"],
+                            edit["object_id"],
+                        ),
+                    ),
+                },
+            },
+        )
+        assert connection.errors == []
+        assert connection.results == [(index, {"errors": []})]
 
 
 def test_unreferenced_guard_profile_can_move_to_another_staged_room():

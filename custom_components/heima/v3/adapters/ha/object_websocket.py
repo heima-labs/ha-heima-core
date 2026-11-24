@@ -63,6 +63,14 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
         archive = json.loads(active.records[3].definition_bytes)
         key = "definitions" if kind == "reaction" else "guard_profiles"
         id_key = "reaction_id" if kind == "reaction" else "guard_profile_id"
+        used_by: dict[str, list[str]] = {}
+        if kind == "guard_profile":
+            for reaction in archive.get("definitions", ()):
+                guard_profile_id = reaction["configuration"].get("guard_profile_id")
+                if guard_profile_id is not None:
+                    used_by.setdefault(guard_profile_id, []).append(reaction["reaction_id"])
+            for reaction_ids in used_by.values():
+                reaction_ids.sort()
         return [
             {
                 "object_kind": kind,
@@ -70,6 +78,7 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
                 "definition": encode_layer5_definition(kind, item),
                 "fingerprint": object_definition_fingerprint(kind, item),
                 "editable_fields": None,
+                **({"used_by": used_by.get(item[id_key], [])} if kind == "guard_profile" else {}),
             }
             for item in archive.get(key, ())
         ]

@@ -54,6 +54,7 @@ def test_active_routine_and_guard_profile_are_queryable(monkeypatch):
     assert "compiled_bundle" not in reaction_definition
     assert admin.results[1][1]["object"]["object_id"] == "living_occupancy"
     profile = admin.results[1][1]["object"]
+    assert profile["used_by"] == ["living_lights"]
     assert set(profile["definition"]) == {"guard_profile_id", "subject", "bindings"}
     assert set(profile["definition"]["bindings"][0]) == {"capability", "canonical_binding"}
     assert profile["fingerprint"] == sha256(canonical_json_bytes(profile["definition"])).hexdigest()
@@ -74,6 +75,61 @@ def test_active_routine_and_guard_profile_are_queryable(monkeypatch):
         active,
     )
     assert decoded.layer5_edits[0]["object_id"] == queried["object_id"]
+
+
+@pytest.mark.spec("CA4-207/S5")
+def test_guard_profile_query_lists_current_reactions_in_sorted_order(monkeypatch):
+    active = _stage_routine(_routine_change_set())
+    archive = json.loads(active.records[3].definition_bytes)
+    second_reaction = dict(archive["definitions"][0])
+    second_reaction["reaction_id"] = "alpha_lights"
+    archive["definitions"].append(second_reaction)
+    archive["definitions"].reverse()
+    active = SimpleNamespace(
+        records=(
+            None,
+            None,
+            None,
+            SimpleNamespace(definition_bytes=canonical_json_bytes(archive)),
+        ),
+        producers=active.producers,
+    )
+    commands, hass = _commands(monkeypatch, active_composition=active)
+    admin = _Connection()
+
+    commands["heima/v3/objects/get"](
+        hass,
+        admin,
+        {"id": 22, "object_kind": "guard_profile", "object_id": "living_occupancy"},
+    )
+
+    assert admin.results[0][1]["object"]["used_by"] == ["alpha_lights", "living_lights"]
+
+
+@pytest.mark.spec("CA4-207/S8")
+def test_guard_profile_query_has_empty_used_by_without_current_reactions(monkeypatch):
+    active = _stage_routine(_routine_change_set())
+    archive = json.loads(active.records[3].definition_bytes)
+    archive["definitions"] = []
+    active = SimpleNamespace(
+        records=(
+            None,
+            None,
+            None,
+            SimpleNamespace(definition_bytes=canonical_json_bytes(archive)),
+        ),
+        producers=active.producers,
+    )
+    commands, hass = _commands(monkeypatch, active_composition=active)
+    admin = _Connection()
+
+    commands["heima/v3/objects/get"](
+        hass,
+        admin,
+        {"id": 23, "object_kind": "guard_profile", "object_id": "living_occupancy"},
+    )
+
+    assert admin.results[0][1]["object"]["used_by"] == []
 
 
 class _Connection:

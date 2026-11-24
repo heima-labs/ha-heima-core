@@ -44,3 +44,10 @@ export function discardEdit(edits, edit) {
 export function replaceEdit(edits, edit) {
   return putEdit(edits, edit);
 }
+
+export function adoptableReactionIds(entries, reactions) {
+  const reactionIds = new Set((reactions || []).map(item => item.object_id));
+  return [...new Set((entries || []).filter(entry => entry.layer === 'layer5' &&
+    entry.classification === 'breaking' && reactionIds.has(entry.consumer_id))
+    .map(entry => entry.consumer_id))];
+}

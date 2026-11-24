@@ -30,6 +30,7 @@ from .composed_semantic_state_generation import (
 from .layer2_actuator_registrations import layer2_actuator_channel_registrations
 from .layer2_fusion_registrations import layer2_fusion_registrations
 from .layer2_sensor_registrations import layer2_sensor_registrations
+from .layer5_definition_json import decode_layer5_definition
 from .layer5_invalidations import layer5_invalidations
 from .producer_staging import StaticStateClaim
 from .reaction_consumer_impact import compare_reaction_consumer_impacts
@@ -207,6 +208,14 @@ def stage_change_set_preview(
                 ),
                 impacted_layer4_ids=frozenset(entry.consumer_id for entry in layer4_impacts),
                 invalidated_ids=previous_invalidated,
+                replaced_guard_profiles={
+                    str(edit["object_id"]): decode_layer5_definition(
+                        "guard_profile", edit["payload"], str(edit["object_id"])
+                    )
+                    for edit in layer5_edits
+                    if edit.get("object_kind") == "guard_profile"
+                    and edit.get("operation") == "replace"
+                },
             ),
         )
     newly_invalidated = frozenset(

@@ -8,7 +8,7 @@ import {formKinds, formVariants, addAmbientDark, addOccupancy, newPayload, makeE
   isReadonlyField,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
-  discardEdit, retryOperationId} from './change-set.js';
+  discardEdit, retryOperationId, adoptableReactionIds} from './change-set.js';
 import {requiredDispositions, immediateCommand, canPromote, canRevoke, modeTone} from './governance.js';
 import {setupStep, setupSections} from './setup.js';
 import {avatarImages, avatarAlt} from './avatar.js';
@@ -66,6 +66,7 @@ class HeimaV3Panel extends LitElement {
     this._address = parseAddress(window.location.href);
     this._loading = false;
     this._items = {};
+    this._reactionItems = [];
     this._selected = null;
     this._renameName = '';
     this._draft = null;
@@ -442,12 +443,45 @@ class HeimaV3Panel extends LitElement {
     this._changeError = null;
     this._preview = null;
     try {
-      this._preview = await this.hass.callWS({type: 'heima/v3/change_set/preview',
+      const preview = await this.hass.callWS({type: 'heima/v3/change_set/preview',
         change_set: changeSet(this._baseGeneration, this._edits)});
+      const reactions = await this.hass.callWS({type: 'heima/v3/objects/list', object_kind: 'reaction'});
+      if (reactions.composed_generation_id !== this._baseGeneration) {
+        throw Object.assign(new Error('Reaction list changed since the preview'), {code: 'conflict'});
+      }
+      this._reactionItems = reactions.objects;
+      this._preview = preview;
     } catch (error) {
       this._changeError = error.code === 'conflict' ? 'base_changed' : 'preview_failed';
       if (error.code === 'conflict') await this._rebaseChanges();
     } finally { this._busyChange = false; }
+  }
+
+  async _adoptReactions(reactionIds) {
+    if (this._busyChange || !reactionIds.length) return;
+    this._busyChange = true;
+    this._changeError = null;
+    try {
+      const objects = await Promise.all(reactionIds.map(object_id =>
+        this.hass.callWS({type: 'heima/v3/objects/get', object_kind: 'reaction', object_id})));
+      if (objects.some(result => result.composed_generation_id !== this._baseGeneration ||
+        !result.object)) {
+        throw new Error('Reaction changed since the preview');
+      }
+      for (const result of objects) {
+        this._edits = putEdit(this._edits,
+          savedEdit(result.object, 'replace', result.object.definition));
+      }
+      this._preview = null;
+      this._operationId = null;
+      this._busyChange = false;
+      await this._previewChanges();
+    } catch {
+      this._changeError = 'adopt_failed';
+    } finally {
+      this._busyChange = false;
+      this.requestUpdate();
+    }
   }
 
   async _rebaseChanges() {
@@ -520,12 +554,25 @@ class HeimaV3Panel extends LitElement {
           ${(preview.changes || []).map(change => html`<article><strong>${this._t(`kind.${change.object_kind}`)} ${change.object_id}</strong>
             <span>${this._t(`operation.${change.operation}`)}</span>
             <ul>${change.fields.map(field => html`<li>${field.field_path}:
-              ${JSON.stringify(field.old)} → ${JSON.stringify(field.new)}</li>`)}</ul></article>`)}</section>
+              ${JSON.stringify(field.old)} → ${JSON.stringify(field.new)}</li>`)}</ul>
+            ${change.object_kind === 'reaction' && change.operation === 'replace'
+              ? html`<p>${this._t('reaction_adopted_trial', {id: change.object_id})}</p>` : ''}
+          </article>`)}</section>
         <section><h3>${this._t('house_effects')}</h3>
-          ${preview.impact?.entries.length ? preview.impact.entries.map(entry => html`<p>
-            ${this._t(`impact.${entry.classification}`, {id: entry.consumer_id})}
+          ${preview.impact?.entries.length ? html`${(() => {
+            const adoptable = adoptableReactionIds(preview.impact.entries, this._reactionItems);
+            return html`${preview.impact.entries.map(entry => {
+              const canAdopt = adoptable.includes(entry.consumer_id);
+              return html`<p>
+              ${this._t(canAdopt ? `impact.${entry.classification}_reaction`
+                : `impact.${entry.classification}`, {id: entry.consumer_id})}
+              ${canAdopt ? html`<button ?disabled=${this._busyChange}
+                @click=${() => this._adoptReactions([entry.consumer_id])}>${this._t('adopt_change')}</button>` : ''}
             <button @click=${() => this._navigate(entry.layer === 'layer5' ? 'automations' : 'devices')}>
-              ${this._t('open_related')}</button></p>`) : html`<p class="hint">${this._t('no_effects')}</p>`}</section>
+              ${this._t('open_related')}</button></p>`;
+            })}${adoptable.length > 0 ? html`<button ?disabled=${this._busyChange}
+              @click=${() => this._adoptReactions(adoptable)}>${this._t('adopt_all')}</button>` : ''}`;
+          })()}` : html`<p class="hint">${this._t('no_effects')}</p>`}</section>
         <section><h3>${this._t('blocking_errors')}</h3>
           ${preview.errors.length ? preview.errors.map(error => html`<p role="alert">
             ${error.params?.reference_kind === 'household_consent_authority'
@@ -676,6 +723,12 @@ class HeimaV3Panel extends LitElement {
       ${this._draft.kind === 'reaction' || this._draft.kind === 'guard_profile' ? html`
         <label>${this._t('object_id')}<input .value=${this._draft.id}
           ?readonly=${!!this._draft.current} @input=${this._setId}></label>` : ''}
+      ${this._draft.kind === 'guard_profile' && this._draft.current ? html`
+        <section class="guard-profile-impact"><h3>${this._t('guard_profile_used_by')}</h3>
+          ${(this._draft.current.used_by || []).length
+            ? html`<ul>${this._draft.current.used_by.map(id => html`<li>${id}</li>`)}</ul>`
+            : html`<p>${this._t('guard_profile_unused')}</p>`}
+          <p>${this._t('guard_profile_adoption_consequence')}</p></section>` : ''}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
       ${topErrors(this._errors, this._draft.payload, this._errorOwner()).map(error => this._renderError(error))}
       ${this._renderFields(this._draft.payload)}
