@@ -2,7 +2,7 @@
 
 Terse. One slice per Codex session. Order: SUG-1 → SUG-2 → SUG-3 → SUG-4 → FORM-1 → FORM-2 →
 FORM-3 → INFO-1. Names, not line numbers: re-find each symbol with `rg -n` at slice start.
-Planning base `849aba8f`. Impl base `18e7c9ac`.
+Planning base `1e8bc6b7`. Impl base `18e7c9ac`.
 Every slice: `v3-slice-start`; `v3-slice-gates`; `v3-slice-close`; commit `-s`; no deploy.
 Stop only: SIZE (more points than listed) or SPEC-GAP (case not decided by cited text).
 Registering a key, stream, binding, port or websocket command in an existing family follows that
@@ -23,6 +23,8 @@ hard-coded in `frontend/src/forms.js::newPayload`.
   cycle, never data for a lower layer (L8 §6.5 "Computed on demand").
 - Accepting = the ordinary add form, prefilled; every `required_admin_decisions` item and every
   field the source cannot determine is marked and mandatory; result is an `add` edit (L8 §6.5).
+  Exception (CA4-210): `person_user` concerns an existing Person; accepting it yields a `replace`
+  of that Person with `ha_user_id` prefilled and its current fingerprint.
 - A satisfied suggestion disappears without dismissal (CA4-196 S20, CA4-197 S8).
 - HA objects only in `adapters/ha`. Prefill rules are pure `runtime` functions over a frozen
   snapshot.
@@ -53,13 +55,16 @@ L1 §6, §7.1; L2 §2.6, §2.8, §3 (`device_id`). Review `reviews/CA4-107.md`.
   `SuggestionKey(source, source_id)`, `object_kind`, prefilled definition in the §6.2 encoding,
   `required_decisions` (RFC 6901 pointers). Sources in this slice: `ha_area`, `ha_label`, `floor`,
   `device_sibling` (unregistered entity with the `device_id` of a registered Sensor or Actuator;
-  no prefill beyond the entity; shown on that device), `person_user` (Person whose HA person has a
-  linked user and whose `ha_user_id` differs). Deterministic order.
+  no prefill beyond the entity; shown on that device), `person_user` (existing Person whose HA
+  person has a linked user different from the stored `ha_user_id`, including `None`; payload is a
+  `replace` with the current fingerprint, CA4-210 S1–S4). Deterministic order.
 - MT3 Websocket `heima/v3/suggestions/list`, admin only (`require_admin`), slow path; works
   without an active manifest (first start: every area is a Room suggestion).
 - Tests: CA4-107 scenarios with an ID column do not exist (review has none); test by behavior:
   area → Room prefill; linked area → no suggestion; label → Zone; floor with 2 Rooms → Zone,
-  with 1 → none; device sibling; person_user; non-admin rejected; no manifest works.
+  with 1 → none; device sibling; non-admin rejected; no manifest works.
+  `@pytest.mark.spec` CA4-210/S1–S4 (person_user replace); S5, S6 are ordinary preview/rebase
+  paths, already covered by existing Person-edit tests (cite them, no new code).
 - Gate: `bash scripts/v3_gates.sh` (no CA4 coverage gate). mutmut (C-08): MT2 decisions.
 - Out: discovery_entity, actuator_entity (SUG-2); dismissal (SUG-3); panel (SUG-4).
 
