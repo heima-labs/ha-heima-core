@@ -493,6 +493,23 @@ Microtasks: `docs/v3/D1_MICROTASKS.md`.
    remove the casa `occupancy` binding from guard profile `cucina_spegnimento` (CA4-195; allowed
    only from this version).
 
+**Post-D1 fix (first, before block D2).**
+
+4a. **ADOPT-1** — CA4-207 dependent Reaction adoption (L8 §6.1, §6.3, §13; L0 §4.7; L5 §3.2,
+    §4.2; planning `96477d6f`). Origin: after deployment D1 (2026-11-24) the replace of
+    `cucina_spegnimento` (used by two Reactions) answered "validation unavailable". Points:
+    - a. defect: a guard-profile replace used by a retained Reaction stages as a `breaking` impact
+      entry for that Reaction (`configuration_invalid` at commit), never the unbound `conflict`
+      "Stored Layer-5 Reaction differs from current core staging" (`routine_reaction_staging.py`);
+      regression test first, failing on `f4fcccd0`;
+    - b. preview: each `breaking` Reaction entry carries what the panel needs to add its
+      revalidation `replace`; a failing revalidation is bound to that Reaction (CA4-180);
+    - c. `objects/get` of a guard profile carries `used_by` (Reaction ids of current generations);
+    - d. panel: "Adopt this change" / "Adopt in all" in the preview effects block, re-staged
+      preview, trial/consent text; `used_by` list and consequence text on the guard-profile form.
+    The result must not depend on the order of edits in the session (CA4-207 S9).
+    Scenarios: CA4-207 S1–S9.
+
 **Block D2 — "After I7" form usability (then deployment D2).** Suggestions first: the purpose
 templates of the forms (L8 §6.6) are exactly the Layer 2 prefill rules that the suggestions use,
 so they are built once, in the backend, in SUG-2.
