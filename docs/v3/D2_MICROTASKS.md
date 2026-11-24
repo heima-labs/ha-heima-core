@@ -2,7 +2,7 @@
 
 Terse. One slice per Codex session. Order: SUG-1 → SUG-2 → SUG-3 → SUG-4 → FORM-1 → FORM-2 →
 FORM-3 → INFO-1. Names, not line numbers: re-find each symbol with `rg -n` at slice start.
-Planning base `1e8bc6b7`. Impl base `18e7c9ac`.
+Planning base `ecde7157`. Impl base `18e7c9ac`.
 Every slice: `v3-slice-start`; `v3-slice-gates`; `v3-slice-close`; commit `-s`; no deploy.
 Stop only: SIZE (more points than listed) or SPEC-GAP (case not decided by cited text).
 Registering a key, stream, binding, port or websocket command in an existing family follows that
@@ -44,7 +44,7 @@ hard-coded in `frontend/src/forms.js::newPayload`.
 
 ## SUG-1 — `suggestions/list` core (Sol Medium)
 
-Spec: L8 §6.5 table rows ha_area, ha_label/floor, device_sibling, person_user; `SuggestionKey`;
+Spec: L8 §6.5 table rows ha_area, ha_label/floor, person_user; `SuggestionKey`;
 L1 §6, §7.1; L2 §2.6, §2.8, §3 (`device_id`). Review `reviews/CA4-107.md`.
 
 - MT1 Snapshot. New adapter read of HA area (name, floor_id), floor (id, name, level), label,
@@ -54,25 +54,25 @@ L1 §6, §7.1; L2 §2.6, §2.8, §3 (`device_id`). Review `reviews/CA4-107.md`.
 - MT2 Pure `runtime` module: active generation + snapshot → tuple of suggestions, each with
   `SuggestionKey(source, source_id)`, `object_kind`, prefilled definition in the §6.2 encoding,
   `required_decisions` (RFC 6901 pointers). Sources in this slice: `ha_area`, `ha_label`, `floor`,
-  `device_sibling` (unregistered entity with the `device_id` of a registered Sensor or Actuator;
-  no prefill beyond the entity; shown on that device), `person_user` (existing Person whose HA
+  `person_user` (existing Person whose HA
   person has a linked user different from the stored `ha_user_id`, including `None`; payload is a
   `replace` with the current fingerprint, CA4-210 S1–S4). Deterministic order.
 - MT3 Websocket `heima/v3/suggestions/list`, admin only (`require_admin`), slow path; works
   without an active manifest (first start: every area is a Room suggestion).
 - Tests: CA4-107 scenarios with an ID column do not exist (review has none); test by behavior:
   area → Room prefill; linked area → no suggestion; label → Zone; floor with 2 Rooms → Zone,
-  with 1 → none; device sibling; non-admin rejected; no manifest works.
+  with 1 → none; non-admin rejected; no manifest works.
   `@pytest.mark.spec` CA4-210/S1–S4 (person_user replace); S5, S6 are ordinary preview/rebase
   paths, already covered by existing Person-edit tests (cite them, no new code).
 - Gate: `bash scripts/v3_gates.sh` (no CA4 coverage gate). mutmut (C-08): MT2 decisions.
-- Out: discovery_entity, actuator_entity (SUG-2); dismissal (SUG-3); panel (SUG-4).
+- Out: discovery_entity, actuator_entity, device_sibling (SUG-2, CA4-211); dismissal (SUG-3);
+  panel (SUG-4).
 
-## SUG-2 — Layer 2 prefill rules: `discovery_entity`, `actuator_entity` (Sol Medium)
+## SUG-2 — Layer 2 prefill rules: `discovery_entity`, `actuator_entity`, `device_sibling` (Sol Medium)
 
 Spec: L2 §3.4 (occupancy evidence candidate; "Environmental slot prefill (CA4-208)"); L2 §6.1
-"Actuator suggestions (CA4-197)"; L8 §6.5, §6.6 "Purpose templates". Reviews CA4-196 S16–S20,
-CA4-197, CA4-208.
+"Actuator suggestions (CA4-197)"; L8 §6.5 "One suggestion per entity (CA4-211)", §6.6 "Purpose
+templates". Reviews CA4-196 S16–S20, CA4-197, CA4-208, CA4-211.
 
 - MT1 One runtime module of prefill rules, used by SUG and FORM: input = entity snapshot row
   (+ chosen location when needed) + active generation ids; output = §6.2 definition +
@@ -87,8 +87,14 @@ CA4-197, CA4-208.
   `runtime/actuator_staging.py` core channel bindings and not an Actuator `entity_id`; `auto` row
   prefills the channel; `review_required` row carries the row question; ids `<room_id>_<channel_kind>`
   (+ suffix); Room from area, else device area, else required (CA4-197 S10).
-- MT4 Add both sources to `suggestions/list`.
-- Tests: `@pytest.mark.spec` CA4-196/S16–S20; CA4-197/S1, S2, S6–S12, S15, S16; CA4-208/S1–S6.
+- MT4 Add the sources to `suggestions/list` with CA4-211 precedence, one suggestion per entity:
+  `actuator_entity` if a catalog row matches, else `discovery_entity`, else `device_sibling`
+  (only when the entity's device backs a registered Sensor or Actuator): a `Sensor` add prefilled
+  with binding and `device_id` only, key `device_id` + `entity_id`, every semantic field a required
+  decision. A suggestion whose entity's device backs a registered role is also listed on that
+  device with the same key (a `device_id` field on the suggestion suffices; no second entry).
+- Tests: `@pytest.mark.spec` CA4-196/S16–S20; CA4-197/S1, S2, S6–S12, S15, S16; CA4-208/S1–S6;
+  CA4-211/S1–S5 (S6 needs dismissal: SUG-3 test).
   S11 multiple selection and S12 are panel rules: test the shared-decision grouping key here
   (same Room + same row) and the UI in SUG-4.
 - Exempt: CA4-197/S4 (`security.presence_simulation` not implemented), S5 and S14 (switch-row
@@ -105,7 +111,8 @@ Spec: L8 §6.5 "Dismissing". Review CA4-197 S15.
   commands); `suggestions/list` hides dismissed, `show_dismissed` lists them; a key whose source no
   longer exists is dropped at the next list.
 - Tests: dismiss hides for every admin; restore; vanished source dropped; restart keeps keys and
-  recomputes suggestions (CA4-197/S15).
+  recomputes suggestions (CA4-197/S15); dismissed `device_sibling` key dropped when the entity
+  becomes a catalog match (CA4-211/S6).
 - Gate: `bash scripts/v3_gates.sh`.
 
 ## SUG-4 — panel surfaces (Luna High; panel MT luna)
