@@ -63,6 +63,19 @@ def test_area_without_floor_needs_floor_and_id_suffix():
     assert item.required_decisions == ("/floor", "/enclosure")
 
 
+def test_area_suggestions_reserve_prefilled_room_ids():
+    generation = SuggestionGeneration(rooms=(Room("cucina", None, "Existing", 0),))
+    snapshot = _snapshot(
+        areas=(
+            AreaSnapshot("cucina", "Kitchen", None, frozenset()),
+            AreaSnapshot("cucina_2", "Second kitchen", None, frozenset()),
+        )
+    )
+    items = _items(generation, snapshot)
+    assert items["ha_area:cucina"].definition["room_id"] == "cucina_2"
+    assert items["ha_area:cucina_2"].definition["room_id"] == "cucina_2_2"
+
+
 def test_room_id_skips_multiple_taken_suffixes_and_linked_area_does_not_stop_other_suggestions():
     rooms = (
         Room("living", None, "Other", 2),
@@ -111,10 +124,42 @@ def test_label_zone_uses_linked_rooms_and_disappears_when_satisfied():
     assert "ha_label:common" not in _items(generation, snapshot)
 
 
-def test_empty_or_satisfied_label_does_not_stop_later_label():
-    rooms = (Room("a", "a1", None, 0),)
+def test_label_zone_disappears_with_same_membership_under_another_name():
+    rooms = (Room("living", "a1", None, 0), Room("kitchen", "a2", None, 0))
     snapshot = _snapshot(
-        areas=(AreaSnapshot("a1", "A", None, frozenset({"used", "new"})),),
+        areas=(
+            AreaSnapshot("a1", "Living", None, frozenset({"common"})),
+            AreaSnapshot("a2", "Kitchen", None, frozenset({"common"})),
+        ),
+        labels=(LabelSnapshot("common", "Common"),),
+    )
+    generation = SuggestionGeneration(
+        rooms=rooms, zones=(Zone("accepted", "My zone", frozenset({"living", "kitchen"})),)
+    )
+    assert "ha_label:common" not in _items(generation, snapshot)
+
+
+def test_label_suggestions_reserve_prefilled_zone_ids():
+    rooms = (Room("living", "a1", None, 0), Room("other", None, "Other", 1))
+    snapshot = _snapshot(
+        areas=(AreaSnapshot("a1", "Living", None, frozenset({"common", "common_2"})),),
+        labels=(LabelSnapshot("common", "Common"), LabelSnapshot("common_2", "Other")),
+    )
+    generation = SuggestionGeneration(
+        rooms=rooms, zones=(Zone("common", "Existing", frozenset({"other"})),)
+    )
+    items = _items(generation, snapshot)
+    assert items["ha_label:common"].definition["zone_id"] == "common_2"
+    assert items["ha_label:common_2"].definition["zone_id"] == "common_2_2"
+
+
+def test_empty_or_satisfied_label_does_not_stop_later_label():
+    rooms = (Room("a", "a1", None, 0), Room("b", "a2", None, 1))
+    snapshot = _snapshot(
+        areas=(
+            AreaSnapshot("a1", "A", None, frozenset({"used", "new"})),
+            AreaSnapshot("a2", "B", None, frozenset({"new"})),
+        ),
         labels=(
             LabelSnapshot("empty", "Empty"),
             LabelSnapshot("used", "Used"),
@@ -126,7 +171,7 @@ def test_empty_or_satisfied_label_does_not_stop_later_label():
     assert "ha_label:empty" not in items
     assert "ha_label:used" not in items
     assert items["ha_label:new"].object_kind == "zone"
-    assert items["ha_label:new"].definition["room_ids"] == ["a"]
+    assert items["ha_label:new"].definition["room_ids"] == ["a", "b"]
 
 
 def test_floor_zone_needs_two_rooms_and_name_decision_without_ha_floor():
@@ -141,6 +186,14 @@ def test_floor_zone_needs_two_rooms_and_name_decision_without_ha_floor():
     )["floor:1"]
     assert named.definition["display_name"] == "Upper"
     assert named.required_decisions == ()
+
+
+def test_unnamed_floor_zone_disappears_with_same_membership_under_any_name():
+    rooms = (Room("a", None, "A", 1), Room("b", None, "B", 1))
+    generation = SuggestionGeneration(
+        rooms=rooms, zones=(Zone("accepted", "Upstairs", frozenset({"a", "b"})),)
+    )
+    assert "floor:1" not in _items(generation, _snapshot())
 
 
 def test_satisfied_and_single_room_floors_do_not_stop_later_floor():

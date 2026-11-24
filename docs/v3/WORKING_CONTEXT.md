@@ -47,7 +47,10 @@ and active generations. Tests cover prefill, suppression, ordering, the Person
 replace and fingerprint, snapshot detachment and websocket authorization.
 CA4-210 S5/S6 use existing Person successor tests in
 `test_successor_change_set.py` (authority holder and fingerprint rejection).
-Full gate: 5,826 passed, one opt-in skip; Ruff format/check, mypy (331 files),
+Follow-up fix: Zone satisfaction compares exact membership alone; generated
+Room and Zone ids are reserved across suggestions in deterministic source order.
+Four regression tests failed on `5883622d` and pass after the fix. Full gate:
+5,830 passed, one opt-in skip; Ruff format/check, mypy (331 files),
 economy and diff passed. Gate PATH used fnm Node v21.7.1 because Homebrew Node
 20.5.0 aborts at startup with missing ICU 73. C-08 MT2 decision mutants:
 201 killed, one timeout (`_next_id` loop), six equivalent kind-string survivors;
@@ -69,7 +72,7 @@ Zones without a live dependency. L2 §2.8 stores a classified Person's `ha_user_
 HA link changes require an explicit Heima commit. CA4-210 uses an ordinary
 Person `replace` for a mismatched linked user.
 
-Exact next action: start SUG-2 with `v3-slice-start` in a new session. No deployment.
+Exact next action: start SUG-2 with `v3-slice-start`. No deployment.
 
 ## Previous slice — CA4-200-B1-r complete (2026-11-19)
 

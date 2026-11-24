@@ -48,11 +48,14 @@ class ConfigurationSuggestion:
 
 def _next_id(base: str, taken: set[str]) -> str:
     if base not in taken:
+        taken.add(base)
         return base
     suffix = 2
     while f"{base}_{suffix}" in taken:
         suffix += 1
-    return f"{base}_{suffix}"
+    candidate = f"{base}_{suffix}"
+    taken.add(candidate)
+    return candidate
 
 
 def compute_configuration_suggestions(
@@ -67,9 +70,9 @@ def compute_configuration_suggestions(
     linked_areas = {room.ha_area_id for room in generation.rooms if room.ha_area_id is not None}
     room_ids = {room.room_id for room in generation.rooms}
     zone_ids = {zone.zone_id for zone in generation.zones}
-    zone_definitions = {(zone.display_name, zone.room_ids) for zone in generation.zones}
+    zone_memberships = {zone.room_ids for zone in generation.zones}
 
-    for area in snapshot.areas:
+    for area in sorted(snapshot.areas, key=lambda item: item.area_id):
         if area.area_id in linked_areas:
             continue
         floor = floors_by_id.get(area.floor_id)
@@ -91,13 +94,13 @@ def compute_configuration_suggestions(
         )
 
     rooms_by_area = {room.ha_area_id: room.room_id for room in generation.rooms}
-    for label in snapshot.labels:
+    for label in sorted(snapshot.labels, key=lambda item: item.label_id):
         members = frozenset(
             rooms_by_area[area.area_id]
             for area in snapshot.areas
             if label.label_id in area.labels and area.area_id in rooms_by_area
         )
-        if not members or (label.name, members) in zone_definitions:
+        if not members or members in zone_memberships:
             continue
         result.append(
             ConfigurationSuggestion(
@@ -119,7 +122,7 @@ def compute_configuration_suggestions(
         if len(floor_members) < 2:
             continue
         name = floor_names.get(level)
-        if name is not None and (name, frozenset(floor_members)) in zone_definitions:
+        if frozenset(floor_members) in zone_memberships:
             continue
         result.append(
             ConfigurationSuggestion(
