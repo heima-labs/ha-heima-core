@@ -515,7 +515,11 @@ class SuggestionKey:
   discovery candidate, and every field the source cannot determine (a room's `enclosure`, a floor
   the area does not give, a Sensor's indoor or outdoor meaning, its opening relation), is marked and
   mandatory. The result is an `add` edit in the change set, validated, previewed and applied like
-  any other (§6.2–§6.4); nothing is created without apply.
+  any other (§6.2–§6.4); nothing is created without apply. A `person_user` suggestion concerns an
+  existing Person, so accepting it opens that Person's edit form with `ha_user_id` prefilled and
+  yields a `replace` with the Person's current fingerprint (§6.2; Layer 2 §2.8: the stored value stays
+  in force until this commit). It is offered when the linked user differs from the stored
+  `ha_user_id`, including a stored `None` (CA4-210).
 - **Extension requirements.** Accepting an `extension_requirement` suggestion opens the `Sensor`
   add form prefilled with the slot's `fact_type`, value contract and bound `Location`; the
   administrator chooses the entity and every semantic decision. The extension declares the need, the

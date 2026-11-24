@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-210 — Accepting a person_user suggestion produced an add edit
+
+**Status:** DONE (2026-11-24; specification readiness). **Severity:** P2, blocked D2 SUG-1 (Codex SPEC-GAP stop). **Origin:** SUG-1, 2026-11-24. **References:** [Layer 8 §6.2, §6.5](specs/v3/layer8_administration_spec.md), [Layer 2 §2.8](specs/v3/layer2_registries_spec.md), [review](specs/v3/reviews/CA4-210.md).
+
+**Problem.** Layer 8 §6.5 said accepting any suggestion yields an `add` edit, but the `person_user` suggestion is shown on an existing Person, whose change is a `replace` (§6.2); an `add` would duplicate the Person.
+
+**Approved resolution (2026-11-24).** Accepting `person_user` opens the Person's edit form with `ha_user_id` prefilled and yields a `replace` with the current fingerprint; it is offered when HA's linked user differs from the stored `ha_user_id`, including `None`. Aligns the text with Layer 2 §2.8 (stored value in force until the commit) and §6.2; no new behavior. No V3 runtime test ran.
+
 #### CA4-209 — Prefill of review_required discovery candidates other than occupancy evidence
 
 **Status:** TODO. **Severity:** P3, those entities are registered by hand until decided. **Origin:** D2 planning, 2026-11-24 (developer decision 2A: out of block D2). **References:** [Layer 2 §3.4](specs/v3/layer2_registries_spec.md), [Layer 8 §6.5, §6.6](specs/v3/layer8_administration_spec.md).
