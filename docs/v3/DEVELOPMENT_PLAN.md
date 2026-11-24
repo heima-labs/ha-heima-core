@@ -513,6 +513,8 @@ Microtasks: `docs/v3/D1_MICROTASKS.md`.
 **Block D2 — "After I7" form usability (then deployment D2).** Suggestions first: the purpose
 templates of the forms (L8 §6.6) are exactly the Layer 2 prefill rules that the suggestions use,
 so they are built once, in the backend, in SUG-2.
+Microtasks: `docs/v3/D2_MICROTASKS.md` (planning `849aba8f`; CA4-208 environmental prefill ids;
+other `review_required` Sensor prefill is CA4-209, out of D2).
 
 5. **SUG-1** — `suggestions/list` core (L8 §6.5). Admin-only websocket query; pure runtime
    function over the active generation and an adapter-read HA snapshot (area, floor, label,

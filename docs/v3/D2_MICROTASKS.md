@@ -1,0 +1,176 @@
+# D2 microtasks (post-I7 block D2, then deployment D2)
+
+Terse. One slice per Codex session. Order: SUG-1 → SUG-2 → SUG-3 → SUG-4 → FORM-1 → FORM-2 →
+FORM-3 → INFO-1. Names, not line numbers: re-find each symbol with `rg -n` at slice start.
+Planning base `849aba8f`. Impl base `18e7c9ac`.
+Every slice: `v3-slice-start`; `v3-slice-gates`; `v3-slice-close`; commit `-s`; no deploy.
+Stop only: SIZE (more points than listed) or SPEC-GAP (case not decided by cited text).
+Registering a key, stream, binding, port or websocket command in an existing family follows that
+family's pattern; it is not a new point and not a stop reason.
+
+Models (AGENTS.md "Model selection"): main thread as listed per slice. In every slice delegate
+`rg` sweeps and gate runs to `gpt-6-luna` subagents (`fork_turns="none"`, self-contained brief);
+delegate the panel MT when marked (luna). Run subagents one at a time; review each diff.
+
+State at base: no discovery, suggestion, dismissal, form-schema or build-info code exists.
+HA registry reads live only in `adapters/ha/change_set_snapshot.py` (area, entity, person);
+`runtime/registry_candidate.py::RegistryHASnapshot` is the staging snapshot. Panel templates are
+hard-coded in `frontend/src/forms.js::newPayload`.
+
+## Shared rules (all slices)
+
+- Suggestions are computed on demand, never stored (except dismissed keys), never evaluated in a
+  cycle, never data for a lower layer (L8 §6.5 "Computed on demand").
+- Accepting = the ordinary add form, prefilled; every `required_admin_decisions` item and every
+  field the source cannot determine is marked and mandatory; result is an `add` edit (L8 §6.5).
+- A satisfied suggestion disappears without dismissal (CA4-196 S20, CA4-197 S8).
+- HA objects only in `adapters/ha`. Prefill rules are pure `runtime` functions over a frozen
+  snapshot.
+- Out of block D2: `extension_requirement` (Layer 7 not implemented); `review_required` Sensor
+  candidates other than occupancy evidence (CA4-209, open); learner-origin anything (I9).
+
+## Prefill defaults (developer decision 2026-11-24)
+
+- Room from HA area: `room_id` = the HA `area_id` (+ `_2`, `_3` … when taken); `display_name` =
+  area name; `ha_area_id` = area id; `floor` = the area's HA floor `level` when it has one, else a
+  required decision; `enclosure` always a required decision.
+- Zone from HA label: `zone_id` = label id (+ suffix); `display_name` = label name; `room_ids` =
+  Rooms linked to areas carrying the label; no suggestion with zero such Rooms.
+- Zone from floor: key = Heima `Room.floor` number; `zone_id` = `floor_<n>` (+ suffix);
+  `display_name` = the HA floor name with that level, else a required decision; `room_ids` = the
+  Rooms with that floor; offered only with two or more Rooms.
+
+## SUG-1 — `suggestions/list` core (Sol Medium)
+
+Spec: L8 §6.5 table rows ha_area, ha_label/floor, device_sibling, person_user; `SuggestionKey`;
+L1 §6, §7.1; L2 §2.6, §2.8, §3 (`device_id`). Review `reviews/CA4-107.md`.
+
+- MT1 Snapshot. New adapter read of HA area (name, floor_id), floor (id, name, level), label,
+  device and entity registries (entity: domain, device_class, state_class, unit, device_id,
+  area_id) plus current state objects, into one frozen runtime dataclass. Reuse the
+  `import_module` pattern of `change_set_snapshot.py`.
+- MT2 Pure `runtime` module: active generation + snapshot → tuple of suggestions, each with
+  `SuggestionKey(source, source_id)`, `object_kind`, prefilled definition in the §6.2 encoding,
+  `required_decisions` (RFC 6901 pointers). Sources in this slice: `ha_area`, `ha_label`, `floor`,
+  `device_sibling` (unregistered entity with the `device_id` of a registered Sensor or Actuator;
+  no prefill beyond the entity; shown on that device), `person_user` (Person whose HA person has a
+  linked user and whose `ha_user_id` differs). Deterministic order.
+- MT3 Websocket `heima/v3/suggestions/list`, admin only (`require_admin`), slow path; works
+  without an active manifest (first start: every area is a Room suggestion).
+- Tests: CA4-107 scenarios with an ID column do not exist (review has none); test by behavior:
+  area → Room prefill; linked area → no suggestion; label → Zone; floor with 2 Rooms → Zone,
+  with 1 → none; device sibling; person_user; non-admin rejected; no manifest works.
+- Gate: `bash scripts/v3_gates.sh` (no CA4 coverage gate). mutmut (C-08): MT2 decisions.
+- Out: discovery_entity, actuator_entity (SUG-2); dismissal (SUG-3); panel (SUG-4).
+
+## SUG-2 — Layer 2 prefill rules: `discovery_entity`, `actuator_entity` (Sol Medium)
+
+Spec: L2 §3.4 (occupancy evidence candidate; "Environmental slot prefill (CA4-208)"); L2 §6.1
+"Actuator suggestions (CA4-197)"; L8 §6.5, §6.6 "Purpose templates". Reviews CA4-196 S16–S20,
+CA4-197, CA4-208.
+
+- MT1 One runtime module of prefill rules, used by SUG and FORM: input = entity snapshot row
+  (+ chosen location when needed) + active generation ids; output = §6.2 definition +
+  `required_decisions` + `template_id` (`layer2.occupancy_evidence`,
+  `layer2.environmental.<slot>`, `layer2.channel.<actuation_adapter_id>`).
+- MT2 `discovery_entity`: occupancy evidence exactly as L2 §3.4 (kind map, `<room_id>_<kind>`,
+  `correlation_group` `device:<id>` | `sensor:<sensor_id>`, decisions Room/kind/admission,
+  vacancy unset). Environmental `auto_compatible` slots per CA4-208 (ids derived only after the
+  location decision; numeric interpretation, `unit_contract`, source shape). An entity already a
+  Sensor's read path yields none.
+- MT3 `actuator_entity`: one suggestion per entity matching a catalog row of
+  `runtime/actuator_staging.py` core channel bindings and not an Actuator `entity_id`; `auto` row
+  prefills the channel; `review_required` row carries the row question; ids `<room_id>_<channel_kind>`
+  (+ suffix); Room from area, else device area, else required (CA4-197 S10).
+- MT4 Add both sources to `suggestions/list`.
+- Tests: `@pytest.mark.spec` CA4-196/S16–S20; CA4-197/S1, S2, S6–S12, S15, S16; CA4-208/S1–S6.
+  S11 multiple selection and S12 are panel rules: test the shared-decision grouping key here
+  (same Room + same row) and the UI in SUG-4.
+- Exempt: CA4-197/S4 (`security.presence_simulation` not implemented), S5 and S14 (switch-row
+  runtime behaviors, outside D2); CA4-196/S14, S15, S22 (pre-existing, outside D2).
+- Gate: `bash scripts/v3_gates.sh CA4-208`. mutmut (C-08): kind map, id suffixing, row match.
+
+## SUG-3 — dismissal (Luna High)
+
+Spec: L8 §6.5 "Dismissing". Review CA4-197 S15.
+
+- MT1 Adapter store: HA storage helper (`homeassistant.helpers.storage.Store`), one
+  installation-wide key set; never in the composed generation.
+- MT2 Commands `heima/v3/suggestions/dismiss`, `.../restore` (admin, `operation_id` like other
+  commands); `suggestions/list` hides dismissed, `show_dismissed` lists them; a key whose source no
+  longer exists is dropped at the next list.
+- Tests: dismiss hides for every admin; restore; vanished source dropped; restart keeps keys and
+  recomputes suggestions (CA4-197/S15).
+- Gate: `bash scripts/v3_gates.sh`.
+
+## SUG-4 — panel surfaces (Luna High; panel MT luna)
+
+Spec: L8 §6.5 table "Shown in", "Accepting", "Multiple selection", §11 first start.
+
+- MT1 House: Room and Zone suggestions; Devices: Sensors under the suggested Room, Actuators
+  under their Room, device siblings on their device; People: `person_user`.
+- MT2 Accept → prefilled add form; required decisions marked, empty, mandatory. Multiple selection
+  for Rooms from areas (floor, enclosure each) and for Actuators of one Room and one row (Room,
+  row question, `hold_duration` once; one `add` each, ids suffixed) — CA4-197 S11, S12.
+- MT3 Dismiss / Show dismissed / restore. First start (`frontend/src/setup.js`) uses the same list.
+- Tests: Node tests for grouping, required marking, multiple selection; CA4-197/S11, S12 UI.
+- Gate: `bash scripts/v3_gates.sh`; `npm test`; `npm run build`.
+
+## FORM-1 — `forms/schema` (Sol Medium)
+
+Spec: L8 §6.6 types `FormSchema`, `FieldPresentation`, `HAPickerFilter`, "Choices", "HA
+references", "Advanced fields", "Not presentation"; §13. Review CA4-198 S4, S10, S11, S13.
+
+- MT1 Pure runtime: one `FormSchema` per editable `object_kind`, derived from the owning
+  dataclasses (Literal → `choice`), core registries (channel catalog rows, registered formulas,
+  resolver kinds) and active-generation ids for references; `advanced` / `required_decision` per
+  §6.6 (`physical_evidence_admission` required decision; `physical_evidence_vacancy` choice,
+  default `required`).
+- MT2 Websocket `heima/v3/forms/schema`, admin only.
+- Tests: CA4-198/S4, S10, S11, S13; a value outside `choices` still a `StagingError`.
+- Gate: `bash scripts/v3_gates.sh`. mutmut (C-08): advanced/required classification.
+
+## FORM-2 — purpose templates (Sol Medium)
+
+Spec: L8 §6.6 "Purpose templates"; L2 §3.4, §6.1. Review CA4-198 S1, S3, S7; CA4-208 S7.
+
+- MT1 `FormSchema.templates` = exactly the SUG-2 prefill rules (no Layer 8 template of its own).
+- MT2 Template + chosen entity (+ location) → the same prefill a suggestion for that entity
+  gives; picker filter per template.
+- Tests: CA4-198/S1, S3, S7; CA4-208/S7; equality template vs suggestion.
+- Gate: `bash scripts/v3_gates.sh CA4-208`.
+
+## FORM-3 — panel renderer (Luna High; panel MT luna)
+
+Spec: L8 §6.6 all bullets. Review CA4-198 S2, S5, S6, S8, S9, S12.
+
+- MT1 Replace hard-coded `forms.js::newPayload` templates with `forms/schema`: choices with
+  translation keys, HA picker components with filters, closed Advanced section opening on a field
+  error, required decisions, pending `add` ids in reference choices.
+- MT2 HA person → `ha_user_id`; entity → `device_id`.
+- MT3 Audit `StagingFailure` paths without a field (owner_layer set, field_path None) reachable
+  from forms; give each its field.
+- If it measures more than five points, split by object kind (SIZE stop otherwise).
+- Tests: Node tests CA4-198/S2, S5, S6, S8, S9, S12; pytest for MT3.
+- Gate: `bash scripts/v3_gates.sh CA4-198`; `npm test`; `npm run build`.
+
+## INFO-1 — CA4-206 build and runtime info (Sol Medium; panel MT luna)
+
+Spec: L8 §14.2, §5.2 "Panel outdated", §13 `session`, `system/info`. Review `reviews/CA4-206.md`.
+Plan entry `DEVELOPMENT_PLAN.md` INFO-1 (points a–e).
+
+- MT1 `build_fingerprint` once at load (executor); `frontend/build.js` embeds `panel_bundle_id`
+  and writes the build record (`panel_bundle_id`, optional `source_revision`).
+- MT2 `restart_required` by rehashing disk files on each `system/info`.
+- MT3 `system/info` admin query, `versions` section; works with health `error`, recovery, no
+  manifest.
+- MT4 `session.panel_bundle_id`; §5.2 banner after unreachable states, every role.
+- MT5 Panel System section with Info only, address `/heima/system/info` (luna).
+- Tests: CA4-206/S1–S7, S9–S11. Exempt S8 (§14.1 download not implemented).
+- Gate: `bash scripts/v3_gates.sh CA4-206`; `npm test`; `npm run build`.
+
+## After the block
+
+Deployment D2 (developer authorization): rerun the opt-in home-copy restart test on a fresh copy;
+deploy with `scripts/deploy_heima_v3.sh`. Then at home: `presenza_cucina` vacancy `sufficient`;
+`cucina_spegnimento` binding removal with "Adopt in all" (CA4-207).
