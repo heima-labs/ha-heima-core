@@ -26,7 +26,7 @@ test names, and any persistent project artifact in English.
   allowed, if they help continuity across sessions/compactions. Before committing: targeted tests
   green, or test status documented in `docs/v2_dev_plan.md`.
 - Do not push, merge, or make release commits without the user's explicit request.
-- Always add `Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>`.
+- Always add a `Co-Authored-By` trailer naming the Claude model actually used in the session (e.g. `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`).
 
 ## Branch model
 - `main` is the production branch. Merge only when the feature/fix is complete.
