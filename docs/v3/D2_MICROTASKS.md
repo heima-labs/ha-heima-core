@@ -199,24 +199,62 @@ L2 §3.4, §6.1. Reviews CA4-198 S1, S3, S7; CA4-208 S7; CA4-215 S1–S9 (planni
   same entity.
 - Gate: `bash scripts/v3_gates.sh CA4-208 CA4-215`.
 
-## FORM-3 — panel renderer (Luna High; panel MT luna)
+## FORM-3a — schema references, label keys and resources (Sol Medium)
 
-Spec: L8 §6.6 all bullets. Review CA4-198 S2, S5, S6, S8, S9, S12.
+Spec: L8 §6.6 `FieldPresentation.reference`, `PurposeTemplate.question`, "Choices", "Labels";
+§12. Review CA4-216 S1–S12 (planning `fe7b2d9e`). Split from FORM-3 before start.
 
-- MT1 Replace hard-coded `forms.js::newPayload` templates with `forms/schema`: choices with
-  translation keys, HA picker components with filters, closed Advanced section opening on a field
-  error, required decisions, pending `add` ids in reference choices.
+- MT1 `runtime/form_schema.py`: set `reference` on every reference choice: `room` for `room_id`,
+  the `room_ids` and `guest_room_ids` items and `Opening.other_side` (whose `"outside"` stays a
+  choice value); `zone` for `zone_id`; `opening` for `opening_id` and `related_opening_id`;
+  `state_producer` for the FactRef choices (`/inputs` item, `/weights` key) and the guard
+  `canonical_binding.fact_type`. Every other choice keeps `reference` `None`.
+- MT2 Question key: `CoreChannelBinding.suggestion_question` carries
+  `question.layer2.channel.<actuation_adapter_id>` (the template id), not a sentence; the sentence
+  moves to `frontend/locales/en.json` and `it.json`. `suggestions/list` and
+  `forms/template_prefill` send the key. Replace the panel's `actuator_question.<adapter>` lookup
+  (`frontend/src/panel.js:385`) with `this._t(suggestion.question)`; remove the
+  `actuator_question.*` keys.
+- MT3 Locale keys in `en` and `it` for every key that `forms/schema` reaches for every
+  `object_kind` and every template, by the "Labels" rules: `field.<name>`, `choice.<name>.<value>`,
+  `variant.<name>.<variant>` / `variant.<generic>`, `template.<template_id>`,
+  `question.<template_id>`; `.help` for non-generic variants, channel rows and guard capabilities.
+  No key for `match` members or reference values (except reserved values such as
+  `choice.other_side.outside`).
+- MT4 Resource test (pytest, under `tests/v3/`): walk `form_schema(kind)` for all eleven kinds and
+  the templates with `SchemaReferences()` plus one id per reference kind; derive each key by the
+  "Labels" rules; fail on a key missing in `en.json` or `it.json`. The test owns this derivation;
+  the panel (FORM-3b) applies the same rules.
+- Tests: CA4-216/S1, S2, S6, S7, S8, S9, S10, S11 (schema and resource side); S12 staging
+  rejection of a stale reference value (pytest); S3–S5 panel labels go to FORM-3b.
+- Gate: `bash scripts/v3_gates.sh CA4-216`; `npm test`; `npm run build`.
+
+## FORM-3b — panel renderer (Luna High; panel MT luna)
+
+Spec: L8 §6.6 all bullets; §12. Review CA4-198 S2, S5, S6, S8, S9, S12; CA4-212/S7;
+CA4-215/S9; CA4-216 S3–S5.
+
+- MT1 Replace hard-coded `forms.js::newPayload` templates with `forms/schema` and
+  `forms/template_prefill`: labels by the CA4-216 "Labels" rules (no value list in the panel), HA
+  picker components with filters, closed Advanced section opening on a field error, required
+  decisions; reference choices add the change set's pending `add` ids of the `reference` kind and
+  label values by object name (`state_producer`: Sensor `fact_type`/`where`, Fusion `produces`/
+  `where`); `match` members have no control; `template_not_applicable` shown next to the entity
+  picker. Remove the old `kind.<kind>.<variant>` template keys when unused.
 - MT2 HA person → `ha_user_id`; entity → `device_id`.
 - MT2b CA4-212/213: render `item_fields` for every list item, nested object and map value; a row
   choice copies its `choice_values`; a new list item starts from its `item_fields` defaults;
   choosing a variant replaces the whole value with its default (CA4-212/S1–S4, S7 and
   CA4-213/S1–S9 UI); a variant is identified by its `match` (CA4-214/S9); `weights` items are
-  key/value rows (CA4-214/S3).
+  key/value rows (CA4-214/S3). After a template prefill, ids are re-derived as for an accepted
+  suggestion (`rederiveSuggestionId`, CA4-215/S9).
 - MT3 Audit `StagingFailure` paths without a field (owner_layer set, field_path None) reachable
-  from forms; give each its field.
+  from forms; give each its field (e.g. `runtime/actuator_staging.py:250`: a duplicate
+  `actuator_id` → `/actuator_id`, a duplicate HA entity ownership → `/entity_id`).
 - If it measures more than five points, split by object kind (SIZE stop otherwise).
-- Tests: Node tests CA4-198/S2, S5, S6, S8, S9, S12; pytest for MT3.
-- Gate: `bash scripts/v3_gates.sh CA4-198`; `npm test`; `npm run build`.
+- Tests: Node tests CA4-198/S2, S5, S6, S8, S9, S12; CA4-212/S7; CA4-215/S9; CA4-216/S3–S5;
+  pytest for MT3.
+- Gate: `bash scripts/v3_gates.sh CA4-198 CA4-216`; `npm test`; `npm run build`.
 
 ## INFO-1 — CA4-206 build and runtime info (Sol Medium; panel MT luna)
 
