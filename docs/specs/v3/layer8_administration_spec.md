@@ -543,6 +543,21 @@ class SuggestionKey:
   "Show dismissed" lists them and restores any. A key whose source no longer exists is dropped.
   A suggestion that the configuration now satisfies (the area is linked, the entity is registered)
   disappears without being dismissed.
+- **Card summary (CA4-217).** Before it is accepted or dismissed, each suggestion card states
+  what accepting proposes, from the suggestion's own prefill and the §6.6 "Labels" rules; the panel
+  derives nothing else. The title is the object kind and the prefilled `display_name`; without one,
+  a `floor` Zone is titled `suggestion.floor_zone` with its level, and any other suggestion by its
+  entity or source id. One summary line follows:
+  - `ha_area` Room: the HA area name and the floor level, or `suggestion.floor_undecided`;
+  - `ha_label` and `floor` Zone: the member Rooms' labels in the locale list format;
+  - `discovery_entity`, `device_sibling` Sensor and `actuator_entity` Actuator: the entity's HA name
+    (its `entity_id` when HA has none), the template label `template.<template_id>` when the
+    prefill has one, and the suggested Location's label when there is one;
+  - `person_user`: the Person's label and the linked HA user's name;
+  - `extension_requirement`: the slot's fact type and the extension instance's label.
+
+  The required decisions are listed as field labels (`field.<name>`), marked as decisions. Accepting
+  opens the prefilled form, as above; nothing is created before apply.
 - **First start (§11)** draws on the same suggestions for its rooms, topology and devices steps.
 - Automations are not suggested here: suggested automations remain Layer 5 proposals (Automations
   section) and the first-start descriptor list (§11).
@@ -1562,6 +1577,10 @@ configuration are running?" after an update, without access to the Home Assistan
   suggestion asking whether it controls a light; accepting the three lights with one Room answer
   creates three `add` edits; answering "yes" for the switch creates an Actuator with the
   `ha_switch_v1` channel; nothing exists before apply.
+- Suggestion cards (CA4-217): with Rooms `cucina` and `soggiorno` on floor 0 and no HA floor name,
+  the House section shows a Zone card titled with `suggestion.floor_zone` and level 0, listing
+  "Cucina e Soggiorno" and the decision `field.display_name`; a light suggestion shows the entity's
+  HA name, `template.layer2.channel.ha_light_v1` and its Room.
 - Room occupancy (CA4-196): accepting the occupancy evidence suggestion of a PIR in "Bagno piccolo"
   with a Room, `<kind>` and admission, then applying, makes Devices show the generated
   `room_occupancy.bagno_piccolo` rule and Understanding the `room_occupancy:bagno_piccolo` resolver,

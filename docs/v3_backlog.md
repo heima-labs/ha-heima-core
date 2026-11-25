@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-217 — A suggestion card did not state what accepting it proposes
+
+**Status:** DONE (2026-11-25; specification readiness). **Severity:** P3, usability found in the home trial after deployment D2. **Origin:** home trial, 2026-11-25. **References:** [Layer 8 §6.5, §16](specs/v3/layer8_administration_spec.md), [review](specs/v3/reviews/CA4-217.md).
+
+**Problem.** The floor Zone suggestions showed only "Zona · 0" and "Zona · 1" with Accept and Dismiss; §6.5 defined where a card appears, not what it states.
+
+**Approved resolution (2026-11-25).** Each card shows a title (kind and prefilled `display_name`, else `suggestion.floor_zone` with the level, else the entity or source id), one summary line per `SuggestionSource` built from the prefill and the CA4-216 labels, and the required decisions as field labels. No backend change. No V3 runtime test ran.
+
 #### CA4-216 — Form labels had no key format and reference choices had no kind
 
 **Status:** DONE (2026-11-25; specification readiness). **Severity:** P2, would have blocked D2 FORM-3 (found before the slice by an inventory of every choice, variant and template of `forms/schema`). **Origin:** FORM-3 preflight, 2026-11-25. **References:** [Layer 8 §6.6, §12, §16](specs/v3/layer8_administration_spec.md), [review](specs/v3/reviews/CA4-216.md).
