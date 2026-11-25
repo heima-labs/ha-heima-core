@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `9ee37880`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `08906140`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -20,15 +20,15 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FORM-1 blocked by SPEC-GAP (2026-11-25)
+## Current slice — FORM-1 blocked by tagged-union schema gap (2026-11-25)
 
 `v3-slice-start` completed. Branch and unrelated untracked files match this
-handoff; planning HEAD `9ee37880` is unchanged. FORM-1 recommends Sol Medium:
+handoff; planning HEAD advanced to `08906140`. FORM-1 recommends Sol Medium:
 the schema must agree with owning dataclasses, core registries and active
-generation references. No FORM-1 code or tests were changed or run. No gate,
-commit, live lab or deployment was run for FORM-1.
+generation references. CA4-212 resolves the two prior questions below. No
+FORM-1 code or tests changed or ran. No gate, live lab or deployment was run.
 
-Open specification questions in Layer 8 §6.6:
+Resolved specification questions in Layer 8 §6.6 (CA4-212):
 
 1. `FieldPresentation` has one RFC 6901 `field_path` and string `choices`, but a
    channel catalog row is a triple (`channel_kind`,
@@ -42,9 +42,20 @@ Open specification questions in Layer 8 §6.6:
    `FusionRule.inputs` item (`where.scope`) and every guard binding when the
    list length changes?
 
-These questions block a contract-preserving schema and its panel consumer.
-No implementation choice was made. The existing SUG-4 code remains at
-`cf6906ba`.
+The channel choice is at the item, keyed by adapter id, with `choice_values`
+for four channel fields. Repeated objects carry index-free `item_fields`.
+The existing SUG-4 code remains at `cf6906ba`.
+
+Open specification question in Layer 8 §6.6: Layer 8 §6.2 requires a `kind`
+discriminator for dataclass unions. `Sensor.binding` has state, attribute and
+calendar variants with different fields; `Sensor.interpretation`,
+`FusionRule.strategy` and `FusionRule.stability` also have variant-specific
+fields. `FieldPresentation.item_fields` is one static tuple with no variant
+condition or rule for replacing a branch. How must `forms/schema` describe
+the fields and defaults for each `kind` so the panel can build a valid
+definition without holding a vocabulary or displaying fields of other
+variants? A `kind` choice with the union of all branch fields would create
+extra keys rejected by §6.2 staging. No implementation choice was made.
 
 Spec digest: L8 §6.6 defines `FormSchema`, `FieldPresentation` and
 `HAPickerFilter`. Choices come from owning `Literal`s, core registries and
@@ -55,8 +66,8 @@ explicit required decision; `physical_evidence_vacancy` defaults to `required`.
 Schema is presentation only; staging keeps validation. FORM-2 templates reuse
 SUG-2 prefill rules. L8 §13 makes `forms/schema` an admin-only slow-path query.
 
-Exact next action: resolve the two §6.6 questions in the planning specification,
-then resume FORM-1 with `v3-slice-start`. No deployment.
+Exact next action: resolve the tagged-union §6.6 question in planning, then
+resume FORM-1 with `v3-slice-start`. No deployment.
 
 ## Relevant decisions and limits
 
