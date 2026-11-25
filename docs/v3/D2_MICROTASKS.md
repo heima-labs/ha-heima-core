@@ -323,6 +323,30 @@ Plan entry `DEVELOPMENT_PLAN.md` INFO-1 (points a–e).
 - Tests: CA4-206/S1–S7, S9–S11. Exempt S8 (§14.1 download not implemented).
 - Gate: `bash scripts/v3_gates.sh CA4-206`; `npm test`; `npm run build`.
 
+## Post-D2 fixes (from the home trial after deployment D2, 2026-11-25)
+
+### FIX-D2-1 — confirm only prefilled required decisions (Luna High; panel only)
+
+Spec: L8 §6.5 "Accepting" (every `required_admin_decisions` item is marked and mandatory); §6.6
+`required_decision` (no default, always visible, empty, mandatory). Origin: the Room suggestion
+form shows "Conferma piano" / "Conferma ambiente" checkboxes above `/floor` and `/enclosure`,
+which are empty mandatory fields (`runtime/configuration_suggestions.py:168-170`), so the
+administrator confirms the same decision twice.
+
+- MT1 `frontend/src/panel.js:1299-1303` renders one confirm checkbox per required decision, and
+  `_missingSuggestionDecision` (`:494`) blocks staging until every path is ticked. Change: a
+  required decision is satisfied when the administrator changes the field at that path or below
+  it in this draft, or ticks its checkbox. Show the checkbox only when the field already holds a
+  value staging could accept as-is: a value that is not empty (`null`, `""`, `[]`), or a
+  `variant` field whose current variant is `null` (for example the Actuator `/hold_duration`,
+  where `null` is a valid answer). An empty field shows no checkbox and keeps staging blocked
+  until it is filled. Applies to suggestion, template-prefill and batch drafts alike.
+- Tests (Node): Room suggestion with `/floor` and `/enclosure` empty: no checkbox; staging blocked
+  until both are set; no tick needed. Occupancy suggestion with `/where` prefilled from the area:
+  checkbox shown; ticking it or changing the Room satisfies it. Actuator `/hold_duration` `null`:
+  checkbox shown. Batch actuator draft: same rules.
+- Gate: `bash scripts/v3_gates.sh`; `npm test`; `npm run build`.
+
 ## After the block
 
 Deployment D2 (developer authorization): rerun the opt-in home-copy restart test on a fresh copy;
