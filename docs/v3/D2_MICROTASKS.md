@@ -347,6 +347,36 @@ choices looked empty, although the suggestion's `definition.room_ids` holds the 
   choice whose value is a pending `add` id.
 - Gate: `bash scripts/v3_gates.sh`; `npm test`; `npm run build`.
 
+### FIX-D2-5 — HA entity picker lists nothing (Luna High; panel only) — do first
+
+Spec: L8 §6.6 `HAPickerFilter` (`domains`/`device_classes` empty: any domain or device class);
+"HA references". Origin: home trial 2026-11-25: accepting a Sensor suggestion showed the
+prefilled entity as "Entità sconosciuta selezionata" and the picker list "Nessun elemento
+disponibile".
+
+- Cause: `frontend/src/panel.js:1014-1015` (schema `ha_picker`) and `:1285-1286` (template
+  picker) pass `.includeDomains=${filters.domains || []}` and
+  `.includeDeviceClasses=${... || []}`. HA's `ha-entity-picker` treats a defined empty array as a
+  filter that admits nothing, so every entity, the prefilled one included, is excluded.
+- MT1 Pass `undefined` when the schema tuple is empty, the array otherwise, at both places.
+- Tests (Node): an `ha_picker` with empty `domains`/`device_classes` binds `undefined`; one with
+  `("calendar",)` binds `["calendar"]`.
+- Gate: `npm test`; `npm run build`; `bash scripts/v3_gates.sh`.
+
+### FIX-D2-6 — the opened form is out of view (Luna High; panel only)
+
+Origin: home trial 2026-11-25: in a long Devices list, "Accetta" opens the form in the inspector
+(`<aside>`, `frontend/src/panel.js:1504`), which sits at the top of the page; nothing visible
+happens where the administrator clicked.
+
+- MT1 When a draft starts (`_startDraft`, `_startSuggestion`, `_startSuggestionBatch`, edit of an
+  existing object), scroll the inspector into view after the update (`updateComplete`, then
+  `scrollIntoView({block: 'start'})`) and focus its first control. On a wide layout keep the
+  inspector visible while the list scrolls (`position: sticky; top: 0; max-height: 100vh;
+  overflow: auto`).
+- Tests (Node): starting a suggestion draft calls `scrollIntoView` on the inspector.
+- Gate: `npm test`; `npm run build`.
+
 ### FIX-D2-1 — confirm only prefilled required decisions (Luna High; panel only)
 
 Spec: L8 §6.5 "Accepting" (every `required_admin_decisions` item is marked and mandatory); §6.6
