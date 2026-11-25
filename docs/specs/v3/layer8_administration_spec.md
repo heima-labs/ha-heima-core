@@ -366,7 +366,10 @@ same JSON object: the owning layer's configuration dataclass for that `object_ki
 field, under Layer 1's shared canonical JSON rule (§3 of Layer 1). Every declared field is present,
 an absent optional value is `null`, and a missing or extra field is a staging error. A nested
 dataclass is its own field object; a tuple is an array; a set is an array in the order the owning
-contract states; a mapping is an object with string keys. Where a field's declared type is a union
+contract states; a mapping with string keys is an object; a mapping with other keys (for example
+`WeightedQuorumStrategy.weights`, keyed by `FactRef`) is an array of `{"key": ..., "value": ...}`
+objects ordered by the canonical JSON bytes of the key (CA4-214). Where a field's declared type is
+a union
 of dataclasses (for example `Sensor.binding`, `Sensor.interpretation`, `FusionRule.strategy`,
 `FusionRule.stability`), the member's field object carries one added field `kind` whose value is
 that dataclass name in snake_case (`"state_read_binding"`, `"numeric_interpretation"`,
@@ -573,25 +576,27 @@ class FieldPresentation:
     item_fields: tuple["FieldPresentation", ...] | None     # object, list and map only: the
                                           # fields of the object, of every list item, or of every
                                           # map value (CA4-212, CA4-213)
-    length: int | None = None             # list only: exact item count (a fixed tuple, CA4-213)
-    discriminator: str | None = None      # variant only: the member that tags object variants
-                                          # ("kind"; "scope" for a Location), CA4-213
-    variants: tuple["VariantPresentation", ...] | None = None  # variant only, owner order
-
-@dataclass(frozen=True)
-class VariantPresentation:              # CA4-213
-    variant: str                          # a tagged object member: its discriminator value;
-                                          # the one non-null member of an optional: "value";
-                                          # None: "null"; a scalar member of a union: "boolean",
-                                          # "string" or "number"
-    widget: FieldWidget                   # "object" for an object member, "duration" for a
-                                          # Window, else the scalar widget
-    item_fields: tuple[FieldPresentation, ...] | None  # object variant only, relative pointers
-    default: object | None                # the complete value placed when this variant is chosen
     picker: HAPickerFilter | None         # ha_picker only
     default: object | None                # canonical JSON placed in a new form; None: no default
     advanced: bool
     required_decision: bool               # no default; the administrator must choose
+    length: int | None = None             # list only: exact item count (a fixed tuple, CA4-213)
+    variants: tuple["VariantPresentation", ...] | None = None  # variant only, owner order
+
+@dataclass(frozen=True)
+class VariantPresentation:              # CA4-213, CA4-214
+    variant: str                          # stable id and translation-key suffix: a formula
+                                          # strategy's formula_id; else the value of its one
+                                          # match member; "value", "null", or "boolean", "string",
+                                          # "number" for a scalar member of a union
+    match: Mapping[str, str]              # object member only: the members whose values identify
+                                          # it, e.g. {"kind": "window"}, {"scope": "room"},
+                                          # {"kind": "formula_strategy",
+                                          #  "formula_id": "numeric.difference.v1"}; else empty
+    widget: FieldWidget                   # "object" for an object member, "duration" for a
+                                          # Window, else the scalar widget
+    item_fields: tuple[FieldPresentation, ...] | None  # object variant only, relative pointers
+    default: object | None                # the complete value placed when this variant is chosen
 
 @dataclass(frozen=True)
 class PurposeTemplate:
@@ -637,12 +642,24 @@ class FormSchema:
   dataclasses tagged by `kind` (§6.2), a union of a scalar and a dataclass, an optional object or
   `Window` (variants `"null"` and `"value"`, or `"null"` plus the tagged members), and a `Location`, tagged by `scope`, whose variant defaults
   carry all four members with `None` where the scope uses none. Each `VariantPresentation` lists
-  only the fields of its own variant. Choosing a variant replaces the whole value with that
+  only the fields of its own variant. An object variant is identified by `match` (CA4-214, which
+  replaces CA4-213's single `discriminator`): exactly one variant's `match` members all equal the
+  members of a valid value; `null`, `"value"` and scalar variants are identified by the JSON
+  type. Choosing a variant replaces the whole value with that
   variant's `default`, so no member of another variant remains; the fields of the chosen variant
   follow the ordinary rules (choices, advanced, required decision). An optional scalar, choice or
   `ha_picker` (for example `display_name`, `physical_evidence_admission`, `device_id`) is not a
   variant: its widget accepts empty as `None`. An optional list or fixed tuple (`numeric_bounds`) is
   a variant with `"null"` and `"value"`.
+- **Formula configurations (CA4-214).** `FusionRule.strategy` has one variant per non-Formula
+  strategy (`match` on `kind`) and one per registered formula (`match` on `kind` and
+  `formula_id`). A formula variant's `item_fields` hold `/configuration` as an `object` whose own
+  `item_fields` are derived from the formula's declared `configuration_type` (Layer 2 §5.3) by the
+  rules of this section, closure included; the variant's default
+  is `{kind: "formula_strategy", formula_id, configuration}` with the declared field defaults, and
+  each configuration field without a default is a `required_decision` that starts `null` (an empty
+  array for a list). A formula with no `configuration_type` has `configuration` `null` and no
+  fields. A new formula is a new variant with no Layer 8 change.
 - **Maps and fixed tuples (CA4-213).** A `map` field has free-text keys (an HA state, for
   example) and one `item_fields` entry at `""` describing every value. A fixed-length tuple is a
   `list` with `length`; a set of references (`room_ids`) is a `list` whose item at `""` is a
@@ -1474,7 +1491,11 @@ configuration are running?" after an update, without access to the Home Assistan
   (CA4-212). The Sensor schema presents `/binding`, `/interpretation`, `/unit_contract`,
   `/max_source_age`, `/where` and the mapping `/default` as `variant` fields and `/mapping` as a
   `map`; switching `/interpretation` from `mapping_interpretation` to `numeric_interpretation`
-  leaves no `mapping` member in the payload (CA4-213).
+  leaves no `mapping` member in the payload (CA4-213). The Fusion rule schema offers the four
+  non-Formula strategies and one variant per registered formula; choosing `numeric.hysteresis_condition.v1` shows
+  `source_unit`, `direction`, `entry_threshold` and `exit_threshold` as required decisions;
+  `weights` is a `list` of `key`/`value` items, and a key that is not one of the rule's `inputs` is
+  a staging error next to it (CA4-214).
 - Actuator suggestions (CA4-197): with three `light` entities and the Shelly `switch` in the
   living room's HA area, Devices shows three light suggestions, selectable together, and one switch
   suggestion asking whether it controls a light; accepting the three lights with one Room answer

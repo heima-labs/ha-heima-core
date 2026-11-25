@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-214 — Formula configurations and FactRef-keyed weights had no form presentation
+
+**Status:** DONE (2026-11-25; specification readiness). **Severity:** P2, blocked D2 FORM-1 (third Codex SPEC-GAP stop, `1603e0c6`). **Origin:** FORM-1, 2026-11-25. **References:** [Layer 8 §6.2, §6.6, §16](specs/v3/layer8_administration_spec.md), [Layer 2 §5.3](specs/v3/layer2_registries_spec.md), [review](specs/v3/reviews/CA4-214.md).
+
+**Problem.** `FormulaStrategy.configuration` was typed only inside each formula's compiler; `WeightedQuorumStrategy.weights` has `FactRef` keys that §6.2 could not encode; and the CA4-213 code block misplaced four `FieldPresentation` attributes. My CA4-213 type walk had ignored `Mapping`, `object` and `Any`.
+
+**Approved resolution (2026-11-25).** Option 1A: `RegisteredFormula.configuration_type` (frozen dataclass, presentation only; the compiler stays the validator); one strategy variant per formula; `VariantPresentation.match` replaces `discriminator`. Option 2A: a non-string-key mapping is an array of `{key, value}` ordered by canonical key bytes; all five strategies decode. Code block corrected and executed. No V3 runtime test ran.
+
 #### CA4-213 — The form schema could not encode unions, nullable objects, maps or fixed tuples
 
 **Status:** DONE (2026-11-25; specification readiness). **Severity:** P2, blocked D2 FORM-1 (second Codex SPEC-GAP stop, `ff2c0f91`). **Origin:** FORM-1, 2026-11-25. **References:** [Layer 8 §6.6, §16](specs/v3/layer8_administration_spec.md), [review](specs/v3/reviews/CA4-213.md).

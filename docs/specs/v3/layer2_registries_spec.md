@@ -1797,7 +1797,15 @@ class RegisteredFormula:
                                                                     # registered formula's staging-compiled config
     scale: float | None = None  # required only for confidence_mode="continuous"
     floor: float | None = None  # required only for confidence_mode="continuous"
+    configuration_type: type | None = None  # CA4-214: frozen dataclass whose Layer 8 §6.2 JSON
+                                            # image is the configuration; None: no configuration
 ```
+
+`configuration_type` describes the shape `compile_configuration` accepts, for presentation only
+(Layer 8 §6.6 "Formula configurations"); `compile_configuration` stays the validator. Its field
+defaults are the configuration defaults. A registration whose `configuration_type` JSON image
+differs from what its compiler accepts is a core defect caught by the formula's tests, not a
+runtime path.
 
 The **Formula Registry** is a core-owned immutable catalog, constructed once during integration
 bootstrap before any `RegistryGeneration` is staged. Core modules call `register(RegisteredFormula)`
