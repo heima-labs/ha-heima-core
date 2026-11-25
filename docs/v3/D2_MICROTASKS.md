@@ -132,8 +132,9 @@ Spec: L8 §6.5 table "Shown in", "Accepting", "Multiple selection", §11 first s
 
 Spec: L8 §6.6 types `FormSchema`, `FieldPresentation`, `HAPickerFilter`, "Choices", "Composite
 choices", "Nested and repeated fields", "HA references", "Advanced fields", "Not presentation";
-§13; L2 §6.1 catalog row identity. Reviews CA4-198 S4, S10, S11, S13; CA4-212 (planning
-`08906140`, resolves the FORM-1 SPEC-GAP of `38788807`).
+"Variants", "Maps and fixed tuples", "Choice scope", "Closure"; §13; L2 §6.1 catalog row
+identity. Reviews CA4-198 S4, S10, S11, S13; CA4-212 (planning `08906140`, gap of `38788807`);
+CA4-213 (planning `51308844`, gap of `ff2c0f91`).
 
 - MT1 Pure runtime: one `FormSchema` per editable `object_kind`, derived from the owning
   dataclasses (Literal → `choice`), core registries (channel catalog rows, registered formulas,
@@ -144,9 +145,17 @@ choices", "Nested and repeated fields", "HA references", "Advanced fields", "Not
   `channel_kind`, `observable_state_contract_id`, `actuation_adapter_id`, `controlled_channel`.
   `object`/`list` fields carry `item_fields` (item-relative pointers, no index, no wildcard).
   Building the core channel catalog with two rows for one adapter fails (CA4-212 S6).
+  CA4-213: unions, optionals of objects/`Window`/tuples and `Location` are `variant` fields
+  (`discriminator`, `VariantPresentation` with complete defaults); `mapping` is a `map`;
+  `numeric_bounds` is a `list` with `length` 2; `""` is the item itself; no choice depends on
+  another field. Reactions are not in `forms/schema`.
+  Before code: walk every type reachable from each editable definition and map it to one
+  presentation. If any type fits none, record ALL unfitting types found in one SPEC-GAP stop,
+  never only the first.
 - MT2 Websocket `heima/v3/forms/schema`, admin only.
-- Tests: CA4-198/S4, S10, S11, S13; CA4-212/S1–S7 (S1–S4, S7 schema-side; panel rendering in
-  FORM-3); a value outside `choices` still a `StagingError`.
+- Tests: CA4-198/S4, S10, S11, S13; CA4-212/S1–S7 and CA4-213/S1–S12 schema-side (panel
+  rendering in FORM-3); a closure test that walks every editable definition type and fails on an
+  unmapped type; a value outside `choices` still a `StagingError`.
 - Gate: `bash scripts/v3_gates.sh`. mutmut (C-08): advanced/required classification.
 
 ## FORM-2 — purpose templates (Sol Medium)
@@ -167,8 +176,10 @@ Spec: L8 §6.6 all bullets. Review CA4-198 S2, S5, S6, S8, S9, S12.
   translation keys, HA picker components with filters, closed Advanced section opening on a field
   error, required decisions, pending `add` ids in reference choices.
 - MT2 HA person → `ha_user_id`; entity → `device_id`.
-- MT2b CA4-212: render `item_fields` for every list item and nested object; a row choice copies
-  its `choice_values`; a new list item starts from its `item_fields` defaults (CA4-212/S1–S4, S7 UI).
+- MT2b CA4-212/213: render `item_fields` for every list item, nested object and map value; a row
+  choice copies its `choice_values`; a new list item starts from its `item_fields` defaults;
+  choosing a variant replaces the whole value with its default (CA4-212/S1–S4, S7 and
+  CA4-213/S1–S9 UI).
 - MT3 Audit `StagingFailure` paths without a field (owner_layer set, field_path None) reachable
   from forms; give each its field.
 - If it measures more than five points, split by object kind (SIZE stop otherwise).
