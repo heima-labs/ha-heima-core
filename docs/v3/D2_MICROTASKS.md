@@ -392,6 +392,24 @@ Spec: L8 §6.5 "Card summary (CA4-217)"; §6.6 "Labels" (CA4-216). Review CA4-21
 - Tests (Node): CA4-217/S1–S8 card content; S9 unchanged accept behavior.
 - Gate: `bash scripts/v3_gates.sh`; `npm test`; `npm run build`.
 
+### FIX-D2-4 — eligible entities for suggestions (Sol Medium)
+
+Spec: L8 §6.5 "Eligible entities (CA4-218)"; L2 §3.4, §6.1. Review CA4-218 S1–S7 (planning
+`bd040663`). Origin: home trial, 150 `switch` suggestions of which 86 are `config` settings and
+49 disabled.
+
+- MT1 `runtime/suggestion_snapshot.py::EntitySnapshot`: add `suggestible: bool` (default `True`
+  for existing test builders). `adapters/ha/suggestion_snapshot.py:84-95` sets it from the HA
+  registry entry: `disabled_by is None and hidden_by is None and entity_category is None`. Keep
+  every entity in the snapshot: `forms/template_prefill` must still find a hidden or categorized
+  entity (CA4-218/S6).
+- MT2 `runtime/configuration_suggestions.py` (entity loop, `for entity in sorted(snapshot.entities`):
+  skip entities with `suggestible` false for `actuator_entity`, `discovery_entity` and
+  `device_sibling`. `template_prefill` ignores the flag.
+- Tests: CA4-218/S1–S7 (S3: hidden switch plus visible light yields only the light; S6 via
+  `template_prefill`).
+- Gate: `bash scripts/v3_gates.sh CA4-218`.
+
 ## After the block
 
 Deployment D2 (developer authorization): rerun the opt-in home-copy restart test on a fresh copy;
