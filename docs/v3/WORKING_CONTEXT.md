@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `08906140`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `51308844`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -20,54 +20,50 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FORM-1 blocked by tagged-union schema gap (2026-11-25)
+## Current slice — FORM-1 blocked by schema closure gap (2026-11-25)
 
-`v3-slice-start` completed. Branch and unrelated untracked files match this
-handoff; planning HEAD advanced to `08906140`. FORM-1 recommends Sol Medium:
-the schema must agree with owning dataclasses, core registries and active
-generation references. CA4-212 resolves the two prior questions below. No
-FORM-1 code or tests changed or ran. No gate, live lab or deployment was run.
+`v3-slice-start` completed at planning HEAD `51308844` (CA4-213). Branch and
+unrelated untracked files match the handoff. Sol Medium: the schema must agree
+with owning definitions, registries and active generations. Read the §6.6
+change, CA4-213 review, Layer-2 Fusion contracts, canonical Layer-2 wire
+types and websocket pattern. Walked every type reachable from the six
+`layer2_definition_json._KINDS` roots, plus Zone and GuardProfile shapes;
+no FORM-1 code or tests changed or ran.
+No gate, mutmut, live lab or deployment ran. The previous tagged-union gap is
+resolved by `variant`, `map`, `length` and item pointer `""`.
 
-Resolved specification questions in Layer 8 §6.6 (CA4-212):
+Open §6.6 questions found by the complete type walk:
 
-1. `FieldPresentation` has one RFC 6901 `field_path` and string `choices`, but a
-   channel catalog row is a triple (`channel_kind`,
-   `observable_state_contract_id`, `actuation_adapter_id`). The spec says one
-   channel choice sets all three. What exact schema field path and choice value
-   represent a row, and how is that value mapped to the three definition fields
-   without a frontend catalog copy?
-2. A static `FormSchema.fields` tuple has no rule for repeated list members.
-   What RFC 6901 paths describe the closed fields in every
-   `Actuator.channels` item (for example `hold_scope`), every
-   `FusionRule.inputs` item (`where.scope`) and every guard binding when the
-   list length changes?
+1. `FusionRule.strategy` includes `FormulaStrategy.configuration: object`.
+   Layer 2 §5.3 permits `None` or an arbitrary bounded JSON object, with a
+   distinct shape per registered `formula_id`. §6.6 gives no untyped JSON
+   widget or formula-specific field schema, while choices may not depend on
+   another field. How does one `fusion_rule` schema present and initialize
+   each formula's configuration without a frontend vocabulary?
+2. The owning `WeightedQuorumStrategy.weights` is `Mapping[FactRef, float]`.
+   §6.6 `map` keys are free text; §6.2 canonical JSON has string keys. How is
+   a `FactRef`-keyed map encoded and presented? Current
+   `decode_layer2_definition` rejects non-Formula strategies, but the owning
+   `FusionRule` union and Layer 2 §5.1 still include this strategy. Clarify
+   whether `forms/schema` excludes it or how its canonical form is defined.
+3. In CA4-213's §6.6 code block, `picker`, `default`, `advanced` and
+   `required_decision` moved under `VariantPresentation`; `default` is declared
+   twice there, and `FieldPresentation` lost those four attributes. Should they
+   remain on `FieldPresentation` as in CA4-198, with only `variant`, `widget`,
+   `item_fields` and `default` on `VariantPresentation`?
 
-The channel choice is at the item, keyed by adapter id, with `choice_values`
-for four channel fields. Repeated objects carry index-free `item_fields`.
-The existing SUG-4 code remains at `cf6906ba`.
+Spec digest: L8 §6.6 defines `FormSchema` and nested field presentations.
+CA4-212 supplies channel-row `choice_values` and index-free `item_fields`.
+CA4-213 supplies branch replacement via `variant`, `map`, fixed tuple `length`,
+and item pointer `""`; optional scalar fields stay their scalar widget.
+Choices derive from owner `Literal`s, core registries and active-generation
+references; HA references use filtered pickers. `physical_evidence_admission`
+is a required decision; `physical_evidence_vacancy` defaults to `required`.
+Schema is presentation only; staging validates. L8 §13 makes `forms/schema`
+an admin-only slow-path query.
 
-Open specification question in Layer 8 §6.6: Layer 8 §6.2 requires a `kind`
-discriminator for dataclass unions. `Sensor.binding` has state, attribute and
-calendar variants with different fields; `Sensor.interpretation`,
-`FusionRule.strategy` and `FusionRule.stability` also have variant-specific
-fields. `FieldPresentation.item_fields` is one static tuple with no variant
-condition or rule for replacing a branch. How must `forms/schema` describe
-the fields and defaults for each `kind` so the panel can build a valid
-definition without holding a vocabulary or displaying fields of other
-variants? A `kind` choice with the union of all branch fields would create
-extra keys rejected by §6.2 staging. No implementation choice was made.
-
-Spec digest: L8 §6.6 defines `FormSchema`, `FieldPresentation` and
-`HAPickerFilter`. Choices come from owning `Literal`s, core registries and
-active-generation references. HA registry references use pickers, without a
-backend HA-object list. Advanced fields have defaults or template-derived
-values and are not required decisions. `physical_evidence_admission` is an
-explicit required decision; `physical_evidence_vacancy` defaults to `required`.
-Schema is presentation only; staging keeps validation. FORM-2 templates reuse
-SUG-2 prefill rules. L8 §13 makes `forms/schema` an admin-only slow-path query.
-
-Exact next action: resolve the tagged-union §6.6 question in planning, then
-resume FORM-1 with `v3-slice-start`. No deployment.
+Exact next action: resolve all three §6.6 questions in planning, then resume
+FORM-1 with `v3-slice-start`. No deployment.
 
 ## Relevant decisions and limits
 
