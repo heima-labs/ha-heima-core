@@ -466,6 +466,18 @@ Spec: L8 §6.5 "Eligible entities (CA4-218)"; L2 §3.4, §6.1. Review CA4-218 S1
   `template_prefill`).
 - Gate: `bash scripts/v3_gates.sh CA4-218`.
 
+### FIX-D2-8 — say when a replace changes no field (Luna High; panel only)
+
+Spec: L8 §6.3 (the preview's "what changes" block lists field-level old/new values, CA4-181).
+Origin: home trial 2026-11-25: a `replace` of Sensor `presenza_cucina` whose vacancy was already
+`sufficient` previewed as "Sensore presenza_cucina Sostituisci" with an empty list.
+
+- MT1 `frontend/src/panel.js` preview block (`change.fields.map`, around `:822`): when a `replace`
+  change has no field, show the key `preview_no_field_change` ("No field changes." / "Nessun campo
+  cambia.") under the object instead of an empty list. Add the key to `en`/`it`.
+- Tests (Node): a preview change with `operation: 'replace'` and `fields: []` renders the key.
+- Gate: `npm test`; `npm run build`.
+
 ## After the block
 
 Deployment D2 (developer authorization): rerun the opt-in home-copy restart test on a fresh copy;
