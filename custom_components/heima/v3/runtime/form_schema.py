@@ -16,6 +16,7 @@ from typing import (
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.location import Location
 from ..contracts.timing import Window
+from . import reaction_guard_capabilities
 from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, ActuatorChannel
 from .core_formula_bootstrap import build_core_formula_registry
 from .declared_context_staging import DeclaredContextCalendarSource, GuestStayDefaults
@@ -98,7 +99,7 @@ class SchemaReferences:
 
 @dataclass(frozen=True)
 class _GuardCapability:
-    capability_id: Literal["ambient_dark", "occupancy"]
+    capability_id: str
     version: Literal["1"]
 
 
@@ -421,6 +422,15 @@ def _field(
             advanced=advanced,
             required_decision=required,
         )
+    if name == "capability_id" and annotation is str:
+        return FieldPresentation(
+            path,
+            "choice",
+            reaction_guard_capabilities.ROUTINE_PERMITTED_CAPABILITIES,
+            default=default,
+            advanced=advanced,
+            required_decision=required,
+        )
     reference_values = {
         "room_id": refs.room_ids,
         "zone_id": refs.zone_ids,
@@ -527,10 +537,7 @@ def _field(
                 ),
             )
         elif item is FactRef:
-            item_fields = (
-                _field("", FactRef, refs, default=None, has_default=False),
-                *_object_fields(FactRef, refs),
-            )
+            item_fields = (_field("", FactRef, refs, default=None, has_default=False),)
         elif (
             isinstance(item, type) and is_dataclass(item) and item not in (FactRef, ActuatorChannel)
         ):
@@ -592,8 +599,6 @@ def _field(
 def _channel_choice(path: str) -> FieldPresentation:
     bindings = INITIAL_CORE_CHANNEL_BINDINGS
     ids = [item.actuation_adapter_id for item in bindings]
-    if len(ids) != len(set(ids)):
-        raise ValueError("Core channel catalog has duplicate adapter identity")
     return FieldPresentation(
         path,
         "choice",

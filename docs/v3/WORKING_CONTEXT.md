@@ -14,31 +14,29 @@ HEAD changes.
 - SUG-1: HA snapshot and on-demand Room/Zone/Person suggestions. SUG-2:
   Layer-2 discovery, Actuator and device-sibling prefill with one entity
   suggestion and deterministic ids. SUG-3: HA Store dismissal, restoration and
-  stale-key reconciliation. Full gate at SUG-3: 5,880 passed, one opt-in skip.
+  stale-key reconciliation. FORM-1-fix full gate: 5,906 passed, one skip.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of D2.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FORM-1 verified (2026-11-25)
+## Current slice — FORM-1-fix verified (2026-11-25)
 
-`v3-slice-start` checked planning HEAD `f800c584` (CA4-214), which resolves all
-three prior schema closure questions. The implementation HEAD `bdc091a8` and
-unrelated untracked files matched the handoff. Planning has unrelated untracked
-files; left untouched. Sol Medium: the schema and canonical Layer-2 encoding
-must agree with the owning definitions and registered formulas.
+`v3-slice-start` checked planning HEAD `f800c584`; unchanged. Implementation
+started at `aa39309b`; unrelated untracked files match the handoff. Sol Medium:
+canonical definition encoding, staging and schema must agree across layers.
 
-Changed `runtime/form_schema.py`, formula registrations and `formula_registry.py`,
-`runtime/layer2_definition_json.py`, `runtime/fusion_staging.py`,
-`adapters/ha/object_websocket.py`, and focused tests. `forms/schema` is an
-admin-only query. The canonical Layer-2 codec now round-trips non-Formula
-strategies and FactRef-keyed weights with precise staging paths. Focused tests:
-170 passed before final contract additions; 21 schema tests passed after them.
-Full gate passed: 5,902 pytest passed, one skipped; Ruff format/check, mypy,
-economy and diff check passed. Mutmut for
-`_classification`: 40 killed, zero survivors or message-only mutations. The
-unrelated active-cycle clock test failed in two earlier full gate runs, passed
-alone and in its file, then passed in the full suite. No live lab or deployment.
+Fixed four review findings in `runtime/layer2_definition_json.py`,
+`runtime/fusion_staging.py`, `runtime/actuator_staging.py`, and
+`runtime/form_schema.py`; updated focused tests. FactRef weights rows now reject
+non-increasing canonical key bytes at the row's `/key`; codec and staging share
+the order function. Core catalog duplicate adapter ids fail during staging.
+Guard choices use the bootstrap inventory. Fusion input items expose one
+FactRef choice. All four regression tests failed on `aa39309b` for the expected
+reason. Focused files: 41 passed. Full gate: 5,906 passed, one skipped; Ruff
+format/check, mypy, economy and diff check passed. CA4-212/S7 remains uncovered
+for FORM-3; CA4-214 coverage complete. Mutmut does not apply (typed staging
+errors, C-08). No live lab or deployment. No open spec question.
 
 Spec digest: L8 §6.6 defines `FormSchema`, `FieldPresentation`, nested fields,
 variants matched by members, and choice scope; L8 §6.2 defines the canonical
@@ -55,7 +53,7 @@ an admin-only slow-path query.
 CA4-213 and CA4-214 scenario coverage is complete; CA4-212/S7 and CA4-198
 panel scenarios remain for FORM-3. CA4-198 purpose templates remain for FORM-2.
 Exact next action: start FORM-2 in a new session with `v3-slice-start` after
-the FORM-1 DCO commit. No deployment.
+the FORM-1-fix DCO commit. No deployment.
 
 ## Relevant decisions and limits
 

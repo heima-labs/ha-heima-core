@@ -90,6 +90,23 @@ class FactRef:
         _location(self.where, "/where", "Fusion input Location is invalid")
 
 
+def fact_ref_key_bytes(ref: FactRef) -> bytes:
+    """Canonical Layer-2 definition bytes used to order FactRef mapping rows."""
+    where = ref.where
+    return canonical_json_bytes(
+        {
+            "fact_type": ref.fact_type,
+            "where": {
+                "scope": where.scope,
+                "room_id": where.room_id,
+                "zone_id": where.zone_id,
+                "room_ids": None if where.room_ids is None else sorted(where.room_ids),
+            },
+            "previous_cycle": ref.previous_cycle,
+        }
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class DirectStrategy:
     pass
@@ -426,23 +443,8 @@ def _validate_strategy(
         except StagingFailure as failure:
             raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure
 
-        def key_bytes(ref: FactRef) -> bytes:
-            where = ref.where
-            return canonical_json_bytes(
-                {
-                    "fact_type": ref.fact_type,
-                    "where": {
-                        "scope": where.scope,
-                        "room_id": where.room_id,
-                        "zone_id": where.zone_id,
-                        "room_ids": None if where.room_ids is None else sorted(where.room_ids),
-                    },
-                    "previous_cycle": ref.previous_cycle,
-                }
-            )
-
         for index, (ref, weight) in enumerate(
-            sorted(strategy.weights.items(), key=lambda item: key_bytes(item[0]))
+            sorted(strategy.weights.items(), key=lambda item: fact_ref_key_bytes(item[0]))
         ):
             if ref not in rule.inputs:
                 raise _rule_failure(

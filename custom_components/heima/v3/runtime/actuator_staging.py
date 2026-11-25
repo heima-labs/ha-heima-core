@@ -221,10 +221,12 @@ def stage_actuators(
             "invalid_type", None, "Actuator staging requires an HA entity-name snapshot"
         )
     bindings: dict[tuple[str, str, str], CoreChannelBinding] = {}
+    adapter_ids: set[str] = set()
     for binding in core_bindings:
         binding.__post_init__()
-        if binding.key in bindings:
+        if binding.actuation_adapter_id in adapter_ids:
             raise StagingFailure("duplicate", None, "Duplicate core channel binding")
+        adapter_ids.add(binding.actuation_adapter_id)
         bindings[binding.key] = binding
     by_id: dict[str, ActuatorDefinition] = {}
     entities: set[str] = set()

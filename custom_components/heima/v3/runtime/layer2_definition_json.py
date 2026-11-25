@@ -21,7 +21,7 @@ from ..contracts.payloads import PreparedPayload
 from ..contracts.timing import Window
 from .actuator_staging import ActuatorDefinition
 from .core_formula_bootstrap import build_initial_core_unit_registry
-from .fusion_staging import FusionRule
+from .fusion_staging import FactRef, FusionRule, fact_ref_key_bytes
 from .mapping_interpretation import (
     NO_DEFAULT,
     MappingInterpretation,
@@ -191,13 +191,16 @@ def _decode(value: object, annotation: object, path: str, *, union_member: bool 
         if type(value) is not list:
             raise _fail("invalid_type", path)
         decoded_map: dict[object, object] = {}
+        previous_key_bytes: bytes | None = None
         for index, row in enumerate(value):
             item_path = _pointer(path, str(index))
             if type(row) is not dict or set(row) != {"key", "value"}:
                 raise _fail("invalid_value", item_path)
             key = _decode(row["key"], args[0], _pointer(item_path, "key"))
-            if key in decoded_map:
+            key_bytes = fact_ref_key_bytes(cast(FactRef, key))
+            if previous_key_bytes is not None and key_bytes <= previous_key_bytes:
                 raise _fail("invalid_value", _pointer(item_path, "key"))
+            previous_key_bytes = key_bytes
             decoded_map[key] = _decode(row["value"], args[1], _pointer(item_path, "value"))
         return decoded_map
     if annotation in (str, bool, int, float):
@@ -260,7 +263,7 @@ def _encode(value: object, *, tagged: bool = False) -> object:
         return [
             {"key": _encode(key), "value": _encode(item)}
             for key, item in sorted(
-                value.items(), key=lambda pair: canonical_json_bytes(_encode(pair[0]))
+                value.items(), key=lambda pair: fact_ref_key_bytes(cast(FactRef, pair[0]))
             )
         ]
     if isinstance(value, (tuple, list)):

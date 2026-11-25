@@ -19,6 +19,7 @@ from custom_components.heima.v3.runtime.recovery_generation_handoff import (
 )
 from custom_components.heima.v3.runtime.room_staging import Room, stage_rooms
 from custom_components.heima.v3.runtime.sensor_staging import stage_sensor_candidates
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.topology_staging import Opening, stage_topology
 from custom_components.heima.v3.runtime.zone_staging import stage_zones
 
@@ -67,6 +68,16 @@ def _stage(*actuators, bindings=None, names=None):
         ha_entity_names=names or {"light.lamp": "Lamp", "switch.plug": "Plug"},
         core_bindings=(_binding(),) if bindings is None else bindings,
     )
+
+
+@pytest.mark.spec("CA4-212/S6")
+def test_core_catalog_rejects_duplicate_adapter_id():
+    other = CoreChannelBinding(
+        "switch", "switch_state_v1", "ha_light_v1", frozenset({"switch"}), True
+    )
+    with pytest.raises(StagingFailure) as error:
+        _stage(bindings=(_binding(), other))
+    assert error.value.code == "duplicate"
 
 
 def test_valid_actuator_resolves_recovery_and_weather_identity():

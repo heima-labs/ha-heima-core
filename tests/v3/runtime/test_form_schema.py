@@ -122,10 +122,7 @@ def test_choices_defaults_advanced_and_ha_pickers():
 @pytest.mark.spec("CA4-212/S1")
 @pytest.mark.spec("CA4-212/S2")
 @pytest.mark.spec("CA4-212/S3")
-@pytest.mark.spec("CA4-212/S6")
-def test_channel_catalog_is_one_composite_choice_per_adapter(monkeypatch):
-    from custom_components.heima.v3.runtime import form_schema as module
-
+def test_channel_catalog_is_one_composite_choice_per_adapter():
     channels = _field(form_schema("actuator").fields, "/channels")
     assert channels.widget == "list"
     assert channels.default == []
@@ -138,23 +135,32 @@ def test_channel_catalog_is_one_composite_choice_per_adapter(monkeypatch):
         "/controlled_channel": "light",
     }
     assert _field(channels.item_fields, "/hold_scope").default == "channel"
-    monkeypatch.setattr(
-        module, "INITIAL_CORE_CHANNEL_BINDINGS", module.INITIAL_CORE_CHANNEL_BINDINGS * 2
-    )
-    with pytest.raises(ValueError, match="duplicate adapter"):
-        form_schema("actuator")
 
 
 @pytest.mark.spec("CA4-212/S4")
-def test_fusion_inputs_repeat_nested_location_presentation_without_indices():
+def test_fusion_inputs_use_one_choice_without_indices():
     inputs = _field(form_schema("fusion_rule").fields, "/inputs")
     assert inputs.widget == "list"
     assert _field(inputs.item_fields, "").widget == "choice"
-    assert (
-        _field(_field(inputs.item_fields, "/where").variants[0].item_fields, "/scope").widget
-        == "choice"
-    )
+    assert tuple(field.field_path for field in inputs.item_fields) == ("",)
     assert all("*" not in field.field_path for field in inputs.item_fields)
+
+
+def test_fusion_input_has_one_fact_ref_presentation():
+    inputs = _field(form_schema("fusion_rule").fields, "/inputs")
+    assert tuple(field.field_path for field in inputs.item_fields) == ("",)
+    assert inputs.item_fields[0].widget == "choice"
+
+
+def test_guard_capability_choices_follow_registry(monkeypatch):
+    from custom_components.heima.v3.runtime import reaction_guard_capabilities as registry
+
+    monkeypatch.setattr(registry, "ROUTINE_PERMITTED_CAPABILITIES", ("future_guard", "occupancy"))
+    bindings = _field(form_schema("guard_profile").fields, "/bindings")
+    capability = _field(bindings.item_fields, "/capability")
+    assert _field(capability.item_fields, "/capability_id").choices == (
+        registry.ROUTINE_PERMITTED_CAPABILITIES
+    )
 
 
 @pytest.mark.spec("CA4-213/S1")
@@ -332,6 +338,25 @@ def test_non_string_mapping_round_trip_and_duplicate_key_error():
             with pytest.raises(StagingFailure) as error:
                 decode_layer2_definition("fusion_rule", encoded)
             assert error.value.field_path == "/strategy/weights/2/key"
+
+
+def test_non_string_mapping_rejects_noncanonical_row_order():
+    where = Location("room", room_id="living")
+    first = FactRef("living.a", where)
+    second = FactRef("living.b", where)
+    rule = FusionRule(
+        "rule",
+        (first, second),
+        WeightedQuorumStrategy({first: 0.5, second: 0.25}),
+        "living.result",
+        where,
+    )
+    encoded = encode_layer2_definition("fusion_rule", rule)
+    encoded["strategy"]["weights"].reverse()
+    with pytest.raises(StagingFailure) as error:
+        decode_layer2_definition("fusion_rule", encoded)
+    assert error.value.code == "invalid_value"
+    assert error.value.field_path == "/strategy/weights/1/key"
 
 
 @pytest.mark.spec("CA4-213/S10")
