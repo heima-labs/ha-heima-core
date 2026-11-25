@@ -130,16 +130,23 @@ Spec: L8 §6.5 table "Shown in", "Accepting", "Multiple selection", §11 first s
 
 ## FORM-1 — `forms/schema` (Sol Medium)
 
-Spec: L8 §6.6 types `FormSchema`, `FieldPresentation`, `HAPickerFilter`, "Choices", "HA
-references", "Advanced fields", "Not presentation"; §13. Review CA4-198 S4, S10, S11, S13.
+Spec: L8 §6.6 types `FormSchema`, `FieldPresentation`, `HAPickerFilter`, "Choices", "Composite
+choices", "Nested and repeated fields", "HA references", "Advanced fields", "Not presentation";
+§13; L2 §6.1 catalog row identity. Reviews CA4-198 S4, S10, S11, S13; CA4-212 (planning
+`08906140`, resolves the FORM-1 SPEC-GAP of `38788807`).
 
 - MT1 Pure runtime: one `FormSchema` per editable `object_kind`, derived from the owning
   dataclasses (Literal → `choice`), core registries (channel catalog rows, registered formulas,
   resolver kinds) and active-generation ids for references; `advanced` / `required_decision` per
   §6.6 (`physical_evidence_admission` required decision; `physical_evidence_vacancy` choice,
   default `required`).
+  Channel row = `choice` at the channel item: value `actuation_adapter_id`, `choice_values` with
+  `channel_kind`, `observable_state_contract_id`, `actuation_adapter_id`, `controlled_channel`.
+  `object`/`list` fields carry `item_fields` (item-relative pointers, no index, no wildcard).
+  Building the core channel catalog with two rows for one adapter fails (CA4-212 S6).
 - MT2 Websocket `heima/v3/forms/schema`, admin only.
-- Tests: CA4-198/S4, S10, S11, S13; a value outside `choices` still a `StagingError`.
+- Tests: CA4-198/S4, S10, S11, S13; CA4-212/S1–S7 (S1–S4, S7 schema-side; panel rendering in
+  FORM-3); a value outside `choices` still a `StagingError`.
 - Gate: `bash scripts/v3_gates.sh`. mutmut (C-08): advanced/required classification.
 
 ## FORM-2 — purpose templates (Sol Medium)
@@ -160,6 +167,8 @@ Spec: L8 §6.6 all bullets. Review CA4-198 S2, S5, S6, S8, S9, S12.
   translation keys, HA picker components with filters, closed Advanced section opening on a field
   error, required decisions, pending `add` ids in reference choices.
 - MT2 HA person → `ha_user_id`; entity → `device_id`.
+- MT2b CA4-212: render `item_fields` for every list item and nested object; a row choice copies
+  its `choice_values`; a new list item starts from its `item_fields` defaults (CA4-212/S1–S4, S7 UI).
 - MT3 Audit `StagingFailure` paths without a field (owner_layer set, field_path None) reachable
   from forms; give each its field.
 - If it measures more than five points, split by object kind (SIZE stop otherwise).
