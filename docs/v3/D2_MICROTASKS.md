@@ -134,7 +134,9 @@ Spec: L8 §6.6 types `FormSchema`, `FieldPresentation`, `HAPickerFilter`, "Choic
 choices", "Nested and repeated fields", "HA references", "Advanced fields", "Not presentation";
 "Variants", "Maps and fixed tuples", "Choice scope", "Closure"; §13; L2 §6.1 catalog row
 identity. Reviews CA4-198 S4, S10, S11, S13; CA4-212 (planning `08906140`, gap of `38788807`);
-CA4-213 (planning `51308844`, gap of `ff2c0f91`).
+CA4-213 (planning `51308844`, gap of `ff2c0f91`); CA4-214 (planning `f800c584`, gap of
+`1603e0c6`; supersedes CA4-213 `discriminator` with `VariantPresentation.match` and corrects the
+§6.6 code block).
 
 - MT1 Pure runtime: one `FormSchema` per editable `object_kind`, derived from the owning
   dataclasses (Literal → `choice`), core registries (channel catalog rows, registered formulas,
@@ -146,14 +148,25 @@ CA4-213 (planning `51308844`, gap of `ff2c0f91`).
   `object`/`list` fields carry `item_fields` (item-relative pointers, no index, no wildcard).
   Building the core channel catalog with two rows for one adapter fails (CA4-212 S6).
   CA4-213: unions, optionals of objects/`Window`/tuples and `Location` are `variant` fields
-  (`discriminator`, `VariantPresentation` with complete defaults); `mapping` is a `map`;
+  (`VariantPresentation` with `match` and complete defaults, CA4-214); `mapping` is a `map`;
   `numeric_bounds` is a `list` with `length` 2; `""` is the item itself; no choice depends on
   another field. Reactions are not in `forms/schema`.
+  CA4-214: (a) add `RegisteredFormula.configuration_type`; declare one frozen dataclass per
+  registered formula whose L8 §6.2 JSON image equals what its compiler accepts (four formulas:
+  `numeric.difference.v1`, `numeric.hysteresis_condition.v1`,
+  `physical_evidence.weighted_evidence`, `environment.solar_incidence.v1`); a test per formula
+  checks that the dataclass's JSON member names equal the key set its compiler requires and that
+  one filled valid instance compiles (defaults with required `null` fields are not compilable). (b) Strategy variants:
+  `match` on `kind` for the four non-Formula strategies, on `kind` + `formula_id` per formula.
+  (c) L8 §6.2 encoding in `runtime/layer2_definition_json.py`: a non-string-key mapping
+  (`WeightedQuorumStrategy.weights`) is an array of `{key, value}` ordered by canonical key bytes,
+  both directions; remove the `unsupported` rejection of non-Formula strategies in
+  `decode_layer2_definition` (L2 §5.1 admits all five; the storage archive already decodes them).
   Before code: walk every type reachable from each editable definition and map it to one
   presentation. If any type fits none, record ALL unfitting types found in one SPEC-GAP stop,
   never only the first.
 - MT2 Websocket `heima/v3/forms/schema`, admin only.
-- Tests: CA4-198/S4, S10, S11, S13; CA4-212/S1–S7 and CA4-213/S1–S12 schema-side (panel
+- Tests: CA4-198/S4, S10, S11, S13; CA4-212/S1–S7, CA4-213/S1–S12, CA4-214/S1–S9 schema-side (panel
   rendering in FORM-3); a closure test that walks every editable definition type and fails on an
   unmapped type; a value outside `choices` still a `StagingError`.
 - Gate: `bash scripts/v3_gates.sh`. mutmut (C-08): advanced/required classification.
@@ -179,7 +192,8 @@ Spec: L8 §6.6 all bullets. Review CA4-198 S2, S5, S6, S8, S9, S12.
 - MT2b CA4-212/213: render `item_fields` for every list item, nested object and map value; a row
   choice copies its `choice_values`; a new list item starts from its `item_fields` defaults;
   choosing a variant replaces the whole value with its default (CA4-212/S1–S4, S7 and
-  CA4-213/S1–S9 UI).
+  CA4-213/S1–S9 UI); a variant is identified by its `match` (CA4-214/S9); `weights` items are
+  key/value rows (CA4-214/S3).
 - MT3 Audit `StagingFailure` paths without a field (owner_layer set, field_path None) reachable
   from forms; give each its field.
 - If it measures more than five points, split by object kind (SIZE stop otherwise).
