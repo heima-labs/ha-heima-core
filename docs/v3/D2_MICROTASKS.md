@@ -325,6 +325,28 @@ Plan entry `DEVELOPMENT_PLAN.md` INFO-1 (points a–e).
 
 ## Post-D2 fixes (from the home trial after deployment D2, 2026-11-25)
 
+### FIX-D2-3 — prefilled choices render empty (Luna High; panel only) — do first
+
+Spec: L8 §6.5 "Accepting" opens the ordinary add form, prefilled; §6.6 (schema renderer).
+Origin: home trial 2026-11-25: accepting the floor Zone suggestion opened a form whose Room
+choices looked empty, although the suggestion's `definition.room_ids` holds the floor's Rooms
+(`runtime/configuration_suggestions.py:195-214`; `suggestionPayload` copies it,
+`frontend/src/suggestions.js:36`).
+
+- Cause: `frontend/src/panel.js:1000-1005` binds `<select .value=${offered.selected}>` while its
+  `<option>`s come from a `map()` child part. Lit commits the `.value` property before the dynamic
+  options exist, so the browser keeps the first option (`""`); the same value is not set again on
+  later renders. The variant select (`:969`) and the kind select (`:1154`) avoid it with
+  `?selected=` on each option. The payload is correct; only the display is empty, so an
+  administrator re-picks values or abandons the form.
+- MT1 Add `?selected=${choice === offered.selected}` to every dynamically generated `<option>` of
+  a select bound with `.value`: the schema choice (`:1003`), `action_intent` (`:1183`),
+  `timing_path_id` (`:1188`) and the template select (`:1279`). Keep `.value` as is.
+- Tests (Node): render a schema choice with a prefilled value (a Zone `room_ids` item and a
+  `hold_scope` default) and assert the matching option carries `selected`; same for a reference
+  choice whose value is a pending `add` id.
+- Gate: `bash scripts/v3_gates.sh`; `npm test`; `npm run build`.
+
 ### FIX-D2-1 — confirm only prefilled required decisions (Luna High; panel only)
 
 Spec: L8 §6.5 "Accepting" (every `required_admin_decisions` item is marked and mandatory); §6.6
