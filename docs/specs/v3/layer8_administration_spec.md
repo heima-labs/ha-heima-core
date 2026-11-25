@@ -515,6 +515,13 @@ class SuggestionKey:
   else `device_sibling` when its device backs a registered Sensor or Actuator. When the entity's
   device backs a registered Sensor or Actuator, the same suggestion, with the same key, is also
   listed on that device.
+- **Eligible entities (CA4-218).** An HA entity yields a `discovery_entity`, `actuator_entity` or
+  `device_sibling` suggestion only when HA's entity registry marks it enabled, not hidden, and
+  without an entity category (`config` or `diagnostic`): a disabled entity has no state, a hidden
+  one is usually represented by another entity (for example a switch shown as a light), and a
+  categorized one is a device setting or diagnostic, not the device's function. The rule uses only
+  HA's generic registry metadata, never an integration name. A purpose template
+  (`forms/template_prefill`, §6.6) does not apply it: the administrator chose the entity.
 - **Computed on demand.** `suggestions/list` is a slow-path query over the active generation and
   HA's area, floor, label, device and entity registries and current state objects; an
   `extension_requirement` suggestion is also derived from the open change set's staging errors,
@@ -1581,6 +1588,10 @@ configuration are running?" after an update, without access to the Home Assistan
   the House section shows a Zone card titled with `suggestion.floor_zone` and level 0, listing
   "Cucina e Soggiorno" and the decision `field.display_name`; a light suggestion shows the entity's
   HA name, `template.layer2.channel.ha_light_v1` and its Room.
+- Eligible entities (CA4-218): of 150 HA `switch` entities, the 86 with entity category `config`
+  and the 49 disabled ones yield no suggestion; the 15 enabled, visible, uncategorized ones each
+  yield one Actuator suggestion with the switch row's question; the switch template still accepts
+  any `switch`.
 - Room occupancy (CA4-196): accepting the occupancy evidence suggestion of a PIR in "Bagno piccolo"
   with a Room, `<kind>` and admission, then applying, makes Devices show the generated
   `room_occupancy.bagno_piccolo` rule and Understanding the `room_occupancy:bagno_piccolo` resolver,

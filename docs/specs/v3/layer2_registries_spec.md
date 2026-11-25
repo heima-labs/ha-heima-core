@@ -1149,7 +1149,8 @@ interpretation maps `on` to `True` and `off` to `False`; `correlation_group` is
 `required_admin_decisions` are the Room, the `<kind>` and `physical_evidence_admission`; admission
 is never prefilled (§2.4). The candidate leaves `physical_evidence_vacancy` unset (`required`);
 `sufficient` is never prefilled (CA4-204). An entity that is already a Sensor's readable signal path yields no
-candidate. Each candidate slot and the occupancy evidence candidate are also purpose templates of
+candidate. Only an entity that HA's registry marks enabled, not hidden and without an entity category
+yields a candidate (Layer 8 §6.5, CA4-218). Each candidate slot and the occupancy evidence candidate are also purpose templates of
 the Sensor form (Layer 8 §6.6, CA4-198): the same prefill, starting from a template instead of an
 entity.
 
@@ -2585,8 +2586,8 @@ valve, climate…) stages as an `Actuator` with zero channels: it is inventory, 
 channel-state stream and cannot be a Reaction member.
 
 **Actuator suggestions (CA4-197).** Each catalog row declares its HA endpoint predicate and its
-suggestion match. An HA entity that matches a row and is no `Actuator`'s `entity_id` yields one
-Actuator suggestion (Layer 8 §6.5); an entity that already backs a Sensor still yields one (§6.1,
+suggestion match. An HA entity that matches a row, is no `Actuator`'s `entity_id` and is eligible (enabled, not
+hidden, no entity category; Layer 8 §6.5, CA4-218) yields one Actuator suggestion (Layer 8 §6.5); an entity that already backs a Sensor still yields one (§6.1,
 command ownership is separate from observation). The suggestion prefills an ordinary `Actuator`:
 `where` is the Room linked to the entity's HA area, or else to its device's area; `actuator_id` is
 `<room_id>_<channel_kind>`, with the suffix `_2`, `_3`, ... when that id is taken; `channels` holds

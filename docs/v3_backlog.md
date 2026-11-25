@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-218 — Entity suggestions included disabled, hidden and device-setting entities
+
+**Status:** DONE (2026-11-25; specification readiness). **Severity:** P2, suggestion noise found in the home trial after deployment D2. **Origin:** home trial, 2026-11-25. **References:** [Layer 8 §6.5, §16](specs/v3/layer8_administration_spec.md), [Layer 2 §3.4, §6.1](specs/v3/layer2_registries_spec.md), [review](specs/v3/reviews/CA4-218.md).
+
+**Problem.** Every HA entity registry row reached the suggestion rules: of 150 home `switch` entities, 86 device settings (entity category `config`) and 49 disabled ones were proposed as Actuators; diagnostic and disabled sensors could reach `device_sibling` and environmental suggestions.
+
+**Approved resolution (2026-11-25).** `discovery_entity`, `actuator_entity` and `device_sibling` suggestions require an enabled, not hidden, uncategorized registry entity; purpose templates do not apply the rule. No V3 runtime test ran.
+
 #### CA4-217 — A suggestion card did not state what accepting it proposes
 
 **Status:** DONE (2026-11-25; specification readiness). **Severity:** P3, usability found in the home trial after deployment D2. **Origin:** home trial, 2026-11-25. **References:** [Layer 8 §6.5, §16](specs/v3/layer8_administration_spec.md), [review](specs/v3/reviews/CA4-217.md).
