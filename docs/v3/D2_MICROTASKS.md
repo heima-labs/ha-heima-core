@@ -229,38 +229,67 @@ Spec: L8 §6.6 `FieldPresentation.reference`, `PurposeTemplate.question`, "Choic
   rejection of a stale reference value (pytest); S3–S5 panel labels go to FORM-3b.
 - Gate: `bash scripts/v3_gates.sh CA4-216`; `npm test`; `npm run build`.
 
-## FORM-3b — panel renderer (Luna High; panel MT luna)
+## FORM-3b — panel renderer, split after the SIZE stop of `2d514315`
 
-Spec: L8 §6.6 all bullets; §12. Review CA4-198 S2, S5, S6, S8, S9, S12; CA4-212/S7;
-CA4-215/S9; CA4-216 S3–S5, S13–S15 (amendment, planning `36d2b77d`).
+FORM-3b measured seven behaviors (limit five). The renderer is generic over `FormSchema`, so a
+split by object kind would repeat the same renderer in every slice; it is split by behavior layer
+instead. FORM-3b1 draws every kind's form from `forms/schema`; FORM-3b2 and FORM-3b3 add to that
+renderer.
+Spec for all three: L8 §6.6 all bullets; §12 (CA4-198, CA4-212–216, amendment planning
+`36d2b77d`).
 
-- MT1 Replace hard-coded `forms.js::newPayload` templates with `forms/schema` and
-  `forms/template_prefill`: labels by the CA4-216 "Labels" rules (no value list in the panel), HA
-  picker components with filters, closed Advanced section opening on a field error, required
-  decisions; reference choices add the change set's pending `add` ids of the `reference` kind and
-  label values by object name (`state_producer`: Sensor `fact_type`/`where`, Fusion `produces`/
-  `where`); `match` members have no control; `template_not_applicable` shown next to the entity
-  picker. Remove the old `kind.<kind>.<variant>` template keys when unused.
-  CA4-216 amendment: a Location's label is `scope.casa`, the Room's or Zone's label, or the Room
-  labels joined with `Intl.ListFormat` in the HA user's language for `rooms`; a FactRef with
-  `previous_cycle` true appends `choice.previous_cycle.true` (add the key to `en`/`it` and to the
-  FORM-3a resource test); a reference choice's current value outside its choices is added to the
-  offered values with its label (an existing `previous_cycle` input of the core room occupancy
-  rule, `runtime/fusion_staging.py:640`).
-- MT2 HA person → `ha_user_id`; entity → `device_id`.
-- MT2b CA4-212/213: render `item_fields` for every list item, nested object and map value; a row
-  choice copies its `choice_values`; a new list item starts from its `item_fields` defaults;
-  choosing a variant replaces the whole value with its default (CA4-212/S1–S4, S7 and
-  CA4-213/S1–S9 UI); a variant is identified by its `match` (CA4-214/S9); `weights` items are
-  key/value rows (CA4-214/S3). After a template prefill, ids are re-derived as for an accepted
-  suggestion (`rederiveSuggestionId`, CA4-215/S9).
-- MT3 Audit `StagingFailure` paths without a field (owner_layer set, field_path None) reachable
-  from forms; give each its field (e.g. `runtime/actuator_staging.py:250`: a duplicate
-  `actuator_id` → `/actuator_id`, a duplicate HA entity ownership → `/entity_id`).
-- If it measures more than five points, split by object kind (SIZE stop otherwise).
-- Tests: Node tests CA4-198/S2, S5, S6, S8, S9, S12; CA4-212/S7; CA4-215/S9; CA4-216/S3–S5,
-  S13–S15; pytest for MT3.
+### FORM-3b1 — generic schema renderer (Luna High; panel MT luna)
+
+- MT1 Fetch `forms/schema` per `object_kind`; replace hard-coded `forms.js::newPayload` templates
+  for the empty form. Render `text`, `number`, `boolean`, `duration` and closed-vocabulary
+  `choice` with CA4-216 labels (`field.<name>`, `choice.<name>.<value>`); no value list in the
+  panel. Remove the old `kind.<kind>.<variant>` template keys when unused.
+- MT2 Recursive `object`, `list` (with `length`), `map` (free-text keys, value at `""`); a new list
+  item starts from its `item_fields` defaults; a row choice copies its `choice_values`;
+  `weights` items are key/value rows.
+- MT3 `variant`: identify the current variant by `match` (JSON type for `null`/`value`/scalars);
+  choosing a variant replaces the whole value with its `default`; `match` members have no control;
+  labels `variant.<name>.<variant>` / `variant.<generic>`.
+- MT4 Advanced section closed, opening when one of its fields has a `StagingError`; required
+  decisions always visible, empty, mandatory; the error stays next to its field, also inside a
+  list item.
+- Tests (Node): CA4-198/S2, S5, S12; CA4-212/S7; CA4-213/S1–S9 UI; CA4-214/S3, S9.
+- Gate: `bash scripts/v3_gates.sh CA4-198`; `npm test`; `npm run build`.
+
+### FORM-3b2 — references and HA pickers (Luna High; panel MT luna)
+
+- MT1 Reference choices (`reference` set): add the change set's pending `add` ids of that kind
+  (`state_producer`: Sensor `fact_type`/`where`, Fusion `produces`/`where`); label values by object
+  `display_name` or id; reserved values (`outside`) by `choice.<name>.<value>`.
+- MT2 CA4-216 amendment: Location labels (`scope.casa`, Room/Zone label, `Intl.ListFormat` in the
+  HA user's language for `rooms`); `choice.previous_cycle.true` appended for a `previous_cycle`
+  FactRef (add the key to `en`/`it` and to `tests/v3/runtime/test_form_schema_resources.py`); a
+  current value outside the choices stays offered (core room occupancy rule input,
+  `runtime/fusion_staging.py:640`).
+- MT3 `ha_picker` fields with HA's picker components and the schema filter; HA person →
+  `ha_user_id` from the linked user; entity → `device_id`; area → `floor` suggested from the HA
+  floor level (CA4-198/S8).
+- Tests (Node): CA4-198/S6, S8, S9; CA4-216/S3–S5, S13–S15.
 - Gate: `bash scripts/v3_gates.sh CA4-198 CA4-216`; `npm test`; `npm run build`.
+
+### FORM-3b3 — templates in the form and field-bound staging errors (Luna High; MT3 Sol Medium)
+
+- MT1 New Sensor/Actuator form starts with a template choice (`template.<template_id>`) or the
+  empty form; after the template, the entity picker uses the template filter; the chosen entity
+  calls `forms/template_prefill`; `template_not_applicable` shows its reason next to the entity
+  picker; the question uses `question.<template_id>`; required decisions marked as for a
+  suggestion.
+- MT2 After a template prefill, ids are re-derived as for an accepted suggestion
+  (`rederiveSuggestionId`), against pending `add` ids and after the location decision.
+- MT3 Field paths (pytest): `runtime/actuator_staging.py:250` splits into a duplicate
+  `actuator_id` → `/actuator_id` and a duplicate HA entity ownership → `/entity_id`. Already decided,
+  not to change: the duplicate effective Room name stays at the form top (`field_path` `None`,
+  CA4-180/S3, `runtime/room_staging.py:133`); the duplicate core context producer
+  (`runtime/fusion_staging.py:877`) is unreachable from forms (`context_types` is a fixed tuple,
+  `runtime/registry_candidate.py:127`).
+- Tests: Node CA4-198 template flow (S1, S3, S7 UI), CA4-215/S2 UI, CA4-215/S9; pytest for MT3
+  (CA4-215/S5 now at `/entity_id`).
+- Gate: `bash scripts/v3_gates.sh CA4-198 CA4-215`; `npm test`; `npm run build`.
 
 ## INFO-1 — CA4-206 build and runtime info (Sol Medium; panel MT luna)
 
