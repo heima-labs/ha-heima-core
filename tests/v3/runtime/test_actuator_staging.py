@@ -114,6 +114,20 @@ def test_spatial_and_ha_endpoint_gates(changes, match):
         _stage(_actuator(**changes))
 
 
+@pytest.mark.spec("CA4-216/S12")
+def test_stale_opening_choice_is_a_field_bound_staging_error():
+    with pytest.raises(StagingFailure) as caught:
+        _stage(_actuator(opening_id="stale"))
+    assert caught.value.as_error().as_dict() == {
+        "owner_layer": "layer2",
+        "object_kind": "actuator",
+        "object_id": "lamp",
+        "field_path": "/opening_id",
+        "code": "unknown_reference",
+        "params": {},
+    }
+
+
 def test_duplicate_ids_endpoints_channels_and_effective_names_rejected():
     with pytest.raises(ValueError, match="Duplicate Actuator"):
         _stage(_actuator(), _actuator(actuator_id="other"))

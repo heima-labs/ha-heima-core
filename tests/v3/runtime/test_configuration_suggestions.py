@@ -47,7 +47,7 @@ def test_template_prefill_does_not_skip_an_existing_actuator_entity():
     assert _items(generation, snapshot) == {}
     item = template_prefill("layer2.channel.ha_switch_v1", entity, generation, snapshot)
     assert item is not None
-    assert item.question == "Does this switch control a light?"
+    assert item.question == "question.layer2.channel.ha_switch_v1"
     assert item.definition["entity_id"] == "switch.shelly"
 
 

@@ -322,7 +322,7 @@ class HeimaV3Panel extends LitElement {
       requiredDecisions: suggestion.object_kind === 'actuator'
         ? [...new Set([...(suggestion.required_decisions || []), '/hold_duration'])]
         : suggestion.required_decisions || [], question: suggestion.question
-        ? `actuator_question.${suggestion.template_id?.split('.').at(-1)}` : null,
+        ? suggestion.question : null,
       questionAnswer: suggestion.question ? '' : null, suggestion};
     this._errors = [];
     this._validationUnavailable = false;
@@ -382,7 +382,7 @@ class HeimaV3Panel extends LitElement {
               @change=${event => this._toggleSuggestion(suggestion, event.target.checked)}>` : '')}
           <strong>${this._t(`kind.${suggestion.object_kind}`)} · ${suggestion.definition.display_name ||
             suggestion.definition.entity_id || suggestion.definition.ha_person_id || suggestion.key.source_id}</strong>
-          ${suggestion.question ? html`<p>${this._t(`actuator_question.${suggestion.template_id?.split('.').at(-1)}`)}</p>` : ''}
+          ${suggestion.question ? html`<p>${this._t(suggestion.question)}</p>` : ''}
           ${suggestion.dismissed ? html`<button @click=${() => this._dismissSuggestion(suggestion, true)}>
             ${this._t('restore_suggestion')}</button>` : html`<button
             ?disabled=${this._isSuggestionStaged(suggestion)}

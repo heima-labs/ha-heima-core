@@ -159,7 +159,7 @@ INITIAL_CORE_CHANNEL_BINDINGS = (
         frozenset({"switch"}),
         True,
         "review_required",
-        "Does this switch control a light?",
+        "question.layer2.channel.ha_switch_v1",
     ),
 )
 

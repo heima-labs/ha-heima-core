@@ -62,6 +62,7 @@ class FieldPresentation:
     required_decision: bool = False
     length: int | None = None
     variants: tuple["VariantPresentation", ...] | None = None
+    reference: Literal["room", "zone", "opening", "state_producer"] | None = None
 
 
 @dataclass(frozen=True)
@@ -226,10 +227,11 @@ def _object_fields(cls: type, refs: SchemaReferences) -> tuple[FieldPresentation
                 ("outside", *refs.room_ids),
                 default="outside",
                 advanced=True,
+                reference="room",
             )
         elif cls is _GuardCanonicalBinding and field.name == "fact_type":
             presentation = FieldPresentation(
-                path, "choice", refs.fact_types, required_decision=True
+                path, "choice", refs.fact_types, required_decision=True, reference="state_producer"
             )
         else:
             presentation = _field(
@@ -449,20 +451,23 @@ def _field(
             advanced=advanced,
             required_decision=required,
         )
-    reference_values = {
-        "room_id": refs.room_ids,
-        "zone_id": refs.zone_ids,
-        "opening_id": refs.opening_ids,
-        "related_opening_id": refs.opening_ids,
+    reference_values: dict[
+        str, tuple[tuple[str, ...], Literal["room", "zone", "opening", "state_producer"]]
+    ] = {
+        "room_id": (refs.room_ids, "room"),
+        "zone_id": (refs.zone_ids, "zone"),
+        "opening_id": (refs.opening_ids, "opening"),
+        "related_opening_id": (refs.opening_ids, "opening"),
     }
     if name in reference_values and non_null == (str,):
         return FieldPresentation(
             path,
             "choice",
-            reference_values[name],
+            reference_values[name][0],
             default=default,
             advanced=advanced,
             required_decision=required,
+            reference=reference_values[name][1],
         )
     if annotation is FactRef:
         values = tuple(cast(dict[str, object], _plain(ref)) for ref in refs.fact_refs)
@@ -481,6 +486,7 @@ def _field(
             default=default,
             advanced=advanced,
             required_decision=required,
+            reference="state_producer",
         )
     if annotation is Location:
         return FieldPresentation(
@@ -542,7 +548,11 @@ def _field(
             item = float
         item_fields: tuple[FieldPresentation, ...]
         if name in ("room_ids", "guest_room_ids"):
-            item_fields = (FieldPresentation("", "choice", refs.room_ids, required_decision=True),)
+            item_fields = (
+                FieldPresentation(
+                    "", "choice", refs.room_ids, required_decision=True, reference="room"
+                ),
+            )
         elif name == "calendar_entity_ids":
             item_fields = (
                 FieldPresentation("", "ha_picker", picker=HAPickerFilter("entity", ("calendar",))),

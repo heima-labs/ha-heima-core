@@ -54,7 +54,9 @@ def test_purpose_templates_match_layer2_rules_and_filters():
     actuators = {item.template_id: item for item in form_schema("actuator").templates}
     assert actuators["layer2.channel.ha_light_v1"].picker.domains == ("light",)
     assert actuators["layer2.channel.ha_switch_v1"].picker.domains == ("switch",)
-    assert actuators["layer2.channel.ha_switch_v1"].question == "Does this switch control a light?"
+    assert (
+        actuators["layer2.channel.ha_switch_v1"].question == "question.layer2.channel.ha_switch_v1"
+    )
     assert form_schema("room").templates == ()
 
 
@@ -172,6 +174,45 @@ def test_fusion_inputs_use_one_choice_without_indices():
     assert _field(inputs.item_fields, "").widget == "choice"
     assert tuple(field.field_path for field in inputs.item_fields) == ("",)
     assert all("*" not in field.field_path for field in inputs.item_fields)
+
+
+@pytest.mark.spec("CA4-216/S1")
+@pytest.mark.spec("CA4-216/S6")
+@pytest.mark.spec("CA4-216/S9")
+def test_reference_choices_identify_their_heima_kind():
+    refs = SchemaReferences(
+        room_ids=("living",),
+        zone_ids=("upper",),
+        opening_ids=("door",),
+        fact_types=("house.dark",),
+        fact_refs=(FactRef("house.dark", Location("room", room_id="living")),),
+    )
+    opening = form_schema("opening", refs).fields
+    assert _field(opening, "/room_id").reference == "room"
+    other = _field(opening, "/other_side")
+    assert other.reference == "room" and other.choices == ("outside", "living")
+    sensor = form_schema("sensor", refs).fields
+    where = _field(sensor, "/where")
+    by_scope = {variant.variant: variant.item_fields for variant in where.variants}
+    assert _field(by_scope["room"], "/room_id").reference == "room"
+    assert _field(by_scope["zone"], "/zone_id").reference == "zone"
+    assert _field(_field(by_scope["rooms"], "/room_ids").item_fields, "").reference == "room"
+    assert _field(sensor, "/related_opening_id").reference == "opening"
+    assert _field(form_schema("actuator", refs).fields, "/opening_id").reference == "opening"
+    fusion = form_schema("fusion_rule", refs).fields
+    assert _field(_field(fusion, "/inputs").item_fields, "").reference == "state_producer"
+    strategy = _field(fusion, "/strategy")
+    weighted = next(v for v in strategy.variants if v.variant == "weighted_quorum_strategy")
+    assert (
+        _field(_field(weighted.item_fields, "/weights").item_fields, "/key").reference
+        == "state_producer"
+    )
+    guard = form_schema("guard_profile", refs).fields
+    bindings = _field(guard, "/bindings")
+    canonical = _field(bindings.item_fields, "/canonical_binding")
+    assert _field(canonical.item_fields, "/fact_type").reference == "state_producer"
+    declared = form_schema("declared_context_source", refs).fields
+    assert _field(declared, "/fact_type").reference is None
 
 
 def test_fusion_input_has_one_fact_ref_presentation():

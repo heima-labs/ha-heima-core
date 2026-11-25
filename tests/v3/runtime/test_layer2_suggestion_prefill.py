@@ -246,7 +246,7 @@ def test_actuator_catalog_auto_and_review_rows():
     assert light.definition["actuator_id"] == "living_light"
     assert light.definition["channels"][0]["controlled_channel"] == "light"
     assert switch.template_id == "layer2.channel.ha_switch_v1"
-    assert switch.question == "Does this switch control a light?"
+    assert switch.question == "question.layer2.channel.ha_switch_v1"
     assert "/channels" in switch.required_decisions
     assert switch.grouping_key == "living:ha_switch_v1"
     assert decode_layer2_definition("actuator", light.definition).actuator_id == "living_light"
