@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `fe7b2d9e`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `36d2b77d`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -20,12 +20,11 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FORM-3a verified (2026-11-25)
+## Current slice — FORM-3b size stop (2026-11-25)
 
-`v3-slice-start` checked planning HEAD `fe7b2d9e`, advanced from
-`4e2e676d`; implementation started at `bc18cf95`. The untracked files match
-the prior handoff. Sol Medium: schema references and suggestion questions cross
-runtime, websocket and panel boundaries.
+`v3-slice-start` checked planning HEAD `36d2b77d`, advanced from
+`fe7b2d9e`; implementation starts at `cdec52cf`. The untracked files match
+the prior handoff. Luna High: bounded panel rendering with direct tests.
 
 FORM-3a marks room, zone, opening and state-producer choices in
 `runtime/form_schema.py`; keeps `Opening.other_side="outside"` reserved.
@@ -51,8 +50,18 @@ channel rows and guard capabilities require `.help`. L8 §12 requires each
 reachable key in en/it. Schema is presentation only; staging owns validation.
 FORM-3b will render these labels and include pending `add` references.
 
-Open spec questions: none. Exact next action: start FORM-3b in a new session
-with `v3-slice-start` after this FORM-3a DCO commit.
+FORM-3b was not edited. Code inspection measured at least seven distinct
+behaviors: schema-driven field rendering and labels; HA pickers and ID mapping;
+template prefill and not-applicable errors; advanced fields and required
+decisions; pending-reference and producer labels; recursive list/object/map,
+variant/default and ID re-derivation; field-path ownership for reachable
+staging failures. This exceeds the five-point slice limit. The fieldless
+staging candidates identified are duplicate Room effective name, duplicate
+Actuator ID, duplicate HA entity ownership, and duplicate core context producer.
+
+Open spec questions: none. Exact next action: split FORM-3b by object kind into
+bounded slices of at most five distinct behaviors, then start the first slice
+with `v3-slice-start`. No tests or gates ran; no mutmut applies before code.
 
 ## Relevant decisions and limits
 
