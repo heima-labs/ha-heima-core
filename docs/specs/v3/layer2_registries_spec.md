@@ -2561,6 +2561,12 @@ Both rows share `light_state_v1`; they differ only in the HA endpoint and the ad
 administrator's declaration, and the light/outlet distinction of CA4-168 stays explicit. A switch
 that powers anything else stages as an `Actuator` with zero channels.
 
+A catalog row is identified by its `actuation_adapter_id`: the core catalog has at most one row per
+adapter, and building it with two rows for one adapter fails bootstrap. The purpose template id
+(Layer 8 §6.6), the `actuator_entity` suggestion key (Layer 8 §6.5) and the form's row choice use
+this identity (CA4-212). An adapter that needs several rows changes this identity in all three
+places through its own issue.
+
 `light_state_v1` maps the HA state `on` to `power=True` and `off` to `power=False`; `unavailable` and
 `unknown` are an observation break (Layer 0 §5.1.1.1), never `power=False`; any other state rejects
 the observation. A control edge is a change of `power` between two available observations. The

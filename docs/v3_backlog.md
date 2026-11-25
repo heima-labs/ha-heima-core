@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-212 — The form schema could not encode a channel row choice or repeated list fields
+
+**Status:** DONE (2026-11-25; specification readiness). **Severity:** P2, blocked D2 FORM-1 (Codex SPEC-GAP stop). **Origin:** FORM-1, 2026-11-25. **References:** [Layer 8 §6.6, §16](specs/v3/layer8_administration_spec.md), [Layer 2 §6.1](specs/v3/layer2_registries_spec.md), [review](specs/v3/reviews/CA4-212.md).
+
+**Problem.** `FieldPresentation` had one pointer and string `choices`, but one channel row choice sets three fields; and a flat `fields` tuple had no rule for the fields of every item of a list whose length changes (`Actuator.channels`, `FusionRule.inputs`, guard bindings).
+
+**Approved resolution (2026-11-25).** Option 1B-a: a choice may carry `choice_values` (the fields each canonical value sets, pointers relative to `field_path`); a channel row choice uses the row's `actuation_adapter_id` as value. Layer 2 §6.1 makes the existing implicit identity explicit: one catalog row per adapter, used by template ids, `actuator_entity` keys and the row choice. Option 2A: `object` and `list` fields carry `item_fields` with item-relative pointers, applied to every item; no wildcard or index in pointers. Not chosen: 1A (choices as JSON objects) and 1B-b (a new row id everywhere); 2B (wildcard pointer segment). No V3 runtime test ran.
+
 #### CA4-211 — A device sibling had no role and could collide with typed suggestions
 
 **Status:** DONE (2026-11-24; specification readiness). **Severity:** P2, blocked D2 SUG-1 (Codex SPEC-GAP stop). **Origin:** SUG-1, 2026-11-24. **References:** [Layer 8 §6.5](specs/v3/layer8_administration_spec.md), [Layer 2 §3.4, §6.1](specs/v3/layer2_registries_spec.md), [review](specs/v3/reviews/CA4-211.md).

@@ -562,9 +562,15 @@ class HAPickerFilter:
 
 @dataclass(frozen=True)
 class FieldPresentation:
-    field_path: str                       # RFC 6901 pointer into the definition (§6.2)
+    field_path: str                       # RFC 6901 pointer into the definition (§6.2), or into
+                                          # one item when inside item_fields
     widget: FieldWidget
     choices: tuple[str, ...] | None       # choice only: canonical values in owner order
+    choice_values: tuple[Mapping[str, object], ...] | None  # choice only, same order as choices:
+                                          # the fields one choice sets (CA4-212); None: the choice
+                                          # value is the field's value
+    item_fields: tuple["FieldPresentation", ...] | None     # object and list only: the fields of
+                                          # the object or of every list item (CA4-212)
     picker: HAPickerFilter | None         # ha_picker only
     default: object | None                # canonical JSON placed in a new form; None: no default
     advanced: bool
@@ -595,6 +601,19 @@ class FormSchema:
   panel adds the ids of its own change set's pending `add` edits. A channel is chosen as one catalog
   row: choosing it sets `channel_kind`, `observable_state_contract_id` and `actuation_adapter_id`
   together. Each value is shown through its translation key (§12).
+- **Composite choices (CA4-212).** A choice that sets several fields carries `choice_values`: for
+  each canonical value in `choices`, the object of field values it sets, keyed by RFC 6901 pointers
+  relative to `field_path`. A channel row choice has `field_path` at the channel item, the row's
+  `actuation_adapter_id` as its canonical value (the catalog row identity, Layer 2 §6.1, as in the
+  template id and the `actuator_entity` suggestion key) and `choice_values` with its
+  `channel_kind`, `observable_state_contract_id`, `actuation_adapter_id` and `controlled_channel`
+  equal to `channel_kind`. The panel copies the values the backend sends; it keeps no catalog.
+- **Nested and repeated fields (CA4-212).** An `object` or `list` field carries `item_fields`:
+  the presentation of the fields of that object, or of every item of that list, with
+  `field_path` relative to the object or to one item. The panel applies them to each item present,
+  whatever the list length; a new item starts from the `default` values of its `item_fields`.
+  Nesting has no fixed depth (a `where` inside a list item is an `object` with its own
+  `item_fields`). No pointer contains a wildcard or an index.
 - **HA references.** A field that names an HA registry object is an `ha_picker`: `entity_id` (filtered
   by the template or field), `ha_area_id`, `device_id` and `ha_person_id`. The panel uses Home
   Assistant's own picker components with the schema's filter; the backend lists no HA registry.
@@ -1408,7 +1427,10 @@ configuration are running?" after an update, without access to the Home Assistan
   in the closed Advanced section; a stale value outside `choices` is rejected by staging next to its
   field and opens Advanced when the field is there. The Person form picks an HA person and fills
   `ha_user_id`. The Actuator channel is one choice per catalog row. No form shows free text for a
-  closed vocabulary.
+  closed vocabulary. The Actuator schema has a `list` field `/channels` whose `item_fields` hold
+  the row choice (value `ha_switch_v1`, `choice_values` with the four channel fields) and
+  `/hold_scope`; a second channel item gets the same presentation; the panel holds no catalog row
+  (CA4-212).
 - Actuator suggestions (CA4-197): with three `light` entities and the Shelly `switch` in the
   living room's HA area, Devices shows three light suggestions, selectable together, and one switch
   suggestion asking whether it controls a light; accepting the three lights with one Room answer
