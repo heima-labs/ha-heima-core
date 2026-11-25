@@ -11,7 +11,8 @@ import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId, adoptableReactionIds} from './change-set.js';
 import {requiredDispositions, immediateCommand, canPromote, canRevoke, modeTone} from './governance.js';
 import {setupStep, setupSections} from './setup.js';
-import {suggestionGroups, suggestionPayload, requiredDecision, actuatorBatchEdits} from './suggestions.js';
+import {suggestionGroups, suggestionPayload, suggestionStaged, requiredDecision, actuatorBatchEdits,
+  rederiveSuggestionId} from './suggestions.js';
 import {avatarImages, avatarAlt} from './avatar.js';
 
 const translations = {en, it};
@@ -335,11 +336,12 @@ class HeimaV3Panel extends LitElement {
   }
 
   _isSuggestionStaged(suggestion) {
-    const ids = {room: 'room_id', zone: 'zone_id', sensor: 'sensor_id',
-      actuator: 'actuator_id', person: 'ha_person_id'};
-    const objectId = suggestion.definition[ids[suggestion.object_kind]];
-    return this._edits.some(edit => edit.object_kind === suggestion.object_kind &&
-      edit.object_id === objectId);
+    return suggestionStaged(suggestion, this._edits);
+  }
+
+  _takenSuggestionIds(kind) {
+    return new Set([...(this._items[kind] || []).map(item => item.object_id),
+      ...this._edits.filter(edit => edit.object_kind === kind).map(edit => edit.object_id)]);
   }
 
   _startSuggestionQueue(suggestions) {
@@ -357,7 +359,9 @@ class HeimaV3Panel extends LitElement {
   }
 
   _renderSuggestions(section) {
-    const groups = suggestionGroups(this._suggestions, section);
+    const registeredDevices = new Set(['sensor', 'actuator'].flatMap(kind =>
+      (this._items[kind] || []).map(item => item.definition?.device_id).filter(Boolean)));
+    const groups = suggestionGroups(this._suggestions, section, registeredDevices);
     if (!['house', 'devices', 'people'].includes(section)) return '';
     return html`<section class="suggestions"><h3>${this._t('suggestions')}</h3>
       <label class="suggestion-toggle"><input type="checkbox" .checked=${this._showDismissed}
@@ -431,7 +435,7 @@ class HeimaV3Panel extends LitElement {
     }
     if (this._draft.question && !this._draft.questionAnswer) return;
     try {
-      const edits = actuatorBatchEdits(suggestionBatch, shared);
+      const edits = actuatorBatchEdits(suggestionBatch, shared, this._takenSuggestionIds('actuator'));
       let next = this._edits;
       for (const edit of edits) {
         next = putEdit(next, edit);
@@ -471,7 +475,18 @@ class HeimaV3Panel extends LitElement {
   }
 
   _setField(path, raw) {
-    this._draft = {...this._draft, payload: setPayloadField(this._draft.payload, path, raw)};
+    const draft = this._draft;
+    const idEdited = draft.idEdited || path === `/${draft.kind}_id`;
+    const factTypeEdited = draft.factTypeEdited || path === '/fact_type';
+    let payload = setPayloadField(draft.payload, path, raw);
+    if (draft.suggestion && !draft.suggestionBatch &&
+      (path === '/where/room_id' || path === '/where/scope') &&
+      (payload.where?.room_id !== draft.payload.where?.room_id ||
+        payload.where?.scope !== draft.payload.where?.scope)) {
+      payload = rederiveSuggestionId(draft.suggestion, payload,
+        this._takenSuggestionIds(draft.kind), idEdited, factTypeEdited);
+    }
+    this._draft = {...draft, payload, idEdited, factTypeEdited};
     this._validateDraft();
   }
 

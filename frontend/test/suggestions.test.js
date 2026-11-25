@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {actuatorBatchEdits, requiredDecision, suggestionGroups,
+import {actuatorBatchEdits, rederiveSuggestionId, requiredDecision, suggestionGroups, suggestionStaged,
   suggestionSection, suggestionPayload} from '../src/suggestions.js';
 import {setPayloadField} from '../src/forms.js';
 import {rebaseEdits} from '../src/change-set.js';
@@ -32,6 +32,59 @@ test('CA4-197/S12: distinct actuator rows stay in separate groups', () => {
   const light = actuator('light.ceiling', 'living_light', 'ha_light_v1');
   const switchItem = actuator('switch.lamp', 'living_light_2', 'ha_switch_v1', 'Does this switch control a light?');
   assert.equal(suggestionGroups([light, switchItem], 'devices').length, 2);
+});
+
+test('CA4-197/S11: changed batch Room allocates ids around active and staged Actuators', () => {
+  const suggestions = ['light.one', 'light.two', 'light.three'].map((entity, index) =>
+    actuator(entity, `living_light${index ? `_${index + 1}` : ''}`, 'ha_light_v1'));
+  const shared = {where: {scope: 'room', room_id: 'kitchen', zone_id: null, room_ids: null},
+    hold_duration: null, channels: suggestions[0].definition.channels};
+  assert.deepEqual(actuatorBatchEdits(suggestions, shared).map(edit => edit.object_id),
+    ['kitchen_light', 'kitchen_light_2', 'kitchen_light_3']);
+  assert.deepEqual(actuatorBatchEdits(suggestions, shared,
+    new Set(['kitchen_light', 'kitchen_light_3'])).map(edit => edit.object_id),
+  ['kitchen_light_2', 'kitchen_light_4', 'kitchen_light_5']);
+});
+
+test('CA4-211/S1-S2: one suggestion key appears in its Room and registered device groups', () => {
+  const light = {...actuator('light.one', 'living_light', 'ha_light_v1'), device_id: 'shelly'};
+  const sensor = {key: {source: 'discovery_entity', source_id: 'sensor.lux:state'},
+    object_kind: 'sensor', device_id: 'shelly', suggested_location: {room_id: 'living'},
+    definition: {sensor_id: 'living_illuminance', device_id: 'shelly'}};
+  const groups = suggestionGroups([light, sensor], 'devices', new Set(['shelly']));
+  assert.deepEqual(groups.filter(group => group.items.includes(light)).map(group => group.key),
+    ['actuator:living:ha_light_v1', 'device:shelly']);
+  assert.deepEqual(groups.filter(group => group.items.includes(sensor)).map(group => group.key).sort(),
+    ['device:shelly', 'room:living:sensor']);
+  assert.equal(groups.find(group => group.key === 'device:shelly').items.length, 2);
+  const moved = {...light.definition, actuator_id: 'kitchen_light', where: {room_id: 'kitchen'}};
+  assert.equal(suggestionStaged(light, [{object_kind: 'actuator', object_id: 'kitchen_light',
+    payload: moved}]), true);
+});
+
+test('changed single suggestion Room re-derives untouched id and Sensor fact type', () => {
+  const light = actuator('light.one', 'living_light', 'ha_light_v1');
+  const moved = {...light.definition, where: {room_id: 'kitchen'}};
+  assert.equal(rederiveSuggestionId(light, moved, new Set(['kitchen_light'])).actuator_id,
+    'kitchen_light_2');
+  assert.equal(rederiveSuggestionId(light, {...moved, actuator_id: 'custom'}, new Set(), true).actuator_id,
+    'custom');
+  assert.equal(rederiveSuggestionId(light, {...moved, where: {room_id: 'living'}}, new Set()).actuator_id,
+    'living_light');
+  const occupancy = {object_kind: 'sensor', template_id: 'layer2.occupancy_evidence',
+    definition: {sensor_id: 'living_motion', fact_type: 'occupancy.evidence.motion.living_motion',
+      correlation_group: 'sensor:living_motion', where: {room_id: 'living'}}};
+  assert.deepEqual(rederiveSuggestionId(occupancy, {...occupancy.definition,
+    where: {room_id: 'kitchen'}}, new Set(['kitchen_motion'])),
+  {...occupancy.definition, sensor_id: 'kitchen_motion_2',
+    fact_type: 'occupancy.evidence.motion.kitchen_motion_2',
+    correlation_group: 'sensor:kitchen_motion_2', where: {room_id: 'kitchen'}});
+  const sensor = {object_kind: 'sensor', template_id: 'layer2.environmental.illuminance',
+    definition: {sensor_id: null, fact_type: null, where: null}};
+  assert.deepEqual(rederiveSuggestionId(sensor,
+    {sensor_id: null, fact_type: null, where: {scope: 'room', room_id: 'kitchen'}}, new Set()),
+  {sensor_id: 'kitchen_illuminance', fact_type: 'room_signal.illuminance.kitchen_illuminance',
+    where: {scope: 'room', room_id: 'kitchen'}});
 });
 
 test('area Rooms form one selectable group, while Zones and People stay in their sections', () => {

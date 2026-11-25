@@ -4,9 +4,13 @@ export function suggestionSection(suggestion) {
   return 'devices';
 }
 
-export function suggestionGroups(suggestions, section) {
+export function suggestionGroups(suggestions, section, registeredDeviceIds = new Set()) {
   const visible = suggestions.filter(item => suggestionSection(item) === section);
   const groups = new Map();
+  const add = (key, suggestion) => {
+    if (!groups.has(key)) groups.set(key, new Map());
+    groups.get(key).set(`${suggestion.key.source}\0${suggestion.key.source_id}`, suggestion);
+  };
   for (const suggestion of visible) {
     const key = suggestion.key.source === 'actuator_entity' && suggestion.grouping_key
       ? `actuator:${suggestion.grouping_key}`
@@ -17,10 +21,11 @@ export function suggestionGroups(suggestions, section) {
       : suggestion.object_kind === 'room' && suggestion.key.source === 'ha_area'
         ? 'rooms:areas'
         : `single:${suggestion.key.source}:${suggestion.key.source_id}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(suggestion);
+    add(key, suggestion);
+    if (section === 'devices' && suggestion.device_id &&
+      registeredDeviceIds.has(suggestion.device_id)) add(`device:${suggestion.device_id}`, suggestion);
   }
-  return [...groups.entries()].map(([key, items]) => ({key, items}));
+  return [...groups.entries()].map(([key, items]) => ({key, items: [...items.values()]}));
 }
 
 export function requiredDecision(requiredDecisions, path) {
@@ -32,12 +37,65 @@ export function suggestionPayload(suggestion) {
   return structuredClone(suggestion.definition);
 }
 
-export function actuatorBatchEdits(suggestions, sharedPayload) {
+export function suggestionStaged(suggestion, edits) {
+  const ids = {room: 'room_id', zone: 'zone_id', sensor: 'sensor_id',
+    actuator: 'actuator_id', person: 'ha_person_id'};
+  const objectId = suggestion.definition[ids[suggestion.object_kind]];
+  return edits.some(edit => edit.object_kind === suggestion.object_kind &&
+    (edit.object_id === objectId || (suggestion.object_kind === 'actuator' &&
+      edit.payload?.entity_id === suggestion.definition.entity_id) ||
+      (suggestion.object_kind === 'sensor' &&
+        JSON.stringify(edit.payload?.binding) === JSON.stringify(suggestion.definition.binding))));
+}
+
+function nextId(base, taken) {
+  if (!taken.has(base)) { taken.add(base); return base; }
+  let suffix = 2;
+  while (taken.has(`${base}_${suffix}`)) suffix += 1;
+  const id = `${base}_${suffix}`;
+  taken.add(id);
+  return id;
+}
+
+export function rederiveSuggestionId(suggestion, payload, takenIds, idEdited = false,
+  factTypeEdited = false) {
+  const room = payload.where?.room_id;
+  const scope = payload.where?.scope;
+  if (idEdited) return payload;
+  const result = structuredClone(payload);
+  if (suggestion.object_kind === 'actuator' && room) {
+    const kind = suggestion.definition.channels?.[0]?.channel_kind;
+    if (kind) result.actuator_id = nextId(`${room}_${kind}`, takenIds);
+  } else if (suggestion.object_kind === 'sensor') {
+    const environmental = suggestion.template_id?.startsWith('layer2.environmental.');
+    const slot = environmental ? suggestion.template_id.split('.').at(-1)
+      : suggestion.definition.fact_type?.split('.')[2];
+    if (!slot) return result;
+    if (room || (environmental && scope === 'casa')) {
+      const sensorId = nextId(room ? `${room}_${slot}` : `outdoor_${slot}`, takenIds);
+      result.sensor_id = sensorId;
+      if (!factTypeEdited) result.fact_type = environmental
+        ? `${room ? 'room_signal' : 'external'}.${slot}.${sensorId}`
+        : `occupancy.evidence.${slot}.${sensorId}`;
+      if (!environmental && suggestion.definition.correlation_group?.startsWith('sensor:')) {
+        result.correlation_group = `sensor:${sensorId}`;
+      }
+    }
+  }
+  return result;
+}
+
+export function actuatorBatchEdits(suggestions, sharedPayload, takenIds = new Set()) {
+  const taken = new Set(takenIds);
   return suggestions.map(suggestion => {
     const payload = suggestionPayload(suggestion);
     payload.where = structuredClone(sharedPayload.where);
     payload.hold_duration = structuredClone(sharedPayload.hold_duration);
     payload.channels = structuredClone(sharedPayload.channels);
+    if (payload.where?.room_id !== suggestion.definition.where?.room_id) {
+      const kind = payload.channels?.[0]?.channel_kind || suggestion.definition.channels?.[0]?.channel_kind;
+      if (kind && payload.where?.room_id) payload.actuator_id = nextId(`${payload.where.room_id}_${kind}`, taken);
+    }
     return {owner_layer: 'layer2', object_kind: 'actuator', object_id: payload.actuator_id,
       operation: 'add', expected_fingerprint: null, payload};
   });
