@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, is_dataclass
 from math import isfinite
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
@@ -135,8 +135,15 @@ class RegisteredFormula:
     compute: Callable[[Sequence[HouseFact], object], FormulaResult | None]
     scale: float | None = None
     floor: float | None = None
+    configuration_type: type | None = None
 
     def __post_init__(self) -> None:
+        if self.configuration_type is not None and (
+            not isinstance(self.configuration_type, type)
+            or not is_dataclass(self.configuration_type)
+            or not getattr(self.configuration_type, "__dataclass_params__").frozen
+        ):
+            raise TypeError("Formula configuration type must be a frozen dataclass")
         for value, label in (
             (self.formula_id, "Formula id"),
             (self.implementation_version, "Formula implementation version"),

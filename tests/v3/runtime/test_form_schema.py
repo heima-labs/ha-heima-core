@@ -1,0 +1,356 @@
+"""Form schema is a projection of owner types and the installed core catalog."""
+
+from dataclasses import asdict, dataclass, fields, replace
+
+import pytest
+
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.core_formula_bootstrap import build_core_formula_registry
+from custom_components.heima.v3.runtime.form_schema import (
+    FieldPresentation,
+    SchemaReferences,
+    form_schema,
+)
+from custom_components.heima.v3.runtime.fusion_staging import (
+    DirectStrategy,
+    FactRef,
+    FusionRule,
+    PrecedenceStrategy,
+    WeightedQuorumStrategy,
+)
+from custom_components.heima.v3.runtime.layer2_definition_json import (
+    decode_layer2_definition,
+    encode_layer2_definition,
+)
+from custom_components.heima.v3.runtime.physical_evidence_formula import PhysicalEvidenceBinding
+from custom_components.heima.v3.runtime.staging_error import StagingFailure
+
+
+def _field(fields_: tuple[FieldPresentation, ...], path: str) -> FieldPresentation:
+    return next(item for item in fields_ if item.field_path == path)
+
+
+@pytest.mark.spec("CA4-198/S4")
+@pytest.mark.spec("CA4-213/S9")
+@pytest.mark.parametrize(
+    ("name", "has_default", "nullable", "initial", "expected"),
+    [
+        ("floor", False, False, None, (None, False, True)),
+        ("floor", True, False, 0, (0, True, False)),
+        ("unit", False, True, None, (None, False, False)),
+        ("display_name", False, True, None, (None, True, False)),
+        ("physical_evidence_admission", False, True, None, (None, False, True)),
+        ("physical_evidence_vacancy", False, True, None, ("required", True, False)),
+        ("reliability", False, False, None, (1.0, True, False)),
+        ("recovery_observation", False, False, None, ("none", True, False)),
+    ],
+)
+def test_field_classification_contract(name, has_default, nullable, initial, expected):
+    from custom_components.heima.v3.runtime.form_schema import _classification
+
+    assert (
+        _classification(name, has_default=has_default, nullable=nullable, default=initial)
+        == expected
+    )
+
+
+@pytest.mark.spec("CA4-213/S12")
+def test_every_supported_definition_type_has_a_closed_presentation():
+    kinds = (
+        "room",
+        "opening",
+        "zone",
+        "zone_role_binding",
+        "person",
+        "sensor",
+        "fusion_rule",
+        "actuator",
+        "guard_profile",
+        "declared_context_source",
+        "guest_stay_defaults",
+    )
+    widgets = {
+        "choice",
+        "ha_picker",
+        "text",
+        "number",
+        "boolean",
+        "duration",
+        "object",
+        "list",
+        "map",
+        "variant",
+    }
+
+    def walk(fields_: tuple[FieldPresentation, ...]) -> None:
+        for field in fields_:
+            assert field.widget in widgets
+            assert "*" not in field.field_path
+            if field.item_fields is not None:
+                walk(field.item_fields)
+            for variant in field.variants or ():
+                assert variant.widget in widgets
+                if variant.item_fields is not None:
+                    walk(variant.item_fields)
+
+    for kind in kinds:
+        schema = form_schema(kind)
+        assert schema.object_kind == kind
+        assert schema.fields
+        walk(schema.fields)
+
+
+@pytest.mark.spec("CA4-198/S4")
+@pytest.mark.spec("CA4-198/S10")
+@pytest.mark.spec("CA4-198/S11")
+def test_choices_defaults_advanced_and_ha_pickers():
+    room = form_schema("room")
+    assert _field(room.fields, "/room_id").widget == "text"
+    assert _field(room.fields, "/enclosure").choices == ("interior", "exterior")
+    assert _field(room.fields, "/ha_area_id").picker.registry == "area"
+    sensor = form_schema("sensor")
+    assert _field(sensor.fields, "/fact_type").widget == "text"
+    admission = _field(sensor.fields, "/physical_evidence_admission")
+    assert admission.required_decision and admission.default is None
+    vacancy = _field(sensor.fields, "/physical_evidence_vacancy")
+    assert vacancy.choices == ("required", "sufficient")
+    assert vacancy.default == "required"
+    assert _field(sensor.fields, "/reliability").advanced
+    assert _field(form_schema("person").fields, "/ha_person_id").picker.registry == "person"
+
+
+@pytest.mark.spec("CA4-212/S1")
+@pytest.mark.spec("CA4-212/S2")
+@pytest.mark.spec("CA4-212/S3")
+@pytest.mark.spec("CA4-212/S6")
+def test_channel_catalog_is_one_composite_choice_per_adapter(monkeypatch):
+    from custom_components.heima.v3.runtime import form_schema as module
+
+    channels = _field(form_schema("actuator").fields, "/channels")
+    assert channels.widget == "list"
+    assert channels.default == []
+    choice = _field(channels.item_fields, "")
+    assert choice.choices == ("ha_light_v1", "ha_switch_v1")
+    assert choice.choice_values[0] == {
+        "/channel_kind": "light",
+        "/observable_state_contract_id": "light_state_v1",
+        "/actuation_adapter_id": "ha_light_v1",
+        "/controlled_channel": "light",
+    }
+    assert _field(channels.item_fields, "/hold_scope").default == "channel"
+    monkeypatch.setattr(
+        module, "INITIAL_CORE_CHANNEL_BINDINGS", module.INITIAL_CORE_CHANNEL_BINDINGS * 2
+    )
+    with pytest.raises(ValueError, match="duplicate adapter"):
+        form_schema("actuator")
+
+
+@pytest.mark.spec("CA4-212/S4")
+def test_fusion_inputs_repeat_nested_location_presentation_without_indices():
+    inputs = _field(form_schema("fusion_rule").fields, "/inputs")
+    assert inputs.widget == "list"
+    assert _field(inputs.item_fields, "").widget == "choice"
+    assert (
+        _field(_field(inputs.item_fields, "/where").variants[0].item_fields, "/scope").widget
+        == "choice"
+    )
+    assert all("*" not in field.field_path for field in inputs.item_fields)
+
+
+@pytest.mark.spec("CA4-213/S1")
+@pytest.mark.spec("CA4-213/S2")
+@pytest.mark.spec("CA4-213/S4")
+@pytest.mark.spec("CA4-213/S5")
+@pytest.mark.spec("CA4-213/S7")
+@pytest.mark.spec("CA4-214/S9")
+def test_variants_match_canonical_tagged_and_optional_values():
+    sensor = form_schema("sensor")
+    binding = _field(sensor.fields, "/binding")
+    assert {tuple(variant.match.items()) for variant in binding.variants} == {
+        (("kind", "state_read_binding"),),
+        (("kind", "attribute_read_binding"),),
+    }
+    optional = _field(sensor.fields, "/max_source_age")
+    assert {(variant.variant, tuple(variant.match.items())) for variant in optional.variants} == {
+        ("null", ()),
+        ("value", ()),
+    }
+    stability = _field(form_schema("fusion_rule").fields, "/stability")
+    assert any(variant.match == {"kind": "window"} for variant in stability.variants)
+    assert {variant.variant for variant in stability.variants} == {"null", "window", "stability"}
+    interpretation = _field(sensor.fields, "/interpretation")
+    assert {variant.variant for variant in interpretation.variants} == {
+        "mapping_interpretation",
+        "numeric_interpretation",
+        "bucket_interpretation",
+    }
+    unit_contract = _field(sensor.fields, "/unit_contract")
+    assert {variant.variant for variant in unit_contract.variants} == {"null", "value"}
+    location = _field(sensor.fields, "/where")
+    assert {variant.match["scope"] for variant in location.variants} == {
+        "casa",
+        "room",
+        "zone",
+        "rooms",
+    }
+
+
+@pytest.mark.spec("CA4-213/S3")
+@pytest.mark.spec("CA4-213/S6")
+@pytest.mark.spec("CA4-213/S7")
+@pytest.mark.spec("CA4-213/S8")
+def test_map_scalar_variants_location_members_and_fixed_tuple():
+    sensor = form_schema("sensor", SchemaReferences(room_ids=("living", "kitchen")))
+    interpretation = _field(sensor.fields, "/interpretation")
+    mapping = next(
+        item for item in interpretation.variants if item.variant == "mapping_interpretation"
+    )
+    state_map = _field(mapping.item_fields, "/mapping")
+    assert state_map.widget == "map"
+    assert _field(state_map.item_fields, "").widget == "variant"
+    fallback = _field(mapping.item_fields, "/default")
+    assert {variant.variant for variant in fallback.variants} == {"boolean", "string", "no_default"}
+    location = _field(sensor.fields, "/where")
+    rooms = next(item for item in location.variants if item.variant == "rooms")
+    assert rooms.default == {"scope": "rooms", "room_id": None, "zone_id": None, "room_ids": []}
+    assert _field(_field(rooms.item_fields, "/room_ids").item_fields, "").choices == (
+        "living",
+        "kitchen",
+    )
+    bounds = _field(sensor.fields, "/numeric_bounds")
+    assert bounds.widget == "variant" and bounds.length == 2
+    assert next(item for item in bounds.variants if item.variant == "value").default == [None, None]
+
+
+@pytest.mark.spec("CA4-213/S12")
+def test_future_unmapped_definition_type_fails_closed():
+    from custom_components.heima.v3.runtime.form_schema import _object_fields
+
+    @dataclass(frozen=True)
+    class FutureDefinition:
+        data: bytes
+
+    with pytest.raises(TypeError, match="Unmapped definition type"):
+        _object_fields(FutureDefinition, SchemaReferences())
+
+
+@pytest.mark.spec("CA4-213/S3")
+@pytest.mark.spec("CA4-214/S1")
+@pytest.mark.spec("CA4-214/S2")
+@pytest.mark.spec("CA4-214/S8")
+def test_formula_variants_follow_registration_and_configuration_fields():
+    strategy = _field(form_schema("fusion_rule").fields, "/strategy")
+    variants = {variant.variant: variant for variant in strategy.variants}
+    registration = build_core_formula_registry().freeze()
+    assert set(registration) <= set(variants)
+    hysteresis = variants["numeric.hysteresis_condition.v1"]
+    assert hysteresis.match == {
+        "kind": "formula_strategy",
+        "formula_id": "numeric.hysteresis_condition.v1",
+    }
+    assert hysteresis.default == {
+        "kind": "formula_strategy",
+        "formula_id": "numeric.hysteresis_condition.v1",
+        "configuration": {
+            "source_unit": None,
+            "direction": None,
+            "entry_threshold": None,
+            "exit_threshold": None,
+        },
+    }
+    configuration = _field(hysteresis.item_fields, "/configuration")
+    assert all(field.required_decision for field in configuration.item_fields)
+    assert _field(configuration.item_fields, "/direction").choices == ("above", "below")
+    weighted = variants["physical_evidence.weighted_evidence"]
+    bindings = _field(_field(weighted.item_fields, "/configuration").item_fields, "/bindings")
+    assert bindings.widget == "list" and bindings.default == []
+    assert _field(bindings.item_fields, "/role").choices == ("primary", "supporting")
+
+
+@pytest.mark.spec("CA4-214/S7")
+def test_registered_formula_configuration_types_match_compilers():
+    configurations = {
+        "numeric.difference.v1": {"source_unit": "lx"},
+        "numeric.hysteresis_condition.v1": {
+            "source_unit": "lx",
+            "direction": "below",
+            "entry_threshold": 10.0,
+            "exit_threshold": 20.0,
+        },
+        "physical_evidence.weighted_evidence": {
+            "bindings": (PhysicalEvidenceBinding(0, "primary", 1.0, 1.0, True),),
+            "true_threshold": 1.0,
+            "false_threshold": 1.0,
+        },
+        "environment.solar_incidence.v1": {
+            "opening_id": "window",
+            "solar_binding_id": "solar",
+            "mode": "geometry_proxy",
+        },
+    }
+    for formula_id, config in configurations.items():
+        formula = build_core_formula_registry().resolve(formula_id)
+        assert formula.configuration_type is not None
+        assert {field.name for field in fields(formula.configuration_type)} == set(config)
+        instance = formula.configuration_type(**config)
+        assert formula.compile_configuration(asdict(instance)) is not None
+
+
+@pytest.mark.spec("CA4-214/S7")
+@pytest.mark.spec("CA4-214/S8")
+def test_new_formula_variant_follows_registration_without_layer8_vocabulary():
+    existing = build_core_formula_registry().resolve("numeric.difference.v1")
+    new = replace(existing, formula_id="future.formula.v1", configuration_type=None)
+    strategy = _field(
+        form_schema("fusion_rule", SchemaReferences(formulas=(new,))).fields, "/strategy"
+    )
+    variant = next(item for item in strategy.variants if item.variant == "future.formula.v1")
+    assert variant.match == {"kind": "formula_strategy", "formula_id": "future.formula.v1"}
+    assert variant.default == {
+        "kind": "formula_strategy",
+        "formula_id": "future.formula.v1",
+        "configuration": None,
+    }
+
+
+@pytest.mark.spec("CA4-214/S3")
+@pytest.mark.spec("CA4-214/S5")
+@pytest.mark.spec("CA4-214/S6")
+def test_non_string_mapping_round_trip_and_duplicate_key_error():
+    where = Location("room", room_id="living")
+    first = FactRef("living.a", where)
+    second = FactRef("living.b", where)
+    for strategy in (WeightedQuorumStrategy({second: 0.5, first: 0.25}), PrecedenceStrategy()):
+        rule = FusionRule("rule", (first, second), strategy, "living.result", where)
+        encoded = encode_layer2_definition("fusion_rule", rule)
+        decoded = decode_layer2_definition("fusion_rule", encoded)
+        assert encode_layer2_definition("fusion_rule", decoded) == encoded
+        if isinstance(strategy, WeightedQuorumStrategy):
+            rows = encoded["strategy"]["weights"]
+            assert [row["key"]["fact_type"] for row in rows] == ["living.a", "living.b"]
+            encoded["strategy"]["weights"].append(rows[0])
+            with pytest.raises(StagingFailure) as error:
+                decode_layer2_definition("fusion_rule", encoded)
+            assert error.value.field_path == "/strategy/weights/2/key"
+
+
+@pytest.mark.spec("CA4-213/S10")
+def test_unknown_variant_member_reports_its_canonical_field_path():
+    where = Location("room", room_id="living")
+    source = FactRef("living.a", where)
+    rule = FusionRule("rule", (source,), DirectStrategy(), "living.result", where)
+    encoded = encode_layer2_definition("fusion_rule", rule)
+    encoded["strategy"]["min_available"] = 1
+    with pytest.raises(StagingFailure) as error:
+        decode_layer2_definition("fusion_rule", encoded)
+    assert error.value.field_path == "/strategy/min_available"
+
+
+@pytest.mark.spec("CA4-213/S11")
+def test_guard_fact_type_choices_follow_active_fact_types():
+    schema = form_schema("guard_profile", SchemaReferences(fact_types=("living.a", "living.b")))
+    bindings = _field(schema.fields, "/bindings")
+    canonical = _field(bindings.item_fields, "/canonical_binding")
+    fact_type = _field(canonical.item_fields, "/fact_type")
+    assert fact_type.choices == ("living.a", "living.b")
+    assert fact_type.required_decision

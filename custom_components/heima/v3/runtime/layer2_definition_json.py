@@ -21,7 +21,7 @@ from ..contracts.payloads import PreparedPayload
 from ..contracts.timing import Window
 from .actuator_staging import ActuatorDefinition
 from .core_formula_bootstrap import build_initial_core_unit_registry
-from .fusion_staging import FormulaStrategy, FusionRule
+from .fusion_staging import FusionRule
 from .mapping_interpretation import (
     NO_DEFAULT,
     MappingInterpretation,
@@ -184,11 +184,22 @@ def _decode(value: object, annotation: object, path: str, *, union_member: bool 
             raise _fail("invalid_value", path)
         return result
     if origin in (dict, Mapping):
-        if type(value) is not dict:
+        if args[0] is str:
+            if type(value) is not dict or any(type(key) is not str for key in value):
+                raise _fail("invalid_type", path)
+            return {key: _decode(item, args[1], _pointer(path, key)) for key, item in value.items()}
+        if type(value) is not list:
             raise _fail("invalid_type", path)
-        if any(type(key) is not str for key in value):
-            raise _fail("invalid_type", path)
-        return {key: _decode(item, args[1], _pointer(path, key)) for key, item in value.items()}
+        decoded_map: dict[object, object] = {}
+        for index, row in enumerate(value):
+            item_path = _pointer(path, str(index))
+            if type(row) is not dict or set(row) != {"key", "value"}:
+                raise _fail("invalid_value", item_path)
+            key = _decode(row["key"], args[0], _pointer(item_path, "key"))
+            if key in decoded_map:
+                raise _fail("invalid_value", _pointer(item_path, "key"))
+            decoded_map[key] = _decode(row["value"], args[1], _pointer(item_path, "value"))
+        return decoded_map
     if annotation in (str, bool, int, float):
         if annotation is float:
             if type(value) not in (int, float):
@@ -244,7 +255,14 @@ def _encode(value: object, *, tagged: bool = False) -> object:
     if type(value) is NoDefault:
         return {"kind": "no_default"}
     if isinstance(value, Mapping):
-        return {key: _encode(item) for key, item in value.items()}
+        if all(type(key) is str for key in value):
+            return {key: _encode(item) for key, item in value.items()}
+        return [
+            {"key": _encode(key), "value": _encode(item)}
+            for key, item in sorted(
+                value.items(), key=lambda pair: canonical_json_bytes(_encode(pair[0]))
+            )
+        ]
     if isinstance(value, (tuple, list)):
         return [_encode(item) for item in value]
     if isinstance(value, frozenset):
@@ -335,8 +353,6 @@ def decode_layer2_definition(kind: str, value: object) -> object:
         raise _fail("unsupported", "/object_kind")
     spec = _decode(value, _KINDS[kind], "")
     if kind != "sensor":
-        if kind == "fusion_rule" and type(cast(FusionRule, spec).strategy) is not FormulaStrategy:
-            raise _fail("unsupported", "/strategy/kind")
         return spec
     sensor = cast(_Sensor, spec)
     contract = sensor.unit_contract

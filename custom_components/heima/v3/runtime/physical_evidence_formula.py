@@ -403,6 +403,7 @@ def register_physical_evidence_formula(registry: CoreFormulaRegistry) -> None:
             declare_physical_evidence_output,
             validate_physical_evidence_binding,
             compute_physical_evidence,
+            configuration_type=PhysicalEvidenceWeightedConfig,
         )
     )
 

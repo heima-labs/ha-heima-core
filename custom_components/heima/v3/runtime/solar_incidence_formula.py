@@ -198,5 +198,6 @@ def register_solar_incidence_formula(registry: CoreFormulaRegistry) -> None:
             declare_solar_incidence_output,
             validate_solar_incidence_binding,
             compute_solar_incidence,
+            configuration_type=SolarIncidenceConfiguration,
         )
     )

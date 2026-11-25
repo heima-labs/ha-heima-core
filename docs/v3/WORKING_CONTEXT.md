@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `51308844`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `f800c584`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -20,50 +20,42 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FORM-1 blocked by schema closure gap (2026-11-25)
+## Current slice — FORM-1 verified (2026-11-25)
 
-`v3-slice-start` completed at planning HEAD `51308844` (CA4-213). Branch and
-unrelated untracked files match the handoff. Sol Medium: the schema must agree
-with owning definitions, registries and active generations. Read the §6.6
-change, CA4-213 review, Layer-2 Fusion contracts, canonical Layer-2 wire
-types and websocket pattern. Walked every type reachable from the six
-`layer2_definition_json._KINDS` roots, plus Zone and GuardProfile shapes;
-no FORM-1 code or tests changed or ran.
-No gate, mutmut, live lab or deployment ran. The previous tagged-union gap is
-resolved by `variant`, `map`, `length` and item pointer `""`.
+`v3-slice-start` checked planning HEAD `f800c584` (CA4-214), which resolves all
+three prior schema closure questions. The implementation HEAD `bdc091a8` and
+unrelated untracked files matched the handoff. Planning has unrelated untracked
+files; left untouched. Sol Medium: the schema and canonical Layer-2 encoding
+must agree with the owning definitions and registered formulas.
 
-Open §6.6 questions found by the complete type walk:
+Changed `runtime/form_schema.py`, formula registrations and `formula_registry.py`,
+`runtime/layer2_definition_json.py`, `runtime/fusion_staging.py`,
+`adapters/ha/object_websocket.py`, and focused tests. `forms/schema` is an
+admin-only query. The canonical Layer-2 codec now round-trips non-Formula
+strategies and FactRef-keyed weights with precise staging paths. Focused tests:
+170 passed before final contract additions; 21 schema tests passed after them.
+Full gate passed: 5,902 pytest passed, one skipped; Ruff format/check, mypy,
+economy and diff check passed. Mutmut for
+`_classification`: 40 killed, zero survivors or message-only mutations. The
+unrelated active-cycle clock test failed in two earlier full gate runs, passed
+alone and in its file, then passed in the full suite. No live lab or deployment.
 
-1. `FusionRule.strategy` includes `FormulaStrategy.configuration: object`.
-   Layer 2 §5.3 permits `None` or an arbitrary bounded JSON object, with a
-   distinct shape per registered `formula_id`. §6.6 gives no untyped JSON
-   widget or formula-specific field schema, while choices may not depend on
-   another field. How does one `fusion_rule` schema present and initialize
-   each formula's configuration without a frontend vocabulary?
-2. The owning `WeightedQuorumStrategy.weights` is `Mapping[FactRef, float]`.
-   §6.6 `map` keys are free text; §6.2 canonical JSON has string keys. How is
-   a `FactRef`-keyed map encoded and presented? Current
-   `decode_layer2_definition` rejects non-Formula strategies, but the owning
-   `FusionRule` union and Layer 2 §5.1 still include this strategy. Clarify
-   whether `forms/schema` excludes it or how its canonical form is defined.
-3. In CA4-213's §6.6 code block, `picker`, `default`, `advanced` and
-   `required_decision` moved under `VariantPresentation`; `default` is declared
-   twice there, and `FieldPresentation` lost those four attributes. Should they
-   remain on `FieldPresentation` as in CA4-198, with only `variant`, `widget`,
-   `item_fields` and `default` on `VariantPresentation`?
-
-Spec digest: L8 §6.6 defines `FormSchema` and nested field presentations.
-CA4-212 supplies channel-row `choice_values` and index-free `item_fields`.
-CA4-213 supplies branch replacement via `variant`, `map`, fixed tuple `length`,
-and item pointer `""`; optional scalar fields stay their scalar widget.
+Spec digest: L8 §6.6 defines `FormSchema`, `FieldPresentation`, nested fields,
+variants matched by members, and choice scope; L8 §6.2 defines the canonical
+editable image. CA4-212 supplies channel-row composite choices and index-free
+`item_fields`. CA4-213 supplies variants, maps, fixed tuple length and item
+pointer `""`. CA4-214 supplies per-formula configuration dataclasses, FactRef-keyed
+mapping rows ordered by canonical key, and `VariantPresentation.match`.
 Choices derive from owner `Literal`s, core registries and active-generation
 references; HA references use filtered pickers. `physical_evidence_admission`
 is a required decision; `physical_evidence_vacancy` defaults to `required`.
 Schema is presentation only; staging validates. L8 §13 makes `forms/schema`
 an admin-only slow-path query.
 
-Exact next action: resolve all three §6.6 questions in planning, then resume
-FORM-1 with `v3-slice-start`. No deployment.
+CA4-213 and CA4-214 scenario coverage is complete; CA4-212/S7 and CA4-198
+panel scenarios remain for FORM-3. CA4-198 purpose templates remain for FORM-2.
+Exact next action: start FORM-2 in a new session with `v3-slice-start` after
+the FORM-1 DCO commit. No deployment.
 
 ## Relevant decisions and limits
 

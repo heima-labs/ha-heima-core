@@ -253,14 +253,14 @@ def test_formula_configuration_failures(configuration, code, path, params):
             (_rule("q", (_MOTION,), "x.y", HOUSE, WeightedQuorumStrategy({_DOOR: 1.0})),),
             None,
             "invalid_value",
-            "/weights",
+            "/strategy/weights/0/key",
             None,
         ),
         (
             (_rule("q", (_MOTION,), "x.y", HOUSE, WeightedQuorumStrategy({_MOTION: 0})),),
             None,
             "invalid_value",
-            "/weights",
+            "/strategy/weights/0/value",
             None,
         ),
         (

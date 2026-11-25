@@ -425,16 +425,39 @@ def _validate_strategy(
             WeightedQuorumStrategy.__post_init__(strategy)
         except StagingFailure as failure:
             raise failure.bind("layer2", "fusion_rule", rule.fusion_id) from failure
-        if any(
-            ref not in rule.inputs or not _positive_number(weight)
-            for ref, weight in strategy.weights.items()
-        ):
-            raise _rule_failure(
-                rule,
-                "invalid_value",
-                "/weights",
-                "Quorum has an unknown input or invalid weight",
+
+        def key_bytes(ref: FactRef) -> bytes:
+            where = ref.where
+            return canonical_json_bytes(
+                {
+                    "fact_type": ref.fact_type,
+                    "where": {
+                        "scope": where.scope,
+                        "room_id": where.room_id,
+                        "zone_id": where.zone_id,
+                        "room_ids": None if where.room_ids is None else sorted(where.room_ids),
+                    },
+                    "previous_cycle": ref.previous_cycle,
+                }
             )
+
+        for index, (ref, weight) in enumerate(
+            sorted(strategy.weights.items(), key=lambda item: key_bytes(item[0]))
+        ):
+            if ref not in rule.inputs:
+                raise _rule_failure(
+                    rule,
+                    "invalid_value",
+                    f"/strategy/weights/{index}/key",
+                    "Quorum has an unknown input or invalid weight",
+                )
+            if not _positive_number(weight):
+                raise _rule_failure(
+                    rule,
+                    "invalid_value",
+                    f"/strategy/weights/{index}/value",
+                    "Quorum has an unknown input or invalid weight",
+                )
         total = sum(strategy.weights.get(ref, 1.0) for ref in rule.inputs)
         if not isfinite(total):
             raise _rule_failure(

@@ -257,11 +257,24 @@ def _commands(monkeypatch, stored_composition=None, active_composition=None, sto
         "heima/v3/objects/list",
         "heima/v3/objects/get",
         "heima/v3/reactions/descriptors",
+        "heima/v3/forms/schema",
         "heima/v3/suggestions/list",
         "heima/v3/suggestions/dismiss",
         "heima/v3/suggestions/restore",
     }
     return {name: handler for name, (_, handler) in api.commands.items()}, hass
+
+
+@pytest.mark.spec("CA4-198/S13")
+def test_form_schema_is_admin_only_and_works_before_first_start(monkeypatch):
+    commands, hass = _commands(monkeypatch)
+    non_admin = _Connection(admin=False)
+    commands["heima/v3/forms/schema"](hass, non_admin, {"id": 61, "object_kind": "room"})
+    assert non_admin.errors[0][1] == "unauthorized"
+    admin = _Connection()
+    commands["heima/v3/forms/schema"](hass, admin, {"id": 62, "object_kind": "room"})
+    assert admin.results[0][1]["object_kind"] == "room"
+    assert admin.results[0][1]["fields"]
 
 
 def test_first_start_object_queries_return_null_generation(monkeypatch):

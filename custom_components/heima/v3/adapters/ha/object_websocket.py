@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Mapping
+from dataclasses import asdict
 from importlib import import_module
 from typing import Protocol, TypedDict, cast
 
@@ -12,6 +13,8 @@ from ...runtime.configuration_suggestions import (
     SuggestionSource,
     compute_configuration_suggestions,
 )
+from ...runtime.form_schema import SchemaReferences, form_schema
+from ...runtime.fusion_staging import FactRef
 from ...runtime.layer2_definition_json import encode_layer2_definition
 from ...runtime.layer5_definition_json import encode_layer5_definition
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
@@ -256,6 +259,51 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             },
         )
 
+    def get_form_schema(_hass: object, connection: _Connection, message: _ListMessage) -> None:
+        kind = message["object_kind"]
+        if kind not in {
+            "room",
+            "opening",
+            "zone",
+            "zone_role_binding",
+            "person",
+            "sensor",
+            "fusion_rule",
+            "actuator",
+            "guard_profile",
+            "declared_context_source",
+            "guest_stay_defaults",
+        }:
+            connection.send_error(message["id"], "invalid_format", "Unknown form kind")
+            return
+        active = runtime.active_composition
+        if runtime.stored_composition is not None and active is None:
+            connection.send_error(
+                message["id"], "not_ready", "Committed configuration has not been restaged"
+            )
+            return
+        refs = SchemaReferences()
+        if active is not None:
+            registry = active.registry
+            refs = SchemaReferences(
+                tuple(sorted(registry.rooms.by_id)),
+                tuple(sorted(registry.zones.by_id)),
+                tuple(sorted(registry.topology.by_opening_id)),
+                tuple(
+                    sorted(
+                        {
+                            *(sensor.fact_type for sensor in registry.sensors.sensors),
+                            *(rule.produces for rule in registry.fusions.rules),
+                        }
+                    )
+                ),
+                tuple(
+                    FactRef(claim.fact_type, claim.where)
+                    for claim in registry.producers.state_claims
+                ),
+            )
+        connection.send_result(message["id"], asdict(form_schema(kind, refs)))
+
     async def set_dismissal(
         connection: _Connection,
         message: dict[str, object],
@@ -307,6 +355,12 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         hass,
         websocket_api.websocket_command({"type": "heima/v3/reactions/descriptors"})(
             websocket_api.require_admin(reaction_descriptors)
+        ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        websocket_api.websocket_command({"type": "heima/v3/forms/schema", "object_kind": str})(
+            websocket_api.require_admin(get_form_schema)
         ),
     )
     websocket_api.async_register_command(

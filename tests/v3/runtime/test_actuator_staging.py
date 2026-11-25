@@ -125,6 +125,7 @@ def test_live_ha_fallback_name_does_not_constrain_explicit_names():
     assert len(candidate.by_id) == 2
 
 
+@pytest.mark.spec("CA4-212/S5")
 def test_channel_requires_compatible_core_binding_and_channel_hold_scope():
     with pytest.raises(ValueError, match="compatible core binding"):
         _stage(_actuator(), bindings=())

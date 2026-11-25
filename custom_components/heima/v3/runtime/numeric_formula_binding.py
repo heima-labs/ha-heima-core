@@ -240,6 +240,7 @@ def register_core_numeric_formulas(registry: CoreFormulaRegistry) -> None:
             declare_numeric_difference_output,
             validate_numeric_difference,
             compute_numeric_difference,
+            configuration_type=DifferenceConfiguration,
         )
     )
     registry.register(
@@ -252,5 +253,6 @@ def register_core_numeric_formulas(registry: CoreFormulaRegistry) -> None:
             declare_numeric_hysteresis_output,
             validate_numeric_hysteresis,
             compute_numeric_hysteresis,
+            configuration_type=HysteresisConfiguration,
         )
     )

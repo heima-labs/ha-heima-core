@@ -662,6 +662,7 @@ def test_duplicate_output_id_missing_input_and_cycles_rejected():
         )
 
 
+@pytest.mark.spec("CA4-214/S4")
 def test_strategy_arity_weight_and_location_gates():
     with pytest.raises(ValueError, match="same-location"):
         _stage(
@@ -683,7 +684,7 @@ def test_strategy_arity_weight_and_location_gates():
                 UnanimityStrategy(2),
             )
         )
-    with pytest.raises(ValueError, match="unknown input or invalid weight"):
+    with pytest.raises(StagingFailure, match="unknown input or invalid weight") as error:
         _stage(
             _rule(
                 "a",
@@ -693,6 +694,7 @@ def test_strategy_arity_weight_and_location_gates():
                 WeightedQuorumStrategy({FactRef("door.open", BED): 2.0}),
             )
         )
+    assert error.value.field_path == "/strategy/weights/0/key"
     with pytest.raises(ValueError, match="threshold"):
         _stage(
             _rule(
