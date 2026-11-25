@@ -1,5 +1,5 @@
 // node_modules/@lit/reactive-element/css-tag.js
-var L = globalThis, W = L.ShadowRoot && (L.ShadyCSS === void 0 || L.ShadyCSS.nativeShadow) && "adoptedStyleSheets" in Document.prototype && "replace" in CSSStyleSheet.prototype, ie = Symbol(), De = /* @__PURE__ */ new WeakMap(), P = class {
+var L = globalThis, W = L.ShadowRoot && (L.ShadyCSS === void 0 || L.ShadyCSS.nativeShadow) && "adoptedStyleSheets" in Document.prototype && "replace" in CSSStyleSheet.prototype, ie = Symbol(), Pe = /* @__PURE__ */ new WeakMap(), I = class {
   constructor(e, t, i) {
     if (this._$cssResult$ = !0, i !== ie) throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");
     this.cssText = e, this.t = t;
@@ -8,21 +8,21 @@ var L = globalThis, W = L.ShadowRoot && (L.ShadyCSS === void 0 || L.ShadyCSS.nat
     let e = this.o, t = this.t;
     if (W && e === void 0) {
       let i = t !== void 0 && t.length === 1;
-      i && (e = De.get(t)), e === void 0 && ((this.o = e = new CSSStyleSheet()).replaceSync(this.cssText), i && De.set(t, e));
+      i && (e = Pe.get(t)), e === void 0 && ((this.o = e = new CSSStyleSheet()).replaceSync(this.cssText), i && Pe.set(t, e));
     }
     return e;
   }
   toString() {
     return this.cssText;
   }
-}, Oe = (n) => new P(typeof n == "string" ? n : n + "", void 0, ie), ne = (n, ...e) => {
+}, qe = (n) => new I(typeof n == "string" ? n : n + "", void 0, ie), ne = (n, ...e) => {
   let t = n.length === 1 ? n[0] : e.reduce((i, o, a) => i + ((r) => {
     if (r._$cssResult$ === !0) return r.cssText;
     if (typeof r == "number") return r;
     throw Error("Value passed to 'css' function must be a 'css' function result: " + r + ". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.");
   })(o) + n[a + 1], n[0]);
-  return new P(t, n, ie);
-}, qe = (n, e) => {
+  return new I(t, n, ie);
+}, Oe = (n, e) => {
   if (W) n.adoptedStyleSheets = e.map((t) => t instanceof CSSStyleSheet ? t : t.styleSheet);
   else for (let t of e) {
     let i = document.createElement("style"), o = L.litNonce;
@@ -31,11 +31,11 @@ var L = globalThis, W = L.ShadowRoot && (L.ShadyCSS === void 0 || L.ShadyCSS.nat
 }, oe = W ? (n) => n : (n) => n instanceof CSSStyleSheet ? ((e) => {
   let t = "";
   for (let i of e.cssRules) t += i.cssText;
-  return Oe(t);
+  return qe(t);
 })(n) : n;
 
 // node_modules/@lit/reactive-element/reactive-element.js
-var { is: Rt, defineProperty: It, getOwnPropertyDescriptor: Pt, getOwnPropertyNames: Dt, getOwnPropertySymbols: Ot, getPrototypeOf: qt } = Object, B = globalThis, He = B.trustedTypes, Ht = He ? He.emptyScript : "", Ut = B.reactiveElementPolyfillSupport, D = (n, e) => n, ae = { toAttribute(n, e) {
+var { is: Rt, defineProperty: Dt, getOwnPropertyDescriptor: It, getOwnPropertyNames: Pt, getOwnPropertySymbols: qt, getPrototypeOf: Ot } = Object, B = globalThis, He = B.trustedTypes, Ht = He ? He.emptyScript : "", Ut = B.reactiveElementPolyfillSupport, P = (n, e) => n, ae = { toAttribute(n, e) {
   switch (e) {
     case Boolean:
       n = n ? Ht : null;
@@ -75,11 +75,11 @@ var v = class extends HTMLElement {
   static createProperty(e, t = Ue) {
     if (t.state && (t.attribute = !1), this._$Ei(), this.prototype.hasOwnProperty(e) && ((t = Object.create(t)).wrapped = !0), this.elementProperties.set(e, t), !t.noAccessor) {
       let i = Symbol(), o = this.getPropertyDescriptor(e, i, t);
-      o !== void 0 && It(this.prototype, e, o);
+      o !== void 0 && Dt(this.prototype, e, o);
     }
   }
   static getPropertyDescriptor(e, t, i) {
-    let { get: o, set: a } = Pt(this.prototype, e) ?? { get() {
+    let { get: o, set: a } = It(this.prototype, e) ?? { get() {
       return this[t];
     }, set(r) {
       this[t] = r;
@@ -93,14 +93,14 @@ var v = class extends HTMLElement {
     return this.elementProperties.get(e) ?? Ue;
   }
   static _$Ei() {
-    if (this.hasOwnProperty(D("elementProperties"))) return;
-    let e = qt(this);
+    if (this.hasOwnProperty(P("elementProperties"))) return;
+    let e = Ot(this);
     e.finalize(), e.l !== void 0 && (this.l = [...e.l]), this.elementProperties = new Map(e.elementProperties);
   }
   static finalize() {
-    if (this.hasOwnProperty(D("finalized"))) return;
-    if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(D("properties"))) {
-      let t = this.properties, i = [...Dt(t), ...Ot(t)];
+    if (this.hasOwnProperty(P("finalized"))) return;
+    if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(P("properties"))) {
+      let t = this.properties, i = [...Pt(t), ...qt(t)];
       for (let o of i) this.createProperty(o, t[o]);
     }
     let e = this[Symbol.metadata];
@@ -146,7 +146,7 @@ var v = class extends HTMLElement {
   }
   createRenderRoot() {
     let e = this.shadowRoot ?? this.attachShadow(this.constructor.shadowRootOptions);
-    return qe(e, this.constructor.elementStyles), e;
+    return Oe(e, this.constructor.elementStyles), e;
   }
   connectedCallback() {
     this.renderRoot ??= this.createRenderRoot(), this.enableUpdating(!0), this._$EO?.forEach((e) => e.hostConnected?.());
@@ -245,21 +245,21 @@ var v = class extends HTMLElement {
   firstUpdated(e) {
   }
 };
-v.elementStyles = [], v.shadowRootOptions = { mode: "open" }, v[D("elementProperties")] = /* @__PURE__ */ new Map(), v[D("finalized")] = /* @__PURE__ */ new Map(), Ut?.({ ReactiveElement: v }), (B.reactiveElementVersions ??= []).push("2.1.2");
+v.elementStyles = [], v.shadowRootOptions = { mode: "open" }, v[P("elementProperties")] = /* @__PURE__ */ new Map(), v[P("finalized")] = /* @__PURE__ */ new Map(), Ut?.({ ReactiveElement: v }), (B.reactiveElementVersions ??= []).push("2.1.2");
 
 // node_modules/lit-html/lit-html.js
-var ue = globalThis, Ne = (n) => n, V = ue.trustedTypes, Fe = V ? V.createPolicy("lit-html", { createHTML: (n) => n }) : void 0, Ge = "$lit$", b = `lit$${Math.random().toFixed(9).slice(2)}$`, Qe = "?" + b, Tt = `<${Qe}>`, A = document, q = () => A.createComment(""), H = (n) => n === null || typeof n != "object" && typeof n != "function", he = Array.isArray, Nt = (n) => he(n) || typeof n?.[Symbol.iterator] == "function", re = `[ \t\n\f\r]`, O = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, Me = /-->/g, Le = />/g, k = RegExp(`>|${re}(?:([^\\s"'>=/]+)(${re}*=${re}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), We = /'/g, Be = /"/g, Ke = /^(?:script|style|textarea|title)$/i, pe = (n) => (e, ...t) => ({ _$litType$: n, strings: e, values: t }), l = pe(1), oi = pe(2), ai = pe(3), x = Symbol.for("lit-noChange"), m = Symbol.for("lit-nothing"), Ve = /* @__PURE__ */ new WeakMap(), S = A.createTreeWalker(A, 129);
+var ue = globalThis, Ne = (n) => n, V = ue.trustedTypes, Fe = V ? V.createPolicy("lit-html", { createHTML: (n) => n }) : void 0, Ge = "$lit$", b = `lit$${Math.random().toFixed(9).slice(2)}$`, Qe = "?" + b, Tt = `<${Qe}>`, A = document, O = () => A.createComment(""), H = (n) => n === null || typeof n != "object" && typeof n != "function", he = Array.isArray, Nt = (n) => he(n) || typeof n?.[Symbol.iterator] == "function", re = `[ \t\n\f\r]`, q = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, Me = /-->/g, Le = />/g, k = RegExp(`>|${re}(?:([^\\s"'>=/]+)(${re}*=${re}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), We = /'/g, Be = /"/g, Ke = /^(?:script|style|textarea|title)$/i, pe = (n) => (e, ...t) => ({ _$litType$: n, strings: e, values: t }), l = pe(1), oi = pe(2), ai = pe(3), x = Symbol.for("lit-noChange"), m = Symbol.for("lit-nothing"), Ve = /* @__PURE__ */ new WeakMap(), S = A.createTreeWalker(A, 129);
 function Je(n, e) {
   if (!he(n) || !n.hasOwnProperty("raw")) throw Error("invalid template strings array");
   return Fe !== void 0 ? Fe.createHTML(e) : e;
 }
 var Ft = (n, e) => {
-  let t = n.length - 1, i = [], o, a = e === 2 ? "<svg>" : e === 3 ? "<math>" : "", r = O;
+  let t = n.length - 1, i = [], o, a = e === 2 ? "<svg>" : e === 3 ? "<math>" : "", r = q;
   for (let s = 0; s < t; s++) {
     let c = n[s], d, u, _ = -1, h = 0;
-    for (; h < c.length && (r.lastIndex = h, u = r.exec(c), u !== null); ) h = r.lastIndex, r === O ? u[1] === "!--" ? r = Me : u[1] !== void 0 ? r = Le : u[2] !== void 0 ? (Ke.test(u[2]) && (o = RegExp("</" + u[2], "g")), r = k) : u[3] !== void 0 && (r = k) : r === k ? u[0] === ">" ? (r = o ?? O, _ = -1) : u[1] === void 0 ? _ = -2 : (_ = r.lastIndex - u[2].length, d = u[1], r = u[3] === void 0 ? k : u[3] === '"' ? Be : We) : r === Be || r === We ? r = k : r === Me || r === Le ? r = O : (r = k, o = void 0);
+    for (; h < c.length && (r.lastIndex = h, u = r.exec(c), u !== null); ) h = r.lastIndex, r === q ? u[1] === "!--" ? r = Me : u[1] !== void 0 ? r = Le : u[2] !== void 0 ? (Ke.test(u[2]) && (o = RegExp("</" + u[2], "g")), r = k) : u[3] !== void 0 && (r = k) : r === k ? u[0] === ">" ? (r = o ?? q, _ = -1) : u[1] === void 0 ? _ = -2 : (_ = r.lastIndex - u[2].length, d = u[1], r = u[3] === void 0 ? k : u[3] === '"' ? Be : We) : r === Be || r === We ? r = k : r === Me || r === Le ? r = q : (r = k, o = void 0);
     let p = r === k && n[s + 1].startsWith("/>") ? " " : "";
-    a += r === O ? c + Tt : _ >= 0 ? (i.push(d), c.slice(0, _) + Ge + c.slice(_) + b + p) : c + b + (_ === -2 ? s : p);
+    a += r === q ? c + Tt : _ >= 0 ? (i.push(d), c.slice(0, _) + Ge + c.slice(_) + b + p) : c + b + (_ === -2 ? s : p);
   }
   return [Je(n, a + (n[t] || "<?>") + (e === 2 ? "</svg>" : e === 3 ? "</math>" : "")), i];
 }, U = class n {
@@ -281,8 +281,8 @@ var Ft = (n, e) => {
           let _ = o.textContent.split(b), h = _.length - 1;
           if (h > 0) {
             o.textContent = V ? V.emptyScript : "";
-            for (let p = 0; p < h; p++) o.append(_[p], q()), S.nextNode(), c.push({ type: 2, index: ++a });
-            o.append(_[h], q());
+            for (let p = 0; p < h; p++) o.append(_[p], O()), S.nextNode(), c.push({ type: 2, index: ++a });
+            o.append(_[h], O());
           }
         }
       } else if (o.nodeType === 8) if (o.data === Qe) c.push({ type: 2, index: a });
@@ -374,7 +374,7 @@ var se = class {
   k(e) {
     he(this._$AH) || (this._$AH = [], this._$AR());
     let t = this._$AH, i, o = 0;
-    for (let a of e) o === t.length ? t.push(i = new n(this.O(q()), this.O(q()), this, this.options)) : i = t[o], i._$AI(a), o++;
+    for (let a of e) o === t.length ? t.push(i = new n(this.O(O()), this.O(O()), this, this.options)) : i = t[o], i._$AI(a), o++;
     o < t.length && (this._$AR(i && i._$AB.nextSibling, o), t.length = o);
   }
   _$AR(e = this._$AA.nextSibling, t) {
@@ -451,7 +451,7 @@ var Ze = (n, e, t) => {
   let i = t?.renderBefore ?? e, o = i._$litPart$;
   if (o === void 0) {
     let a = t?.renderBefore ?? null;
-    i._$litPart$ = o = new T(e.insertBefore(q(), a), a, void 0, t ?? {});
+    i._$litPart$ = o = new T(e.insertBefore(O(), a), a, void 0, t ?? {});
   }
   return o._$AI(n), o;
 };
@@ -2116,7 +2116,7 @@ function Ct(n, e) {
 }
 
 // frontend/src/panel.js
-var Xt = { en: G, it: Ye }, Re = "HEIMA_BUNDLE_ID:8b201940fc5735c3".slice(16), zt = {
+var Xt = { en: G, it: Ye }, Re = "HEIMA_BUNDLE_ID:75dcdc853c878290".slice(16), zt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -2143,7 +2143,7 @@ var Xt = { en: G, it: Ye }, Re = "HEIMA_BUNDLE_ID:8b201940fc5735c3".slice(16), z
     "kind.window": "Finestra",
     "kind.stability": "Stabilit\xE0"
   }
-}, Ie = class extends y {
+}, De = class extends y {
   static properties = {
     hass: { attribute: !1 },
     _session: { state: !0 },
@@ -2332,7 +2332,13 @@ var Xt = { en: G, it: Ye }, Re = "HEIMA_BUNDLE_ID:8b201940fc5735c3".slice(16), z
       descriptor: t,
       schema: o,
       templateChoice: o?.templates?.length ? "" : null
-    }, this._errors = [], this._validationUnavailable = !1);
+    }, this._errors = [], this._validationUnavailable = !1, this._revealDraft());
+  }
+  _revealDraft() {
+    this.isConnected && this.updateComplete.then(() => {
+      let e = this.renderRoot.querySelector("aside");
+      e.scrollIntoView({ block: "start" }), e.querySelector("input, select, textarea, ha-entity-picker, ha-area-picker, ha-device-picker, ha-generic-picker, button")?.focus();
+    });
   }
   _startSuggestion(e) {
     let t = Ce(e), i = null;
@@ -2351,7 +2357,7 @@ var Xt = { en: G, it: Ye }, Re = "HEIMA_BUNDLE_ID:8b201940fc5735c3".slice(16), z
       questionAnswer: e.question ? "" : null,
       suggestion: e,
       schema: this._formSchemas[e.object_kind]
-    }, this._errors = [], this._validationUnavailable = !1;
+    }, this._errors = [], this._validationUnavailable = !1, this._revealDraft();
   }
   _toggleSuggestion(e, t) {
     let i = `${e.key.source}\0${e.key.source_id}`, o = new Set(this._suggestionSelection);
@@ -2542,7 +2548,7 @@ var Xt = { en: G, it: Ye }, Re = "HEIMA_BUNDLE_ID:8b201940fc5735c3".slice(16), z
       descriptor: t,
       current: e,
       schema: this._formSchemas[e.object_kind]
-    }, this._errors = [], this._validationUnavailable = !1);
+    }, this._errors = [], this._validationUnavailable = !1, this._revealDraft());
   }
   _setId(e) {
     let t = structuredClone(this._draft.payload);
@@ -2667,7 +2673,7 @@ var Xt = { en: G, it: Ye }, Re = "HEIMA_BUNDLE_ID:8b201940fc5735c3".slice(16), z
       id: e.object_id,
       payload: structuredClone(e.payload),
       descriptor: t
-    }, this._discardEdit(e);
+    }, this._discardEdit(e), this._revealDraft();
   }
   async _previewChanges() {
     if (!(!this._edits.length || this._busyChange)) {
@@ -2845,10 +2851,10 @@ var Xt = { en: G, it: Ye }, Re = "HEIMA_BUNDLE_ID:8b201940fc5735c3".slice(16), z
     if (e.widget === "list") {
       let p = Array.isArray(u) ? u : [], f = e.length !== null && e.length !== void 0;
       return l`<fieldset><legend>${_}</legend>${this._renderErrors(s)}
-        ${p.map((I, M) => {
-        let Pe = `${s}/${M}`;
-        return l`<div class="array-item">${this._renderErrors(Pe)}
-            ${this._renderSchemaFields(e.item_fields || [], I, Pe, !1, c)}
+        ${p.map((D, M) => {
+        let Ie = `${s}/${M}`;
+        return l`<div class="array-item">${this._renderErrors(Ie)}
+            ${this._renderSchemaFields(e.item_fields || [], D, Ie, !1, c)}
             ${!h && !f ? l`<button @click=${() => this._removeSchemaItem(s, M)}>${this._t("remove_item")}</button>` : ""}
           </div>`;
       })}
@@ -2857,10 +2863,10 @@ var Xt = { en: G, it: Ye }, Re = "HEIMA_BUNDLE_ID:8b201940fc5735c3".slice(16), z
     }
     if (e.widget === "map") return l`<fieldset><legend>${_}</legend>${this._renderErrors(s)}
       ${Object.entries(u || {}).map(([p, f]) => {
-      let I = `${s}/${p.replaceAll("~", "~0").replaceAll("/", "~1")}`;
+      let D = `${s}/${p.replaceAll("~", "~0").replaceAll("/", "~1")}`;
       return l`<div class="array-item"><input aria-label=${this._t("map_key")}
           .value=${p} ?readonly=${h} @change=${(M) => this._renameMapKey(s, p, M.target.value)}>
-          ${this._renderSchemaFields(e.item_fields || [], f, I, !1, c, !0)}
+          ${this._renderSchemaFields(e.item_fields || [], f, D, !1, c, !0)}
           ${h ? "" : l`<button @click=${() => this._removeMapItem(s, p)}>${this._t("remove_item")}</button>`}</div>`;
     })}
       ${h ? "" : l`<button @click=${() => this._addMapItem(s, e.item_fields || [])}>${this._t("add_item")}</button>`}
@@ -2871,7 +2877,7 @@ var Xt = { en: G, it: Ye }, Re = "HEIMA_BUNDLE_ID:8b201940fc5735c3".slice(16), z
         <select aria-label=${_} .value=${p?.variant || ""} ?disabled=${h}
           @change=${(f) => this._replaceSchemaValue(
         s,
-        e.variants.find((I) => I.variant === f.target.value)?.default ?? null
+        e.variants.find((D) => D.variant === f.target.value)?.default ?? null
       )}>
           <option value="">${this._t("choose_variant")}</option>${(e.variants || []).map((f) => l`
             <option value=${f.variant} ?selected=${p?.variant === f.variant}>
@@ -3373,7 +3379,7 @@ var Xt = { en: G, it: Ye }, Re = "HEIMA_BUNDLE_ID:8b201940fc5735c3".slice(16), z
     .layout { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:16px; align-items:start; }
     main, aside { min-width:0; }
     aside, .empty, .object-list, .change-set, .suggestions { background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:12px; padding:16px; }
-    aside { max-height:calc(100vh - 180px); overflow:auto; }
+    aside { position:sticky; top:0; max-height:100vh; overflow:auto; }
     .object-list { margin-bottom:14px; } .object-list button { margin:0 6px 6px 0; }
     .suggestions { margin-bottom:14px; } .suggestion-group { border-top:1px solid var(--divider-color); padding:10px 0; }
     .suggestion { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
@@ -3413,10 +3419,10 @@ var Xt = { en: G, it: Ye }, Re = "HEIMA_BUNDLE_ID:8b201940fc5735c3".slice(16), z
     .preview section { padding:10px; border:1px solid var(--divider-color); border-radius:8px; overflow-wrap:anywhere; }
     .preview ul { padding-left:20px; }
     .saved-definition { white-space:pre-wrap; }
-    @media(max-width:899px) { .layout, .preview { grid-template-columns:1fr; } aside { max-height:none; } }
+    @media(max-width:899px) { .layout, .preview { grid-template-columns:1fr; } aside { position:static; max-height:none; } }
   `;
 };
-customElements.define("heima-v3-panel", Ie);
+customElements.define("heima-v3-panel", De);
 /*! Bundled license information:
 
 @lit/reactive-element/css-tag.js:

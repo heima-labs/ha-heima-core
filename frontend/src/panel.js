@@ -339,6 +339,16 @@ class HeimaV3Panel extends LitElement {
       templateChoice: schema?.templates?.length ? '' : null};
     this._errors = [];
     this._validationUnavailable = false;
+    this._revealDraft();
+  }
+
+  _revealDraft() {
+    if (!this.isConnected) return;
+    this.updateComplete.then(() => {
+      const inspector = this.renderRoot.querySelector('aside');
+      inspector.scrollIntoView({block: 'start'});
+      inspector.querySelector('input, select, textarea, ha-entity-picker, ha-area-picker, ha-device-picker, ha-generic-picker, button')?.focus();
+    });
   }
 
   _startSuggestion(suggestion) {
@@ -359,6 +369,7 @@ class HeimaV3Panel extends LitElement {
       schema: this._formSchemas[suggestion.object_kind]};
     this._errors = [];
     this._validationUnavailable = false;
+    this._revealDraft();
   }
 
   _toggleSuggestion(suggestion, checked) {
@@ -543,6 +554,7 @@ class HeimaV3Panel extends LitElement {
       descriptor, current, schema: this._formSchemas[current.object_kind]};
     this._errors = [];
     this._validationUnavailable = false;
+    this._revealDraft();
   }
 
   _setId(event) {
@@ -701,6 +713,7 @@ class HeimaV3Panel extends LitElement {
     this._draft = {kind: edit.object_kind, id: edit.object_id,
       payload: structuredClone(edit.payload), descriptor};
     this._discardEdit(edit);
+    this._revealDraft();
   }
 
   async _previewChanges() {
@@ -1546,7 +1559,7 @@ class HeimaV3Panel extends LitElement {
     .layout { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:16px; align-items:start; }
     main, aside { min-width:0; }
     aside, .empty, .object-list, .change-set, .suggestions { background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:12px; padding:16px; }
-    aside { max-height:calc(100vh - 180px); overflow:auto; }
+    aside { position:sticky; top:0; max-height:100vh; overflow:auto; }
     .object-list { margin-bottom:14px; } .object-list button { margin:0 6px 6px 0; }
     .suggestions { margin-bottom:14px; } .suggestion-group { border-top:1px solid var(--divider-color); padding:10px 0; }
     .suggestion { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
@@ -1586,7 +1599,7 @@ class HeimaV3Panel extends LitElement {
     .preview section { padding:10px; border:1px solid var(--divider-color); border-radius:8px; overflow-wrap:anywhere; }
     .preview ul { padding-left:20px; }
     .saved-definition { white-space:pre-wrap; }
-    @media(max-width:899px) { .layout, .preview { grid-template-columns:1fr; } aside { max-height:none; } }
+    @media(max-width:899px) { .layout, .preview { grid-template-columns:1fr; } aside { position:static; max-height:none; } }
   `;
 }
 customElements.define('heima-v3-panel', HeimaV3Panel);

@@ -181,6 +181,22 @@ test('prefilled dynamic choices mark their option selected', () => {
   assert.ok(selectedOption(panel._renderInspector(), 'test'));
 });
 
+test('starting a suggestion brings the inspector and first control into view', async () => {
+  const panel = panelWith({});
+  const calls = [];
+  const control = {focus: () => calls.push('focus')};
+  const inspector = {scrollIntoView: options => calls.push(options),
+    querySelector: () => control};
+  panel.renderRoot = {querySelector: selector => selector === 'aside' ? inspector : null};
+  panel.isConnected = true;
+  Object.defineProperty(panel, 'updateComplete', {value: Promise.resolve()});
+  panel._formSchemas = {};
+  panel._startSuggestion({object_kind: 'room', definition: {room_id: 'living'},
+    required_decisions: []});
+  await panel.updateComplete;
+  assert.deepEqual(calls, [{block: 'start'}, 'focus']);
+});
+
 test('CA4-198/S1-S3: template choice filters entity and applies backend prefill', async () => {
   const panel = panelWith({});
   panel._formSchemas = {sensor: {object_kind: 'sensor', fields: [], templates: [{
