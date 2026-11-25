@@ -363,6 +363,32 @@ disponibile".
   `("calendar",)` binds `["calendar"]`.
 - Gate: `npm test`; `npm run build`; `bash scripts/v3_gates.sh`.
 
+### FIX-D2-7 — readable edit forms: one label per field, optional fields in Advanced (Sol Medium + panel MT luna)
+
+Spec: L8 §6.6 "Advanced fields" (a field with a default is advanced unless it is a required
+decision; `unit_contract`, an optional field without a declared default, is an example), §6.2
+(an absent optional value is `null`), "Variants", "Maps and fixed tuples". Origin: home trial
+2026-11-25, edit form of Sensor `presenza_cucina`: labels repeated two or three times and
+optional technical fields in the main section.
+
+- MT1 `runtime/form_schema.py::_classification` (`:404-417`): a nullable field without a declared
+  default has the default `null`, so it is `advanced` unless it is a required decision
+  (`advanced = has_default or nullable or name in _ADVANCED`). `physical_evidence_admission`
+  stays a required decision, outside Advanced. Run mutmut on `_classification` (C-08, as FORM-1).
+- MT2 Panel: a field named in the draft's `requiredDecisions` (suggestion, template or batch
+  draft, e.g. Actuator `/hold_duration`, Sensor `/where`) is rendered outside Advanced even when
+  the schema marks it `advanced`.
+- MT3 Panel, one label per field (`frontend/src/panel.js`, `_renderSchemaField`, variant branch
+  `:962`): the variant fieldset's legend carries the label; the variant select carries no
+  repeated label (use `aria-label`); the selected variant's scalar control carries none either. A
+  map value (the `""` item) shows only the key input, the variant select (if any) and the value,
+  without its own legend. Labels of nested object fields stay (`field.<name>` of each member).
+- Tests: pytest for MT1 (e.g. Sensor `/max_source_age`, `/numeric_bounds`, `/unit`,
+  `/related_opening_id`, Actuator `/hold_duration` are advanced; `/physical_evidence_admission`
+  is not); Node for MT2 (a required-decision path inside Advanced renders in the main section)
+  and MT3 (Sensor `/binding` and one `/interpretation/mapping` value render their label once).
+- Gate: `bash scripts/v3_gates.sh CA4-198`; `npm test`; `npm run build`.
+
 ### FIX-D2-6 — the opened form is out of view (Luna High; panel only)
 
 Origin: home trial 2026-11-25: in a long Devices list, "Accetta" opens the form in the inspector
