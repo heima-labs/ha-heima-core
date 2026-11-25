@@ -11,6 +11,7 @@ import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId, adoptableReactionIds} from './change-set.js';
 import {requiredDispositions, immediateCommand, canPromote, canRevoke, modeTone} from './governance.js';
 import {setupStep, setupSections} from './setup.js';
+import {suggestionGroups, suggestionPayload, requiredDecision, actuatorBatchEdits} from './suggestions.js';
 import {avatarImages, avatarAlt} from './avatar.js';
 
 const translations = {en, it};
@@ -34,6 +35,9 @@ class HeimaV3Panel extends LitElement {
     _reachable: {state: true},
     _address: {state: true},
     _items: {state: true},
+    _suggestions: {state: true},
+    _showDismissed: {state: true},
+    _suggestionSelection: {state: true},
     _selected: {state: true},
     _renameName: {state: true},
     _draft: {state: true},
@@ -66,6 +70,9 @@ class HeimaV3Panel extends LitElement {
     this._address = parseAddress(window.location.href);
     this._loading = false;
     this._items = {};
+    this._suggestions = [];
+    this._showDismissed = false;
+    this._suggestionSelection = [];
     this._reactionItems = [];
     this._selected = null;
     this._renameName = '';
@@ -249,11 +256,14 @@ class HeimaV3Panel extends LitElement {
   }
 
   async _loadObjects() {
+    this._suggestionSelection = [];
+    this._suggestions = [];
     const roles = this._session?.roles || [];
     const kinds = formKinds[this._address.section];
     if (!this.hass || !roles.includes('administrator') || !kinds) {
       ++this._loadSerial;
       this._selected = null;
+      this._suggestions = [];
       return;
     }
     const serial = ++this._loadSerial;
@@ -262,12 +272,16 @@ class HeimaV3Panel extends LitElement {
     try {
       const responses = await Promise.all(kinds.map(object_kind =>
         this.hass.callWS({type: 'heima/v3/objects/list', object_kind})));
+      const suggestions = await this.hass.callWS({type: 'heima/v3/suggestions/list',
+        show_dismissed: this._showDismissed});
       const descriptors = this._address.section === 'automations'
         ? (await this.hass.callWS({type: 'heima/v3/reactions/descriptors'})).descriptors : [];
       if (serial !== this._loadSerial) return;
       const generation = commonGeneration(responses);
+      if (suggestions.composed_generation_id !== generation) throw new Error('Stale suggestion query');
       if (!this._edits.length) this._baseGeneration = generation;
       this._items = Object.fromEntries(kinds.map((kind, index) => [kind, responses[index].objects]));
+      this._suggestions = suggestions.suggestions;
       this._descriptors = descriptors;
       this._selected = null;
       if (this._address.id) {
@@ -292,6 +306,147 @@ class HeimaV3Panel extends LitElement {
     this._draft = {kind, id: '', payload, descriptor};
     this._errors = [];
     this._validationUnavailable = false;
+  }
+
+  _startSuggestion(suggestion) {
+    const payload = suggestionPayload(suggestion);
+    let current = null;
+    if (suggestion.operation === 'replace') {
+      const objectId = suggestion.definition.ha_person_id;
+      const listed = (this._items.person || []).find(item => item.object_id === objectId);
+      if (!listed) return;
+      current = {...listed, fingerprint: suggestion.expected_fingerprint};
+    }
+    this._draft = {kind: suggestion.object_kind, id: '', payload, current,
+      requiredDecisions: suggestion.object_kind === 'actuator'
+        ? [...new Set([...(suggestion.required_decisions || []), '/hold_duration'])]
+        : suggestion.required_decisions || [], question: suggestion.question
+        ? `actuator_question.${suggestion.template_id?.split('.').at(-1)}` : null,
+      questionAnswer: suggestion.question ? '' : null, suggestion};
+    this._errors = [];
+    this._validationUnavailable = false;
+  }
+
+  _toggleSuggestion(suggestion, checked) {
+    const key = `${suggestion.key.source}\0${suggestion.key.source_id}`;
+    const selected = new Set(this._suggestionSelection);
+    if (checked) selected.add(key); else selected.delete(key);
+    this._suggestionSelection = [...selected];
+  }
+
+  _isSuggestionStaged(suggestion) {
+    const ids = {room: 'room_id', zone: 'zone_id', sensor: 'sensor_id',
+      actuator: 'actuator_id', person: 'ha_person_id'};
+    const objectId = suggestion.definition[ids[suggestion.object_kind]];
+    return this._edits.some(edit => edit.object_kind === suggestion.object_kind &&
+      edit.object_id === objectId);
+  }
+
+  _startSuggestionQueue(suggestions) {
+    const [first, ...queue] = suggestions;
+    this._startSuggestion(first);
+    if (this._draft) this._draft = {...this._draft, suggestionQueue: queue};
+  }
+
+  async _dismissSuggestion(suggestion, restore = false) {
+    try {
+      await this.hass.callWS({type: `heima/v3/suggestions/${restore ? 'restore' : 'dismiss'}`,
+        key: suggestion.key, operation_id: crypto.randomUUID()});
+      await this._loadObjects();
+    } catch { this._dataError = true; }
+  }
+
+  _renderSuggestions(section) {
+    const groups = suggestionGroups(this._suggestions, section);
+    if (!['house', 'devices', 'people'].includes(section)) return '';
+    return html`<section class="suggestions"><h3>${this._t('suggestions')}</h3>
+      <label class="suggestion-toggle"><input type="checkbox" .checked=${this._showDismissed}
+        @change=${event => { this._showDismissed = event.target.checked; this._loadObjects(); }}>
+        ${this._t('show_dismissed')}</label>
+      ${groups.length ? groups.map(group => html`<article class="suggestion-group">
+        ${group.key.startsWith('room:') ? html`<h4>${this._t('suggested_room',
+          {id: group.key.split(':')[1]})}</h4>` : group.key.startsWith('device:')
+          ? html`<h4>${this._t('suggested_device', {id: group.key.slice('device:'.length)})}</h4>`
+          : group.key.startsWith('actuator:') ? html`<h4>${this._t('suggested_actuator_group', {
+            room: group.items[0].suggested_location?.room_id || ''})}</h4>` : ''}
+        ${group.items.map(suggestion => html`<div class="suggestion">
+          ${((group.key === 'rooms:areas' || group.key.startsWith('actuator:'))
+            ? html`<input type="checkbox" ?disabled=${this._isSuggestionStaged(suggestion)}
+              .checked=${this._suggestionSelection.includes(
+              `${suggestion.key.source}\0${suggestion.key.source_id}`)}
+              aria-label=${this._t('select_suggestion')}
+              @change=${event => this._toggleSuggestion(suggestion, event.target.checked)}>` : '')}
+          <strong>${this._t(`kind.${suggestion.object_kind}`)} · ${suggestion.definition.display_name ||
+            suggestion.definition.entity_id || suggestion.definition.ha_person_id || suggestion.key.source_id}</strong>
+          ${suggestion.question ? html`<p>${this._t(`actuator_question.${suggestion.template_id?.split('.').at(-1)}`)}</p>` : ''}
+          ${suggestion.dismissed ? html`<button @click=${() => this._dismissSuggestion(suggestion, true)}>
+            ${this._t('restore_suggestion')}</button>` : html`<button
+            ?disabled=${this._isSuggestionStaged(suggestion)}
+            @click=${() => this._startSuggestion(suggestion)}>${this._t(this._isSuggestionStaged(suggestion)
+              ? 'suggestion_staged' : 'accept_suggestion')}</button><button @click=${() => this._dismissSuggestion(suggestion)}>
+            ${this._t('dismiss_suggestion')}</button>`}
+        </div>`)}
+        ${group.items.length > 1 && (group.key.startsWith('actuator:') || group.key === 'rooms:areas') ? (() => {
+          const selected = group.items.filter(item => !this._isSuggestionStaged(item) &&
+            this._suggestionSelection.includes(`${item.key.source}\0${item.key.source_id}`));
+          return html`<button ?disabled=${selected.length < 2}
+            @click=${() => group.key.startsWith('actuator:')
+              ? this._startSuggestionBatch(selected) : this._startSuggestionQueue(selected)}>
+            ${this._t('accept_group', {count: selected.length})}</button>`;
+        })() : ''}
+      </article>`) : html`<p class="hint">${this._t('no_suggestions')}</p>`}</section>`;
+  }
+
+  _answerSuggestionQuestion(answer) {
+    const channels = answer === 'yes' ? this._draft.suggestion.definition.channels : [];
+    this._draft = {...this._draft, questionAnswer: answer,
+      payload: {...this._draft.payload, channels: structuredClone(channels)}};
+  }
+
+  _confirmSuggestionDecision(path, checked) {
+    const confirmed = new Set(this._draft.confirmedDecisions || []);
+    if (checked) confirmed.add(path); else confirmed.delete(path);
+    this._draft = {...this._draft, confirmedDecisions: [...confirmed]};
+  }
+
+  _missingSuggestionDecision() {
+    return (this._draft.requiredDecisions || []).find(path =>
+      !(this._draft.confirmedDecisions || []).includes(path));
+  }
+
+  _startSuggestionBatch(suggestions) {
+    const first = suggestions[0];
+    this._startSuggestion(first);
+    if (this._draft) this._draft = {...this._draft, suggestionBatch: suggestions};
+  }
+
+  async _stageSuggestionBatch() {
+    ++this._validateSerial;
+    const {suggestionBatch, payload: shared} = this._draft;
+    const missingDecision = this._missingSuggestionDecision();
+    if (missingDecision) {
+      this._errors = [{object_kind: 'actuator', object_id: shared.actuator_id,
+        field_path: missingDecision, code: 'required', params: {}}];
+      return;
+    }
+    if (this._draft.question && !this._draft.questionAnswer) return;
+    try {
+      const edits = actuatorBatchEdits(suggestionBatch, shared);
+      let next = this._edits;
+      for (const edit of edits) {
+        next = putEdit(next, edit);
+        const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit', edit,
+          change_set: changeSet(this._baseGeneration, next)});
+        if (response.errors.length) { this._errors = response.errors; return; }
+      }
+      this._edits = next;
+      this._preview = null;
+      this._operationId = null;
+      this._changeError = null;
+      this._draft = null;
+      this._errors = [];
+      this._validationUnavailable = false;
+    } catch { this._validationUnavailable = true; }
   }
 
   _editSelected() {
@@ -360,6 +515,19 @@ class HeimaV3Panel extends LitElement {
 
   async _stageDraft() {
     ++this._validateSerial;
+    if (this._draft.suggestionBatch) return this._stageSuggestionBatch();
+    const missingDecision = this._missingSuggestionDecision();
+    if (missingDecision) {
+      this._errors = [{object_kind: this._draft.kind,
+        object_id: objectIdFor(this._draft.kind, this._draft.payload),
+        field_path: missingDecision, code: 'required', params: {}}];
+      return;
+    }
+    if (this._draft.question && !this._draft.questionAnswer) {
+      this._errors = [{object_kind: this._draft.kind, object_id: objectIdFor(this._draft.kind,
+        this._draft.payload), field_path: '/channels', code: 'required', params: {}}];
+      return;
+    }
     const {kind, id, payload} = this._draft;
     const objectId = objectIdFor(kind, payload, id);
     if (!objectId) {
@@ -378,8 +546,13 @@ class HeimaV3Panel extends LitElement {
       this._preview = null;
       this._operationId = null;
       this._changeError = null;
-      this._draft = null;
       this._validationUnavailable = false;
+      const [next, ...queue] = this._draft.suggestionQueue || [];
+      this._draft = null;
+      if (next) {
+        this._startSuggestion(next);
+        this._draft = {...this._draft, suggestionQueue: queue};
+      }
       this.requestUpdate();
     } catch { this._validationUnavailable = true; }
   }
@@ -617,9 +790,11 @@ class HeimaV3Panel extends LitElement {
   }
 
   _renderField(key, value, path) {
+    const required = requiredDecision(this._draft?.requiredDecisions || [], path);
+    const fieldLabel = `${this._t(`field.${key}`)}${required ? ` · ${this._t('required_field')}` : ''}`;
     const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
       this._draft?.current?.editable_fields);
-    if (key === 'default' && path === '/interpretation/default') return html`<label>${this._t('field.default')}
+    if (key === 'default' && path === '/interpretation/default') return html`<label>${fieldLabel}
       <select .value=${value && typeof value === 'object' ? 'no_default'
         : typeof value === 'boolean' ? 'boolean_default' : 'string_default'}
         ?disabled=${readonly}
@@ -635,13 +810,13 @@ class HeimaV3Panel extends LitElement {
     if (key === 'kind') {
       const unionPath = path.slice(0, path.lastIndexOf('/'));
       const choices = this._unionKinds(unionPath);
-      if (choices.length) return html`<label>${this._t('field.kind')}<select .value=${value}
+      if (choices.length) return html`<label>${fieldLabel}<select .value=${value} ?required=${required}
         ?disabled=${readonly}
         @change=${event => this._setField(path, event.target.value)}>
         ${choices.map(choice => html`<option value=${choice} ?selected=${choice === value}>${this._t(`kind.${choice}`)}</option>`)}</select>
         ${this._renderErrors(path)}</label>`;
     }
-    if (key === 'stability' && value === null && path === '/stability') return html`<label>${this._t('field.stability')}
+    if (key === 'stability' && value === null && path === '/stability') return html`<label>${fieldLabel}
       <select .value="" ?disabled=${readonly} @change=${event => event.target.value && this._setField('/stability/kind', event.target.value)}>
         <option value=""></option><option value="window">${this._t('kind.window')}</option>
         <option value="stability">${this._t('kind.stability')}</option></select></label>`;
@@ -649,7 +824,9 @@ class HeimaV3Panel extends LitElement {
       ${this._renderErrors(path)}
       ${value.map((item, index) => html`<div class="array-item">
         ${this._renderErrors(`${path}/${index}`)}
-        ${this._renderFields(item, `${path}/${index}`)}
+        ${item !== null && typeof item === 'object'
+          ? this._renderFields(item, `${path}/${index}`)
+          : this._renderField(key, item, `${path}/${index}`)}
         ${!readonly && (value.length > 1 || path === '/bindings') ? html`<button @click=${() => this._changeArray(path, index)}>${this._t('remove_item')}</button>` : ''}</div>`)}
       ${!readonly && value.length && path !== '/bindings' && (path !== '/canonical_descriptor_configuration/bundle' || value.length < this._draft?.descriptor?.max_actuation_members)
         ? html`<button @click=${() => this._changeArray(path, null)}>${this._t('add_item')}</button>` : ''}
@@ -659,7 +836,7 @@ class HeimaV3Panel extends LitElement {
     if (value !== null && typeof value === 'object') return html`<fieldset>
       <legend>${this._t(`field.${key}`)}</legend>${this._renderErrors(path)}
       ${this._renderFields(value, path)}</fieldset>`;
-    return html`<label>${this._t(`field.${key}`)}
+    return html`<label>${fieldLabel}
       ${readonly
         ? html`<input .value=${value === null ? '' : String(value)} readonly>`
         : key === 'action_intent' ? html`<select .value=${value}
@@ -671,18 +848,18 @@ class HeimaV3Panel extends LitElement {
         <option value="">${this._t('timing_path.none')}</option>
         ${Object.keys(this._draft?.descriptor?.delay_timer_paths || {}).map(id => html`
           <option value=${id}>${this._t(`timing_path.${id}`)}</option>`)}</select>`
-        : key === 'scope' ? html`<select .value=${value}
+        : key === 'scope' ? html`<select .value=${value} ?required=${required}
           @change=${event => this._setField(path, event.target.value)}>
           <option value="room">${this._t('scope.room')}</option>
           <option value="casa">${this._t('scope.casa')}</option></select>`
-        : key === 'physical_evidence_vacancy' && value !== null ? html`<select .value=${value}
+        : key === 'physical_evidence_vacancy' && value !== null ? html`<select .value=${value} ?required=${required}
           @change=${event => this._setField(path, event.target.value)}>
           <option value="required">${this._t('vacancy.required')}</option>
           <option value="sufficient">${this._t('vacancy.sufficient')}</option></select>`
-        : typeof value === 'boolean' ? html`<select .value=${String(value)}
+        : typeof value === 'boolean' ? html`<select .value=${String(value)} ?required=${required}
         @change=${event => this._setField(path, event.target.value)}>
         <option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option></select>`
-        : html`<input .value=${value === null ? '' : String(value)}
+        : html`<input .value=${value === null ? '' : String(value)} ?required=${required}
           type=${typeof value === 'number' || numericNullableFields.includes(key) ? 'number' : 'text'}
           @input=${event => this._setField(path, event.target.value)}>`}
       ${this._renderErrors(path)}</label>`;
@@ -697,7 +874,7 @@ class HeimaV3Panel extends LitElement {
     if (!kinds) return html`<div class="empty"><p>${this._t('section_later')}</p></div>`;
     if (this._dataError) return html`<div role="alert">${this._t('load_error')}
       <button @click=${() => this._loadObjects()}>${this._t('retry')}</button></div>`;
-    return html`${kinds.map(kind => html`<section class="object-list">
+    return html`${this._renderSuggestions(section)}${kinds.map(kind => html`<section class="object-list">
       <h3>${this._t(`kind.${kind}`)}</h3>
       ${(this._items[kind] || []).map(item => html`<button class="item"
         @click=${() => this._navigate(section, kind, item.object_id)}>${item.object_id}</button>`)}
@@ -720,6 +897,18 @@ class HeimaV3Panel extends LitElement {
       {kind: this._t(`kind.${this._draft.kind}`)})}</h2>
       ${this._draft.kind === 'reaction' && this._draft.descriptor
         ? html`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ''}
+      ${this._draft.question ? html`<p>${this._t(this._draft.question)}</p><label>
+        ${this._t('suggestion_answer')}<select .value=${this._draft.questionAnswer || ''}
+          required @change=${event => this._answerSuggestionQuestion(event.target.value)}>
+          <option value=""></option><option value="yes">${this._t('yes')}</option>
+          <option value="no">${this._t('no')}</option></select></label>` : ''}
+      ${this._draft.suggestionBatch ? html`<p>${this._t('suggestion_batch_count',
+        {count: this._draft.suggestionBatch.length})}</p>` : ''}
+      ${(this._draft.requiredDecisions || []).map(path => html`<label class="suggestion-decision">
+        <input type="checkbox" .checked=${(this._draft.confirmedDecisions || []).includes(path)}
+          required @change=${event => this._confirmSuggestionDecision(path, event.target.checked)}>
+        ${this._t('confirm_decision', {field: this._t(`field.${path.split('/').filter(Boolean).at(-1)}`)})}
+        ${this._renderErrors(path)}</label>`)}
       ${this._draft.kind === 'reaction' || this._draft.kind === 'guard_profile' ? html`
         <label>${this._t('object_id')}<input .value=${this._draft.id}
           ?readonly=${!!this._draft.current} @input=${this._setId}></label>` : ''}
@@ -943,9 +1132,13 @@ class HeimaV3Panel extends LitElement {
     nav .tab[aria-selected="true"] { color:var(--primary-text-color); border-bottom-color:var(--primary-color); }
     .layout { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:16px; align-items:start; }
     main, aside { min-width:0; }
-    aside, .empty, .object-list, .change-set { background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:12px; padding:16px; }
+    aside, .empty, .object-list, .change-set, .suggestions { background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:12px; padding:16px; }
     aside { max-height:calc(100vh - 180px); overflow:auto; }
     .object-list { margin-bottom:14px; } .object-list button { margin:0 6px 6px 0; }
+    .suggestions { margin-bottom:14px; } .suggestion-group { border-top:1px solid var(--divider-color); padding:10px 0; }
+    .suggestion { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
+    .suggestion strong { margin-right:auto; } .suggestion p { width:100%; margin:0; }
+    .suggestion-toggle { margin:0 0 8px; } .suggestion-decision { display:flex; align-items:center; gap:6px; }
     .hint, aside > p, .empty p { color:var(--secondary-text-color); font-size:.87rem; margin:0 0 8px; }
     .banner { padding:10px 12px; border-left:3px solid var(--warning-color); border-radius:0 8px 8px 0; background:var(--card-background-color); }
     p[role=alert], div[role=alert] { padding:6px 10px; border-left:3px solid var(--error-color); border-radius:0 8px 8px 0; background:var(--card-background-color); font-size:.9rem; }

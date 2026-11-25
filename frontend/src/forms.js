@@ -1,12 +1,12 @@
 export const formKinds = Object.freeze({
-  house: ['room'],
+  house: ['room', 'zone'],
   devices: ['sensor', 'actuator', 'fusion_rule'],
   people: ['person'],
   automations: ['guard_profile', 'reaction'],
 });
 
 const identityField = Object.freeze({
-  room: 'room_id', sensor: 'sensor_id', actuator: 'actuator_id',
+  room: 'room_id', zone: 'zone_id', sensor: 'sensor_id', actuator: 'actuator_id',
   fusion_rule: 'fusion_id', person: 'ha_person_id',
 });
 
@@ -80,6 +80,7 @@ export function newPayload(kind, descriptor, variant = null) {
   }
   switch (kind) {
     case 'room': return {room_id: '', ha_area_id: null, display_name: null, floor: 0, enclosure: 'interior'};
+    case 'zone': return {zone_id: '', display_name: null, room_ids: ['']};
     case 'sensor': return {
       sensor_id: '', binding: {kind: 'state_read_binding', entity_id: '', source: 'state'},
       where: room, fact_type: '', interpretation: mapping, device_id: null,
@@ -238,6 +239,10 @@ export function objectIdFor(kind, payload, requestedId = '') {
 
 export function setPayloadField(payload, path, raw) {
   const result = structuredClone(payload);
+  if (path === '/hold_duration' && result.hold_duration === null) {
+    result.hold_duration = raw === '' ? null : {seconds: Number(raw)};
+    return result;
+  }
   if (path === '/interpretation/default') {
     const current = result.interpretation.default;
     result.interpretation.default = raw === 'no_default' ? {kind: 'no_default'}

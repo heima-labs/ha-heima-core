@@ -18,7 +18,7 @@ const descriptor = {
 
 test('all approved lab kinds have complete form starters and correct owners', () => {
   const kinds = Object.values(formKinds).flat();
-  assert.deepEqual(kinds, ['room', 'sensor', 'actuator', 'fusion_rule', 'person',
+  assert.deepEqual(kinds, ['room', 'zone', 'sensor', 'actuator', 'fusion_rule', 'person',
     'guard_profile', 'reaction']);
   for (const kind of kinds) {
     const payload = newPayload(kind, descriptor);
@@ -26,6 +26,7 @@ test('all approved lab kinds have complete form starters and correct owners', ()
     assert.equal(ownerLayer(kind), ['guard_profile', 'reaction'].includes(kind) ? 'layer5' : 'layer2');
   }
   assert.equal(newPayload('reaction'), null);
+  assert.deepEqual(setPayloadField(newPayload('zone'), '/room_ids/0', 'living').room_ids, ['living']);
   assert.deepEqual(newPayload('sensor').where,
     {scope: 'room', room_id: '', zone_id: null, room_ids: null});
 });
