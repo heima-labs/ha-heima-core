@@ -361,6 +361,7 @@ class HeimaV3Panel extends LitElement {
       current = {...listed, fingerprint: suggestion.expected_fingerprint};
     }
     this._draft = {kind: suggestion.object_kind, id: '', payload, current,
+      decisionBaseline: structuredClone(payload),
       requiredDecisions: suggestion.object_kind === 'actuator'
         ? [...new Set([...(suggestion.required_decisions || []), '/hold_duration'])]
         : suggestion.required_decisions || [], question: suggestion.question
@@ -417,6 +418,7 @@ class HeimaV3Panel extends LitElement {
       const id = objectIdFor(draft.kind, payload);
       if (pendingIds.has(id)) payload = rederiveSuggestionId(prefill, payload, pendingIds);
       this._draft = {...this._draft, payload, suggestion: prefill,
+        decisionBaseline: structuredClone(payload),
         requiredDecisions: draft.kind === 'actuator'
           ? [...new Set([...(prefill.required_decisions || []), '/hold_duration'])]
           : prefill.required_decisions || [],
@@ -504,7 +506,26 @@ class HeimaV3Panel extends LitElement {
 
   _missingSuggestionDecision() {
     return (this._draft.requiredDecisions || []).find(path =>
-      !(this._draft.confirmedDecisions || []).includes(path));
+      !(this._draft.confirmedDecisions || []).includes(path) && !this._decisionChanged(path));
+  }
+
+  _decisionValue(payload, path) {
+    return path.slice(1).split('/').reduce((value, part) =>
+      value?.[part.replaceAll('~1', '/').replaceAll('~0', '~')], payload);
+  }
+
+  _decisionChanged(path) {
+    return JSON.stringify(this._decisionValue(this._draft.decisionBaseline, path)) !==
+      JSON.stringify(this._decisionValue(this._draft.payload, path));
+  }
+
+  _decisionNeedsConfirmation(path) {
+    if (this._decisionChanged(path)) return false;
+    const value = this._decisionValue(this._draft.payload, path);
+    if (value !== null && value !== undefined && value !== '' &&
+      (!Array.isArray(value) || value.length)) return true;
+    const field = this._draft.schema?.fields.find(item => item.field_path === path);
+    return field?.widget === 'variant' && schemaVariantFor(field, value)?.variant === 'null';
   }
 
   _startSuggestionBatch(suggestions) {
@@ -1323,7 +1344,8 @@ class HeimaV3Panel extends LitElement {
           <option value="no">${this._t('no')}</option></select></label>` : ''}
       ${this._draft.suggestionBatch ? html`<p>${this._t('suggestion_batch_count',
         {count: this._draft.suggestionBatch.length})}</p>` : ''}
-      ${(this._draft.requiredDecisions || []).map(path => html`<label class="suggestion-decision">
+      ${(this._draft.requiredDecisions || []).filter(path => this._decisionNeedsConfirmation(path))
+        .map(path => html`<label class="suggestion-decision">
         <input type="checkbox" .checked=${(this._draft.confirmedDecisions || []).includes(path)}
           required @change=${event => this._confirmSuggestionDecision(path, event.target.checked)}>
         ${this._t('confirm_decision', {field: this._t(`field.${path.split('/').filter(Boolean).at(-1)}`)})}
