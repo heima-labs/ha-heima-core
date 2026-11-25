@@ -82,6 +82,77 @@ export function schemaVariantFor(field, value) {
   }) || null;
 }
 
+export function canonicalChoice(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalChoice).join(',')}]`;
+  if (value !== null && typeof value === 'object') return `{${Object.keys(value).sort().map(key =>
+    `${JSON.stringify(key)}:${canonicalChoice(value[key])}`).join(',')}}`;
+  return JSON.stringify(value);
+}
+
+export function referenceChoices(field, value, items = {}, edits = []) {
+  const choices = [...(field.choices || [])];
+  const values = [...(field.choice_values || [])];
+  const add = (choice, fields = null) => {
+    if (!choices.includes(choice)) {
+      choices.push(choice);
+      if (field.choice_values) values.push(fields);
+    }
+  };
+  if (field.reference === 'state_producer') {
+    for (const edit of edits.filter(item => item.operation === 'add' &&
+      ['sensor', 'fusion_rule'].includes(item.object_kind))) {
+      const definition = edit.payload || {};
+      const fact_type = edit.object_kind === 'sensor' ? definition.fact_type : definition.produces;
+      if (!fact_type) continue;
+      if (!field.choice_values) add(fact_type);
+      else if (definition.where) {
+        const ref = {fact_type, where: definition.where, previous_cycle: false};
+        add(canonicalChoice(ref), {'/fact_type': fact_type,
+          '/where': definition.where, '/previous_cycle': false});
+      }
+    }
+  } else if (field.reference) {
+    for (const edit of edits.filter(item => item.operation === 'add' && item.object_kind === field.reference))
+      add(edit.object_id);
+  }
+  const selected = field.choice_values ? (value == null ? '' : canonicalChoice(value)) : value;
+  if (selected !== null && selected !== undefined && selected !== '') {
+    add(selected, field.choice_values ? {'/fact_type': value.fact_type,
+      '/where': value.where, '/previous_cycle': value.previous_cycle} : null);
+  }
+  return {choices, values, selected: selected ?? ''};
+}
+
+export function locationLabel(where, objectLabel, translate, language) {
+  if (where?.scope === 'casa') return translate('scope.casa');
+  if (where?.scope === 'room') return objectLabel('room', where.room_id);
+  if (where?.scope === 'zone') return objectLabel('zone', where.zone_id);
+  if (where?.scope === 'rooms') return new Intl.ListFormat(language).format(
+    (where.room_ids || []).map(id => objectLabel('room', id)));
+  return '';
+}
+
+export function referenceLabel(field, choice, name, items, edits, translate, language) {
+  if (field.reference === 'state_producer') {
+    if (!field.choice_values) return choice;
+    const ref = JSON.parse(choice);
+    const where = locationLabel(ref.where, (kind, id) => objectLabel(kind, id, items, edits),
+      translate, language);
+    return [ref.fact_type, where, ref.previous_cycle ? translate('choice.previous_cycle.true') : '']
+      .filter(Boolean).join(' · ');
+  }
+  const found = [...(items[field.reference] || []), ...edits.filter(edit =>
+    edit.operation === 'add' && edit.object_kind === field.reference).map(edit =>
+    ({object_id: edit.object_id, definition: edit.payload}))]
+    .find(item => item.object_id === choice);
+  return found ? found.definition?.display_name || choice : translate(`choice.${name}.${choice}`);
+}
+
+function objectLabel(kind, id, items, edits) {
+  const field = {reference: kind};
+  return referenceLabel(field, id, '', items, edits, () => id, 'en');
+}
+
 export function ambientDarkBinding(subject) {
   return {capability: {capability_id: 'ambient_dark', version: '1'},
     canonical_binding: {fact_type: '', where: {scope: 'room', room_id: subject?.room_id ?? '',

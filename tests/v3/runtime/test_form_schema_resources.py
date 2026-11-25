@@ -89,5 +89,6 @@ def test_form_schema_label_resources_cover_every_reachable_key(locale: str) -> N
             if template.question is not None:
                 assert template.question == f"question.{template.template_id}"
                 keys.add(template.question)
+    keys.add("choice.previous_cycle.true")
     missing = sorted(key for key in keys if not resources.get(key))
     assert not missing, f"{locale} missing: {missing}"

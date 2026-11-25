@@ -119,6 +119,8 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
     definitions: Mapping[str, object]
     if kind == "room":
         definitions = registry.rooms.by_id
+    elif kind == "zone":
+        definitions = registry.zones.by_id
     elif kind == "opening":
         definitions = registry.topology.by_opening_id
     elif kind == "sensor":

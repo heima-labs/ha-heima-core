@@ -176,6 +176,7 @@
   "field.seed_delay_seconds": "Initial delay (seconds)",
   "scope.room": "Room",
   "scope.casa": "Whole house",
+  "choice.previous_cycle.true": "previous cycle",
   "timing_path.none": "No delay",
   "timing_path.room_vacancy_return_delay": "Return after room becomes vacant",
   "descriptor_provided": "Provided by the registered Reaction descriptor.",

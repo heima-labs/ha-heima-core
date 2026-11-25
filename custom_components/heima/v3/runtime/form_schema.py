@@ -389,7 +389,7 @@ def _variant(annotation: object, refs: SchemaReferences) -> tuple[VariantPresent
             scalar_default: object = "" if member is str else False if member is bool else 0
             result.append(
                 VariantPresentation(
-                    scalar_name if len(members) > 2 else "value",
+                    scalar_name if len(members) - (type(None) in members) > 1 else "value",
                     {},
                     widget,
                     None,

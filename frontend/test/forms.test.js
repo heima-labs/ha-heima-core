@@ -5,7 +5,41 @@ import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   changeSet, fieldErrors, topErrors, foreignError, renderedPointers, setPayloadField, commonGeneration,
   reactionRenameEdit, savedPayload, savedEdit, unwrap, formVariants, addAmbientDark, addOccupancy,
   HYSTERESIS, PHYSICAL_EVIDENCE, wirePayload, isReadonlyField, payloadFromSchema,
-  defaultListItem, schemaVariantFor} from '../src/forms.js';
+  defaultListItem, schemaVariantFor, canonicalChoice, referenceChoices, referenceLabel,
+  locationLabel} from '../src/forms.js';
+
+test('CA4-216/S3-S5: reference choices include staged producers and named objects', () => {
+  const items = {room: [{object_id: 'living', definition: {display_name: 'Living room'}}]};
+  const edits = [
+    {operation: 'add', object_kind: 'room', object_id: 'study', payload: {display_name: 'Study'}},
+    {operation: 'add', object_kind: 'sensor', payload: {fact_type: 'light.level',
+      where: {scope: 'room', room_id: 'living'}}},
+    {operation: 'add', object_kind: 'fusion_rule', payload: {produces: 'occupancy.physical',
+      where: {scope: 'room', room_id: 'study'}}},
+  ];
+  const translate = key => key;
+  const rooms = {reference: 'room', choices: ['outside', 'living']};
+  assert.deepEqual(referenceChoices(rooms, 'study', items, edits).choices,
+    ['outside', 'living', 'study']);
+  assert.equal(referenceLabel(rooms, 'living', 'other_side', items, edits, translate, 'en'), 'Living room');
+  assert.equal(referenceLabel(rooms, 'study', 'room_id', items, edits, translate, 'en'), 'Study');
+  assert.equal(referenceLabel(rooms, 'outside', 'other_side', items, edits, translate, 'en'),
+    'choice.other_side.outside');
+  const types = referenceChoices({reference: 'state_producer', choices: []}, '', items, edits);
+  assert.deepEqual(types.choices, ['light.level', 'occupancy.physical']);
+  const ref = {fact_type: 'light.level', where: {scope: 'room', room_id: 'living'},
+    previous_cycle: true};
+  const refs = referenceChoices({reference: 'state_producer', choices: [], choice_values: []},
+    ref, items, edits);
+  assert.equal(refs.choices.length, 3);
+  assert.equal(refs.selected, canonicalChoice(ref));
+  assert.equal(referenceLabel({reference: 'state_producer', choice_values: []}, refs.selected,
+    'inputs', items, edits, translate, 'en'),
+  'light.level · Living room · choice.previous_cycle.true');
+  assert.equal(locationLabel({scope: 'rooms', room_ids: ['living', 'study']},
+    (kind, id) => id === 'living' ? 'Living room' : 'Study', translate, 'en'),
+  'Living room and Study');
+});
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 

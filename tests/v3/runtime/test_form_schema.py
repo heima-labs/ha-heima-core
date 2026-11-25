@@ -34,6 +34,37 @@ def _field(fields_: tuple[FieldPresentation, ...], path: str) -> FieldPresentati
     return next(item for item in fields_ if item.field_path == path)
 
 
+@pytest.mark.spec("CA4-213/S7")
+def test_every_schema_variant_tuple_has_unique_ids():
+    kinds = (
+        "room",
+        "opening",
+        "zone",
+        "zone_role_binding",
+        "person",
+        "sensor",
+        "fusion_rule",
+        "actuator",
+        "guard_profile",
+        "declared_context_source",
+        "guest_stay_defaults",
+    )
+
+    def walk(fields_: tuple[FieldPresentation, ...]) -> None:
+        for field in fields_:
+            variants = field.variants or ()
+            ids = [variant.variant for variant in variants]
+            assert len(ids) == len(set(ids)), (field.field_path, ids)
+            if field.item_fields:
+                walk(field.item_fields)
+            for variant in variants:
+                if variant.item_fields:
+                    walk(variant.item_fields)
+
+    for kind in kinds:
+        walk(form_schema(kind).fields)
+
+
 @pytest.mark.spec("CA4-198/S1")
 @pytest.mark.spec("CA4-198/S3")
 @pytest.mark.spec("CA4-198/S7")

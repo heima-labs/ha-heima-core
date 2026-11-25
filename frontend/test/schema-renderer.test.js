@@ -28,8 +28,91 @@ function panelWith(payload) {
   panel._t = key => key;
   panel._renderErrors = () => [];
   panel._validateDraft = () => {};
+  panel._items = {};
+  panel._edits = [];
   return panel;
 }
+
+test('CA4-213/S7: map rows add and rename their free text keys', () => {
+  const panel = panelWith({interpretation: {mapping: {}}});
+  const field = {field_path: '/mapping', widget: 'map', item_fields: [
+    {field_path: '', widget: 'variant', variants: [
+      {variant: 'boolean', match: {}, widget: 'boolean', default: false},
+      {variant: 'string', match: {}, widget: 'text', default: ''},
+    ]},
+  ]};
+  panel._addMapItem('/interpretation/mapping', field.item_fields);
+  assert.deepEqual(panel._draft.payload.interpretation.mapping, {'': null});
+  panel._renameMapKey('/interpretation/mapping', '', 'on');
+  assert.deepEqual(panel._draft.payload.interpretation.mapping, {on: null});
+  const rendered = panel._renderSchemaField(field,
+    panel._draft.payload.interpretation, '/interpretation');
+  const variant = templates(rendered).find(item => item.strings.join('').includes('<select'));
+  handler(variant, '@change')({target: {value: 'string'}});
+  assert.deepEqual(panel._draft.payload.interpretation.mapping, {on: ''});
+});
+
+test('CA4-213/S8: fixed numeric bounds expose exactly two items', () => {
+  const panel = panelWith({numeric_bounds: [1, 2]});
+  const field = {field_path: '/numeric_bounds', widget: 'list', length: 2,
+    item_fields: [{field_path: '', widget: 'number', default: null}]};
+  const rendered = panel._renderSchemaField(field, panel._draft.payload, '');
+  assert.equal(templates(rendered).filter(item => item.strings.join('').includes('type=')).length, 2);
+  assert.doesNotMatch(templates(rendered).map(item => item.strings.join('')).join(''), /add_item/);
+});
+
+test('CA4-212/S7: a list item error opens that items Advanced section', () => {
+  const panel = panelWith({items: [{technical: 'x'}]});
+  panel._errors = [{field_path: '/items/0/technical'}];
+  const rendered = panel._renderSchemaField({field_path: '/items', widget: 'list',
+    item_fields: [{field_path: '/technical', widget: 'text', advanced: true}]},
+  panel._draft.payload, '');
+  assert.ok(templates(rendered).some(item => item.strings.join('').includes('<details') &&
+    item.values.includes(true)));
+});
+
+test('CA4-214/S3: weights render editable key and value rows', () => {
+  const panel = panelWith({weights: [{key: 'a', value: 1}]});
+  const rendered = panel._renderSchemaField({field_path: '/weights', widget: 'list',
+    item_fields: [{field_path: '/key', widget: 'text'},
+      {field_path: '/value', widget: 'number'}]}, panel._draft.payload, '');
+  const scalars = templates(rendered).filter(item => item.strings.join('').includes('<input type='));
+  assert.ok(scalars.some(item => item.values.includes('number')));
+  assert.ok(scalars.some(item => item.values.includes('text')));
+});
+
+test('CA4-198/S8-S9: HA pickers use schema filters and copy linked ids', async () => {
+  const panel = panelWith({binding: {entity_id: ''}, device_id: null, ha_person_id: '', ha_user_id: null,
+    ha_area_id: null, floor: null});
+  panel._haPersons = [{id: 'person', name: 'Alex'}];
+  panel._personPickerItems = () => panel._haPersons.map(person =>
+    ({id: person.id, primary: person.name}));
+  panel.hass = {callWS: async ({type}) => ({
+    'config/entity_registry/list': [{entity_id: 'sensor.temp', device_id: 'dev'}],
+    'person/list': {storage: [{id: 'person', user_id: 'user'}]},
+    'config/area_registry/list': [{area_id: 'area', floor_id: 'floor'}],
+    'config/floor_registry/list': [{floor_id: 'floor', level: 2}],
+  })[type]};
+  const entity = panel._renderSchemaField({field_path: '/entity_id', widget: 'ha_picker',
+    picker: {registry: 'entity', domains: ['sensor'], device_classes: ['temperature']}},
+  panel._draft.payload.binding, '/binding');
+  assert.ok(templates(entity).some(item => item.values.some(value =>
+    Array.isArray(value) && value.includes('temperature'))));
+  await handler(entity, '@value-changed')({detail: {value: 'sensor.temp'}});
+  assert.equal(panel._draft.payload.device_id, 'dev');
+  await panel._setHAPickerField('/ha_person_id', 'person', 'person');
+  assert.equal(panel._draft.payload.ha_user_id, 'user');
+  const personPicker = panel._renderSchemaField({field_path: '/ha_person_id',
+    widget: 'ha_picker', picker: {registry: 'person'}}, panel._draft.payload, '');
+  assert.match(templates(personPicker).map(item => item.strings.join('')).join(''), /ha-generic-picker/);
+  assert.deepEqual(panel._personPickerItems(), [{id: 'person', primary: 'Alex'}]);
+  await panel._setHAPickerField('/ha_area_id', 'area', 'area');
+  assert.equal(panel._draft.payload.floor, 2);
+  await panel._setHAPickerField('/binding/entity_id', null, 'entity');
+  assert.equal(panel._draft.payload.device_id, null);
+  await panel._setHAPickerField('/ha_person_id', null, 'person');
+  assert.equal(panel._draft.payload.ha_user_id, null);
+});
 
 test('schema renderer labels typed fields and groups advanced fields', () => {
   const panel = panelWith({name: '', enabled: false, floor: null, duration: {seconds: 30},

@@ -34,6 +34,7 @@ from custom_components.heima.v3.runtime.suggestion_snapshot import (
     FloorSnapshot,
     SuggestionHASnapshot,
 )
+from custom_components.heima.v3.runtime.zone_staging import Zone
 from tests.v3.adapters.ha.test_first_start_change_set import (
     _change_set,
     _routine_change_set,
@@ -41,6 +42,18 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
     stage_first_start_change_set,
     stage_first_start_preview,
 )
+
+
+@pytest.mark.spec("CA4-216/S3")
+def test_zone_list_exposes_display_name_for_reference_choices():
+    zone = Zone("upstairs", "Upstairs", frozenset({"bedroom"}))
+    active = SimpleNamespace(
+        registry=SimpleNamespace(
+            zones=SimpleNamespace(by_id={"upstairs": zone}), generated_ids=frozenset()
+        )
+    )
+    objects = object_websocket._objects(active, "zone")
+    assert objects[0]["definition"]["display_name"] == "Upstairs"
 
 
 @pytest.mark.spec("CA4-193/S11")

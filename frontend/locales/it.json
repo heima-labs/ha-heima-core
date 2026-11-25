@@ -176,6 +176,7 @@
   "field.seed_delay_seconds": "Ritardo iniziale (secondi)",
   "scope.room": "Stanza",
   "scope.casa": "Intera casa",
+  "choice.previous_cycle.true": "ciclo precedente",
   "timing_path.none": "Nessun ritardo",
   "timing_path.room_vacancy_return_delay": "Ritorno dopo lo svuotamento della stanza",
   "descriptor_provided": "Fornito dal descrittore Reaction registrato.",

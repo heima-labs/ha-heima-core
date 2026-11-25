@@ -4,7 +4,7 @@ import it from '../locales/it.json' with {type: 'json'};
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
 import {formKinds, addAmbientDark, addOccupancy, newPayload, payloadFromSchema, defaultListItem,
-  schemaVariantFor, makeEdit, objectIdFor, putEdit, changeSet,
+  schemaVariantFor, referenceChoices, referenceLabel, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, foreignError, setPayloadField, numericNullableFields, commonGeneration,
   isReadonlyField,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
@@ -47,6 +47,7 @@ class HeimaV3Panel extends LitElement {
     _dataError: {state: true},
     _descriptors: {state: true},
     _formSchemas: {state: true},
+    _haPersons: {state: true},
     _validationUnavailable: {state: true},
     _loadingData: {state: true},
     _preview: {state: true},
@@ -84,6 +85,9 @@ class HeimaV3Panel extends LitElement {
     this._dataError = false;
     this._descriptors = [];
     this._formSchemas = {};
+    this._haPersons = [];
+    this._personPickerItems = () => this._haPersons.map(person =>
+      ({id: person.id, primary: person.name}));
     this._validationUnavailable = false;
     this._loadingData = false;
     this._edits = [];
@@ -274,7 +278,8 @@ class HeimaV3Panel extends LitElement {
     this._dataError = false;
     this._loadingData = true;
     try {
-      const responses = await Promise.all(kinds.map(object_kind =>
+      const listedKinds = [...new Set([...kinds, 'room', 'zone', 'opening', 'sensor', 'fusion_rule'])];
+      const responses = await Promise.all(listedKinds.map(object_kind =>
         this.hass.callWS({type: 'heima/v3/objects/list', object_kind})));
       const schemas = await Promise.all(kinds.filter(kind => kind !== 'reaction').map(object_kind =>
         this.hass.callWS({type: 'heima/v3/forms/schema', object_kind})));
@@ -282,14 +287,17 @@ class HeimaV3Panel extends LitElement {
         show_dismissed: this._showDismissed});
       const descriptors = this._address.section === 'automations'
         ? (await this.hass.callWS({type: 'heima/v3/reactions/descriptors'})).descriptors : [];
+      const persons = this._address.section === 'people'
+        ? await this.hass.callWS({type: 'person/list'}) : null;
       if (serial !== this._loadSerial) return;
       const generation = commonGeneration(responses);
       if (suggestions.composed_generation_id !== generation) throw new Error('Stale suggestion query');
       if (!this._edits.length) this._baseGeneration = generation;
-      this._items = Object.fromEntries(kinds.map((kind, index) => [kind, responses[index].objects]));
+      this._items = Object.fromEntries(listedKinds.map((kind, index) => [kind, responses[index].objects]));
       this._formSchemas = Object.fromEntries(schemas.map(schema => [schema.object_kind, schema]));
       this._suggestions = suggestions.suggestions;
       this._descriptors = descriptors;
+      this._haPersons = persons ? [...(persons.storage || []), ...(persons.config || [])] : [];
       this._selected = null;
       if (this._address.id) {
         const result = await this.hass.callWS({type: 'heima/v3/objects/get',
@@ -893,7 +901,8 @@ class HeimaV3Panel extends LitElement {
       const selected = schemaVariantFor(field, value);
       return html`<fieldset><legend>${label}</legend>
         <label>${label}<select .value=${selected?.variant || ''} ?disabled=${readonly}
-          @change=${event => this._setField(path, structuredClone(field.variants.find(item => item.variant === event.target.value)?.default ?? null))}>
+          @change=${event => this._replaceSchemaValue(path,
+            field.variants.find(item => item.variant === event.target.value)?.default ?? null)}>
           <option value="">${this._t('choose_variant')}</option>${(field.variants || []).map(item => html`
             <option value=${item.variant} ?selected=${selected?.variant === item.variant}>
               ${this._t(`variant.${name}.${item.variant}`) || this._t(`variant.${item.variant}`)}</option>`)}</select></label>
@@ -908,11 +917,51 @@ class HeimaV3Panel extends LitElement {
     return this._renderSchemaScalar(field, value, path, name, required, readonly, label);
   }
 
+  _replaceSchemaValue(path, value) {
+    const payload = structuredClone(this._draft.payload);
+    const parts = path.slice(1).split('/').map(part => part.replaceAll('~1', '/').replaceAll('~0', '~'));
+    let parent = payload;
+    for (const part of parts.slice(0, -1)) parent = parent[part];
+    parent[parts.at(-1)] = structuredClone(value);
+    this._draft = {...this._draft, payload};
+    this._validateDraft();
+  }
+
   _renderSchemaScalar(field, value, path, name, required, readonly, label = this._t(`field.${name}`)) {
-    if (field.widget === 'choice') return html`<label>${label}<select .value=${value ?? ''}
-      ?required=${required} ?disabled=${readonly} @change=${event => this._setSchemaField(path, event.target.value, field)}>
-      <option value=""></option>${(field.choices || []).map(choice => html`<option value=${choice}>
-        ${field.reference ? choice : this._t(`choice.${name}.${choice}`)}</option>`)}</select>${this._renderErrors(path)}</label>`;
+    if (field.widget === 'choice') {
+      const offered = field.reference ? referenceChoices(field, value, this._items, this._edits) :
+        {choices: field.choices || [], values: field.choice_values, selected: value ?? ''};
+      const language = this.hass?.locale?.language || 'en';
+      return html`<label>${label}<select .value=${offered.selected}
+        ?required=${required} ?disabled=${readonly} @change=${event => this._setSchemaField(path,
+          event.target.value, {...field, choices: offered.choices, choice_values: offered.values})}>
+        <option value=""></option>${offered.choices.map(choice => html`<option value=${choice}>
+          ${field.reference ? referenceLabel(field, choice, name, this._items || {}, this._edits || [],
+            key => this._t(key), language) : this._t(`choice.${name}.${choice}`)}</option>`)}</select>
+        ${this._renderErrors(path)}</label>`;
+    }
+    if (field.widget === 'ha_picker') {
+      const registry = field.picker?.registry;
+      const filters = field.picker || {};
+      const changed = event => this._setHAPickerField(path,
+        event.detail?.value ?? event.target.value ?? null, registry);
+      if (registry === 'entity') return html`<label>${label}<ha-entity-picker
+        .hass=${this.hass} .value=${value ?? ''} .includeDomains=${filters.domains || []}
+        .includeDeviceClasses=${filters.device_classes || []} ?disabled=${readonly}
+        ?required=${required} @value-changed=${changed} @change=${changed}></ha-entity-picker>
+        ${this._renderErrors(path)}</label>`;
+      if (registry === 'area') return html`<label>${label}<ha-area-picker .hass=${this.hass}
+        .value=${value ?? ''} ?disabled=${readonly} ?required=${required}
+        @value-changed=${changed} @change=${changed}></ha-area-picker>${this._renderErrors(path)}</label>`;
+      if (registry === 'device') return html`<label>${label}<ha-device-picker .hass=${this.hass}
+        .value=${value ?? ''} ?disabled=${readonly} ?required=${required}
+        @value-changed=${changed} @change=${changed}></ha-device-picker>${this._renderErrors(path)}</label>`;
+      return html`<label>${label}<ha-generic-picker .value=${value ?? ''}
+        .getItems=${this._personPickerItems} .valueRenderer=${id =>
+          this._haPersons.find(person => person.id === id)?.name || id}
+        ?disabled=${readonly} ?required=${required} @value-changed=${changed}>
+        </ha-generic-picker>${this._renderErrors(path)}</label>`;
+    }
     if (field.widget === 'boolean') return html`<label>${label}<select .value=${value === null ? '' : String(value)}
       ?required=${required} ?disabled=${readonly} @change=${event => this._setSchemaField(path, event.target.value, field)}>
       <option value=""></option><option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option>
@@ -923,6 +972,46 @@ class HeimaV3Panel extends LitElement {
     return html`<label>${label}<input type=${field.widget === 'number' ? 'number' : 'text'}
       .value=${value ?? ''} ?required=${required} ?readonly=${readonly}
       @input=${event => this._setSchemaField(path, event.target.value, field)}>${this._renderErrors(path)}</label>`;
+  }
+
+  async _setHAPickerField(path, value, registry) {
+    this._setField(path, value);
+    if (!value) {
+      if (registry === 'person' && path === '/ha_person_id')
+        this._replaceSchemaValue('/ha_user_id', null);
+      if (registry === 'entity' && Object.hasOwn(this._draft.payload, 'device_id'))
+        this._replaceSchemaValue('/device_id', null);
+      return;
+    }
+    if (!this.hass) return;
+    let relatedPath; let relatedValue;
+    try {
+      if (registry === 'person' && path === '/ha_person_id') {
+        const persons = await this.hass.callWS({type: 'person/list'});
+        const person = [...(persons.storage || []), ...(persons.config || [])]
+          .find(item => item.id === value);
+        relatedPath = '/ha_user_id'; relatedValue = person?.user_id ?? null;
+      } else if (registry === 'entity') {
+        const entities = await this.hass.callWS({type: 'config/entity_registry/list'});
+        if (Object.hasOwn(this._draft.payload, 'device_id')) {
+          relatedPath = '/device_id';
+          relatedValue = entities.find(item => item.entity_id === value)?.device_id ?? null;
+        }
+      } else if (registry === 'area' && path === '/ha_area_id') {
+        const [areas, floors] = await Promise.all([
+          this.hass.callWS({type: 'config/area_registry/list'}),
+          this.hass.callWS({type: 'config/floor_registry/list'}),
+        ]);
+        const area = areas.find(item => item.area_id === value);
+        relatedValue = floors.find(item => item.floor_id === area?.floor_id)?.level;
+        if (typeof relatedValue === 'number') relatedPath = '/floor';
+      }
+      const current = path.slice(1).split('/').reduce((item, part) => item?.[part],
+        this._draft?.payload);
+      if (relatedPath && current === value) this._replaceSchemaValue(relatedPath, relatedValue);
+    } catch {
+      this._validationUnavailable = true;
+    }
   }
 
   _changeSchemaList(path, change) {

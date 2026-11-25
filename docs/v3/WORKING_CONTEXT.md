@@ -20,40 +20,42 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FORM-3b1 complete; next FORM-3b2 (2026-11-25)
+## Current slice — FORM-3b2 complete; next FORM-3b3 (2026-11-25)
 
 `v3-slice-start` checked planning HEAD `36d2b77d`; implementation began at
-`f5b6a94c`. Luna High. The unrelated untracked `audit.json`, `audit_home.json`
-and `docs/assets/heima-avatar-kit/` remain untouched.
+`4aa17b8e` after FORM-3b1. Luna High. The unrelated untracked `audit.json`,
+`audit_home.json` and `docs/assets/heima-avatar-kit/` remain untouched.
 
-FORM-3b1 loads `forms/schema` for each panel kind except Reaction, whose form is
-owned by `reactions/descriptors` (L8 §6.6). Empty drafts, saved edits and
-suggested drafts use schema defaults and field widgets. The renderer handles
-scalar widgets, choices, recursive objects/lists/maps, composite row choices,
-variants and match members, required decisions, advanced fields and their
-field-bound errors. Locale keys `kind.sensor.numeric` and
-`kind.fusion_rule.hysteresis` were removed. Changed files: panel source and
-bundle, form helpers, both locales, and Node tests.
+FORM-3b2 gives scalar union members unique type ids, adds pending `add` reference
+choices and labels from active or pending objects, formats FactRef locations and
+previous-cycle values, retains a current value outside schema choices, and uses
+HA picker components for entity, area, device and person references. Picker
+selection copies linked `ha_user_id` or `device_id` and suggests Room `floor`.
+The panel loads active reference objects; `objects/list` now exposes Zones so
+their display names resolve. Changed files: schema projection, object websocket,
+panel source and bundle, form helpers, locales, and focused Python/Node tests.
 
-`npm test`: 56 passed; `npm run build` passed. The first full gate hit two
-transient Node subprocess `SIGABRT`s (`motion`, `person`); focused retry: 2
-passed. Final CA4-198 gate: 5,914 passed, one skipped; Ruff format/check, mypy
-(334 files), code economy and diff check passed. Coverage is informational;
-pytest reports CA4-198/S2, S5, S6, S8, S9, S12 uncovered. S2/S5/S12 have Node
-renderer/resource tests; S6/S8/S9 (pickers and pending references) are for
-FORM-3b2. Mutmut does not apply: frontend rendering and schema projection, no
-decision/safety/authority logic (P-14, C-05). No live lab or deployment.
+`npm test`: 62 passed; `npm run build` passed. Final CA4-198/216 gate: 5,916
+passed, one skipped; Ruff format/check, mypy (334 files), code economy and diff
+check passed. The first full gate had one unrelated Hypothesis deadline flake;
+focused retry passed. Coverage is informational: CA4-198 S2, S5, S6, S8, S9,
+S12 and CA4-216 S4, S5, S13–S15 have Node behavior tests or are staged for
+FORM-3b3. Mutmut does not apply to frontend presentation and schema projection
+(P-14, C-05). No live lab or deployment.
 
 Spec digest: L8 §6.6 (CA4-216) derives field, choice, variant, template and
 question labels from schema; generic variant labels omit the field name.
 Matched variant members have no control. `reference` identifies room, zone,
 opening or state-producer values; reserved values such as `outside` use choice
-labels. Non-generic variants, channel rows and guard capabilities require
-`.help`; L8 §12 requires reachable keys in en/it. `forms/schema` is presentation
-only; staging owns validation. Reaction forms use `reactions/descriptors`.
+labels. FactRef labels include fact type, Location label and previous-cycle key;
+current choices remain offered. HA picker fields use schema filters and linked
+HA registry values. Non-generic variants, channel rows and guard capabilities
+require `.help`; L8 §12 requires reachable keys in en/it. `forms/schema` is
+presentation only; staging owns validation. Reaction forms use
+`reactions/descriptors`.
 
-Open spec questions: none. Exact next action: start FORM-3b2 (references and HA
-pickers) with `v3-slice-start` in a new session.
+Open spec questions: none. Exact next action: start FORM-3b3 (templates and
+field-bound staging errors) with `v3-slice-start` in a new session.
 
 ## Relevant decisions and limits
 
