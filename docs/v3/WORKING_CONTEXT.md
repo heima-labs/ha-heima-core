@@ -20,42 +20,38 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FORM-3b2 complete; next FORM-3b3 (2026-11-25)
+## Current slice — FORM-3b3 complete; next INFO-1 (2026-11-25)
 
-`v3-slice-start` checked planning HEAD `36d2b77d`; implementation began at
-`4aa17b8e` after FORM-3b1. Luna High. The unrelated untracked `audit.json`,
-`audit_home.json` and `docs/assets/heima-avatar-kit/` remain untouched.
+`v3-slice-start` checked planning HEAD `36d2b77d`. FORM-3b3 adds the
+Sensor/Actuator template choice and filtered HA entity picker to the new form.
+The panel calls `forms/template_prefill`, displays an inapplicable reason beside
+the picker, uses the prefilled decisions and question, and re-derives ids around
+pending `add` ids after a location choice. The schema's duplicate entity picker
+is hidden while a template is selected; a staging error remains beside the
+template picker. Actuator duplicate id and HA entity ownership errors bind to
+`/actuator_id` and `/entity_id`. Changed files: panel source/bundle, locales,
+Actuator staging, focused Node/Python tests, and this handoff. Unrelated
+untracked `audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`
+remain untouched.
 
-FORM-3b2 gives scalar union members unique type ids, adds pending `add` reference
-choices and labels from active or pending objects, formats FactRef locations and
-previous-cycle values, retains a current value outside schema choices, and uses
-HA picker components for entity, area, device and person references. Picker
-selection copies linked `ha_user_id` or `device_id` and suggests Room `floor`.
-The panel loads active reference objects; `objects/list` now exposes Zones so
-their display names resolve. Changed files: schema projection, object websocket,
-panel source and bundle, form helpers, locales, and focused Python/Node tests.
-
-`npm test`: 62 passed; `npm run build` passed. Final CA4-198/216 gate: 5,916
+`npm test`: 65 passed; `npm run build` passed. CA4-198/215 gate: 5,918
 passed, one skipped; Ruff format/check, mypy (334 files), code economy and diff
-check passed. The first full gate had one unrelated Hypothesis deadline flake;
-focused retry passed. Coverage is informational: CA4-198 S2, S5, S6, S8, S9,
-S12 and CA4-216 S4, S5, S13–S15 have Node behavior tests or are staged for
-FORM-3b3. Mutmut does not apply to frontend presentation and schema projection
-(P-14, C-05). No live lab or deployment.
+check passed. Coverage is informational; CA4-215 S9 and the remaining CA4-198
+panel scenarios are Node-tested or covered by earlier slices. Mutmut does not
+apply to frontend presentation or typed staging error paths (P-14, C-08).
+No live lab or deployment.
 
-Spec digest: L8 §6.6 (CA4-216) derives field, choice, variant, template and
-question labels from schema; generic variant labels omit the field name.
-Matched variant members have no control. `reference` identifies room, zone,
-opening or state-producer values; reserved values such as `outside` use choice
-labels. FactRef labels include fact type, Location label and previous-cycle key;
-current choices remain offered. HA picker fields use schema filters and linked
-HA registry values. Non-generic variants, channel rows and guard capabilities
-require `.help`; L8 §12 requires reachable keys in en/it. `forms/schema` is
-presentation only; staging owns validation. Reaction forms use
-`reactions/descriptors`.
+Spec digest: L8 §6.6 owns schema-derived field, choice, variant, template and
+question labels. A new Sensor/Actuator form offers schema templates or an empty
+form; `forms/template_prefill` uses the owning Layer-2 rule and returns the
+suggestion-shaped definition, decisions and question. Inapplicable entities
+yield `template_not_applicable` with a reason and no partial prefill. The panel
+re-derives ids against pending adds, including after a location choice. HA
+picker filters come from schema. Staging owns validation and field paths;
+Actuator duplicate identity errors bind to their respective fields.
 
-Open spec questions: none. Exact next action: start FORM-3b3 (templates and
-field-bound staging errors) with `v3-slice-start` in a new session.
+Open spec questions: none. Exact next action: start INFO-1 (CA4-206 build and
+runtime info) with `v3-slice-start` in a new session.
 
 ## Relevant decisions and limits
 

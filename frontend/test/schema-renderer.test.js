@@ -114,6 +114,79 @@ test('CA4-198/S8-S9: HA pickers use schema filters and copy linked ids', async (
   assert.equal(panel._draft.payload.ha_user_id, null);
 });
 
+test('CA4-198/S1-S3: template choice filters entity and applies backend prefill', async () => {
+  const panel = panelWith({});
+  panel._formSchemas = {sensor: {object_kind: 'sensor', fields: [], templates: [{
+    template_id: 'layer2.occupancy_evidence', picker: {domains: ['binary_sensor'],
+      device_classes: ['motion', 'occupancy', 'presence']},
+  }]}};
+  panel._startDraft('sensor');
+  assert.equal(panel._draft.templateChoice, '');
+  panel._chooseTemplate('layer2.occupancy_evidence');
+  const prefill = {object_kind: 'sensor', template_id: 'layer2.occupancy_evidence',
+    definition: {sensor_id: 'living_motion', where: {scope: 'room', room_id: 'living'},
+      fact_type: 'occupancy.evidence.motion.living_motion',
+      correlation_group: 'sensor:living_motion'},
+    required_decisions: ['/physical_evidence_admission'], question: null};
+  panel.hass = {callWS: async request => {
+    assert.deepEqual(request, {type: 'heima/v3/forms/template_prefill',
+      template_id: 'layer2.occupancy_evidence', entity_id: 'binary_sensor.pir'});
+    return prefill;
+  }};
+  const rendered = panel._renderInspector();
+  const picker = templates(rendered).find(item => item.strings.join('').includes('<ha-entity-picker'));
+  assert.ok(picker.values.some(value => Array.isArray(value) && value.includes('motion')));
+  await panel._prefillTemplateEntity('binary_sensor.pir');
+  assert.deepEqual(panel._draft.payload, prefill.definition);
+  assert.deepEqual(panel._draft.requiredDecisions, ['/physical_evidence_admission']);
+  panel._chooseTemplate('');
+  assert.equal(panel._draft.suggestion, null);
+});
+
+test('CA4-198/S7, CA4-215/S2: Actuator question and inapplicable reason stay by picker', async () => {
+  const panel = panelWith({});
+  panel._formSchemas = {actuator: {object_kind: 'actuator', fields: [], templates: [{
+    template_id: 'layer2.channel.ha_switch_v1', picker: {domains: ['switch']},
+  }]}};
+  panel._startDraft('actuator');
+  panel._chooseTemplate('layer2.channel.ha_switch_v1');
+  panel.hass = {callWS: async () => ({object_kind: 'actuator',
+    template_id: 'layer2.channel.ha_switch_v1',
+    definition: {actuator_id: 'living_switch', channels: [{channel_kind: 'switch'}]},
+    required_decisions: ['/where'], question: 'question.layer2.channel.ha_switch_v1'})};
+  await panel._prefillTemplateEntity('switch.x');
+  assert.equal(panel._draft.question, 'question.layer2.channel.ha_switch_v1');
+  assert.deepEqual(panel._draft.requiredDecisions, ['/where', '/hold_duration']);
+  panel.hass = {callWS: async () => { throw new Error('Unit does not fit'); }};
+  await panel._prefillTemplateEntity('switch.y');
+  assert.equal(panel._draft.suggestion, null);
+  assert.equal(panel._draft.templateError, 'Unit does not fit');
+  panel._renderErrors = path => path === '/entity_id' ? 'duplicate entity' : '';
+  const rendered = panel._renderInspector();
+  assert.ok(templates(rendered).some(item => item.values.includes('Unit does not fit')));
+  assert.ok(templates(rendered).some(item => item.values.includes('duplicate entity')));
+});
+
+test('CA4-215/S9: location decision allocates around pending add ids', async () => {
+  const panel = panelWith({});
+  panel._formSchemas = {sensor: {object_kind: 'sensor', fields: [], templates: [{
+    template_id: 'layer2.environmental.temperature', picker: {domains: ['sensor']},
+  }]}};
+  panel._edits = [{object_kind: 'sensor', operation: 'add', object_id: 'cucina_temperature'}];
+  panel._startDraft('sensor');
+  panel._chooseTemplate('layer2.environmental.temperature');
+  panel.hass = {callWS: async () => ({object_kind: 'sensor',
+    template_id: 'layer2.environmental.temperature', definition: {sensor_id: null,
+      fact_type: null, where: {scope: 'casa', room_id: null}},
+    required_decisions: ['/where'], question: null})};
+  await panel._prefillTemplateEntity('sensor.temp');
+  panel._setField('/where/scope', 'room');
+  panel._setField('/where/room_id', 'cucina');
+  assert.equal(panel._draft.payload.sensor_id, 'cucina_temperature_2');
+  assert.equal(panel._draft.payload.fact_type,
+    'room_signal.temperature.cucina_temperature_2');
+});
+
 test('schema renderer labels typed fields and groups advanced fields', () => {
   const panel = panelWith({name: '', enabled: false, floor: null, duration: {seconds: 30},
     mode: 'on', settings: {}});

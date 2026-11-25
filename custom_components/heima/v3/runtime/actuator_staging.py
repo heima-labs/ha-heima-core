@@ -247,9 +247,11 @@ def stage_actuators(
             actuator.__post_init__()
         except StagingFailure as failure:
             raise failure.bind("layer2", "actuator", actuator.actuator_id) from failure
-        if actuator.actuator_id in by_id or actuator.entity_id in entities:
+        if actuator.actuator_id in by_id:
+            raise actuator_failure("duplicate", "/actuator_id", "Duplicate Actuator id")
+        if actuator.entity_id in entities:
             raise actuator_failure(
-                "duplicate", None, "Duplicate Actuator id or HA entity ownership"
+                "duplicate", "/entity_id", "Duplicate Actuator HA entity ownership"
             )
         if actuator.entity_id not in ha_entity_names:
             raise actuator_failure(

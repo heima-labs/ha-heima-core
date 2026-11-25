@@ -171,11 +171,11 @@ def test_definition_codes_paths_and_params(action, code, path):
             {},
             None,
         ),
-        (lambda: _stage(_actuator(), _actuator()), "duplicate", None, {}, "lamp"),
+        (lambda: _stage(_actuator(), _actuator()), "duplicate", "/actuator_id", {}, "lamp"),
         (
             lambda: _stage(_actuator(), _actuator(actuator_id="plug")),
             "duplicate",
-            None,
+            "/entity_id",
             {},
             "plug",
         ),

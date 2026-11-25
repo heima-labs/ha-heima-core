@@ -142,6 +142,20 @@ def test_duplicate_ids_endpoints_channels_and_effective_names_rejected():
         )
 
 
+@pytest.mark.spec("CA4-215/S5")
+@pytest.mark.parametrize(
+    "actuators,field_path",
+    [
+        ((_actuator(), _actuator(entity_id="switch.plug")), "/actuator_id"),
+        ((_actuator(), _actuator(actuator_id="other")), "/entity_id"),
+    ],
+)
+def test_duplicate_actuator_identity_errors_bind_to_the_field(actuators, field_path):
+    with pytest.raises(StagingFailure) as caught:
+        _stage(*actuators)
+    assert caught.value.as_error().field_path == field_path
+
+
 def test_live_ha_fallback_name_does_not_constrain_explicit_names():
     candidate = _stage(
         _actuator(),

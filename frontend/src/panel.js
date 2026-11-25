@@ -319,7 +319,8 @@ class HeimaV3Panel extends LitElement {
     const schema = this._formSchemas[kind];
     const payload = schema ? payloadFromSchema(schema) : newPayload(kind, descriptor, variant);
     if (!payload) return;
-    this._draft = {kind, id: '', payload, descriptor, schema};
+    this._draft = {kind, id: '', payload, descriptor, schema,
+      templateChoice: schema?.templates?.length ? '' : null};
     this._errors = [];
     this._validationUnavailable = false;
   }
@@ -358,6 +359,48 @@ class HeimaV3Panel extends LitElement {
   _takenSuggestionIds(kind) {
     return new Set([...(this._items[kind] || []).map(item => item.object_id),
       ...this._edits.filter(edit => edit.object_kind === kind).map(edit => edit.object_id)]);
+  }
+
+  _chooseTemplate(templateId) {
+    const draft = this._draft;
+    this._draft = {...draft, payload: payloadFromSchema(draft.schema), templateChoice: templateId,
+      templateEntityId: '', templateError: null, templateLoading: false,
+      suggestion: null, requiredDecisions: [], confirmedDecisions: [], question: null,
+      questionAnswer: null, idEdited: false, factTypeEdited: false};
+    this._errors = [];
+    this._validationUnavailable = false;
+  }
+
+  async _prefillTemplateEntity(entityId) {
+    const draft = this._draft;
+    const templateId = draft.templateChoice;
+    this._draft = {...draft, templateEntityId: entityId, templateError: null,
+      templateLoading: Boolean(entityId), payload: payloadFromSchema(draft.schema),
+      suggestion: null, requiredDecisions: [], confirmedDecisions: [], question: null,
+      questionAnswer: null};
+    this._errors = [];
+    if (!entityId) return;
+    const pendingIds = new Set(this._edits.filter(edit => edit.object_kind === draft.kind &&
+      edit.operation === 'add').map(edit => edit.object_id));
+    try {
+      const prefill = await this.hass.callWS({type: 'heima/v3/forms/template_prefill',
+        template_id: templateId, entity_id: entityId});
+      if (this._draft.templateChoice !== templateId || this._draft.templateEntityId !== entityId) return;
+      let payload = structuredClone(prefill.definition);
+      const id = objectIdFor(draft.kind, payload);
+      if (pendingIds.has(id)) payload = rederiveSuggestionId(prefill, payload, pendingIds);
+      this._draft = {...this._draft, payload, suggestion: prefill,
+        requiredDecisions: draft.kind === 'actuator'
+          ? [...new Set([...(prefill.required_decisions || []), '/hold_duration'])]
+          : prefill.required_decisions || [],
+        question: prefill.question || null, questionAnswer: prefill.question ? '' : null,
+        templateLoading: false};
+      this._validateDraft();
+    } catch (error) {
+      if (this._draft.templateChoice === templateId && this._draft.templateEntityId === entityId)
+        this._draft = {...this._draft, templateLoading: false,
+          templateError: error.message || this._t('template_not_applicable')};
+    }
   }
 
   _startSuggestionQueue(suggestions) {
@@ -928,6 +971,9 @@ class HeimaV3Panel extends LitElement {
   }
 
   _renderSchemaScalar(field, value, path, name, required, readonly, label = this._t(`field.${name}`)) {
+    if (this._draft?.templateChoice &&
+      ((this._draft.kind === 'sensor' && path === '/binding/entity_id') ||
+        (this._draft.kind === 'actuator' && path === '/entity_id'))) return '';
     if (field.widget === 'choice') {
       const offered = field.reference ? referenceChoices(field, value, this._items, this._edits) :
         {choices: field.choices || [], values: field.choice_values, selected: value ?? ''};
@@ -1166,6 +1212,23 @@ class HeimaV3Panel extends LitElement {
       {kind: this._t(`kind.${this._draft.kind}`)})}</h2>
       ${this._draft.kind === 'reaction' && this._draft.descriptor
         ? html`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ''}
+      ${this._draft.templateChoice !== null && this._draft.templateChoice !== undefined ? html`
+        <label>${this._t('purpose_template')}<select .value=${this._draft.templateChoice}
+          @change=${event => this._chooseTemplate(event.target.value)}>
+          <option value="">${this._t('empty_form')}</option>
+          ${(this._draft.schema.templates || []).map(template => html`<option value=${template.template_id}>
+            ${this._t(`template.${template.template_id}`)}</option>`)}</select></label>
+        ${this._draft.templateChoice ? (() => {
+          const picker = this._draft.schema.templates.find(template =>
+            template.template_id === this._draft.templateChoice)?.picker || {};
+          return html`<label>${this._t('field.entity_id')}<ha-entity-picker .hass=${this.hass}
+            .value=${this._draft.templateEntityId || ''} .includeDomains=${picker.domains || []}
+            .includeDeviceClasses=${picker.device_classes || []}
+            @value-changed=${event => this._prefillTemplateEntity(event.detail?.value ?? null)}
+            ></ha-entity-picker>${this._renderErrors(this._draft.kind === 'sensor'
+              ? '/binding/entity_id' : '/entity_id')}${this._draft.templateError
+              ? html`<span role="alert">${this._draft.templateError}</span>` : ''}</label>`;
+        })() : ''}` : ''}
       ${this._draft.question ? html`<p>${this._t(this._draft.question)}</p><label>
         ${this._t('suggestion_answer')}<select .value=${this._draft.questionAnswer || ''}
           required @change=${event => this._answerSuggestionQuestion(event.target.value)}>
@@ -1201,7 +1264,9 @@ class HeimaV3Panel extends LitElement {
           this._draft = {...this._draft, payload: addOccupancy(this._draft.payload)};
           this._validateDraft();
         }}>${this._t('add_occupancy')}</button>` : ''}
-      <button class="primary" @click=${() => this._stageDraft()}>${this._t('stage_edit')}</button>
+      <button class="primary" ?disabled=${this._draft.templateLoading ||
+        Boolean(this._draft.templateChoice && !this._draft.suggestion)}
+        @click=${() => this._stageDraft()}>${this._t('stage_edit')}</button>
       <button @click=${() => {
         this._validateSerial += 1;
         this._draft = null;
