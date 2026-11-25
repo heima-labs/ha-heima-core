@@ -1,5 +1,7 @@
 """SUG-1 suggestions over one detached HA snapshot."""
 
+from types import SimpleNamespace
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -7,6 +9,7 @@ from hypothesis import strategies as st
 from custom_components.heima.v3.runtime.configuration_suggestions import (
     SuggestionGeneration,
     compute_configuration_suggestions,
+    template_prefill,
 )
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
     object_definition_fingerprint,
@@ -15,6 +18,7 @@ from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.suggestion_snapshot import (
     AreaSnapshot,
+    EntitySnapshot,
     FloorSnapshot,
     LabelSnapshot,
     PersonSnapshot,
@@ -32,6 +36,19 @@ def _items(generation, snapshot):
         item.key.source + ":" + item.key.source_id: item
         for item in compute_configuration_suggestions(generation, snapshot)
     }
+
+
+@pytest.mark.spec("CA4-215/S5")
+def test_template_prefill_does_not_skip_an_existing_actuator_entity():
+    entity = EntitySnapshot("switch.shelly", "switch", None, None, None, None, None)
+    snapshot = SuggestionHASnapshot((), (), (), (), (entity,), (), ())
+    existing = SimpleNamespace(actuator_id="existing", entity_id="switch.shelly", device_id=None)
+    generation = SuggestionGeneration(actuators=(existing,))
+    assert _items(generation, snapshot) == {}
+    item = template_prefill("layer2.channel.ha_switch_v1", entity, generation, snapshot)
+    assert item is not None
+    assert item.question == "Does this switch control a light?"
+    assert item.definition["entity_id"] == "switch.shelly"
 
 
 def test_area_room_prefill_and_linked_area_disappears():

@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from .actuator_staging import ActuatorDefinition
+from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, ActuatorDefinition
+from .form_schema import form_schema
 from .layer2_definition_json import encode_layer2_definition
 from .layer2_suggestion_prefill import (
     actuator_prefill,
@@ -16,7 +17,7 @@ from .object_definition_fingerprint import object_definition_fingerprint
 from .person_staging import Person
 from .room_staging import Room
 from .sensor_staging import SensorDefinition
-from .suggestion_snapshot import FloorSnapshot, SuggestionHASnapshot
+from .suggestion_snapshot import EntitySnapshot, FloorSnapshot, SuggestionHASnapshot
 from .zone_staging import Zone
 
 type SuggestionSource = Literal[
@@ -77,6 +78,62 @@ class ConfigurationSuggestion:
 
 def _rooms_by_area(rooms: tuple[Room, ...]) -> dict[str, str]:
     return {room.ha_area_id: room.room_id for room in rooms if room.ha_area_id is not None}
+
+
+def template_prefill(
+    template_id: str,
+    entity: EntitySnapshot,
+    generation: SuggestionGeneration,
+    snapshot: SuggestionHASnapshot,
+) -> ConfigurationSuggestion | None:
+    """Apply only the chosen Layer-2 rule to one detached HA entity."""
+    templates = (*form_schema("sensor").templates, *form_schema("actuator").templates)
+    template = next(item for item in templates if item.template_id == template_id)
+    if entity.domain not in template.picker.domains or (
+        template.picker.device_classes and entity.device_class not in template.picker.device_classes
+    ):
+        return None
+    rooms_by_area = _rooms_by_area(generation.rooms)
+    devices_by_id = {device.device_id: device for device in snapshot.devices}
+    device = None if entity.device_id is None else devices_by_id.get(entity.device_id)
+    room_id = (None if entity.area_id is None else rooms_by_area.get(entity.area_id)) or (
+        None if device is None or device.area_id is None else rooms_by_area.get(device.area_id)
+    )
+    sensor_ids = {sensor.sensor_id for sensor in generation.sensors}
+    actuator_ids = {actuator.actuator_id for actuator in generation.actuators}
+    if template_id == "layer2.occupancy_evidence":
+        prefill = occupancy_prefill(entity, room_id, sensor_ids)
+    elif template_id.startswith("layer2.environmental."):
+        prefill = environmental_prefill(entity, None, sensor_ids)
+    else:
+        row = next(
+            row
+            for row in INITIAL_CORE_CHANNEL_BINDINGS
+            if template_id == f"layer2.channel.{row.actuation_adapter_id}"
+        )
+        prefill = actuator_prefill(entity, room_id, actuator_ids, bindings=(row,))
+    if prefill is None or prefill.template_id != template_id:
+        return None
+    return ConfigurationSuggestion(
+        SuggestionKey("discovery_entity", f"{entity.entity_id}:state"),
+        prefill.object_kind,
+        prefill.definition,
+        prefill.required_decisions,
+        template_id=prefill.template_id,
+        device_id=entity.device_id,
+        question=prefill.question,
+        grouping_key=prefill.grouping_key,
+        suggested_location=(
+            None
+            if room_id is None
+            else {
+                "scope": "room",
+                "room_id": room_id,
+                "zone_id": None,
+                "room_ids": None,
+            }
+        ),
+    )
 
 
 def compute_configuration_suggestions(

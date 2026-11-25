@@ -5,7 +5,9 @@ from dataclasses import asdict, dataclass, fields, replace
 import pytest
 
 from custom_components.heima.v3.contracts.location import Location
-from custom_components.heima.v3.runtime.core_formula_bootstrap import build_core_formula_registry
+from custom_components.heima.v3.runtime.core_formula_bootstrap import (
+    build_core_formula_registry,
+)
 from custom_components.heima.v3.runtime.form_schema import (
     FieldPresentation,
     SchemaReferences,
@@ -22,12 +24,38 @@ from custom_components.heima.v3.runtime.layer2_definition_json import (
     decode_layer2_definition,
     encode_layer2_definition,
 )
-from custom_components.heima.v3.runtime.physical_evidence_formula import PhysicalEvidenceBinding
+from custom_components.heima.v3.runtime.physical_evidence_formula import (
+    PhysicalEvidenceBinding,
+)
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 
 
 def _field(fields_: tuple[FieldPresentation, ...], path: str) -> FieldPresentation:
     return next(item for item in fields_ if item.field_path == path)
+
+
+@pytest.mark.spec("CA4-198/S1")
+@pytest.mark.spec("CA4-198/S3")
+@pytest.mark.spec("CA4-198/S7")
+@pytest.mark.spec("CA4-208/S7")
+def test_purpose_templates_match_layer2_rules_and_filters():
+    sensors = {item.template_id: item for item in form_schema("sensor").templates}
+    assert sensors["layer2.occupancy_evidence"].picker.domains == ("binary_sensor",)
+    assert sensors["layer2.occupancy_evidence"].picker.device_classes == (
+        "motion",
+        "occupancy",
+        "presence",
+    )
+    assert sensors["layer2.environmental.pressure"].picker.device_classes == (
+        "atmospheric_pressure",
+        "pressure",
+    )
+    assert len(sensors) == 11
+    actuators = {item.template_id: item for item in form_schema("actuator").templates}
+    assert actuators["layer2.channel.ha_light_v1"].picker.domains == ("light",)
+    assert actuators["layer2.channel.ha_switch_v1"].picker.domains == ("switch",)
+    assert actuators["layer2.channel.ha_switch_v1"].question == "Does this switch control a light?"
+    assert form_schema("room").templates == ()
 
 
 @pytest.mark.spec("CA4-198/S4")
@@ -153,7 +181,9 @@ def test_fusion_input_has_one_fact_ref_presentation():
 
 
 def test_guard_capability_choices_follow_registry(monkeypatch):
-    from custom_components.heima.v3.runtime import reaction_guard_capabilities as registry
+    from custom_components.heima.v3.runtime import (
+        reaction_guard_capabilities as registry,
+    )
 
     monkeypatch.setattr(registry, "ROUTINE_PERMITTED_CAPABILITIES", ("future_guard", "occupancy"))
     bindings = _field(form_schema("guard_profile").fields, "/bindings")
@@ -183,7 +213,11 @@ def test_variants_match_canonical_tagged_and_optional_values():
     }
     stability = _field(form_schema("fusion_rule").fields, "/stability")
     assert any(variant.match == {"kind": "window"} for variant in stability.variants)
-    assert {variant.variant for variant in stability.variants} == {"null", "window", "stability"}
+    assert {variant.variant for variant in stability.variants} == {
+        "null",
+        "window",
+        "stability",
+    }
     interpretation = _field(sensor.fields, "/interpretation")
     assert {variant.variant for variant in interpretation.variants} == {
         "mapping_interpretation",
@@ -215,10 +249,19 @@ def test_map_scalar_variants_location_members_and_fixed_tuple():
     assert state_map.widget == "map"
     assert _field(state_map.item_fields, "").widget == "variant"
     fallback = _field(mapping.item_fields, "/default")
-    assert {variant.variant for variant in fallback.variants} == {"boolean", "string", "no_default"}
+    assert {variant.variant for variant in fallback.variants} == {
+        "boolean",
+        "string",
+        "no_default",
+    }
     location = _field(sensor.fields, "/where")
     rooms = next(item for item in location.variants if item.variant == "rooms")
-    assert rooms.default == {"scope": "rooms", "room_id": None, "zone_id": None, "room_ids": []}
+    assert rooms.default == {
+        "scope": "rooms",
+        "room_id": None,
+        "zone_id": None,
+        "room_ids": [],
+    }
     assert _field(_field(rooms.item_fields, "/room_ids").item_fields, "").choices == (
         "living",
         "kitchen",
@@ -308,10 +351,14 @@ def test_new_formula_variant_follows_registration_without_layer8_vocabulary():
     existing = build_core_formula_registry().resolve("numeric.difference.v1")
     new = replace(existing, formula_id="future.formula.v1", configuration_type=None)
     strategy = _field(
-        form_schema("fusion_rule", SchemaReferences(formulas=(new,))).fields, "/strategy"
+        form_schema("fusion_rule", SchemaReferences(formulas=(new,))).fields,
+        "/strategy",
     )
     variant = next(item for item in strategy.variants if item.variant == "future.formula.v1")
-    assert variant.match == {"kind": "formula_strategy", "formula_id": "future.formula.v1"}
+    assert variant.match == {
+        "kind": "formula_strategy",
+        "formula_id": "future.formula.v1",
+    }
     assert variant.default == {
         "kind": "formula_strategy",
         "formula_id": "future.formula.v1",
@@ -326,7 +373,10 @@ def test_non_string_mapping_round_trip_and_duplicate_key_error():
     where = Location("room", room_id="living")
     first = FactRef("living.a", where)
     second = FactRef("living.b", where)
-    for strategy in (WeightedQuorumStrategy({second: 0.5, first: 0.25}), PrecedenceStrategy()):
+    for strategy in (
+        WeightedQuorumStrategy({second: 0.5, first: 0.25}),
+        PrecedenceStrategy(),
+    ):
         rule = FusionRule("rule", (first, second), strategy, "living.result", where)
         encoded = encode_layer2_definition("fusion_rule", rule)
         decoded = decode_layer2_definition("fusion_rule", encoded)

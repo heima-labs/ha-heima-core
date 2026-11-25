@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `f800c584`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `4e2e676d`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -14,46 +14,47 @@ HEAD changes.
 - SUG-1: HA snapshot and on-demand Room/Zone/Person suggestions. SUG-2:
   Layer-2 discovery, Actuator and device-sibling prefill with one entity
   suggestion and deterministic ids. SUG-3: HA Store dismissal, restoration and
-  stale-key reconciliation. FORM-1-fix full gate: 5,906 passed, one skip.
+  stale-key reconciliation. FORM-2 full gate: 5,910 passed, one skip.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of D2.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FORM-1-fix verified (2026-11-25)
+## Current slice — FORM-2 verified (2026-11-25)
 
-`v3-slice-start` checked planning HEAD `f800c584`; unchanged. Implementation
-started at `aa39309b`; unrelated untracked files match the handoff. Sol Medium:
-canonical definition encoding, staging and schema must agree across layers.
+`v3-slice-start` checked planning HEAD `4e2e676d` (advanced from `f800c584`).
+Implementation started at `ed60335c`; unrelated untracked files match the
+handoff. Sol Medium: active-generation IDs and suggestion encoding cross layers.
 
-Fixed four review findings in `runtime/layer2_definition_json.py`,
-`runtime/fusion_staging.py`, `runtime/actuator_staging.py`, and
-`runtime/form_schema.py`; updated focused tests. FactRef weights rows now reject
-non-increasing canonical key bytes at the row's `/key`; codec and staging share
-the order function. Core catalog duplicate adapter ids fail during staging.
-Guard choices use the bootstrap inventory. Fusion input items expose one
-FactRef choice. All four regression tests failed on `aa39309b` for the expected
-reason. Focused files: 41 passed. Full gate: 5,906 passed, one skipped; Ruff
-format/check, mypy, economy and diff check passed. CA4-212/S7 remains uncovered
-for FORM-3; CA4-214 coverage complete. Mutmut does not apply (typed staging
-errors, C-08). No live lab or deployment. No open spec question.
+Added Sensor and Actuator purpose templates to `runtime/form_schema.py`,
+derived from the Layer-2 environmental slots and core channel catalog. Added
+`runtime/configuration_suggestions.py::template_prefill` and admin-only
+`forms/template_prefill` in `adapters/ha/object_websocket.py`. The query uses
+the suggestion HA snapshot and active-generation ids, applies only the chosen
+rule, and returns suggestion fields without key, operation or fingerprint.
+Missing or incompatible entities return `template_not_applicable`; unknown
+template ids return `invalid_format`. Configured and dismissed entities remain
+eligible. Updated focused tests and `CA4_RECONCILIATION.md`. Focused tests:
+74 passed. Full gate: 5,910 passed, one skipped; Ruff format/check, mypy,
+economy and diff check passed. An earlier delegated gate hit a transient Node
+`SIGABRT` in two panel payload tests; both passed alone and in the final full
+gate. CA4-208 coverage complete; CA4-215/S9 remains for FORM-3. Mutmut does
+not apply (schema projection and query wiring, P-14). No live lab, deployment
+or open spec question.
 
-Spec digest: L8 §6.6 defines `FormSchema`, `FieldPresentation`, nested fields,
-variants matched by members, and choice scope; L8 §6.2 defines the canonical
-editable image. CA4-212 supplies channel-row composite choices and index-free
-`item_fields`. CA4-213 supplies variants, maps, fixed tuple length and item
-pointer `""`. CA4-214 supplies per-formula configuration dataclasses, FactRef-keyed
-mapping rows ordered by canonical key, and `VariantPresentation.match`.
-Choices derive from owner `Literal`s, core registries and active-generation
-references; HA references use filtered pickers. `physical_evidence_admission`
-is a required decision; `physical_evidence_vacancy` defaults to `required`.
-Schema is presentation only; staging validates. L8 §13 makes `forms/schema`
-an admin-only slow-path query.
+Spec digest: L8 §6.6 makes Sensor/Actuator purpose templates exactly the L2
+§3.4 and §6.1 prefill rules, with picker filters and required decisions.
+CA4-215 adds admin query `forms/template_prefill` over one HA entity; it does
+not read dismissal or suppress configured entities. A rule miss or mismatched
+template is `template_not_applicable`, unknown id `invalid_format`. Active
+generation supplies taken ids; FORM-3 re-derives against pending adds and after
+location choice (S9). L8 §6.6 also owns backend `FormSchema` fields, variants,
+choices, defaults and advanced flags; schema is presentation only and staging
+validates. CA4-212/213/214 schema-side rules are implemented in FORM-1.
 
-CA4-213 and CA4-214 scenario coverage is complete; CA4-212/S7 and CA4-198
-panel scenarios remain for FORM-3. CA4-198 purpose templates remain for FORM-2.
-Exact next action: start FORM-2 in a new session with `v3-slice-start` after
-the FORM-1-fix DCO commit. No deployment.
+CA4-215/S9, CA4-212/S7 and CA4-198 panel scenarios remain for FORM-3.
+Exact next action: start FORM-3 in a new session with `v3-slice-start` after
+the FORM-2 DCO commit. No deployment.
 
 ## Relevant decisions and limits
 

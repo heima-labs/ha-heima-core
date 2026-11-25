@@ -12,6 +12,7 @@ from ...runtime.configuration_suggestions import (
     SuggestionKey,
     SuggestionSource,
     compute_configuration_suggestions,
+    template_prefill,
 )
 from ...runtime.form_schema import SchemaReferences, form_schema
 from ...runtime.fusion_staging import FactRef
@@ -279,7 +280,9 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         active = runtime.active_composition
         if runtime.stored_composition is not None and active is None:
             connection.send_error(
-                message["id"], "not_ready", "Committed configuration has not been restaged"
+                message["id"],
+                "not_ready",
+                "Committed configuration has not been restaged",
             )
             return
         refs = SchemaReferences()
@@ -303,6 +306,57 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                 ),
             )
         connection.send_result(message["id"], asdict(form_schema(kind, refs)))
+
+    def get_template_prefill(
+        _hass: object, connection: _Connection, message: dict[str, object]
+    ) -> None:
+        message_id = cast(int, message["id"])
+        template_id = cast(str, message["template_id"])
+        entity_id = cast(str, message["entity_id"])
+        templates = (
+            *form_schema("sensor").templates,
+            *form_schema("actuator").templates,
+        )
+        if not any(item.template_id == template_id for item in templates):
+            connection.send_error(message_id, "invalid_format", "Unknown template id")
+            return
+        active = runtime.active_composition
+        if runtime.stored_composition is not None and active is None:
+            connection.send_error(
+                message_id, "not_ready", "Committed configuration has not been restaged"
+            )
+            return
+        registry = None if active is None else active.registry
+        generation = (
+            SuggestionGeneration()
+            if registry is None
+            else SuggestionGeneration(
+                registry.rooms.rooms,
+                registry.zones.zones,
+                registry.persons.persons,
+                registry.sensors.sensors,
+                registry.actuators.actuators,
+            )
+        )
+        snapshot = snapshot_suggestion_ha(_hass)
+        entity = next((item for item in snapshot.entities if item.entity_id == entity_id), None)
+        if entity is None:
+            connection.send_error(
+                message_id, "template_not_applicable", "Entity is no longer in HA"
+            )
+            return
+        suggestion = template_prefill(template_id, entity, generation, snapshot)
+        if suggestion is None:
+            connection.send_error(
+                message_id,
+                "template_not_applicable",
+                "Entity does not match the template rule",
+            )
+            return
+        result = suggestion.as_dict()
+        for field in ("key", "operation", "expected_fingerprint"):
+            del result[field]
+        connection.send_result(message_id, result)
 
     async def set_dismissal(
         connection: _Connection,
@@ -362,6 +416,16 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         websocket_api.websocket_command({"type": "heima/v3/forms/schema", "object_kind": str})(
             websocket_api.require_admin(get_form_schema)
         ),
+    )
+    websocket_api.async_register_command(
+        hass,
+        websocket_api.websocket_command(
+            {
+                "type": "heima/v3/forms/template_prefill",
+                "template_id": str,
+                "entity_id": str,
+            }
+        )(websocket_api.require_admin(get_template_prefill)),
     )
     websocket_api.async_register_command(
         hass,

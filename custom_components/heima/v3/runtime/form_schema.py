@@ -23,6 +23,7 @@ from .declared_context_staging import DeclaredContextCalendarSource, GuestStayDe
 from .formula_registry import RegisteredFormula
 from .fusion_staging import FactRef, FormulaStrategy, WeightedQuorumStrategy
 from .layer2_definition_json import _KINDS, _kind
+from .layer2_suggestion_prefill import _ENVIRONMENTAL_SLOTS
 from .room_staging import Room
 from .topology_staging import Opening
 from .zone_staging import Zone, ZoneRoleBinding
@@ -220,7 +221,11 @@ def _object_fields(cls: type, refs: SchemaReferences) -> tuple[FieldPresentation
             presentation = FieldPresentation(path, "text", required_decision=True)
         elif cls is Opening and field.name == "other_side":
             presentation = FieldPresentation(
-                path, "choice", ("outside", *refs.room_ids), default="outside", advanced=True
+                path,
+                "choice",
+                ("outside", *refs.room_ids),
+                default="outside",
+                advanced=True,
             )
         elif cls is _GuardCanonicalBinding and field.name == "fact_type":
             presentation = FieldPresentation(
@@ -270,7 +275,12 @@ def _strategy_variants(refs: SchemaReferences) -> tuple[VariantPresentation, ...
     from .fusion_staging import DirectStrategy, PrecedenceStrategy, UnanimityStrategy
 
     result = []
-    for cls in (DirectStrategy, UnanimityStrategy, WeightedQuorumStrategy, PrecedenceStrategy):
+    for cls in (
+        DirectStrategy,
+        UnanimityStrategy,
+        WeightedQuorumStrategy,
+        PrecedenceStrategy,
+    ):
         kind = _kind(cls)
         defaults = _default(cls)
         assert isinstance(defaults, dict)
@@ -301,7 +311,10 @@ def _strategy_variants(refs: SchemaReferences) -> tuple[VariantPresentation, ...
                 (
                     FieldPresentation("/formula_id", "choice", (formula_id,), default=formula_id),
                     FieldPresentation(
-                        "/configuration", "object", item_fields=config_fields, default=configuration
+                        "/configuration",
+                        "object",
+                        item_fields=config_fields,
+                        default=configuration,
                     ),
                 )
                 if config_type is not None
@@ -403,7 +416,12 @@ def _classification(
 
 
 def _field(
-    path: str, annotation: object, refs: SchemaReferences, *, default: object, has_default: bool
+    path: str,
+    annotation: object,
+    refs: SchemaReferences,
+    *,
+    default: object,
+    has_default: bool,
 ) -> FieldPresentation:
     name = path.rsplit("/", 1)[-1]
     annotation = _unpack(annotation)
@@ -506,7 +524,11 @@ def _field(
         )
     if annotation is Window:
         return FieldPresentation(
-            path, "duration", default=default, advanced=advanced, required_decision=required
+            path,
+            "duration",
+            default=default,
+            advanced=advanced,
+            required_decision=required,
         )
     if origin in (tuple, list, frozenset):
         if default is None:
@@ -615,8 +637,10 @@ def _channel_choice(path: str) -> FieldPresentation:
     )
 
 
-def form_schema(kind: str, refs: SchemaReferences = SchemaReferences()) -> FormSchema:
+def form_schema(kind: str, refs: SchemaReferences | None = None) -> FormSchema:
     """Derive one schema; unsupported owner kinds have no editable definition type yet."""
+    if refs is None:
+        refs = SchemaReferences()
     roots = {
         **_KINDS,
         "zone": Zone,
@@ -626,4 +650,44 @@ def form_schema(kind: str, refs: SchemaReferences = SchemaReferences()) -> FormS
         "guest_stay_defaults": GuestStayDefaults,
     }
     cls = roots[kind]
-    return FormSchema(kind, _object_fields(cls, refs))
+    templates: tuple[PurposeTemplate, ...] = ()
+    if kind == "sensor":
+        slots = sorted({slot for slot, _ in _ENVIRONMENTAL_SLOTS.values()})
+        templates = (
+            PurposeTemplate(
+                "layer2.occupancy_evidence",
+                "sensor",
+                HAPickerFilter("entity", ("binary_sensor",), ("motion", "occupancy", "presence")),
+                None,
+            ),
+            *(
+                PurposeTemplate(
+                    f"layer2.environmental.{slot}",
+                    "sensor",
+                    HAPickerFilter(
+                        "entity",
+                        ("sensor",),
+                        tuple(
+                            sorted(
+                                cls
+                                for cls, (mapped, _) in _ENVIRONMENTAL_SLOTS.items()
+                                if mapped == slot
+                            )
+                        ),
+                    ),
+                    None,
+                )
+                for slot in slots
+            ),
+        )
+    elif kind == "actuator":
+        templates = tuple(
+            PurposeTemplate(
+                f"layer2.channel.{row.actuation_adapter_id}",
+                "actuator",
+                HAPickerFilter("entity", tuple(sorted(row.ha_domains))),
+                row.suggestion_question,
+            )
+            for row in INITIAL_CORE_CHANNEL_BINDINGS
+        )
+    return FormSchema(kind, _object_fields(cls, refs), templates)

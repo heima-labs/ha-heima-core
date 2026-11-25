@@ -25,7 +25,9 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FusionRule,
 )
 from custom_components.heima.v3.runtime.person_staging import Person
-from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
+from custom_components.heima.v3.runtime.successor_change_set import (
+    decode_successor_change_set,
+)
 from custom_components.heima.v3.runtime.suggestion_snapshot import (
     AreaSnapshot,
     EntitySnapshot,
@@ -72,7 +74,10 @@ def test_active_routine_and_guard_profile_are_queryable(monkeypatch):
     profile = admin.results[1][1]["object"]
     assert profile["used_by"] == ["living_lights"]
     assert set(profile["definition"]) == {"guard_profile_id", "subject", "bindings"}
-    assert set(profile["definition"]["bindings"][0]) == {"capability", "canonical_binding"}
+    assert set(profile["definition"]["bindings"][0]) == {
+        "capability",
+        "canonical_binding",
+    }
     assert profile["fingerprint"] == sha256(canonical_json_bytes(profile["definition"])).hexdigest()
     queried = admin.results[0][1]["objects"][0]
     edit = {
@@ -258,6 +263,7 @@ def _commands(monkeypatch, stored_composition=None, active_composition=None, sto
         "heima/v3/objects/get",
         "heima/v3/reactions/descriptors",
         "heima/v3/forms/schema",
+        "heima/v3/forms/template_prefill",
         "heima/v3/suggestions/list",
         "heima/v3/suggestions/dismiss",
         "heima/v3/suggestions/restore",
@@ -275,6 +281,134 @@ def test_form_schema_is_admin_only_and_works_before_first_start(monkeypatch):
     commands["heima/v3/forms/schema"](hass, admin, {"id": 62, "object_kind": "room"})
     assert admin.results[0][1]["object_kind"] == "room"
     assert admin.results[0][1]["fields"]
+
+
+@pytest.mark.spec("CA4-215/S1")
+@pytest.mark.spec("CA4-215/S2")
+@pytest.mark.spec("CA4-215/S3")
+@pytest.mark.spec("CA4-215/S4")
+@pytest.mark.spec("CA4-215/S6")
+@pytest.mark.spec("CA4-215/S7")
+def test_template_prefill_matches_suggestion_and_reports_inapplicable(monkeypatch):
+    snapshot = SuggestionHASnapshot(
+        (),
+        (),
+        (),
+        (),
+        (
+            EntitySnapshot("sensor.temp", "sensor", "temperature", "measurement", "°C", None, None),
+            EntitySnapshot(
+                "sensor.wrong_unit",
+                "sensor",
+                "temperature",
+                "measurement",
+                "W",
+                None,
+                None,
+            ),
+            EntitySnapshot(
+                "sensor.pressure",
+                "sensor",
+                "atmospheric_pressure",
+                "measurement",
+                "hPa",
+                None,
+                None,
+            ),
+            EntitySnapshot("switch.x", "switch", None, None, None, None, None),
+        ),
+        (),
+        (),
+    )
+    monkeypatch.setattr(object_websocket, "snapshot_suggestion_ha", lambda _hass: snapshot)
+    commands, hass = _commands(monkeypatch)
+    admin = _Connection()
+    commands["heima/v3/forms/template_prefill"](
+        hass,
+        admin,
+        {
+            "id": 1,
+            "template_id": "layer2.environmental.temperature",
+            "entity_id": "sensor.temp",
+        },
+    )
+    asyncio.run(commands["heima/v3/suggestions/list"](hass, admin, {"id": 2}))
+    result = admin.results[0][1]
+    suggestion = next(
+        item
+        for item in admin.results[1][1]["suggestions"]
+        if item["definition"].get("binding", {}).get("entity_id") == "sensor.temp"
+    )
+    assert result == {
+        key: value
+        for key, value in suggestion.items()
+        if key not in {"key", "operation", "expected_fingerprint", "dismissed"}
+    }
+    commands["heima/v3/forms/template_prefill"](
+        hass,
+        admin,
+        {
+            "id": 3,
+            "template_id": "layer2.environmental.temperature",
+            "entity_id": "sensor.wrong_unit",
+        },
+    )
+    commands["heima/v3/forms/template_prefill"](
+        hass,
+        admin,
+        {
+            "id": 4,
+            "template_id": "layer2.environmental.pressure",
+            "entity_id": "sensor.pressure",
+        },
+    )
+    assert admin.results[-1][1]["template_id"] == "layer2.environmental.pressure"
+    commands["heima/v3/forms/template_prefill"](
+        hass,
+        admin,
+        {"id": 5, "template_id": "layer2.channel.ha_light_v1", "entity_id": "switch.x"},
+    )
+    commands["heima/v3/forms/template_prefill"](
+        hass,
+        admin,
+        {
+            "id": 6,
+            "template_id": "layer2.occupancy_evidence",
+            "entity_id": "binary_sensor.gone",
+        },
+    )
+    commands["heima/v3/forms/template_prefill"](
+        hass, admin, {"id": 7, "template_id": "missing", "entity_id": "sensor.temp"}
+    )
+    assert [item[1] for item in admin.errors] == [
+        "template_not_applicable",
+        "template_not_applicable",
+        "template_not_applicable",
+        "invalid_format",
+    ]
+
+
+@pytest.mark.spec("CA4-215/S8")
+def test_template_prefill_ignores_dismissal_and_requires_admin(monkeypatch):
+    entity = EntitySnapshot("sensor.temp", "sensor", "temperature", "measurement", "°C", None, None)
+    snapshot = SuggestionHASnapshot((), (), (), (), (entity,), (), ())
+    monkeypatch.setattr(object_websocket, "snapshot_suggestion_ha", lambda _hass: snapshot)
+    store = _MemoryStore()
+    key = SuggestionKey("discovery_entity", "sensor.temp:state")
+    asyncio.run(SuggestionDismissalStore(store).dismiss(key))
+    commands, hass = _commands(monkeypatch, store=store)
+    message = {
+        "id": 1,
+        "template_id": "layer2.environmental.temperature",
+        "entity_id": "sensor.temp",
+    }
+    non_admin = _Connection(admin=False)
+    commands["heima/v3/forms/template_prefill"](hass, non_admin, message)
+    assert non_admin.errors[0][1] == "unauthorized"
+    admin = _Connection()
+    commands["heima/v3/forms/template_prefill"](hass, admin, message)
+    assert admin.results[0][1]["definition"]["binding"]["entity_id"] == "sensor.temp"
+    assert asyncio.run(SuggestionDismissalStore(store).keys()) == frozenset({key})
 
 
 def test_first_start_object_queries_return_null_generation(monkeypatch):
@@ -310,7 +444,10 @@ def test_first_start_suggestions_list_all_ha_areas_and_reject_non_admin(monkeypa
     asyncio.run(commands["heima/v3/suggestions/list"](hass, admin, {"id": 2}))
     result = admin.results[0][1]
     assert result["composed_generation_id"] is None
-    assert result["suggestions"][0]["key"] == {"source": "ha_area", "source_id": "living"}
+    assert result["suggestions"][0]["key"] == {
+        "source": "ha_area",
+        "source_id": "living",
+    }
     assert result["suggestions"][0]["definition"]["floor"] == 0
 
 
@@ -501,7 +638,9 @@ def test_list_drops_sibling_dismissal_when_entity_matches_catalog(monkeypatch):
     )
     current = [sibling]
     monkeypatch.setattr(
-        object_websocket, "compute_configuration_suggestions", lambda *_args: tuple(current)
+        object_websocket,
+        "compute_configuration_suggestions",
+        lambda *_args: tuple(current),
     )
     monkeypatch.setattr(
         object_websocket,
@@ -620,7 +759,9 @@ def test_generated_fusion_query_exposes_stability_edit_pointer(monkeypatch):
     commands, hass = _commands(monkeypatch, active_composition=active)
     admin = _Connection()
     commands["heima/v3/objects/get"](
-        hass, admin, {"id": 40, "object_kind": "fusion_rule", "object_id": "room_occupancy.living"}
+        hass,
+        admin,
+        {"id": 40, "object_kind": "fusion_rule", "object_id": "room_occupancy.living"},
     )
     commands["heima/v3/objects/list"](hass, admin, {"id": 41, "object_kind": "sensor"})
     assert admin.results[0][1]["object"]["editable_fields"] == ["/stability"]
