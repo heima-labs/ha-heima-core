@@ -1,14 +1,24 @@
 """First-start object queries expose the null generation and enforce HA admin."""
 
+import asyncio
 import json
 from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from custom_components.heima.v3.adapters.ha import object_websocket
+from custom_components.heima.v3.adapters.ha.suggestion_dismissal_store import (
+    SuggestionDismissalStore,
+)
 from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
 from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.runtime.configuration_suggestions import (
+    ConfigurationSuggestion,
+    SuggestionKey,
+)
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
@@ -167,17 +177,75 @@ class _WebsocketAPI:
             if not connection.user.is_admin:
                 connection.send_error(message["id"], "unauthorized", "Admin required")
                 return
-            handler(hass, connection, message)
+            return handler(hass, connection, message)
 
         return guarded
 
     def async_register_command(self, hass, handler):
         self.commands[handler.command_schema["type"]] = (hass, handler)
 
+    def async_response(self, handler):
+        return handler
 
-def _commands(monkeypatch, stored_composition=None, active_composition=None):
+
+class _MemoryStore:
+    def __init__(self):
+        self.data = None
+
+    async def async_load(self):
+        return self.data
+
+    async def async_save(self, data):
+        self.data = data
+
+
+@given(
+    st.sets(
+        st.tuples(
+            st.sampled_from(
+                (
+                    "ha_area",
+                    "ha_label",
+                    "floor",
+                    "person_user",
+                    "actuator_entity",
+                    "discovery_entity",
+                    "device_sibling",
+                )
+            ),
+            st.text(min_size=1, max_size=12),
+        ),
+        max_size=8,
+    )
+)
+def test_dismissal_store_round_trips_any_valid_key_set(key_pairs):
+    keys = frozenset(SuggestionKey(source, source_id) for source, source_id in key_pairs)
+    storage = _MemoryStore()
+
+    async def round_trip():
+        writer = SuggestionDismissalStore(storage)
+        for key in keys:
+            await writer.dismiss(key)
+        reader = SuggestionDismissalStore(storage)
+        assert await reader.keys() == keys
+
+    asyncio.run(round_trip())
+
+
+def _commands(monkeypatch, stored_composition=None, active_composition=None, store=None):
     api = _WebsocketAPI()
-    monkeypatch.setattr(object_websocket, "import_module", lambda _: api)
+    persistent_store = store or _MemoryStore()
+
+    def import_module(name):
+        if name == "homeassistant.components.websocket_api":
+            return api
+        if name == "homeassistant.helpers.storage":
+            return SimpleNamespace(Store=lambda *_args: persistent_store)
+        if name == "voluptuous":
+            return SimpleNamespace(Optional=lambda key, **_kwargs: key)
+        raise AssertionError(name)
+
+    monkeypatch.setattr(object_websocket, "import_module", import_module)
     hass = object()
     object_websocket.register_object_websocket(
         hass,
@@ -190,6 +258,8 @@ def _commands(monkeypatch, stored_composition=None, active_composition=None):
         "heima/v3/objects/get",
         "heima/v3/reactions/descriptors",
         "heima/v3/suggestions/list",
+        "heima/v3/suggestions/dismiss",
+        "heima/v3/suggestions/restore",
     }
     return {name: handler for name, (_, handler) in api.commands.items()}, hass
 
@@ -224,11 +294,231 @@ def test_first_start_suggestions_list_all_ha_areas_and_reject_non_admin(monkeypa
     assert non_admin.results == []
     assert non_admin.errors[0][1] == "unauthorized"
     admin = _Connection()
-    commands["heima/v3/suggestions/list"](hass, admin, {"id": 2})
+    asyncio.run(commands["heima/v3/suggestions/list"](hass, admin, {"id": 2}))
     result = admin.results[0][1]
     assert result["composed_generation_id"] is None
     assert result["suggestions"][0]["key"] == {"source": "ha_area", "source_id": "living"}
     assert result["suggestions"][0]["definition"]["floor"] == 0
+
+
+def test_suggestion_commands_require_admin_and_valid_identity(monkeypatch):
+    commands, hass = _commands(monkeypatch)
+    non_admin = _Connection(admin=False)
+    commands["heima/v3/suggestions/dismiss"](
+        hass,
+        non_admin,
+        {
+            "id": 3,
+            "operation_id": "dismiss-unauthorized",
+            "key": {"source": "ha_area", "source_id": "living"},
+        },
+    )
+    assert non_admin.errors[0][:2] == (3, "unauthorized")
+
+    admin = _Connection()
+    asyncio.run(
+        commands["heima/v3/suggestions/dismiss"](
+            hass,
+            admin,
+            {
+                "id": 4,
+                "operation_id": "",
+                "key": {"source": "ha_area", "source_id": "living"},
+            },
+        )
+    )
+    asyncio.run(
+        commands["heima/v3/suggestions/restore"](
+            hass,
+            admin,
+            {
+                "id": 5,
+                "operation_id": "restore-invalid-key",
+                "key": {"source": "unsupported", "source_id": "living"},
+            },
+        )
+    )
+    assert [error[:2] for error in admin.errors] == [
+        (4, "invalid_format"),
+        (5, "invalid_format"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("operation_id", "key"),
+    [
+        (7, {"source": "ha_area", "source_id": "living"}),
+        ("", {"source": "ha_area", "source_id": "living"}),
+        ("bad-key-shape", {"source": "ha_area"}),
+        ("bad-source-type", {"source": [], "source_id": "living"}),
+        ("bad-source-id-type", {"source": "ha_area", "source_id": 7}),
+        ("empty-source-id", {"source": "ha_area", "source_id": ""}),
+    ],
+)
+def test_suggestion_dismiss_rejects_invalid_operation_or_key(monkeypatch, operation_id, key):
+    commands, hass = _commands(monkeypatch)
+    admin = _Connection()
+    asyncio.run(
+        commands["heima/v3/suggestions/dismiss"](
+            hass,
+            admin,
+            {"id": 6, "operation_id": operation_id, "key": key},
+        )
+    )
+    assert admin.errors[0][:2] == (6, "invalid_format")
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        [],
+        {},
+        {"keys": {}},
+        {"keys": ["bad-key"]},
+        {"keys": [{"source": "ha_area", "source_id": "living", "extra": True}]},
+        {"keys": [{"source": [], "source_id": "living"}]},
+        {"keys": [{"source": "unknown", "source_id": "living"}]},
+        {"keys": [{"source": "ha_area", "source_id": 7}]},
+        {"keys": [{"source": "ha_area", "source_id": ""}]},
+    ],
+)
+def test_dismissal_store_rejects_invalid_persisted_shapes(stored):
+    storage = _MemoryStore()
+    storage.data = stored
+    dismissal_store = SuggestionDismissalStore(storage)
+
+    async def read():
+        await dismissal_store.keys()
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(read())
+
+
+@pytest.mark.spec("CA4-197/S15")
+def test_dismissal_is_shared_persistent_restorable_and_recomputed(monkeypatch):
+    snapshot = SuggestionHASnapshot(
+        (AreaSnapshot("living", "Living", "ground", frozenset()),),
+        (FloorSnapshot("ground", "Ground", 0),),
+        (),
+        (),
+        (),
+        (),
+        (),
+    )
+    monkeypatch.setattr(object_websocket, "snapshot_suggestion_ha", lambda _hass: snapshot)
+    store = _MemoryStore()
+    commands, hass = _commands(monkeypatch, store=store)
+    key = {"source": "ha_area", "source_id": "living"}
+    admin = _Connection()
+    asyncio.run(
+        commands["heima/v3/suggestions/dismiss"](
+            hass, admin, {"id": 10, "operation_id": "dismiss-1", "key": key}
+        )
+    )
+    assert admin.results[-1][1] == {
+        "operation_id": "dismiss-1",
+        "key": key,
+        "dismissed": True,
+    }
+
+    # The shared Store hides the key for every administrator.
+    another_admin = _Connection()
+    asyncio.run(commands["heima/v3/suggestions/list"](hass, another_admin, {"id": 11}))
+    assert another_admin.results[0][1]["suggestions"] == []
+
+    # A new websocket registration reloads the Store and computes a fresh suggestion.
+    snapshot = SuggestionHASnapshot(
+        (AreaSnapshot("living", "Updated living", "ground", frozenset()),),
+        (FloorSnapshot("ground", "Ground", 0),),
+        (),
+        (),
+        (),
+        (),
+        (),
+    )
+    restarted, restarted_hass = _commands(monkeypatch, store=store)
+    asyncio.run(
+        restarted["heima/v3/suggestions/list"](
+            restarted_hass, another_admin, {"id": 12, "show_dismissed": True}
+        )
+    )
+    restored_view = another_admin.results[-1][1]["suggestions"][0]
+    assert restored_view["dismissed"] is True
+    assert restored_view["definition"]["display_name"] == "Updated living"
+
+    asyncio.run(
+        restarted["heima/v3/suggestions/restore"](
+            restarted_hass, admin, {"id": 13, "operation_id": "restore-1", "key": key}
+        )
+    )
+    asyncio.run(restarted["heima/v3/suggestions/list"](restarted_hass, admin, {"id": 14}))
+    assert admin.results[-1][1]["suggestions"][0]["dismissed"] is False
+
+
+@pytest.mark.spec("CA4-197/S15")
+def test_list_drops_dismissal_when_its_source_disappears(monkeypatch):
+    snapshot = SuggestionHASnapshot(
+        (AreaSnapshot("living", "Living", None, frozenset()),), (), (), (), (), (), ()
+    )
+    monkeypatch.setattr(object_websocket, "snapshot_suggestion_ha", lambda _hass: snapshot)
+    store = _MemoryStore()
+    commands, hass = _commands(monkeypatch, store=store)
+    admin = _Connection()
+    key = {"source": "ha_area", "source_id": "living"}
+    asyncio.run(
+        commands["heima/v3/suggestions/dismiss"](
+            hass, admin, {"id": 20, "operation_id": "dismiss-2", "key": key}
+        )
+    )
+    snapshot = SuggestionHASnapshot((), (), (), (), (), (), ())
+    asyncio.run(
+        commands["heima/v3/suggestions/list"](hass, admin, {"id": 21, "show_dismissed": True})
+    )
+    assert admin.results[-1][1]["suggestions"] == []
+    assert store.data == {"keys": []}
+
+
+@pytest.mark.spec("CA4-211/S6")
+def test_list_drops_sibling_dismissal_when_entity_matches_catalog(monkeypatch):
+    sibling = ConfigurationSuggestion(
+        SuggestionKey("device_sibling", "device-1:light.lamp"), "sensor", {}, ()
+    )
+    actuator = ConfigurationSuggestion(
+        SuggestionKey("actuator_entity", "light.lamp:ha_light_v1"), "actuator", {}, ()
+    )
+    current = [sibling]
+    monkeypatch.setattr(
+        object_websocket, "compute_configuration_suggestions", lambda *_args: tuple(current)
+    )
+    monkeypatch.setattr(
+        object_websocket,
+        "snapshot_suggestion_ha",
+        lambda _hass: SuggestionHASnapshot((), (), (), (), (), (), ()),
+    )
+    store = _MemoryStore()
+    commands, hass = _commands(monkeypatch, store=store)
+    admin = _Connection()
+    asyncio.run(
+        commands["heima/v3/suggestions/dismiss"](
+            hass,
+            admin,
+            {
+                "id": 30,
+                "operation_id": "dismiss-sibling",
+                "key": {"source": "device_sibling", "source_id": "device-1:light.lamp"},
+            },
+        )
+    )
+
+    current[:] = [actuator]
+    asyncio.run(
+        commands["heima/v3/suggestions/list"](hass, admin, {"id": 31, "show_dismissed": True})
+    )
+    assert admin.results[-1][1]["suggestions"][0]["key"] == {
+        "source": "actuator_entity",
+        "source_id": "light.lamp:ha_light_v1",
+    }
+    assert store.data == {"keys": []}
 
 
 @pytest.mark.spec("CA4-197/S8")
@@ -249,7 +539,7 @@ def test_active_suggestions_use_registered_actuator_endpoints(monkeypatch):
     monkeypatch.setattr(object_websocket, "snapshot_suggestion_ha", lambda _hass: snapshot)
     commands, hass = _commands(monkeypatch, active_composition=active)
     admin = _Connection()
-    commands["heima/v3/suggestions/list"](hass, admin, {"id": 1})
+    asyncio.run(commands["heima/v3/suggestions/list"](hass, admin, {"id": 1}))
     keys = [item["key"]["source_id"] for item in admin.results[0][1]["suggestions"]]
     assert keys == ["light.other:ha_light_v1"]
 

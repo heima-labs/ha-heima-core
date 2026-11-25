@@ -8,6 +8,8 @@ from typing import Protocol, TypedDict, cast
 from ...runtime.change_set_preview import ChangeSetPreview
 from ...runtime.configuration_suggestions import (
     SuggestionGeneration,
+    SuggestionKey,
+    SuggestionSource,
     compute_configuration_suggestions,
 )
 from ...runtime.layer2_definition_json import encode_layer2_definition
@@ -15,6 +17,7 @@ from ...runtime.layer5_definition_json import encode_layer5_definition
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
 from .startup import HAStartupRuntime
+from .suggestion_dismissal_store import SuggestionDismissalStore
 from .suggestion_snapshot import snapshot_suggestion_ha
 
 _OBJECT_KINDS = frozenset(
@@ -61,6 +64,27 @@ class _ListMessage(TypedDict):
 
 class _GetMessage(_ListMessage):
     object_id: str
+
+
+def _suggestion_key(value: object) -> SuggestionKey | None:
+    if not isinstance(value, Mapping) or set(value) != {"source", "source_id"}:
+        return None
+    source = value["source"]
+    source_id = value["source_id"]
+    sources = {
+        "ha_area",
+        "ha_label",
+        "floor",
+        "person_user",
+        "actuator_entity",
+        "discovery_entity",
+        "device_sibling",
+    }
+    if not isinstance(source, str) or source not in sources:
+        return None
+    if not isinstance(source_id, str) or not source_id:
+        return None
+    return SuggestionKey(cast(SuggestionSource, source), source_id)
 
 
 def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
@@ -118,6 +142,9 @@ def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
 def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
     """Expose only staged active objects, never raw stored bytes."""
     websocket_api = import_module("homeassistant.components.websocket_api")
+    storage = import_module("homeassistant.helpers.storage")
+    voluptuous = import_module("voluptuous")
+    dismissals = SuggestionDismissalStore(storage.Store(hass, 1, "heima_v3_suggestion_dismissals"))
 
     def list_objects(_hass: object, connection: _Connection, message: _ListMessage) -> None:
         if message["object_kind"] not in _OBJECT_KINDS:
@@ -188,7 +215,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             },
         )
 
-    def list_suggestions(
+    async def list_suggestions(
         _hass: object, connection: _Connection, message: dict[str, object]
     ) -> None:
         active = runtime.active_composition
@@ -212,15 +239,57 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             )
         )
         suggestions = compute_configuration_suggestions(generation, snapshot_suggestion_ha(_hass))
+        dismissed = await dismissals.retain(frozenset(item.key for item in suggestions))
+        show_dismissed = message.get("show_dismissed", False) is True
+        visible = [
+            {**suggestion.as_dict(), "dismissed": suggestion.key in dismissed}
+            for suggestion in suggestions
+            if show_dismissed or suggestion.key not in dismissed
+        ]
         connection.send_result(
             cast(int, message["id"]),
             {
                 "composed_generation_id": (
                     None if active is None else active.producers.manifest.composed_generation_id
                 ),
-                "suggestions": [suggestion.as_dict() for suggestion in suggestions],
+                "suggestions": visible,
             },
         )
+
+    async def set_dismissal(
+        connection: _Connection,
+        message: dict[str, object],
+        *,
+        restore: bool,
+    ) -> None:
+        message_id = cast(int, message["id"])
+        operation_id = message.get("operation_id")
+        key = _suggestion_key(message.get("key"))
+        if not isinstance(operation_id, str) or not operation_id or key is None:
+            connection.send_error(message_id, "invalid_format", "Invalid suggestion command")
+            return
+        if restore:
+            await dismissals.restore(key)
+        else:
+            await dismissals.dismiss(key)
+        connection.send_result(
+            message_id,
+            {
+                "operation_id": operation_id,
+                "key": {"source": key.source, "source_id": key.source_id},
+                "dismissed": not restore,
+            },
+        )
+
+    async def dismiss_suggestion(
+        _hass: object, connection: _Connection, message: dict[str, object]
+    ) -> None:
+        await set_dismissal(connection, message, restore=False)
+
+    async def restore_suggestion(
+        _hass: object, connection: _Connection, message: dict[str, object]
+    ) -> None:
+        await set_dismissal(connection, message, restore=True)
 
     websocket_api.async_register_command(
         hass,
@@ -242,7 +311,24 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
     )
     websocket_api.async_register_command(
         hass,
-        websocket_api.websocket_command({"type": "heima/v3/suggestions/list"})(
-            websocket_api.require_admin(list_suggestions)
-        ),
+        websocket_api.websocket_command(
+            {
+                "type": "heima/v3/suggestions/list",
+                voluptuous.Optional("show_dismissed", default=False): bool,
+            }
+        )(websocket_api.require_admin(websocket_api.async_response(list_suggestions))),
     )
+    for command, handler in (
+        ("dismiss", dismiss_suggestion),
+        ("restore", restore_suggestion),
+    ):
+        websocket_api.async_register_command(
+            hass,
+            websocket_api.websocket_command(
+                {
+                    "type": f"heima/v3/suggestions/{command}",
+                    "operation_id": str,
+                    "key": dict,
+                }
+            )(websocket_api.require_admin(websocket_api.async_response(handler))),
+        )

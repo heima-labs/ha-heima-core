@@ -65,7 +65,24 @@ L8 §6.5 allows one entity suggestion, ordered actuator → discovery → siblin
 SuggestionKey includes the source and read path or adapter id. L8 §6.6 purpose
 templates reuse these Layer-2 prefill functions. Only dismissal keys persist.
 
-Exact next action: start SUG-3 with `v3-slice-start`. No deployment.
+## Current slice — SUG-3 complete (2026-11-25)
+
+Planning HEAD `9ee37880`; only `CLAUDE.md` changed since the recorded `ecde7157` base.
+Added HA `Store` dismissal state, admin `suggestions/dismiss` and `suggestions/restore`, optional
+`show_dismissed`, and stale-key reconciliation in the on-demand list. Focused tests: 30 passed;
+property-based key-set round-trip included. Full gates: 5,880 passed, one opt-in skip; Ruff format/check,
+mypy (333 files), economy and diff passed. Coverage is informational: CA4-197/S4, S5, S14 are
+outside D2; S16 belongs to SUG-4. CA4-211 scenarios all covered. C-08: 85 killed; 22 survived
+(16 message-only, six `cast` no-ops). Evidence: `testing/D2_SUG3_EVIDENCE.md`. No open spec question;
+no deployment. Preserve unrelated untracked `audit.json`, `audit_home.json` and avatar kit.
+
+Spec digest: L8 §6.5 dismissals are installation-wide HA Store view state, separate from the
+composed generation. List recomputes suggestions; dismissed keys hide by default, `show_dismissed`
+exposes current dismissed suggestions, and keys absent from the current suggestion set are dropped.
+A key includes source and source id, so a `device_sibling` key is dropped when that entity becomes
+an `actuator_entity` suggestion. Commands are admin-only and carry `operation_id`.
+
+Exact next action: start SUG-4 with `v3-slice-start`. No deployment.
 
 ## Previous slice — SUG-1 complete (2026-11-24)
 
