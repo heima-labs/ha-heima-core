@@ -347,6 +347,29 @@ administrator confirms the same decision twice.
   checkbox shown. Batch actuator draft: same rules.
 - Gate: `bash scripts/v3_gates.sh`; `npm test`; `npm run build`.
 
+### FIX-D2-2 — suggestion card summary (Luna High; panel only)
+
+Spec: L8 §6.5 "Card summary (CA4-217)"; §6.6 "Labels" (CA4-216). Review CA4-217 S1–S9 (planning
+`4450297b`). Origin: floor Zone cards showed only "Zona · 0" with Accept and Dismiss.
+
+- MT1 Card title in `frontend/src/panel.js` (suggestion card, around `:461`): `kind.<object_kind>`
+  and the prefilled `display_name`; without it, a `floor` Zone uses `suggestion.floor_zone` with
+  `{level}` (the `SuggestionKey.source_id`), any other suggestion its entity id or source id.
+- MT2 One summary line per `SuggestionSource`, from the suggestion's `definition`,
+  `template_id` and `suggested_location`, with the existing CA4-216 helpers (`locationLabel`,
+  object labels): Room (`ha_area`): area name and floor level or `suggestion.floor_undecided`;
+  Zone (`ha_label`, `floor`): member Room labels with `Intl.ListFormat`; Sensor/Actuator
+  (`discovery_entity`, `device_sibling`, `actuator_entity`): the entity's HA `friendly_name` from
+  `hass.states` (else `entity_id`; the entity is `definition.binding.entity_id` for a Sensor,
+  `definition.entity_id` for an Actuator), `template.<template_id>` when present, the suggested
+  Location's label when present; `person_user`: Person label and the linked HA user's name
+  (admin websocket `config/auth/list`); `extension_requirement`: not produced at HEAD (Layer 7
+  not implemented), no code.
+- MT3 Required decisions listed on the card as `field.<name>` labels marked as decisions.
+- Keys `suggestion.floor_zone` and `suggestion.floor_undecided` in `en`/`it`.
+- Tests (Node): CA4-217/S1–S8 card content; S9 unchanged accept behavior.
+- Gate: `bash scripts/v3_gates.sh`; `npm test`; `npm run build`.
+
 ## After the block
 
 Deployment D2 (developer authorization): rerun the opt-in home-copy restart test on a fresh copy;
