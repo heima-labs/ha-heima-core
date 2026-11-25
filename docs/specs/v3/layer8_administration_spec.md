@@ -728,9 +728,15 @@ class FormSchema:
     generation or the change set's pending `add` edits. `state_producer` values are the claims of
     Layer 2 producers (a Sensor's `fact_type` and `where`, a Fusion rule's `produces` and `where`),
     including pending `add` edits; a `FactRef` value is labeled by its `fact_type` and its
-    `Location`'s label, a fact type value by itself. A value of a reference choice that names no
-    object of that kind is a reserved value of the owning type (`Opening.other_side` `"outside"`,
-    Layer 1) and is labeled `choice.<name>.<value>`.
+    `Location`'s label, followed by `choice.previous_cycle.true` when `previous_cycle` is true; a
+    fact type value is labeled by itself. A value of a reference choice that names no object of
+    that kind is a reserved value of the owning type (`Opening.other_side` `"outside"`, Layer 1)
+    and is labeled `choice.<name>.<value>`.
+  - A `Location`'s label is `scope.casa` for `casa`, the Room's or Zone's label for `room` and
+    `zone`, and the Room labels joined by the viewer's locale list format for `rooms`.
+  - When the current value of a reference choice is not among its choices (an existing
+    `previous_cycle` input, Layer 2 §5.8), the panel adds it to the offered values with its label,
+    so an edit never drops it unseen; staging still validates it.
   - `<key>.help` is the glossary explanation (§12). It is required for every variant that is not
     generic, every channel catalog row and every guard capability, and optional elsewhere.
   - A resource test fails unless every key reachable from `forms/schema` for every `object_kind`
@@ -1548,7 +1554,9 @@ configuration are running?" after an update, without access to the Home Assistan
   labels `other_side` `outside` through `choice.other_side.outside` and each Room by its
   `display_name`, including a Room pending in the change set; the Fusion rule strategy offers
   `variant.strategy.numeric.difference.v1` with its `.help`, and its `formula_id` member has no
-  control; a missing `it` key fails the resource test (CA4-216).
+  control; a missing `it` key fails the resource test; a Fusion rule input
+  `FactRef("occupancy.physical", room cucina, previous_cycle=True)` stays offered with the label of
+  its fact type, "Cucina" and `choice.previous_cycle.true` (CA4-216).
 - Actuator suggestions (CA4-197): with three `light` entities and the Shelly `switch` in the
   living room's HA area, Devices shows three light suggestions, selectable together, and one switch
   suggestion asking whether it controls a light; accepting the three lights with one Room answer
