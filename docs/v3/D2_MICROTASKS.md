@@ -232,7 +232,7 @@ Spec: L8 §6.6 `FieldPresentation.reference`, `PurposeTemplate.question`, "Choic
 ## FORM-3b — panel renderer (Luna High; panel MT luna)
 
 Spec: L8 §6.6 all bullets; §12. Review CA4-198 S2, S5, S6, S8, S9, S12; CA4-212/S7;
-CA4-215/S9; CA4-216 S3–S5.
+CA4-215/S9; CA4-216 S3–S5, S13–S15 (amendment, planning `36d2b77d`).
 
 - MT1 Replace hard-coded `forms.js::newPayload` templates with `forms/schema` and
   `forms/template_prefill`: labels by the CA4-216 "Labels" rules (no value list in the panel), HA
@@ -241,6 +241,12 @@ CA4-215/S9; CA4-216 S3–S5.
   label values by object name (`state_producer`: Sensor `fact_type`/`where`, Fusion `produces`/
   `where`); `match` members have no control; `template_not_applicable` shown next to the entity
   picker. Remove the old `kind.<kind>.<variant>` template keys when unused.
+  CA4-216 amendment: a Location's label is `scope.casa`, the Room's or Zone's label, or the Room
+  labels joined with `Intl.ListFormat` in the HA user's language for `rooms`; a FactRef with
+  `previous_cycle` true appends `choice.previous_cycle.true` (add the key to `en`/`it` and to the
+  FORM-3a resource test); a reference choice's current value outside its choices is added to the
+  offered values with its label (an existing `previous_cycle` input of the core room occupancy
+  rule, `runtime/fusion_staging.py:640`).
 - MT2 HA person → `ha_user_id`; entity → `device_id`.
 - MT2b CA4-212/213: render `item_fields` for every list item, nested object and map value; a row
   choice copies its `choice_values`; a new list item starts from its `item_fields` defaults;
@@ -252,8 +258,8 @@ CA4-215/S9; CA4-216 S3–S5.
   from forms; give each its field (e.g. `runtime/actuator_staging.py:250`: a duplicate
   `actuator_id` → `/actuator_id`, a duplicate HA entity ownership → `/entity_id`).
 - If it measures more than five points, split by object kind (SIZE stop otherwise).
-- Tests: Node tests CA4-198/S2, S5, S6, S8, S9, S12; CA4-212/S7; CA4-215/S9; CA4-216/S3–S5;
-  pytest for MT3.
+- Tests: Node tests CA4-198/S2, S5, S6, S8, S9, S12; CA4-212/S7; CA4-215/S9; CA4-216/S3–S5,
+  S13–S15; pytest for MT3.
 - Gate: `bash scripts/v3_gates.sh CA4-198 CA4-216`; `npm test`; `npm run build`.
 
 ## INFO-1 — CA4-206 build and runtime info (Sol Medium; panel MT luna)
