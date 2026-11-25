@@ -306,6 +306,13 @@ Spec for all three: L8 §6.6 all bullets; §12 (CA4-198, CA4-212–216, amendmen
 Spec: L8 §14.2, §5.2 "Panel outdated", §13 `session`, `system/info`. Review `reviews/CA4-206.md`.
 Plan entry `DEVELOPMENT_PLAN.md` INFO-1 (points a–e).
 
+- MT0 Fix from the review of `ec25d6cf` (L8 §12: error messages use translation keys; L8 §6.6
+  "Template prefill": `template_not_applicable` with its reason). `frontend/src/panel.js:402`
+  shows the backend's English `error.message`. Send the reason as a key:
+  `adapters/ha/object_websocket.py:347` → `template_not_applicable.entity_missing`, `:354` →
+  `template_not_applicable.rule_mismatch`. The panel shows `this._t(error.message)`, else
+  `this._t('template_not_applicable')` (also for `invalid_format`). Add both keys to `en`/`it`.
+  Tests: websocket test for each message key; Node test that the panel shows the translated reason.
 - MT1 `build_fingerprint` once at load (executor); `frontend/build.js` embeds `panel_bundle_id`
   and writes the build record (`panel_bundle_id`, optional `source_revision`).
 - MT2 `restart_required` by rehashing disk files on each `system/info`.
