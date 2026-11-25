@@ -2116,7 +2116,7 @@ function Et(n, e) {
 }
 
 // frontend/src/panel.js
-var Yt = { en: V, it: Ze }, ze = "HEIMA_BUNDLE_ID:a2855761637cb179".slice(16), Ct = {
+var Yt = { en: V, it: Ze }, ze = "HEIMA_BUNDLE_ID:d98b123e243e17ff".slice(16), Ct = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -2903,7 +2903,8 @@ var Yt = { en: V, it: Ze }, ze = "HEIMA_BUNDLE_ID:a2855761637cb179".slice(16), C
         _.target.value,
         { ...e, choices: c.choices, choice_values: c.values }
       )}>
-        <option value=""></option>${c.choices.map((_) => l`<option value=${_}>
+        <option value=""></option>${c.choices.map((_) => l`<option value=${_}
+          ?selected=${_ === c.selected}>
           ${e.reference ? be(
         e,
         _,
@@ -3051,11 +3052,11 @@ var Yt = { en: V, it: Ze }, ze = "HEIMA_BUNDLE_ID:a2855761637cb179".slice(16), C
       ${r ? l`<input .value=${t === null ? "" : String(t)} readonly>` : e === "action_intent" ? l`<select .value=${t}
           @change=${(s) => this._setField(i, s.target.value)}>
           ${(this._draft?.descriptor?.legal_action_intents || []).map((s) => l`
-            <option value=${s}>${this._t(`action_intent.${s}`)}</option>`)}</select>` : e === "timing_path_id" ? l`<select .value=${t || ""}
+            <option value=${s} ?selected=${s === t}>${this._t(`action_intent.${s}`)}</option>`)}</select>` : e === "timing_path_id" ? l`<select .value=${t || ""}
         @change=${(s) => this._setField(i, s.target.value)}>
         <option value="">${this._t("timing_path.none")}</option>
         ${Object.keys(this._draft?.descriptor?.delay_timer_paths || {}).map((s) => l`
-          <option value=${s}>${this._t(`timing_path.${s}`)}</option>`)}</select>` : e === "scope" ? l`<select .value=${t} ?required=${o}
+          <option value=${s} ?selected=${s === t}>${this._t(`timing_path.${s}`)}</option>`)}</select>` : e === "scope" ? l`<select .value=${t} ?required=${o}
           @change=${(s) => this._setField(i, s.target.value)}>
           <option value="room">${this._t("scope.room")}</option>
           <option value="casa">${this._t("scope.casa")}</option></select>` : e === "physical_evidence_vacancy" && t !== null ? l`<select .value=${t} ?required=${o}
@@ -3140,7 +3141,8 @@ var Yt = { en: V, it: Ze }, ze = "HEIMA_BUNDLE_ID:a2855761637cb179".slice(16), C
         <label>${this._t("purpose_template")}<select .value=${this._draft.templateChoice}
           @change=${(e) => this._chooseTemplate(e.target.value)}>
           <option value="">${this._t("empty_form")}</option>
-          ${(this._draft.schema.templates || []).map((e) => l`<option value=${e.template_id}>
+          ${(this._draft.schema.templates || []).map((e) => l`<option value=${e.template_id}
+            ?selected=${e.template_id === this._draft.templateChoice}>
             ${this._t(`template.${e.template_id}`)}</option>`)}</select></label>
         ${this._draft.templateChoice ? (() => {
       let e = this._draft.schema.templates.find((t) => t.template_id === this._draft.templateChoice)?.picker || {};

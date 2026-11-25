@@ -27,6 +27,15 @@ function pickerFilter(rendered, property) {
   return picker.values[index];
 }
 
+function selectedOption(rendered, value) {
+  return templates(rendered).some(item => {
+    const option = item.strings.findIndex(part => part.includes('<option value='));
+    const selected = item.strings.findIndex(part => part.includes('?selected='));
+    return option >= 0 && selected >= 0 && item.values[option] === value &&
+      item.values[selected] === true;
+  });
+}
+
 function panelWith(payload) {
   const panel = Object.create(globalThis.HeimaPanel.prototype);
   panel._draft = {kind: 'sample', payload, requiredDecisions: []};
@@ -140,6 +149,31 @@ test('empty HA entity filters admit all domains and device classes', () => {
   const template = panel._renderInspector();
   assert.equal(pickerFilter(template, 'includeDomains'), undefined);
   assert.equal(pickerFilter(template, 'includeDeviceClasses'), undefined);
+});
+
+test('prefilled dynamic choices mark their option selected', () => {
+  const panel = panelWith({room_ids: ['living'], hold_scope: 'channel', room_id: 'study'});
+  panel._edits = [{operation: 'add', object_kind: 'room', object_id: 'study',
+    payload: {display_name: 'Study'}}];
+  const zoneRoom = panel._renderSchemaField({field_path: '', widget: 'choice',
+    choices: ['living', 'study'], reference: 'room'}, panel._draft.payload.room_ids[0], '/room_ids/0');
+  assert.ok(selectedOption(zoneRoom, 'living'));
+  const hold = panel._renderSchemaField({field_path: '/hold_scope', widget: 'choice',
+    choices: ['channel', 'device']}, panel._draft.payload, '');
+  assert.ok(selectedOption(hold, 'channel'));
+  const pending = panel._renderSchemaField({field_path: '/room_id', widget: 'choice',
+    choices: [], reference: 'room'}, panel._draft.payload, '');
+  assert.ok(selectedOption(pending, 'study'));
+
+  panel._draft.descriptor = {legal_action_intents: ['light_state'],
+    delay_timer_paths: {room_vacancy_return_delay: []}};
+  assert.ok(selectedOption(panel._renderField('action_intent', 'light_state', '/action_intent'),
+    'light_state'));
+  assert.ok(selectedOption(panel._renderField('timing_path_id', 'room_vacancy_return_delay',
+    '/timing_path_id'), 'room_vacancy_return_delay'));
+  panel._draft.schema = {fields: [], templates: [{template_id: 'test', picker: {}}]};
+  panel._draft.templateChoice = 'test';
+  assert.ok(selectedOption(panel._renderInspector(), 'test'));
 });
 
 test('CA4-198/S1-S3: template choice filters entity and applies backend prefill', async () => {

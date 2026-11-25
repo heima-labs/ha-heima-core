@@ -1000,7 +1000,8 @@ class HeimaV3Panel extends LitElement {
       return html`<label>${label}<select .value=${offered.selected}
         ?required=${required} ?disabled=${readonly} @change=${event => this._setSchemaField(path,
           event.target.value, {...field, choices: offered.choices, choice_values: offered.values})}>
-        <option value=""></option>${offered.choices.map(choice => html`<option value=${choice}>
+        <option value=""></option>${offered.choices.map(choice => html`<option value=${choice}
+          ?selected=${choice === offered.selected}>
           ${field.reference ? referenceLabel(field, choice, name, this._items || {}, this._edits || [],
             key => this._t(key), language) : this._t(`choice.${name}.${choice}`)}</option>`)}</select>
         ${this._renderErrors(path)}</label>`;
@@ -1182,12 +1183,12 @@ class HeimaV3Panel extends LitElement {
         : key === 'action_intent' ? html`<select .value=${value}
           @change=${event => this._setField(path, event.target.value)}>
           ${(this._draft?.descriptor?.legal_action_intents || []).map(intent => html`
-            <option value=${intent}>${this._t(`action_intent.${intent}`)}</option>`)}</select>`
+            <option value=${intent} ?selected=${intent === value}>${this._t(`action_intent.${intent}`)}</option>`)}</select>`
         : key === 'timing_path_id' ? html`<select .value=${value || ''}
         @change=${event => this._setField(path, event.target.value)}>
         <option value="">${this._t('timing_path.none')}</option>
         ${Object.keys(this._draft?.descriptor?.delay_timer_paths || {}).map(id => html`
-          <option value=${id}>${this._t(`timing_path.${id}`)}</option>`)}</select>`
+          <option value=${id} ?selected=${id === value}>${this._t(`timing_path.${id}`)}</option>`)}</select>`
         : key === 'scope' ? html`<select .value=${value} ?required=${required}
           @change=${event => this._setField(path, event.target.value)}>
           <option value="room">${this._t('scope.room')}</option>
@@ -1278,7 +1279,8 @@ class HeimaV3Panel extends LitElement {
         <label>${this._t('purpose_template')}<select .value=${this._draft.templateChoice}
           @change=${event => this._chooseTemplate(event.target.value)}>
           <option value="">${this._t('empty_form')}</option>
-          ${(this._draft.schema.templates || []).map(template => html`<option value=${template.template_id}>
+          ${(this._draft.schema.templates || []).map(template => html`<option value=${template.template_id}
+            ?selected=${template.template_id === this._draft.templateChoice}>
             ${this._t(`template.${template.template_id}`)}</option>`)}</select></label>
         ${this._draft.templateChoice ? (() => {
           const picker = this._draft.schema.templates.find(template =>

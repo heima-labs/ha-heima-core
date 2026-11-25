@@ -20,30 +20,32 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-D2-5 complete (2026-11-25)
+## Current slice — FIX-D2-3 complete (2026-11-25)
 
-`v3-slice-start` checked planning HEAD `bd040663`; the old context recorded
-`36d2b77d`, while Git had INFO-1 complete and the Post-D2 plan. FIX-D2-5
-changes both schema and template HA entity picker bindings: empty domain or
-device-class tuples pass `undefined`, while nonempty filters pass their arrays.
-The Node regression failed on the old `[]` binding, then passed. Changed files:
-`frontend/src/panel.js`, `frontend/test/schema-renderer.test.js`, built panel
-and build record. Preserve unrelated untracked `audit.json`, `audit_home.json`
-and `docs/assets/heima-avatar-kit/`.
+Planning HEAD remains `bd040663`. FIX-D2-5 is signed commit `52728822`.
+FIX-D2-3 marks the selected option for dynamic schema, action-intent,
+timing-path and template choices. The Node regression failed on the old
+rendering, then passed. Changed files: `frontend/src/panel.js`,
+`frontend/test/schema-renderer.test.js`, built panel and build record.
+Preserve unrelated untracked `audit.json`, `audit_home.json` and
+`docs/assets/heima-avatar-kit/`.
 
-Focused Node test: 14 passed. `npm test`: 68 passed. `npm run build` passed.
-Full V3 gate: 5,923 passed, one skipped; Ruff format/check, mypy (336 files),
-code economy and diff check passed. No CA4 coverage id applies to this display
-fix. Mutmut not applicable. No live lab or deployment.
+Focused Node test: 15 passed. `npm test`: 69 passed. `npm run build` passed.
+First V3 gate had one unrelated active-cycle clock-boundary test failure;
+that test passed on focused rerun. Second full V3 gate: 5,923 passed, one
+skipped; Ruff format/check, mypy (336 files), code economy and diff check
+passed. No CA4 coverage id applies. Mutmut not applicable. No live lab or
+deployment.
 
-Spec digest: L8 §6.6 `HAPickerFilter` empty `domains`/`device_classes` means
-any domain/device class; HA references use the schema's filter. L8 §6.5
-acceptance opens the ordinary add form prefilled. L8 §6.6 choice widgets
-render schema and pending-reference choices. The next fix is display only.
+Spec digest: L8 §6.6 choice widgets present schema and pending-reference
+choices; L8 §6.5 acceptance opens the ordinary add form prefilled. L8 §6.6
+Advanced fields have a default or a template-derived value unless required;
+nullable optional values without a declared default have `null` as default
+for FIX-D2-7. Required decisions remain outside Advanced.
 
-Open spec questions: none. Exact next action: FIX-D2-3 — mark the selected
-option on dynamic schema, action intent, timing path and template choices;
-regression test, build, gate and signed commit.
+Open spec questions: none. Exact next action: FIX-D2-7 MT1–MT3, starting
+with regression tests for nullable field classification and required-decision
+visibility; then labels, build, gates, mutmut and signed commit.
 
 ## Relevant decisions and limits
 
