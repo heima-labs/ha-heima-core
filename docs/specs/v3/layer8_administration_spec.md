@@ -552,7 +552,8 @@ The payload stays the owning dataclass of §6.2; this section governs only how i
 presented and what a new form contains.
 
 ```python
-FieldWidget = Literal["choice", "ha_picker", "text", "number", "duration", "object", "list"]
+FieldWidget = Literal["choice", "ha_picker", "text", "number", "boolean", "duration", "object",
+                      "list", "map", "variant"]
 
 @dataclass(frozen=True)
 class HAPickerFilter:
@@ -569,8 +570,24 @@ class FieldPresentation:
     choice_values: tuple[Mapping[str, object], ...] | None  # choice only, same order as choices:
                                           # the fields one choice sets (CA4-212); None: the choice
                                           # value is the field's value
-    item_fields: tuple["FieldPresentation", ...] | None     # object and list only: the fields of
-                                          # the object or of every list item (CA4-212)
+    item_fields: tuple["FieldPresentation", ...] | None     # object, list and map only: the
+                                          # fields of the object, of every list item, or of every
+                                          # map value (CA4-212, CA4-213)
+    length: int | None = None             # list only: exact item count (a fixed tuple, CA4-213)
+    discriminator: str | None = None      # variant only: the member that tags object variants
+                                          # ("kind"; "scope" for a Location), CA4-213
+    variants: tuple["VariantPresentation", ...] | None = None  # variant only, owner order
+
+@dataclass(frozen=True)
+class VariantPresentation:              # CA4-213
+    variant: str                          # a tagged object member: its discriminator value;
+                                          # the one non-null member of an optional: "value";
+                                          # None: "null"; a scalar member of a union: "boolean",
+                                          # "string" or "number"
+    widget: FieldWidget                   # "object" for an object member, "duration" for a
+                                          # Window, else the scalar widget
+    item_fields: tuple[FieldPresentation, ...] | None  # object variant only, relative pointers
+    default: object | None                # the complete value placed when this variant is chosen
     picker: HAPickerFilter | None         # ha_picker only
     default: object | None                # canonical JSON placed in a new form; None: no default
     advanced: bool
@@ -613,7 +630,31 @@ class FormSchema:
   `field_path` relative to the object or to one item. The panel applies them to each item present,
   whatever the list length; a new item starts from the `default` values of its `item_fields`.
   Nesting has no fixed depth (a `where` inside a list item is an `object` with its own
-  `item_fields`). No pointer contains a wildcard or an index.
+  `item_fields`). No pointer contains a wildcard or an index. Inside `item_fields` the pointer
+  `""` denotes the object, item or map value itself (CA4-213); the CA4-212 channel row choice is
+  the item at `""`.
+- **Variants (CA4-213).** A field whose owning type is a union is a `variant` field: a union of
+  dataclasses tagged by `kind` (§6.2), a union of a scalar and a dataclass, an optional object or
+  `Window` (variants `"null"` and `"value"`, or `"null"` plus the tagged members), and a `Location`, tagged by `scope`, whose variant defaults
+  carry all four members with `None` where the scope uses none. Each `VariantPresentation` lists
+  only the fields of its own variant. Choosing a variant replaces the whole value with that
+  variant's `default`, so no member of another variant remains; the fields of the chosen variant
+  follow the ordinary rules (choices, advanced, required decision). An optional scalar, choice or
+  `ha_picker` (for example `display_name`, `physical_evidence_admission`, `device_id`) is not a
+  variant: its widget accepts empty as `None`. An optional list or fixed tuple (`numeric_bounds`) is
+  a variant with `"null"` and `"value"`.
+- **Maps and fixed tuples (CA4-213).** A `map` field has free-text keys (an HA state, for
+  example) and one `item_fields` entry at `""` describing every value. A fixed-length tuple is a
+  `list` with `length`; a set of references (`room_ids`) is a `list` whose item at `""` is a
+  reference `choice`.
+- **Choice scope (CA4-213).** The choices of a field never depend on the value of another field
+  (for example the fact types compatible with a guard capability): the schema offers the whole
+  set, and staging rejects an incompatible combination next to its field.
+- **Closure (CA4-213).** Every type reachable from an editable definition is presented by exactly
+  one of: a scalar widget, `choice` (with or without `choice_values`), `ha_picker`, `duration`,
+  `object`, `list`, `map` or `variant`. A Reaction's form is drawn from `reactions/descriptors`
+  (§13), not from `forms/schema`. A definition type that fits none of these is a specification
+  gap of this section, resolved before any form presents it.
 - **HA references.** A field that names an HA registry object is an `ha_picker`: `entity_id` (filtered
   by the template or field), `ha_area_id`, `device_id` and `ha_person_id`. The panel uses Home
   Assistant's own picker components with the schema's filter; the backend lists no HA registry.
@@ -1430,7 +1471,10 @@ configuration are running?" after an update, without access to the Home Assistan
   closed vocabulary. The Actuator schema has a `list` field `/channels` whose `item_fields` hold
   the row choice (value `ha_switch_v1`, `choice_values` with the four channel fields) and
   `/hold_scope`; a second channel item gets the same presentation; the panel holds no catalog row
-  (CA4-212).
+  (CA4-212). The Sensor schema presents `/binding`, `/interpretation`, `/unit_contract`,
+  `/max_source_age`, `/where` and the mapping `/default` as `variant` fields and `/mapping` as a
+  `map`; switching `/interpretation` from `mapping_interpretation` to `numeric_interpretation`
+  leaves no `mapping` member in the payload (CA4-213).
 - Actuator suggestions (CA4-197): with three `light` entities and the Shelly `switch` in the
   living room's HA area, Devices shows three light suggestions, selectable together, and one switch
   suggestion asking whether it controls a light; accepting the three lights with one Room answer

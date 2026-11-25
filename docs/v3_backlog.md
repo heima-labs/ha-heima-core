@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-213 — The form schema could not encode unions, nullable objects, maps or fixed tuples
+
+**Status:** DONE (2026-11-25; specification readiness). **Severity:** P2, blocked D2 FORM-1 (second Codex SPEC-GAP stop, `ff2c0f91`). **Origin:** FORM-1, 2026-11-25. **References:** [Layer 8 §6.6, §16](specs/v3/layer8_administration_spec.md), [review](specs/v3/reviews/CA4-213.md).
+
+**Problem.** CA4-212 answered only the two reported questions. An inventory of every editable definition type then found seven shapes `FormSchema` could not describe: `kind`-tagged unions (`binding`, `interpretation`, `strategy`), scalar-or-object unions (mapping `default`), nullable objects and `stability`, scope-dependent `Location` members, free-key maps (`mapping`), fixed tuples (`numeric_bounds`) and the item value of a reference set (`room_ids`).
+
+**Approved resolution (2026-11-25).** A `variant` widget with `discriminator` and `VariantPresentation` (own fields and complete default; choosing one replaces the whole value); `null` and scalar members are variants; `Location` is a variant on `scope`. A `map` widget with free-text keys and one value presentation at `""`; `length` on `list` for fixed tuples; `""` denotes the item itself. Choices never depend on another field. Closure rule: every reachable definition type maps to exactly one presentation, Reactions use `reactions/descriptors`, and any unfitting type is a §6.6 gap. No V3 runtime test ran.
+
 #### CA4-212 — The form schema could not encode a channel row choice or repeated list fields
 
 **Status:** DONE (2026-11-25; specification readiness). **Severity:** P2, blocked D2 FORM-1 (Codex SPEC-GAP stop). **Origin:** FORM-1, 2026-11-25. **References:** [Layer 8 §6.6, §16](specs/v3/layer8_administration_spec.md), [Layer 2 §6.1](specs/v3/layer2_registries_spec.md), [review](specs/v3/reviews/CA4-212.md).
