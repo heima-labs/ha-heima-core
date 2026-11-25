@@ -258,6 +258,16 @@ Spec for all three: L8 §6.6 all bullets; §12 (CA4-198, CA4-212–216, amendmen
 
 ### FORM-3b2 — references and HA pickers (Luna High; panel MT luna)
 
+- MT0 Fix from the review of `a532e074` (FORM-1 defect, `runtime/form_schema.py:392`): the map
+  value of `/interpretation/mapping` (`dict[str, bool | str]`) has two variants both named
+  `value` (`boolean`, `text`), so the panel can never choose the string variant. L8 §6.6
+  `VariantPresentation.variant`: `"value"` is the non-null member of an optional; a scalar member
+  of a union of two or more non-null members is `"boolean"`, `"string"` or `"number"`. Name scalar
+  variants by type whenever the union has two or more non-null members. Add a pytest that every
+  `variants` tuple of every `object_kind` has unique ids, and Node tests for the FORM-3b1 cases
+  without one: a map row added and its key renamed (CA4-213/S7), the mapping value switched to the
+  string variant, a fixed-length `numeric_bounds` list (CA4-213/S8), an error at a list item field
+  opening that item's Advanced section (CA4-212/S7), and `weights` key/value rows (CA4-214/S3).
 - MT1 Reference choices (`reference` set): add the change set's pending `add` ids of that kind
   (`state_producer`: Sensor `fact_type`/`where`, Fusion `produces`/`where`); label values by object
   `display_name` or id; reserved values (`outside`) by `choice.<name>.<value>`.
