@@ -36,6 +36,11 @@ function selectedOption(rendered, value) {
   });
 }
 
+function visibleLabelCount(rendered, label) {
+  return templates(rendered).reduce((count, item) => count + item.values.filter((value, index) =>
+    value === label && /<(?:legend|label)>$/.test(item.strings[index])).length, 0);
+}
+
 function panelWith(payload) {
   const panel = Object.create(globalThis.HeimaPanel.prototype);
   panel._draft = {kind: 'sample', payload, requiredDecisions: []};
@@ -307,6 +312,35 @@ test('required decisions remain visible and mandatory when empty', () => {
   assert.ok(select);
   assert.ok(select.values.includes(true));
   assert.ok(templates(rendered).some(item => item.values.includes('field.admission · required_field')));
+});
+
+test('prefilled required decisions stay outside Advanced', () => {
+  const panel = panelWith({hold_duration: null});
+  panel._draft.requiredDecisions = ['/hold_duration'];
+  const rendered = panel._renderSchemaFields([{field_path: '/hold_duration', widget: 'variant',
+    advanced: true, variants: [{variant: 'null', match: {}, widget: 'text', default: null}]}],
+  panel._draft.payload);
+  assert.equal(templates(rendered).filter(item => item.strings.join('').includes('<details')).length, 0);
+  assert.ok(templates(rendered).some(item => item.values.includes('field.hold_duration · required_field')));
+});
+
+test('variant and map values show one visual label per field', () => {
+  const panel = panelWith({binding: {kind: 'state_read_binding', entity_id: 'sensor.x'},
+    mapping: {on: true}});
+  const fields = [{field_path: '/binding', widget: 'variant', variants: [
+    {variant: 'state_read_binding', match: {kind: 'state_read_binding'}, widget: 'object',
+      item_fields: [{field_path: '/entity_id', widget: 'text'}]},
+  ]}, {field_path: '/mapping', widget: 'map', item_fields: [
+    {field_path: '', widget: 'variant', variants: [
+      {variant: 'boolean', match: {}, widget: 'boolean', default: true},
+      {variant: 'string', match: {}, widget: 'text', default: ''},
+    ]},
+  ]}];
+  const rendered = panel._renderSchemaFields(fields, panel._draft.payload);
+  assert.equal(visibleLabelCount(rendered, 'field.binding'), 1);
+  assert.equal(visibleLabelCount(rendered, 'field.mapping'), 1);
+  assert.equal(visibleLabelCount(rendered, 'field.entity_id'), 1);
+  assert.ok(templates(rendered).some(item => item.strings.join('').includes('aria-label=')));
 });
 
 test('variant selection replaces the value and suppresses matched members', () => {

@@ -912,20 +912,22 @@ class HeimaV3Panel extends LitElement {
     this._validateDraft();
   }
 
-  _renderSchemaFields(fields, value, prefix = '', advancedMode = false, parentName = '') {
-    const matching = fields.filter(field => Boolean(field.advanced) === advancedMode);
-    const regular = matching.map(field => this._renderSchemaField(field, value, prefix, false, parentName));
-    const advanced = advancedMode ? [] : fields.filter(field => field.advanced);
+  _renderSchemaFields(fields, value, prefix = '', advancedMode = false, parentName = '', mapValue = false) {
+    const isAdvanced = field => Boolean(field.advanced) &&
+      !requiredDecision(this._draft?.requiredDecisions || [], this._schemaPath(prefix, field.field_path));
+    const matching = fields.filter(field => isAdvanced(field) === advancedMode);
+    const regular = matching.map(field => this._renderSchemaField(field, value, prefix, false, parentName, mapValue));
+    const advanced = advancedMode ? [] : fields.filter(isAdvanced);
     if (!advanced.length) return regular;
     const hasAdvancedError = advanced.some(field => {
       const path = this._schemaPath(prefix, field.field_path);
       return this._errors.some(error => error.field_path === path || error.field_path?.startsWith(`${path}/`));
     });
     return [...regular, html`<details ?open=${hasAdvancedError}><summary>${this._t('advanced')}</summary>
-      ${advanced.map(field => this._renderSchemaField(field, value, prefix, true, parentName))}</details>`];
+      ${advanced.map(field => this._renderSchemaField(field, value, prefix, true, parentName, mapValue))}</details>`];
   }
 
-  _renderSchemaField(field, parent, prefix, advancedMode = false, parentName = '') {
+  _renderSchemaField(field, parent, prefix, advancedMode = false, parentName = '', mapValue = false) {
     const path = this._schemaPath(prefix, field.field_path);
     const name = field.field_path === '' ? parentName : this._schemaFieldName(field, prefix);
     const required = field.required_decision || requiredDecision(this._draft?.requiredDecisions || [], path);
@@ -954,29 +956,29 @@ class HeimaV3Panel extends LitElement {
         const itemPath = `${path}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`;
         return html`<div class="array-item"><input aria-label=${this._t('map_key')}
           .value=${key} ?readonly=${readonly} @change=${event => this._renameMapKey(path, key, event.target.value)}>
-          ${this._renderSchemaFields(field.item_fields || [], item, itemPath, false, name)}
+          ${this._renderSchemaFields(field.item_fields || [], item, itemPath, false, name, true)}
           ${!readonly ? html`<button @click=${() => this._removeMapItem(path, key)}>${this._t('remove_item')}</button>` : ''}</div>`;
       })}
       ${!readonly ? html`<button @click=${() => this._addMapItem(path, field.item_fields || [])}>${this._t('add_item')}</button>` : ''}
     </fieldset>`;
     if (field.widget === 'variant') {
       const selected = schemaVariantFor(field, value);
-      return html`<fieldset><legend>${label}</legend>
-        <label>${label}<select .value=${selected?.variant || ''} ?disabled=${readonly}
+      return html`<fieldset>${mapValue ? '' : html`<legend>${label}</legend>`}
+        <select aria-label=${label} .value=${selected?.variant || ''} ?disabled=${readonly}
           @change=${event => this._replaceSchemaValue(path,
             field.variants.find(item => item.variant === event.target.value)?.default ?? null)}>
           <option value="">${this._t('choose_variant')}</option>${(field.variants || []).map(item => html`
             <option value=${item.variant} ?selected=${selected?.variant === item.variant}>
-              ${this._t(`variant.${name}.${item.variant}`) || this._t(`variant.${item.variant}`)}</option>`)}</select></label>
+              ${this._t(`variant.${name}.${item.variant}`) || this._t(`variant.${item.variant}`)}</option>`)}</select>
         ${selected?.widget === 'list' ? this._renderSchemaField({...field, widget: 'list',
           item_fields: selected.item_fields, default: selected.default}, parent, prefix) : ''}
         ${selected?.widget === 'object' && selected.item_fields ? this._renderSchemaFields(selected.item_fields.filter(item =>
           !Object.hasOwn(selected.match || {}, item.field_path.slice(1))), value, path, false, name) : ''}
         ${selected && selected.variant !== 'null' && !selected.item_fields && selected.widget !== 'object'
-          ? this._renderSchemaScalar(selected, value, path, name, required, readonly, label) : ''}
+          ? this._renderSchemaScalar(selected, value, path, name, required, readonly, label, true) : ''}
         ${this._renderErrors(path)}</fieldset>`;
     }
-    return this._renderSchemaScalar(field, value, path, name, required, readonly, label);
+    return this._renderSchemaScalar(field, value, path, name, required, readonly, label, mapValue);
   }
 
   _replaceSchemaValue(path, value) {
@@ -989,7 +991,7 @@ class HeimaV3Panel extends LitElement {
     this._validateDraft();
   }
 
-  _renderSchemaScalar(field, value, path, name, required, readonly, label = this._t(`field.${name}`)) {
+  _renderSchemaScalar(field, value, path, name, required, readonly, label = this._t(`field.${name}`), hideLabel = false) {
     if (this._draft?.templateChoice &&
       ((this._draft.kind === 'sensor' && path === '/binding/entity_id') ||
         (this._draft.kind === 'actuator' && path === '/entity_id'))) return '';
@@ -997,7 +999,7 @@ class HeimaV3Panel extends LitElement {
       const offered = field.reference ? referenceChoices(field, value, this._items, this._edits) :
         {choices: field.choices || [], values: field.choice_values, selected: value ?? ''};
       const language = this.hass?.locale?.language || 'en';
-      return html`<label>${label}<select .value=${offered.selected}
+      return html`<label>${hideLabel ? '' : label}<select aria-label=${hideLabel ? label : undefined} .value=${offered.selected}
         ?required=${required} ?disabled=${readonly} @change=${event => this._setSchemaField(path,
           event.target.value, {...field, choices: offered.choices, choice_values: offered.values})}>
         <option value=""></option>${offered.choices.map(choice => html`<option value=${choice}
@@ -1011,33 +1013,40 @@ class HeimaV3Panel extends LitElement {
       const filters = field.picker || {};
       const changed = event => this._setHAPickerField(path,
         event.detail?.value ?? event.target.value ?? null, registry);
-      if (registry === 'entity') return html`<label>${label}<ha-entity-picker
+      if (registry === 'entity') return html`<label>${hideLabel ? '' : label}<ha-entity-picker
+        aria-label=${hideLabel ? label : undefined}
         .hass=${this.hass} .value=${value ?? ''}
         .includeDomains=${filters.domains?.length ? filters.domains : undefined}
         .includeDeviceClasses=${filters.device_classes?.length ? filters.device_classes : undefined}
         ?disabled=${readonly}
         ?required=${required} @value-changed=${changed} @change=${changed}></ha-entity-picker>
         ${this._renderErrors(path)}</label>`;
-      if (registry === 'area') return html`<label>${label}<ha-area-picker .hass=${this.hass}
+      if (registry === 'area') return html`<label>${hideLabel ? '' : label}<ha-area-picker
+        aria-label=${hideLabel ? label : undefined} .hass=${this.hass}
         .value=${value ?? ''} ?disabled=${readonly} ?required=${required}
         @value-changed=${changed} @change=${changed}></ha-area-picker>${this._renderErrors(path)}</label>`;
-      if (registry === 'device') return html`<label>${label}<ha-device-picker .hass=${this.hass}
+      if (registry === 'device') return html`<label>${hideLabel ? '' : label}<ha-device-picker
+        aria-label=${hideLabel ? label : undefined} .hass=${this.hass}
         .value=${value ?? ''} ?disabled=${readonly} ?required=${required}
         @value-changed=${changed} @change=${changed}></ha-device-picker>${this._renderErrors(path)}</label>`;
-      return html`<label>${label}<ha-generic-picker .value=${value ?? ''}
+      return html`<label>${hideLabel ? '' : label}<ha-generic-picker
+        aria-label=${hideLabel ? label : undefined} .value=${value ?? ''}
         .getItems=${this._personPickerItems} .valueRenderer=${id =>
           this._haPersons.find(person => person.id === id)?.name || id}
         ?disabled=${readonly} ?required=${required} @value-changed=${changed}>
         </ha-generic-picker>${this._renderErrors(path)}</label>`;
     }
-    if (field.widget === 'boolean') return html`<label>${label}<select .value=${value === null ? '' : String(value)}
+    if (field.widget === 'boolean') return html`<label>${hideLabel ? '' : label}<select
+      aria-label=${hideLabel ? label : undefined} .value=${value === null ? '' : String(value)}
       ?required=${required} ?disabled=${readonly} @change=${event => this._setSchemaField(path, event.target.value, field)}>
       <option value=""></option><option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option>
       </select>${this._renderErrors(path)}</label>`;
-    if (field.widget === 'duration') return html`<label>${label}<input type="number"
+    if (field.widget === 'duration') return html`<label>${hideLabel ? '' : label}<input type="number"
+      aria-label=${hideLabel ? label : undefined}
       .value=${value?.seconds ?? ''} ?readonly=${readonly} @input=${event => this._setField(`${path}/seconds`,
         event.target.value === '' ? null : Number(event.target.value))}>${this._renderErrors(path)}</label>`;
-    return html`<label>${label}<input type=${field.widget === 'number' ? 'number' : 'text'}
+    return html`<label>${hideLabel ? '' : label}<input type=${field.widget === 'number' ? 'number' : 'text'}
+      aria-label=${hideLabel ? label : undefined}
       .value=${value ?? ''} ?required=${required} ?readonly=${readonly}
       @input=${event => this._setSchemaField(path, event.target.value, field)}>${this._renderErrors(path)}</label>`;
   }

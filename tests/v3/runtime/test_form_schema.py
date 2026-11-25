@@ -98,7 +98,7 @@ def test_purpose_templates_match_layer2_rules_and_filters():
     [
         ("floor", False, False, None, (None, False, True)),
         ("floor", True, False, 0, (0, True, False)),
-        ("unit", False, True, None, (None, False, False)),
+        ("unit", False, True, None, (None, True, False)),
         ("display_name", False, True, None, (None, True, False)),
         ("physical_evidence_admission", False, True, None, (None, False, True)),
         ("physical_evidence_vacancy", False, True, None, ("required", True, False)),
@@ -177,6 +177,10 @@ def test_choices_defaults_advanced_and_ha_pickers():
     assert vacancy.choices == ("required", "sufficient")
     assert vacancy.default == "required"
     assert _field(sensor.fields, "/reliability").advanced
+    for path in ("/max_source_age", "/numeric_bounds", "/unit", "/related_opening_id"):
+        assert _field(sensor.fields, path).advanced, path
+    assert _field(form_schema("actuator").fields, "/hold_duration").advanced
+    assert not admission.advanced
     assert _field(form_schema("person").fields, "/ha_person_id").picker.registry == "person"
 
 

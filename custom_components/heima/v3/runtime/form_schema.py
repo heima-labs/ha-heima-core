@@ -404,7 +404,7 @@ def _variant(annotation: object, refs: SchemaReferences) -> tuple[VariantPresent
 def _classification(
     name: str, *, has_default: bool, nullable: bool, default: object
 ) -> tuple[object, bool, bool]:
-    advanced = has_default or name in _ADVANCED
+    advanced = has_default or nullable or name in _ADVANCED
     required = name in _REQUIRED_DECISIONS or (not has_default and not nullable)
     if name == "physical_evidence_vacancy" and default is None:
         default, advanced, required = "required", True, False
