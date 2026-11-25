@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   changeSet, fieldErrors, topErrors, foreignError, renderedPointers, setPayloadField, commonGeneration,
   reactionRenameEdit, savedPayload, savedEdit, unwrap, formVariants, addAmbientDark, addOccupancy,
-  HYSTERESIS, PHYSICAL_EVIDENCE, wirePayload, isReadonlyField} from '../src/forms.js';
+  HYSTERESIS, PHYSICAL_EVIDENCE, wirePayload, isReadonlyField, payloadFromSchema,
+  defaultListItem, schemaVariantFor} from '../src/forms.js';
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 
@@ -29,6 +30,42 @@ test('all approved lab kinds have complete form starters and correct owners', ()
   assert.deepEqual(setPayloadField(newPayload('zone'), '/room_ids/0', 'living').room_ids, ['living']);
   assert.deepEqual(newPayload('sensor').where,
     {scope: 'room', room_id: '', zone_id: null, room_ids: null});
+});
+
+test('schema defaults recursively seed payload and list items', () => {
+  const fields = [
+    {field_path: '/location', widget: 'object', default: null, item_fields: [
+      {field_path: '/scope', widget: 'choice', default: 'room'},
+      {field_path: '/room_id', widget: 'text', default: null, required_decision: true},
+    ]},
+    {field_path: '/channels', widget: 'list', default: [], item_fields: [
+      {field_path: '/channel', widget: 'choice', default: 'light'},
+      {field_path: '/enabled', widget: 'boolean', default: false},
+    ]},
+    {field_path: '/mapping', widget: 'map', default: null},
+    {field_path: '/display_name', widget: 'text', default: null},
+    {field_path: '/bounds', widget: 'list', length: 2, default: [], item_fields: [
+      {field_path: '', widget: 'number', default: null},
+    ]},
+  ];
+  const payload = payloadFromSchema({object_kind: 'sample', fields});
+  assert.deepEqual(payload, {location: {scope: 'room', room_id: ''}, channels: [], mapping: {}, display_name: null,
+    bounds: [null, null]});
+  assert.deepEqual(defaultListItem(fields[1].item_fields), {channel: 'light', enabled: false});
+});
+
+test('schema variants match object discriminators and scalar JSON types', () => {
+  const field = {variants: [
+    {variant: 'null', match: {}, widget: 'text'},
+    {variant: 'mapping_interpretation', match: {kind: 'mapping_interpretation'}, widget: 'object'},
+    {variant: 'number', match: {}, widget: 'number'},
+  ]};
+  assert.equal(schemaVariantFor(field, null).variant, 'null');
+  assert.equal(schemaVariantFor(field, {kind: 'mapping_interpretation'}).variant, 'mapping_interpretation');
+  assert.equal(schemaVariantFor(field, 3).variant, 'number');
+  assert.equal(schemaVariantFor(field, 'unknown'), null);
+  assert.deepEqual(setPayloadField({values: {'a/b~c': 1}}, '/values/a~1b~0c', 2),
+    {values: {'a/b~c': 2}});
 });
 
 test('every form starter field has a label in both locales', () => {

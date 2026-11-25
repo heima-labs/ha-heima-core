@@ -20,48 +20,40 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FORM-3b size stop (2026-11-25)
+## Current slice — FORM-3b1 complete; next FORM-3b2 (2026-11-25)
 
-`v3-slice-start` checked planning HEAD `36d2b77d`, advanced from
-`fe7b2d9e`; implementation starts at `cdec52cf`. The untracked files match
-the prior handoff. Luna High: bounded panel rendering with direct tests.
+`v3-slice-start` checked planning HEAD `36d2b77d`; implementation began at
+`f5b6a94c`. Luna High. The unrelated untracked `audit.json`, `audit_home.json`
+and `docs/assets/heima-avatar-kit/` remain untouched.
 
-FORM-3a marks room, zone, opening and state-producer choices in
-`runtime/form_schema.py`; keeps `Opening.other_side="outside"` reserved.
-`CoreChannelBinding.suggestion_question` is now a locale key, propagated by
-suggestions and form templates. The panel resolves that key directly. Locale
-resources and a resource test cover every schema field, choice, variant,
-template, question and required help key across eleven kinds, both locales.
-The existing staging owner rejects a stale Opening id with a field-bound
-`StagingError`. Focused pytest: 91 passed; `npm test`: 50 passed; build passed.
-Full gate: 5,914 passed, one skipped; Ruff format/check, mypy, economy and
-diff check passed. CA4-216/S3–S5 remain for FORM-3b. Two earlier full runs
-hit a transient Node `SIGABRT` in panel payload subprocess tests; both tests
-passed alone and in the final full run. Mutmut does not apply: schema
-projection, static resources and existing staging validation (P-14, C-08).
-No live lab or deployment.
+FORM-3b1 loads `forms/schema` for each panel kind except Reaction, whose form is
+owned by `reactions/descriptors` (L8 §6.6). Empty drafts, saved edits and
+suggested drafts use schema defaults and field widgets. The renderer handles
+scalar widgets, choices, recursive objects/lists/maps, composite row choices,
+variants and match members, required decisions, advanced fields and their
+field-bound errors. Locale keys `kind.sensor.numeric` and
+`kind.fusion_rule.hysteresis` were removed. Changed files: panel source and
+bundle, form helpers, both locales, and Node tests.
 
-Spec digest: L8 §6.6 (CA4-216) derives `field.<name>`,
-`choice.<name>.<value>`, `variant.<name>.<variant>` (generic variants omit
-name), `template.<id>` and `question.<id>` from schema. Match members have no
-control. `reference` identifies room, zone, opening or state-producer values;
-only reserved values such as `outside` use a choice label. Non-generic variants,
-channel rows and guard capabilities require `.help`. L8 §12 requires each
-reachable key in en/it. Schema is presentation only; staging owns validation.
-FORM-3b will render these labels and include pending `add` references.
+`npm test`: 56 passed; `npm run build` passed. The first full gate hit two
+transient Node subprocess `SIGABRT`s (`motion`, `person`); focused retry: 2
+passed. Final CA4-198 gate: 5,914 passed, one skipped; Ruff format/check, mypy
+(334 files), code economy and diff check passed. Coverage is informational;
+pytest reports CA4-198/S2, S5, S6, S8, S9, S12 uncovered. S2/S5/S12 have Node
+renderer/resource tests; S6/S8/S9 (pickers and pending references) are for
+FORM-3b2. Mutmut does not apply: frontend rendering and schema projection, no
+decision/safety/authority logic (P-14, C-05). No live lab or deployment.
 
-FORM-3b was not edited. Code inspection measured at least seven distinct
-behaviors: schema-driven field rendering and labels; HA pickers and ID mapping;
-template prefill and not-applicable errors; advanced fields and required
-decisions; pending-reference and producer labels; recursive list/object/map,
-variant/default and ID re-derivation; field-path ownership for reachable
-staging failures. This exceeds the five-point slice limit. The fieldless
-staging candidates identified are duplicate Room effective name, duplicate
-Actuator ID, duplicate HA entity ownership, and duplicate core context producer.
+Spec digest: L8 §6.6 (CA4-216) derives field, choice, variant, template and
+question labels from schema; generic variant labels omit the field name.
+Matched variant members have no control. `reference` identifies room, zone,
+opening or state-producer values; reserved values such as `outside` use choice
+labels. Non-generic variants, channel rows and guard capabilities require
+`.help`; L8 §12 requires reachable keys in en/it. `forms/schema` is presentation
+only; staging owns validation. Reaction forms use `reactions/descriptors`.
 
-Open spec questions: none. Exact next action: split FORM-3b by object kind into
-bounded slices of at most five distinct behaviors, then start the first slice
-with `v3-slice-start`. No tests or gates ran; no mutmut applies before code.
+Open spec questions: none. Exact next action: start FORM-3b2 (references and HA
+pickers) with `v3-slice-start` in a new session.
 
 ## Relevant decisions and limits
 

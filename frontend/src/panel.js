@@ -1,9 +1,10 @@
 import {LitElement, html, css} from 'lit';
-import en from '../locales/en.json';
-import it from '../locales/it.json';
+import en from '../locales/en.json' with {type: 'json'};
+import it from '../locales/it.json' with {type: 'json'};
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
-import {formKinds, formVariants, addAmbientDark, addOccupancy, newPayload, makeEdit, objectIdFor, putEdit, changeSet,
+import {formKinds, addAmbientDark, addOccupancy, newPayload, payloadFromSchema, defaultListItem,
+  schemaVariantFor, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, foreignError, setPayloadField, numericNullableFields, commonGeneration,
   isReadonlyField,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
@@ -45,6 +46,7 @@ class HeimaV3Panel extends LitElement {
     _errors: {state: true},
     _dataError: {state: true},
     _descriptors: {state: true},
+    _formSchemas: {state: true},
     _validationUnavailable: {state: true},
     _loadingData: {state: true},
     _preview: {state: true},
@@ -81,6 +83,7 @@ class HeimaV3Panel extends LitElement {
     this._errors = [];
     this._dataError = false;
     this._descriptors = [];
+    this._formSchemas = {};
     this._validationUnavailable = false;
     this._loadingData = false;
     this._edits = [];
@@ -273,6 +276,8 @@ class HeimaV3Panel extends LitElement {
     try {
       const responses = await Promise.all(kinds.map(object_kind =>
         this.hass.callWS({type: 'heima/v3/objects/list', object_kind})));
+      const schemas = await Promise.all(kinds.filter(kind => kind !== 'reaction').map(object_kind =>
+        this.hass.callWS({type: 'heima/v3/forms/schema', object_kind})));
       const suggestions = await this.hass.callWS({type: 'heima/v3/suggestions/list',
         show_dismissed: this._showDismissed});
       const descriptors = this._address.section === 'automations'
@@ -282,6 +287,7 @@ class HeimaV3Panel extends LitElement {
       if (suggestions.composed_generation_id !== generation) throw new Error('Stale suggestion query');
       if (!this._edits.length) this._baseGeneration = generation;
       this._items = Object.fromEntries(kinds.map((kind, index) => [kind, responses[index].objects]));
+      this._formSchemas = Object.fromEntries(schemas.map(schema => [schema.object_kind, schema]));
       this._suggestions = suggestions.suggestions;
       this._descriptors = descriptors;
       this._selected = null;
@@ -302,9 +308,10 @@ class HeimaV3Panel extends LitElement {
   }
 
   _startDraft(kind, descriptor = null, variant = null) {
-    const payload = newPayload(kind, descriptor, variant);
+    const schema = this._formSchemas[kind];
+    const payload = schema ? payloadFromSchema(schema) : newPayload(kind, descriptor, variant);
     if (!payload) return;
-    this._draft = {kind, id: '', payload, descriptor};
+    this._draft = {kind, id: '', payload, descriptor, schema};
     this._errors = [];
     this._validationUnavailable = false;
   }
@@ -323,7 +330,8 @@ class HeimaV3Panel extends LitElement {
         ? [...new Set([...(suggestion.required_decisions || []), '/hold_duration'])]
         : suggestion.required_decisions || [], question: suggestion.question
         ? suggestion.question : null,
-      questionAnswer: suggestion.question ? '' : null, suggestion};
+      questionAnswer: suggestion.question ? '' : null, suggestion,
+      schema: this._formSchemas[suggestion.object_kind]};
     this._errors = [];
     this._validationUnavailable = false;
   }
@@ -462,7 +470,7 @@ class HeimaV3Panel extends LitElement {
     const payload = savedPayload(current.object_kind, current.definition);
     if (!payload) return;
     this._draft = {kind: current.object_kind, id: current.object_id, payload,
-      descriptor, current};
+      descriptor, current, schema: this._formSchemas[current.object_kind]};
     this._errors = [];
     this._validationUnavailable = false;
   }
@@ -797,6 +805,167 @@ class HeimaV3Panel extends LitElement {
     return fieldErrors(this._errors, path, this._errorOwner()).map(error => this._renderError(error));
   }
 
+  _schemaPath(prefix, fieldPath) {
+    return `${prefix}${fieldPath}` || prefix || '';
+  }
+
+  _schemaFieldName(field, prefix) {
+    const path = this._schemaPath(prefix, field.field_path);
+    return path.split('/').filter(Boolean).at(-1) || this._draft.kind;
+  }
+
+  _setSchemaField(path, raw, field) {
+    const current = this._draft.payload;
+    let payload;
+    if (field.choice_values) {
+      const index = field.choices.indexOf(raw);
+      const values = field.choice_values[index];
+      payload = current;
+      if (field.field_path === '') {
+        let existing = current;
+        for (const part of path.slice(1).split('/')) {
+          existing = existing?.[part.replaceAll('~1', '/').replaceAll('~0', '~')];
+        }
+        if (existing === null) payload = setPayloadField(payload, path, {});
+      }
+      for (const [relative, value] of Object.entries(values || {})) {
+        payload = setPayloadField(payload, `${path}${relative}`, value);
+      }
+    } else if (field.widget === 'number') {
+      payload = setPayloadField(current, path, raw === '' ? null : Number(raw));
+    } else if (field.widget === 'boolean') {
+      payload = setPayloadField(current, path, raw === '' ? null : raw === 'true');
+    } else {
+      payload = setPayloadField(current, path, raw);
+    }
+    this._draft = {...this._draft, payload};
+    this._validateDraft();
+  }
+
+  _renderSchemaFields(fields, value, prefix = '', advancedMode = false, parentName = '') {
+    const matching = fields.filter(field => Boolean(field.advanced) === advancedMode);
+    const regular = matching.map(field => this._renderSchemaField(field, value, prefix, false, parentName));
+    const advanced = advancedMode ? [] : fields.filter(field => field.advanced);
+    if (!advanced.length) return regular;
+    const hasAdvancedError = advanced.some(field => {
+      const path = this._schemaPath(prefix, field.field_path);
+      return this._errors.some(error => error.field_path === path || error.field_path?.startsWith(`${path}/`));
+    });
+    return [...regular, html`<details ?open=${hasAdvancedError}><summary>${this._t('advanced')}</summary>
+      ${advanced.map(field => this._renderSchemaField(field, value, prefix, true, parentName))}</details>`];
+  }
+
+  _renderSchemaField(field, parent, prefix, advancedMode = false, parentName = '') {
+    const path = this._schemaPath(prefix, field.field_path);
+    const name = field.field_path === '' ? parentName : this._schemaFieldName(field, prefix);
+    const required = field.required_decision || requiredDecision(this._draft?.requiredDecisions || [], path);
+    const value = field.field_path === '' ? parent : parent?.[name];
+    const label = `${this._t(`field.${name}`)}${required ? ` · ${this._t('required_field')}` : ''}`;
+    const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
+      this._draft?.current?.editable_fields);
+    if (field.widget === 'object') return html`<fieldset><legend>${label}</legend>
+      ${this._renderErrors(path)}${this._renderSchemaFields(field.item_fields || [], value || {}, path, false, name)}</fieldset>`;
+    if (field.widget === 'list') {
+      const items = Array.isArray(value) ? value : [];
+      const fixed = field.length !== null && field.length !== undefined;
+      return html`<fieldset><legend>${label}</legend>${this._renderErrors(path)}
+        ${items.map((item, index) => {
+          const itemPath = `${path}/${index}`;
+          return html`<div class="array-item">${this._renderErrors(itemPath)}
+            ${this._renderSchemaFields(field.item_fields || [], item, itemPath, false, name)}
+            ${!readonly && !fixed ? html`<button @click=${() => this._removeSchemaItem(path, index)}>${this._t('remove_item')}</button>` : ''}
+          </div>`;
+        })}
+        ${!readonly && !fixed ? html`<button @click=${() => this._addSchemaItem(path, field.item_fields || [])}>${this._t('add_item')}</button>` : ''}
+      </fieldset>`;
+    }
+    if (field.widget === 'map') return html`<fieldset><legend>${label}</legend>${this._renderErrors(path)}
+      ${Object.entries(value || {}).map(([key, item]) => {
+        const itemPath = `${path}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`;
+        return html`<div class="array-item"><input aria-label=${this._t('map_key')}
+          .value=${key} ?readonly=${readonly} @change=${event => this._renameMapKey(path, key, event.target.value)}>
+          ${this._renderSchemaFields(field.item_fields || [], item, itemPath, false, name)}
+          ${!readonly ? html`<button @click=${() => this._removeMapItem(path, key)}>${this._t('remove_item')}</button>` : ''}</div>`;
+      })}
+      ${!readonly ? html`<button @click=${() => this._addMapItem(path, field.item_fields || [])}>${this._t('add_item')}</button>` : ''}
+    </fieldset>`;
+    if (field.widget === 'variant') {
+      const selected = schemaVariantFor(field, value);
+      return html`<fieldset><legend>${label}</legend>
+        <label>${label}<select .value=${selected?.variant || ''} ?disabled=${readonly}
+          @change=${event => this._setField(path, structuredClone(field.variants.find(item => item.variant === event.target.value)?.default ?? null))}>
+          <option value="">${this._t('choose_variant')}</option>${(field.variants || []).map(item => html`
+            <option value=${item.variant} ?selected=${selected?.variant === item.variant}>
+              ${this._t(`variant.${name}.${item.variant}`) || this._t(`variant.${item.variant}`)}</option>`)}</select></label>
+        ${selected?.widget === 'list' ? this._renderSchemaField({...field, widget: 'list',
+          item_fields: selected.item_fields, default: selected.default}, parent, prefix) : ''}
+        ${selected?.widget === 'object' && selected.item_fields ? this._renderSchemaFields(selected.item_fields.filter(item =>
+          !Object.hasOwn(selected.match || {}, item.field_path.slice(1))), value, path, false, name) : ''}
+        ${selected && selected.variant !== 'null' && !selected.item_fields && selected.widget !== 'object'
+          ? this._renderSchemaScalar(selected, value, path, name, required, readonly, label) : ''}
+        ${this._renderErrors(path)}</fieldset>`;
+    }
+    return this._renderSchemaScalar(field, value, path, name, required, readonly, label);
+  }
+
+  _renderSchemaScalar(field, value, path, name, required, readonly, label = this._t(`field.${name}`)) {
+    if (field.widget === 'choice') return html`<label>${label}<select .value=${value ?? ''}
+      ?required=${required} ?disabled=${readonly} @change=${event => this._setSchemaField(path, event.target.value, field)}>
+      <option value=""></option>${(field.choices || []).map(choice => html`<option value=${choice}>
+        ${field.reference ? choice : this._t(`choice.${name}.${choice}`)}</option>`)}</select>${this._renderErrors(path)}</label>`;
+    if (field.widget === 'boolean') return html`<label>${label}<select .value=${value === null ? '' : String(value)}
+      ?required=${required} ?disabled=${readonly} @change=${event => this._setSchemaField(path, event.target.value, field)}>
+      <option value=""></option><option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option>
+      </select>${this._renderErrors(path)}</label>`;
+    if (field.widget === 'duration') return html`<label>${label}<input type="number"
+      .value=${value?.seconds ?? ''} ?readonly=${readonly} @input=${event => this._setField(`${path}/seconds`,
+        event.target.value === '' ? null : Number(event.target.value))}>${this._renderErrors(path)}</label>`;
+    return html`<label>${label}<input type=${field.widget === 'number' ? 'number' : 'text'}
+      .value=${value ?? ''} ?required=${required} ?readonly=${readonly}
+      @input=${event => this._setSchemaField(path, event.target.value, field)}>${this._renderErrors(path)}</label>`;
+  }
+
+  _changeSchemaList(path, change) {
+    const payload = structuredClone(this._draft.payload);
+    let items = payload;
+    for (const part of path.slice(1).split('/')) items = items[part.replaceAll('~1', '/').replaceAll('~0', '~')];
+    change(items);
+    this._draft = {...this._draft, payload};
+    this._validateDraft();
+  }
+
+  _addSchemaItem(path, fields) { this._changeSchemaList(path, items => items.push(defaultListItem(fields))); }
+  _removeSchemaItem(path, index) { this._changeSchemaList(path, items => items.splice(index, 1)); }
+  _addMapItem(path, fields) {
+    const payload = structuredClone(this._draft.payload);
+    let map = payload;
+    for (const part of path.slice(1).split('/')) map = map[part.replaceAll('~1', '/').replaceAll('~0', '~')];
+    let key = ''; let suffix = 2;
+    while (Object.hasOwn(map, key)) key = `key_${suffix++}`;
+    map[key] = defaultListItem(fields);
+    this._draft = {...this._draft, payload};
+    this._validateDraft();
+  }
+  _removeMapItem(path, key) {
+    const payload = structuredClone(this._draft.payload);
+    let map = payload;
+    for (const part of path.slice(1).split('/')) map = map[part.replaceAll('~1', '/').replaceAll('~0', '~')];
+    delete map[key];
+    this._draft = {...this._draft, payload};
+    this._validateDraft();
+  }
+  _renameMapKey(path, oldKey, newKey) {
+    if (!newKey || newKey === oldKey) return;
+    const payload = structuredClone(this._draft.payload);
+    let map = payload;
+    for (const part of path.slice(1).split('/')) map = map[part.replaceAll('~1', '/').replaceAll('~0', '~')];
+    if (Object.hasOwn(map, newKey)) return;
+    map[newKey] = map[oldKey];
+    delete map[oldKey];
+    this._draft = {...this._draft, payload};
+    this._validateDraft();
+  }
+
   _renderError(error) {
     return html`<span class="field-error" role="alert">${foreignError(error, this._errorOwner())
       ? html`${this._errorObject(error)} ` : ''}${this._errorText(error)}
@@ -898,11 +1067,7 @@ class HeimaV3Panel extends LitElement {
         @click=${() => this._startDraft(kind, descriptor)}>${this._t('add_object',
           {kind: this._t(descriptor.label_key)})}</button>`)
         : html`<button ?disabled=${this._loadingData || this._baseGeneration === undefined}
-        @click=${() => this._startDraft(kind)}>${this._t('add_object', {kind: this._t(`kind.${kind}`)})}</button>
-        ${(formVariants[kind] || []).map(variant => html`<button
-          ?disabled=${this._loadingData || this._baseGeneration === undefined}
-          @click=${() => this._startDraft(kind, null, variant)}>${this._t('add_object',
-            {kind: this._t(`kind.${kind}.${variant}`)})}</button>`)}`}
+        @click=${() => this._startDraft(kind)}>${this._t('add_object', {kind: this._t(`kind.${kind}`)})}</button>`}
     </section>`)}`;
   }
 
@@ -935,7 +1100,8 @@ class HeimaV3Panel extends LitElement {
           <p>${this._t('guard_profile_adoption_consequence')}</p></section>` : ''}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
       ${topErrors(this._errors, this._draft.payload, this._errorOwner()).map(error => this._renderError(error))}
-      ${this._renderFields(this._draft.payload)}
+      ${this._draft.schema ? this._renderSchemaFields(this._draft.schema.fields, this._draft.payload)
+        : this._renderFields(this._draft.payload)}
       ${this._draft.kind === 'guard_profile' && !this._draft.payload.bindings.some(binding =>
         binding.capability.capability_id === 'ambient_dark') ? html`<button @click=${() => {
           this._draft = {...this._draft, payload: addAmbientDark(this._draft.payload)};

@@ -31,6 +31,57 @@ export const PHYSICAL_EVIDENCE = 'physical_evidence.weighted_evidence';
 
 export const formVariants = Object.freeze({sensor: ['numeric'], fusion_rule: ['hysteresis']});
 
+function defaultForField(field) {
+  if (field.default !== null && field.default !== undefined) {
+    const value = structuredClone(field.default);
+    if (field.widget === 'list' && field.length !== null && field.length !== undefined) {
+      while (value.length < field.length) value.push(defaultListItem(field.item_fields || []));
+      value.length = field.length;
+    }
+    return value;
+  }
+  if (field.widget === 'object') return Object.fromEntries((field.item_fields || []).filter(item => item.field_path)
+    .map(item => [item.field_path.slice(1), defaultForField(item)]));
+  if (field.widget === 'list') {
+    const values = Array.isArray(field.default) ? structuredClone(field.default) : [];
+    if (field.length !== null && field.length !== undefined) {
+      while (values.length < field.length) values.push(defaultListItem(field.item_fields || []));
+      values.length = field.length;
+    }
+    return values;
+  }
+  if (field.widget === 'map') return {};
+  if (field.widget === 'text') return field.required_decision ? '' : null;
+  return field.default ?? null;
+}
+
+export function payloadFromSchema(schema) {
+  return Object.fromEntries(schema.fields.map(field => [field.field_path.slice(1), defaultForField(field)]));
+}
+
+export function defaultListItem(fields) {
+  const root = fields.find(field => field.field_path === '');
+  if (root) return defaultForField(root);
+  return Object.fromEntries(fields.map(field => [field.field_path.slice(1), defaultForField(field)]));
+}
+
+export function schemaVariantFor(field, value) {
+  return (field.variants || []).find(variant => {
+    if (Object.keys(variant.match || {}).length) {
+      return Object.entries(variant.match).every(([key, expected]) => value?.[key] === expected);
+    }
+    if (variant.variant === 'null') return value === null;
+    if (value === null || value === undefined) return false;
+    if (variant.widget === 'object' || variant.widget === 'duration')
+      return typeof value === 'object' && !Array.isArray(value);
+    if (variant.widget === 'list') return Array.isArray(value);
+    if (variant.widget === 'text') return typeof value === 'string';
+    if (variant.widget === 'number') return typeof value === 'number';
+    if (variant.widget === 'boolean') return typeof value === 'boolean';
+    return false;
+  }) || null;
+}
+
 export function ambientDarkBinding(subject) {
   return {capability: {capability_id: 'ambient_dark', version: '1'},
     canonical_binding: {fact_type: '', where: {scope: 'room', room_id: subject?.room_id ?? '',
@@ -255,7 +306,7 @@ export function setPayloadField(payload, path, raw) {
       : {kind: 'stability', to_true: null, to_false: null, unavailable_grace: null};
     return result;
   }
-  const parts = path.slice(1).split('/');
+  const parts = path.slice(1).split('/').map(part => part.replaceAll('~1', '/').replaceAll('~0', '~'));
   let parent = result;
   for (const part of parts.slice(0, -1)) parent = parent[part];
   const key = parts.at(-1);
