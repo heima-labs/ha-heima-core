@@ -20,38 +20,38 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FORM-3b3 complete; next INFO-1 (2026-11-25)
+## Current slice — INFO-1 complete (2026-11-25)
 
-`v3-slice-start` checked planning HEAD `36d2b77d`. FORM-3b3 adds the
-Sensor/Actuator template choice and filtered HA entity picker to the new form.
-The panel calls `forms/template_prefill`, displays an inapplicable reason beside
-the picker, uses the prefilled decisions and question, and re-derives ids around
-pending `add` ids after a location choice. The schema's duplicate entity picker
-is hidden while a template is selected; a staging error remains beside the
-template picker. Actuator duplicate id and HA entity ownership errors bind to
-`/actuator_id` and `/entity_id`. Changed files: panel source/bundle, locales,
-Actuator staging, focused Node/Python tests, and this handoff. Unrelated
-untracked `audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`
-remain untouched.
+`v3-slice-start` checked planning HEAD `36d2b77d`; Git matched the FORM-3b3
+handoff. INFO-1 MT0–MT5 add translated template failure reasons, a build
+fingerprint and optional build record, disk rehash on Info, an admin
+`system/info` query, the session bundle id, the outdated-panel banner and the
+System Info view. Changed code is in the HA adapter/storage, frontend source,
+bundle, locales and build script; focused Python/Node tests and
+`testing/info1_ca4_206.md` record evidence. `CA4_RECONCILIATION.md` records
+INFO-1 implementation with S8 deferred. Preserve unrelated untracked
+`audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`.
 
-`npm test`: 65 passed; `npm run build` passed. CA4-198/215 gate: 5,918
-passed, one skipped; Ruff format/check, mypy (334 files), code economy and diff
-check passed. Coverage is informational; CA4-215 S9 and the remaining CA4-198
-panel scenarios are Node-tested or covered by earlier slices. Mutmut does not
-apply to frontend presentation or typed staging error paths (P-14, C-08).
-No live lab or deployment.
+`npm test`: 67 passed; `npm run build` passed. CA4-206 gate: 5,923 passed,
+one skipped; Ruff format/check, mypy (336 files), code economy and diff check
+passed. Coverage is informational: S3, S4 and S10 are Node-tested; S8 waits
+for §14.1 download. Mutmut did not complete: its baseline failed in an
+unrelated active-cycle test, including after refreshing the test copy; see
+the evidence record. No live lab or deployment.
 
-Spec digest: L8 §6.6 owns schema-derived field, choice, variant, template and
-question labels. A new Sensor/Actuator form offers schema templates or an empty
-form; `forms/template_prefill` uses the owning Layer-2 rule and returns the
-suggestion-shaped definition, decisions and question. Inapplicable entities
-yield `template_not_applicable` with a reason and no partial prefill. The panel
-re-derives ids against pending adds, including after a location choice. HA
-picker filters come from schema. Staging owns validation and field paths;
-Actuator duplicate identity errors bind to their respective fields.
+Spec digest: L8 §12 requires translation keys for error messages; §6.6
+`template_not_applicable` carries a reason. L8 §14.2 owns `system/info`, admin
+only, and its `versions` section: loaded package fingerprint, optional source
+revision, served and loaded panel ids, core/HA/Python versions, process start
+and uptime, last System commit, active generation, persisted schemas and Layer 0
+§4.7 code-upgrade versions. Disk rehash on each Info query determines
+`restart_required`; it changes no health state. L8 §13 session carries the served
+panel id for every role. L8 §5.2 orders the outdated-panel banner below error
+and unreachable states. CA4-206 S8 waits for §14.1 diagnostics download.
 
-Open spec questions: none. Exact next action: start INFO-1 (CA4-206 build and
-runtime info) with `v3-slice-start` in a new session.
+Open spec questions: none. Exact next action: with developer authorization,
+perform Deployment D2's fresh home-copy restart test and deployment in a new
+session. No deployment occurred in INFO-1.
 
 ## Relevant decisions and limits
 

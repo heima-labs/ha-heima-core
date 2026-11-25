@@ -52,6 +52,7 @@ def _handler(monkeypatch, stored_composition=None):
     session_websocket.register_session_websocket(
         hass,
         SimpleNamespace(stored_composition=stored_composition, active_composition=None),
+        SimpleNamespace(panel_bundle_id="bundle-1"),
     )
     assert len(api.commands) == 1
     assert api.commands[0][0] is hass
@@ -71,6 +72,7 @@ async def test_session_uses_authenticated_ha_admin_and_no_client_role(monkeypatc
                 "actor": {"household_role": "none", "ha_admin": True},
                 "roles": ["administrator"],
                 "composed_generation_id": None,
+                "panel_bundle_id": "bundle-1",
                 "person_id": None,
                 "recipient_id": None,
                 "consent_authority": False,
@@ -124,12 +126,15 @@ async def test_session_resolves_staged_resident_and_explicit_consent_authority(
         active_composition=active,
         consent_authority_person_ids=authority_ids,
     )
-    session_websocket.register_session_websocket(object(), runtime)
+    session_websocket.register_session_websocket(
+        object(), runtime, SimpleNamespace(panel_bundle_id="bundle-1")
+    )
     connection = _Connection(SimpleNamespace(id="resident-1", is_admin=False))
     await api.commands[0][1](object(), connection, {"id": 5})
     result = connection.results[0][1]
     assert result["roles"] == ["resident"]
     assert result["composed_generation_id"] == "generation-1"
+    assert result["panel_bundle_id"] == "bundle-1"
     assert result["actor"] == {"household_role": "resident", "ha_admin": False}
     assert result["person_id"] == "person-1"
     assert result["consent_authority"] is True
@@ -186,8 +191,9 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     monkeypatch.setattr(
         heima,
         "register_session_websocket",
-        lambda hass, owner: registered.append(owner),
+        lambda hass, owner, identity: registered.append(owner),
     )
+    monkeypatch.setattr(heima, "register_info_websocket", lambda hass, owner, identity: None)
     monkeypatch.setattr(
         heima, "register_object_websocket", lambda hass, owner: registered.append(owner)
     )
@@ -270,7 +276,8 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     entry = object()
     assert await heima.async_setup_entry(hass, entry)
     assert hass.config_entries.forwarded == [(entry, ("binary_sensor", "sensor"))]
-    assert executor_targets == [heima.reaction_descriptor_labels]
+    assert len(executor_targets) == 2
+    assert executor_targets[1] is heima.reaction_descriptor_labels
     assert registered == [runtime] * 7
     assert hass.data["heima"] is runtime
     preview = object()
@@ -301,7 +308,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     assert not runtime.closed
     assert hass.data["heima_health"] is not None
 
-    def fail(_hass, _runtime):
+    def fail(_hass, _runtime, _identity):
         raise RuntimeError("registration failed")
 
     monkeypatch.setattr(heima, "register_session_websocket", fail)
@@ -346,6 +353,7 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
         "register_apply_websocket",
         "register_reaction_governance_websocket",
         "register_panel_governance_websocket",
+        "register_info_websocket",
     ):
         monkeypatch.setattr(heima, name, lambda hass, owner, *_feeds: None)
 

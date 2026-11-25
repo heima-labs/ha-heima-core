@@ -24,6 +24,8 @@ test('guard profile list and object addresses use the approved automation type',
   assert.deepEqual(parseAddress('/heima/automations/guard_profile'), {
     section: 'automations', type: 'guard_profile',
   });
+  assert.deepEqual(parseAddress('/heima/system/info'), {section: 'system', type: 'info'});
+  assert.equal(addressFor('system', 'info'), '/heima/system/info');
 });
 
 test('health entity follows HA display registry metadata in any locale', () => {
@@ -45,4 +47,14 @@ test('session generation controls first-start state for every role', () => {
   assert.equal(healthBanner('degraded', ['resident']), null);
   assert.equal(healthBanner('degraded', ['administrator']), 'health_degraded');
   assert.equal(healthBanner('error', []), 'health_error_public');
+});
+
+test('CA4-206/S3-S4,S10: stale panels warn all roles below health errors', () => {
+  assert.equal(healthBanner('ok', ['administrator'], 'old', 'new'), 'panel_outdated');
+  assert.equal(healthBanner('ok', ['resident'], 'old', 'new'), 'panel_outdated');
+  assert.equal(healthBanner('ok', [], 'old', 'new'), 'panel_outdated');
+  assert.equal(healthBanner('error', ['administrator'], 'old', 'new'), 'health_error_admin');
+  assert.equal(healthBanner('error', ['resident'], 'old', 'new'), 'health_error_public');
+  assert.equal(healthBanner('ok', ['resident'], 'new', 'new'), null);
+  assert.equal(panelState({composed_generation_id: 'g1'}, false), 'unreachable');
 });

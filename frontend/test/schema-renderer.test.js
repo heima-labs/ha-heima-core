@@ -145,6 +145,7 @@ test('CA4-198/S1-S3: template choice filters entity and applies backend prefill'
 
 test('CA4-198/S7, CA4-215/S2: Actuator question and inapplicable reason stay by picker', async () => {
   const panel = panelWith({});
+  panel._t = globalThis.HeimaPanel.prototype._t;
   panel._formSchemas = {actuator: {object_kind: 'actuator', fields: [], templates: [{
     template_id: 'layer2.channel.ha_switch_v1', picker: {domains: ['switch']},
   }]}};
@@ -157,14 +158,19 @@ test('CA4-198/S7, CA4-215/S2: Actuator question and inapplicable reason stay by 
   await panel._prefillTemplateEntity('switch.x');
   assert.equal(panel._draft.question, 'question.layer2.channel.ha_switch_v1');
   assert.deepEqual(panel._draft.requiredDecisions, ['/where', '/hold_duration']);
-  panel.hass = {callWS: async () => { throw new Error('Unit does not fit'); }};
+  panel.hass = {callWS: async () => { throw {code: 'template_not_applicable',
+    message: 'template_not_applicable.rule_mismatch'}; }};
   await panel._prefillTemplateEntity('switch.y');
   assert.equal(panel._draft.suggestion, null);
-  assert.equal(panel._draft.templateError, 'Unit does not fit');
+  assert.equal(panel._draft.templateError, 'This entity does not match the template rule.');
   panel._renderErrors = path => path === '/entity_id' ? 'duplicate entity' : '';
   const rendered = panel._renderInspector();
-  assert.ok(templates(rendered).some(item => item.values.includes('Unit does not fit')));
+  assert.ok(templates(rendered).some(item => item.values.includes('This entity does not match the template rule.')));
   assert.ok(templates(rendered).some(item => item.values.includes('duplicate entity')));
+  panel.hass = {locale: {language: 'it'}, callWS: async () => { throw {code: 'invalid_format',
+    message: 'Unknown template id'}; }};
+  await panel._prefillTemplateEntity('switch.z');
+  assert.equal(panel._draft.templateError, 'Questa entità non corrisponde al modello.');
 });
 
 test('CA4-215/S9: location decision allocates around pending add ids', async () => {
@@ -185,6 +191,23 @@ test('CA4-215/S9: location decision allocates around pending add ids', async () 
   assert.equal(panel._draft.payload.sensor_id, 'cucina_temperature_2');
   assert.equal(panel._draft.payload.fact_type,
     'room_signal.temperature.cucina_temperature_2');
+});
+
+test('CA4-206/S5-S7: Info shows the loaded and served bundles with partial errors', () => {
+  const panel = panelWith({});
+  panel._t = globalThis.HeimaPanel.prototype._t;
+  panel.hass = {locale: {language: 'en'}};
+  panel._info = {core_version: '3.0.0-dev', build_fingerprint: 'f123',
+    source_revision: null, panel_bundle_id: 'served-1', restart_required: true,
+    active_generation: null, last_system_commit: null, persisted_schemas: {layer_generations_v1: 1},
+    code_upgrade_versions: {formulas: {'numeric.sum.v1': '2'}},
+    errors: {last_system_commit: 'history_unreadable'}};
+  const rendered = templates(panel._renderInfo());
+  const values = rendered.flatMap(item => item.values);
+  assert.ok(values.includes('Build fingerprint'));
+  assert.ok(values.includes('Persisted schema versions'));
+  assert.ok(values.includes('System commit could not be read.'));
+  assert.ok(values.some(value => Array.isArray(value)));
 });
 
 test('schema renderer labels typed fields and groups advanced fields', () => {

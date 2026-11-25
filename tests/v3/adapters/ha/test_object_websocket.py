@@ -399,6 +399,11 @@ def test_template_prefill_matches_suggestion_and_reports_inapplicable(monkeypatc
         "template_not_applicable",
         "invalid_format",
     ]
+    assert [item[2] for item in admin.errors[:3]] == [
+        "template_not_applicable.rule_mismatch",
+        "template_not_applicable.rule_mismatch",
+        "template_not_applicable.entity_missing",
+    ]
 
 
 @pytest.mark.spec("CA4-215/S8")

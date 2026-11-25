@@ -6,6 +6,7 @@ from pathlib import Path
 from sqlite3 import Connection
 
 from ...contracts.cycle_commit import CycleCommitMarker
+from ...contracts.generations import ComposedGenerationManifest
 from ...contracts.instants import EvidenceInstant
 from ...runtime.previous_cycle import PreviousCycleOwner
 from ...runtime.startup_runtime import RecoveryBootstrapSnapshot, StartupRuntimeCore
@@ -15,6 +16,7 @@ from ...storage.history_maintenance import HistoryMaintenanceResult, MaintainHis
 from ...storage.history_record_selection import prepare_history_query_index
 from ...storage.read_composed_generation import (
     read_current_invalidated_dependents,
+    read_last_system_manifest,
     read_latest_composed_generation,
 )
 from ...storage.read_durable_clock_floor import (
@@ -135,6 +137,40 @@ def _prepare_startup_schema(connection: Connection) -> TransactionResult[None]:
 
 class HAStartupRuntime(StartupRuntimeCore):
     """Bind durable startup state to the HA shutdown owner."""
+
+    async def read_info_records(self) -> tuple[ComposedGenerationManifest | None, dict[str, int]]:
+        """Read persisted Info parts through the established SQLite worker."""
+        async with self._host.exclusive():
+            attempt = self._host.dispatch(
+                "configuration_read",
+                lambda connection: TransactionResult(
+                    (
+                        read_last_system_manifest(connection),
+                        {
+                            row[0]: int(row[1])
+                            for row in connection.execute(
+                                "SELECT name, substr(name, instr(name, '_v') + 2) "
+                                "FROM sqlite_schema WHERE type = 'table' AND name GLOB '*_v[0-9]*'"
+                            )
+                            if row[1].isdigit()
+                        },
+                    ),
+                    False,
+                ),
+                write_pending=False,
+            )
+            try:
+                completion = await self._host.wait(attempt)
+            except BaseException:
+                completion = await self._host.wait(attempt)
+                self._host.settle(attempt, completion, retained=False)
+                raise
+            self._host.settle(attempt, completion, retained=False)
+            if completion.error is not None:
+                raise RuntimeError("V3 Info records could not be read") from completion.error
+            if completion.value is None:
+                raise RuntimeError("V3 Info records lost their result")
+            return completion.value
 
     def orderly_stop(
         self,

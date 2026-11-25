@@ -147,6 +147,20 @@ def _verify_layer4_archive(encoded: bytes, ref: LayerGenerationRef) -> None:
         raise ValueError("Layer-4 archive identity differs from generation fingerprint")
 
 
+def read_last_system_manifest(connection: Connection) -> ComposedGenerationManifest | None:
+    """Return the latest durable code-upgrade commit, independent of the active one."""
+    if not connection.in_transaction:
+        raise RuntimeError("Configuration read requires an explicit transaction")
+    rows = connection.execute(
+        "SELECT manifest_bytes FROM composed_generations_v1 ORDER BY sequence DESC"
+    )
+    for (encoded,) in rows:
+        manifest = _manifest(encoded)
+        if manifest.actor_ref == "system":
+            return manifest
+    return None
+
+
 def read_latest_composed_generation(connection: Connection) -> UnvalidatedComposition | None:
     """Read one consistent latest snapshot inside the caller's transaction."""
     if not connection.in_transaction:

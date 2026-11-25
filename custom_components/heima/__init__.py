@@ -13,7 +13,9 @@ from .v3.adapters.ha.apply_websocket import register_apply_websocket
 from .v3.adapters.ha.binding_reader import HAStateRegistry
 from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocket
 from .v3.adapters.ha.control_context_ingress import HAControlContextIngress
+from .v3.adapters.ha.build_info import BuildIdentity, load_build_identity
 from .v3.adapters.ha.house_avatar_feed import HouseAvatarFeed
+from .v3.adapters.ha.info_websocket import register_info_websocket
 from .v3.adapters.ha.object_websocket import register_object_websocket
 from .v3.adapters.ha.occupancy_entities import OccupancyEntityFeed
 from .v3.adapters.ha.panel import register_panel
@@ -66,6 +68,10 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     started_event = ha_const.EVENT_HOMEASSISTANT_STARTED
     path = Path(hass.config.path("heima_v3.sqlite3"))
     try:
+        identity = cast(
+            BuildIdentity,
+            await hass.async_add_executor_job(lambda: load_build_identity(Path(__file__).parent)),
+        )
         runtime = await start_ha_runtime(path)
     except Exception:
         _LOGGER.exception("Heima V3 startup continuity opening failed")
@@ -73,7 +79,8 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     avatar = HouseAvatarFeed()
     try:
         await hass.async_add_executor_job(reaction_descriptor_labels)
-        register_session_websocket(hass, runtime)
+        register_session_websocket(hass, runtime, identity)
+        register_info_websocket(hass, runtime, identity)
         register_object_websocket(hass, runtime)
         register_validate_edit_websocket(hass, runtime)
         register_preview_websocket(hass, runtime)

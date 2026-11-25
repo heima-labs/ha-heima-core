@@ -344,7 +344,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
         entity = next((item for item in snapshot.entities if item.entity_id == entity_id), None)
         if entity is None:
             connection.send_error(
-                message_id, "template_not_applicable", "Entity is no longer in HA"
+                message_id, "template_not_applicable", "template_not_applicable.entity_missing"
             )
             return
         suggestion = template_prefill(template_id, entity, generation, snapshot)
@@ -352,7 +352,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             connection.send_error(
                 message_id,
                 "template_not_applicable",
-                "Entity does not match the template rule",
+                "template_not_applicable.rule_mismatch",
             )
             return
         result = suggestion.as_dict()

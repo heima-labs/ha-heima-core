@@ -4,6 +4,7 @@ from importlib import import_module
 from typing import Protocol, TypedDict
 
 from ...contracts.fact_sources import UserActor
+from .build_info import BuildIdentity
 from .startup import HAStartupRuntime
 
 
@@ -23,7 +24,9 @@ class _Message(TypedDict):
     id: int
 
 
-def register_session_websocket(hass: object, runtime: HAStartupRuntime) -> None:
+def register_session_websocket(
+    hass: object, runtime: HAStartupRuntime, identity: BuildIdentity
+) -> None:
     """Register one live HA command; the connection supplies user authority."""
     websocket_api = import_module("homeassistant.components.websocket_api")
 
@@ -60,6 +63,7 @@ def register_session_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                 "composed_generation_id": (
                     None if active is None else active.producers.manifest.composed_generation_id
                 ),
+                "panel_bundle_id": identity.panel_bundle_id,
                 "person_id": None if person is None else person.ha_person_id,
                 "recipient_id": None,
                 "consent_authority": person is not None and person.ha_person_id in consent_ids,
