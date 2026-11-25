@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-216 — Form labels had no key format and reference choices had no kind
+
+**Status:** DONE (2026-11-25; specification readiness). **Severity:** P2, would have blocked D2 FORM-3 (found before the slice by an inventory of every choice, variant and template of `forms/schema`). **Origin:** FORM-3 preflight, 2026-11-25. **References:** [Layer 8 §6.6, §12, §16](specs/v3/layer8_administration_spec.md), [review](specs/v3/reviews/CA4-216.md).
+
+**Problem.** No key format existed for field labels, choice values, variants, templates and questions; the schema did not mark which choices reference Heima objects (`fact_type` is a vocabulary in one kind and a reference in another; `other_side` mixes `outside` with Room ids), so the panel could neither label them nor add the right pending ids; §12 asked a key for every choice value, Room ids included; the code sent an English question sentence.
+
+**Approved resolution (2026-11-25).** Schema-derived keys: `field.<name>`, `choice.<name>.<value>`, `variant.<name>.<variant>` (generic `variant.<variant>`), `match` members not shown, `template.<template_id>`, `question.<template_id>` sent as the key. `FieldPresentation.reference` (`room`, `zone`, `opening`, `state_producer`) labels values by object names and selects the pending `add` ids; reserved values (`outside`) keep a choice key. `.help` required for non-generic variants, channel rows and guard capabilities; a resource test over every reachable key. §12 narrowed to closed vocabularies. No V3 runtime test ran.
+
 #### CA4-215 — A purpose template had no message to obtain its prefill and no rule for an entity it cannot prefill
 
 **Status:** DONE (2026-11-25; specification readiness). **Severity:** P2, would have blocked D2 FORM-2 (found before the slice by a case inventory). **Origin:** FORM-2 preflight, 2026-11-25. **References:** [Layer 8 §6.6, §13, §16](specs/v3/layer8_administration_spec.md), [Layer 2 §3.4](specs/v3/layer2_registries_spec.md), [review](specs/v3/reviews/CA4-215.md).

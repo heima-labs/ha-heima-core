@@ -582,6 +582,9 @@ class FieldPresentation:
     required_decision: bool               # no default; the administrator must choose
     length: int | None = None             # list only: exact item count (a fixed tuple, CA4-213)
     variants: tuple["VariantPresentation", ...] | None = None  # variant only, owner order
+    reference: Literal["room", "zone", "opening", "state_producer"] | None = None
+                                          # choice only: the choices name Heima objects of this
+                                          # kind (CA4-216); None: a closed vocabulary
 
 @dataclass(frozen=True)
 class VariantPresentation:              # CA4-213, CA4-214
@@ -604,7 +607,8 @@ class PurposeTemplate:
                                           # "layer2.environmental.temperature", "layer2.channel.ha_switch_v1"
     object_kind: str
     picker: HAPickerFilter                # the entities the template accepts
-    question: str | None                  # translation key of a review_required question
+    question: str | None                  # translation key of a review_required question:
+                                          # "question.<template_id>" (CA4-216)
 
 @dataclass(frozen=True)
 class FormSchema:
@@ -620,9 +624,10 @@ class FormSchema:
   core registry (channel catalog rows, Layer 2 §6.1; registered formulas, Layer 2 §5.3;
   semantic resolver kinds, Layer 4 §4.1); and a reference to a Heima object (`room_id`, `zone_id`,
   `opening_id`, a `FactRef` producer), whose choices are the active generation's ids, to which the
-  panel adds the ids of its own change set's pending `add` edits. A channel is chosen as one catalog
+  panel adds the ids of its own change set's pending `add` edits of the kind its `reference` names
+  (CA4-216). A channel is chosen as one catalog
   row: choosing it sets `channel_kind`, `observable_state_contract_id` and `actuation_adapter_id`
-  together. Each value is shown through its translation key (§12).
+  together. Each value is shown through its label (§12, "Labels" below).
 - **Composite choices (CA4-212).** A choice that sets several fields carries `choice_values`: for
   each canonical value in `choices`, the object of field values it sets, keyed by RFC 6901 pointers
   relative to `field_path`. A channel row choice has `field_path` at the channel item, the row's
@@ -708,6 +713,28 @@ class FormSchema:
   `template_not_applicable` and its reason, and returns no partial prefill. The panel shows the
   reason next to the entity picker; the administrator chooses another entity or the empty form. An
   unknown `template_id` fails with `invalid_format`.
+- **Labels (CA4-216).** Every label is derived from the schema; the panel holds no list of values.
+  `name` below is the last segment of the field's pointer; the item at `""` takes its parent's
+  name.
+  - A field's label is `field.<name>`.
+  - A closed-vocabulary choice value is `choice.<name>.<value>`.
+  - A variant is `variant.<name>.<variant>`; the generic variants `null`, `value`, `boolean`,
+    `string` and `number` are `variant.<variant>`. A member named in a variant's `match` is fixed
+    by that variant and is not shown: it has no control and no label.
+  - A purpose template is `template.<template_id>`; its question is `question.<template_id>`, which
+    the backend sends as the key, also in `suggestions/list` (§6.5).
+  - A choice with a `reference` is not translated. `room`, `zone` and `opening` are `object_kind`s:
+    a value is labeled by that object's `display_name`, or its id when it has none, from the active
+    generation or the change set's pending `add` edits. `state_producer` values are the claims of
+    Layer 2 producers (a Sensor's `fact_type` and `where`, a Fusion rule's `produces` and `where`),
+    including pending `add` edits; a `FactRef` value is labeled by its `fact_type` and its
+    `Location`'s label, a fact type value by itself. A value of a reference choice that names no
+    object of that kind is a reserved value of the owning type (`Opening.other_side` `"outside"`,
+    Layer 1) and is labeled `choice.<name>.<value>`.
+  - `<key>.help` is the glossary explanation (§12). It is required for every variant that is not
+    generic, every channel catalog row and every guard capability, and optional elsewhere.
+  - A resource test fails unless every key reachable from `forms/schema` for every `object_kind`
+    and from every template, other than a reference value, exists in every shipped locale.
 - **Not presentation.** A schema never changes validation: the owning layer's staging validator
   still checks every field, and a value outside `choices` from a stale panel is a `StagingError`.
 
@@ -1246,8 +1273,10 @@ displays or interprets a V2 export.
   for `notification_only`, "block" for a suppression, …), shared by panel, templates, entities and
   user documentation. Internal concepts (generation, binding, envelope) never appear in resident
   views and appear in administrator views only with their glossary explanation.
-- Each `choice` value of §6.6 and each purpose template has a translation key and, where it is an
-  internal concept, a glossary explanation; the canonical value is never the visible label alone.
+- Each closed-vocabulary `choice` value of §6.6, each variant and each purpose template has a
+  translation key and, where it is an internal concept, a glossary explanation; the canonical value
+  is never the visible label alone. A choice that references Heima objects is labeled by the
+  objects' names instead (§6.6 "Labels", CA4-216).
 - Extension names, descriptions, parameter labels and input-slot labels are translation keys in the
   Layer-8 resources, keyed by `extension_id`, slot id and parameter name; a blueprint carries no
   user-facing text (Layer 7 §3).
@@ -1515,7 +1544,11 @@ configuration are running?" after an update, without access to the Home Assistan
   a staging error next to it (CA4-214). Choosing the template "temperature" and a `sensor` entity with
   device class `temperature` and unit `°C` returns the same prefill as that entity's suggestion;
   the same entity with unit `W` returns `template_not_applicable` next to the entity picker and no
-  prefill; an entity already bound by a Sensor still gets its prefill (CA4-215).
+  prefill; an entity already bound by a Sensor still gets its prefill (CA4-215). The Opening form
+  labels `other_side` `outside` through `choice.other_side.outside` and each Room by its
+  `display_name`, including a Room pending in the change set; the Fusion rule strategy offers
+  `variant.strategy.numeric.difference.v1` with its `.help`, and its `formula_id` member has no
+  control; a missing `it` key fails the resource test (CA4-216).
 - Actuator suggestions (CA4-197): with three `light` entities and the Shelly `switch` in the
   living room's HA area, Devices shows three light suggestions, selectable together, and one switch
   suggestion asking whether it controls a light; accepting the three lights with one Room answer
