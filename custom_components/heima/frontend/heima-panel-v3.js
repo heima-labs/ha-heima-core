@@ -2116,7 +2116,7 @@ function Et(n, e) {
 }
 
 // frontend/src/panel.js
-var Yt = { en: V, it: Ze }, ze = "HEIMA_BUNDLE_ID:0bd115097e2eecc1".slice(16), Ct = {
+var Yt = { en: V, it: Ze }, ze = "HEIMA_BUNDLE_ID:a2855761637cb179".slice(16), Ct = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -2922,8 +2922,10 @@ var Yt = { en: V, it: Ze }, ze = "HEIMA_BUNDLE_ID:0bd115097e2eecc1".slice(16), C
         c
       );
       return c === "entity" ? l`<label>${s}<ha-entity-picker
-        .hass=${this.hass} .value=${t ?? ""} .includeDomains=${d.domains || []}
-        .includeDeviceClasses=${d.device_classes || []} ?disabled=${r}
+        .hass=${this.hass} .value=${t ?? ""}
+        .includeDomains=${d.domains?.length ? d.domains : void 0}
+        .includeDeviceClasses=${d.device_classes?.length ? d.device_classes : void 0}
+        ?disabled=${r}
         ?required=${a} @value-changed=${_} @change=${_}></ha-entity-picker>
         ${this._renderErrors(i)}</label>` : c === "area" ? l`<label>${s}<ha-area-picker .hass=${this.hass}
         .value=${t ?? ""} ?disabled=${r} ?required=${a}
@@ -3143,8 +3145,9 @@ var Yt = { en: V, it: Ze }, ze = "HEIMA_BUNDLE_ID:0bd115097e2eecc1".slice(16), C
         ${this._draft.templateChoice ? (() => {
       let e = this._draft.schema.templates.find((t) => t.template_id === this._draft.templateChoice)?.picker || {};
       return l`<label>${this._t("field.entity_id")}<ha-entity-picker .hass=${this.hass}
-            .value=${this._draft.templateEntityId || ""} .includeDomains=${e.domains || []}
-            .includeDeviceClasses=${e.device_classes || []}
+            .value=${this._draft.templateEntityId || ""}
+            .includeDomains=${e.domains?.length ? e.domains : void 0}
+            .includeDeviceClasses=${e.device_classes?.length ? e.device_classes : void 0}
             @value-changed=${(t) => this._prefillTemplateEntity(t.detail?.value ?? null)}
             ></ha-entity-picker>${this._renderErrors(this._draft.kind === "sensor" ? "/binding/entity_id" : "/entity_id")}${this._draft.templateError ? l`<span role="alert">${this._draft.templateError}</span>` : ""}</label>`;
     })() : ""}` : ""}

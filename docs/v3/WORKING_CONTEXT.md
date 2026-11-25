@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `36d2b77d`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `bd040663`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -20,38 +20,30 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — INFO-1 complete (2026-11-25)
+## Current slice — FIX-D2-5 complete (2026-11-25)
 
-`v3-slice-start` checked planning HEAD `36d2b77d`; Git matched the FORM-3b3
-handoff. INFO-1 MT0–MT5 add translated template failure reasons, a build
-fingerprint and optional build record, disk rehash on Info, an admin
-`system/info` query, the session bundle id, the outdated-panel banner and the
-System Info view. Changed code is in the HA adapter/storage, frontend source,
-bundle, locales and build script; focused Python/Node tests and
-`testing/info1_ca4_206.md` record evidence. `CA4_RECONCILIATION.md` records
-INFO-1 implementation with S8 deferred. Preserve unrelated untracked
-`audit.json`, `audit_home.json`, and `docs/assets/heima-avatar-kit/`.
+`v3-slice-start` checked planning HEAD `bd040663`; the old context recorded
+`36d2b77d`, while Git had INFO-1 complete and the Post-D2 plan. FIX-D2-5
+changes both schema and template HA entity picker bindings: empty domain or
+device-class tuples pass `undefined`, while nonempty filters pass their arrays.
+The Node regression failed on the old `[]` binding, then passed. Changed files:
+`frontend/src/panel.js`, `frontend/test/schema-renderer.test.js`, built panel
+and build record. Preserve unrelated untracked `audit.json`, `audit_home.json`
+and `docs/assets/heima-avatar-kit/`.
 
-`npm test`: 67 passed; `npm run build` passed. CA4-206 gate: 5,923 passed,
-one skipped; Ruff format/check, mypy (336 files), code economy and diff check
-passed. Coverage is informational: S3, S4 and S10 are Node-tested; S8 waits
-for §14.1 download. Mutmut did not complete: its baseline failed in an
-unrelated active-cycle test, including after refreshing the test copy; see
-the evidence record. No live lab or deployment.
+Focused Node test: 14 passed. `npm test`: 68 passed. `npm run build` passed.
+Full V3 gate: 5,923 passed, one skipped; Ruff format/check, mypy (336 files),
+code economy and diff check passed. No CA4 coverage id applies to this display
+fix. Mutmut not applicable. No live lab or deployment.
 
-Spec digest: L8 §12 requires translation keys for error messages; §6.6
-`template_not_applicable` carries a reason. L8 §14.2 owns `system/info`, admin
-only, and its `versions` section: loaded package fingerprint, optional source
-revision, served and loaded panel ids, core/HA/Python versions, process start
-and uptime, last System commit, active generation, persisted schemas and Layer 0
-§4.7 code-upgrade versions. Disk rehash on each Info query determines
-`restart_required`; it changes no health state. L8 §13 session carries the served
-panel id for every role. L8 §5.2 orders the outdated-panel banner below error
-and unreachable states. CA4-206 S8 waits for §14.1 diagnostics download.
+Spec digest: L8 §6.6 `HAPickerFilter` empty `domains`/`device_classes` means
+any domain/device class; HA references use the schema's filter. L8 §6.5
+acceptance opens the ordinary add form prefilled. L8 §6.6 choice widgets
+render schema and pending-reference choices. The next fix is display only.
 
-Open spec questions: none. Exact next action: with developer authorization,
-perform Deployment D2's fresh home-copy restart test and deployment in a new
-session. No deployment occurred in INFO-1.
+Open spec questions: none. Exact next action: FIX-D2-3 — mark the selected
+option on dynamic schema, action intent, timing path and template choices;
+regression test, build, gate and signed commit.
 
 ## Relevant decisions and limits
 

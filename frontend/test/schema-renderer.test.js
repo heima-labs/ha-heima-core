@@ -21,6 +21,12 @@ function handler(value, attribute) {
   }))).find(entry => typeof entry.item === 'function' && entry.before.includes(`${attribute}=`))?.item;
 }
 
+function pickerFilter(rendered, property) {
+  const picker = templates(rendered).find(item => item.strings.join('').includes('<ha-entity-picker'));
+  const index = picker.strings.findIndex(part => part.includes(`.${property}=`));
+  return picker.values[index];
+}
+
 function panelWith(payload) {
   const panel = Object.create(globalThis.HeimaPanel.prototype);
   panel._draft = {kind: 'sample', payload, requiredDecisions: []};
@@ -112,6 +118,28 @@ test('CA4-198/S8-S9: HA pickers use schema filters and copy linked ids', async (
   assert.equal(panel._draft.payload.device_id, null);
   await panel._setHAPickerField('/ha_person_id', null, 'person');
   assert.equal(panel._draft.payload.ha_user_id, null);
+});
+
+test('empty HA entity filters admit all domains and device classes', () => {
+  const panel = panelWith({entity_id: 'sensor.temp'});
+  const field = {field_path: '/entity_id', widget: 'ha_picker',
+    picker: {registry: 'entity', domains: [], device_classes: []}};
+  const rendered = panel._renderSchemaField(field, panel._draft.payload, '');
+  assert.equal(pickerFilter(rendered, 'includeDomains'), undefined);
+  assert.equal(pickerFilter(rendered, 'includeDeviceClasses'), undefined);
+
+  field.picker.domains = ['calendar'];
+  const restricted = panel._renderSchemaField(field, panel._draft.payload, '');
+  assert.deepEqual(pickerFilter(restricted, 'includeDomains'), ['calendar']);
+  assert.equal(pickerFilter(restricted, 'includeDeviceClasses'), undefined);
+
+  panel._draft.schema = {templates: [{template_id: 'calendar', picker: {
+    domains: [], device_classes: []}}], fields: []};
+  panel._draft.templateChoice = 'calendar';
+  panel._draft.templateEntityId = 'calendar.home';
+  const template = panel._renderInspector();
+  assert.equal(pickerFilter(template, 'includeDomains'), undefined);
+  assert.equal(pickerFilter(template, 'includeDeviceClasses'), undefined);
 });
 
 test('CA4-198/S1-S3: template choice filters entity and applies backend prefill', async () => {

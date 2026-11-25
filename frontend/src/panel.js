@@ -1011,8 +1011,10 @@ class HeimaV3Panel extends LitElement {
       const changed = event => this._setHAPickerField(path,
         event.detail?.value ?? event.target.value ?? null, registry);
       if (registry === 'entity') return html`<label>${label}<ha-entity-picker
-        .hass=${this.hass} .value=${value ?? ''} .includeDomains=${filters.domains || []}
-        .includeDeviceClasses=${filters.device_classes || []} ?disabled=${readonly}
+        .hass=${this.hass} .value=${value ?? ''}
+        .includeDomains=${filters.domains?.length ? filters.domains : undefined}
+        .includeDeviceClasses=${filters.device_classes?.length ? filters.device_classes : undefined}
+        ?disabled=${readonly}
         ?required=${required} @value-changed=${changed} @change=${changed}></ha-entity-picker>
         ${this._renderErrors(path)}</label>`;
       if (registry === 'area') return html`<label>${label}<ha-area-picker .hass=${this.hass}
@@ -1282,8 +1284,9 @@ class HeimaV3Panel extends LitElement {
           const picker = this._draft.schema.templates.find(template =>
             template.template_id === this._draft.templateChoice)?.picker || {};
           return html`<label>${this._t('field.entity_id')}<ha-entity-picker .hass=${this.hass}
-            .value=${this._draft.templateEntityId || ''} .includeDomains=${picker.domains || []}
-            .includeDeviceClasses=${picker.device_classes || []}
+            .value=${this._draft.templateEntityId || ''}
+            .includeDomains=${picker.domains?.length ? picker.domains : undefined}
+            .includeDeviceClasses=${picker.device_classes?.length ? picker.device_classes : undefined}
             @value-changed=${event => this._prefillTemplateEntity(event.detail?.value ?? null)}
             ></ha-entity-picker>${this._renderErrors(this._draft.kind === 'sensor'
               ? '/binding/entity_id' : '/entity_id')}${this._draft.templateError
