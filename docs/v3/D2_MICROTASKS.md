@@ -173,13 +173,31 @@ CA4-213 (planning `51308844`, gap of `ff2c0f91`); CA4-214 (planning `f800c584`, 
 
 ## FORM-2 — purpose templates (Sol Medium)
 
-Spec: L8 §6.6 "Purpose templates"; L2 §3.4, §6.1. Review CA4-198 S1, S3, S7; CA4-208 S7.
+Spec: L8 §6.6 "Purpose templates", "Template prefill (CA4-215)"; §13 `forms/template_prefill`;
+L2 §3.4, §6.1. Reviews CA4-198 S1, S3, S7; CA4-208 S7; CA4-215 S1–S9 (planning `4e2e676d`).
 
-- MT1 `FormSchema.templates` = exactly the SUG-2 prefill rules (no Layer 8 template of its own).
-- MT2 Template + chosen entity (+ location) → the same prefill a suggestion for that entity
-  gives; picker filter per template.
-- Tests: CA4-198/S1, S3, S7; CA4-208/S7; equality template vs suggestion.
-- Gate: `bash scripts/v3_gates.sh CA4-208`.
+- MT1 `FormSchema.templates` = exactly the SUG-2 prefill rules (no Layer 8 template of its own):
+  `layer2.occupancy_evidence` (entity, `binary_sensor`, `motion`/`occupancy`/`presence`); one
+  `layer2.environmental.<slot>` per slot of `_ENVIRONMENTAL_SLOTS` (domain `sensor`, device
+  classes = the keys mapping to that slot, so `pressure` lists `pressure` and
+  `atmospheric_pressure`); one `layer2.channel.<actuation_adapter_id>` per catalog row (domains =
+  `ha_domains`, question = `suggestion_question`). Sensor and Actuator schemas only.
+- MT2 Admin websocket `heima/v3/forms/template_prefill` {`template_id`, `entity_id`}. Build the
+  entity's `EntitySnapshot` the way `suggestions/list` does, and the Room from its area as for a
+  suggestion. Apply only the template's rule: occupancy → `occupancy_prefill`; environmental →
+  `environmental_prefill(entity, None, …)`; channel → `actuator_prefill(…, bindings=(that row,))`.
+  Taken ids from the active generation. Return the suggestion item fields (`object_kind`,
+  `template_id`, `definition`, `required_decisions`, `device_id`, `question`, `grouping_key`,
+  `suggested_location`, as `ConfigurationSuggestion.as_dict` minus `key`, `operation`,
+  `expected_fingerprint`) in the same encoding as `suggestions/list`. No dismissal lookup; do not
+  skip entities a Sensor or Actuator already uses.
+  Errors: rule returns `None`, or a prefill whose `template_id` differs from the requested one, or
+  the entity is not in HA → `template_not_applicable` with the reason; unknown `template_id` →
+  `invalid_format`. No partial prefill.
+- Tests: CA4-198/S1, S3, S7; CA4-208/S7; CA4-215/S1–S8 (S9 is panel re-derivation, already
+  `rederiveSuggestionId`; cover it in FORM-3); equality template prefill vs suggestion for the
+  same entity.
+- Gate: `bash scripts/v3_gates.sh CA4-208 CA4-215`.
 
 ## FORM-3 — panel renderer (Luna High; panel MT luna)
 
