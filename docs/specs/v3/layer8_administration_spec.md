@@ -692,6 +692,22 @@ class FormSchema:
   chosen entity produces exactly the prefill a suggestion for that entity produces (§6.5), and the
   template's `required_admin_decisions` and question are marked as for a suggestion. A new prefill
   rule in Layer 2 is a new template with no Layer 8 change.
+- **Template prefill (CA4-215).** The panel obtains that prefill from `forms/template_prefill`
+  (`template_id`, `entity_id`; §13). The backend applies the template's own prefill rule, the same
+  function that builds the suggestion, to the HA registry entry and current state object of that
+  entity and returns the fields an accepted suggestion of that entity carries: `object_kind`,
+  `template_id`, the prefilled `definition`, its `required_admin_decisions` and the question. Ids
+  use the active generation; the panel re-derives them against its change set's pending `add` ids
+  and after the location decision, as for an accepted suggestion (§6.5). The query neither consults
+  nor changes dismissals, and it does not skip an entity that a registered Sensor or Actuator
+  already uses: the administrator chose the entity, and staging rejects a duplicate the owning layer
+  forbids. When the rule yields no prefill for that entity, or the prefill of another template (an
+  environmental reading whose unit or state class does not fit the slot, Layer 2 §3.4, which the HA
+  picker filter cannot express; an entity outside the filter; an entity HA no longer has), the
+  query fails with
+  `template_not_applicable` and its reason, and returns no partial prefill. The panel shows the
+  reason next to the entity picker; the administrator chooses another entity or the empty form. An
+  unknown `template_id` fails with `invalid_format`.
 - **Not presentation.** A schema never changes validation: the owning layer's staging validator
   still checks every field, and a value outside `choices` from a stale panel is a `StagingError`.
 
@@ -1306,6 +1322,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 | `findings/acknowledge` | command | admin | Layer-8 view state |
 | `suggestions/list` | query | admin | §6.5, computed from the active generation and HA registries |
 | `forms/schema` | query | admin | §6.6 `FormSchema` for one `object_kind`, from the owning layers' contracts and core registries and the active generation's ids |
+| `forms/template_prefill` | query | admin | §6.6 the prefill of one purpose template for one HA entity, or `template_not_applicable` (CA4-215) |
 | `suggestions/dismiss`, `suggestions/restore` | command | admin | Layer-8 view state (§6.5) |
 | `map/save_layout` | command | admin | §9.9, rejected on a stale `revision` |
 | `map/set_user_scope` | command | admin | §9.8.1 `UserControlScope`, rejected on a stale `revision` |
@@ -1495,7 +1512,10 @@ configuration are running?" after an update, without access to the Home Assistan
   non-Formula strategies and one variant per registered formula; choosing `numeric.hysteresis_condition.v1` shows
   `source_unit`, `direction`, `entry_threshold` and `exit_threshold` as required decisions;
   `weights` is a `list` of `key`/`value` items, and a key that is not one of the rule's `inputs` is
-  a staging error next to it (CA4-214).
+  a staging error next to it (CA4-214). Choosing the template "temperature" and a `sensor` entity with
+  device class `temperature` and unit `°C` returns the same prefill as that entity's suggestion;
+  the same entity with unit `W` returns `template_not_applicable` next to the entity picker and no
+  prefill; an entity already bound by a Sensor still gets its prefill (CA4-215).
 - Actuator suggestions (CA4-197): with three `light` entities and the Shelly `switch` in the
   living room's HA area, Devices shows three light suggestions, selectable together, and one switch
   suggestion asking whether it controls a light; accepting the three lights with one Room answer

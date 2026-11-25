@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-215 — A purpose template had no message to obtain its prefill and no rule for an entity it cannot prefill
+
+**Status:** DONE (2026-11-25; specification readiness). **Severity:** P2, would have blocked D2 FORM-2 (found before the slice by a case inventory). **Origin:** FORM-2 preflight, 2026-11-25. **References:** [Layer 8 §6.6, §13, §16](specs/v3/layer8_administration_spec.md), [Layer 2 §3.4](specs/v3/layer2_registries_spec.md), [review](specs/v3/reviews/CA4-215.md).
+
+**Problem.** Layer 8 §6.6 said a template plus a chosen entity produces the suggestion's prefill, but §13 had no message to obtain it, and an entity can match the picker filter (domain, device class) while its unit or state class gives no prefill (HA's picker cannot filter by unit).
+
+**Approved resolution (2026-11-25).** Option G1-A: admin query `forms/template_prefill` (`template_id`, `entity_id`) returns the fields of an accepted suggestion, computed by the same prefill rule; no dismissal check, configured entities not skipped (staging decides). Option G2-A: no prefill, or another template's prefill, fails with `template_not_applicable` and its reason, shown next to the entity picker; unknown `template_id` is `invalid_format`. No V3 runtime test ran.
+
 #### CA4-214 — Formula configurations and FactRef-keyed weights had no form presentation
 
 **Status:** DONE (2026-11-25; specification readiness). **Severity:** P2, blocked D2 FORM-1 (third Codex SPEC-GAP stop, `1603e0c6`). **Origin:** FORM-1, 2026-11-25. **References:** [Layer 8 §6.2, §6.6, §16](specs/v3/layer8_administration_spec.md), [Layer 2 §5.3](specs/v3/layer2_registries_spec.md), [review](specs/v3/reviews/CA4-214.md).
