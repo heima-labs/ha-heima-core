@@ -478,6 +478,36 @@ Origin: home trial 2026-11-25: a `replace` of Sensor `presenza_cucina` whose vac
 - Tests (Node): a preview change with `operation: 'replace'` and `fields: []` renders the key.
 - Gate: `npm test`; `npm run build`.
 
+### FIX-D2-9 — a stale Fusion deadline blocks the active cycle (Sol Medium)
+
+Spec: L2 §5.2 "Stability is orthogonal to strategy": "At its deadline, a dwell `AtJob` triggers a generation- and
+token-checked, targeted evaluation ... a stale callback cannot write a value that later evidence
+has withdrawn." A callback whose generation is not current is discarded, never an error.
+Origin: Codex gate runs 2026-11-25/26:
+`test_active_cycle.py::test_relocated_sensor_uses_new_stream_and_terminals_old_address` failed
+intermittently with `ValueError: Targeted Fusion callback needs a staged rule and deadline`.
+
+- Cause: `runtime/fusion_cycle.py::run` (`:154-157`) checks `fusion_id not in
+  self._candidate.by_id` and raises before it checks `callback.generation_id != generation_id`
+  (return empty). A deadline for a rule removed by a successor (a relocated Sensor) that reaches
+  `run` after the cutover raises. In `adapters/ha/active_cycle.py::_drain` (`:426-429`) any
+  exception sets `_blocked = True`: the active cycle stops in production.
+- MT1 Discard a callback whose `generation_id` is not the current generation before the rule
+  lookup, as the existing empty `FusionCycleResult`. Keep the error for a current-generation
+  callback whose rule is not staged (a real defect).
+- MT2 Find how the stale deadline reaches `run` after `_swap_composition` (which cancels
+  `layer2.fusion` jobs and clears `_deadlines`). If a fired job callback can still append after
+  the swap, make the test deterministic for that interleaving.
+- MT3 The other intermittent active-cycle failures in the same runs:
+  `test_failed_clock_boundary_retries_before_original_batch` (`:3090`, 9 hits) and
+  `test_global_queue_overflow_is_durable_and_cannot_close_process_gap` (`:2314`, 2 hits). Find the
+  nondeterminism (wall clock, task ordering) and make each test deterministic. If the cause is a
+  production defect, fix it under the owning spec rule.
+- Tests: a regression for MT1 that fails on the old code (a stale-generation deadline for a removed
+  rule returns an empty result and does not block the cycle); repeat each MT3 test at least 50
+  times (`pytest --count` is not installed: use a loop) with no failure.
+- Gate: `bash scripts/v3_gates.sh`; mutmut on the changed `run` branch (C-08).
+
 ## After the block
 
 Deployment D2 (developer authorization): rerun the opt-in home-copy restart test on a fresh copy;
