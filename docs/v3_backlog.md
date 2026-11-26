@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-219 — One administrator configuration had to be edited as several Reactions
+
+**Status:** DONE (2026-11-26; specification readiness). **Severity:** P2, the kitchen vacancy power-off is two Reactions the administrator must create and edit one by one. **Origin:** home configuration after deployment D1, 2026-11-24 (two identical kitchen power-off Reactions, one per light). **References:** [Layer 5 §4.2, §7.0.4](specs/v3/layer5_action_reactions_spec.md), [Layer 8 §6.1, §6.2, §16](specs/v3/layer8_administration_spec.md), [review](specs/v3/reviews/CA4-219.md).
+
+**Problem.** A `room_vacancy_return_delay` bundle accepts one member and a bundle is all-or-nothing (Layer 5 §7.0.4), so one intent ("switch the kitchen lights off 120 s after it empties") needs one Reaction per light. Nothing let the panel create, show or edit them as one configuration.
+
+**Approved resolution (2026-11-26).** Hybrid of presentation grouping and catalog metadata: Reaction catalog metadata `group_label` beside `display_name` (Layer 5 §4.2 "Reaction groups"), excluded from fingerprints and changed by `rename`; members stay independent Reactions with replicated configuration. Layer 8 §6.1: one group entry, opened to its members; a group form expands to ordinary `add`, `replace`, `remove` and `rename` edits; differing fields show "different values"; group immediate actions are one dialog with one command per member. No V3 runtime test ran.
+
 #### CA4-218 — Entity suggestions included disabled, hidden and device-setting entities
 
 **Status:** DONE (2026-11-25; specification readiness). **Severity:** P2, suggestion noise found in the home trial after deployment D2. **Origin:** home trial, 2026-11-25. **References:** [Layer 8 §6.5, §16](specs/v3/layer8_administration_spec.md), [Layer 2 §3.4, §6.1](specs/v3/layer2_registries_spec.md), [review](specs/v3/reviews/CA4-218.md).

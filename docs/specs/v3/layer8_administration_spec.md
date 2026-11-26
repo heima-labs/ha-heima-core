@@ -294,6 +294,28 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   the change set would invalidate, before it is applied (§6.3, CA4-207). Any
   Reaction can be renamed: `display_name` is catalog metadata, unique across Reactions, and a
   rename never creates a configuration generation (Layer 5 §4.2).
+- **Reaction groups (CA4-219).** Reactions sharing a `group_label` (Layer 5 §4.2 "Reaction groups")
+  are shown as one entry with the group's label and its group actions; opening it lists the members,
+  each with its own state and actions. One group form edits them together and expands to ordinary
+  edits of the session change set:
+  - creating a group with N members of one admin-direct descriptor whose configuration has an
+    `ActuationBundle` adds N Reactions, one member each, with the common configuration and the
+    `group_label`; each `display_name` is prefilled "<group_label> · <member Actuator label>" and
+    stays editable;
+  - the form shows the fields common to the members that share one descriptor and version and
+    whose configuration is editable (Layer 5 §4.2); a field whose values differ shows "different
+    values", and setting a common field adds one `replace` per such member, with the same value.
+    Each `replace` is an ordinary configuration successor (it returns that Reaction to
+    `notification_only`), which the preview states per member. When the members do not share one
+    descriptor and version, the group is a list without common fields;
+  - adding a member adds one Reaction with the common configuration; removing a member is that
+    Reaction's `remove`; leaving the group, or joining one, is a `rename` that changes only
+    `group_label`; renaming the group is one `rename` per member;
+  - a learner-origin member can join or leave a group (metadata only) and its configuration fields
+    stay read-only;
+  - a group immediate action (promotion, disablement) is one confirmation dialog that
+    lists every member and its consequence, then one immediate command per member; each succeeds or
+    fails on its own, and the dialog reports each result.
 - **Immediate actions** are governance or answer commands that are not configuration mutations:
   promotion, disablement, consent grant or revoke, consent-authority changes, proposal review,
   artifact adoption mode, Layer-3 lifecycle stage changes (Layer 3 §4.7), live-signal promotion and
@@ -323,7 +345,7 @@ class ConfigurationEdit:
     object_id: str
     operation: EditOperation
     expected_fingerprint: str | None  # the object's definition fingerprint the edit was based on
-    payload: CanonicalJsonObject | None   # complete typed definition for add/replace; {"display_name"} for rename
+    payload: CanonicalJsonObject | None   # complete typed definition for add/replace; {"display_name", "group_label"} for rename
 
 @dataclass(frozen=True)
 class ChangeSet:
@@ -340,7 +362,7 @@ the Layer-2 generation, Layer 0 §4.7):
 | `layer2` (extensions) | `extension_producer` (the producer role of an extension instance, Layer 7 §4) |
 | `layer3` | `learning_definition` (including its family enabled state), `extension_analyzer` (the analyzer role of an extension instance) |
 | `layer4` | `semantic_resolver_definition` |
-| `layer5` | `reaction` (admin-direct configuration; `display_name`, removal, restore or unchanged-configuration revalidation for any Reaction, Layer 5 §4.2), `guard_profile`, `comfort_trajectory_prerequisite` |
+| `layer5` | `reaction` (admin-direct configuration; `display_name` and `group_label`, removal, restore or unchanged-configuration revalidation for any Reaction, Layer 5 §4.2), `guard_profile`, `comfort_trajectory_prerequisite` |
 | `layer6` | `recipient`, `house_endpoint` (CA4-135), `family_options` |
 
 An extension instance with both roles is one entity with two edits sharing its `instance_id`: the
@@ -348,11 +370,12 @@ Extensions form always adds, replaces and removes them together, and change-set 
 an unpaired edit of a dual-role instance. A single-role instance has one edit.
 
 `rename` is the metadata-only edit of Layer 5 §4.2 and exists only for `owner_layer="layer5"`,
-`object_kind="reaction"` (CA4-188). Its payload is exactly `{"display_name": str | None}` (`None`
-returns to the composed name), and it needs the base `expected_fingerprint`. It creates no
+`object_kind="reaction"` (CA4-188). Its payload is exactly `{"display_name": str | None,
+"group_label": str | None}` (CA4-219; a `display_name` of `None` returns to the composed name, a
+`group_label` of `None` leaves the group), and it needs the base `expected_fingerprint`. It creates no
 configuration generation. A `replace` always carries the complete configuration, so a `replace` whose
 configuration is unchanged is a revalidation and creates one; a Reaction that is renamed and
-revalidated together is one `replace` with the new `display_name`. Every other kind changes its
+revalidated together is one `replace` with the new `display_name` and `group_label`. Every other kind changes its
 display name with `replace`, because display names are excluded from its semantic fingerprints
 (Layer 2 §2.7). Change-set validation rejects `rename` for any other kind and a `rename` payload with
 any other field.
@@ -382,7 +405,8 @@ layer assigns at staging — generation id, generation index, definition fingerp
 and instant, and compiled plans. The owning layer names those fields (Layer 5 §3.2 for
 `guard_profile`, §4.2 for `reaction`); a Layer-2 configuration dataclass has none. `objects/get`
 returns the definition in this encoding, so the read form is the editable form, and a `StagingError.field_path` and a diff
-`field_path` are RFC 6901 pointers into it. `rename` keeps its `{"display_name"}` payload.
+`field_path` are RFC 6901 pointers into it. `rename` keeps its `{"display_name", "group_label"}`
+payload.
 
 **Core-generated objects (CA4-203).** An object that the owning layer generates from other
 configuration (the room and casa occupancy rules and the household presence rule, Layer 2 §2.6.1,
@@ -1764,6 +1788,12 @@ configuration are running?" after an update, without access to the Home Assistan
   its configuration generation, authority mode, consent and future jobs, and its HA entity shows the
   new name. A `rename` of a Sensor, or a Reaction `rename` payload with a configuration field, is
   rejected at change-set validation.
+- Reaction groups (CA4-219): a group of two kitchen vacancy power-off Reactions (one light each,
+  delay 120 s) is created from one form as two `add` edits with one `group_label`; setting the delay
+  to 180 s in the group form applies as two `replace` edits in one commit and returns both to
+  `notification_only`; a manual hold on one light blocks only its own Reaction; renaming the group
+  keeps both configuration generations, authority modes and jobs; editing one member alone keeps it
+  in the group and the group form shows the delay as "different values".
 - Definition encoding (CA4-193): an `objects/get` definition submitted unchanged as a `replace`
   payload stages as a revalidation with the same canonical definition and fingerprint; a quantitative
   Sensor carries `interpretation.kind="numeric_interpretation"` and a mapping Sensor

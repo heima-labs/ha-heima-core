@@ -1803,17 +1803,18 @@ successor with ordinary authority review, not a live edit.
 **Layer-8 `reaction` definition (CA4-193).** It is `ReactionConfigurationGeneration` without the
 staging-assigned `configuration_generation_id`, `generation_index`, `evaluation_plan` (compiled from
 the configuration), `definition_fingerprint`, `staged_by` and `staged_when`, plus the catalog
-entry's `display_name`: `{reaction_id, reaction_descriptor_id, reaction_descriptor_version,
-relation_profile, subject, canonical_descriptor_configuration, display_name}`. The descriptor's own
+entry's `display_name` and `group_label` (CA4-219): `{reaction_id, reaction_descriptor_id,
+reaction_descriptor_version, relation_profile, subject, canonical_descriptor_configuration,
+display_name, group_label}`. The descriptor's own
 configuration fields (trigger, bundle, guard profile reference, timing) live inside
 `canonical_descriptor_configuration`, as the descriptor version defines them.
 
 **Reaction catalog and display names.** The Layer-5 layer generation referenced by the composed
 configuration generation (Layer 0 §4.7) is the catalog of configured Reactions: each entry maps a
 `reaction_id` to its current configuration generation and carries presentation metadata,
-`display_name: str | None`. As for every other registry name, `display_name` is excluded from every
-semantic fingerprint and changes through an ordinary composed commit, as the Layer-8 `rename` edit
-(Layer 8 §6.2, CA4-188). A metadata-only edit creates
+`display_name: str | None` and `group_label: str | None` (CA4-219). As for every other registry
+name, both are excluded from every semantic fingerprint and change through an ordinary composed
+commit, as the Layer-8 `rename` edit (Layer 8 §6.2, CA4-188). A metadata-only edit creates
 a new Layer-5 layer generation whose entry points to the **same** configuration generation: no
 successor configuration generation, no return to `notification_only`, no job cancellation, and an
 empty impact record. It applies to learner-origin Reactions too, whose configuration remains
@@ -1827,6 +1828,16 @@ Effective names follow the common rule of Layer 2 §2.7: they are unique across 
 trimming, Unicode NFC and case-folding, composed names compared in every shipped locale; a catalog
 in which two Reactions share one is rejected, and a Reaction whose composed name would collide needs
 an explicit `display_name` of at most 64 characters.
+
+**Reaction groups (CA4-219).** A group is the set of Reactions whose `group_label` is equal after
+trimming, Unicode NFC and case-folding; `None` is no group, and an empty or whitespace-only label is
+rejected like an empty `display_name`, at most 64 characters. The label is presentation only: each
+member stays an independent Reaction with its own configuration generation, authority, consent,
+holds, jobs and learning, and no evaluation, admission, arbitration or apply rule reads it. Members
+may have different configurations or descriptors. A group is how several Reactions that one
+administrator configuration stands for (for example one vacancy power-off per light, because a
+`room_vacancy_return_delay` bundle has one member and a bundle is all-or-nothing, §7.0.4) are named
+and edited together (Layer 8 §6.1).
 
 **Composed-generation dependency.** Every Reaction configuration, guard-profile and prerequisite
 generation activates only through the composed configuration generation of Layer 0 §4.7, and is a
