@@ -20,30 +20,29 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-D2-1 complete (2026-11-25)
+## Current slice — FIX-D2-2 complete (2026-11-26)
 
-Planning HEAD remains `bd040663`. Signed commits in requested order:
-FIX-D2-5 `52728822`, FIX-D2-3 `a2e7d753`, FIX-D2-7 `a9c5d351`,
-FIX-D2-6 `cbf171fa`. FIX-D2-1 shows confirmation only for acceptable
-prefilled required decisions, including a null variant. A field change at
-or below a decision path also satisfies it. The same rule handles suggestion,
-template and batch drafts. Changed files: `frontend/src/panel.js`, Node
-renderer test, built panel and build record. Preserve unrelated untracked
-`audit.json`, `audit_home.json` and `docs/assets/heima-avatar-kit/`.
+Planning HEAD remains `bd040663`. FIX-D2-2 adds source-specific suggestion
+card titles, summary lines, required-decision labels, and linked HA user names.
+Changed: panel source, en/it translations, Node card tests, built panel and
+build record. Preserve unrelated untracked `audit.json`, `audit_home.json`
+and `docs/assets/heima-avatar-kit/`.
 
-Focused Node: 22 passed; `npm test`: 76 passed; `npm run build` passed.
+Focused Node: 3 passed; `npm test`: 79 passed; `npm run build` passed.
 Full V3 gate: 5,923 passed, one skipped; Ruff format/check, mypy (336 files),
-economy and diff check passed. No CA4 coverage id applies. Mutmut not
-applicable. No live lab or deployment.
+economy and diff check passed. An initial full run had one unrelated active-cycle
+test fail; the isolated rerun and full rerun passed. CA4-217 spec coverage is
+informational and sees no Node scenarios. Mutmut not applicable. No live lab
+or deployment.
 
-Spec digest: L8 §6.5 Card summary (CA4-217, planning `4450297b`) requires
-kind, prefilled name or source fallback, source-specific summary and required
-decision labels. L8 §6.6 labels use CA4-216 translations. For the next fix,
-read CA4-217 S1–S9 and the card-summary subsection before editing.
+Spec digest: L8 §6.5 Eligible entities (CA4-218, planning `bd040663`): only
+enabled, visible, uncategorized registry entities yield discovery, actuator
+or sibling suggestions; explicit template prefill remains allowed. L2 §3.4
+and §6.1 give entity eligibility context. Read CA4-218 S1–S7 before editing.
 
-Open spec questions: none. Exact next action: FIX-D2-2 — render the card
-title, source-specific summary and required-decision labels; Node scenarios,
-translations, build, gate and signed commit.
+Open spec questions: none. Exact next action: FIX-D2-4 — add registry-derived
+`suggestible`, filter only automated entity suggestions, test S1–S7, run gate
+and make a signed commit. Then FIX-D2-8.
 
 ## Relevant decisions and limits
 

@@ -94,6 +94,8 @@
   "template_not_applicable.rule_mismatch": "This entity does not match the template rule.",
   "map_key": "Map key",
   "confirm_decision": "Confirm {field}",
+  "suggestion.floor_zone": "Zone on floor {level}",
+  "suggestion.floor_undecided": "Floor undecided",
   "question.layer2.channel.ha_switch_v1": "Does this switch control a light?",
   "new_object": "New {kind}",
   "object_id": "Object ID",

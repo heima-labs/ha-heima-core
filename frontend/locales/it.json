@@ -94,6 +94,8 @@
   "template_not_applicable.rule_mismatch": "Questa entità non corrisponde alla regola del modello.",
   "map_key": "Chiave mappa",
   "confirm_decision": "Conferma {field}",
+  "suggestion.floor_zone": "Zona al piano {level}",
+  "suggestion.floor_undecided": "Piano da decidere",
   "question.layer2.channel.ha_switch_v1": "Questo interruttore controlla una luce?",
   "new_object": "Nuovo {kind}",
   "object_id": "ID oggetto",

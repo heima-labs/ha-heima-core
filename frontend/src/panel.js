@@ -4,7 +4,7 @@ import it from '../locales/it.json' with {type: 'json'};
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
 import {formKinds, addAmbientDark, addOccupancy, newPayload, payloadFromSchema, defaultListItem,
-  schemaVariantFor, referenceChoices, referenceLabel, makeEdit, objectIdFor, putEdit, changeSet,
+  schemaVariantFor, referenceChoices, referenceLabel, locationLabel, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, foreignError, setPayloadField, numericNullableFields, commonGeneration,
   isReadonlyField,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
@@ -50,6 +50,7 @@ class HeimaV3Panel extends LitElement {
     _descriptors: {state: true},
     _formSchemas: {state: true},
     _haPersons: {state: true},
+    _haUsers: {state: true},
     _validationUnavailable: {state: true},
     _loadingData: {state: true},
     _preview: {state: true},
@@ -92,6 +93,7 @@ class HeimaV3Panel extends LitElement {
     this._descriptors = [];
     this._formSchemas = {};
     this._haPersons = [];
+    this._haUsers = [];
     this._personPickerItems = () => this._haPersons.map(person =>
       ({id: person.id, primary: person.name}));
     this._validationUnavailable = false;
@@ -305,6 +307,8 @@ class HeimaV3Panel extends LitElement {
         ? (await this.hass.callWS({type: 'heima/v3/reactions/descriptors'})).descriptors : [];
       const persons = this._address.section === 'people'
         ? await this.hass.callWS({type: 'person/list'}) : null;
+      const users = this._address.section === 'people'
+        ? await this.hass.callWS({type: 'config/auth/list'}).catch(() => []) : [];
       if (serial !== this._loadSerial) return;
       const generation = commonGeneration(responses);
       if (suggestions.composed_generation_id !== generation) throw new Error('Stale suggestion query');
@@ -314,6 +318,7 @@ class HeimaV3Panel extends LitElement {
       this._suggestions = suggestions.suggestions;
       this._descriptors = descriptors;
       this._haPersons = persons ? [...(persons.storage || []), ...(persons.config || [])] : [];
+      this._haUsers = Array.isArray(users) ? users : users.users || [];
       this._selected = null;
       if (this._address.id) {
         const result = await this.hass.callWS({type: 'heima/v3/objects/get',
@@ -449,6 +454,44 @@ class HeimaV3Panel extends LitElement {
     } catch { this._dataError = true; }
   }
 
+  _suggestionEntityId(suggestion) {
+    return suggestion.object_kind === 'sensor'
+      ? suggestion.definition.binding?.entity_id : suggestion.definition.entity_id;
+  }
+
+  _suggestionTitle(suggestion) {
+    const name = suggestion.definition.display_name ||
+      (suggestion.key.source === 'floor'
+        ? this._t('suggestion.floor_zone', {level: suggestion.key.source_id})
+        : this._suggestionEntityId(suggestion) || suggestion.key.source_id);
+    return `${this._t(`kind.${suggestion.object_kind}`)} · ${name}`;
+  }
+
+  _suggestionSummary(suggestion) {
+    const {source} = suggestion.key;
+    const definition = suggestion.definition;
+    const language = this.hass?.locale?.language || 'en';
+    const objectLabel = (kind, id) => referenceLabel({reference: kind}, id, '',
+      this._items, this._edits, key => this._t(key), language);
+    if (source === 'ha_area') return [definition.display_name || suggestion.key.source_id,
+      definition.floor == null ? this._t('suggestion.floor_undecided')
+        : `${this._t('field.floor')} ${definition.floor}`].join(' · ');
+    if (source === 'ha_label' || source === 'floor') return new Intl.ListFormat(language).format(
+      (definition.room_ids || []).map(id => objectLabel('room', id)));
+    if (['discovery_entity', 'device_sibling', 'actuator_entity'].includes(source)) {
+      const id = this._suggestionEntityId(suggestion);
+      return [this.hass?.states?.[id]?.attributes?.friendly_name || id,
+        suggestion.template_id ? this._t(`template.${suggestion.template_id}`) : '',
+        suggestion.suggested_location ? locationLabel(suggestion.suggested_location,
+          objectLabel, key => this._t(key), language) : ''].filter(Boolean).join(' · ');
+    }
+    if (source === 'person_user') return [this._haPersons.find(person =>
+      person.id === definition.ha_person_id)?.name || definition.display_name || suggestion.key.source_id,
+    this._haUsers.find(user => user.id === definition.ha_user_id)?.name ||
+      definition.ha_user_id].filter(Boolean).join(' · ');
+    return '';
+  }
+
   _renderSuggestions(section) {
     const registeredDevices = new Set(['sensor', 'actuator'].flatMap(kind =>
       (this._items[kind] || []).map(item => item.definition?.device_id).filter(Boolean)));
@@ -471,8 +514,11 @@ class HeimaV3Panel extends LitElement {
               `${suggestion.key.source}\0${suggestion.key.source_id}`)}
               aria-label=${this._t('select_suggestion')}
               @change=${event => this._toggleSuggestion(suggestion, event.target.checked)}>` : '')}
-          <strong>${this._t(`kind.${suggestion.object_kind}`)} · ${suggestion.definition.display_name ||
-            suggestion.definition.entity_id || suggestion.definition.ha_person_id || suggestion.key.source_id}</strong>
+          <strong>${this._suggestionTitle(suggestion)}</strong>
+          <p>${this._suggestionSummary(suggestion)}</p>
+          ${(suggestion.required_decisions || []).map(path => html`<p>
+            ${this._t('confirm_decision', {field: this._t(`field.${path.split('/').filter(Boolean).at(-1)}`)})}
+          </p>`)}
           ${suggestion.question ? html`<p>${this._t(suggestion.question)}</p>` : ''}
           ${suggestion.dismissed ? html`<button @click=${() => this._dismissSuggestion(suggestion, true)}>
             ${this._t('restore_suggestion')}</button>` : html`<button
