@@ -58,21 +58,25 @@ Already decided (do not re-open):
   (`runtime/configuration_suggestions.py:23`), in the dismissal store sources
   (`adapters/ha/suggestion_dismissal_store.py:9`) and in `_suggestion_key`
   (`adapters/ha/object_websocket.py:73`). `suggestions/list` does not compute it (no change set).
+- MT5 Panel pointer match (moved from PRQ-2, so the guard profile form keeps working):
+  `schemaVariantFor` (`frontend/src/forms.js:68`) resolves a `match` key that starts with `/` as
+  a pointer relative to the value; the member hiding at `frontend/src/panel.js:1215` hides the
+  top-level member named by the pointer's first segment (Layer 8 §6.6 "Labels": a member named
+  in `match` is fixed and not shown). Member-name matches keep working.
 - Tests: CA4-209/S16 (variant per capability; `ambient_dark` choices filtered: a `below`
   hysteresis output is listed, an `above` one and a Sensor fact type are not; `occupancy` default
   is `OCCUPANCY_BINDING`); S4 (the requirement has a `fusion`, so no Sensor or binary_sensor
   fact type is a choice); S11 (`suggestions/list` over a snapshot with `weather`, `climate`,
   `input_boolean` and `schedule` entities yields no suggestion for them). Update
   `tests/v3/runtime/test_form_schema.py::test_guard_fact_type_choices_follow_active_fact_types`
-  (CA4-213/S11) to the variant shape.
-- Gate: `bash scripts/v3_gates.sh CA4-209 CA4-213`. mutmut does not apply (schema projection,
+  (CA4-213/S11) to the variant shape. Node: pointer match selects the `ambient_dark` and
+  `occupancy` variants of existing guard bindings; existing guard profile form tests stay green.
+- Gate: `npm test`; `npm run build`; `bash scripts/v3_gates.sh CA4-209 CA4-213`. mutmut does not apply (schema projection,
   C-08).
 
 ## PRQ-2 — panel producer field and two-step creation (Luna High)
 
-- MT1 Variant match by pointer: `frontend/src/forms.js` variant matching (`:70`) resolves a
-  `match` key that starts with `/` as a relative pointer; a member named by a pointer is fixed and
-  not shown (Layer 8 §6.6 "Labels"). Existing member-name matches keep working.
+- MT1 (moved to PRQ-1 MT5: without it the guard profile form breaks after PRQ-1.)
 - MT2 Pending adds: `referenceChoices` (`forms.js:92`) adds a pending `add` to a field with a
   `requirement` only when it satisfies the requirement (for `fusion`: a `fusion_rule` add with
   that `formula_id` and parameters, at a Location kind in `location_kinds`).
@@ -91,7 +95,7 @@ Already decided (do not re-open):
     once (CA4-198 S9).
 - Tests (Node): S2 (lux Sensor exists: step 1 lists it, step 2 prefill has no thresholds), S3 (no
   lux Sensor: step 1 creates it from an `illuminance` entity), S13 (a hidden entity is not listed
-  until "show all"), pointer match round trip of a guard binding.
+  until "show all").
 - Gate: `npm test`; `npm run build`; `bash scripts/v3_gates.sh CA4-209`.
 
 ## PRQ-3 — panel `producer_requirement` suggestion (Sol Medium)
