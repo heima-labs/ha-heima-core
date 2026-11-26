@@ -15,7 +15,7 @@ import {setupStep, setupSections} from './setup.js';
 import {suggestionGroups, suggestionPayload, suggestionStaged, requiredDecision, actuatorBatchEdits,
   rederiveSuggestionId} from './suggestions.js';
 import {avatarImages, avatarAlt} from './avatar.js';
-import {reactionGroupEntries, groupRenameEdits} from './groups.js';
+import {reactionGroupEntries, groupRenameEdits, groupCreateEdits, addMemberDraft} from './groups.js';
 
 const translations = {en, it};
 const panelBundleId = (typeof __HEIMA_PANEL_BUNDLE_ID__ === 'undefined'
@@ -378,6 +378,25 @@ class HeimaV3Panel extends LitElement {
     this._revealDraft();
   }
 
+  _startGroupMember(group) {
+    const saved = group.members.map(member => (this._items.reaction || []).find(item =>
+      item.object_id === member.reaction_id));
+    if (saved.some(item => !item)) return;
+    const payload = addMemberDraft(saved);
+    if (!payload) return;
+    const descriptor = this._descriptors.find(item => item.reaction_descriptor_id ===
+      payload.reaction_descriptor_id && item.version === payload.reaction_descriptor_version);
+    this._draft = {kind: 'reaction', id: '', payload, descriptor, schema: null};
+    this._errors = [];
+    this._validationUnavailable = false;
+    this._revealDraft();
+  }
+
+  _setGroupMode(enabled) {
+    this._draft = {...this._draft, groupCreate: enabled, groupBaseId: '', memberNames: []};
+    this._errors = [];
+  }
+
   _revealDraft() {
     if (!this.isConnected) return;
     this.updateComplete.then(() => {
@@ -656,6 +675,10 @@ class HeimaV3Panel extends LitElement {
   }
 
   _setId(event) {
+    if (this._draft.groupCreate) {
+      this._draft = {...this._draft, groupBaseId: event.target.value};
+      return;
+    }
     const payload = structuredClone(this._draft.payload);
     payload[this._draft.kind === 'reaction' ? 'reaction_id' : 'guard_profile_id'] = event.target.value;
     this._draft = {...this._draft, id: event.target.value, payload};
@@ -700,6 +723,7 @@ class HeimaV3Panel extends LitElement {
 
   async _validateDraft() {
     const draft = this._draft;
+    if (draft?.groupCreate) { this._errors = []; return; }
     const objectId = draft && objectIdFor(draft.kind, draft.payload, draft.id);
     if (!objectId) { this._errors = []; return; }
     const edit = draft.current ? savedEdit(draft.current, 'replace', draft.payload)
@@ -719,6 +743,7 @@ class HeimaV3Panel extends LitElement {
   async _stageDraft() {
     ++this._validateSerial;
     if (this._draft.suggestionBatch) return this._stageSuggestionBatch();
+    if (this._draft.groupCreate) return this._stageGroupCreate();
     const missingDecision = this._missingSuggestionDecision();
     if (missingDecision) {
       this._errors = [{object_kind: this._draft.kind,
@@ -756,6 +781,36 @@ class HeimaV3Panel extends LitElement {
         this._startSuggestion(next);
         this._draft = {...this._draft, suggestionQueue: queue};
       }
+      this.requestUpdate();
+    } catch { this._validationUnavailable = true; }
+  }
+
+  async _stageGroupCreate() {
+    const {payload, groupBaseId, memberNames} = this._draft;
+    if (!groupBaseId || !payload.group_label) {
+      this._errors = [{object_kind: 'reaction', object_id: '',
+        field_path: !groupBaseId ? '/reaction_id' : '/group_label', code: 'required', params: {}}];
+      return;
+    }
+    const label = actuatorId => referenceLabel({reference: 'actuator'}, actuatorId, '',
+      this._items, this._edits, () => actuatorId, this.hass?.locale?.language || 'en');
+    const editsToStage = groupCreateEdits(payload, groupBaseId,
+      this._takenSuggestionIds('reaction'), label, memberNames);
+    let edits = this._edits;
+    this._validationUnavailable = false;
+    try {
+      for (const edit of editsToStage) {
+        edits = putEdit(edits, edit);
+        const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
+          edit, change_set: changeSet(this._baseGeneration, edits)});
+        if (response.errors.length) { this._errors = response.errors; return; }
+      }
+      this._edits = edits;
+      this._preview = null;
+      this._operationId = null;
+      this._changeError = null;
+      this._draft = null;
+      this._errors = [];
       this.requestUpdate();
     } catch { this._validationUnavailable = true; }
   }
@@ -801,9 +856,9 @@ class HeimaV3Panel extends LitElement {
     } catch { this._validationUnavailable = true; }
   }
 
-  async _stageRemove() {
-    if (!this._selected) return;
-    const edit = savedEdit(this._selected, 'remove');
+  async _stageRemove(current = this._selected) {
+    if (!current) return;
+    const edit = savedEdit(current, 'remove');
     const edits = putEdit(this._edits, edit);
     this._validationUnavailable = false;
     try {
@@ -1314,7 +1369,7 @@ class HeimaV3Panel extends LitElement {
           ? this._renderFields(item, `${path}/${index}`)
           : this._renderField(key, item, `${path}/${index}`)}
         ${!readonly && (value.length > 1 || path === '/bindings') ? html`<button @click=${() => this._changeArray(path, index)}>${this._t('remove_item')}</button>` : ''}</div>`)}
-      ${!readonly && value.length && path !== '/bindings' && (path !== '/canonical_descriptor_configuration/bundle' || value.length < this._draft?.descriptor?.max_actuation_members)
+      ${!readonly && value.length && path !== '/bindings' && (path !== '/canonical_descriptor_configuration/bundle' || this._draft?.groupCreate || value.length < this._draft?.descriptor?.max_actuation_members)
         ? html`<button @click=${() => this._changeArray(path, null)}>${this._t('add_item')}</button>` : ''}
     </fieldset>`;
     if (key === 'canonical_envelope') return html`<fieldset><legend>${this._t(`field.${key}`)}</legend>
@@ -1352,7 +1407,9 @@ class HeimaV3Panel extends LitElement {
   }
 
   _renderFields(value, prefix = '') {
-    return Object.entries(value).map(([key, item]) => this._renderField(key, item, `${prefix}/${key}`));
+    return Object.entries(value).filter(([key]) => !this._draft?.groupCreate || prefix ||
+      (key !== 'reaction_id' && key !== 'display_name'))
+      .map(([key, item]) => this._renderField(key, item, `${prefix}/${key}`));
   }
 
   _renderInfo() {
@@ -1420,6 +1477,11 @@ class HeimaV3Panel extends LitElement {
       {kind: this._t(`kind.${this._draft.kind}`)})}</h2>
       ${this._draft.kind === 'reaction' && this._draft.descriptor
         ? html`<p>${this._t(this._draft.descriptor.label_key)}</p>` : ''}
+      ${this._draft.kind === 'reaction' && this._draft.descriptor && !this._draft.current &&
+        Array.isArray(this._draft.payload.canonical_descriptor_configuration?.bundle)
+        ? html`<label><input type="checkbox" .checked=${!!this._draft.groupCreate}
+          @change=${event => this._setGroupMode(event.target.checked)}>
+          ${this._t('group.one_per_member')}</label>` : ''}
       ${this._draft.templateChoice !== null && this._draft.templateChoice !== undefined ? html`
         <label>${this._t('purpose_template')}<select .value=${this._draft.templateChoice}
           @change=${event => this._chooseTemplate(event.target.value)}>
@@ -1453,7 +1515,8 @@ class HeimaV3Panel extends LitElement {
         ${this._t('confirm_decision', {field: this._t(`field.${path.split('/').filter(Boolean).at(-1)}`)})}
         ${this._renderErrors(path)}</label>`)}
       ${this._draft.kind === 'reaction' || this._draft.kind === 'guard_profile' ? html`
-        <label>${this._t('object_id')}<input .value=${this._draft.id}
+        <label>${this._t(this._draft.groupCreate ? 'group.base_id' : 'object_id')}<input
+          .value=${this._draft.groupCreate ? this._draft.groupBaseId : this._draft.id}
           ?readonly=${!!this._draft.current} @input=${this._setId}></label>` : ''}
       ${this._draft.kind === 'guard_profile' && this._draft.current ? html`
         <section class="guard-profile-impact"><h3>${this._t('guard_profile_used_by')}</h3>
@@ -1465,6 +1528,14 @@ class HeimaV3Panel extends LitElement {
       ${topErrors(this._errors, this._draft.payload, this._errorOwner()).map(error => this._renderError(error))}
       ${this._draft.schema ? this._renderSchemaFields(this._draft.schema.fields, this._draft.payload)
         : this._renderFields(this._draft.payload)}
+      ${this._draft.groupCreate ? this._draft.payload.canonical_descriptor_configuration.bundle.map(
+        (member, index) => html`<label>${this._t('group.member_name', {id: member.actuator_id})}
+          <input .value=${this._draft.memberNames[index] ?? `${this._draft.payload.group_label || ''} · ${referenceLabel(
+            {reference: 'actuator'}, member.actuator_id, '', this._items, this._edits,
+            () => member.actuator_id, this.hass?.locale?.language || 'en')}`}
+            @input=${event => { const memberNames = [...this._draft.memberNames];
+              memberNames[index] = event.target.value;
+              this._draft = {...this._draft, memberNames}; }}></label>`) : ''}
       ${this._draft.kind === 'guard_profile' && !this._draft.payload.bindings.some(binding =>
         binding.capability.capability_id === 'ambient_dark') ? html`<button @click=${() => {
           this._draft = {...this._draft, payload: addAmbientDark(this._draft.payload)};
@@ -1542,8 +1613,10 @@ class HeimaV3Panel extends LitElement {
         ? this._renderAutomationCard(entry.members[0], isAdmin, canConsent, grants)
         : html`<article class="auto"><details><summary><strong>${entry.label}</strong>
             <span>${this._t('group.member_count', {count: entry.members.length})}</span></summary>
-            <div class="cards">${entry.members.map(item =>
-              this._renderAutomationCard(item, isAdmin, canConsent, grants))}</div>
+            <div class="cards">${entry.members.map(item => html`${this._renderAutomationCard(
+              item, isAdmin, canConsent, grants)}${isAdmin && this._address.section === 'automations'
+              ? html`<button @click=${() => this._stageRemove((this._items.reaction || []).find(
+                saved => saved.object_id === item.reaction_id) || null)}>${this._t('group.remove_member')}</button>` : ''}`)}</div>
           </details><div class="actions">
             ${isAdmin && entry.members.some(canPromote) ? html`<button
               @click=${() => this._prepareGroupAction('promote', entry.members)}>
@@ -1553,6 +1626,12 @@ class HeimaV3Panel extends LitElement {
               @click=${() => this._prepareGroupAction('revoke', entry.members)}>
               ${this._t('group.revoke_all')}</button>` : ''}
           </div>${isAdmin && this._address.section === 'automations' ? html`
+            ${(() => {
+              const saved = entry.members.map(member => (this._items?.reaction || []).find(item =>
+                item.object_id === member.reaction_id));
+              return saved.every(Boolean) && addMemberDraft(saved) ? html`<button
+                @click=${() => this._startGroupMember(entry)}>${this._t('group.add_member')}</button>` : '';
+            })()}
             <label>${this._t('group.rename')}<input
               .value=${this._groupLabels[entry.key] ?? entry.label}
               @input=${event => { this._groupLabels = {...this._groupLabels,

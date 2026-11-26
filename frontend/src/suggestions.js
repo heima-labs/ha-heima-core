@@ -48,7 +48,7 @@ export function suggestionStaged(suggestion, edits) {
         JSON.stringify(edit.payload?.binding) === JSON.stringify(suggestion.definition.binding))));
 }
 
-function nextId(base, taken) {
+export function nextId(base, taken) {
   if (!taken.has(base)) { taken.add(base); return base; }
   let suffix = 2;
   while (taken.has(`${base}_${suffix}`)) suffix += 1;
