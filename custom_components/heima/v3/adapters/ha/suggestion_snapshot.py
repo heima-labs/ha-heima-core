@@ -88,6 +88,9 @@ def snapshot_suggestion_ha(hass: object) -> SuggestionHASnapshot:
                 _metadata(entity, states_by_id.get(entity.entity_id), "unit_of_measurement"),
                 entity.device_id,
                 entity.area_id,
+                getattr(entity, "disabled_by", None) is None
+                and getattr(entity, "hidden_by", None) is None
+                and getattr(entity, "entity_category", None) is None,
             )
             for entity in entity_registry.entities.values()
         ),

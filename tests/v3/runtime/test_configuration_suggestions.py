@@ -51,6 +51,78 @@ def test_template_prefill_does_not_skip_an_existing_actuator_entity():
     assert item.definition["entity_id"] == "switch.shelly"
 
 
+@pytest.mark.spec("CA4-218/S3")
+@pytest.mark.spec("CA4-218/S4")
+def test_hidden_switch_and_visible_light_offer_only_the_light():
+    snapshot = SuggestionHASnapshot(
+        (),
+        (),
+        (),
+        (),
+        (
+            EntitySnapshot("switch.hidden", "switch", None, None, None, None, None, False),
+            EntitySnapshot("light.visible", "light", None, None, None, None, None),
+        ),
+        (),
+        (),
+    )
+    items = _items(SuggestionGeneration(), snapshot)
+    assert len(items) == 1
+    assert next(iter(items.values())).definition["entity_id"] == "light.visible"
+
+
+@pytest.mark.spec("CA4-218/S4")
+def test_visible_relay_offers_switch_question():
+    snapshot = SuggestionHASnapshot(
+        (),
+        (),
+        (),
+        (),
+        (EntitySnapshot("switch.relay", "switch", None, None, None, None, None),),
+        (),
+        (),
+    )
+    item = next(iter(_items(SuggestionGeneration(), snapshot).values()))
+    assert item.key.source == "actuator_entity"
+    assert item.question == "question.layer2.channel.ha_switch_v1"
+
+
+@pytest.mark.spec("CA4-218/S5")
+def test_categorized_temperature_entity_has_no_suggestion():
+    entity = EntitySnapshot(
+        "sensor.internal", "sensor", "temperature", "measurement", "°C", "device", None, False
+    )
+    snapshot = SuggestionHASnapshot((), (), (), (), (entity,), (), ())
+    registered = SimpleNamespace(
+        actuator_id="existing", entity_id="light.other", device_id="device"
+    )
+    assert _items(SuggestionGeneration(actuators=(registered,)), snapshot) == {}
+
+
+@pytest.mark.spec("CA4-218/S6")
+def test_explicit_template_prefill_accepts_hidden_switch():
+    entity = EntitySnapshot("switch.hidden", "switch", None, None, None, None, None, False)
+    snapshot = SuggestionHASnapshot((), (), (), (), (entity,), (), ())
+    assert _items(SuggestionGeneration(), snapshot) == {}
+    item = template_prefill("layer2.channel.ha_switch_v1", entity, SuggestionGeneration(), snapshot)
+    assert item is not None
+    assert item.definition["entity_id"] == "switch.hidden"
+
+
+@pytest.mark.spec("CA4-218/S7")
+def test_newly_enabled_entity_appears_on_next_snapshot():
+    disabled = EntitySnapshot("switch.relay", "switch", None, None, None, None, None, False)
+    enabled = EntitySnapshot("switch.relay", "switch", None, None, None, None, None)
+
+    def snapshot(entity):
+        return SuggestionHASnapshot((), (), (), (), (entity,), (), ())
+
+    assert _items(SuggestionGeneration(), snapshot(disabled)) == {}
+    assert "actuator_entity:switch.relay:ha_switch_v1" in _items(
+        SuggestionGeneration(), snapshot(enabled)
+    )
+
+
 def test_area_room_prefill_and_linked_area_disappears():
     snapshot = _snapshot(
         areas=(AreaSnapshot("living", "Living", "ground", frozenset()),),

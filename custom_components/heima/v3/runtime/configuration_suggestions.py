@@ -249,6 +249,8 @@ def compute_configuration_suggestions(
     sensor_ids = {sensor.sensor_id for sensor in generation.sensors}
     actuator_ids = {actuator.actuator_id for actuator in generation.actuators}
     for entity in sorted(snapshot.entities, key=lambda item: item.entity_id):
+        if not entity.suggestible:
+            continue
         if entity.entity_id in actuator_entities:
             continue
         device = None if entity.device_id is None else devices_by_id.get(entity.device_id)

@@ -43,6 +43,7 @@ class EntitySnapshot:
     unit: str | None
     device_id: str | None
     area_id: str | None
+    suggestible: bool = True
 
 
 @dataclass(frozen=True, slots=True)
