@@ -668,7 +668,11 @@ class VariantPresentation:              # CA4-213, CA4-214
     match: Mapping[str, str]              # object member only: the members whose values identify
                                           # it, e.g. {"kind": "window"}, {"scope": "room"},
                                           # {"kind": "formula_strategy",
-                                          #  "formula_id": "numeric.difference.v1"}; else empty
+                                          #  "formula_id": "numeric.difference.v1"}; a key is
+                                          # an RFC 6901 pointer relative to the object when the
+                                          # value is in a nested object, e.g.
+                                          # {"/capability/capability_id": "ambient_dark"}
+                                          # (CA4-209); else empty
     widget: FieldWidget                   # "object" for an object member, "duration" for a
                                           # Window, else the scalar widget
     item_fields: tuple[FieldPresentation, ...] | None  # object variant only, relative pointers
@@ -791,7 +795,11 @@ class FormSchema:
   `ProducerRequirement` that its owning layer derives from the consumer's own binding contract (the
   guard capability's binding validator, the descriptor input, the slot); it never widens that
   contract. A binding with alternative shapes (a `wind` reading with a limit or a hazard state,
-  Layer 5 §3.2) is a `variant` field with one requirement per variant. Staging remains the
+  Layer 5 §3.2) is a `variant` field with one requirement per variant. A guard binding
+  `{capability, canonical_binding}` is a `variant` per capability that the guard contract permits,
+  matched by `/capability/capability_id`; its `canonical_binding/fact_type` field carries that
+  capability's requirement, and a capability whose binding the contract fixes (`occupancy`,
+  Layer 5 §3.2) has that complete binding as its variant `default` and no producer field. Staging remains the
   authority: a rule that narrows the choice further (the hazard state of a covering
   `safety.weather_protection` Reaction, Layer 5 §7.4) is reported by validation, not by the filter.
   - The choices are the producers, active or pending `add`, whose claim satisfies the requirement:
