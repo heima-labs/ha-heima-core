@@ -2249,7 +2249,7 @@ function Ht(r, e, t, i) {
 }
 
 // frontend/src/panel.js
-var li = { en: X, it: rt }, He = "HEIMA_BUNDLE_ID:5a161fd15da8d0af".slice(16), Nt = {
+var li = { en: X, it: rt }, He = "HEIMA_BUNDLE_ID:77f1a3df4492fad6".slice(16), Nt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -3730,8 +3730,7 @@ var li = { en: X, it: rt }, He = "HEIMA_BUNDLE_ID:5a161fd15da8d0af".slice(16), N
       <h2>${this._t(`action.${e.action}`)}</h2>
       ${e.members ? l`<ul>${e.members.map((t) => l`<li>
         <strong>${t.display_name}</strong>:
-        ${this._t(`consequence.${e.action}`, { name: t.display_name })}
-        ${e.commands.some((i) => i.member.reaction_id === t.reaction_id) ? "" : l`<span>${this._t("group.not_applicable")}</span>`}
+        ${e.commands.some((i) => i.member.reaction_id === t.reaction_id) ? this._t(`consequence.${e.action}`, { name: t.display_name }) : l`<span>${this._t("group.not_applicable")}</span>`}
         ${e.results?.some((i) => i.reaction_id === t.reaction_id) ? l`<span role="status">${this._t(
       "group.action_result",
       {

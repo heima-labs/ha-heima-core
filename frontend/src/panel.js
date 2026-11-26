@@ -1775,9 +1775,9 @@ class HeimaV3Panel extends LitElement {
       <h2>${this._t(`action.${pending.action}`)}</h2>
       ${pending.members ? html`<ul>${pending.members.map(member => html`<li>
         <strong>${member.display_name}</strong>:
-        ${this._t(`consequence.${pending.action}`, {name: member.display_name})}
-        ${!pending.commands.some(entry => entry.member.reaction_id === member.reaction_id)
-          ? html`<span>${this._t('group.not_applicable')}</span>` : ''}
+        ${pending.commands.some(entry => entry.member.reaction_id === member.reaction_id)
+          ? this._t(`consequence.${pending.action}`, {name: member.display_name})
+          : html`<span>${this._t('group.not_applicable')}</span>`}
         ${pending.results?.some(result => result.reaction_id === member.reaction_id) ? html`<span role="status">${this._t('group.action_result',
           {result: pending.results.find(result => result.reaction_id === member.reaction_id)?.outcome,
             code: pending.results.find(result => result.reaction_id === member.reaction_id)?.code || ''})}</span>` : ''}

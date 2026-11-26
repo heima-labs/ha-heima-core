@@ -20,26 +20,25 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — GRP-FIX-2 (2026-11-26)
+## Current slice — GRP-FIX-2 dialog correction (2026-11-26)
 
-Planning HEAD `a539c938`; implementation base `cc6ef5ff`. Amendments
+Planning HEAD `a539c938`; implementation base `086acea7`. Amendments
 `6869aa82` and `a539c938` are reflected in CA4-219. Unrelated untracked `audit.json`, `audit_home.json` and
 `docs/assets/heima-avatar-kit/` remain untouched.
 
-Spec digest: L8 §6.1 immediate group actions list every member and consequence,
-send one command only for each member offered the action individually, and report
-each result. L5 §4.2 and L8 §13 `reactions/disable` requires exact configuration
+Spec digest: L8 §6.1 immediate group actions show each eligible member's
+consequence; ineligible members show only "not applicable" and get no command.
+Each command reports its own result. L5 §4.2 and L8 §13 `reactions/disable` requires exact configuration
 generation and authority transition heads, returns to `notification_only` and
 cancels future jobs. L8 §13 `overview` supplies both heads to administrators.
 Administrative authorization is active in `automatic` and
 `authorized_awaiting_household_consent` modes.
 
-GRP-FIX-2 changes `frontend/src/governance.js`, `frontend/src/panel.js`, both
-frontend locales and generated panel bundle: per-Reaction and group disable,
-one shared action eligibility check, filtered group commands, and not-applicable
-members in the dialog. `frontend/test/groups.test.js` has three new CA4-219/S14–S15
-group regressions that failed on `cc6ef5ff`; `frontend/test/governance.test.js`
-checks command and mode rules. `npm test`: 109 passed. Frontend build passed.
+GRP-FIX-2 dialog correction changes `frontend/src/panel.js`, its generated
+bundle and `frontend/test/groups.test.js`. Three group tests failed on `086acea7`
+because ineligible members also showed the action consequence; they now show
+only "not applicable". The disable-all test no longer claims S14, which defines
+promotion. `npm test`: 109 passed. Frontend build passed.
 Full V3 gate: 5,943 passed, one skipped; Ruff format/check, mypy (336 files),
 economy and diff passed. CA4-219 coverage is informational because the checker
 omits Node tests. No Python change; C-08 mutmut does not apply. Open spec

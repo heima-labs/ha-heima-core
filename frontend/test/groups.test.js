@@ -306,7 +306,10 @@ test('CA4-219/S14 promote all skips a member without its own action', async () =
   members[1].mode = 'automatic';
   panel._prepareGroupAction('promote', members);
   assert.equal(panel._pendingAction.commands.length, 2);
-  assert.match(markupOf(panel._renderActionDialog()), /b[\s\S]*Not applicable/);
+  const dialog = markupOf(panel._renderActionDialog());
+  assert.match(dialog.match(/<strong>a<\/strong>[\s\S]*?<\/li>/)[0], /Promoting a/);
+  assert.match(dialog.match(/<strong>b<\/strong>[\s\S]*?<\/li>/)[0], /Not applicable/);
+  assert.doesNotMatch(dialog.match(/<strong>b<\/strong>[\s\S]*?<\/li>/)[0], /Promoting b/);
   await panel._confirmAction();
   assert.deepEqual(sent.map(command => command.reaction_id), ['a', 'c']);
   assert.deepEqual(panel._pendingAction.results.map(result => result.reaction_id), ['a', 'c']);
@@ -314,7 +317,7 @@ test('CA4-219/S14 promote all skips a member without its own action', async () =
     /role="status"/);
 });
 
-test('CA4-219/S14 disable all skips trial members', async () => {
+test('group disable all skips trial members and shows only not applicable', async () => {
   const panel = Object.create(globalThis.HeimaPanel.prototype);
   const sent = [];
   panel.hass = {locale: {language: 'en'}, callWS: async command => {
@@ -331,6 +334,10 @@ test('CA4-219/S14 disable all skips trial members', async () => {
   assert.match(markupOf(panel._renderAutomations(['administrator'])), /Disable all/);
   panel._prepareGroupAction('disable', members);
   assert.equal(panel._pendingAction.commands.length, 2);
+  const dialog = markupOf(panel._renderActionDialog());
+  assert.match(dialog.match(/<strong>a<\/strong>[\s\S]*?<\/li>/)[0], /Disabling a/);
+  assert.match(dialog.match(/<strong>b<\/strong>[\s\S]*?<\/li>/)[0], /Not applicable/);
+  assert.doesNotMatch(dialog.match(/<strong>b<\/strong>[\s\S]*?<\/li>/)[0], /Disabling b/);
   await panel._confirmAction();
   assert.deepEqual(sent.map(command => [command.type, command.reaction_id]), [
     ['heima/v3/reactions/disable', 'a'], ['heima/v3/reactions/disable', 'c']]);
@@ -367,6 +374,10 @@ test('CA4-219/S15 revoke all includes only resident consented members', async ()
   panel._loadPanelReads = async () => {};
   panel._prepareGroupAction('revoke', members);
   assert.equal(panel._pendingAction.commands.length, 2);
+  const dialog = markupOf(panel._renderActionDialog());
+  assert.match(dialog.match(/<strong>a<\/strong>[\s\S]*?<\/li>/)[0], /Revoking consent stops a/);
+  assert.match(dialog.match(/<strong>c<\/strong>[\s\S]*?<\/li>/)[0], /Not applicable/);
+  assert.doesNotMatch(dialog.match(/<strong>c<\/strong>[\s\S]*?<\/li>/)[0], /Revoking consent stops c/);
   await panel._confirmAction();
   assert.deepEqual(sent.map(command => command.reaction_id), ['a', 'b']);
   assert.match(markupOf(panel._renderActionDialog()), /c[\s\S]*Not applicable/);
