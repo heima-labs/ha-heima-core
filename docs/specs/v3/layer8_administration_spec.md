@@ -314,8 +314,9 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
   - a learner-origin member can join or leave a group (metadata only) and its configuration fields
     stay read-only;
   - a group immediate action (promotion, disablement) is one confirmation dialog that
-    lists every member and its consequence, then one immediate command per member; each succeeds or
-    fails on its own, and the dialog reports each result.
+    lists every member and its consequence, then one immediate command per member for which the
+    panel offers that action on its own; the other members are listed as not applicable and get no
+    command. Each command succeeds or fails on its own, and the dialog reports each result.
 - **Immediate actions** are governance or answer commands that are not configuration mutations:
   promotion, disablement, consent grant or revoke, consent-authority changes, proposal review,
   artifact adoption mode, Layer-3 lifecycle stage changes (Layer 3 §4.7), live-signal promotion and
@@ -1476,8 +1477,12 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
   Reaction as `{reaction_id, display_name, mode}` (`mode` from the Layer 5 authority projection) to
   administrators and residents. For a resident whose Person is in `HouseholdConsentAuthority`,
   each Reaction with `household_consent=True` also carries `configuration_generation_id` and
-  `authority_transition_id`, the preconditions of a `reactions/set_consent` revocation. A user
-  with no role gets no automations part (only the map, §4).
+  `authority_transition_id`, the preconditions of a `reactions/set_consent` revocation. Every
+  automations item also carries the Reaction's catalog `group_label` and `group_key`, the Layer 5
+  §4.2 group comparison key (trimmed, Unicode NFC, case-folded; `None` when `group_label` is
+  `None`), so the panel shows groups (§6.1) to every role that receives automations and never
+  re-implements the comparison (CA4-219). A user with no role gets no automations part (only the
+  map, §4).
 - **Administrator preconditions in `overview` (CA4-190).** For an administrator, each automations
   item also carries `configuration_generation_id` and `authority_transition_id` (`None` as the
   empty-current sentinel when the Reaction has no authority transition yet), the exact
