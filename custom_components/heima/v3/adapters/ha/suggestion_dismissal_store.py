@@ -15,6 +15,7 @@ _SOURCES = frozenset(
         "actuator_entity",
         "discovery_entity",
         "device_sibling",
+        "producer_requirement",
     }
 )
 

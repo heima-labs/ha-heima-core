@@ -14,6 +14,7 @@ from typing import (
 )
 
 from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.fact_value_contract import FactValueContract
 from ..contracts.location import Location
 from ..contracts.timing import Window
 from . import reaction_guard_capabilities
@@ -21,7 +22,7 @@ from .actuator_staging import INITIAL_CORE_CHANNEL_BINDINGS, ActuatorChannel
 from .core_formula_bootstrap import build_core_formula_registry
 from .declared_context_staging import DeclaredContextCalendarSource, GuestStayDefaults
 from .formula_registry import RegisteredFormula
-from .fusion_staging import FactRef, FormulaStrategy, WeightedQuorumStrategy
+from .fusion_staging import FactRef, FormulaStrategy, FusionRule, WeightedQuorumStrategy
 from .layer2_definition_json import _KINDS, _kind
 from .layer2_suggestion_prefill import _ENVIRONMENTAL_SLOTS
 from .room_staging import Room
@@ -50,6 +51,23 @@ class HAPickerFilter:
 
 
 @dataclass(frozen=True)
+class FusionRequirement:
+    strategy_id: str
+    parameters: Mapping[str, object]
+    input_slots: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ProducerRequirement:
+    fact_type: str | None
+    value_contract: FactValueContract
+    location_kinds: frozenset[str]
+    slot: str | None
+    device_classes: tuple[str, ...] = ()
+    fusion: FusionRequirement | None = None
+
+
+@dataclass(frozen=True)
 class FieldPresentation:
     field_path: str
     widget: FieldWidget
@@ -63,6 +81,7 @@ class FieldPresentation:
     length: int | None = None
     variants: tuple["VariantPresentation", ...] | None = None
     reference: Literal["room", "zone", "opening", "state_producer"] | None = None
+    requirement: ProducerRequirement | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +116,7 @@ class SchemaReferences:
     fact_types: tuple[str, ...] = ()
     fact_refs: tuple[FactRef, ...] = ()
     formulas: tuple[RegisteredFormula, ...] | None = None
+    fusion_producers: tuple[tuple[FusionRule, FactValueContract], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -229,10 +249,6 @@ def _object_fields(cls: type, refs: SchemaReferences) -> tuple[FieldPresentation
                 advanced=True,
                 reference="room",
             )
-        elif cls is _GuardCanonicalBinding and field.name == "fact_type":
-            presentation = FieldPresentation(
-                path, "choice", refs.fact_types, required_decision=True, reference="state_producer"
-            )
         else:
             presentation = _field(
                 path,
@@ -242,6 +258,95 @@ def _object_fields(cls: type, refs: SchemaReferences) -> tuple[FieldPresentation
                 has_default=field.default is not MISSING or field.default_factory is not MISSING,
             )
         result.append(presentation)
+    return tuple(result)
+
+
+def _guard_binding_variants(refs: SchemaReferences) -> tuple[VariantPresentation, ...]:
+    fusion_requirement = FusionRequirement(
+        reaction_guard_capabilities.AMBIENT_DARK_STRATEGY_ID,
+        reaction_guard_capabilities.AMBIENT_DARK_PARAMETERS,
+        reaction_guard_capabilities.AMBIENT_DARK_INPUT_SLOTS,
+    )
+    requirement = ProducerRequirement(
+        None,
+        FactValueContract("boolean"),
+        reaction_guard_capabilities.AMBIENT_DARK_LOCATION_KINDS,
+        None,
+        fusion=fusion_requirement,
+    )
+    choices = tuple(
+        sorted(
+            {
+                rule.produces
+                for rule, contract in refs.fusion_producers
+                if contract == requirement.value_contract
+                and rule.where.scope in requirement.location_kinds
+                and isinstance(rule.strategy, FormulaStrategy)
+                and rule.strategy.formula_id == fusion_requirement.strategy_id
+                and isinstance(rule.strategy.configuration, Mapping)
+                and all(
+                    rule.strategy.configuration.get(key) == value
+                    for key, value in fusion_requirement.parameters.items()
+                )
+            }
+        )
+    )
+    occupancy = reaction_guard_capabilities.OCCUPANCY_BINDING
+    result = []
+    for capability_id in reaction_guard_capabilities.ROUTINE_PERMITTED_CAPABILITIES:
+        if capability_id == "occupancy":
+            result.append(
+                VariantPresentation(
+                    capability_id,
+                    {"/capability/capability_id": capability_id},
+                    "object",
+                    (),
+                    {
+                        "capability": {
+                            "capability_id": occupancy["capability_id"],
+                            "version": occupancy["version"],
+                        },
+                        "canonical_binding": {
+                            "fact_type": occupancy["fact_type"],
+                            "where": occupancy["where"],
+                        },
+                    },
+                )
+            )
+        elif capability_id == "ambient_dark":
+            result.append(
+                VariantPresentation(
+                    capability_id,
+                    {"/capability/capability_id": capability_id},
+                    "object",
+                    (
+                        FieldPresentation(
+                            "/capability",
+                            "object",
+                            item_fields=_object_fields(_GuardCapability, refs),
+                        ),
+                        FieldPresentation(
+                            "/canonical_binding",
+                            "object",
+                            item_fields=(
+                                FieldPresentation(
+                                    "/fact_type",
+                                    "choice",
+                                    choices,
+                                    required_decision=True,
+                                    reference="state_producer",
+                                    requirement=requirement,
+                                ),
+                                _field("/where", Location, refs, default=None, has_default=False),
+                            ),
+                        ),
+                    ),
+                    {
+                        "capability": {"capability_id": capability_id, "version": "1"},
+                        "canonical_binding": {"fact_type": None, "where": _default(Location)},
+                    },
+                )
+            )
     return tuple(result)
 
 
@@ -547,7 +652,11 @@ def _field(
         if annotation == tuple[float, float]:
             item = float
         item_fields: tuple[FieldPresentation, ...]
-        if name in ("room_ids", "guest_room_ids"):
+        if item is _GuardBinding:
+            item_fields = (
+                FieldPresentation("", "variant", variants=_guard_binding_variants(refs)),
+            )
+        elif name in ("room_ids", "guest_room_ids"):
             item_fields = (
                 FieldPresentation(
                     "", "choice", refs.room_ids, required_decision=True, reference="room"

@@ -1212,7 +1212,9 @@ class HeimaV3Panel extends LitElement {
         ${selected?.widget === 'list' ? this._renderSchemaField({...field, widget: 'list',
           item_fields: selected.item_fields, default: selected.default}, parent, prefix) : ''}
         ${selected?.widget === 'object' && selected.item_fields ? this._renderSchemaFields(selected.item_fields.filter(item =>
-          !Object.hasOwn(selected.match || {}, item.field_path.slice(1))), value, path, false, name) : ''}
+          !Object.keys(selected.match || {}).some(key =>
+            (key.startsWith('/') ? key.slice(1).split('/')[0].replaceAll('~1', '/').replaceAll('~0', '~') : key)
+              === item.field_path.slice(1))), value, path, false, name) : ''}
         ${selected && selected.variant !== 'null' && !selected.item_fields && selected.widget !== 'object'
           ? this._renderSchemaScalar(selected, value, path, name, required, readonly, label, true) : ''}
         ${this._renderErrors(path)}</fieldset>`;

@@ -28,6 +28,7 @@ type SuggestionSource = Literal[
     "actuator_entity",
     "discovery_entity",
     "device_sibling",
+    "producer_requirement",
 ]
 
 

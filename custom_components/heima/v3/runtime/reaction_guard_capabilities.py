@@ -20,6 +20,10 @@ OCCUPANCY_BINDING: dict[str, object] = {
 OCCUPANCY_PASS_VALUE = "present"
 _AMBIENT_DARK_FIELDS = frozenset({"capability_id", "version", "fact_type", "where"})
 _HYSTERESIS = "numeric.hysteresis_condition.v1"
+AMBIENT_DARK_STRATEGY_ID = _HYSTERESIS
+AMBIENT_DARK_PARAMETERS = {"direction": "below"}
+AMBIENT_DARK_INPUT_SLOTS = ("illuminance",)
+AMBIENT_DARK_LOCATION_KINDS = frozenset({"room", "zone", "casa"})
 _SOLAR_ELEVATION = ("external.solar_elevation", Location("casa"))
 
 # routine.actuation_bundle.guards.v1: permitted capabilities in canonical order.
@@ -101,7 +105,7 @@ def validate_ambient_dark_binding(
             "invalid_value", f"{path}/fact_type", "ambient_dark needs a hysteresis condition"
         )
     configuration = cast(Mapping[str, object], strategy.configuration)
-    if configuration["direction"] != "below":
+    if configuration["direction"] != AMBIENT_DARK_PARAMETERS["direction"]:
         raise StagingFailure(
             "invalid_value", f"{path}/fact_type", "ambient_dark needs direction below"
         )

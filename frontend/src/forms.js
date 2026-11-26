@@ -68,7 +68,11 @@ export function defaultListItem(fields) {
 export function schemaVariantFor(field, value) {
   return (field.variants || []).find(variant => {
     if (Object.keys(variant.match || {}).length) {
-      return Object.entries(variant.match).every(([key, expected]) => value?.[key] === expected);
+      return Object.entries(variant.match).every(([key, expected]) => {
+        const actual = key.startsWith('/') ? key.slice(1).split('/').reduce((part, segment) =>
+          part?.[segment.replaceAll('~1', '/').replaceAll('~0', '~')], value) : value?.[key];
+        return actual === expected;
+      });
     }
     if (variant.variant === 'null') return value === null;
     if (value === null || value === undefined) return false;

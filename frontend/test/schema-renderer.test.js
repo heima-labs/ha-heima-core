@@ -443,6 +443,24 @@ test('variant selection replaces the value and suppresses matched members', () =
   assert.deepEqual(panel._draft.payload.profile, {kind: 'room', room_id: ''});
 });
 
+test('CA4-209/S16: nested match hides the fixed capability member', () => {
+  const field = {field_path: '/binding', widget: 'variant', variants: [{
+    variant: 'ambient_dark', match: {'/capability/capability_id': 'ambient_dark'},
+    widget: 'object', item_fields: [
+      {field_path: '/capability', widget: 'object', item_fields: [
+        {field_path: '/capability_id', widget: 'text'}]},
+      {field_path: '/canonical_binding', widget: 'object', item_fields: [
+        {field_path: '/fact_type', widget: 'text'}]},
+    ], default: {capability: {capability_id: 'ambient_dark'}, canonical_binding: {fact_type: ''}},
+  }]};
+  const panel = panelWith({binding: {capability: {capability_id: 'ambient_dark'},
+    canonical_binding: {fact_type: 'living.dark'}}});
+  const rendered = panel._renderSchemaField(field, panel._draft.payload, '');
+  const labels = templates(rendered).flatMap(item => item.values);
+  assert.ok(!labels.includes('field.capability'));
+  assert.ok(labels.includes('field.fact_type'));
+});
+
 test('new schema list items use item defaults and composite row choices', () => {
   const panel = panelWith({channels: []});
   const field = {field_path: '/channels', widget: 'list', default: [], item_fields: [

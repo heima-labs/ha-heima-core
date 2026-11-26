@@ -99,6 +99,16 @@ def test_categorized_temperature_entity_has_no_suggestion():
     assert _items(SuggestionGeneration(actuators=(registered,)), snapshot) == {}
 
 
+@pytest.mark.spec("CA4-209/S11")
+def test_helper_and_weather_entities_are_not_default_suggestions():
+    entities = tuple(
+        EntitySnapshot(f"{domain}.example", domain, None, None, None, None, None)
+        for domain in ("weather", "climate", "input_boolean", "schedule")
+    )
+    snapshot = SuggestionHASnapshot((), (), (), (), entities, (), ())
+    assert _items(SuggestionGeneration(), snapshot) == {}
+
+
 @pytest.mark.spec("CA4-218/S6")
 def test_explicit_template_prefill_accepts_hidden_switch():
     entity = EntitySnapshot("switch.hidden", "switch", None, None, None, None, None, False)

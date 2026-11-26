@@ -102,6 +102,16 @@ test('schema variants match object discriminators and scalar JSON types', () => 
     {values: {'a/b~c': 2}});
 });
 
+test('CA4-209/S16: guard binding variants match nested capability pointers', () => {
+  const field = {variants: [
+    {variant: 'ambient_dark', match: {'/capability/capability_id': 'ambient_dark'}, widget: 'object'},
+    {variant: 'occupancy', match: {'/capability/capability_id': 'occupancy'}, widget: 'object'},
+  ]};
+  const guard = newPayload('guard_profile');
+  assert.equal(schemaVariantFor(field, guard.bindings[0]).variant, 'occupancy');
+  assert.equal(schemaVariantFor(field, addAmbientDark(guard).bindings[0]).variant, 'ambient_dark');
+});
+
 test('every form starter field has a label in both locales', () => {
   const keys = new Set();
   const walk = value => {

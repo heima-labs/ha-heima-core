@@ -14,8 +14,8 @@ from ...runtime.configuration_suggestions import (
     compute_configuration_suggestions,
     template_prefill,
 )
-from ...runtime.form_schema import SchemaReferences, form_schema
-from ...runtime.fusion_staging import FactRef
+from ...runtime.form_schema import SchemaReferences, _plain, form_schema
+from ...runtime.fusion_staging import FactRef, FormulaStrategy
 from ...runtime.layer2_definition_json import encode_layer2_definition
 from ...runtime.layer5_definition_json import encode_layer5_definition
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
@@ -83,6 +83,7 @@ def _suggestion_key(value: object) -> SuggestionKey | None:
         "actuator_entity",
         "discovery_entity",
         "device_sibling",
+        "producer_requirement",
     }
     if not isinstance(source, str) or source not in sources:
         return None
@@ -306,8 +307,13 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                     FactRef(claim.fact_type, claim.where)
                     for claim in registry.producers.state_claims
                 ),
+                fusion_producers=tuple(
+                    (rule, registry.fusions.value_contracts[(rule.produces, rule.where)])
+                    for rule in registry.fusions.rules
+                    if isinstance(rule.strategy, FormulaStrategy)
+                ),
             )
-        connection.send_result(message["id"], asdict(form_schema(kind, refs)))
+        connection.send_result(message["id"], _plain(asdict(form_schema(kind, refs))))
 
     def get_template_prefill(
         _hass: object, connection: _Connection, message: dict[str, object]

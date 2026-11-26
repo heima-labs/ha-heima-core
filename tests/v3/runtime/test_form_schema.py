@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass, fields, replace
 
 import pytest
 
+from custom_components.heima.v3.contracts.fact_value_contract import FactValueContract
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.core_formula_bootstrap import (
     build_core_formula_registry,
@@ -16,6 +17,7 @@ from custom_components.heima.v3.runtime.form_schema import (
 from custom_components.heima.v3.runtime.fusion_staging import (
     DirectStrategy,
     FactRef,
+    FormulaStrategy,
     FusionRule,
     PrecedenceStrategy,
     WeightedQuorumStrategy,
@@ -27,6 +29,7 @@ from custom_components.heima.v3.runtime.layer2_definition_json import (
 from custom_components.heima.v3.runtime.physical_evidence_formula import (
     PhysicalEvidenceBinding,
 )
+from custom_components.heima.v3.runtime.reaction_guard_capabilities import OCCUPANCY_BINDING
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 
 
@@ -244,7 +247,8 @@ def test_reference_choices_identify_their_heima_kind():
     )
     guard = form_schema("guard_profile", refs).fields
     bindings = _field(guard, "/bindings")
-    canonical = _field(bindings.item_fields, "/canonical_binding")
+    ambient = next(v for v in bindings.item_fields[0].variants if v.variant == "ambient_dark")
+    canonical = _field(ambient.item_fields, "/canonical_binding")
     assert _field(canonical.item_fields, "/fact_type").reference == "state_producer"
     declared = form_schema("declared_context_source", refs).fields
     assert _field(declared, "/fact_type").reference is None
@@ -256,16 +260,13 @@ def test_fusion_input_has_one_fact_ref_presentation():
     assert inputs.item_fields[0].widget == "choice"
 
 
-def test_guard_capability_choices_follow_registry(monkeypatch):
-    from custom_components.heima.v3.runtime import (
-        reaction_guard_capabilities as registry,
-    )
+def test_guard_capability_variants_follow_registry():
+    from custom_components.heima.v3.runtime import reaction_guard_capabilities as registry
 
-    monkeypatch.setattr(registry, "ROUTINE_PERMITTED_CAPABILITIES", ("future_guard", "occupancy"))
     bindings = _field(form_schema("guard_profile").fields, "/bindings")
-    capability = _field(bindings.item_fields, "/capability")
-    assert _field(capability.item_fields, "/capability_id").choices == (
-        registry.ROUTINE_PERMITTED_CAPABILITIES
+    assert (
+        tuple(v.variant for v in bindings.item_fields[0].variants)
+        == registry.ROUTINE_PERMITTED_CAPABILITIES
     )
 
 
@@ -499,9 +500,80 @@ def test_unknown_variant_member_reports_its_canonical_field_path():
 
 @pytest.mark.spec("CA4-213/S11")
 def test_guard_fact_type_choices_follow_active_fact_types():
-    schema = form_schema("guard_profile", SchemaReferences(fact_types=("living.a", "living.b")))
+    where = Location("room", room_id="living")
+    source = FactRef("light.level", where)
+    below = FusionRule(
+        "below",
+        (source,),
+        FormulaStrategy("numeric.hysteresis_condition.v1", {"direction": "below"}),
+        "living.dark",
+        where,
+    )
+    above = FusionRule(
+        "above",
+        (source,),
+        FormulaStrategy("numeric.hysteresis_condition.v1", {"direction": "above"}),
+        "living.bright",
+        where,
+    )
+    schema = form_schema(
+        "guard_profile",
+        SchemaReferences(
+            fact_types=("sensor.dark", "living.dark", "living.bright"),
+            fusion_producers=(
+                (below, FactValueContract("boolean")),
+                (above, FactValueContract("boolean")),
+            ),
+        ),
+    )
     bindings = _field(schema.fields, "/bindings")
-    canonical = _field(bindings.item_fields, "/canonical_binding")
+    ambient, occupancy = bindings.item_fields[0].variants
+    canonical = _field(ambient.item_fields, "/canonical_binding")
     fact_type = _field(canonical.item_fields, "/fact_type")
-    assert fact_type.choices == ("living.a", "living.b")
+    assert fact_type.choices == ("living.dark",)
     assert fact_type.required_decision
+    assert occupancy.default["canonical_binding"] == {
+        "fact_type": OCCUPANCY_BINDING["fact_type"],
+        "where": OCCUPANCY_BINDING["where"],
+    }
+
+
+@pytest.mark.spec("CA4-209/S16")
+@pytest.mark.spec("CA4-209/S4")
+def test_ambient_dark_requirement_only_offers_matching_fusion_outputs():
+    where = Location("room", room_id="living")
+    source = FactRef("light.level", where)
+    strategy = "numeric.hysteresis_condition.v1"
+    below = FusionRule(
+        "below", (source,), FormulaStrategy(strategy, {"direction": "below"}), "living.dark", where
+    )
+    above = FusionRule(
+        "above",
+        (source,),
+        FormulaStrategy(strategy, {"direction": "above"}),
+        "living.bright",
+        where,
+    )
+    refs = SchemaReferences(
+        fact_types=("sensor.dark", "binary_sensor.dark", "living.dark", "living.bright"),
+        fusion_producers=(
+            (below, FactValueContract("boolean")),
+            (above, FactValueContract("boolean")),
+        ),
+    )
+    binding = _field(form_schema("guard_profile", refs).fields, "/bindings").item_fields[0]
+    assert binding.widget == "variant"
+    assert [v.variant for v in binding.variants] == ["ambient_dark", "occupancy"]
+    ambient, occupancy = binding.variants
+    assert ambient.match == {"/capability/capability_id": "ambient_dark"}
+    fact = _field(_field(ambient.item_fields, "/canonical_binding").item_fields, "/fact_type")
+    assert fact.choices == ("living.dark",)
+    assert fact.reference == "state_producer"
+    assert fact.requirement.fact_type is None
+    assert fact.requirement.value_contract == FactValueContract("boolean")
+    assert fact.requirement.location_kinds == frozenset({"room", "zone", "casa"})
+    assert fact.requirement.slot is None
+    assert fact.requirement.fusion.strategy_id == strategy
+    assert fact.requirement.fusion.parameters == {"direction": "below"}
+    assert fact.requirement.fusion.input_slots == ("illuminance",)
+    assert occupancy.item_fields == ()
