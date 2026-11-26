@@ -872,7 +872,7 @@ class HeimaV3Panel extends LitElement {
   async _stageGroupField(group, path, raw) {
     const saved = group.members.map(member => (this._items.reaction || []).find(item =>
       item.object_id === member.reaction_id));
-    if (saved.some(item => !item) || !groupCommonFields(saved)?.some(field =>
+    if (saved.some(item => !item) || !groupCommonFields(saved, this._edits)?.some(field =>
       field.path === path && field.editableMemberIds.length)) return;
     const editsToStage = groupFieldEdits(saved, this._edits, path, raw);
     let edits = this._edits;

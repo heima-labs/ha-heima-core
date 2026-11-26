@@ -115,15 +115,7 @@ export function groupFieldEdits(savedMembers, stagedEdits, path, raw) {
     return payload;
   };
   if (!targets.length) return [];
-  const source = targets.map(basePayload).find(payload => pointerValue(payload, path) !== null)
-    ?? basePayload(targets[0]);
-  const value = pointerValue(setPayloadField(source, path, raw), path);
   return targets.map(member => {
-    const payload = basePayload(member);
-    const parts = path.slice(1).split('/').map(part => part.replaceAll('~1', '/').replaceAll('~0', '~'));
-    let target = payload;
-    for (const part of parts.slice(0, -1)) target = target[part];
-    target[parts.at(-1)] = value;
-    return savedEdit(member, 'replace', payload);
+    return savedEdit(member, 'replace', setPayloadField(basePayload(member), path, raw));
   });
 }

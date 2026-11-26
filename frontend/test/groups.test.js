@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {reactionGroupEntries, groupRenameEdits, groupCreateEdits, addMemberDraft,
   groupCommonFields, groupFieldEdits} from '../src/groups.js';
+import {setPayloadField} from '../src/forms.js';
 
 globalThis.HTMLElement = class {};
 globalThis.window = {location: {href: 'http://localhost/heima/automations'}};
@@ -308,6 +309,73 @@ test('CA4-219/S2 common delay stages two member-specific replacements', async ()
     ['home', 'home']);
   assert.equal(groupCommonFields(saved, panel._edits).find(field =>
     field.path.endsWith('/minimum_delay_seconds')).value, 180);
+});
+
+test('CA4-219/S2 group subject room edit syncs each member trigger where', () => {
+  const saved = [savedGroupMember('a'), savedGroupMember('b')];
+  for (const item of saved) {
+    item.definition.canonical_descriptor_configuration.trigger.where =
+      structuredClone(item.definition.subject);
+  }
+  const path = '/subject/room_id';
+  const edits = groupFieldEdits(saved, [], path, 'living');
+  assert.deepEqual(edits.map(edit => edit.payload),
+    saved.map(item => setPayloadField(item.definition, path, 'living')));
+  assert.deepEqual(edits.map(edit => edit.payload.canonical_descriptor_configuration.trigger.where.room_id),
+    ['living', 'living']);
+});
+
+test('CA4-219/S2 group timing path set matches each single-form edit', () => {
+  const saved = [savedGroupMember('a'), savedGroupMember('b')];
+  for (const item of saved) {
+    const config = item.definition.canonical_descriptor_configuration;
+    config.timing_path_id = null;
+    delete config.minimum_delay_seconds;
+    config.maximum_delay_seconds = 300;
+    config.trigger.from_value = 'absent';
+    config.trigger.to_value = 'present';
+  }
+  const path = '/canonical_descriptor_configuration/timing_path_id';
+  const edits = groupFieldEdits(saved, [], path, 'room_vacancy_return_delay');
+  assert.deepEqual(edits.map(edit => edit.payload),
+    saved.map(item => setPayloadField(item.definition, path, 'room_vacancy_return_delay')));
+  assert.deepEqual(edits.map(edit => [edit.payload.canonical_descriptor_configuration.minimum_delay_seconds,
+    edit.payload.canonical_descriptor_configuration.seed_delay_seconds,
+    edit.payload.canonical_descriptor_configuration.trigger.from_value,
+    edit.payload.canonical_descriptor_configuration.trigger.to_value]), [
+    [null, null, 'present', 'absent'], [null, null, 'present', 'absent']]);
+});
+
+test('CA4-219/S2 group timing path clear removes each member delay fields', () => {
+  const saved = [savedGroupMember('a'), savedGroupMember('b')];
+  for (const item of saved) {
+    const config = item.definition.canonical_descriptor_configuration;
+    config.timing_path_id = 'room_vacancy_return_delay';
+    config.seed_delay_seconds = 60;
+    config.maximum_delay_seconds = 300;
+  }
+  const path = '/canonical_descriptor_configuration/timing_path_id';
+  const edits = groupFieldEdits(saved, [], path, '');
+  assert.deepEqual(edits.map(edit => edit.payload),
+    saved.map(item => setPayloadField(item.definition, path, '')));
+  for (const edit of edits) {
+    assert.equal('minimum_delay_seconds' in edit.payload.canonical_descriptor_configuration, false);
+    assert.equal('seed_delay_seconds' in edit.payload.canonical_descriptor_configuration, false);
+  }
+});
+
+test('CA4-219/S2 group stages a field present in both staged replacements', async () => {
+  const saved = [savedGroupMember('a'), savedGroupMember('b')];
+  const panel = groupPanel(saved);
+  panel._edits = saved.map(item => ({owner_layer: 'layer5', object_kind: 'reaction',
+    object_id: item.object_id, operation: 'replace', expected_fingerprint: item.fingerprint,
+    payload: {...structuredClone(item.definition), canonical_descriptor_configuration: {
+      ...structuredClone(item.definition.canonical_descriptor_configuration), timing_path_id: null}}}));
+  await panel._stageGroupField({members: panel._overview.automations},
+    '/canonical_descriptor_configuration/timing_path_id', 'room_vacancy_return_delay');
+  assert.deepEqual(panel._edits.map(edit =>
+    edit.payload.canonical_descriptor_configuration.timing_path_id),
+  ['room_vacancy_return_delay', 'room_vacancy_return_delay']);
 });
 
 test('CA4-219/S2 group form field input routes to group staging', async () => {
