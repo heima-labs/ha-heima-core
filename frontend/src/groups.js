@@ -1,4 +1,5 @@
-import {reactionRenameEdit, makeEdit, unwrap} from './forms.js';
+import {reactionRenameEdit, makeEdit, unwrap, renderedPointers, isReadonlyField,
+  canonicalChoice, savedEdit, setPayloadField} from './forms.js';
 import {nextId} from './suggestions.js';
 
 // The key comes from the backend's trim/NFC/casefold presentation-name rule.
@@ -58,4 +59,71 @@ export function addMemberDraft(savedMembers) {
   payload.canonical_descriptor_configuration.bundle = [
     {...structuredClone(payload.canonical_descriptor_configuration.bundle[0]), actuator_id: ''}];
   return payload;
+}
+
+const excludedGroupFields = new Set(['/reaction_id', '/reaction_descriptor_id',
+  '/reaction_descriptor_version', '/display_name', '/group_label']);
+
+function pointerValue(value, path) {
+  return path.slice(1).split('/').map(part => part.replaceAll('~1', '/').replaceAll('~0', '~'))
+    .reduce((current, part) => current?.[part], value);
+}
+
+export function groupCommonFields(savedMembers, stagedEdits = []) {
+  if (!savedMembers.length) return null;
+  const definitions = savedMembers.map(member => {
+    const staged = stagedEdits.find(edit => edit.object_kind === 'reaction' &&
+      edit.object_id === member.object_id && edit.operation === 'replace');
+    return unwrap(staged?.payload ?? member.definition);
+  });
+  const {reaction_descriptor_id: descriptorId, reaction_descriptor_version: version} = definitions[0];
+  if (definitions.some(definition => definition.reaction_descriptor_id !== descriptorId ||
+    definition.reaction_descriptor_version !== version)) return null;
+  const paths = new Set(definitions.flatMap(definition => [...renderedPointers(definition)]));
+  return [...paths].filter(path => !excludedGroupFields.has(path) &&
+    !path.startsWith('/canonical_descriptor_configuration/bundle') &&
+    definitions.every(definition => {
+      const value = pointerValue(definition, path);
+      return value !== undefined && (value === null || typeof value !== 'object');
+    })).map(path => {
+    const editableIndexes = savedMembers.flatMap((member, index) =>
+      isReadonlyField(path, 'reaction', member.editable_fields) ? [] : [index]);
+    const compared = editableIndexes.length ? editableIndexes : savedMembers.map((_, index) => index);
+    const values = compared.map(index => pointerValue(definitions[index], path));
+    return {path, value: values[0], different: values.some(value =>
+      canonicalChoice(value) !== canonicalChoice(values[0])),
+    editableMemberIds: editableIndexes.map(index => savedMembers[index].object_id),
+    readonlyMemberIds: savedMembers.filter((_, index) => !editableIndexes.includes(index))
+      .map(member => member.object_id)};
+  });
+}
+
+export function groupFieldEdits(savedMembers, stagedEdits, path, raw) {
+  const targets = savedMembers.filter(member =>
+    !isReadonlyField(path, 'reaction', member.editable_fields) &&
+    !stagedEdits.some(edit => edit.object_kind === 'reaction' &&
+      edit.object_id === member.object_id && edit.operation === 'remove'));
+  const basePayload = member => {
+    const staged = stagedEdits.find(edit => edit.object_kind === 'reaction' &&
+      edit.object_id === member.object_id);
+    const payload = structuredClone(staged?.operation === 'replace' ? staged.payload
+      : unwrap(member.definition));
+    if (staged?.operation === 'rename') {
+      payload.display_name = staged.payload.display_name;
+      payload.group_label = staged.payload.group_label;
+    }
+    return payload;
+  };
+  if (!targets.length) return [];
+  const source = targets.map(basePayload).find(payload => pointerValue(payload, path) !== null)
+    ?? basePayload(targets[0]);
+  const value = pointerValue(setPayloadField(source, path, raw), path);
+  return targets.map(member => {
+    const payload = basePayload(member);
+    const parts = path.slice(1).split('/').map(part => part.replaceAll('~1', '/').replaceAll('~0', '~'));
+    let target = payload;
+    for (const part of parts.slice(0, -1)) target = target[part];
+    target[parts.at(-1)] = value;
+    return savedEdit(member, 'replace', payload);
+  });
 }

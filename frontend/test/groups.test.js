@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reactionGroupEntries, groupRenameEdits, groupCreateEdits, addMemberDraft} from '../src/groups.js';
+import {reactionGroupEntries, groupRenameEdits, groupCreateEdits, addMemberDraft,
+  groupCommonFields, groupFieldEdits} from '../src/groups.js';
 
 globalThis.HTMLElement = class {};
 globalThis.window = {location: {href: 'http://localhost/heima/automations'}};
@@ -83,6 +84,33 @@ function groupPayload() {
         {actuator_id: 'counter', controlled_channel: 'on_off'}]}};
 }
 
+function savedGroupMember(id, delay = 120, editableFields = null, descriptor = 'lights') {
+  const definition = groupPayload();
+  definition.reaction_id = id;
+  definition.reaction_descriptor_id = descriptor;
+  definition.canonical_descriptor_configuration.minimum_delay_seconds = delay;
+  definition.canonical_descriptor_configuration.bundle = [{actuator_id: id,
+    controlled_channel: 'on_off'}];
+  return {object_kind: 'reaction', object_id: id, fingerprint: `fingerprint-${id}`,
+    editable_fields: editableFields, definition};
+}
+
+function groupPanel(saved) {
+  const panel = Object.create(globalThis.HeimaPanel.prototype);
+  panel.hass = {locale: {language: 'en'}, callWS: async () => ({errors: []})};
+  panel._items = {reaction: saved};
+  panel._overview = {automations: saved.map(item => member(item.object_id, 'Kitchen lights', 'kitchen'))};
+  panel._session = {roles: ['administrator']};
+  panel._address = {section: 'automations'};
+  panel._groupLabels = {};
+  panel._openGroupKey = 'kitchen';
+  panel._errors = [];
+  panel._edits = [];
+  panel._baseGeneration = 'base';
+  panel.requestUpdate = () => {};
+  return panel;
+}
+
 test('CA4-219/S1 group create stages one add per member with unique ids and names', async () => {
   const panel = Object.create(globalThis.HeimaPanel.prototype);
   panel.hass = {locale: {language: 'en'}, callWS: async request => {
@@ -130,6 +158,34 @@ test('CA4-219/S1 second-member validation error stages nothing and retains membe
   assert.deepEqual(panel._edits, []);
   assert.equal(panel._errors[0].object_id, 'kitchen_counter');
   assert.match(textOf(panel._renderInspector()), /kitchen_counter/);
+});
+
+test('CA4-219/S1 empty group base ID shows the required error beside its input', async () => {
+  const panel = Object.create(globalThis.HeimaPanel.prototype);
+  panel.hass = {locale: {language: 'en'}};
+  panel._draft = {kind: 'reaction', id: '', payload: groupPayload(), groupCreate: true,
+    groupBaseId: '', memberNames: []};
+  panel._errors = [];
+  panel._items = {reaction: [], actuator: []};
+  panel._edits = [];
+  await panel._stageDraft();
+  assert.equal(panel._errors[0].field_path, '/reaction_id');
+  assert.match(markupOf(panel._renderInspector()), /Group base ID[\s\S]*required[\s\S]*<\/label>/i);
+});
+
+test('CA4-219/S1 removing middle bundle item keeps the third member name', () => {
+  const panel = Object.create(globalThis.HeimaPanel.prototype);
+  const payload = groupPayload();
+  payload.canonical_descriptor_configuration.bundle.push(
+    {actuator_id: 'third', controlled_channel: 'on_off'});
+  panel._draft = {kind: 'reaction', id: '', payload, groupCreate: true,
+    groupBaseId: 'kitchen', memberNames: ['First', 'Second', 'Third']};
+  panel._errors = [];
+  panel._validateDraft = () => {};
+  panel._changeArray('/canonical_descriptor_configuration/bundle', 1);
+  assert.deepEqual(panel._draft.memberNames, ['First', 'Third']);
+  assert.deepEqual(groupCreateEdits(panel._draft.payload, 'kitchen', new Set(), id => id,
+    panel._draft.memberNames).map(edit => edit.payload.display_name), ['First', 'Third']);
 });
 
 test('CA4-219/S6 removing a group member stages only its remove', async () => {
@@ -232,4 +288,119 @@ test('CA4-219/S10 group action reports each member after partial failure', async
     ['a', 'applied', ''], ['b', 'rejected', 'consent_missing'], ['c', 'applied', ''],
   ]);
   assert.match(textOf(panel._renderActionDialog()), /a.*applied.*b.*rejected consent_missing.*c.*applied/);
+});
+
+test('CA4-219/S2 common delay stages two member-specific replacements', async () => {
+  const saved = [savedGroupMember('a'), savedGroupMember('b')];
+  const panel = groupPanel(saved);
+  const requests = [];
+  panel.hass.callWS = async request => { requests.push(request); return {errors: []}; };
+  await panel._stageGroupField({members: panel._overview.automations},
+    '/canonical_descriptor_configuration/minimum_delay_seconds', '180');
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].change_set.edits.length, 2);
+  assert.deepEqual(panel._edits.map(edit => [edit.operation, edit.object_id,
+    edit.expected_fingerprint, edit.payload.canonical_descriptor_configuration.minimum_delay_seconds]), [
+    ['replace', 'a', 'fingerprint-a', 180], ['replace', 'b', 'fingerprint-b', 180]]);
+  assert.deepEqual(panel._edits.map(edit => edit.payload.canonical_descriptor_configuration.bundle[0].actuator_id),
+    ['a', 'b']);
+  assert.deepEqual(panel._edits.map(edit => edit.payload.canonical_descriptor_configuration.guard_profile_id),
+    ['home', 'home']);
+  assert.equal(groupCommonFields(saved, panel._edits).find(field =>
+    field.path.endsWith('/minimum_delay_seconds')).value, 180);
+});
+
+test('CA4-219/S2 group form field input routes to group staging', async () => {
+  const panel = groupPanel([savedGroupMember('a'), savedGroupMember('b')]);
+  const requests = [];
+  panel.hass.callWS = async request => { requests.push(request); return {errors: []}; };
+  panel._setField('/canonical_descriptor_configuration/minimum_delay_seconds', '180');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 2);
+  assert.deepEqual(panel._edits.map(edit => edit.payload.canonical_descriptor_configuration.minimum_delay_seconds),
+    [180, 180]);
+});
+
+test('CA4-219/S2 preview names the trial consequence for each replacement', () => {
+  const panel = groupPanel([savedGroupMember('a'), savedGroupMember('b')]);
+  panel._edits = ['a', 'b'].map(object_id => ({object_kind: 'reaction', object_id,
+    operation: 'replace'}));
+  panel._conflicts = [];
+  panel._preview = {errors: [], impact: {entries: []}, changes: ['a', 'b'].map(object_id =>
+    ({object_kind: 'reaction', object_id, operation: 'replace', fields: []}))};
+  const rendered = textOf(panel._renderChanges());
+  assert.match(rendered, /Reaction a returns to trial[\s\S]*Reaction b returns to trial/);
+});
+
+test('CA4-219/S5 different delay values show a blank common input', () => {
+  const saved = [savedGroupMember('a', 120), savedGroupMember('b', 180)];
+  const fields = groupCommonFields(saved);
+  assert.equal(fields.find(field => field.path.endsWith('/minimum_delay_seconds')).different, true);
+  assert.equal(fields.find(field => field.path.endsWith('/guard_profile_id')).different, false);
+  const panel = groupPanel(saved);
+  const markup = markupOf(panel._renderAutomations(['administrator']));
+  assert.match(markup, /Different values/);
+  assert.doesNotMatch(markup, /<input[^>]*value="120"/);
+});
+
+test('CA4-219/S7 editable_fields makes one member read-only for delay', async () => {
+  const saved = [savedGroupMember('a'), savedGroupMember('b', 120,
+    ['/canonical_descriptor_configuration/guard_profile_id'])];
+  const delay = groupCommonFields(saved).find(field => field.path.endsWith('/minimum_delay_seconds'));
+  assert.deepEqual(delay.readonlyMemberIds, ['b']);
+  const panel = groupPanel(saved);
+  assert.match(markupOf(panel._renderAutomations(['administrator'])), /Read-only for b/);
+  const group = {members: panel._overview.automations};
+  await panel._stageGroupField(group, delay.path, '180');
+  assert.deepEqual(panel._edits.map(edit => edit.object_id), ['a']);
+  await panel._stageGroupField(group, '/canonical_descriptor_configuration/guard_profile_id', 'other');
+  assert.deepEqual(panel._edits.map(edit => edit.object_id), ['a', 'b']);
+});
+
+test('CA4-219/S8 mixed descriptors show no common-field form', () => {
+  const saved = [savedGroupMember('a'), savedGroupMember('b', 120, null, 'other')];
+  assert.equal(groupCommonFields(saved), null);
+  assert.doesNotMatch(markupOf(groupPanel(saved)._renderAutomations(['administrator'])),
+    /Edit common fields/);
+});
+
+test('CA4-219/S9 second-member validation failure stages nothing and binds its error', async () => {
+  const panel = groupPanel([savedGroupMember('a'), savedGroupMember('b')]);
+  let count = 0;
+  panel.hass.callWS = async request => {
+    count += 1;
+    return {errors: count === 2 ? [{object_kind: 'reaction', object_id: request.edit.object_id,
+      field_path: '/canonical_descriptor_configuration/minimum_delay_seconds',
+      code: 'out_of_range', params: {min: 0, max: 120}}] : []};
+  };
+  await panel._stageGroupField({members: panel._overview.automations},
+    '/canonical_descriptor_configuration/minimum_delay_seconds', '180');
+  assert.deepEqual(panel._edits, []);
+  assert.equal(panel._errors[0].object_id, 'b');
+  assert.match(markupOf(panel._renderAutomations(['administrator'])), /b[\s\S]*out of range/i);
+});
+
+test('CA4-219/S2 staged rename survives replace and staged remove is skipped', () => {
+  const saved = [savedGroupMember('a'), savedGroupMember('b'), savedGroupMember('c')];
+  const staged = [
+    {object_kind: 'reaction', object_id: 'a', operation: 'rename',
+      payload: {display_name: 'Renamed', group_label: 'New group'}},
+    {object_kind: 'reaction', object_id: 'c', operation: 'remove', payload: null},
+  ];
+  const edits = groupFieldEdits(saved, staged,
+    '/canonical_descriptor_configuration/minimum_delay_seconds', '180');
+  assert.deepEqual(edits.map(edit => edit.object_id), ['a', 'b']);
+  assert.deepEqual([edits[0].payload.display_name, edits[0].payload.group_label],
+    ['Renamed', 'New group']);
+});
+
+test('CA4-219/S2 staged replace keeps its earlier member-specific field', () => {
+  const saved = [savedGroupMember('a'), savedGroupMember('b')];
+  const earlier = structuredClone(saved[0].definition);
+  earlier.canonical_descriptor_configuration.guard_profile_id = 'staged_guard';
+  const edits = groupFieldEdits(saved, [{object_kind: 'reaction', object_id: 'a',
+    operation: 'replace', payload: earlier}],
+  '/canonical_descriptor_configuration/minimum_delay_seconds', '180');
+  assert.deepEqual(edits.map(edit => edit.payload.canonical_descriptor_configuration.guard_profile_id),
+    ['staged_guard', 'home']);
 });

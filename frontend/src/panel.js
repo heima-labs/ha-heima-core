@@ -15,7 +15,8 @@ import {setupStep, setupSections} from './setup.js';
 import {suggestionGroups, suggestionPayload, suggestionStaged, requiredDecision, actuatorBatchEdits,
   rederiveSuggestionId} from './suggestions.js';
 import {avatarImages, avatarAlt} from './avatar.js';
-import {reactionGroupEntries, groupRenameEdits, groupCreateEdits, addMemberDraft} from './groups.js';
+import {reactionGroupEntries, groupRenameEdits, groupCreateEdits, addMemberDraft,
+  groupCommonFields, groupFieldEdits} from './groups.js';
 
 const translations = {en, it};
 const panelBundleId = (typeof __HEIMA_PANEL_BUNDLE_ID__ === 'undefined'
@@ -47,6 +48,7 @@ class HeimaV3Panel extends LitElement {
     _renameName: {state: true},
     _renameGroup: {state: true},
     _groupLabels: {state: true},
+    _openGroupKey: {state: true},
     _draft: {state: true},
     _errors: {state: true},
     _dataError: {state: true},
@@ -92,6 +94,7 @@ class HeimaV3Panel extends LitElement {
     this._renameName = '';
     this._renameGroup = '';
     this._groupLabels = {};
+    this._openGroupKey = null;
     this._draft = null;
     this._errors = [];
     this._dataError = false;
@@ -686,6 +689,12 @@ class HeimaV3Panel extends LitElement {
   }
 
   _setField(path, raw) {
+    if (!this._draft && this._openGroupKey !== null) {
+      const group = reactionGroupEntries(this._overview?.automations || [])
+        .find(entry => entry.key === this._openGroupKey);
+      if (group) this._stageGroupField(group, path, raw);
+      return;
+    }
     const draft = this._draft;
     const idEdited = draft.idEdited || path === `/${draft.kind}_id`;
     const factTypeEdited = draft.factTypeEdited || path === '/fact_type';
@@ -716,7 +725,11 @@ class HeimaV3Panel extends LitElement {
     let items = draft.payload;
     for (const part of parts) items = items[part];
     if (index === null) items.push(structuredClone(items[0]));
-    else items.splice(index, 1);
+    else {
+      items.splice(index, 1);
+      if (draft.groupCreate && path === '/canonical_descriptor_configuration/bundle')
+        draft.memberNames.splice(index, 1);
+    }
     this._draft = draft;
     this._validateDraft();
   }
@@ -840,6 +853,30 @@ class HeimaV3Panel extends LitElement {
     if (saved.some(item => !item)) return;
     const editsToStage = groupRenameEdits(saved, this._groupLabels[group.key] ?? group.label);
     let edits = this._edits;
+    try {
+      for (const edit of editsToStage) {
+        edits = putEdit(edits, edit);
+        const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
+          edit, change_set: changeSet(this._baseGeneration, edits)});
+        if (response.errors.length) { this._errors = response.errors; return; }
+      }
+      this._edits = edits;
+      this._preview = null;
+      this._operationId = null;
+      this._changeError = null;
+      this._errors = [];
+      this.requestUpdate();
+    } catch { this._validationUnavailable = true; }
+  }
+
+  async _stageGroupField(group, path, raw) {
+    const saved = group.members.map(member => (this._items.reaction || []).find(item =>
+      item.object_id === member.reaction_id));
+    if (saved.some(item => !item) || !groupCommonFields(saved)?.some(field =>
+      field.path === path && field.editableMemberIds.length)) return;
+    const editsToStage = groupFieldEdits(saved, this._edits, path, raw);
+    let edits = this._edits;
+    this._validationUnavailable = false;
     try {
       for (const edit of editsToStage) {
         edits = putEdit(edits, edit);
@@ -1330,7 +1367,10 @@ class HeimaV3Panel extends LitElement {
         ? this._t('staging_error.range_bounds', error.params) : ''}</span>`;
   }
 
-  _renderField(key, value, path) {
+  _renderField(key, value, path, groupDescriptor = null, blank = false) {
+    const originalValue = value;
+    if (blank) value = null;
+    const groupMode = !this._draft && this._openGroupKey !== null;
     const required = requiredDecision(this._draft?.requiredDecisions || [], path);
     const fieldLabel = `${this._t(`field.${key}`)}${required ? ` · ${this._t('required_field')}` : ''}`;
     const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
@@ -1382,27 +1422,32 @@ class HeimaV3Panel extends LitElement {
         ? html`<input .value=${value === null ? '' : String(value)} readonly>`
         : key === 'action_intent' ? html`<select .value=${value}
           @change=${event => this._setField(path, event.target.value)}>
-          ${(this._draft?.descriptor?.legal_action_intents || []).map(intent => html`
+          ${blank ? html`<option value=""></option>` : ''}
+          ${(this._draft?.descriptor?.legal_action_intents || groupDescriptor?.legal_action_intents || []).map(intent => html`
             <option value=${intent} ?selected=${intent === value}>${this._t(`action_intent.${intent}`)}</option>`)}</select>`
         : key === 'timing_path_id' ? html`<select .value=${value || ''}
         @change=${event => this._setField(path, event.target.value)}>
         <option value="">${this._t('timing_path.none')}</option>
-        ${Object.keys(this._draft?.descriptor?.delay_timer_paths || {}).map(id => html`
+        ${Object.keys(this._draft?.descriptor?.delay_timer_paths || groupDescriptor?.delay_timer_paths || {}).map(id => html`
           <option value=${id} ?selected=${id === value}>${this._t(`timing_path.${id}`)}</option>`)}</select>`
         : key === 'scope' ? html`<select .value=${value} ?required=${required}
           @change=${event => this._setField(path, event.target.value)}>
+          ${blank ? html`<option value=""></option>` : ''}
           <option value="room">${this._t('scope.room')}</option>
           <option value="casa">${this._t('scope.casa')}</option></select>`
-        : key === 'physical_evidence_vacancy' && value !== null ? html`<select .value=${value} ?required=${required}
+        : key === 'physical_evidence_vacancy' && originalValue !== null ? html`<select .value=${value ?? ''} ?required=${required}
           @change=${event => this._setField(path, event.target.value)}>
+          ${blank ? html`<option value=""></option>` : ''}
           <option value="required">${this._t('vacancy.required')}</option>
           <option value="sufficient">${this._t('vacancy.sufficient')}</option></select>`
-        : typeof value === 'boolean' ? html`<select .value=${String(value)} ?required=${required}
+        : typeof originalValue === 'boolean' ? html`<select .value=${value === null ? '' : String(value)} ?required=${required}
         @change=${event => this._setField(path, event.target.value)}>
+        ${blank ? html`<option value=""></option>` : ''}
         <option value="true">${this._t('yes')}</option><option value="false">${this._t('no')}</option></select>`
         : html`<input .value=${value === null ? '' : String(value)} ?required=${required}
-          type=${typeof value === 'number' || numericNullableFields.includes(key) ? 'number' : 'text'}
-          @input=${event => this._setField(path, event.target.value)}>`}
+          type=${typeof originalValue === 'number' || numericNullableFields.includes(key) ? 'number' : 'text'}
+          @input=${event => { if (!groupMode) this._setField(path, event.target.value); }}
+          @change=${event => { if (groupMode) this._setField(path, event.target.value); }}>`}
       ${this._renderErrors(path)}</label>`;
   }
 
@@ -1517,7 +1562,8 @@ class HeimaV3Panel extends LitElement {
       ${this._draft.kind === 'reaction' || this._draft.kind === 'guard_profile' ? html`
         <label>${this._t(this._draft.groupCreate ? 'group.base_id' : 'object_id')}<input
           .value=${this._draft.groupCreate ? this._draft.groupBaseId : this._draft.id}
-          ?readonly=${!!this._draft.current} @input=${this._setId}></label>` : ''}
+          ?readonly=${!!this._draft.current} @input=${this._setId}>
+          ${this._draft.groupCreate ? this._renderErrors('/reaction_id') : ''}</label>` : ''}
       ${this._draft.kind === 'guard_profile' && this._draft.current ? html`
         <section class="guard-profile-impact"><h3>${this._t('guard_profile_used_by')}</h3>
           ${(this._draft.current.used_by || []).length
@@ -1602,6 +1648,27 @@ class HeimaV3Panel extends LitElement {
       </div></article>`;
   }
 
+  _renderGroupFields(entry, saved) {
+    const fields = groupCommonFields(saved, this._edits);
+    if (!fields) return '';
+    const descriptor = (this._descriptors || []).find(item =>
+      item.reaction_descriptor_id === saved[0].definition.reaction_descriptor_id &&
+      item.version === saved[0].definition.reaction_descriptor_version);
+    return html`<section class="group-fields"><button @click=${() => {
+      this._openGroupKey = this._openGroupKey === entry.key ? null : entry.key;
+    }}>${this._t(this._openGroupKey === entry.key ? 'group.close_form' : 'group.edit_common')}</button>
+      ${this._openGroupKey === entry.key ? html`<div>${fields.map(field => {
+        const name = field.path.split('/').at(-1);
+        return html`<div>${field.different ? html`<span>${this._t('group.different_values')}</span>` : ''}
+          ${field.editableMemberIds.length
+            ? this._renderField(name, field.value, field.path, descriptor, field.different)
+            : html`<label>${this._t(`field.${name}`)}<input readonly
+              .value=${field.different ? '' : field.value ?? ''}></label>`}
+          ${field.readonlyMemberIds.length ? html`<p>${this._t('group.read_only_for',
+            {members: field.readonlyMemberIds.join(', ')})}</p>` : ''}</div>`;
+      })}</div>` : ''}</section>`;
+  }
+
   _renderAutomations(roles) {
     const isAdmin = roles.includes('administrator');
     const canConsent = roles.includes('resident') && this._session?.consent_authority;
@@ -1629,8 +1696,9 @@ class HeimaV3Panel extends LitElement {
             ${(() => {
               const saved = entry.members.map(member => (this._items?.reaction || []).find(item =>
                 item.object_id === member.reaction_id));
-              return saved.every(Boolean) && addMemberDraft(saved) ? html`<button
-                @click=${() => this._startGroupMember(entry)}>${this._t('group.add_member')}</button>` : '';
+              return saved.every(Boolean) ? html`${this._renderGroupFields(entry, saved)}
+                ${addMemberDraft(saved) ? html`<button
+                  @click=${() => this._startGroupMember(entry)}>${this._t('group.add_member')}</button>` : ''}` : '';
             })()}
             <label>${this._t('group.rename')}<input
               .value=${this._groupLabels[entry.key] ?? entry.label}
