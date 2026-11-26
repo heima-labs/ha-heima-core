@@ -5,6 +5,7 @@ from typing import cast
 
 from .house_avatar import AvatarState, Season
 from .reaction_presentation import render_reaction_name
+from .room_staging import presentation_name_key
 from .startup_runtime import PanelGovernanceSnapshot
 
 
@@ -68,6 +69,12 @@ def project_panel_governance(
         item: dict[str, object] = {
             "reaction_id": reaction_id,
             "display_name": name,
+            "group_label": raw.get("group_label"),
+            "group_key": presentation_name_key(
+                raw["group_label"], explicit=True, path="/group_label"
+            )
+            if raw.get("group_label") is not None
+            else None,
             "mode": modes[reaction_id],
         }
         if is_admin or (has_authority and state.household_consent is True):

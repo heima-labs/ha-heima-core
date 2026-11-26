@@ -20,7 +20,7 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — GRP-1 complete; GRP-2a next (2026-11-26)
+## Current slice — GRP-2a (2026-11-26)
 
 Planning HEAD `e201cb7b` changed from `3ec6aa0f` (wording only). Implementation
 base `b0640728` includes CA4-219 microtasks after signed FIX-D2-9 MT3 `089ef856`.
@@ -36,7 +36,7 @@ authority, consent and jobs, with empty impact. `replace` carries both and
 creates a configuration successor. L8 §6.1: group form expands to ordinary
 edits, immediate actions are one command per member.
 
-GRP-1 changed 15 tracked files: archive/restage and
+Signed GRP-1 `7a2412c6` changed 15 tracked files: archive/restage and
 Layer-8 codec, rename validation/diff, panel rename/new payload, tests,
 and CA4 reconciliation. Focused Reaction tests: 87 passed; focused
 compatibility/rename tests: 13 passed. Full gate: 5,942 passed, one skipped;
@@ -52,7 +52,16 @@ therefore changes that fence but creates no configuration generation and
 changes no authority, consent or jobs. Planning `e201cb7b` updates the
 CA4-219 review and backlog wording only; no code change needed.
 
-Open spec questions: none. Next: implement GRP-2a, then GRP-2b.
+Open spec questions: none. GRP-2a backend overview projects the catalog label
+and normalized comparison key for all roles that receive automations. The
+panel groups entries and preserves each member's state and actions; group
+metadata edits expand to ordinary renames, and group immediate actions issue
+one existing command per member with a per-member result dialog. Focused:
+85 Node tests, frontend build and 9 projection tests passed. Full gate:
+5,943 passed, one skipped; Ruff format/check, mypy (336 files), economy and
+diff passed. CA4-219 S10 has a Node partial-failure test (not read by the
+Python coverage checker). Backend projection is wiring; no mutmut run.
+Next: implement GRP-2b.
 No deployment is part of this slice.
 
 ## Relevant decisions and limits

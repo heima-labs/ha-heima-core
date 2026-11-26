@@ -15,6 +15,7 @@ import {setupStep, setupSections} from './setup.js';
 import {suggestionGroups, suggestionPayload, suggestionStaged, requiredDecision, actuatorBatchEdits,
   rederiveSuggestionId} from './suggestions.js';
 import {avatarImages, avatarAlt} from './avatar.js';
+import {reactionGroupEntries, groupRenameEdits} from './groups.js';
 
 const translations = {en, it};
 const panelBundleId = (typeof __HEIMA_PANEL_BUNDLE_ID__ === 'undefined'
@@ -44,6 +45,8 @@ class HeimaV3Panel extends LitElement {
     _suggestionSelection: {state: true},
     _selected: {state: true},
     _renameName: {state: true},
+    _renameGroup: {state: true},
+    _groupLabels: {state: true},
     _draft: {state: true},
     _errors: {state: true},
     _dataError: {state: true},
@@ -87,6 +90,8 @@ class HeimaV3Panel extends LitElement {
     this._reactionItems = [];
     this._selected = null;
     this._renameName = '';
+    this._renameGroup = '';
+    this._groupLabels = {};
     this._draft = null;
     this._errors = [];
     this._dataError = false;
@@ -259,10 +264,35 @@ class HeimaV3Panel extends LitElement {
     this._actionError = null;
   }
 
+  _prepareGroupAction(action, members) {
+    this._pendingAction = {action, members, commands: members.map(item =>
+      immediateCommand(action, item, null, null, null, crypto.randomUUID())), results: null};
+    this._actionError = null;
+  }
+
   async _confirmAction() {
-    if (!this._pendingAction || this._busyAction) return;
+    if (!this._pendingAction || this._pendingAction.results || this._busyAction) return;
     this._busyAction = true;
     this._actionError = null;
+    if (this._pendingAction.members) {
+      const pending = this._pendingAction;
+      const results = [];
+      for (let index = 0; index < pending.members.length; index += 1) {
+        const member = pending.members[index];
+        try {
+          const result = await this.hass.callWS(pending.commands[index]);
+          results.push({reaction_id: member.reaction_id, outcome: result.outcome,
+            code: (result.rejection_codes || []).join(', ')});
+        } catch (error) {
+          results.push({reaction_id: member.reaction_id, outcome: 'rejected',
+            code: error.code || 'action_failed'});
+        }
+      }
+      this._pendingAction = {...pending, results};
+      this._busyAction = false;
+      await this._loadPanelReads();
+      return;
+    }
     try {
       const result = await this.hass.callWS(this._pendingAction.command);
       if (result.outcome !== 'applied' && result.outcome !== 'idempotent_replay') {
@@ -327,6 +357,7 @@ class HeimaV3Panel extends LitElement {
         if (serial === this._loadSerial) {
           this._selected = result.object;
           this._renameName = result.object?.definition?.display_name ?? '';
+          this._renameGroup = result.object?.definition?.group_label ?? '';
         }
       }
     } catch {
@@ -732,6 +763,7 @@ class HeimaV3Panel extends LitElement {
   async _stageReactionRename() {
     if (this._address.type !== 'reaction' || !this._selected) return;
     const edit = reactionRenameEdit(this._selected, this._renameName);
+    edit.payload.group_label = this._renameGroup || null;
     const edits = putEdit(this._edits, edit);
     this._validationUnavailable = false;
     try {
@@ -743,6 +775,28 @@ class HeimaV3Panel extends LitElement {
       this._preview = null;
       this._operationId = null;
       this._changeError = null;
+      this.requestUpdate();
+    } catch { this._validationUnavailable = true; }
+  }
+
+  async _stageGroupRename(group) {
+    const saved = group.members.map(member => (this._items.reaction || []).find(item =>
+      item.object_id === member.reaction_id));
+    if (saved.some(item => !item)) return;
+    const editsToStage = groupRenameEdits(saved, this._groupLabels[group.key] ?? group.label);
+    let edits = this._edits;
+    try {
+      for (const edit of editsToStage) {
+        edits = putEdit(edits, edit);
+        const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit',
+          edit, change_set: changeSet(this._baseGeneration, edits)});
+        if (response.errors.length) { this._errors = response.errors; return; }
+      }
+      this._edits = edits;
+      this._preview = null;
+      this._operationId = null;
+      this._changeError = null;
+      this._errors = [];
       this.requestUpdate();
     } catch { this._validationUnavailable = true; }
   }
@@ -1349,7 +1403,7 @@ class HeimaV3Panel extends LitElement {
       <button @click=${() => this._loadObjects()}>${this._t('retry')}</button></div>`;
     return html`${this._renderSuggestions(section)}${kinds.map(kind => html`<section class="object-list">
       <h3>${this._t(`kind.${kind}`)}</h3>
-      ${(this._items[kind] || []).map(item => html`<button class="item"
+      ${(kind === 'reaction' ? [] : this._items[kind] || []).map(item => html`<button class="item"
         @click=${() => this._navigate(section, kind, item.object_id)}>${item.object_id}</button>`)}
       ${kind === 'reaction' ? this._descriptors.map(descriptor => html`<button
         ?disabled=${this._loadingData || this._baseGeneration === undefined}
@@ -1447,6 +1501,12 @@ class HeimaV3Panel extends LitElement {
             this._errors = [];
           }}>
           ${this._renderErrors('/display_name')}</label>
+        <label>${this._t('group.label')}
+          <input .value=${this._renameGroup} @input=${event => {
+            this._renameGroup = event.target.value;
+            this._errors = [];
+          }}>
+          ${this._renderErrors('/group_label')}</label>
         ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
         ${topErrors(this._errors, {display_name: this._renameName}, this._errorOwner()).map(error => this._renderError(error))}
         <button @click=${() => this._stageReactionRename()}>${this._t('stage_rename')}</button>` : ''}`;
@@ -1454,24 +1514,54 @@ class HeimaV3Panel extends LitElement {
       ${this._edits.length ? html`<p class="hint">${this._t('staged_count', {count: this._edits.length})}</p>` : ''}`;
   }
 
+  _renderAutomationCard(item, isAdmin, canConsent, grants) {
+    return html`<article class="auto">
+      <div class="hd"><span class="pill ${modeTone(item.mode)}">${this._t(`mode.${item.mode}`)}</span>
+        <strong>${item.display_name}</strong></div>
+      <div>${this._t(`why.${item.mode}`)}</div>
+      ${isAdmin ? html`<code class="tech">${item.reaction_id} · ${item.mode}</code>` : ''}
+      <div class="actions">
+      ${isAdmin ? html`<button @click=${() => this._navigate('automations', 'reaction', item.reaction_id)}>
+        ${this._t('open_related')}</button>` : ''}
+      ${isAdmin && canPromote(item) ? html`<button
+        @click=${() => this._prepareAction('promote', item)}>${this._t('promote')}</button>` : ''}
+      ${canConsent && canRevoke(item) && (!isAdmin || grants.some(grant =>
+        grant.reaction_id === item.reaction_id)) ? html`<button
+        @click=${() => this._prepareAction('revoke', item)}>${this._t('revoke_consent')}</button>` : ''}
+      </div></article>`;
+  }
+
   _renderAutomations(roles) {
     const isAdmin = roles.includes('administrator');
     const canConsent = roles.includes('resident') && this._session?.consent_authority;
     const grants = this._overview?.consent_authority?.current_grants || [];
     const items = this._overview?.automations || [];
+    const entries = reactionGroupEntries(items);
     return html`<section class="object-list"><h3>${this._t('automations')}</h3>
-      ${items.length ? html`<div class="cards">${items.map(item => html`<article class="auto">
-        <div class="hd"><span class="pill ${modeTone(item.mode)}">${this._t(`mode.${item.mode}`)}</span>
-          <strong>${item.display_name}</strong></div>
-        <div>${this._t(`why.${item.mode}`)}</div>
-        ${isAdmin ? html`<code class="tech">${item.reaction_id} · ${item.mode}</code>` : ''}
-        <div class="actions">
-        ${isAdmin && canPromote(item) ? html`<button
-          @click=${() => this._prepareAction('promote', item)}>${this._t('promote')}</button>` : ''}
-        ${canConsent && canRevoke(item) && (!isAdmin || grants.some(grant =>
-          grant.reaction_id === item.reaction_id)) ? html`<button
-          @click=${() => this._prepareAction('revoke', item)}>${this._t('revoke_consent')}</button>` : ''}
-        </div></article>`)}</div>` : html`<p class="hint">${this._t('no_automations')}</p>`}
+      ${items.length ? html`<div class="cards">${entries.map(entry => entry.key === null
+        ? this._renderAutomationCard(entry.members[0], isAdmin, canConsent, grants)
+        : html`<article class="auto"><details><summary><strong>${entry.label}</strong>
+            <span>${this._t('group.member_count', {count: entry.members.length})}</span></summary>
+            <div class="cards">${entry.members.map(item =>
+              this._renderAutomationCard(item, isAdmin, canConsent, grants))}</div>
+          </details><div class="actions">
+            ${isAdmin && entry.members.some(canPromote) ? html`<button
+              @click=${() => this._prepareGroupAction('promote', entry.members)}>
+              ${this._t('group.promote_all')}</button>` : ''}
+            ${canConsent && entry.members.some(item => canRevoke(item) && (!isAdmin ||
+              grants.some(grant => grant.reaction_id === item.reaction_id))) ? html`<button
+              @click=${() => this._prepareGroupAction('revoke', entry.members)}>
+              ${this._t('group.revoke_all')}</button>` : ''}
+          </div>${isAdmin && this._address.section === 'automations' ? html`
+            <label>${this._t('group.rename')}<input
+              .value=${this._groupLabels[entry.key] ?? entry.label}
+              @input=${event => { this._groupLabels = {...this._groupLabels,
+                [entry.key]: event.target.value}; }}></label>
+            <button @click=${() => this._stageGroupRename(entry)}>${this._t('stage_rename')}</button>` : ''}
+          ${this._errors.filter(error => entry.members.some(member =>
+            member.reaction_id === error.object_id)).map(error => html`<p role="alert">
+              ${this._errorObject(error)} ${this._errorText(error)}</p>`)}</article>`)}</div>`
+        : html`<p class="hint">${this._t('no_automations')}</p>`}
     </section>`;
   }
 
@@ -1524,14 +1614,20 @@ class HeimaV3Panel extends LitElement {
     return html`<div class="dialog-backdrop"><section class="action-dialog" role="dialog"
       aria-modal="true" aria-label=${this._t('confirm_action')}>
       <h2>${this._t(`action.${pending.action}`)}</h2>
-      <p>${this._t(`consequence.${pending.action}`,
-        {name: pending.item?.display_name || ''})}</p>
+      ${pending.members ? html`<ul>${pending.members.map(member => html`<li>
+        <strong>${member.display_name}</strong>:
+        ${this._t(`consequence.${pending.action}`, {name: member.display_name})}
+        ${pending.results ? html`<span role="status">${this._t('group.action_result',
+          {result: pending.results.find(result => result.reaction_id === member.reaction_id)?.outcome,
+            code: pending.results.find(result => result.reaction_id === member.reaction_id)?.code || ''})}</span>` : ''}
+      </li>`)}</ul>` : html`<p>${this._t(`consequence.${pending.action}`,
+        {name: pending.item?.display_name || ''})}</p>`}
       ${this._actionError ? html`<p role="alert">${this._t('action_rejected',
         {code: this._actionError})}</p>` : ''}
       <div class="actions"><button ?disabled=${this._busyAction} @click=${() => { this._pendingAction = null; }}>
         ${this._t('cancel')}</button>
-      <button class="primary" ?disabled=${this._busyAction} @click=${() => this._confirmAction()}>
-        ${this._t('confirm_action')}</button></div>
+      ${pending.results ? '' : html`<button class="primary" ?disabled=${this._busyAction}
+        @click=${() => this._confirmAction()}>${this._t('confirm_action')}</button>`}</div>
     </section></div>`;
   }
 

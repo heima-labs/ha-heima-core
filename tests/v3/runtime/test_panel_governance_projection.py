@@ -67,6 +67,20 @@ def _snapshot(
     return PanelGovernanceSnapshot(active, heads, modes, "authority-1", authority_ids)
 
 
+@pytest.mark.spec("CA4-219/S4")
+def test_overview_exposes_catalog_group_label_and_backend_comparison_key():
+    snapshot = _snapshot(two=True)
+    archive = json.loads(snapshot.active.records[3].definition_bytes)
+    archive["definitions"][0]["group_label"] = " Café "
+    archive["definitions"][1]["group_label"] = "CAFE\u0301"
+    snapshot.active.records[3].definition_bytes = json.dumps(archive).encode()
+    overview, _ = project_panel_governance(
+        snapshot, ha_user_id="resident-1", is_admin=False, locale="en"
+    )
+    assert [item["group_label"] for item in overview["automations"]] == [" Café ", "CAFE\u0301"]
+    assert [item["group_key"] for item in overview["automations"]] == ["café", "café"]
+
+
 @pytest.mark.spec("CA4-190/S1")
 @pytest.mark.spec("CA4-190/S3")
 @pytest.mark.spec("CA4-190/S5")
@@ -92,6 +106,8 @@ def test_admin_gets_exact_promotion_heads_and_authority_staging_base():
         {
             "reaction_id": "living_lights",
             "display_name": "Living lights",
+            "group_label": None,
+            "group_key": None,
             "mode": "notification_only",
             "configuration_generation_id": "generation-1",
             "authority_transition_id": None,
