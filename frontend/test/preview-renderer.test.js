@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+globalThis.HTMLElement = class {};
+globalThis.window = {location: {href: 'http://localhost/'}};
+globalThis.customElements = {define: (_name, component) => { globalThis.HeimaPanel = component; }};
+await import('../src/panel.js');
+
+function textOf(value) {
+  if (Array.isArray(value)) return value.map(textOf).join(' ');
+  if (value?.strings && value?.values) return value.values.map(textOf).join(' ');
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+}
+
+test('empty replace preview states that no field changes', () => {
+  const panel = Object.create(globalThis.HeimaPanel.prototype);
+  panel.hass = {locale: {language: 'en'}};
+  panel._edits = [{operation: 'replace', object_kind: 'sensor', object_id: 'presenza_cucina'}];
+  panel._conflicts = [];
+  panel._preview = {changes: [{operation: 'replace', object_kind: 'sensor',
+    object_id: 'presenza_cucina', fields: []}], impact: {entries: []}, errors: []};
+  const rendered = textOf(panel._renderChanges());
+  assert.match(rendered, /Sensor presenza_cucina.*Replace.*No field changes\./);
+  panel.hass.locale.language = 'it';
+  assert.match(textOf(panel._renderChanges()), /Nessun campo cambia\./);
+});

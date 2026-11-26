@@ -713,6 +713,7 @@ var G = {
   preview_changes: "Preview",
   apply_changes: "Apply changes",
   what_changes: "What changes",
+  preview_no_field_change: "No field changes.",
   house_effects: "Effects on the house",
   blocking_errors: "Blocking errors",
   no_effects: "No other parts of the house are affected.",
@@ -1188,6 +1189,7 @@ var et = {
   preview_changes: "Anteprima",
   apply_changes: "Applica modifiche",
   what_changes: "Cosa cambia",
+  preview_no_field_change: "Nessun campo cambia.",
   house_effects: "Effetti sul resto della casa",
   blocking_errors: "Errori bloccanti",
   no_effects: "Nessun'altra parte della casa \xE8 coinvolta.",
@@ -2120,7 +2122,7 @@ function zt(n, e) {
 }
 
 // frontend/src/panel.js
-var Xt = { en: G, it: et }, De = "HEIMA_BUNDLE_ID:10490078e6bee311".slice(16), Rt = {
+var Xt = { en: G, it: et }, De = "HEIMA_BUNDLE_ID:aad7982ff100bd47".slice(16), Rt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -2829,8 +2831,8 @@ var Xt = { en: G, it: et }, De = "HEIMA_BUNDLE_ID:10490078e6bee311".slice(16), R
         <section><h3>${this._t("what_changes")}</h3>
           ${(e.changes || []).map((t) => l`<article><strong>${this._t(`kind.${t.object_kind}`)} ${t.object_id}</strong>
             <span>${this._t(`operation.${t.operation}`)}</span>
-            <ul>${t.fields.map((i) => l`<li>${i.field_path}:
-              ${JSON.stringify(i.old)} → ${JSON.stringify(i.new)}</li>`)}</ul>
+            ${t.operation === "replace" && !t.fields.length ? l`<p>${this._t("preview_no_field_change")}</p>` : l`<ul>${t.fields.map((i) => l`<li>${i.field_path}:
+                ${JSON.stringify(i.old)} → ${JSON.stringify(i.new)}</li>`)}</ul>`}
             ${t.object_kind === "reaction" && t.operation === "replace" ? l`<p>${this._t("reaction_adopted_trial", { id: t.object_id })}</p>` : ""}
           </article>`)}</section>
         <section><h3>${this._t("house_effects")}</h3>

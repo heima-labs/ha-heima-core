@@ -226,6 +226,7 @@
   "preview_changes": "Preview",
   "apply_changes": "Apply changes",
   "what_changes": "What changes",
+  "preview_no_field_change": "No field changes.",
   "house_effects": "Effects on the house",
   "blocking_errors": "Blocking errors",
   "no_effects": "No other parts of the house are affected.",

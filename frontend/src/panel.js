@@ -899,8 +899,10 @@ class HeimaV3Panel extends LitElement {
         <section><h3>${this._t('what_changes')}</h3>
           ${(preview.changes || []).map(change => html`<article><strong>${this._t(`kind.${change.object_kind}`)} ${change.object_id}</strong>
             <span>${this._t(`operation.${change.operation}`)}</span>
-            <ul>${change.fields.map(field => html`<li>${field.field_path}:
-              ${JSON.stringify(field.old)} → ${JSON.stringify(field.new)}</li>`)}</ul>
+            ${change.operation === 'replace' && !change.fields.length
+              ? html`<p>${this._t('preview_no_field_change')}</p>`
+              : html`<ul>${change.fields.map(field => html`<li>${field.field_path}:
+                ${JSON.stringify(field.old)} → ${JSON.stringify(field.new)}</li>`)}</ul>`}
             ${change.object_kind === 'reaction' && change.operation === 'replace'
               ? html`<p>${this._t('reaction_adopted_trial', {id: change.object_id})}</p>` : ''}
           </article>`)}</section>

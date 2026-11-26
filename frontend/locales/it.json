@@ -226,6 +226,7 @@
   "preview_changes": "Anteprima",
   "apply_changes": "Applica modifiche",
   "what_changes": "Cosa cambia",
+  "preview_no_field_change": "Nessun campo cambia.",
   "house_effects": "Effetti sul resto della casa",
   "blocking_errors": "Errori bloccanti",
   "no_effects": "Nessun'altra parte della casa è coinvolta.",

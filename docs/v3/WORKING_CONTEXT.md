@@ -20,26 +20,28 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-D2-4 complete (2026-11-26)
+## Current slice — Post-D2 fixes complete (2026-11-26)
 
-Planning HEAD remains `bd040663`. FIX-D2-2 signed commit `85f6e628`.
-FIX-D2-4 adds registry-derived `suggestible` to the detached entity snapshot
-and filters automated entity suggestions. Explicit template prefill still
-receives hidden entities. Changed: snapshot adapter/runtime, suggestion
-generator and focused pytest. Preserve unrelated untracked `audit.json`,
+Planning HEAD remains `bd040663`. Signed commits in requested order:
+FIX-D2-2 `85f6e628`, FIX-D2-4 `6bd2fbf9`, FIX-D2-8 (this commit).
+FIX-D2-8 adds localized `preview_no_field_change` for an empty `replace`
+field diff. Changed: panel source, en/it translations, Node renderer test,
+built panel and build record. Preserve unrelated untracked `audit.json`,
 `audit_home.json` and `docs/assets/heima-avatar-kit/`.
 
-Focused pytest: 27 passed. Full V3 gate: 5,933 passed, one skipped; Ruff
-format/check, mypy (336 files), economy, diff check and CA4-218 coverage passed.
-Mutmut not applicable. No live lab or deployment.
+Focused Node: 1 passed; `npm test`: 80 passed; `npm run build` passed.
+Full V3 gate: 5,933 passed, one skipped; Ruff format/check, mypy (336 files),
+economy and diff check passed. No CA4 coverage id applies. Mutmut not
+applicable. No live lab or deployment.
 
 Spec digest: L8 §6.3 preview "what changes" (CA4-181) lists field-level
-old/new values. FIX-D2-8 requires a localized message for a `replace` with
-an empty field list; no backend contract changes.
+old/new values. The panel now says when a `replace` has no field changes.
+L8 §6.5 CA4-217 summaries and CA4-218 eligibility are implemented in their
+focused signed commits.
 
-Open spec questions: none. Exact next action: FIX-D2-8 — render
-`preview_no_field_change` for an empty `replace` field list, add en/it text
-and Node regression, run `npm test` and build, then signed commit.
+Open spec questions: none. Exact next action: no Post-D2 fix remains. The
+separate D2 deployment flow starts only on developer authorization, with a
+fresh home-copy restart test before deployment.
 
 ## Relevant decisions and limits
 
