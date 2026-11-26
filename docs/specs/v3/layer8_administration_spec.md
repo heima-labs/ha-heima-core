@@ -313,7 +313,8 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
     `group_label`; renaming the group is one `rename` per member;
   - a learner-origin member can join or leave a group (metadata only) and its configuration fields
     stay read-only;
-  - a group immediate action (promotion, disablement) is one confirmation dialog that
+  - a group immediate action (promotion, disablement or household consent revocation, Layer 5
+    §4.2 commands 4, 6 and 5) is one confirmation dialog that
     lists every member and its consequence, then one immediate command per member for which the
     panel offers that action on its own; the other members are listed as not applicable and get no
     command. Each command succeeds or fails on its own, and the dialog reports each result.
