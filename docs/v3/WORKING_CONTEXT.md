@@ -20,28 +20,28 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — Post-D2 fixes complete (2026-11-26)
+## Current slice — FIX-D2-9 MT1 (2026-11-26)
 
-Planning HEAD remains `bd040663`. Signed commits in requested order:
-FIX-D2-2 `85f6e628`, FIX-D2-4 `6bd2fbf9`, FIX-D2-8 (this commit).
-FIX-D2-8 adds localized `preview_no_field_change` for an empty `replace`
-field diff. Changed: panel source, en/it translations, Node renderer test,
-built panel and build record. Preserve unrelated untracked `audit.json`,
-`audit_home.json` and `docs/assets/heima-avatar-kit/`.
+Planning HEAD `bd040663` unchanged. MT1 changes
+`runtime/fusion_cycle.py` and `test_fusion_cycle.py`: an old-generation
+deadline for a removed rule returns empty before rule lookup. A missing rule
+in the current generation still raises. The regression failed on the old code
+with the reported `ValueError`, then passed after the fix. Unrelated untracked
+`audit.json`, `audit_home.json` and `docs/assets/heima-avatar-kit/` remain.
 
-Focused Node: 1 passed; `npm test`: 80 passed; `npm run build` passed.
-Full V3 gate: 5,933 passed, one skipped; Ruff format/check, mypy (336 files),
-economy and diff check passed. No CA4 coverage id applies. Mutmut not
-applicable. No live lab or deployment.
+The final full gate passed: 5,934 tests, one skipped; Ruff format/check, mypy
+(336 files), economy and diff passed. An earlier full gate had two unrelated
+intermittent active-cycle failures. Mutation baseline on the whole suite
+repeatedly failed in an unrelated restart test; with selection limited to
+`test_fusion_cycle.py`, both changed-decision mutants were killed.
 
-Spec digest: L8 §6.3 preview "what changes" (CA4-181) lists field-level
-old/new values. The panel now says when a `replace` has no field changes.
-L8 §6.5 CA4-217 summaries and CA4-218 eligibility are implemented in their
-focused signed commits.
+Spec digest: L2 §5.2: dwell `AtJob` evaluation checks generation and token;
+a stale callback cannot write a withdrawn value. `AtJobScheduler` cancellation
+cannot retract an already delivered callback; the owner checks activation.
 
-Open spec questions: none. Exact next action: no Post-D2 fix remains. The
-separate D2 deployment flow starts only on developer authorization, with a
-fresh home-copy restart test before deployment.
+Open spec questions: none. Next: MT2 scheduler/cutover interleaving, then
+MT3 named flaky tests. No
+deployment is part of this slice.
 
 ## Relevant decisions and limits
 

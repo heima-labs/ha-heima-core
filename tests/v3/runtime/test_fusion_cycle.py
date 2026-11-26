@@ -467,6 +467,21 @@ def test_targeted_callback_excludes_independent_rule_and_old_generation():
     assert states.current(state_identity_key("fusion.c", WHERE)).fact.value is True
 
 
+def test_removed_rule_deadline_from_old_generation_is_ignored():
+    owner, states, cycle, timer, forwarded, deadlines, fixed = _setup()
+    stale = FusionDeadline("dwell", 5.0, 1, "old-generation")
+
+    assert _run(owner, cycle, callback=stale, fusion_id="removed-rule").transitions == ()
+    assert _run(owner, cycle).transitions
+    with pytest.raises(ValueError, match="staged rule and deadline"):
+        _run(
+            owner,
+            cycle,
+            callback=replace(stale, generation_id="g"),
+            fusion_id="removed-rule",
+        )
+
+
 def test_dag_requires_frozen_intake_barrier_and_same_cycle_clock():
     owner, states, cycle, timer, forwarded, deadlines, fixed = _setup(capture=False)
     with pytest.raises(RuntimeError, match="captured intake barrier"):

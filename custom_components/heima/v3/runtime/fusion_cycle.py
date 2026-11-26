@@ -151,10 +151,10 @@ class FusionCycleOwner:
             order = self._candidate.evaluation_order
         else:
             assert fusion_id is not None
-            if type(callback) is not FusionDeadline or fusion_id not in self._candidate.by_id:
-                raise ValueError("Targeted Fusion callback needs a staged rule and deadline")
             if callback.generation_id != generation_id:
                 return FusionCycleResult((), (), ())
+            if fusion_id not in self._candidate.by_id:
+                raise ValueError("Targeted Fusion callback needs a staged rule and deadline")
             state = self._runtime.get(fusion_id, FusionStabilityState(generation_id))
             if not callback_matches(state, callback.token, callback.generation_id):
                 return FusionCycleResult((), (), ())
