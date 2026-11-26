@@ -20,27 +20,27 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-D2-9 MT1 (2026-11-26)
+## Current slice — FIX-D2-9 MT2 (2026-11-26)
 
-Planning HEAD `bd040663` unchanged. MT1 changes
-`runtime/fusion_cycle.py` and `test_fusion_cycle.py`: an old-generation
-deadline for a removed rule returns empty before rule lookup. A missing rule
-in the current generation still raises. The regression failed on the old code
-with the reported `ValueError`, then passed after the fix. Unrelated untracked
+Planning HEAD `bd040663` unchanged. Signed MT1 commit `557b8228` makes an
+old-generation deadline for a removed rule return empty before rule lookup.
+MT2 adds an adapter test in `test_active_cycle.py` that delivers an old callback
+after composition swap and checks the cycle is not blocked. The existing test
+also covers a deadline popped by the drain before the swap. The scheduler
+token check prevents canceled queued handles from delivering; an already
+handed-off callback still needs the owner's generation check. Unrelated untracked
 `audit.json`, `audit_home.json` and `docs/assets/heima-avatar-kit/` remain.
 
-The final full gate passed: 5,934 tests, one skipped; Ruff format/check, mypy
-(336 files), economy and diff passed. An earlier full gate had two unrelated
-intermittent active-cycle failures. Mutation baseline on the whole suite
-repeatedly failed in an unrelated restart test; with selection limited to
-`test_fusion_cycle.py`, both changed-decision mutants were killed.
+MT1 and MT2 full gates each passed: 5,934 tests, one skipped; Ruff
+format/check, mypy (336 files), economy and diff passed. MT1 mutation: two
+changed-decision mutants killed with focused Fusion test selection. MT2 focused
+adapter test: one passed; mutmut does not apply to a test-only change.
 
 Spec digest: L2 §5.2: dwell `AtJob` evaluation checks generation and token;
 a stale callback cannot write a withdrawn value. `AtJobScheduler` cancellation
 cannot retract an already delivered callback; the owner checks activation.
 
-Open spec questions: none. Next: MT2 scheduler/cutover interleaving, then
-MT3 named flaky tests. No
+Open spec questions: none. Next: MT3 named flaky tests. No
 deployment is part of this slice.
 
 ## Relevant decisions and limits

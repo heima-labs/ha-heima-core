@@ -1312,6 +1312,7 @@ async def test_queued_deadline_popped_before_swap_is_not_delivered(tmp_path, mon
         control=NoBusControlIngress(),
     )
     delivered = []
+    original_run_once = owner.run_once
 
     async def observed_run_once(*, deadline=None):
         delivered.append(deadline)
@@ -1330,6 +1331,13 @@ async def test_queued_deadline_popped_before_swap_is_not_delivered(tmp_path, mon
         assert owner._preview is successor
         assert delivered[0] is None
         assert not owner._blocked
+        monkeypatch.setattr(owner, "run_once", original_run_once)
+        owner._request_deadline(
+            "old", FusionDeadline("dwell", 1.0, 1, first.producers.manifest.composed_generation_id)
+        )
+        await owner._task
+        assert not owner._blocked
+        assert not owner._deadlines
     finally:
         if owner._write_lock.locked():
             owner._write_lock.release()
