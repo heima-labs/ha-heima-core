@@ -2319,11 +2319,12 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
 
 
 @pytest.mark.asyncio
-async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp_path):
+async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     states = _states()
-    states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
+    wall = datetime.now(UTC)
+    states.get("binary_sensor.motion").last_reported = wall
     preview = stage_change_set_preview(
         stage_first_start_change_set(_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
@@ -2337,6 +2338,10 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
     )
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
+    sample = [ClockSample(format_instant(wall), 0)]
+    monkeypatch.setattr(owner._clock._source, "sample", lambda: sample[0])
+    # The generated Room vacancy dwell is unrelated to queue overflow ordering.
+    monkeypatch.setattr(owner._fusion, "_on_deadline", lambda _id, _deadline: None)
     owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
     try:
         await owner.run_once()
@@ -2353,6 +2358,7 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
         assert marker_count == (0,)
         assert all(entry.outcome == "accounted" for entry in owner._accounting.ranges())
         owner._queue.publish_capacity(32 * 1024 * 1024)
+        sample[0] = ClockSample(format_instant(wall + timedelta(seconds=1)), 1_000_000_000)
         await owner.run_once()
         with connect(path) as connection:
             assert connection.execute(
@@ -2369,6 +2375,7 @@ async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp
                 "FROM global_queue_loss_closures_v1"
             ).fetchone() == (2, 2, 15)
         owner._queue.publish_capacity(GLOBAL_LOSS_RESERVE_BYTES)
+        sample[0] = ClockSample(format_instant(wall + timedelta(seconds=2)), 2_000_000_000)
         await owner.run_once()
         with connect(path) as connection:
             assert connection.execute(
@@ -3114,6 +3121,8 @@ async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, mon
     hass = SimpleNamespace(states=states, loop=asyncio.get_running_loop(), is_running=True)
     owner = HAActiveCycle(hass, runtime, runtime.active_composition, control=NoBusControlIngress())
     first = datetime.now(UTC)
+    # The generated Room vacancy dwell must not start a parallel drain during this retry test.
+    monkeypatch.setattr(owner._fusion, "_on_deadline", lambda _id, _deadline: None)
     shifted = first + timedelta(seconds=10)
     samples = iter(
         (
@@ -3126,17 +3135,18 @@ async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, mon
     monkeypatch.setattr(owner._clock._source, "sample", lambda: next(samples))
     original = ClockGapBoundaryWrite.__call__
     calls = 0
+    failed_calls = {1, 2}
 
-    def fail_twice(self, connection):
+    def fail_selected_boundaries(self, connection):
         nonlocal calls
         calls += 1
-        if calls <= 2:
+        if calls in failed_calls:
             raise RuntimeError("clock boundary write failed")
         return original(self, connection)
 
     try:
         await owner.run_once()
-        monkeypatch.setattr(ClockGapBoundaryWrite, "__call__", fail_twice)
+        monkeypatch.setattr(ClockGapBoundaryWrite, "__call__", fail_selected_boundaries)
         await owner.run_once()
         assert owner._pending_write is not None
         assert owner._gap_retry_failed
@@ -3169,6 +3179,7 @@ async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, mon
             "sample",
             lambda: ClockSample(format_instant(later), 2_000_000_000),
         )
+        failed_calls.add(calls + 1)
         await owner.run_once()
         assert owner._pending_write is not None
         with connect(path) as connection:

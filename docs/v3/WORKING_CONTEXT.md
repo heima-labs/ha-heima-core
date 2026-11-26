@@ -20,28 +20,31 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-D2-9 MT2 (2026-11-26)
+## Current slice — FIX-D2-9 MT3 (2026-11-26)
 
-Planning HEAD `bd040663` unchanged. Signed MT1 commit `557b8228` makes an
-old-generation deadline for a removed rule return empty before rule lookup.
-MT2 adds an adapter test in `test_active_cycle.py` that delivers an old callback
-after composition swap and checks the cycle is not blocked. The existing test
-also covers a deadline popped by the drain before the swap. The scheduler
-token check prevents canceled queued handles from delivering; an already
-handed-off callback still needs the owner's generation check. Unrelated untracked
-`audit.json`, `audit_home.json` and `docs/assets/heima-avatar-kit/` remain.
+Planning HEAD `bd040663` unchanged. Signed MT1 `557b8228` fixes the stale
+generation check; signed MT2 `65816328` covers late callback handoff after
+swap. MT3 changes only the two named tests in `test_active_cycle.py`: fixed
+paired clock samples for overflow, explicit final boundary write failure for
+clock retry, and suppression of an unrelated generated Room dwell callback
+that otherwise starts a parallel drain. No production defect or spec gap was
+found in MT3. Unrelated untracked `audit.json`, `audit_home.json` and
+`docs/assets/heima-avatar-kit/` remain.
 
 MT1 and MT2 full gates each passed: 5,934 tests, one skipped; Ruff
 format/check, mypy (336 files), economy and diff passed. MT1 mutation: two
-changed-decision mutants killed with focused Fusion test selection. MT2 focused
-adapter test: one passed; mutmut does not apply to a test-only change.
+changed-decision mutants killed with focused Fusion test selection. MT3 both
+focused tests passed, then each passed 50 consecutive pytest processes.
+MT3 full gate passed: 5,934 tests, one skipped; Ruff format/check, mypy
+(336 files), economy and diff passed. Mutmut does not apply to MT2/MT3
+test-only changes.
 
 Spec digest: L2 §5.2: dwell `AtJob` evaluation checks generation and token;
 a stale callback cannot write a withdrawn value. `AtJobScheduler` cancellation
 cannot retract an already delivered callback; the owner checks activation.
 
-Open spec questions: none. Next: MT3 named flaky tests. No
-deployment is part of this slice.
+Open spec questions: none. Next: signed MT3 commit, then end this session.
+No deployment is part of this slice.
 
 ## Relevant decisions and limits
 
