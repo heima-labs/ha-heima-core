@@ -31,6 +31,8 @@ CA4-216 adds form label keys and reference choices to Layer 8 §6.6/§12 and nee
 CA4-217 adds the suggestion card summary to Layer 8 §6.5 and needs no map change;
 CA4-218 adds entity eligibility to Layer 8 §6.5 suggestions and needs no map change;
 CA4-219 adds Reaction group catalog metadata to Layer 5 §4.2 and group editing to Layer 8 §6.1
+and needs no map change;
+CA4-209 adds producer requirements to Layer 8 §6.5/§6.6 and requirement sources to Layer 2 §3.4
 and needs no map change).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or

@@ -1133,10 +1133,12 @@ humidity, pressure, carbon dioxide, illuminance, irradiance, PM2.5, wind, or pre
 prefill the binding and source-shape expectation, but the admin still assigns the indoor/outdoor and
 room/exterior meaning and accepts the registration. `review_required` covers readings for which HA's
 metadata does not determine Heima semantics: window/contact and cover state, weather and climate
-attributes, AQI, and existing HA binary/threshold helpers. A weather entity yields one candidate per
-usable attribute through `AttributeReadBinding`, never one opaque "weather sensor". For a helper,
-Heima preserves HA's established threshold logic and offers its output only as a guard source; it does
-not recreate the threshold from raw measurements.
+attributes, AQI, and existing HA binary/threshold helpers. Apart from occupancy evidence, these
+yield no entity suggestion: they are offered only as sources of a consumer's requirement (below,
+"Requirement sources", and Layer 8 §6.6 "Producer fields", CA4-209). A weather entity is read per
+attribute through `AttributeReadBinding`, never as one opaque "weather sensor". For a helper,
+Heima preserves HA's established threshold logic and uses its output only where a requirement asks
+for a boolean; it does not recreate the threshold from raw measurements.
 
 **Occupancy evidence candidates (CA4-196).** A `binary_sensor` whose device class is `motion`,
 `occupancy` or `presence` yields one `review_required` candidate with `suggested_slot`
@@ -1168,8 +1170,49 @@ evidence uses:
 `<slot>` is the candidate slot's canonical token (`temperature`, `relative_humidity`,
 `absolute_humidity`, `pressure`, `carbon_dioxide`, `illuminance`, `irradiance`, `pm25`, `wind`,
 `precipitation`). Both ids remain editable before apply; they are prefill, not a rule on
-administrator-authored Sensors. The prefill of the other `review_required` candidates (window/contact
-and cover state, weather and climate attributes, AQI, HA helpers) is not decided yet (CA4-209).
+administrator-authored Sensors.
+
+**Requirement sources (CA4-209).** A consumer's `ProducerRequirement` (Layer 8 §6.6) lists the HA
+entities that can produce it, and prefills the `Sensor` created from one:
+
+- **Numeric state.** A `sensor` entity whose device class, state class and unit match the
+  requirement's slot by the candidate-slot rule above, with the same prefill (binding, source-shape
+  expectation, `numeric_interpretation`, `unit_contract`; ids by the slot prefill rule when the
+  requirement fixes no `fact_type`).
+- **Boolean state.** An entity whose state is `on`/`off`: a `binary_sensor` (restricted to the
+  requirement's `device_classes` when it names some), an `input_boolean` or a `schedule`. The
+  prefill is a `StateReadBinding` with a `MappingInterpretation` mapping `on` to `True` and `off` to
+  `False`; any other state yields `available=False`.
+- **Categorical state.** An entity of a domain whose state vocabulary is closed in HA and mapped by
+  the core onto the requirement's vocabulary: `alarm_control_panel` for `security.alarm_mode`,
+  `lock` for `security.lock` (§2.10), and the HVAC mode of a `climate` entity for
+  `observed_hvac_mode`. The prefill is the complete mapping (§2.10).
+- **Attribute rows.** A closed core table, versioned like the channel catalog (§6.1), names each HA
+  state attribute that can produce a requirement, after HA's entity contracts: the attribute, the
+  slot (a candidate-slot token above, or a Layer 3 slot where no token exists), and where the unit
+  comes from. A row prefills an `AttributeReadBinding`, the unit contract, and the ids by the slot
+  prefill rule once the location is chosen. The Initial-V3 rows are:
+
+  | Domain | Attribute | Slot | Unit |
+  |---|---|---|---|
+  | `weather` | `temperature` | `temperature` | attribute `temperature_unit` |
+  | `weather` | `humidity` | `relative_humidity` | `%` |
+  | `weather` | `pressure` | `pressure` | attribute `pressure_unit` |
+  | `weather` | `wind_speed` | `wind` | attribute `wind_speed_unit` |
+  | `climate` | `current_temperature` | `temperature` | attribute `temperature_unit` |
+  | `climate` | `current_humidity` | `relative_humidity` | `%` |
+  | `climate` | `hvac_action` | `actual_hvac_action` | categorical, HA's eight `hvac_action` values |
+  | `climate` | `temperature` | `observed_hvac_target` | attribute `temperature_unit` |
+  | `cover` | `current_position` | `observed_cover_position` | `%`, 0 closed to 100 open |
+
+  A missing attribute yields `available=False` (§3.1). A weather entity has no current
+  precipitation attribute (HA exposes precipitation only in forecasts), so it has no
+  `precipitation` row. Attributes without a consumer (gust, bearing, dew point, apparent
+  temperature, cloud coverage, UV index, visibility, ozone) have no row; a row is added, in a core
+  revision, with the first consumer that needs it.
+
+Every location, opening relation and threshold stays an administrator decision, as for discovery
+candidates. AQI has no source rule until a requirement states its scale (see the AQI rule below).
 
 Discovery must never infer indoor versus outdoor placement, an opening relationship, comfort or
 safety thresholds, security/privacy meaning, occupancy meaning, an acceptable outdoor-air condition,

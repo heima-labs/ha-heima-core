@@ -6405,11 +6405,13 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 #### CA4-209 — Prefill of review_required discovery candidates other than occupancy evidence
 
-**Status:** TODO. **Severity:** P3, those entities are registered by hand until decided. **Origin:** D2 planning, 2026-11-24 (developer decision 2A: out of block D2). **References:** [Layer 2 §3.4](specs/v3/layer2_registries_spec.md), [Layer 8 §6.5, §6.6](specs/v3/layer8_administration_spec.md).
+**Status:** DONE (2026-11-26; specification readiness). **Severity:** P3, those entities are registered by hand until decided. **Origin:** D2 planning, 2026-11-24 (developer decision 2A: out of block D2). **References:** [Layer 2 §3.4](specs/v3/layer2_registries_spec.md), [review](specs/v3/reviews/CA4-209.md), [Layer 8 §6.5, §6.6](specs/v3/layer8_administration_spec.md).
 
 **Problem.** Layer 2 §3.4 lists `review_required` candidates (window/contact and cover state, weather and climate attributes via `AttributeReadBinding`, AQI, HA binary/threshold helpers) and Layer 8 §6.5 shows them as suggestions, but nothing decides what they prefill beyond the binding: `fact_type`, interpretation, `related_opening_id`, AQI scale, the helper-as-guard-source rule, and which decisions are mandatory.
 
 **Scope to analyze (not decided).** One prefill rule per kind, reusing the CA4-208 id derivation where it fits; the presentation of each semantic decision (Layer 8 §6.6); whether a weather entity yields one candidate per usable attribute as §3.4 states.
+
+**Approved resolution (2026-11-26).** Consumer first: a requirement exists only for a consumer configured or in the open change set (A). Its `state_producer` field carries a `ProducerRequirement` (Layer 8 §6.6, field names of `ExtensionInputSlot`); the field lists compatible producers and offers "Create from an HA entity", and open change-set staging errors show a `producer_requirement` suggestion, which generalizes `extension_requirement` (C). A requirement with a Fusion creates input and Fusion in one flow, thresholds never prefilled; this supersedes CA4-192 D4 (A). Layer 2 §3.4 "Requirement sources": numeric, boolean and categorical state rules and a closed core table of HA attribute rows (weather, climate, cover); helpers and attributes are never entity suggestions; eligible entities by default with "show all". No V3 runtime test ran.
 
 #### CA4-208 — Environmental discovery prefill had no fact type or Sensor id
 

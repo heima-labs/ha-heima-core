@@ -518,19 +518,19 @@ an accepted one into an ordinary edit. The sources form a closed list:
 | A `Sensor` from an `EnvironmentalDiscoveryCandidate` (`auto_compatible` or `review_required`, including occupancy evidence, CA4-196) | Layer 2 §3.4 | Devices, under the room of its suggested location |
 | Another role of a registered device: an unregistered entity with the same HA `device_id` that yields no `actuator_entity` or `discovery_entity` suggestion; it prefills a `Sensor` with only the binding and `device_id` (CA4-211) | Layer 2 §3 (`device_id`), §6.1 | Devices, on that device |
 | An `Actuator` for an HA entity that matches a channel catalog row and is no Actuator yet (CA4-197) | Layer 2 §6.1 | Devices, under the room of its area |
-| A `Sensor` for an extension input key that no registered producer provides | Layer 7 §4 | Extensions, on that instance |
+| A `Sensor`, and a Fusion rule when the requirement names one, for a consumer input that no registered producer provides in the open change set: an extension slot, a Reaction guard binding or descriptor input, a learner slot or an activity-profile binding (CA4-209) | Layer 7 §4; Layer 5 §3.2, §7; Layer 3; Layer 4 §9 | Where the consumer is edited (Extensions, Automations, ...), on that consumer |
 | A `Person`'s `ha_user_id` from the HA person's linked user | Layer 2 §2.8 | People, on that person |
 
 ```python
 SuggestionSource = Literal["ha_area", "ha_label", "floor", "discovery_entity", "actuator_entity", "device_sibling",
-                           "extension_requirement", "person_user"]
+                           "producer_requirement", "person_user"]
 
 @dataclass(frozen=True)
 class SuggestionKey:
     source: SuggestionSource
     source_id: str      # area id, label id, floor number, entity id plus read path, entity id plus
-                        # actuation adapter id, device id plus entity id, extension instance id plus
-                        # slot id, or HA person storage id
+                        # actuation adapter id, device id plus entity id, the consumer's
+                        # object kind and id plus the field path (CA4-209), or HA person storage id
 ```
 
 - **One suggestion per entity (CA4-211).** An HA entity yields at most one Sensor-or-Actuator
@@ -547,9 +547,10 @@ class SuggestionKey:
   HA's generic registry metadata, never an integration name. A purpose template
   (`forms/template_prefill`, §6.6) does not apply it: the administrator chose the entity.
 - **Computed on demand.** `suggestions/list` is a slow-path query over the active generation and
-  HA's area, floor, label, device and entity registries and current state objects; an
-  `extension_requirement` suggestion is also derived from the open change set's staging errors,
-  because an instance with an unproduced input key never reaches the active generation (CA4-137). Suggestions are
+  HA's area, floor, label, device and entity registries and current state objects; a
+  `producer_requirement` suggestion is derived only from the open change set's staging errors
+  (an input with no producer, a required binding missing), because a consumer with an unproduced
+  input never reaches the active generation (CA4-137, CA4-209). Suggestions are
   never stored, never evaluated in a cycle and never reach a lower layer as data.
 - **Accepting** opens the ordinary add form, prefilled. Every `required_admin_decisions` item of a
   discovery candidate, and every field the source cannot determine (a room's `enclosure`, a floor
@@ -560,10 +561,13 @@ class SuggestionKey:
   yields a `replace` with the Person's current fingerprint (§6.2; Layer 2 §2.8: the stored value stays
   in force until this commit). It is offered when the linked user differs from the stored
   `ha_user_id`, including a stored `None` (CA4-210).
-- **Extension requirements.** Accepting an `extension_requirement` suggestion opens the `Sensor`
-  add form prefilled with the slot's `fact_type`, value contract and bound `Location`; the
-  administrator chooses the entity and every semantic decision. The extension declares the need, the
-  administrator creates the record (AR-8).
+- **Producer requirements (CA4-209).** Accepting a `producer_requirement` suggestion opens the same
+  creation as the consumer field's "Create from an HA entity" (§6.6 "Producer fields"), prefilled
+  from that field's `ProducerRequirement`: for an extension, the slot's `fact_type`, value contract
+  and bound `Location`. The administrator chooses the entity and every semantic decision. The
+  consumer declares the need, the administrator creates the record (AR-8). An HA entity whose only
+  use is such a need (a helper, a weather or climate attribute, Layer 2 §3.4) is never an entity
+  suggestion of its own.
 - **Multiple selection** is offered for rooms from areas, whose only decisions are floor and
   enclosure, and for Actuator suggestions of one Room and one catalog row (CA4-197), whose shared
   decisions (the Room, the row's question, `hold_duration`) are given once for all selected
@@ -585,7 +589,8 @@ class SuggestionKey:
     (its `entity_id` when HA has none), the template label `template.<template_id>` when the
     prefill has one, and the suggested Location's label when there is one;
   - `person_user`: the Person's label and the linked HA user's name;
-  - `extension_requirement`: the slot's fact type and the extension instance's label.
+  - `producer_requirement`: the requirement's `fact_type`, or its slot label `slot.<slot>`, and the
+    consumer's label.
 
   The required decisions are listed as field labels (`field.<name>`), marked as decisions. Accepting
   opens the prefilled form, as above; nothing is created before apply.
@@ -631,6 +636,26 @@ class FieldPresentation:
     reference: Literal["room", "zone", "opening", "state_producer"] | None = None
                                           # choice only: the choices name Heima objects of this
                                           # kind (CA4-216); None: a closed vocabulary
+    requirement: "ProducerRequirement | None" = None  # state_producer only (CA4-209)
+
+@dataclass(frozen=True)
+class FusionRequirement:                  # CA4-209
+    strategy_id: str                      # a registered Layer 2 §5.3 strategy,
+                                          # e.g. "numeric.hysteresis_condition.v1"
+    parameters: Mapping[str, object]      # the configuration fields the consumer fixes,
+                                          # e.g. {"direction": "below"}; never a threshold
+    input_slots: tuple[str, ...]          # the slots whose producers may feed it
+
+@dataclass(frozen=True)
+class ProducerRequirement:                # CA4-209; field names of ExtensionInputSlot (Layer 7 §3)
+    fact_type: str | None                 # exact when the consumer fixes it, e.g.
+                                          # "quiet_hours.active"; None: any fact type
+    value_contract: FactValueContract     # Layer 1 §3
+    location_kinds: frozenset[str]        # legal Location scopes of the produced claim
+    slot: str | None                      # Layer 3 binding slot or Layer 2 §3.4 slot token
+    device_classes: tuple[str, ...] = ()  # boolean only: HA device classes that carry the
+                                          # meaning (e.g. door, window); empty: any
+    fusion: FusionRequirement | None = None  # the need is the output of this Fusion strategy
 
 @dataclass(frozen=True)
 class VariantPresentation:              # CA4-213, CA4-214
@@ -759,6 +784,32 @@ class FormSchema:
   `template_not_applicable` and its reason, and returns no partial prefill. The panel shows the
   reason next to the entity picker; the administrator chooses another entity or the empty form. An
   unknown `template_id` fails with `invalid_format`.
+- **Producer fields (CA4-209).** A `state_producer` field of a consumer (a Reaction guard binding
+  or descriptor input, a learner slot, an activity-profile binding, an extension slot) carries the
+  `ProducerRequirement` that its owning layer derives from the consumer's own binding contract (the
+  guard capability's binding validator, the descriptor input, the slot); it never widens that
+  contract. A binding with alternative shapes (a `wind` reading with a limit or a hazard state,
+  Layer 5 §3.2) is a `variant` field with one requirement per variant. Staging remains the
+  authority: a rule that narrows the choice further (the hazard state of a covering
+  `safety.weather_protection` Reaction, Layer 5 §7.4) is reported by validation, not by the filter.
+  - The choices are the producers, active or pending `add`, whose claim satisfies the requirement:
+    equal `fact_type` when it is fixed, equal `value_contract`, a legal `Location`, and, with
+    `fusion`, a Fusion rule of that strategy and parameters.
+  - Next to them the field offers "Create from an HA entity". It lists the HA entities that can
+    produce the requirement by the Layer 2 §3.4 "Requirement sources" rules: by default only the
+    entities eligible for suggestions (§6.5 "Eligible entities"), with "show all" for any other.
+    Choosing one opens the `Sensor` add form prefilled with the binding, interpretation,
+    source-shape expectation, `fact_type` (the requirement's, or the §3.4 slot prefill), and the
+    consumer subject's `Location` when the requirement admits it, else that `Location` is a required
+    decision. The `add` enters the session change set and its claim is chosen in the field at once,
+    as any pending `add` (CA4-198 S9).
+  - With `fusion`, the creation has two steps: the input, chosen among existing producers of an
+    `input_slots` slot or created from an HA entity as above; then the Fusion rule `add`, prefilled
+    with the strategy, the requirement's parameters, the input and the output `fact_type` when the
+    requirement fixes it (else a required decision). Every threshold is an empty required decision,
+    never prefilled (Layer 2 §3.4). Its output claim is chosen in the field. This supersedes the
+    CA4-192 decision D4 "no panel preset": the field creates what its requirement needs, for any
+    requirement with a `fusion`.
 - **Labels (CA4-216).** Every label is derived from the schema; the panel holds no list of values.
   `name` below is the last segment of the field's pointer; the item at `""` takes its parent's
   name.
@@ -1768,7 +1819,7 @@ configuration are running?" after an update, without access to the Home Assistan
   generation.
 - Extensions (CA4-131): a dual-role instance is created, edited and removed as one entity; an
   unpaired producer or analyzer edit is rejected at change-set validation. An instance whose slot key
-  has no producer shows an `extension_requirement` suggestion that opens a prefilled Sensor form and
+  has no producer shows a `producer_requirement` suggestion that opens a prefilled Sensor form and
   disappears once the key is produced. Removing an instance previews its breaking consumers and the
   proposals that become not approvable. A `faulted` instance has no restart action. A resident
   explanation with an unavailable `ext.*` input names no extension; residents cannot reach the
@@ -1788,6 +1839,15 @@ configuration are running?" after an update, without access to the Home Assistan
   its configuration generation, authority mode, consent and future jobs, and its HA entity shows the
   new name. A `rename` of a Sensor, or a Reaction `rename` payload with a configuration field, is
   rejected at change-set validation.
+- Producer requirements (CA4-209): a routine guard profile whose `quiet_hours.v1` binding has no
+  producer offers "Create from an HA entity" listing `schedule.casa` and other boolean entities;
+  choosing it adds a casa `quiet_hours.active` Sensor mapping on to `True` and off to `False`, chosen
+  in the binding at once. An `ambient_dark` binding in a kitchen guard profile creates, in one flow,
+  the kitchen lux Sensor (or reuses it) and a `below` hysteresis Fusion whose entry and exit
+  thresholds stay empty and mandatory. A `thermal_bounds` binding lists the room's temperature
+  sensors and `climate.termostato`'s `current_temperature`. No helper and no weather attribute
+  appears among the Devices suggestions; a `producer_requirement` suggestion appears only for a
+  consumer of the open change set whose input has no producer.
 - Reaction groups (CA4-219): a group of two kitchen vacancy power-off Reactions (one light each,
   delay 120 s) is created from one form as two `add` edits with one `group_label`; setting the delay
   to 180 s in the group form applies as two `replace` edits in one commit and returns both to
