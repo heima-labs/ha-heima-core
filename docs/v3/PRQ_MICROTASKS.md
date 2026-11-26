@@ -77,6 +77,10 @@ Already decided (do not re-open):
 ## PRQ-2 — panel producer field and two-step creation (Luna High)
 
 - MT1 (moved to PRQ-1 MT5: without it the guard profile form breaks after PRQ-1.)
+- MT0 PRQ-1 review follow-up (`00638e96`): one constant for the `ambient_dark` binding version in
+  `runtime/reaction_guard_capabilities.py`, used by `validate_ambient_dark_binding` (`:67`) and by
+  the variant default in `runtime/form_schema.py` (`:345`); rename `form_schema._plain` to a public
+  name (it is imported by `adapters/ha/object_websocket.py:17`).
 - MT2 Pending adds: `referenceChoices` (`forms.js:92`) adds a pending `add` to a field with a
   `requirement` only when it satisfies the requirement (for `fusion`: a `fusion_rule` add with
   that `formula_id` and parameters, at a Location kind in `location_kinds`).
@@ -93,9 +97,12 @@ Already decided (do not re-open):
     thresholds and output `fact_type` empty and required.
   - Both `add` edits enter the session change set; the Fusion output is chosen in the field at
     once (CA4-198 S9).
+  - The panel holds one `_draft`; the flow suspends the consumer draft, stages each `add` through
+    the ordinary path, and resumes the consumer draft with the field set. The Automations section
+    loads the `sensor` and `fusion_rule` schemas it needs (`formKinds`, `forms.js:1`).
 - Tests (Node): S2 (lux Sensor exists: step 1 lists it, step 2 prefill has no thresholds), S3 (no
   lux Sensor: step 1 creates it from an `illuminance` entity), S13 (a hidden entity is not listed
-  until "show all").
+  until "show all"); MT2: a pending Sensor `add` is not a choice of the `ambient_dark` field (S4).
 - Gate: `npm test`; `npm run build`; `bash scripts/v3_gates.sh CA4-209`.
 
 ## PRQ-3 — panel `producer_requirement` suggestion (Sol Medium)
