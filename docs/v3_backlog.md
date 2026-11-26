@@ -6329,7 +6329,7 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Problem.** A `room_vacancy_return_delay` bundle accepts one member and a bundle is all-or-nothing (Layer 5 §7.0.4), so one intent ("switch the kitchen lights off 120 s after it empties") needs one Reaction per light. Nothing let the panel create, show or edit them as one configuration.
 
-**Approved resolution (2026-11-26).** Hybrid of presentation grouping and catalog metadata: Reaction catalog metadata `group_label` beside `display_name` (Layer 5 §4.2 "Reaction groups"), excluded from fingerprints and changed by `rename`; members stay independent Reactions with replicated configuration. Layer 8 §6.1: one group entry, opened to its members; a group form expands to ordinary `add`, `replace`, `remove` and `rename` edits; differing fields show "different values"; group immediate actions are one dialog with one command per member. No V3 runtime test ran.
+**Approved resolution (2026-11-26).** Hybrid of presentation grouping and catalog metadata: Reaction catalog metadata `group_label` beside `display_name` (Layer 5 §4.2 "Reaction groups"), excluded from semantic fingerprints and changed by `rename`; members stay independent Reactions with replicated configuration. Layer 8 §6.1: one group entry, opened to its members; a group form expands to ordinary `add`, `replace`, `remove` and `rename` edits; differing fields show "different values"; group immediate actions are one dialog with one command per member. No V3 runtime test ran.
 
 #### CA4-218 — Entity suggestions included disabled, hidden and device-setting entities
 
