@@ -2629,7 +2629,8 @@ valve, climate…) stages as an `Actuator` with zero channels: it is inventory, 
 channel-state stream and cannot be a Reaction member.
 
 **Actuator suggestions (CA4-197).** Each catalog row declares its HA endpoint predicate and its
-suggestion match. An HA entity that matches a row, is no `Actuator`'s `entity_id` and is eligible (enabled, not
+suggestion match. An HA entity that matches a row with an `auto` match, is no `Actuator`'s `entity_id`, is no
+group entity (below) and is eligible (enabled, not
 hidden, no entity category; Layer 8 §6.5, CA4-218) yields one Actuator suggestion (Layer 8 §6.5); an entity that already backs a Sensor still yields one (§6.1,
 command ownership is separate from observation). The suggestion prefills an ordinary `Actuator`:
 `where` is the Room linked to the entity's HA area, or else to its device's area; `actuator_id` is
@@ -2638,10 +2639,21 @@ the row's channel with `controlled_channel` equal to `channel_kind`; `actuator_r
 `channel_kind`; `device_id` is the entity's device; `power_recovery_policy` keeps its default. The
 Room, and `hold_duration` when a channel uses fixed-duration holds, are administrator decisions,
 as is `opening_id` for a row whose endpoint operates an opening. An `auto` match prefills the
-channel; a `review_required` match asks the row's question first, and the answer "no" keeps the
-suggestion as a zero-channel `Actuator` or lets the administrator dismiss it. An entity that
+channel. A `review_required` row yields no entity suggestion (CA4-220): HA's domain does not say
+what the endpoint powers, so it is offered only as its purpose template, which asks the row's
+question; the answer "no" keeps the form as a zero-channel `Actuator`. An entity that
 matches no row yields no Actuator suggestion. A new row adds its own predicate and match with no
 Layer 8 change. Each row is also a purpose template of the Actuator form (Layer 8 §6.6, CA4-198).
+
+**Group entities (CA4-220).** An HA entity is a group entity when its state carries the attribute
+`entity_id` holding a list of entity ids (HA's group convention, used by the core `group` platform
+and by integrations such as Hue for their room groups) or the capability attribute
+`group_entities`; its members are the entity ids listed. HA keeps membership as live state, so
+Heima reads it only on the slow configuration path and never in staging. A group entity yields no
+Actuator suggestion: its members yield their own. It remains a legal `Actuator` endpoint chosen
+through a purpose template (Layer 0 §5: a light group may itself be the Actuator); when a group
+entity and one of its members both back Actuators, both command the same physical endpoints, and
+the Actuator form states that overlap (Layer 8 §6.6).
 
 Two concrete changes from today's model, both already decided, restated here for completeness:
 `light` is added as a role in active use (today lights bypass the registry entirely, duplicated as
@@ -3229,10 +3241,11 @@ this layer.
   `expected_state_class` emits the corresponding source-shape diagnostic without changing that
   cycle's fact. A malformed raw value still follows the independently tested interpretation-failure
   path, confirming that a metadata diagnostic never silently changes fact semantics (§3.2/§3.3).
-- Actuator suggestions (CA4-197): a `light` entity in a Room's HA area yields one suggestion with the
-  `ha_light_v1` channel prefilled; a `switch` entity yields one that asks whether it controls a
+- Actuator suggestions (CA4-197, CA4-220): a `light` entity in a Room's HA area yields one suggestion with the
+  `ha_light_v1` channel prefilled; a `switch` entity yields none, and its purpose template asks whether it controls a
   light and prefills the `ha_switch_v1` channel only on "yes"; a `cover` entity, with no row, yields
-  none; an entity that is already an `Actuator`'s `entity_id` yields none; a Sensor's entity still
+  none; a Hue room group `light` whose `entity_id` attribute lists two lamps yields none, while each
+  lamp yields its own; an entity that is already an `Actuator`'s `entity_id` yields none; a Sensor's entity still
   yields one; a second light in the Room gets `<room_id>_light_2`. A switch Actuator with the
   `ha_switch_v1` channel produces the same `light_state_v1` channel-state stream as a light.
 - HA-assisted discovery produces no Sensor until the admin accepts a candidate. A temperature-shaped

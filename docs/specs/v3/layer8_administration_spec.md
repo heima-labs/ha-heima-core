@@ -519,7 +519,7 @@ an accepted one into an ordinary edit. The sources form a closed list:
 | A `Zone` from an HA label on areas, or from the rooms of one floor | Layer 1 §6, §7.1 | House |
 | A `Sensor` from an `EnvironmentalDiscoveryCandidate` (`auto_compatible` or `review_required`, including occupancy evidence, CA4-196) | Layer 2 §3.4 | Devices, under the room of its suggested location |
 | Another role of a registered device: an unregistered entity with the same HA `device_id` that yields no `actuator_entity` or `discovery_entity` suggestion; it prefills a `Sensor` with only the binding and `device_id` (CA4-211) | Layer 2 §3 (`device_id`), §6.1 | Devices, on that device |
-| An `Actuator` for an HA entity that matches a channel catalog row and is no Actuator yet (CA4-197) | Layer 2 §6.1 | Devices, under the room of its area |
+| An `Actuator` for an HA entity that matches a channel catalog row with an `auto` match, is no Actuator yet and is no group entity (CA4-197, CA4-220) | Layer 2 §6.1 | Devices, under the room of its area |
 | A `Sensor`, and a Fusion rule when the requirement names one, for a consumer input that no registered producer provides in the open change set: an extension slot, a Reaction guard binding or descriptor input, a learner slot or an activity-profile binding (CA4-209) | Layer 7 §4; Layer 5 §3.2, §7; Layer 3; Layer 4 §9 | Where the consumer is edited (Extensions, Automations, ...), on that consumer |
 | A `Person`'s `ha_user_id` from the HA person's linked user | Layer 2 §2.8 | People, on that person |
 
@@ -572,7 +572,7 @@ class SuggestionKey:
   suggestion of its own.
 - **Multiple selection** is offered for rooms from areas, whose only decisions are floor and
   enclosure, and for Actuator suggestions of one Room and one catalog row (CA4-197), whose shared
-  decisions (the Room, the row's question, `hold_duration`) are given once for all selected
+  decisions (the Room, `hold_duration`) are given once for all selected
   entities; each still becomes its own `add` edit. Each Sensor needs its own semantic decisions.
 - **Dismissing** records the `SuggestionKey` as Layer-8 view state: installation-wide, stored with
   HA's storage helper, never part of the composed generation. (Finding acknowledgement is different:
@@ -790,6 +790,11 @@ class FormSchema:
   `template_not_applicable` and its reason, and returns no partial prefill. The panel shows the
   reason next to the entity picker; the administrator chooses another entity or the empty form. An
   unknown `template_id` fails with `invalid_format`.
+- **Group overlap (CA4-220).** When the Actuator form's entity is a group entity (Layer 2 §6.1)
+  one of whose members backs an Actuator, active or pending `add`, or is a member of a group entity
+  that backs one, the form states that both Actuators command the same endpoints and names the other
+  Actuator. It does not block: membership is HA live state, read with the template prefill from the
+  entity's current state object.
 - **Producer fields (CA4-209).** A `state_producer` field of a consumer (a Reaction guard binding
   or descriptor input, a learner slot, an activity-profile binding, an extension slot) carries the
   `ProducerRequirement` that its owning layer derives from the consumer's own binding contract (the
@@ -1668,19 +1673,21 @@ configuration are running?" after an update, without access to the Home Assistan
   control; a missing `it` key fails the resource test; a Fusion rule input
   `FactRef("occupancy.physical", room cucina, previous_cycle=True)` stays offered with the label of
   its fact type, "Cucina" and `choice.previous_cycle.true` (CA4-216).
-- Actuator suggestions (CA4-197): with three `light` entities and the Shelly `switch` in the
-  living room's HA area, Devices shows three light suggestions, selectable together, and one switch
-  suggestion asking whether it controls a light; accepting the three lights with one Room answer
-  creates three `add` edits; answering "yes" for the switch creates an Actuator with the
-  `ha_switch_v1` channel; nothing exists before apply.
+- Actuator suggestions (CA4-197, CA4-220): with three `light` entities and the Shelly `switch` in the
+  living room's HA area, Devices shows three light suggestions, selectable together, and no switch
+  suggestion; accepting the three lights with one Room answer
+  creates three `add` edits; the switch purpose template asks whether it controls a light, and
+  answering "yes" creates an Actuator with the `ha_switch_v1` channel; nothing exists before apply.
+  A Hue room group whose two lamps are Actuators yields no suggestion; choosing it in the Actuator
+  form states the overlap with both lamp Actuators.
 - Suggestion cards (CA4-217): with Rooms `cucina` and `soggiorno` on floor 0 and no HA floor name,
   the House section shows a Zone card titled with `suggestion.floor_zone` and level 0, listing
   "Cucina e Soggiorno" and the decision `field.display_name`; a light suggestion shows the entity's
   HA name, `template.layer2.channel.ha_light_v1` and its Room.
 - Eligible entities (CA4-218): of 150 HA `switch` entities, the 86 with entity category `config`
-  and the 49 disabled ones yield no suggestion; the 15 enabled, visible, uncategorized ones each
-  yield one Actuator suggestion with the switch row's question; the switch template still accepts
-  any `switch`.
+  and the 49 disabled ones are not eligible; the 15 enabled, visible, uncategorized ones are
+  eligible but yield no suggestion either, because the switch row is `review_required` (CA4-220);
+  the switch template still accepts any `switch`.
 - Room occupancy (CA4-196): accepting the occupancy evidence suggestion of a PIR in "Bagno piccolo"
   with a Room, `<kind>` and admission, then applying, makes Devices show the generated
   `room_occupancy.bagno_piccolo` rule and Understanding the `room_occupancy:bagno_piccolo` resolver,
