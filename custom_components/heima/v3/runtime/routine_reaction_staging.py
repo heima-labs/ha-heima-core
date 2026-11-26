@@ -381,7 +381,18 @@ def stage_routine_reactions(
                         "invalid_type", "/display_name", "Reaction name needs a string"
                     )
                 presentation_name_key(display_name, explicit=True)
-            configuration = {key: value for key, value in payload.items() if key != "display_name"}
+            group_label = payload.get("group_label")
+            if group_label is not None:
+                if type(group_label) is not str:
+                    raise StagingFailure(
+                        "invalid_type", "/group_label", "Reaction group label needs a string"
+                    )
+                presentation_name_key(group_label, explicit=True, path="/group_label")
+            configuration = {
+                key: value
+                for key, value in payload.items()
+                if key not in ("display_name", "group_label")
+            }
             row = _record(
                 configuration,
                 _DELAYED_REACTION_FIELDS
@@ -583,6 +594,7 @@ def stage_routine_reactions(
             }
             definition["plan_fingerprint"] = sha256(canonical_json_bytes(definition)).hexdigest()
             definition["display_name"] = display_name
+            definition["group_label"] = group_label
             definitions.append(definition)
         except StagingFailure as failure:
             raise _definition_failure("reaction", failure).bind(
@@ -724,12 +736,7 @@ def restage_routine_reactions(
             raise StagingFailure("invalid_type", None, "Stored routine Reaction needs an object")
         if not fields <= item.keys():
             raise StagingFailure("required", None, "Stored routine Reaction is missing fields")
-        if item.keys() - fields not in (
-            set(),
-            {"configuration_generation_id"},
-            {"display_name"},
-            {"configuration_generation_id", "display_name"},
-        ):
+        if item.keys() - fields - {"configuration_generation_id", "display_name", "group_label"}:
             raise StagingFailure(
                 "invalid_value", None, "Stored routine Reaction has invalid fields"
             )
@@ -747,16 +754,20 @@ def restage_routine_reactions(
         payload = replacements.get(definition["reaction_id"], {}).get(
             "payload", encode_layer5_definition("reaction", definition)
         )
-        name = (
-            cast(dict[str, object], rename["payload"])["display_name"]
+        metadata = (
+            cast(dict[str, object], rename["payload"])
             if rename is not None
             else (
-                cast(dict[str, object], payload).get("display_name")
+                cast(dict[str, object], payload)
                 if definition["reaction_id"] in replacements
-                else definition.get("display_name")
+                else definition
             )
         )
-        payload = {**cast(dict[str, object], payload), "display_name": name}
+        payload = {
+            **cast(dict[str, object], payload),
+            "display_name": metadata.get("display_name"),
+            "group_label": metadata.get("group_label"),
+        }
         edits.append(
             {
                 "object_kind": "reaction",
@@ -829,6 +840,8 @@ def restage_routine_reactions(
             compiled["configuration_generation_id"] = original["configuration_generation_id"]
         if "display_name" not in original and reaction_id not in renames:
             compiled.pop("display_name", None)
+        if "group_label" not in original and reaction_id not in renames:
+            compiled.pop("group_label", None)
     retained = {
         "layer": "layer5",
         "definitions": [

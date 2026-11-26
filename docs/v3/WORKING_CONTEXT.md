@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `bd040663`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `e201cb7b`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -20,30 +20,39 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-D2-9 MT3 (2026-11-26)
+## Current slice — GRP-1 complete; GRP-2a next (2026-11-26)
 
-Planning HEAD `bd040663` unchanged. Signed MT1 `557b8228` fixes the stale
-generation check; signed MT2 `65816328` covers late callback handoff after
-swap. MT3 changes only the two named tests in `test_active_cycle.py`: fixed
-paired clock samples for overflow, explicit final boundary write failure for
-clock retry, and suppression of an unrelated generated Room dwell callback
-that otherwise starts a parallel drain. No production defect or spec gap was
-found in MT3. Unrelated untracked `audit.json`, `audit_home.json` and
-`docs/assets/heima-avatar-kit/` remain.
+Planning HEAD `e201cb7b` changed from `3ec6aa0f` (wording only). Implementation
+base `b0640728` includes CA4-219 microtasks after signed FIX-D2-9 MT3 `089ef856`.
+Unrelated untracked `audit.json`, `audit_home.json` and
+`docs/assets/heima-avatar-kit/` remain. Scope: GRP-1, then GRP-2a and
+GRP-2b in user order, one signed commit each.
 
-MT1 and MT2 full gates each passed: 5,934 tests, one skipped; Ruff
-format/check, mypy (336 files), economy and diff passed. MT1 mutation: two
-changed-decision mutants killed with focused Fusion test selection. MT3 both
-focused tests passed, then each passed 50 consecutive pytest processes.
-MT3 full gate passed: 5,934 tests, one skipped; Ruff format/check, mypy
-(336 files), economy and diff passed. Mutmut does not apply to MT2/MT3
-test-only changes.
+Spec digest: L5 §4.2 catalog: `group_label: str | None` presentation metadata,
+trim/NFC/casefold, nonempty, max 64; equal labels form a group. No runtime
+decision reads it. L8 §6.2: `rename` payload exactly `display_name` and
+`group_label`; metadata-only rename preserves configuration generation,
+authority, consent and jobs, with empty impact. `replace` carries both and
+creates a configuration successor. L8 §6.1: group form expands to ordinary
+edits, immediate actions are one command per member.
 
-Spec digest: L2 §5.2: dwell `AtJob` evaluation checks generation and token;
-a stale callback cannot write a withdrawn value. `AtJobScheduler` cancellation
-cannot retract an already delivered callback; the owner checks activation.
+GRP-1 changed 15 tracked files: archive/restage and
+Layer-8 codec, rename validation/diff, panel rename/new payload, tests,
+and CA4 reconciliation. Focused Reaction tests: 87 passed; focused
+compatibility/rename tests: 13 passed. Full gate: 5,942 passed, one skipped;
+Ruff format/check, mypy (336 files), economy and diff passed. CA4-219
+coverage is informational; S1, S2, S3, S5, S6, S8, S9 and S10 uncovered at
+this point. `npm test` in frontend: 80 passed. C-08 exempts typed staging
+error branches from mutmut; no mutation run.
 
-Open spec questions: none. Next: signed MT3 commit, then end this session.
+Resolved wording: L5 §4.2 excludes `group_label` from semantic fingerprints.
+L8 §6.2 `expected_fingerprint` hashes the complete definition, including
+`group_label`, as it already includes `display_name`. A group label change
+therefore changes that fence but creates no configuration generation and
+changes no authority, consent or jobs. Planning `e201cb7b` updates the
+CA4-219 review and backlog wording only; no code change needed.
+
+Open spec questions: none. Next: implement GRP-2a, then GRP-2b.
 No deployment is part of this slice.
 
 ## Relevant decisions and limits

@@ -79,6 +79,7 @@ def test_active_routine_and_guard_profile_are_queryable(monkeypatch):
         "subject",
         "canonical_descriptor_configuration",
         "display_name",
+        "group_label",
     }
     assert reaction_definition["relation_profile"] is None
     assert "trigger" in reaction_definition["canonical_descriptor_configuration"]

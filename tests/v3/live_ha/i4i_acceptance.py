@@ -65,6 +65,7 @@ def _layer5(kind: str, object_id: str, payload: dict[str, Any]) -> dict[str, Any
             "subject": payload.pop("subject"),
             "canonical_descriptor_configuration": payload,
             "display_name": payload.pop("display_name", None),
+            "group_label": payload.pop("group_label", None),
         }
     return {
         "owner_layer": "layer5",

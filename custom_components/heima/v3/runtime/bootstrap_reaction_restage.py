@@ -77,6 +77,8 @@ def classify_stored_reactions(
             compiled["configuration_generation_id"] = original["configuration_generation_id"]
         if "display_name" not in original:
             compiled.pop("display_name", None)
+        if "group_label" not in original:
+            compiled.pop("group_label", None)
         if compiled != original:
             mismatched.append((reaction_id, generation_ids[reaction_id]))
     if not mismatched:

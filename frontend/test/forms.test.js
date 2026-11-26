@@ -157,13 +157,13 @@ test('session edit replaces the same object and sorts by owner, kind and id', ()
 
 test('saved Reaction rename uses its exact definition fingerprint and only name metadata', () => {
   const current = {object_id: 'lab_entry_on', fingerprint: 'current-fingerprint',
-    definition: {display_name: null, configuration_generation_id: 'generation-1'}};
+    definition: {display_name: null, group_label: 'Kitchen', configuration_generation_id: 'generation-1'}};
   const edit = reactionRenameEdit(current, 'Lab entry lights');
   assert.deepEqual(edit, {owner_layer: 'layer5', object_kind: 'reaction',
     object_id: 'lab_entry_on', operation: 'rename',
-    expected_fingerprint: 'current-fingerprint', payload: {display_name: 'Lab entry lights'}});
+    expected_fingerprint: 'current-fingerprint', payload: {display_name: 'Lab entry lights', group_label: 'Kitchen'}});
   assert.equal(edit.payload.configuration_generation_id, undefined);
-  assert.deepEqual(reactionRenameEdit(current, '').payload, {display_name: null});
+  assert.deepEqual(reactionRenameEdit(current, '').payload, {display_name: null, group_label: 'Kitchen'});
 });
 
 test('Layer-2 saved definitions round trip exact direct dataclass JSON', () => {

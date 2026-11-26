@@ -199,7 +199,7 @@ async def scenario(args, session, connect):
     assert set(profile["bindings"][0]) == {"capability", "canonical_binding"}
     assert set(reaction_definition) == {"reaction_id", "reaction_descriptor_id",
         "reaction_descriptor_version", "relation_profile", "subject",
-        "canonical_descriptor_configuration", "display_name"}
+        "canonical_descriptor_configuration", "display_name", "group_label"}
     assert reaction_definition["relation_profile"] is None
     assert "trigger" in reaction_definition["canonical_descriptor_configuration"]
     reaction = "heima_v3_automation_lab_entry_on"

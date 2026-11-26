@@ -251,11 +251,11 @@ def decode_successor_change_set(
                 raise StagingFailure(
                     "invalid_type", None, "Layer-5 edit payload needs an object"
                 ).bind_edit(raw)
-            if operation == "rename" and raw["payload"].keys() != {"display_name"}:
+            if operation == "rename" and raw["payload"].keys() != {"display_name", "group_label"}:
                 raise StagingFailure(
                     "required",
-                    "/display_name",
-                    "Reaction rename needs only a display name",
+                    "/payload",
+                    "Reaction rename needs both presentation fields",
                 ).bind_edit(raw)
             layer5_edits.append(raw)
             before_layer5 = (
@@ -264,7 +264,7 @@ def decode_successor_change_set(
                 else encode_layer5_definition(cast(str, kind), previous_layer5)
             )
             if operation == "rename":
-                before_layer5 = {"display_name": before_layer5["display_name"]}
+                before_layer5 = {key: before_layer5[key] for key in ("display_name", "group_label")}
             payload = {} if operation == "remove" else cast(dict[str, object], raw["payload"])
             changes.append(object_diff(layer, kind, object_id, operation, before_layer5, payload))
             continue

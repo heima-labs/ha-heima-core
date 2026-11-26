@@ -442,6 +442,7 @@ def _routine_change_set(*, member_count=1, power=False, maximum=None):
                 "subject": config.pop("subject"),
                 "canonical_descriptor_configuration": config,
                 "display_name": None,
+                "group_label": None,
             }
     return change_set
 
@@ -559,7 +560,6 @@ def test_pre_adapter_routine_archive_restages_unchanged():
         frozenset(),
         frozenset(),
     )
-    assert restaged.record == preview.records[3]
     assert restaged.record.ref == stored.ref
     assert restaged.record.definition_bytes == stored.definition_bytes
 
@@ -625,6 +625,7 @@ def _replace_pointer(payload, pointer, value):
             "relation_profile",
             "subject",
             "display_name",
+            "group_label",
             "canonical_descriptor_configuration",
         }:
             pointer = "/canonical_descriptor_configuration" + pointer

@@ -88,6 +88,7 @@ from tests.v3.support.occupancy_builders import hysteresis_edit, numeric_sensor_
 
 @pytest.mark.spec("CA4-193/S9")
 @pytest.mark.spec("CA4-188/S1")
+@pytest.mark.spec("CA4-219/S4")
 @pytest.mark.asyncio
 async def test_reaction_rename_preserves_configuration_authority_and_catalog(tmp_path):
     source = _routine_change_set()
@@ -120,6 +121,7 @@ async def test_reaction_rename_preserves_configuration_authority_and_catalog(tmp
             is_admin=True,
         )
         edit = _layer5_rename_reaction(runtime.active_composition, "living_lights", "Living lights")
+        edit["payload"]["group_label"] = "Kitchen lights"
         request, candidate = _successor_layer5(runtime.active_composition, [edit])
         assert candidate.impact.entries == ()
         await runtime.commit_successor(
@@ -134,6 +136,7 @@ async def test_reaction_rename_preserves_configuration_authority_and_catalog(tmp
             0
         ]
         assert current["display_name"] == "Living lights"
+        assert current["group_label"] == "Kitchen lights"
         assert current["configuration"] == old["configuration"]
         assert current["plan_fingerprint"] == old["plan_fingerprint"]
         assert current.get("configuration_generation_id") == old.get("configuration_generation_id")
@@ -163,6 +166,7 @@ async def test_reaction_rename_preserves_configuration_authority_and_catalog(tmp
             await restage_first_start_composition(SimpleNamespace(states=_states()), restarted)
         archive = json.loads(restarted.active_composition.records[3].definition_bytes)
         assert archive["definitions"][0]["display_name"] == "Living lights"
+        assert archive["definitions"][0]["group_label"] == "Kitchen lights"
         with sqlite3.connect(path) as connection:
             assert connection.execute(
                 "SELECT COUNT(*) FROM reaction_configurations_v1"
@@ -249,7 +253,7 @@ def test_reaction_old_archive_without_name_restages_unchanged_then_renames():
                 "object_kind": "reaction",
                 "object_id": "living_lights",
                 "operation": "rename",
-                "payload": {"display_name": "Living lights"},
+                "payload": {"display_name": "Living lights", "group_label": None},
             },
         ),
         frozenset(),
@@ -356,6 +360,45 @@ def test_reaction_display_name_validation(name, code):
     assert caught.value.params == ({"max": 64} if code == "out_of_range" else {})
 
 
+@pytest.mark.spec("CA4-219/S11")
+@pytest.mark.parametrize(
+    ("label", "code"),
+    [
+        ("", "required"),
+        (" \t ", "required"),
+        ("x" * 64, None),
+        ("x" * 65, "out_of_range"),
+        (7, "invalid_type"),
+    ],
+)
+def test_reaction_group_label_validation(label, code):
+    source = _routine_change_set()
+    reaction = next(edit for edit in source["edits"] if edit["object_kind"] == "reaction")
+    reaction["payload"]["group_label"] = label
+    if code is None:
+        archive = json.loads(_stage_routine(source).records[3].definition_bytes)
+        assert archive["definitions"][0]["group_label"] == label
+        assert "group_label" not in archive["definitions"][0]["configuration"]
+        return
+    with pytest.raises(StagingFailure) as caught:
+        _stage_routine(source)
+    assert (
+        caught.value.code,
+        caught.value.field_path,
+        caught.value.params,
+        caught.value.owner_layer,
+        caught.value.object_kind,
+        caught.value.object_id,
+    ) == (
+        code,
+        "/group_label",
+        {"max": 64} if code == "out_of_range" else {},
+        "layer5",
+        "reaction",
+        "living_lights",
+    )
+
+
 @settings(max_examples=20)
 @given(st.text(alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=64))
 def test_reaction_explicit_names_are_unique_under_casefold(name):
@@ -437,8 +480,40 @@ def _layer5_rename_reaction(active, reaction_id, display_name):
         "object_id": reaction_id,
         "operation": "rename",
         "expected_fingerprint": object_definition_fingerprint("reaction", definition),
-        "payload": {"display_name": display_name},
+        "payload": {"display_name": display_name, "group_label": definition.get("group_label")},
     }
+
+
+@pytest.mark.spec("CA4-219/S12")
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"display_name": "New"},
+        {"display_name": "New", "group_label": None, "bundle": []},
+    ],
+)
+def test_reaction_rename_requires_exact_metadata_payload(payload):
+    base = _stage_routine(_routine_change_set())
+    edit = _layer5_rename_reaction(base, "living_lights", "New")
+    edit["payload"] = payload
+    _layer5_error(lambda: _successor_layer5(base, [edit]), edit, "required", "/payload", {})
+
+
+@pytest.mark.spec("CA4-219/S7")
+def test_reaction_joins_group_by_metadata_only_rename():
+    base = _stage_routine(_routine_change_set())
+    before = json.loads(base.records[3].definition_bytes)["definitions"][0]
+    edit = _layer5_rename_reaction(base, "living_lights", before["display_name"])
+    edit["payload"]["group_label"] = " Evening "
+    request, candidate = _successor_layer5(base, [edit])
+    after = json.loads(candidate.records[3].definition_bytes)["definitions"][0]
+    assert after["group_label"] == " Evening "
+    assert after["configuration"] == before["configuration"]
+    assert after.get("configuration_generation_id") == before.get("configuration_generation_id")
+    assert candidate.impact.entries == ()
+    assert decode_successor_change_set(request, base).changes[0]["fields"] == [
+        {"field_path": "/group_label", "old": None, "new": " Evening "}
+    ]
 
 
 @pytest.mark.spec("CA4-188/S2")

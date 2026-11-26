@@ -14,6 +14,7 @@ _REACTION_FIELDS = frozenset(
         "subject",
         "canonical_descriptor_configuration",
         "display_name",
+        "group_label",
     }
 )
 _CONFIG_FIELDS = frozenset(
@@ -111,6 +112,7 @@ def encode_layer5_definition(kind: str, item: dict[str, object]) -> dict[str, ob
             if key not in ("reaction_descriptor_id", "reaction_descriptor_version", "subject")
         },
         "display_name": item.get("display_name"),
+        "group_label": item.get("group_label"),
     }
 
 
@@ -175,4 +177,5 @@ def decode_layer5_definition(kind: str, value: object, object_id: str) -> dict[s
         "subject": _archive_location(row["subject"], "/subject"),
         **config_row,
         "display_name": row["display_name"],
+        "group_label": row["group_label"],
     }

@@ -239,6 +239,7 @@ export function newPayload(kind, descriptor, variant = null) {
         reaction_descriptor_version: descriptor.version,
         relation_profile: null,
         display_name: null,
+        group_label: null,
         subject: room,
         canonical_descriptor_configuration: {
         trigger: {kind: 'state_transition', fact_type: 'occupancy', where: structuredClone(room),
@@ -351,7 +352,8 @@ export function savedEdit(current, operation, payload = null) {
 export function reactionRenameEdit(current, name) {
   return {owner_layer: 'layer5', object_kind: 'reaction', object_id: current.object_id,
     operation: 'rename', expected_fingerprint: current.fingerprint,
-    payload: {display_name: name === '' ? null : name}};
+    payload: {display_name: name === '' ? null : name,
+      group_label: current.definition?.group_label ?? null}};
 }
 
 export function objectIdFor(kind, payload, requestedId = '') {

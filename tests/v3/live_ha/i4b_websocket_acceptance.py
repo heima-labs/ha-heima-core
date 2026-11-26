@@ -87,6 +87,7 @@ def candidate() -> dict[str, object]:
                 "relation_profile": None,
                 "subject": room,
                 "display_name": None,
+                "group_label": None,
                 "canonical_descriptor_configuration": {
                     "trigger": {
                         "kind": "state_transition",

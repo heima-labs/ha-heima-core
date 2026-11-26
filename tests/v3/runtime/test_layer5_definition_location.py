@@ -50,6 +50,7 @@ def _reaction(trigger_where=ROOM):
             "maximum_delay_seconds": None,
         },
         "display_name": None,
+        "group_label": None,
     }
 
 
