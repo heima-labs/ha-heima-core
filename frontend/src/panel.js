@@ -10,7 +10,7 @@ import {formKinds, addAmbientDark, addOccupancy, newPayload, payloadFromSchema, 
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId, adoptableReactionIds} from './change-set.js';
-import {requiredDispositions, immediateCommand, canPromote, canRevoke, modeTone} from './governance.js';
+import {requiredDispositions, immediateCommand, canPromote, canDisable, canRevoke, modeTone} from './governance.js';
 import {setupStep, setupSections} from './setup.js';
 import {suggestionGroups, suggestionPayload, suggestionStaged, requiredDecision, actuatorBatchEdits,
   rederiveSuggestionId} from './suggestions.js';
@@ -268,9 +268,21 @@ class HeimaV3Panel extends LitElement {
   }
 
   _prepareGroupAction(action, members) {
-    this._pendingAction = {action, members, commands: members.map(item =>
-      immediateCommand(action, item, null, null, null, crypto.randomUUID())), results: null};
+    const commands = members.filter(item => this._canOfferAction(action, item)).map(item => ({
+      member: item, command: immediateCommand(action, item, null, null, null, crypto.randomUUID())}));
+    this._pendingAction = {action, members, commands, results: null};
     this._actionError = null;
+  }
+
+  _canOfferAction(action, item) {
+    const roles = this._session?.roles || [];
+    const isAdmin = roles.includes('administrator');
+    if (action === 'promote') return isAdmin && canPromote(item);
+    if (action === 'disable') return isAdmin && canDisable(item);
+    const canConsent = roles.includes('resident') && this._session?.consent_authority;
+    const grants = this._overview?.consent_authority?.current_grants || [];
+    return action === 'revoke' && canConsent && canRevoke(item) &&
+      (!isAdmin || grants.some(grant => grant.reaction_id === item.reaction_id));
   }
 
   async _confirmAction() {
@@ -280,10 +292,9 @@ class HeimaV3Panel extends LitElement {
     if (this._pendingAction.members) {
       const pending = this._pendingAction;
       const results = [];
-      for (let index = 0; index < pending.members.length; index += 1) {
-        const member = pending.members[index];
+      for (const {member, command} of pending.commands) {
         try {
-          const result = await this.hass.callWS(pending.commands[index]);
+          const result = await this.hass.callWS(command);
           results.push({reaction_id: member.reaction_id, outcome: result.outcome,
             code: (result.rejection_codes || []).join(', ')});
         } catch (error) {
@@ -1631,7 +1642,7 @@ class HeimaV3Panel extends LitElement {
       ${this._edits.length ? html`<p class="hint">${this._t('staged_count', {count: this._edits.length})}</p>` : ''}`;
   }
 
-  _renderAutomationCard(item, isAdmin, canConsent, grants) {
+  _renderAutomationCard(item, isAdmin) {
     return html`<article class="auto">
       <div class="hd"><span class="pill ${modeTone(item.mode)}">${this._t(`mode.${item.mode}`)}</span>
         <strong>${item.display_name}</strong></div>
@@ -1640,10 +1651,11 @@ class HeimaV3Panel extends LitElement {
       <div class="actions">
       ${isAdmin ? html`<button @click=${() => this._navigate('automations', 'reaction', item.reaction_id)}>
         ${this._t('open_related')}</button>` : ''}
-      ${isAdmin && canPromote(item) ? html`<button
+      ${this._canOfferAction('promote', item) ? html`<button
         @click=${() => this._prepareAction('promote', item)}>${this._t('promote')}</button>` : ''}
-      ${canConsent && canRevoke(item) && (!isAdmin || grants.some(grant =>
-        grant.reaction_id === item.reaction_id)) ? html`<button
+      ${this._canOfferAction('disable', item) ? html`<button
+        @click=${() => this._prepareAction('disable', item)}>${this._t('disable')}</button>` : ''}
+      ${this._canOfferAction('revoke', item) ? html`<button
         @click=${() => this._prepareAction('revoke', item)}>${this._t('revoke_consent')}</button>` : ''}
       </div></article>`;
   }
@@ -1671,25 +1683,25 @@ class HeimaV3Panel extends LitElement {
 
   _renderAutomations(roles) {
     const isAdmin = roles.includes('administrator');
-    const canConsent = roles.includes('resident') && this._session?.consent_authority;
-    const grants = this._overview?.consent_authority?.current_grants || [];
     const items = this._overview?.automations || [];
     const entries = reactionGroupEntries(items);
     return html`<section class="object-list"><h3>${this._t('automations')}</h3>
       ${items.length ? html`<div class="cards">${entries.map(entry => entry.key === null
-        ? this._renderAutomationCard(entry.members[0], isAdmin, canConsent, grants)
+        ? this._renderAutomationCard(entry.members[0], isAdmin)
         : html`<article class="auto"><details><summary><strong>${entry.label}</strong>
             <span>${this._t('group.member_count', {count: entry.members.length})}</span></summary>
             <div class="cards">${entry.members.map(item => html`${this._renderAutomationCard(
-              item, isAdmin, canConsent, grants)}${isAdmin && this._address.section === 'automations'
+              item, isAdmin)}${isAdmin && this._address.section === 'automations'
               ? html`<button @click=${() => this._stageRemove((this._items.reaction || []).find(
                 saved => saved.object_id === item.reaction_id) || null)}>${this._t('group.remove_member')}</button>` : ''}`)}</div>
           </details><div class="actions">
-            ${isAdmin && entry.members.some(canPromote) ? html`<button
+            ${entry.members.some(item => this._canOfferAction('promote', item)) ? html`<button
               @click=${() => this._prepareGroupAction('promote', entry.members)}>
               ${this._t('group.promote_all')}</button>` : ''}
-            ${canConsent && entry.members.some(item => canRevoke(item) && (!isAdmin ||
-              grants.some(grant => grant.reaction_id === item.reaction_id))) ? html`<button
+            ${entry.members.some(item => this._canOfferAction('disable', item)) ? html`<button
+              @click=${() => this._prepareGroupAction('disable', entry.members)}>
+              ${this._t('group.disable_all')}</button>` : ''}
+            ${entry.members.some(item => this._canOfferAction('revoke', item)) ? html`<button
               @click=${() => this._prepareGroupAction('revoke', entry.members)}>
               ${this._t('group.revoke_all')}</button>` : ''}
           </div>${isAdmin && this._address.section === 'automations' ? html`
@@ -1764,7 +1776,9 @@ class HeimaV3Panel extends LitElement {
       ${pending.members ? html`<ul>${pending.members.map(member => html`<li>
         <strong>${member.display_name}</strong>:
         ${this._t(`consequence.${pending.action}`, {name: member.display_name})}
-        ${pending.results ? html`<span role="status">${this._t('group.action_result',
+        ${!pending.commands.some(entry => entry.member.reaction_id === member.reaction_id)
+          ? html`<span>${this._t('group.not_applicable')}</span>` : ''}
+        ${pending.results?.some(result => result.reaction_id === member.reaction_id) ? html`<span role="status">${this._t('group.action_result',
           {result: pending.results.find(result => result.reaction_id === member.reaction_id)?.outcome,
             code: pending.results.find(result => result.reaction_id === member.reaction_id)?.code || ''})}</span>` : ''}
       </li>`)}</ul>` : html`<p>${this._t(`consequence.${pending.action}`,

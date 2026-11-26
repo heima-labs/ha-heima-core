@@ -11,7 +11,8 @@ export function immediateCommand(action, item, authority, selectedIds, dispositi
   if (action === 'stage_authority') return {type: 'heima/v3/consent_authority/stage', ...common,
     expected_authority_generation_id: authority.authority_generation_id,
     person_ids: selectedIds, dispositions};
-  return {type: `heima/v3/reactions/${action === 'grant' || action === 'revoke' ? 'set_consent' : 'promote'}`,
+  return {type: `heima/v3/reactions/${action === 'grant' || action === 'revoke' ? 'set_consent'
+    : action === 'disable' ? 'disable' : 'promote'}`,
     ...common, reaction_id: item.reaction_id,
     expected_configuration_generation_id: item.configuration_generation_id,
     expected_authority_transition_id: item.authority_transition_id,
@@ -20,6 +21,11 @@ export function immediateCommand(action, item, authority, selectedIds, dispositi
 
 export function canPromote(item) {
   return item.mode === 'notification_only' && !!item.configuration_generation_id;
+}
+
+export function canDisable(item) {
+  return !!item.configuration_generation_id &&
+    (item.mode === 'automatic' || item.mode === 'authorized_awaiting_household_consent');
 }
 
 export function canRevoke(item) {

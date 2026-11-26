@@ -280,6 +280,8 @@ test('CA4-219/S10 group action reports each member after partial failure', async
   }};
   panel._loadPanelReads = async () => {};
   panel._busyAction = false;
+  panel._session = {roles: ['administrator']};
+  panel._overview = {consent_authority: {current_grants: []}};
   const members = ['a', 'b', 'c'].map(id => member(id, 'Kitchen', 'kitchen'));
   panel._prepareGroupAction('promote', members);
   assert.equal(panel._pendingAction.commands.length, 3);
@@ -289,6 +291,88 @@ test('CA4-219/S10 group action reports each member after partial failure', async
     ['a', 'applied', ''], ['b', 'rejected', 'consent_missing'], ['c', 'applied', ''],
   ]);
   assert.match(textOf(panel._renderActionDialog()), /a.*applied.*b.*rejected consent_missing.*c.*applied/);
+});
+
+test('CA4-219/S14 promote all skips a member without its own action', async () => {
+  const panel = Object.create(globalThis.HeimaPanel.prototype);
+  const sent = [];
+  panel.hass = {locale: {language: 'en'}, callWS: async command => {
+    sent.push(command); return {outcome: 'applied'};
+  }};
+  panel._session = {roles: ['administrator']};
+  panel._overview = {consent_authority: {current_grants: []}};
+  panel._loadPanelReads = async () => {};
+  const members = ['a', 'b', 'c'].map(id => member(id, 'Kitchen', 'kitchen'));
+  members[1].mode = 'automatic';
+  panel._prepareGroupAction('promote', members);
+  assert.equal(panel._pendingAction.commands.length, 2);
+  assert.match(markupOf(panel._renderActionDialog()), /b[\s\S]*Not applicable/);
+  await panel._confirmAction();
+  assert.deepEqual(sent.map(command => command.reaction_id), ['a', 'c']);
+  assert.deepEqual(panel._pendingAction.results.map(result => result.reaction_id), ['a', 'c']);
+  assert.doesNotMatch(markupOf(panel._renderActionDialog()).match(/<strong>b<\/strong>[\s\S]*?<\/li>/)[0],
+    /role="status"/);
+});
+
+test('CA4-219/S14 disable all skips trial members', async () => {
+  const panel = Object.create(globalThis.HeimaPanel.prototype);
+  const sent = [];
+  panel.hass = {locale: {language: 'en'}, callWS: async command => {
+    sent.push(command); return {outcome: 'applied'};
+  }};
+  panel._session = {roles: ['administrator']};
+  const members = ['a', 'b', 'c'].map(id => member(id, 'Kitchen', 'kitchen', 'automatic'));
+  members[1].mode = 'notification_only';
+  panel._overview = {automations: members, consent_authority: {current_grants: []}};
+  panel._address = {section: 'overview'};
+  panel._groupLabels = {};
+  panel._errors = [];
+  panel._loadPanelReads = async () => {};
+  assert.match(markupOf(panel._renderAutomations(['administrator'])), /Disable all/);
+  panel._prepareGroupAction('disable', members);
+  assert.equal(panel._pendingAction.commands.length, 2);
+  await panel._confirmAction();
+  assert.deepEqual(sent.map(command => [command.type, command.reaction_id]), [
+    ['heima/v3/reactions/disable', 'a'], ['heima/v3/reactions/disable', 'c']]);
+  assert.match(markupOf(panel._renderActionDialog()), /b[\s\S]*Not applicable/);
+  assert.deepEqual(panel._pendingAction.results.map(result => result.reaction_id), ['a', 'c']);
+  assert.doesNotMatch(markupOf(panel._renderActionDialog()).match(/<strong>b<\/strong>[\s\S]*?<\/li>/)[0],
+    /role="status"/);
+});
+
+test('admin card offers disable only for active Reaction; resident card does not', () => {
+  const panel = Object.create(globalThis.HeimaPanel.prototype);
+  panel.hass = {locale: {language: 'en'}};
+  panel._overview = {consent_authority: {current_grants: []}};
+  const active = member('active', null, null, 'automatic');
+  const trial = member('trial', null, null);
+  panel._session = {roles: ['administrator']};
+  assert.match(markupOf(panel._renderAutomationCard(active, true, false, [])), /Disable/);
+  assert.doesNotMatch(markupOf(panel._renderAutomationCard(trial, true, false, [])), /Disable/);
+  panel._session = {roles: ['resident'], consent_authority: true};
+  assert.doesNotMatch(markupOf(panel._renderAutomationCard(active, false, true, [])), /Disable/);
+});
+
+test('CA4-219/S15 revoke all includes only resident consented members', async () => {
+  const panel = Object.create(globalThis.HeimaPanel.prototype);
+  const sent = [];
+  panel.hass = {locale: {language: 'en'}, callWS: async command => {
+    sent.push(command); return {outcome: 'applied'};
+  }};
+  panel._session = {roles: ['resident'], consent_authority: true};
+  const members = ['a', 'b', 'c'].map(id => member(id, 'Kitchen', 'kitchen', 'automatic'));
+  members.forEach(item => { item.authority_transition_id = `transition-${item.reaction_id}`; });
+  members[2].authority_transition_id = null;
+  panel._overview = {automations: members, consent_authority: {current_grants: []}};
+  panel._loadPanelReads = async () => {};
+  panel._prepareGroupAction('revoke', members);
+  assert.equal(panel._pendingAction.commands.length, 2);
+  await panel._confirmAction();
+  assert.deepEqual(sent.map(command => command.reaction_id), ['a', 'b']);
+  assert.match(markupOf(panel._renderActionDialog()), /c[\s\S]*Not applicable/);
+  assert.deepEqual(panel._pendingAction.results.map(result => result.reaction_id), ['a', 'b']);
+  assert.doesNotMatch(markupOf(panel._renderActionDialog()).match(/<strong>c<\/strong>[\s\S]*?<\/li>/)[0],
+    /role="status"/);
 });
 
 test('CA4-219/S2 common delay stages two member-specific replacements', async () => {
