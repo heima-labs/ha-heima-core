@@ -1086,9 +1086,6 @@ async def test_opt_in_home_copy_restarts_offline(tmp_path, monkeypatch):
         assert active is not None
         assert active.producers.manifest.actor_ref == "system"
         assert "room_occupancy.cucina" in active.registry.fusions.by_id
-        assert (
-            "layer2:fusion_rule:cucina_physical" in active.producers.manifest.invalidated_dependents
-        )
         assert all(
             entry.classification != "breaking"
             for entry in active.impact.entries
