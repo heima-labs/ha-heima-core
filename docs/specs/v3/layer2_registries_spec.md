@@ -2650,7 +2650,9 @@ Layer 8 change. Each row is also a purpose template of the Actuator form (Layer 
 and by integrations such as Hue for their room groups) or the capability attribute
 `group_entities`; its members are the entity ids listed. HA keeps membership as live state, so
 Heima reads it only on the slow configuration path and never in staging. A group entity yields no
-Actuator suggestion: its members yield their own. It remains a legal `Actuator` endpoint chosen
+entity suggestion of any kind: its members yield their own. A `sensor` or `binary_sensor` group (or
+`min_max`) is a value HA computes, like the helpers of §3.4, and a group of evidence Sensors
+registered beside its members would count the same evidence twice. It remains a legal `Actuator` endpoint chosen
 through a purpose template (Layer 0 §5: a light group may itself be the Actuator); when a group
 entity and one of its members both back Actuators, both command the same physical endpoints, and
 the Actuator form states that overlap (Layer 8 §6.6).
@@ -3245,7 +3247,8 @@ this layer.
   `ha_light_v1` channel prefilled; a `switch` entity yields none, and its purpose template asks whether it controls a
   light and prefills the `ha_switch_v1` channel only on "yes"; a `cover` entity, with no row, yields
   none; a Hue room group `light` whose `entity_id` attribute lists two lamps yields none, while each
-  lamp yields its own; an entity that is already an `Actuator`'s `entity_id` yields none; a Sensor's entity still
+  lamp yields its own; a `binary_sensor` group of two PIRs with device class `motion` yields no
+  occupancy evidence candidate, while each PIR yields its own; an entity that is already an `Actuator`'s `entity_id` yields none; a Sensor's entity still
   yields one; a second light in the Room gets `<room_id>_light_2`. A switch Actuator with the
   `ha_switch_v1` channel produces the same `light_state_v1` channel-state stream as a light.
 - HA-assisted discovery produces no Sensor until the admin accepts a candidate. A temperature-shaped
