@@ -1,6 +1,7 @@
 """Fresh HA unit metadata is a staging input for quantitative state Sensors."""
 
 from dataclasses import dataclass
+from enum import StrEnum
 
 import pytest
 from hypothesis import given, settings
@@ -81,6 +82,18 @@ def test_only_state_authority_quantitative_sensors_read_ha_unit_once():
     assert states.calls == ["sensor.temperature"]
     with pytest.raises(TypeError):
         snapshot["sensor.temperature"] = "°F"
+
+
+def test_str_enum_ha_unit_is_copied_as_plain_string():
+    class TemperatureUnit(StrEnum):
+        CELSIUS = "°C"
+
+    states = States(
+        {"sensor.temperature": State("20", {"unit_of_measurement": TemperatureUnit.CELSIUS})}
+    )
+    unit = snapshot_quantitative_state_units(states, (_state_sensor(),))["sensor.temperature"]
+    assert unit == "°C"
+    assert type(unit) is str
 
 
 @pytest.mark.parametrize("unit", [None, 20, True])

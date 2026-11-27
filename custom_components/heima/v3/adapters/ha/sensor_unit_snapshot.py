@@ -8,6 +8,11 @@ from ...runtime.sensor_staging import SensorDefinition
 from .binding_reader import HAStateRegistry
 
 
+def plain_ha_unit(value: object) -> object:
+    """Convert HA string-like unit values to plain domain strings."""
+    return str(value) if isinstance(value, str) else value
+
+
 def snapshot_quantitative_state_units(
     states: HAStateRegistry, sensors: tuple[SensorDefinition, ...]
 ) -> Mapping[str, str]:
@@ -31,7 +36,7 @@ def snapshot_quantitative_state_units(
         attributes = state.attributes
         if not isinstance(attributes, Mapping):
             raise TypeError("HA State.attributes must be a mapping")
-        value = attributes.get("unit_of_measurement")
+        value = plain_ha_unit(attributes.get("unit_of_measurement"))
         if type(value) is str:
             result[entity_id] = value
     return MappingProxyType(result)

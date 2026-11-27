@@ -27,12 +27,37 @@ HEAD changes.
 - GSW-1: group entities and `review_required` rows yield no entity suggestion;
   the Actuator form states live group/member overlap with active or pending
   Actuators. The switch and group purpose templates remain available.
+- FIX-UNIT-1: HA `unit_of_measurement` str subclasses become plain strings at
+  the snapshot and read adapters. Regression tests failed before the fix and
+  passed after it; full gate: 5,958 passed, one skipped.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of PRQ-2.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-ENV-1 environmental Location prefill, complete (2026-11-27)
+## Current slice — FIX-UNIT-1 HA unit normalization, complete (2026-11-27)
+
+Planning HEAD `96ccebb9`; implementation base `d02f04d7`. Unrelated
+untracked files remain untouched. Approved bug fix outside DEVELOPMENT_PLAN.md;
+no CA4 id.
+
+Spec digest: Layer 2 §3.3 requires applicable HA `unit_of_measurement`
+equal to the quantitative Sensor's `source_unit` at staging and each valid
+read. Missing or changed live unit makes the reading unavailable and raises
+`source_unit_drift`. HA objects stay in adapters; runtime receives plain
+domain values. The HA adapter converts str subclasses to plain str and
+preserves existing handling of non-str values.
+
+Changed: `sensor_unit_snapshot.py`, `sensor_reader.py`, and their adapter tests.
+Both regressions failed on `d02f04d7` for the expected reasons. Focused tests:
+17 passed. Full gate: 5,958 passed, one skipped; Ruff format/check, mypy
+(336 files), economy and diff check passed. Spec coverage did not run (no CA4
+id). Mutmut did not apply (adapter boundary, C-08). The normal state-read path
+is tested; the existing test helpers do not build the reserved solar pair
+path. Open spec questions: none. Next: start the next approved slice in a new
+session with `v3-slice-start`. No deployment.
+
+## Previous slice — FIX-ENV-1 environmental Location prefill, complete (2026-11-27)
 
 Planning HEAD `96ccebb9`; implementation base `3264b676`. Unrelated
 untracked files remain untouched.

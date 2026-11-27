@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 
 import pytest
 from hypothesis import given, settings
@@ -68,6 +69,18 @@ def test_state_binding_uses_current_ha_report_and_metadata():
     )
     assert not reader.assess(numeric(), format_instant(NOW)).available
     assert states.calls == ["sensor.temperature", "sensor.temperature"]
+
+
+def test_state_binding_normalizes_str_enum_ha_unit_before_assessment():
+    class TemperatureUnit(StrEnum):
+        CELSIUS = "°C"
+
+    states = States(
+        {"sensor.temperature": State("20", {"unit_of_measurement": TemperatureUnit.CELSIUS}, NOW)}
+    )
+    result = HASensorReader(states).assess(numeric(), format_instant(NOW))
+    assert result.available and result.value == 20
+    assert result.diagnostics == ()
 
 
 @pytest.mark.parametrize("state", (None, "unknown", "unavailable"))

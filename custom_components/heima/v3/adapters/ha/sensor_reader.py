@@ -14,6 +14,7 @@ from ...runtime.read_binding_inventory import (
 from ...runtime.sensor_assessment import AssessedSensorReading, assess_sensor_reading
 from ...runtime.sensor_staging import SensorDefinition
 from .binding_reader import CalendarActiveNow
+from .sensor_unit_snapshot import plain_ha_unit
 
 
 class HAReportedState(Protocol):
@@ -84,7 +85,7 @@ class HASensorReader:
                         raise ValueError("Sensor reader requires a known binding shape")
                     if present:
                         last_reported = state.last_reported
-                        live_unit = attributes.get("unit_of_measurement")
+                        live_unit = plain_ha_unit(attributes.get("unit_of_measurement"))
                         live_device_class = attributes.get("device_class")
                         live_state_class = attributes.get("state_class")
         return assess_sensor_reading(
@@ -143,7 +144,7 @@ class HASensorReader:
                 raw=attributes.get(attribute),
                 observed_at=observed_at,
                 last_reported=last_reported,
-                live_unit=attributes.get("unit_of_measurement"),
+                live_unit=plain_ha_unit(attributes.get("unit_of_measurement")),
                 live_device_class=attributes.get("device_class"),
                 live_state_class=attributes.get("state_class"),
             )
