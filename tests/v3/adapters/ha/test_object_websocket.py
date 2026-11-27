@@ -522,6 +522,13 @@ def test_suggestion_commands_require_admin_and_valid_identity(monkeypatch):
         ("bad-source-type", {"source": [], "source_id": "living"}),
         ("bad-source-id-type", {"source": "ha_area", "source_id": 7}),
         ("empty-source-id", {"source": "ha_area", "source_id": ""}),
+        (
+            "producer-requirement",
+            {
+                "source": "producer_requirement",
+                "source_id": "guard_profile:kitchen_guard:/bindings/0/canonical_binding/fact_type",
+            },
+        ),
     ],
 )
 def test_suggestion_dismiss_rejects_invalid_operation_or_key(monkeypatch, operation_id, key):

@@ -83,7 +83,6 @@ def _suggestion_key(value: object) -> SuggestionKey | None:
         "actuator_entity",
         "discovery_entity",
         "device_sibling",
-        "producer_requirement",
     }
     if not isinstance(source, str) or source not in sources:
         return None

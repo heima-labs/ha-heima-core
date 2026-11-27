@@ -498,6 +498,63 @@ const ambientRequirement = {fact_type: null, value_contract: {kind: 'boolean'},
     parameters: {direction: 'below'}, input_slots: ['illuminance']}};
 const ambientPath = '/bindings/0/canonical_binding/fact_type';
 
+function producerSuggestionField() {
+  return {field_path: '/bindings', widget: 'list', item_fields: [{field_path: '',
+    widget: 'variant', variants: [{variant: 'ambient_dark',
+      match: {'/capability/capability_id': 'ambient_dark'}, widget: 'object',
+      item_fields: [{field_path: '/canonical_binding', widget: 'object', item_fields: [
+        {field_path: '/fact_type', widget: 'choice', reference: 'state_producer',
+          requirement: ambientRequirement, choices: []},
+      ]}], default: {}}]}]};
+}
+
+test('CA4-209/S12/S17/S18: staging error card follows producer creation and has no dismiss', async () => {
+  const panel = producerPanel();
+  panel._draft.payload.guard_profile_id = 'kitchen_guard';
+  panel._draft.payload.bindings[0].canonical_binding.fact_type = 'kitchen.removed_dark';
+  panel._edits = [{operation: 'remove', object_kind: 'fusion_rule', object_id: 'old_dark',
+    expected_fingerprint: 'old-fingerprint'}];
+  panel._items.guard_profile = [{object_id: 'kitchen_guard',
+    definition: {display_name: 'Kitchen guard'}}];
+  panel._t = key => key === 'variant.bindings.ambient_dark' ? 'Ambient darkness' : key;
+  panel._validateDraft = globalThis.HeimaPanel.prototype._validateDraft;
+  panel.hass.callWS = async request => {
+    if (request.type === 'heima/v3/change_set/validate_edit') return {errors:
+      request.edit.object_kind === 'guard_profile' && request.change_set.edits.some(edit =>
+        edit.operation === 'remove' && edit.object_kind === 'fusion_rule' &&
+        edit.object_id === 'old_dark') &&
+        request.edit.payload.bindings[0].canonical_binding.fact_type === 'kitchen.removed_dark'
+        ? [{object_kind: 'guard_profile', object_id: 'kitchen_guard',
+          field_path: ambientPath, code: 'unknown_reference', params: {}}] : []};
+    return request.type === 'config/entity_registry/list' ? [] : {errors: []};
+  };
+  await panel._validateDraft();
+  const render = () => panel._renderSchemaField(producerSuggestionField(), panel._draft.payload, '');
+  const card = templates(render()).find(item => item.strings.join('').includes('producer-requirement'));
+  assert.ok(card);
+  assert.ok(card.values.includes('Ambient darkness'));
+  assert.ok(card.values.includes('Kitchen guard'));
+  assert.doesNotMatch(card.strings.join(''), /dismiss|restore/i);
+  const accept = handler(card, '@click');
+  accept();
+  await Promise.resolve();
+  panel._cancelProducerFlow();
+  await Promise.resolve();
+  assert.ok(templates(render()).some(item => item.strings.join('').includes('producer-requirement')));
+  accept();
+  await Promise.resolve();
+  panel._startFusionProducer({fact_type: 'kitchen.lux', where: {scope: 'room', room_id: 'kitchen'},
+    unit: 'lx'});
+  panel._draft.payload.fusion_id = 'kitchen_dark';
+  panel._draft.payload.produces = 'kitchen.new_dark';
+  panel._draft.payload.strategy.configuration.entry_threshold = 30;
+  panel._draft.payload.strategy.configuration.exit_threshold = 40;
+  await panel._stageDraft();
+  await Promise.resolve();
+  assert.deepEqual(panel._errors, []);
+  assert.ok(!templates(render()).some(item => item.strings.join('').includes('producer-requirement')));
+});
+
 test('CA4-209/S2: an existing lux Sensor prefills the hysteresis Fusion', async () => {
   const panel = producerPanel();
   panel._startProducerFlow(ambientPath, ambientRequirement);
