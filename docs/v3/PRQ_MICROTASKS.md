@@ -107,14 +107,23 @@ Already decided (do not re-open):
 
 ## PRQ-3 — panel `producer_requirement` suggestion (Sol Medium)
 
-- MT1 Derivation: from the staging errors that `change_set/validate_edit` and
-  `change_set/preview` return for the open change set, an error whose `field_path` is a field with
-  a `requirement` in that object's schema and whose code says the producer is missing
-  (`unknown_reference`, as `validate_ambient_dark_binding` raises) yields one suggestion card on
-  that consumer, where it is edited. It disappears when the error is gone.
-- MT2 Card summary (Layer 8 §6.5 "Card summary"): the requirement's `fact_type`, or its slot label
-  `slot.<slot>`, and the consumer's label. Accepting opens the same creation as PRQ-2 MT3.
-  Dismiss and restore use the existing commands with the decided key.
-- Tests (Node): S12 (a staged guard profile whose `ambient_dark` binding names a removed Fusion
-  output shows the suggestion; after the creation flow the error and the card are gone).
+Planning `57da502c` (CA4-209 amendments: no dismissal, S17; variant-label summary, S18).
+
+- MT1 Derivation: in the consumer's form, a staging error returned by `change_set/validate_edit`
+  for the draft whose `field_path` is a field with a `requirement` in that object's schema and
+  whose code is `unknown_reference` (as `validate_ambient_dark_binding` raises at
+  `/bindings/0/canonical_binding/fact_type`) yields one suggestion card next to that field. It
+  disappears when the error is gone.
+- MT2 Card (Layer 8 §6.5 "Card summary"): the requirement's `fact_type`, or `slot.<slot>`, or,
+  when it fixes neither, the label of the variant that carries the field
+  (`variant.bindings.ambient_dark`), and the consumer's label. Accepting starts the PRQ-2 MT3
+  flow for that field (`_startProducerFlow`). No dismiss and no restore.
+- MT3 Cleanup: remove `producer_requirement` from the dismissal store sources
+  (`adapters/ha/suggestion_dismissal_store.py:18`) and from `_suggestion_key`
+  (`adapters/ha/object_websocket.py:86`); `SuggestionSource` keeps it (the card key).
+- Tests: Node S12 (a guard profile draft whose `ambient_dark` binding names a Fusion output removed
+  in the change set shows the card; after the flow the error and the card are gone), S17 (no
+  dismiss control), S18 (summary "variant.bindings.ambient_dark" and the guard profile label).
+  Python: a dismiss of a `producer_requirement` key is rejected as `invalid_format` (existing
+  `_suggestion_key` rejection path).
 - Gate: `npm test`; `npm run build`; `bash scripts/v3_gates.sh CA4-209`.
