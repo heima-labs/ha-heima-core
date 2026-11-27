@@ -119,7 +119,7 @@ def template_prefill(
     if template_id == "layer2.occupancy_evidence":
         prefill = occupancy_prefill(entity, room_id, sensor_ids)
     elif template_id.startswith("layer2.environmental."):
-        prefill = environmental_prefill(entity, None, sensor_ids)
+        prefill = environmental_prefill(entity, room_id, sensor_ids)
     else:
         row = next(
             row
@@ -294,7 +294,7 @@ def compute_configuration_suggestions(
                 continue
             prefill = occupancy_prefill(entity, room_id, sensor_ids)
             if prefill is None:
-                prefill = environmental_prefill(entity, None, sensor_ids)
+                prefill = environmental_prefill(entity, room_id, sensor_ids)
             if prefill is not None:
                 source = "discovery_entity"
                 source_id = f"{entity.entity_id}:state"

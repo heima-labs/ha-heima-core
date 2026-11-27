@@ -19,6 +19,7 @@ from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.room_staging import Room
 from custom_components.heima.v3.runtime.suggestion_snapshot import (
     AreaSnapshot,
+    DeviceSnapshot,
     EntitySnapshot,
     FloorSnapshot,
     LabelSnapshot,
@@ -515,3 +516,99 @@ def test_temperature_group_yields_no_environmental_candidate():
         "sensor.temp_a:state",
         "sensor.temp_b:state",
     }
+
+
+@pytest.mark.parametrize(
+    "entity_area,device_area,room,expected_room",
+    [
+        pytest.param(
+            "corridor",
+            None,
+            Room("corridoio", "corridor", None, 0),
+            "corridoio",
+            marks=pytest.mark.spec("CA4-221/S1"),
+        ),
+        pytest.param(
+            None,
+            "corridor",
+            Room("corridoio", "corridor", None, 0),
+            "corridoio",
+            marks=pytest.mark.spec("CA4-221/S3"),
+        ),
+        pytest.param(
+            "unknown",
+            None,
+            None,
+            None,
+            marks=pytest.mark.spec("CA4-221/S4"),
+        ),
+        pytest.param(
+            "outside",
+            None,
+            Room("esterno", "outside", None, 0, "exterior"),
+            "esterno",
+            marks=pytest.mark.spec("CA4-221/S5"),
+        ),
+    ],
+)
+def test_environmental_candidate_suggests_linked_room(
+    entity_area, device_area, room, expected_room
+):
+    entity = EntitySnapshot(
+        "sensor.temperature", "sensor", "temperature", "measurement", "°C", "device", entity_area
+    )
+    snapshot = SuggestionHASnapshot(
+        (),
+        (),
+        (),
+        (DeviceSnapshot("device", device_area, frozenset()),),
+        (entity,),
+        (),
+        (),
+    )
+    generation = SuggestionGeneration(rooms=() if room is None else (room,))
+    item = _items(generation, snapshot)["discovery_entity:sensor.temperature:state"]
+    assert item.definition["where"] == (
+        None
+        if expected_room is None
+        else {"scope": "room", "room_id": expected_room, "zone_id": None, "room_ids": None}
+    )
+    assert item.definition["sensor_id"] == (
+        None if expected_room is None else f"{expected_room}_temperature"
+    )
+    assert item.definition["fact_type"] == (
+        None if expected_room is None else f"room_signal.temperature.{expected_room}_temperature"
+    )
+    assert item.required_decisions == ("/where",)
+
+
+@pytest.mark.spec("CA4-221/S6")
+def test_environmental_template_suggests_linked_room():
+    entity = EntitySnapshot(
+        "sensor.temperature", "sensor", "temperature", "measurement", "°C", None, "corridor"
+    )
+    generation = SuggestionGeneration(rooms=(Room("corridoio", "corridor", None, 0),))
+    item = template_prefill(
+        "layer2.environmental.temperature",
+        entity,
+        generation,
+        SuggestionHASnapshot((), (), (), (), (entity,), (), ()),
+    )
+    assert item is not None
+    assert item.definition["where"]["room_id"] == "corridoio"
+    assert item.definition["sensor_id"] == "corridoio_temperature"
+    assert item.definition["fact_type"] == "room_signal.temperature.corridoio_temperature"
+    assert item.required_decisions == ("/where",)
+
+
+@pytest.mark.spec("CA4-221/S9")
+def test_occupancy_evidence_keeps_linked_room_prefill():
+    entity = EntitySnapshot(
+        "binary_sensor.motion", "binary_sensor", "motion", None, None, None, "corridor"
+    )
+    generation = SuggestionGeneration(rooms=(Room("corridoio", "corridor", None, 0),))
+    item = _items(generation, SuggestionHASnapshot((), (), (), (), (entity,), (), ()))[
+        "discovery_entity:binary_sensor.motion:state"
+    ]
+    assert item.definition["where"]["room_id"] == "corridoio"
+    assert item.definition["sensor_id"] == "corridoio_motion"

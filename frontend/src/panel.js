@@ -1370,20 +1370,26 @@ class HeimaV3Panel extends LitElement {
     </fieldset>`;
     if (field.widget === 'variant') {
       const selected = schemaVariantFor(field, value);
+      const environmentalWhere = path === '/where' && this._draft?.kind === 'sensor' &&
+        [this._draft.suggestion?.template_id, this._draft.templateChoice]
+          .some(id => id?.startsWith('layer2.environmental.'));
+      const variantKey = variant => environmentalWhere && variant === 'casa'
+        ? 'scope.casa.outdoor' : `variant.${name}.${variant}`;
       return html`<fieldset>${mapValue ? '' : html`<legend>${label}</legend>`}
         <select aria-label=${label} .value=${selected?.variant || ''} ?disabled=${readonly}
           @change=${event => this._replaceSchemaValue(path,
             field.variants.find(item => item.variant === event.target.value)?.default ?? null)}>
           <option value="">${this._t('choose_variant')}</option>${(field.variants || []).map(item => html`
             <option value=${item.variant} ?selected=${selected?.variant === item.variant}>
-              ${this._t(`variant.${name}.${item.variant}`) || this._t(`variant.${item.variant}`)}</option>`)}</select>
+              ${this._t(variantKey(item.variant)) || this._t(`variant.${item.variant}`)}</option>`)}</select>
+        ${environmentalWhere ? html`<p class="hint">${this._t('scope.casa.outdoor.help')}</p>` : ''}
         ${selected?.widget === 'list' ? this._renderSchemaField({...field, widget: 'list',
           item_fields: selected.item_fields, default: selected.default}, parent, prefix) : ''}
         ${selected?.widget === 'object' && selected.item_fields ? this._renderSchemaFields(selected.item_fields.filter(item =>
           !Object.keys(selected.match || {}).some(key =>
             (key.startsWith('/') ? key.slice(1).split('/')[0].replaceAll('~1', '/').replaceAll('~0', '~') : key)
               === item.field_path.slice(1))), value, path, false, name, false,
-          this._t(`variant.${name}.${selected.variant}`)) : ''}
+          this._t(variantKey(selected.variant))) : ''}
         ${selected && selected.variant !== 'null' && !selected.item_fields && selected.widget !== 'object'
           ? this._renderSchemaScalar(selected, value, path, name, required, readonly, label, true) : ''}
         ${this._renderErrors(path)}</fieldset>`;

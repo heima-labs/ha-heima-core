@@ -35,7 +35,29 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-UNIT-1 HA unit normalization, complete (2026-11-27)
+## Current slice — CA4-221 environmental suggested Room and outdoor label, complete (2026-11-27)
+
+Planning HEAD `e450c71a`; implementation base `52b5ae32`. Unrelated
+untracked files remain untouched. Spec digest: L2 §3.4 suggests the Room linked
+to the entity HA area or its device area for environmental candidates; no
+linked Room leaves Location unset, and `casa` is never suggested. The Room
+prefill derives `<room_id>_<slot>` and `room_signal.<slot>.<sensor_id>` while
+`/where` remains required. L8 §6.6 labels `casa` as `scope.casa.outdoor` with
+help only in environmental Sensor `/where` variants, including producer steps;
+the consumer subject overrides a producer's suggested Room. No spec question.
+Changed: `configuration_suggestions.py`, `panel.js`, both locale JSON files,
+Python and Node tests, and the committed `npm run build` outputs
+`heima-panel-v3.js` and `build-record.json`. The developer confirmed those
+generated files are in scope. Regression tests failed on the base for the
+expected Room-prefill reason, then focused Python tests passed (6) and focused
+Node tests passed (36). Full gate: 5,964 passed, one skipped; Ruff format/check,
+mypy (336 files), economy and diff check passed. Spec coverage informational:
+S2, S7 and S8 are Node tests and not read by the checker. `npm test`: 126
+passed; build passed. Mutmut did not apply (prefill wiring and presentation,
+C-08). Open spec questions: none. Next: start the next approved slice in a new
+session with `v3-slice-start`. No deployment.
+
+## Previous slice — FIX-UNIT-1 HA unit normalization, complete (2026-11-27)
 
 Planning HEAD `96ccebb9`; implementation base `d02f04d7`. Unrelated
 untracked files remain untouched. Approved bug fix outside DEVELOPMENT_PLAN.md;

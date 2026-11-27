@@ -222,6 +222,8 @@
   "field.seed_delay_seconds": "Ritardo iniziale (secondi)",
   "scope.room": "Stanza",
   "scope.casa": "Intera casa",
+  "scope.casa.outdoor": "Esterno (intera casa)",
+  "scope.casa.outdoor.help": "Una misura esterna. Una misura interna va nella sua stanza.",
   "choice.previous_cycle.true": "ciclo precedente",
   "timing_path.none": "Nessun ritardo",
   "timing_path.room_vacancy_return_delay": "Ritorno dopo lo svuotamento della stanza",

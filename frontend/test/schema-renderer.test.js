@@ -412,6 +412,47 @@ test('CA4-208: environmental schema location derives ids and keeps manual fact t
   assert.equal(panel._draft.payload.fact_type, 'external.temperature.outdoor_temperature');
 });
 
+test('CA4-221/S2: environmental Location labels casa as outdoor and derives its ids', () => {
+  const panel = panelWith({sensor_id: 'corridoio_temperature',
+    fact_type: 'room_signal.temperature.corridoio_temperature',
+    where: {scope: 'room', room_id: 'corridoio'}});
+  panel._t = globalThis.HeimaPanel.prototype._t;
+  panel.hass = {locale: {language: 'en'}};
+  panel._draft.kind = 'sensor';
+  panel._draft.suggestion = {object_kind: 'sensor',
+    template_id: 'layer2.environmental.temperature', definition: panel._draft.payload};
+  const field = {field_path: '/where', widget: 'variant', variants: [
+    {variant: 'room', widget: 'object', default: {scope: 'room', room_id: null}},
+    {variant: 'casa', widget: 'object', default: {scope: 'casa', room_id: null}},
+  ]};
+  const render = () => templates(panel._renderSchemaField(field, panel._draft.payload, ''));
+  assert.ok(render().some(item => item.values.includes('Outdoor (whole house)')));
+  assert.ok(render().some(item => item.values.includes(
+    'An outdoor reading. An indoor reading belongs to its room.')));
+  panel._replaceSchemaValue('/where', {scope: 'casa', room_id: null});
+  assert.equal(panel._draft.payload.sensor_id, 'outdoor_temperature');
+  assert.equal(panel._draft.payload.fact_type, 'external.temperature.outdoor_temperature');
+});
+
+test('CA4-221/S8: other Location forms keep the house label without outdoor help', () => {
+  const panel = panelWith({where: {scope: 'casa'}});
+  panel._t = globalThis.HeimaPanel.prototype._t;
+  panel.hass = {locale: {language: 'en'}};
+  const field = {field_path: '/where', widget: 'variant', variants: [
+    {variant: 'casa', widget: 'object', default: {scope: 'casa'}},
+  ]};
+  for (const kind of ['room', 'sensor']) {
+    panel._draft.kind = kind;
+    panel._draft.suggestion = null;
+    panel._draft.templateChoice = '';
+    const values = templates(panel._renderSchemaField(field, panel._draft.payload, ''))
+      .flatMap(item => item.values);
+    assert.ok(values.includes('House'));
+    assert.ok(!values.includes('Outdoor (whole house)'));
+    assert.ok(!values.includes('An outdoor reading. An indoor reading belongs to its room.'));
+  }
+});
+
 test('CA4-206/S5-S7: Info shows the loaded and served bundles with partial errors', () => {
   const panel = panelWith({});
   panel._t = globalThis.HeimaPanel.prototype._t;
@@ -669,14 +710,16 @@ test('CA4-209/S3: entity template stages a Sensor before the Fusion', async () =
   assert.equal(panel._draft.payload.inputs[0].fact_type, 'kitchen.new_lux');
 });
 
-test('CA4-209/S3: producer Sensor derives its ids from the consumer Room', async () => {
+test('CA4-209/S3 CA4-221/S7: producer Sensor keeps consumer Room and derives ids', async () => {
   const panel = producerPanel();
   panel._items.sensor = [{object_id: 'kitchen_illuminance', definition: {fact_type: 'x',
     where: {scope: 'room', room_id: 'kitchen'}, expected_device_class: 'motion'}}];
   const callWS = panel.hass.callWS;
   panel.hass.callWS = async request => request.type === 'heima/v3/forms/template_prefill'
     ? {object_kind: 'sensor', template_id: 'layer2.environmental.illuminance',
-      definition: {sensor_id: null, fact_type: null, where: null, unit: 'lx',
+      definition: {sensor_id: 'corridor_illuminance',
+        fact_type: 'room_signal.illuminance.corridor_illuminance',
+        where: {scope: 'room', room_id: 'corridor'}, unit: 'lx',
         expected_device_class: 'illuminance'}, required_decisions: ['/where']}
     : callWS(request);
   panel._startProducerFlow(ambientPath, ambientRequirement);
