@@ -54,6 +54,32 @@ function panelWith(payload) {
   return panel;
 }
 
+test('CA4-220/S3: group draft names member Actuators, including pending adds', () => {
+  const panel = panelWith({entity_id: 'light.group'});
+  panel._t = globalThis.HeimaPanel.prototype._t;
+  panel._draft.kind = 'actuator';
+  panel.hass = {states: {'light.group': {attributes: {entity_id: new Set(['light.one', 'light.two'])}}}};
+  panel._items = {actuator: [{object_id: 'lamp_one', definition: {
+    entity_id: 'light.one', display_name: 'Lamp one'}}]};
+  panel._edits = [{operation: 'add', object_kind: 'actuator', object_id: 'lamp_two',
+    payload: {entity_id: 'light.two', display_name: 'Lamp two'}}];
+  const rendered = panel._renderInspector();
+  assert.ok(templates(rendered).some(item => item.values.some(value =>
+    typeof value === 'string' && value.includes('Lamp one') && value.includes('Lamp two'))));
+});
+
+test('CA4-220/S4: member draft names its group Actuator', () => {
+  const panel = panelWith({entity_id: 'light.one'});
+  panel._t = globalThis.HeimaPanel.prototype._t;
+  panel._draft.kind = 'actuator';
+  panel.hass = {states: {'light.group': {attributes: {group_entities: ['light.one']}}}};
+  panel._items = {actuator: [{object_id: 'room_lamps', definition: {
+    entity_id: 'light.group', display_name: 'Room lamps'}}]};
+  const rendered = panel._renderInspector();
+  assert.ok(templates(rendered).some(item => item.values.some(value =>
+    typeof value === 'string' && value.includes('Room lamps'))));
+});
+
 test('CA4-213/S7: map rows add and rename their free text keys', () => {
   const panel = panelWith({interpretation: {mapping: {}}});
   const field = {field_path: '/mapping', widget: 'map', item_fields: [

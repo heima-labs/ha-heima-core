@@ -872,6 +872,31 @@ class HeimaV3Panel extends LitElement {
     });
   }
 
+  _groupMembers(entityId) {
+    const attributes = this.hass?.states?.[entityId]?.attributes || {};
+    for (const key of ['entity_id', 'group_entities']) {
+      const value = attributes[key];
+      const members = value instanceof Set ? [...value] : value;
+      if (Array.isArray(members) && members.every(id => typeof id === 'string' && id.includes('.')))
+        return members;
+    }
+    return null;
+  }
+
+  _actuatorGroupOverlaps() {
+    const entityId = this._draft?.payload?.entity_id;
+    if (!entityId) return [];
+    const members = this._groupMembers(entityId);
+    const active = (this._items.actuator || []).map(item => ({id: item.object_id,
+      definition: item.definition}));
+    const pending = this._edits.filter(edit => edit.object_kind === 'actuator' &&
+      edit.operation === 'add').map(edit => ({id: edit.object_id, definition: edit.payload}));
+    return [...active, ...pending].filter(item => item.id !== this._draft.id &&
+      item.definition?.entity_id && (members?.includes(item.definition.entity_id) ||
+        this._groupMembers(item.definition.entity_id)?.includes(entityId)))
+      .map(item => item.definition.display_name || item.id);
+  }
+
   _createProducerSensor(entityId) {
     const template = this._producerTemplate();
     this._producerFlow = {...this._producerFlow, step: 'sensor'};
@@ -1743,6 +1768,9 @@ class HeimaV3Panel extends LitElement {
             : html`<p>${this._t('guard_profile_unused')}</p>`}
           <p>${this._t('guard_profile_adoption_consequence')}</p></section>` : ''}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
+      ${this._draft.kind === 'actuator' && this._actuatorGroupOverlaps().length
+        ? html`<p>${this._t('actuator_group_overlap', {
+          actuators: this._actuatorGroupOverlaps().join(', ')})}</p>` : ''}
       ${topErrors(this._errors, this._draft.payload, this._errorOwner()).map(error => this._renderError(error))}
       ${this._draft.schema ? this._renderSchemaFields(this._draft.schema.fields, this._draft.payload)
         : this._renderFields(this._draft.payload)}

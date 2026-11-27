@@ -322,7 +322,6 @@ def test_one_entity_precedence_and_device_association():
     )
     items = _suggestions(generation, snapshot)
     assert {item.key.source for item in items} == {
-        "actuator_entity",
         "discovery_entity",
         "device_sibling",
     }
@@ -353,7 +352,6 @@ def test_no_sibling_without_registered_device_and_registered_path_suppressed():
 
 @pytest.mark.spec("CA4-197/S10")
 @pytest.mark.spec("CA4-197/S11")
-@pytest.mark.spec("CA4-197/S12")
 def test_room_falls_back_to_device_area_and_grouping_is_same_row():
     generation = SuggestionGeneration(rooms=(Room("living", "area", "Living", 0),))
     snapshot = _snapshot(
@@ -367,16 +365,10 @@ def test_room_falls_back_to_device_area_and_grouping_is_same_row():
         item.grouping_key for item in items if item.template_id == "layer2.channel.ha_light_v1"
     }
     assert light_groups == {"living:ha_light_v1"}
-    assert (
-        next(
-            item for item in items if item.template_id == "layer2.channel.ha_switch_v1"
-        ).grouping_key
-        == "living:ha_switch_v1"
-    )
+    assert all(item.template_id != "layer2.channel.ha_switch_v1" for item in items)
     assert {item.definition["actuator_id"] for item in items} == {
         "living_light",
         "living_light_2",
-        "living_light_3",
     }
 
 

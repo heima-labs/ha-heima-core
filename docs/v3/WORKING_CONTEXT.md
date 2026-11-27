@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `57da502c`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `0e0eae1f`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -24,35 +24,40 @@ HEAD changes.
 - PRQ-3: a guard consumer's `unknown_reference` staging error presents a
   `producer_requirement` card at the field; acceptance uses the creation flow,
   and dismissal rejects this source.
+- GSW-1: group entities and `review_required` rows yield no entity suggestion;
+  the Actuator form states live group/member overlap with active or pending
+  Actuators. The switch and group purpose templates remain available.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of PRQ-2.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — PRQ-3 producer requirement card, complete (2026-11-27)
+## Current slice — GSW-1 group and review-required suggestions, complete (2026-11-27)
 
-Planning HEAD `57da502c`; implementation base `afe4aae2`. Unrelated
+Planning HEAD `0e0eae1f`; implementation base `b88e1475`. Unrelated
 untracked files remain untouched.
 
-Spec digest: L8 §6.6 defines `ProducerRequirement`, `FusionRequirement`, and
-pointer-based variant matches. An `ambient_dark` guard names a boolean Fusion
-output with the hysteresis strategy and `direction=below`; occupancy has a
-complete fixed binding. Producer choices require equal value contract, legal
-Location kind and strategy parameters. Staging remains authoritative. L8 §6.5
-derives `producer_requirement` suggestions only from open change-set staging
-errors; `suggestions/list` does not create them. L8 §6.5 places the card at the
-consumer field, summarizes its requirement or carrying variant and consumer
-labels, and forbids dismissal. It disappears when the staging error does.
+Spec digest: L2 §6.1 says an eligible HA entity matching an `auto` catalog row,
+not already an Actuator and not a group, yields one Actuator suggestion. A
+`review_required` row yields no entity suggestion; its purpose template asks
+the row's question. A group has a live state `entity_id` list or set, or
+`group_entities`; it yields no suggestion, its members do, and it stays a legal
+template-chosen Actuator. L8 §6.5 gives one entity at most one Sensor-or-Actuator
+suggestion, with catalog match before discovery/sibling. L8 §6.6 says the
+Actuator form states group/member overlap with active or pending-add Actuators,
+names the other Actuator and does not block. Membership is read only on the
+slow configuration path. ChangePreview and staging stay unchanged.
 
-Changed: panel field card, variant summary propagation and cancel revalidation;
-dismissal-source rejection in HA adapter and Store; Node S12/S17/S18 and Python
-invalid-format regression; generated panel bundle. Node: 117 passed; build
-passed. Full gate: 5,946 passed, one skipped; Ruff, mypy (336 files), economy
-and diff passed. CA4-209 coverage is informational:
-S2/S3/S12/S13/S17/S18 have Node tests; S1/S5–S10/S14/S15 have no consumer
-at this HEAD. C-08 mutmut does not apply (panel presentation). Open spec
-questions: none. Next: start the next approved slice in a new session with
-`v3-slice-start`. No deployment.
+Changed: configuration suggestion exclusions and pure group helper; panel
+overlap statement and en/it key; Python S1/S2/S5–S8/S10 and Node S3/S4;
+updated superseded switch expectations; generated panel bundle and CA4 row.
+Focused Python: 29 passed; focused Node: 30 passed. Full gate: 5,953 passed,
+one skipped; Ruff, mypy (336 files), economy and diff passed. `npm test`: 119
+passed; build passed. Mutmut: 28 selected and killed after one unrelated
+copied-suite baseline failure was bypassed with focused test selection.
+CA4-220 coverage is informational: S3/S4 have Node tests; S9 has no stored
+membership path. Open spec questions: none. Next: start the next approved slice
+in a new session with `v3-slice-start`. No deployment.
 
 ## Relevant decisions and limits
 

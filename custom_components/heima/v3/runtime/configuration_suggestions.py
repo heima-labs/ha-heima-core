@@ -1,5 +1,6 @@
 """Pure on-demand configuration suggestions over a frozen HA snapshot."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -79,6 +80,17 @@ class ConfigurationSuggestion:
 
 def _rooms_by_area(rooms: tuple[Room, ...]) -> dict[str, str]:
     return {room.ha_area_id: room.room_id for room in rooms if room.ha_area_id is not None}
+
+
+def is_group_entity(attributes: Mapping[str, object]) -> bool:
+    """Recognize HA group membership attributes on the configuration path."""
+    for key in ("entity_id", "group_entities"):
+        members = attributes.get(key)
+        if isinstance(members, (tuple, list, set, frozenset)) and all(
+            isinstance(member, str) and "." in member for member in members
+        ):
+            return True
+    return False
 
 
 def template_prefill(
@@ -249,10 +261,20 @@ def compute_configuration_suggestions(
     }
     sensor_ids = {sensor.sensor_id for sensor in generation.sensors}
     actuator_ids = {actuator.actuator_id for actuator in generation.actuators}
+    states_by_entity = {state.entity_id: state for state in snapshot.states}
     for entity in sorted(snapshot.entities, key=lambda item: item.entity_id):
         if not entity.suggestible:
             continue
         if entity.entity_id in actuator_entities:
+            continue
+        state = states_by_entity.get(entity.entity_id)
+        if state is not None and is_group_entity(state.attributes):
+            continue
+        row = next(
+            (row for row in INITIAL_CORE_CHANNEL_BINDINGS if entity.domain in row.ha_domains),
+            None,
+        )
+        if row is not None and row.suggestion_match == "review_required":
             continue
         device = None if entity.device_id is None else devices_by_id.get(entity.device_id)
         room_id = (None if entity.area_id is None else rooms_by_area.get(entity.area_id)) or (

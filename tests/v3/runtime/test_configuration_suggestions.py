@@ -22,6 +22,7 @@ from custom_components.heima.v3.runtime.suggestion_snapshot import (
     FloorSnapshot,
     LabelSnapshot,
     PersonSnapshot,
+    StateSnapshot,
     SuggestionHASnapshot,
 )
 from custom_components.heima.v3.runtime.zone_staging import Zone
@@ -72,19 +73,111 @@ def test_hidden_switch_and_visible_light_offer_only_the_light():
 
 
 @pytest.mark.spec("CA4-218/S4")
-def test_visible_relay_offers_switch_question():
+@pytest.mark.spec("CA4-220/S7")
+def test_visible_relay_has_no_entity_suggestion():
     snapshot = SuggestionHASnapshot(
         (),
         (),
         (),
         (),
-        (EntitySnapshot("switch.relay", "switch", None, None, None, None, None),),
+        (EntitySnapshot("switch.relay", "switch", None, None, None, "dev", None),),
         (),
         (),
     )
-    item = next(iter(_items(SuggestionGeneration(), snapshot).values()))
-    assert item.key.source == "actuator_entity"
+    existing = SimpleNamespace(actuator_id="other", entity_id="light.other", device_id="dev")
+    assert _items(SuggestionGeneration(actuators=(existing,)), snapshot) == {}
+
+
+@pytest.mark.spec("CA4-220/S8")
+def test_switch_template_still_asks_its_question():
+    entity = EntitySnapshot("switch.sul_tavolo", "switch", None, None, None, None, None)
+    snapshot = SuggestionHASnapshot((), (), (), (), (entity,), (), ())
+    assert _items(SuggestionGeneration(), snapshot) == {}
+    item = template_prefill("layer2.channel.ha_switch_v1", entity, SuggestionGeneration(), snapshot)
+    assert item is not None
     assert item.question == "question.layer2.channel.ha_switch_v1"
+
+
+@pytest.mark.spec("CA4-220/S1")
+@pytest.mark.spec("CA4-220/S2")
+@pytest.mark.spec("CA4-220/S5")
+@pytest.mark.spec("CA4-220/S6")
+@pytest.mark.parametrize(
+    "attribute,members",
+    [
+        ("entity_id", ["light.one", "light.two"]),
+        ("entity_id", {"light.one", "light.two"}),
+        ("group_entities", ["light.one", "light.two"]),
+    ],
+)
+def test_group_is_skipped_and_member_lights_are_independent(attribute, members):
+    entities = tuple(
+        EntitySnapshot(entity_id, "light", None, None, None, None, None)
+        for entity_id in ("light.group", "light.one", "light.two")
+    )
+    states = (StateSnapshot("light.group", "on", {attribute: members}),)
+    snapshot = SuggestionHASnapshot((), (), (), (), entities, states, ())
+    items = _items(SuggestionGeneration(), snapshot)
+    assert {item.definition["entity_id"] for item in items.values()} == {"light.one", "light.two"}
+    group_prefill = template_prefill(
+        "layer2.channel.ha_light_v1", entities[0], SuggestionGeneration(), snapshot
+    )
+    assert group_prefill is not None
+    assert group_prefill.definition["entity_id"] == "light.group"
+    existing = tuple(
+        SimpleNamespace(actuator_id=f"actuator_{index}", entity_id=entity_id, device_id=None)
+        for index, entity_id in enumerate(("light.one", "light.two"))
+    )
+    assert _items(SuggestionGeneration(actuators=existing), snapshot) == {}
+
+
+@pytest.mark.spec("CA4-220/S10")
+def test_light_without_group_attribute_is_suggested():
+    entity = EntitySnapshot("light.group", "light", None, None, None, None, None)
+    snapshot = SuggestionHASnapshot(
+        (), (), (), (), (entity,), (StateSnapshot("light.group", "unavailable", {}),), ()
+    )
+    items = _items(SuggestionGeneration(), snapshot)
+    assert len(items) == 1
+    assert next(iter(items.values())).definition["entity_id"] == "light.group"
+
+
+def test_non_entity_id_attribute_is_not_group_membership():
+    entity = EntitySnapshot("light.group", "light", None, None, None, None, None)
+    snapshot = SuggestionHASnapshot(
+        (),
+        (),
+        (),
+        (),
+        (entity,),
+        (StateSnapshot("light.group", "on", {"entity_id": ["not_an_entity_id"]}),),
+        (),
+    )
+    items = _items(SuggestionGeneration(), snapshot)
+    assert len(items) == 1
+    assert next(iter(items.values())).definition["entity_id"] == "light.group"
+
+
+@given(st.sets(st.sampled_from(("light.one", "light.two", "light.three")), max_size=3))
+def test_valid_group_membership_never_suggests_the_group(member_ids):
+    entities = (
+        EntitySnapshot("light.group", "light", None, None, None, None, None),
+        *(
+            EntitySnapshot(entity_id, "light", None, None, None, None, None)
+            for entity_id in member_ids
+        ),
+    )
+    snapshot = SuggestionHASnapshot(
+        (),
+        (),
+        (),
+        (),
+        entities,
+        (StateSnapshot("light.group", "on", {"entity_id": member_ids}),),
+        (),
+    )
+    items = _items(SuggestionGeneration(), snapshot)
+    assert {item.definition["entity_id"] for item in items.values()} == member_ids
 
 
 @pytest.mark.spec("CA4-218/S5")
@@ -121,14 +214,14 @@ def test_explicit_template_prefill_accepts_hidden_switch():
 
 @pytest.mark.spec("CA4-218/S7")
 def test_newly_enabled_entity_appears_on_next_snapshot():
-    disabled = EntitySnapshot("switch.relay", "switch", None, None, None, None, None, False)
-    enabled = EntitySnapshot("switch.relay", "switch", None, None, None, None, None)
+    disabled = EntitySnapshot("light.lamp", "light", None, None, None, None, None, False)
+    enabled = EntitySnapshot("light.lamp", "light", None, None, None, None, None)
 
     def snapshot(entity):
         return SuggestionHASnapshot((), (), (), (), (entity,), (), ())
 
     assert _items(SuggestionGeneration(), snapshot(disabled)) == {}
-    assert "actuator_entity:switch.relay:ha_switch_v1" in _items(
+    assert "actuator_entity:light.lamp:ha_light_v1" in _items(
         SuggestionGeneration(), snapshot(enabled)
     )
 
