@@ -579,7 +579,9 @@ class SuggestionKey:
   it changes only the acknowledging administrator's view, Layer 3 §6.1.1.)
   "Show dismissed" lists them and restores any. A key whose source no longer exists is dropped.
   A suggestion that the configuration now satisfies (the area is linked, the entity is registered)
-  disappears without being dismissed.
+  disappears without being dismissed. A `producer_requirement` suggestion cannot be dismissed
+  (CA4-209): it restates a blocking staging error of the open change set, which dismissal would not
+  remove; it disappears when the error does.
 - **Card summary (CA4-217).** Before it is accepted or dismissed, each suggestion card states
   what accepting proposes, from the suggestion's own prefill and the §6.6 "Labels" rules; the panel
   derives nothing else. The title is the object kind and the prefilled `display_name`; without one,
