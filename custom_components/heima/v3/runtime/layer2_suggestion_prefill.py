@@ -202,7 +202,7 @@ def environmental_prefill(
     return EntityPrefill(
         "sensor",
         definition,
-        ("/where", "/sensor_id", "/fact_type") if chosen_location is None else ("/where",),
+        ("/where",),
         f"layer2.environmental.{slot}",
     )
 

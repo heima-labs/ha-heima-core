@@ -378,6 +378,40 @@ test('CA4-215/S9: location decision allocates around pending add ids', async () 
     'room_signal.temperature.cucina_temperature_2');
 });
 
+test('CA4-208: environmental schema location derives ids and keeps manual fact type', () => {
+  const panel = panelWith({});
+  panel._formSchemas = {sensor: {fields: [{field_path: '/where', widget: 'variant',
+    variants: [{variant: 'room', default: {scope: 'room', room_id: null}},
+      {variant: 'casa', default: {scope: 'casa', room_id: null}}]}]}};
+  const suggestion = {object_kind: 'sensor', template_id: 'layer2.environmental.temperature',
+    definition: {sensor_id: null, fact_type: null, where: null},
+    required_decisions: ['/where']};
+  panel._startSuggestion(suggestion);
+  assert.deepEqual(panel._draft.requiredDecisions, ['/where']);
+  assert.equal(panel._missingSuggestionDecision(), '/where');
+  panel._replaceSchemaValue('/where', {scope: 'room', room_id: null});
+  assert.equal(panel._draft.payload.sensor_id, null);
+  panel._setSchemaField('/where/room_id', 'cucina', {field_path: '/room_id', widget: 'choice'});
+  assert.equal(panel._draft.payload.sensor_id, 'cucina_temperature');
+  assert.equal(panel._draft.payload.fact_type, 'room_signal.temperature.cucina_temperature');
+  panel._setSchemaField('/fact_type', 'custom.temperature', {field_path: '/fact_type', widget: 'text'});
+  panel._replaceSchemaValue('/where', {scope: 'casa', room_id: null});
+  assert.equal(panel._draft.payload.sensor_id, 'outdoor_temperature');
+  assert.equal(panel._draft.payload.fact_type, 'custom.temperature');
+
+  panel._startSuggestion(suggestion);
+  panel._edits = [{object_kind: 'sensor', operation: 'add', object_id: 'cucina_temperature'}];
+  panel._replaceSchemaValue('/where', {scope: 'room', room_id: null});
+  panel._setSchemaField('/where/room_id', 'cucina', {field_path: '/room_id', widget: 'choice'});
+  assert.equal(panel._draft.payload.sensor_id, 'cucina_temperature_2');
+  assert.equal(panel._draft.payload.fact_type, 'room_signal.temperature.cucina_temperature_2');
+
+  panel._startSuggestion(suggestion);
+  panel._replaceSchemaValue('/where', {scope: 'casa', room_id: null});
+  assert.equal(panel._draft.payload.sensor_id, 'outdoor_temperature');
+  assert.equal(panel._draft.payload.fact_type, 'external.temperature.outdoor_temperature');
+});
+
 test('CA4-206/S5-S7: Info shows the loaded and served bundles with partial errors', () => {
   const panel = panelWith({});
   panel._t = globalThis.HeimaPanel.prototype._t;

@@ -227,7 +227,7 @@ def test_environmental_location_pending_and_contact_not_auto_prefilled():
     assert pending.definition["where"] is None
     assert pending.definition["sensor_id"] is None
     assert pending.definition["fact_type"] is None
-    assert pending.required_decisions == ("/where", "/sensor_id", "/fact_type")
+    assert pending.required_decisions == ("/where",)
     assert environmental_prefill(_entity("binary_sensor.window", "window"), None, set()) is None
     assert (
         environmental_prefill(_entity("binary_sensor.temp", "temperature", "°C"), None, set())

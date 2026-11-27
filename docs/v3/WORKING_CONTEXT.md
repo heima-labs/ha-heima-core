@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `0e0eae1f`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `96ccebb9`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -14,7 +14,7 @@ HEAD changes.
 - SUG-1: HA snapshot and on-demand Room/Zone/Person suggestions. SUG-2:
   Layer-2 discovery, Actuator and device-sibling prefill with one entity
   suggestion and deterministic ids. SUG-3: HA Store dismissal, restoration and
-  stale-key reconciliation. GRP-FIX-2 full gate: 5,943 passed, one skip.
+  stale-key reconciliation. FIX-ENV-1 full gate: 5,956 passed, one skip.
 - PRQ-1: the guard binding schema has capability variants and an `ambient_dark`
   producer requirement; the panel matches nested capability pointers. The
   producer requirement suggestion key is registered, with no on-demand card yet.
@@ -32,32 +32,27 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — GSW-1 group and review-required suggestions, complete (2026-11-27)
+## Current slice — FIX-ENV-1 environmental Location prefill, complete (2026-11-27)
 
-Planning HEAD `0e0eae1f`; implementation base `b88e1475`. Unrelated
+Planning HEAD `96ccebb9`; implementation base `3264b676`. Unrelated
 untracked files remain untouched.
 
-Spec digest: L2 §6.1 says an eligible HA entity matching an `auto` catalog row,
-not already an Actuator and not a group, yields one Actuator suggestion. A
-`review_required` row yields no entity suggestion; its purpose template asks
-the row's question. A group has a live state `entity_id` list or set, or
-`group_entities`; it yields no suggestion, its members do, and it stays a legal
-template-chosen Actuator. L8 §6.5 gives one entity at most one Sensor-or-Actuator
-suggestion, with catalog match before discovery/sibling. L8 §6.6 says the
-Actuator form states group/member overlap with active or pending-add Actuators,
-names the other Actuator and does not block. Membership is read only on the
-slow configuration path. ChangePreview and staging stay unchanged.
+Spec digest: L2 §3.4 CA4-208 requires only `/where` for an environmental
+candidate with no chosen Location; `sensor_id` and `fact_type` stay null until a
+Room or casa is chosen. At a Room the ids are `<room_id>_<slot>` and
+`room_signal.<slot>.<sensor_id>`; at casa they are `outdoor_<slot>` and
+`external.<slot>.<sensor_id>`, with `_2`, `_3` suffixes when taken. Both ids
+remain editable. L8 §6.5/§6.6 derives ids after Location changes against
+pending adds. An administrator edit stops re-derivation of the edited field.
+Occupancy and device-sibling prefills are unchanged.
 
-Changed: configuration suggestion exclusions and pure group helper; panel
-overlap statement and en/it key; Python S1/S2/S5–S8/S10 and Node S3/S4;
-updated superseded switch expectations; generated panel bundle and CA4 row.
-Focused Python: 29 passed; focused Node: 30 passed. Full gate: 5,953 passed,
-one skipped; Ruff, mypy (336 files), economy and diff passed. `npm test`: 119
-passed; build passed. Mutmut: 28 selected and killed after one unrelated
-copied-suite baseline failure was bypassed with focused test selection.
-CA4-220 coverage is informational: S3/S4 have Node tests; S9 has no stored
-membership path. Open spec questions: none. Next: start the next approved slice
-in a new session with `v3-slice-start`. No deployment.
+Changed: environmental decision tuple, one panel payload update path for legacy
+and schema form setters, Python S5 and Node CA4-208 regressions, generated panel
+bundle. Regression tests failed before the fix and passed after it. Full gate:
+5,956 passed, one skipped; Ruff, mypy (336 files), economy, diff and spec
+coverage passed. `npm test`: 123 passed; build passed. Mutmut did not apply
+(decision tuple and panel wiring, C-08). Open spec questions: none. Next: start
+the next approved slice in a new session with `v3-slice-start`. No deployment.
 
 ## Relevant decisions and limits
 

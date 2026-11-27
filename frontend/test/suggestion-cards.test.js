@@ -58,6 +58,7 @@ test('CA4-217/S5-S7: device cards show HA name, template and location', () => {
     {kind: 'sensor', section: 'devices', templateId: 'layer2.environmental.temperature',
       decisions: ['/where']}).text;
   assert.match(result, /sensor.outdoor.*Temperature sensor.*Confirm Location/);
+  assert.doesNotMatch(result, /Confirm Sensor ID|Confirm Fact type/);
   assert.doesNotMatch(result, /Cucina/);
 });
 

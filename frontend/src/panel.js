@@ -723,14 +723,16 @@ class HeimaV3Panel extends LitElement {
       if (group) this._stageGroupField(group, path, raw);
       return;
     }
+    this._setDraftPayload(path, setPayloadField(this._draft.payload, path, raw));
+  }
+
+  _setDraftPayload(path, payload) {
     const draft = this._draft;
     const idEdited = draft.idEdited || path === `/${draft.kind}_id`;
     const factTypeEdited = draft.factTypeEdited || path === '/fact_type';
-    let payload = setPayloadField(draft.payload, path, raw);
     if (draft.suggestion && !draft.suggestionBatch &&
-      (path === '/where/room_id' || path === '/where/scope') &&
-      (payload.where?.room_id !== draft.payload.where?.room_id ||
-        payload.where?.scope !== draft.payload.where?.scope)) {
+      (path === '/where' || path.startsWith('/where/')) &&
+      JSON.stringify(payload.where) !== JSON.stringify(draft.payload.where)) {
       payload = rederiveSuggestionId(draft.suggestion, payload,
         this._takenSuggestionIds(draft.kind), idEdited, factTypeEdited);
     }
@@ -1307,8 +1309,7 @@ class HeimaV3Panel extends LitElement {
     } else {
       payload = setPayloadField(current, path, raw);
     }
-    this._draft = {...this._draft, payload};
-    this._validateDraft();
+    this._setDraftPayload(path, payload);
   }
 
   _renderSchemaFields(fields, value, prefix = '', advancedMode = false, parentName = '', mapValue = false,
@@ -1395,8 +1396,7 @@ class HeimaV3Panel extends LitElement {
     let parent = payload;
     for (const part of parts.slice(0, -1)) parent = parent[part];
     parent[parts.at(-1)] = structuredClone(value);
-    this._draft = {...this._draft, payload};
-    this._validateDraft();
+    this._setDraftPayload(path, payload);
   }
 
   _renderSchemaScalar(field, value, path, name, required, readonly, label = this._t(`field.${name}`),
