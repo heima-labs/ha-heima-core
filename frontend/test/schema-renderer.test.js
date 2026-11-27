@@ -669,6 +669,25 @@ test('CA4-209/S3: entity template stages a Sensor before the Fusion', async () =
   assert.equal(panel._draft.payload.inputs[0].fact_type, 'kitchen.new_lux');
 });
 
+test('CA4-209/S3: producer Sensor derives its ids from the consumer Room', async () => {
+  const panel = producerPanel();
+  panel._items.sensor = [{object_id: 'kitchen_illuminance', definition: {fact_type: 'x',
+    where: {scope: 'room', room_id: 'kitchen'}, expected_device_class: 'motion'}}];
+  const callWS = panel.hass.callWS;
+  panel.hass.callWS = async request => request.type === 'heima/v3/forms/template_prefill'
+    ? {object_kind: 'sensor', template_id: 'layer2.environmental.illuminance',
+      definition: {sensor_id: null, fact_type: null, where: null, unit: 'lx',
+        expected_device_class: 'illuminance'}, required_decisions: ['/where']}
+    : callWS(request);
+  panel._startProducerFlow(ambientPath, ambientRequirement);
+  await Promise.resolve();
+  await panel._createProducerSensor('sensor.lux');
+  assert.deepEqual(panel._draft.payload.where, {scope: 'room', room_id: 'kitchen'});
+  assert.equal(panel._draft.payload.sensor_id, 'kitchen_illuminance_2');
+  assert.equal(panel._draft.payload.fact_type, 'room_signal.illuminance.kitchen_illuminance_2');
+  assert.deepEqual(panel._draft.requiredDecisions, []);
+});
+
 test('CA4-209/S13: hidden entities appear only after show all', async () => {
   const panel = producerPanel();
   panel._startProducerFlow(ambientPath, ambientRequirement);

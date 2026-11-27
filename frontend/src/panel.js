@@ -493,8 +493,10 @@ class HeimaV3Panel extends LitElement {
       if (pendingIds.has(id)) payload = rederiveSuggestionId(prefill, payload, pendingIds);
       if (this._producerFlow?.step === 'sensor') {
         const subject = this._producerFlow.consumer.payload.subject;
-        if (this._producerFlow.requirement.location_kinds.includes(subject?.scope))
+        if (this._producerFlow.requirement.location_kinds.includes(subject?.scope)) {
           payload.where = structuredClone(subject);
+          payload = rederiveSuggestionId(prefill, payload, this._takenSuggestionIds('sensor'));
+        }
       }
       const decisions = prefill.required_decisions || [];
       const producerDecisions = this._producerFlow?.step === 'sensor'
