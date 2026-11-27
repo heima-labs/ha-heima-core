@@ -677,3 +677,26 @@ test('new schema list items use item defaults and composite row choices', () => 
   handler(rendered, '@change')({target: {value: 'ha_switch_v1'}});
   assert.deepEqual(panel._draft.payload.channels, [{channel_kind: 'switch', adapter_id: 'ha_switch_v1'}]);
 });
+
+test('CA4-209: producer inputs and entities cover every input slot', async () => {
+  const panel = producerPanel();
+  panel._formSchemas.sensor.templates.push({template_id: 'layer2.environmental.irradiance',
+    picker: {domains: ['sensor'], device_classes: ['irradiance']}});
+  panel._items.sensor.push({object_id: 'roof_irradiance', definition: {fact_type: 'roof.irradiance',
+    where: {scope: 'casa'}, unit: 'W/m²', expected_device_class: 'irradiance'}});
+  const requirement = {...ambientRequirement, fusion: {...ambientRequirement.fusion,
+    input_slots: ['illuminance', 'irradiance']}};
+  panel._startProducerFlow(ambientPath, requirement);
+  panel._producerEntities = [
+    {entity_id: 'sensor.lux', disabled_by: null, hidden_by: null, entity_category: null,
+      device_class: 'illuminance'},
+    {entity_id: 'sensor.sun', disabled_by: null, hidden_by: null, entity_category: null,
+      device_class: 'irradiance'},
+    {entity_id: 'sensor.power', disabled_by: null, hidden_by: null, entity_category: null,
+      device_class: 'power'},
+  ];
+  assert.deepEqual(panel._producerInputs().map(item => item.id), ['kitchen_lux', 'roof_irradiance']);
+  assert.deepEqual(panel._producerEntityChoices().map(row => row.entity_id), ['sensor.lux', 'sensor.sun']);
+  assert.equal(panel._producerTemplateFor(panel._producerEntities[1]).template_id,
+    'layer2.environmental.irradiance');
+});

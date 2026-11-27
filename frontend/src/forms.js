@@ -135,8 +135,7 @@ export function pendingProducerMatches(kind, definition, requirement) {
   if (!factType || (requirement.fact_type && factType !== requirement.fact_type)) return false;
   if (requirement.fusion) {
     const strategy = definition.strategy;
-    return kind === 'fusion_rule' && requirement.value_contract?.kind === 'boolean' &&
-      requirement.fusion.strategy_id === HYSTERESIS && strategy?.kind === 'formula_strategy' &&
+    return kind === 'fusion_rule' && strategy?.kind === 'formula_strategy' &&
       strategy.formula_id === requirement.fusion.strategy_id &&
       Object.entries(requirement.fusion.parameters || {}).every(([key, value]) =>
         canonicalChoice(strategy.configuration?.[key]) === canonicalChoice(value));

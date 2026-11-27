@@ -845,14 +845,15 @@ class HeimaV3Panel extends LitElement {
     }).catch(() => { this._producerEntities = []; });
   }
 
-  _producerTemplate() {
-    const slot = this._producerFlow?.requirement.fusion?.input_slots?.[0];
-    return this._formSchemas.sensor?.templates?.find(template =>
-      template.template_id === `layer2.environmental.${slot}`);
+  _producerTemplates() {
+    const slots = this._producerFlow?.requirement.fusion?.input_slots || [];
+    const ids = slots.map(slot => `layer2.environmental.${slot}`);
+    return (this._formSchemas.sensor?.templates || []).filter(template =>
+      ids.includes(template.template_id));
   }
 
   _producerInputs() {
-    const classes = this._producerTemplate()?.picker?.device_classes || [];
+    const classes = this._producerTemplates().flatMap(template => template.picker?.device_classes || []);
     const active = (this._items.sensor || []).map(item => ({id: item.object_id,
       definition: item.definition}));
     const pending = this._edits.filter(edit => edit.operation === 'add' &&
@@ -860,16 +861,17 @@ class HeimaV3Panel extends LitElement {
     return [...active, ...pending].filter(item => classes.includes(item.definition?.expected_device_class));
   }
 
+  _producerTemplateFor(row) {
+    const state = this.hass?.states?.[row.entity_id];
+    const deviceClass = row.device_class || state?.attributes?.device_class;
+    return this._producerTemplates().find(({picker = {}}) =>
+      (!picker.domains?.length || picker.domains.includes(row.entity_id.split('.')[0])) &&
+      (!picker.device_classes?.length || picker.device_classes.includes(deviceClass)));
+  }
+
   _producerEntityChoices() {
-    const picker = this._producerTemplate()?.picker || {};
-    return this._producerEntities.filter(row => {
-      const state = this.hass?.states?.[row.entity_id];
-      if (picker.domains?.length && !picker.domains.includes(row.entity_id.split('.')[0])) return false;
-      if (picker.device_classes?.length && !picker.device_classes.includes(
-        row.device_class || state?.attributes?.device_class)) return false;
-      return this._producerFlow.showAll ||
-        (!row.disabled_by && !row.hidden_by && !row.entity_category);
-    });
+    return this._producerEntities.filter(row => this._producerTemplateFor(row) &&
+      (this._producerFlow.showAll || (!row.disabled_by && !row.hidden_by && !row.entity_category)));
   }
 
   _groupMembers(entityId) {
@@ -899,7 +901,9 @@ class HeimaV3Panel extends LitElement {
   }
 
   _createProducerSensor(entityId) {
-    const template = this._producerTemplate();
+    const row = this._producerEntities.find(item => item.entity_id === entityId) || {entity_id: entityId};
+    const template = this._producerTemplateFor(row);
+    if (!template) return undefined;
     this._producerFlow = {...this._producerFlow, step: 'sensor'};
     this._startDraft('sensor');
     this._chooseTemplate(template.template_id);

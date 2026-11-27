@@ -5,7 +5,7 @@ import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   changeSet, fieldErrors, topErrors, foreignError, renderedPointers, setPayloadField, commonGeneration,
   reactionRenameEdit, savedPayload, savedEdit, unwrap, formVariants, addAmbientDark, addOccupancy,
   HYSTERESIS, PHYSICAL_EVIDENCE, wirePayload, isReadonlyField, payloadFromSchema,
-  defaultListItem, schemaVariantFor, canonicalChoice, referenceChoices, referenceLabel,
+  defaultListItem, schemaVariantFor, canonicalChoice, referenceChoices, referenceLabel, pendingProducerMatches,
   locationLabel} from '../src/forms.js';
 
 test('CA4-216/S3-S5: reference choices include staged producers and named objects', () => {
@@ -460,4 +460,17 @@ test('only top-level identity fields are read-only', () => {
   assert.equal(isReadonlyField('/strategy', 'fusion_rule', ['/stability']), true);
   assert.equal(isReadonlyField('/stability_extra', 'fusion_rule', ['/stability']), true);
   assert.equal(isReadonlyField('/display_name', 'sensor', null), false);
+});
+
+test('CA4-209: pending producer match uses only the requirement fields', () => {
+  const requirement = {fact_type: null, value_contract: {kind: 'numeric', canonical_unit: 'K'},
+    location_kinds: ['room'], fusion: {strategy_id: 'numeric.difference.v1', parameters: {},
+      input_slots: ['temperature']}};
+  const where = {scope: 'room', room_id: 'living'};
+  const difference = {produces: 'living.delta', where,
+    strategy: {kind: 'formula_strategy', formula_id: 'numeric.difference.v1', configuration: {}}};
+  assert.ok(pendingProducerMatches('fusion_rule', difference, requirement));
+  assert.ok(!pendingProducerMatches('fusion_rule', {...difference,
+    strategy: {...difference.strategy, formula_id: HYSTERESIS}}, requirement));
+  assert.ok(!pendingProducerMatches('sensor', {fact_type: 'living.delta', where}, requirement));
 });
