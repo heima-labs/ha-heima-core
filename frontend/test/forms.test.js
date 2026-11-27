@@ -40,6 +40,27 @@ test('CA4-216/S3-S5: reference choices include staged producers and named object
     (kind, id) => id === 'living' ? 'Living room' : 'Study', translate, 'en'),
   'Living room and Study');
 });
+
+test('CA4-209/S4: ambient dark pending choices require below hysteresis at a legal Location', () => {
+  const requirement = {fact_type: null, value_contract: {kind: 'boolean'},
+    location_kinds: ['room', 'zone', 'casa'], fusion: {strategy_id: HYSTERESIS,
+      parameters: {direction: 'below'}, input_slots: ['illuminance']}};
+  const field = {reference: 'state_producer', choices: [], requirement};
+  const where = {scope: 'room', room_id: 'kitchen'};
+  const edits = [
+    {operation: 'add', object_kind: 'sensor', payload: {fact_type: 'kitchen.lux', where}},
+    {operation: 'add', object_kind: 'fusion_rule', payload: {produces: 'kitchen.dark', where,
+      strategy: {kind: 'formula_strategy', formula_id: HYSTERESIS,
+        configuration: {direction: 'below', source_unit: 'lx'}}}},
+    {operation: 'add', object_kind: 'fusion_rule', payload: {produces: 'kitchen.bright', where,
+      strategy: {kind: 'formula_strategy', formula_id: HYSTERESIS,
+        configuration: {direction: 'above'}}}},
+    {operation: 'add', object_kind: 'fusion_rule', payload: {produces: 'outside.dark',
+      where: {scope: 'rooms', room_ids: ['kitchen']}, strategy: {kind: 'formula_strategy',
+        formula_id: HYSTERESIS, configuration: {direction: 'below'}}}},
+  ];
+  assert.deepEqual(referenceChoices(field, '', {}, edits).choices, ['kitchen.dark']);
+});
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 
@@ -52,7 +73,7 @@ const descriptor = {
 };
 
 test('all approved lab kinds have complete form starters and correct owners', () => {
-  const kinds = Object.values(formKinds).flat();
+  const kinds = [...new Set(Object.values(formKinds).flat())];
   assert.deepEqual(kinds, ['room', 'zone', 'sensor', 'actuator', 'fusion_rule', 'person',
     'guard_profile', 'reaction']);
   for (const kind of kinds) {

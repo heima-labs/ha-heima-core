@@ -29,7 +29,11 @@ from custom_components.heima.v3.runtime.layer2_definition_json import (
 from custom_components.heima.v3.runtime.physical_evidence_formula import (
     PhysicalEvidenceBinding,
 )
-from custom_components.heima.v3.runtime.reaction_guard_capabilities import OCCUPANCY_BINDING
+from custom_components.heima.v3.runtime.reaction_guard_capabilities import (
+    AMBIENT_DARK_BINDING_VERSION,
+    OCCUPANCY_BINDING,
+    validate_ambient_dark_binding,
+)
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 
 
@@ -540,7 +544,7 @@ def test_guard_fact_type_choices_follow_active_fact_types():
 
 @pytest.mark.spec("CA4-209/S16")
 @pytest.mark.spec("CA4-209/S4")
-def test_ambient_dark_requirement_only_offers_matching_fusion_outputs():
+def test_ambient_dark_requirement_only_offers_matching_fusion_outputs(monkeypatch):
     where = Location("room", room_id="living")
     source = FactRef("light.level", where)
     strategy = "numeric.hysteresis_condition.v1"
@@ -566,6 +570,7 @@ def test_ambient_dark_requirement_only_offers_matching_fusion_outputs():
     assert [v.variant for v in binding.variants] == ["ambient_dark", "occupancy"]
     ambient, occupancy = binding.variants
     assert ambient.match == {"/capability/capability_id": "ambient_dark"}
+    assert ambient.default["capability"]["version"] == AMBIENT_DARK_BINDING_VERSION
     fact = _field(_field(ambient.item_fields, "/canonical_binding").item_fields, "/fact_type")
     assert fact.choices == ("living.dark",)
     assert fact.reference == "state_producer"
@@ -577,3 +582,22 @@ def test_ambient_dark_requirement_only_offers_matching_fusion_outputs():
     assert fact.requirement.fusion.parameters == {"direction": "below"}
     assert fact.requirement.fusion.input_slots == ("illuminance",)
     assert occupancy.item_fields == ()
+    monkeypatch.setattr(
+        "custom_components.heima.v3.runtime.reaction_guard_capabilities.AMBIENT_DARK_BINDING_VERSION",
+        "test-version",
+    )
+    changed = _field(form_schema("guard_profile", refs).fields, "/bindings").item_fields[0]
+    changed_ambient = next(v for v in changed.variants if v.variant == "ambient_dark")
+    assert changed_ambient.default["capability"]["version"] == "test-version"
+    with pytest.raises(StagingFailure, match="ambient_dark needs version 1"):
+        validate_ambient_dark_binding(
+            {
+                "capability_id": "ambient_dark",
+                "version": AMBIENT_DARK_BINDING_VERSION,
+                "fact_type": "living.dark",
+                "where": {"scope": "room", "room_id": "living"},
+            },
+            "/bindings/0/canonical_binding",
+            where,
+            None,
+        )

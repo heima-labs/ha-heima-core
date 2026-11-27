@@ -1,5 +1,8 @@
 {
   "panel_title": "Heima",
+  "create_from_ha_entity": "Create from an HA entity",
+  "producer_choose_input": "Choose an input Sensor",
+  "producer_show_all": "Show all entities",
   "overview": "Overview",
   "house": "House",
   "devices": "Devices",

@@ -14,7 +14,7 @@ from ...runtime.configuration_suggestions import (
     compute_configuration_suggestions,
     template_prefill,
 )
-from ...runtime.form_schema import SchemaReferences, _plain, form_schema
+from ...runtime.form_schema import SchemaReferences, form_schema, plain
 from ...runtime.fusion_staging import FactRef, FormulaStrategy
 from ...runtime.layer2_definition_json import encode_layer2_definition
 from ...runtime.layer5_definition_json import encode_layer5_definition
@@ -313,7 +313,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                     if isinstance(rule.strategy, FormulaStrategy)
                 ),
             )
-        connection.send_result(message["id"], _plain(asdict(form_schema(kind, refs))))
+        connection.send_result(message["id"], plain(asdict(form_schema(kind, refs))))
 
     def get_template_prefill(
         _hass: object, connection: _Connection, message: dict[str, object]

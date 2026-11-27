@@ -2,7 +2,7 @@ export const formKinds = Object.freeze({
   house: ['room', 'zone'],
   devices: ['sensor', 'actuator', 'fusion_rule'],
   people: ['person'],
-  automations: ['guard_profile', 'reaction'],
+  automations: ['guard_profile', 'reaction', 'sensor', 'fusion_rule'],
 });
 
 const identityField = Object.freeze({
@@ -106,6 +106,7 @@ export function referenceChoices(field, value, items = {}, edits = []) {
     for (const edit of edits.filter(item => item.operation === 'add' &&
       ['sensor', 'fusion_rule'].includes(item.object_kind))) {
       const definition = edit.payload || {};
+      if (field.requirement && !pendingProducerMatches(edit.object_kind, definition, field.requirement)) continue;
       const fact_type = edit.object_kind === 'sensor' ? definition.fact_type : definition.produces;
       if (!fact_type) continue;
       if (!field.choice_values) add(fact_type);
@@ -125,6 +126,24 @@ export function referenceChoices(field, value, items = {}, edits = []) {
       '/where': value.where, '/previous_cycle': value.previous_cycle} : null);
   }
   return {choices, values, selected: selected ?? ''};
+}
+
+export function pendingProducerMatches(kind, definition, requirement) {
+  const where = definition.where;
+  if (!where || !requirement.location_kinds?.includes(where.scope)) return false;
+  const factType = kind === 'sensor' ? definition.fact_type : definition.produces;
+  if (!factType || (requirement.fact_type && factType !== requirement.fact_type)) return false;
+  if (requirement.fusion) {
+    const strategy = definition.strategy;
+    return kind === 'fusion_rule' && requirement.value_contract?.kind === 'boolean' &&
+      requirement.fusion.strategy_id === HYSTERESIS && strategy?.kind === 'formula_strategy' &&
+      strategy.formula_id === requirement.fusion.strategy_id &&
+      Object.entries(requirement.fusion.parameters || {}).every(([key, value]) =>
+        canonicalChoice(strategy.configuration?.[key]) === canonicalChoice(value));
+  }
+  // Sensor value contracts are established by interpretation at staging. A requirement
+  // without a Fusion must expose its contract explicitly to be a pending choice.
+  return canonicalChoice(definition.value_contract) === canonicalChoice(requirement.value_contract);
 }
 
 export function locationLabel(where, objectLabel, translate, language) {

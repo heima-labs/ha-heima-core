@@ -50,6 +50,8 @@ class HeimaV3Panel extends LitElement {
     _groupLabels: {state: true},
     _openGroupKey: {state: true},
     _draft: {state: true},
+    _producerFlow: {state: true},
+    _producerEntities: {state: true},
     _errors: {state: true},
     _dataError: {state: true},
     _descriptors: {state: true},
@@ -96,6 +98,8 @@ class HeimaV3Panel extends LitElement {
     this._groupLabels = {};
     this._openGroupKey = null;
     this._draft = null;
+    this._producerFlow = null;
+    this._producerEntities = [];
     this._errors = [];
     this._dataError = false;
     this._descriptors = [];
@@ -198,6 +202,7 @@ class HeimaV3Panel extends LitElement {
     this._address = parseAddress(path);
     this._selected = null;
     this._draft = null;
+    this._producerFlow = null;
     this._errors = [];
     if (section === 'overview' || section === 'todo' || section === 'automations') this._loadPanelReads();
   }
@@ -486,11 +491,23 @@ class HeimaV3Panel extends LitElement {
       let payload = structuredClone(prefill.definition);
       const id = objectIdFor(draft.kind, payload);
       if (pendingIds.has(id)) payload = rederiveSuggestionId(prefill, payload, pendingIds);
+      if (this._producerFlow?.step === 'sensor') {
+        const subject = this._producerFlow.consumer.payload.subject;
+        if (this._producerFlow.requirement.location_kinds.includes(subject?.scope))
+          payload.where = structuredClone(subject);
+      }
+      const decisions = prefill.required_decisions || [];
+      const producerDecisions = this._producerFlow?.step === 'sensor'
+        ? this._producerFlow.requirement.location_kinds.includes(
+          this._producerFlow.consumer.payload.subject?.scope)
+          ? decisions.filter(path => path !== '/where')
+          : [...new Set([...decisions, '/where'])]
+        : decisions;
       this._draft = {...this._draft, payload, suggestion: prefill,
         decisionBaseline: structuredClone(payload),
         requiredDecisions: draft.kind === 'actuator'
-          ? [...new Set([...(prefill.required_decisions || []), '/hold_duration'])]
-          : prefill.required_decisions || [],
+          ? [...new Set([...decisions, '/hold_duration'])]
+          : producerDecisions,
         question: prefill.question || null, questionAnswer: prefill.question ? '' : null,
         templateLoading: false};
       this._validateDraft();
@@ -799,6 +816,15 @@ class HeimaV3Panel extends LitElement {
       this._operationId = null;
       this._changeError = null;
       this._validationUnavailable = false;
+      if (this._producerFlow?.step === 'sensor') {
+        this._startFusionProducer({fact_type: payload.fact_type, where: payload.where,
+          unit: payload.unit});
+        return;
+      }
+      if (this._producerFlow?.step === 'fusion') {
+        this._finishProducerFlow(payload);
+        return;
+      }
       const [next, ...queue] = this._draft.suggestionQueue || [];
       this._draft = null;
       if (next) {
@@ -807,6 +833,94 @@ class HeimaV3Panel extends LitElement {
       }
       this.requestUpdate();
     } catch { this._validationUnavailable = true; }
+  }
+
+  _startProducerFlow(path, requirement) {
+    this._producerFlow = {consumer: this._draft, path, requirement, step: 'input',
+      showAll: false};
+    this._draft = null;
+    this._errors = [];
+    this.hass.callWS({type: 'config/entity_registry/list'}).then(rows => {
+      if (this._producerFlow?.step === 'input') this._producerEntities = rows;
+    }).catch(() => { this._producerEntities = []; });
+  }
+
+  _producerTemplate() {
+    const slot = this._producerFlow?.requirement.fusion?.input_slots?.[0];
+    return this._formSchemas.sensor?.templates?.find(template =>
+      template.template_id === `layer2.environmental.${slot}`);
+  }
+
+  _producerInputs() {
+    const classes = this._producerTemplate()?.picker?.device_classes || [];
+    const active = (this._items.sensor || []).map(item => ({id: item.object_id,
+      definition: item.definition}));
+    const pending = this._edits.filter(edit => edit.operation === 'add' &&
+      edit.object_kind === 'sensor').map(edit => ({id: edit.object_id, definition: edit.payload}));
+    return [...active, ...pending].filter(item => classes.includes(item.definition?.expected_device_class));
+  }
+
+  _producerEntityChoices() {
+    const picker = this._producerTemplate()?.picker || {};
+    return this._producerEntities.filter(row => {
+      const state = this.hass?.states?.[row.entity_id];
+      if (picker.domains?.length && !picker.domains.includes(row.entity_id.split('.')[0])) return false;
+      if (picker.device_classes?.length && !picker.device_classes.includes(
+        row.device_class || state?.attributes?.device_class)) return false;
+      return this._producerFlow.showAll ||
+        (!row.disabled_by && !row.hidden_by && !row.entity_category);
+    });
+  }
+
+  _createProducerSensor(entityId) {
+    const template = this._producerTemplate();
+    this._producerFlow = {...this._producerFlow, step: 'sensor'};
+    this._startDraft('sensor');
+    this._chooseTemplate(template.template_id);
+    return this._prefillTemplateEntity(entityId);
+  }
+
+  _startFusionProducer(input) {
+    const flow = this._producerFlow;
+    const requirement = flow.requirement;
+    const schema = this._formSchemas.fusion_rule;
+    const payload = payloadFromSchema(schema);
+    const subject = flow.consumer.payload.subject;
+    payload.strategy = {kind: 'formula_strategy', formula_id: requirement.fusion.strategy_id,
+      configuration: {...requirement.fusion.parameters, source_unit: input.unit,
+        entry_threshold: null, exit_threshold: null}};
+    payload.inputs = [{fact_type: input.fact_type, where: structuredClone(input.where),
+      previous_cycle: false}];
+    payload.where = requirement.location_kinds.includes(subject?.scope)
+      ? structuredClone(subject) : payload.where;
+    payload.produces = requirement.fact_type || '';
+    payload.fusion_id = '';
+    this._producerFlow = {...flow, step: 'fusion', input};
+    this._draft = {kind: 'fusion_rule', id: '', payload, schema,
+      requiredDecisions: ['/fusion_id', ...(!requirement.fact_type ? ['/produces'] : []),
+        '/strategy/configuration/entry_threshold',
+        '/strategy/configuration/exit_threshold',
+        ...(!requirement.location_kinds.includes(subject?.scope) ? ['/where'] : [])],
+      decisionBaseline: structuredClone(payload)};
+    this._errors = [];
+    this._revealDraft();
+  }
+
+  _finishProducerFlow(fusion) {
+    const {consumer, path} = this._producerFlow;
+    let payload = setPayloadField(consumer.payload, path, fusion.produces);
+    payload = setPayloadField(payload, path.replace(/\/fact_type$/, '/where'), fusion.where);
+    this._producerFlow = null;
+    this._draft = {...consumer, payload};
+    this._errors = [];
+    this._validateDraft();
+  }
+
+  _cancelProducerFlow() {
+    if (!this._producerFlow) return;
+    this._draft = this._producerFlow.consumer;
+    this._producerFlow = null;
+    this._errors = [];
   }
 
   async _stageGroupCreate() {
@@ -1247,7 +1361,9 @@ class HeimaV3Panel extends LitElement {
           ?selected=${choice === offered.selected}>
           ${field.reference ? referenceLabel(field, choice, name, this._items || {}, this._edits || [],
             key => this._t(key), language) : this._t(`choice.${name}.${choice}`)}</option>`)}</select>
-        ${this._renderErrors(path)}</label>`;
+        ${this._renderErrors(path)}</label>${field.requirement?.fusion && !readonly ? html`
+          <button @click=${() => this._startProducerFlow(path, field.requirement)}
+            >${this._t('create_from_ha_entity')}</button>` : ''}`;
     }
     if (field.widget === 'ha_picker') {
       const registry = field.picker?.registry;
@@ -1516,7 +1632,9 @@ class HeimaV3Panel extends LitElement {
     if (!kinds) return html`<div class="empty"><p>${this._t('section_later')}</p></div>`;
     if (this._dataError) return html`<div role="alert">${this._t('load_error')}
       <button @click=${() => this._loadObjects()}>${this._t('retry')}</button></div>`;
-    return html`${this._renderSuggestions(section)}${kinds.map(kind => html`<section class="object-list">
+    const visibleKinds = section === 'automations' ? kinds.filter(kind =>
+      kind === 'guard_profile' || kind === 'reaction') : kinds;
+    return html`${this._renderSuggestions(section)}${visibleKinds.map(kind => html`<section class="object-list">
       <h3>${this._t(`kind.${kind}`)}</h3>
       ${(kind === 'reaction' ? [] : this._items[kind] || []).map(item => html`<button class="item"
         @click=${() => this._navigate(section, kind, item.object_id)}>${item.object_id}</button>`)}
@@ -1530,6 +1648,21 @@ class HeimaV3Panel extends LitElement {
   }
 
   _renderInspector() {
+    if (this._producerFlow?.step === 'input') return html`
+      <h2>${this._t('producer_choose_input')}</h2>
+      ${this._producerInputs().map(item => html`<button class="item"
+        @click=${() => this._startFusionProducer({fact_type: item.definition.fact_type,
+          where: item.definition.where, unit: item.definition.unit})}
+        >${item.definition.fact_type}</button>`)}
+      <label>${this._t('create_from_ha_entity')}<select
+        @change=${event => { if (event.target.value) this._createProducerSensor(event.target.value); }}>
+        <option value=""></option>
+        ${this._producerEntityChoices().map(row => html`<option value=${row.entity_id}
+          >${row.name || row.entity_id}</option>`)}</select></label>
+      <label><input type="checkbox" .checked=${this._producerFlow.showAll}
+        @change=${event => { this._producerFlow = {...this._producerFlow,
+          showAll: event.target.checked}; }}>${this._t('producer_show_all')}</label>
+      <button @click=${() => this._cancelProducerFlow()}>${this._t('cancel')}</button>`;
     if (this._draft) return html`<h2>${this._draft.current ? this._t('edit_object',
       {kind: this._t(`kind.${this._draft.kind}`)}) : this._t('new_object',
       {kind: this._t(`kind.${this._draft.kind}`)})}</h2>
@@ -1610,6 +1743,7 @@ class HeimaV3Panel extends LitElement {
         @click=${() => this._stageDraft()}>${this._t('stage_edit')}</button>
       <button @click=${() => {
         this._validateSerial += 1;
+        if (this._producerFlow) { this._cancelProducerFlow(); return; }
         this._draft = null;
         this._errors = [];
         this._validationUnavailable = false;

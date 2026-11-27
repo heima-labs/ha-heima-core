@@ -21,6 +21,7 @@ OCCUPANCY_PASS_VALUE = "present"
 _AMBIENT_DARK_FIELDS = frozenset({"capability_id", "version", "fact_type", "where"})
 _HYSTERESIS = "numeric.hysteresis_condition.v1"
 AMBIENT_DARK_STRATEGY_ID = _HYSTERESIS
+AMBIENT_DARK_BINDING_VERSION = "1"
 AMBIENT_DARK_PARAMETERS = {"direction": "below"}
 AMBIENT_DARK_INPUT_SLOTS = ("illuminance",)
 AMBIENT_DARK_LOCATION_KINDS = frozenset({"room", "zone", "casa"})
@@ -64,7 +65,7 @@ def validate_ambient_dark_binding(
     """
     if binding.keys() != _AMBIENT_DARK_FIELDS:
         raise StagingFailure("invalid_value", path, "ambient_dark binding has unexpected fields")
-    if binding["version"] != "1":
+    if binding["version"] != AMBIENT_DARK_BINDING_VERSION:
         raise StagingFailure("invalid_value", f"{path}/version", "ambient_dark needs version 1")
     fact_type = binding["fact_type"]
     where = binding_location(binding["where"], f"{path}/where")

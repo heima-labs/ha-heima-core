@@ -461,6 +461,115 @@ test('CA4-209/S16: nested match hides the fixed capability member', () => {
   assert.ok(labels.includes('field.fact_type'));
 });
 
+function producerPanel() {
+  const panel = panelWith({subject: {scope: 'room', room_id: 'kitchen'}, bindings: [
+    {capability: {capability_id: 'ambient_dark'}, canonical_binding: {fact_type: '',
+      where: {scope: 'room', room_id: 'kitchen'}}},
+  ]});
+  panel._draft.kind = 'guard_profile';
+  panel._draft.id = 'kitchen_guard';
+  panel._draft.schema = {fields: []};
+  panel._baseGeneration = 'g1';
+  panel._formSchemas = {sensor: {object_kind: 'sensor', fields: [], templates: [{
+    template_id: 'layer2.environmental.illuminance',
+    picker: {domains: ['sensor'], device_classes: ['illuminance']},
+  }]}, fusion_rule: {object_kind: 'fusion_rule', fields: []}};
+  panel._items = {sensor: [{object_id: 'kitchen_lux', definition: {fact_type: 'kitchen.lux',
+    where: {scope: 'room', room_id: 'kitchen'}, unit: 'lx',
+    expected_device_class: 'illuminance'}}]};
+  panel._producerEntities = [];
+  panel._validateSerial = 0;
+  panel._validateDraft = () => {};
+  panel.hass = {states: {'sensor.lux': {attributes: {device_class: 'illuminance'}}},
+    callWS: async request => request.type === 'config/entity_registry/list'
+      ? [{entity_id: 'sensor.lux', disabled_by: null, hidden_by: null,
+        entity_category: null, device_class: 'illuminance'},
+        {entity_id: 'sensor.hidden', hidden_by: 'user', device_class: 'illuminance'}]
+      : request.type === 'heima/v3/forms/template_prefill'
+        ? {definition: {sensor_id: 'kitchen_lux_new', fact_type: 'kitchen.new_lux',
+          where: {scope: 'casa'}, unit: 'lx', expected_device_class: 'illuminance'},
+          required_decisions: ['/where']}
+        : {errors: []}};
+  return panel;
+}
+
+const ambientRequirement = {fact_type: null, value_contract: {kind: 'boolean'},
+  location_kinds: ['room', 'zone', 'casa'], fusion: {strategy_id: 'numeric.hysteresis_condition.v1',
+    parameters: {direction: 'below'}, input_slots: ['illuminance']}};
+const ambientPath = '/bindings/0/canonical_binding/fact_type';
+
+test('CA4-209/S2: an existing lux Sensor prefills the hysteresis Fusion', async () => {
+  const panel = producerPanel();
+  panel._startProducerFlow(ambientPath, ambientRequirement);
+  await Promise.resolve();
+  assert.deepEqual(panel._producerInputs().map(item => item.definition.fact_type), ['kitchen.lux']);
+  panel._startFusionProducer({fact_type: 'kitchen.lux', where: {scope: 'room', room_id: 'kitchen'},
+    unit: 'lx'});
+  const {payload} = panel._draft;
+  assert.equal(payload.strategy.formula_id, ambientRequirement.fusion.strategy_id);
+  assert.deepEqual(payload.strategy.configuration, {direction: 'below', source_unit: 'lx',
+    entry_threshold: null, exit_threshold: null});
+  assert.deepEqual(payload.inputs, [{fact_type: 'kitchen.lux',
+    where: {scope: 'room', room_id: 'kitchen'}, previous_cycle: false}]);
+  assert.deepEqual(payload.where, {scope: 'room', room_id: 'kitchen'});
+  assert.deepEqual(panel._draft.requiredDecisions.slice(0, 4), ['/fusion_id', '/produces',
+    '/strategy/configuration/entry_threshold', '/strategy/configuration/exit_threshold']);
+  payload.fusion_id = 'kitchen_dark';
+  payload.produces = 'kitchen.dark';
+  payload.strategy.configuration.entry_threshold = 30;
+  payload.strategy.configuration.exit_threshold = 40;
+  await panel._stageDraft();
+  assert.equal(panel._draft.kind, 'guard_profile');
+  assert.equal(panel._draft.payload.bindings[0].canonical_binding.fact_type, 'kitchen.dark');
+  assert.deepEqual(panel._draft.payload.bindings[0].canonical_binding.where, payload.where);
+  assert.equal(panel._edits[0].object_kind, 'fusion_rule');
+});
+
+test('CA4-209/S3: entity template stages a Sensor before the Fusion', async () => {
+  const panel = producerPanel();
+  panel._items.sensor = [];
+  panel._startProducerFlow(ambientPath, ambientRequirement);
+  await Promise.resolve();
+  assert.deepEqual(panel._producerInputs(), []);
+  await panel._createProducerSensor('sensor.lux');
+  assert.equal(panel._draft.templateChoice, 'layer2.environmental.illuminance');
+  assert.equal(panel._draft.payload.binding?.entity_id, undefined);
+  assert.deepEqual(panel._draft.payload.where, {scope: 'room', room_id: 'kitchen'});
+  assert.deepEqual(panel._draft.requiredDecisions, []);
+  await panel._stageDraft();
+  assert.equal(panel._edits[0].object_kind, 'sensor');
+  assert.equal(panel._draft.kind, 'fusion_rule');
+  assert.equal(panel._draft.payload.inputs[0].fact_type, 'kitchen.new_lux');
+});
+
+test('CA4-209/S13: hidden entities appear only after show all', async () => {
+  const panel = producerPanel();
+  panel._startProducerFlow(ambientPath, ambientRequirement);
+  await Promise.resolve();
+  assert.deepEqual(panel._producerEntityChoices().map(row => row.entity_id), ['sensor.lux']);
+  panel._producerFlow = {...panel._producerFlow, showAll: true};
+  assert.deepEqual(panel._producerEntityChoices().map(row => row.entity_id),
+    ['sensor.lux', 'sensor.hidden']);
+});
+
+test('CA4-209/S4: guard producer field shows a pending Fusion, not its Sensor', () => {
+  const panel = producerPanel();
+  panel._edits = [
+    {operation: 'add', object_kind: 'sensor', payload: {fact_type: 'kitchen.lux',
+      where: {scope: 'room', room_id: 'kitchen'}}},
+    {operation: 'add', object_kind: 'fusion_rule', payload: {produces: 'kitchen.dark',
+      where: {scope: 'room', room_id: 'kitchen'}, strategy: {kind: 'formula_strategy',
+        formula_id: ambientRequirement.fusion.strategy_id, configuration: {direction: 'below'}}}},
+  ];
+  const rendered = panel._renderSchemaScalar({field_path: '/fact_type', widget: 'choice',
+    reference: 'state_producer', choices: [], requirement: ambientRequirement}, '',
+  ambientPath, 'fact_type', true, false);
+  const options = templates(rendered).flatMap(item => item.values.filter((value, index) =>
+    item.strings[index].includes('<option value=')));
+  assert.ok(options.includes('kitchen.dark'));
+  assert.ok(!options.includes('kitchen.lux'));
+});
+
 test('new schema list items use item defaults and composite row choices', () => {
   const panel = panelWith({channels: []});
   const field = {field_path: '/channels', widget: 'list', default: [], item_fields: [

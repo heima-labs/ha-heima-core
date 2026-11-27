@@ -1,5 +1,8 @@
 {
   "panel_title": "Heima",
+  "create_from_ha_entity": "Crea da un'entità HA",
+  "producer_choose_input": "Scegli un Sensore di ingresso",
+  "producer_show_all": "Mostra tutte le entità",
   "overview": "Panoramica",
   "house": "Casa",
   "devices": "Dispositivi",

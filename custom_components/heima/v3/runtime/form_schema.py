@@ -208,23 +208,23 @@ def _default(annotation: object, *, name: str = "") -> object:
     return None
 
 
-def _plain(value: object) -> object:
+def plain(value: object) -> object:
     if is_dataclass(value) and not isinstance(value, type):
-        return {field.name: _plain(getattr(value, field.name)) for field in fields(value)}
+        return {field.name: plain(getattr(value, field.name)) for field in fields(value)}
     if isinstance(value, Mapping):
-        return {key: _plain(item) for key, item in value.items()}
+        return {key: plain(item) for key, item in value.items()}
     if isinstance(value, frozenset):
-        return [_plain(item) for item in sorted(value)]
+        return [plain(item) for item in sorted(value)]
     if isinstance(value, (tuple, list)):
-        return [_plain(item) for item in value]
+        return [plain(item) for item in value]
     return value
 
 
 def _declared_default(field: Field[object]) -> object:
     if field.default is not MISSING:
-        return _plain(field.default)
+        return plain(field.default)
     if field.default_factory is not MISSING:
-        return _plain(field.default_factory())
+        return plain(field.default_factory())
     return None
 
 
@@ -342,7 +342,10 @@ def _guard_binding_variants(refs: SchemaReferences) -> tuple[VariantPresentation
                         ),
                     ),
                     {
-                        "capability": {"capability_id": capability_id, "version": "1"},
+                        "capability": {
+                            "capability_id": capability_id,
+                            "version": reaction_guard_capabilities.AMBIENT_DARK_BINDING_VERSION,
+                        },
                         "canonical_binding": {"fact_type": None, "where": _default(Location)},
                     },
                 )
@@ -575,7 +578,7 @@ def _field(
             reference=reference_values[name][1],
         )
     if annotation is FactRef:
-        values = tuple(cast(dict[str, object], _plain(ref)) for ref in refs.fact_refs)
+        values = tuple(cast(dict[str, object], plain(ref)) for ref in refs.fact_refs)
         return FieldPresentation(
             path,
             "choice",
