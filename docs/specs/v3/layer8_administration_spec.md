@@ -593,8 +593,9 @@ class SuggestionKey:
     (its `entity_id` when HA has none), the template label `template.<template_id>` when the
     prefill has one, and the suggested Location's label when there is one;
   - `person_user`: the Person's label and the linked HA user's name;
-  - `producer_requirement`: the requirement's `fact_type`, or its slot label `slot.<slot>`, and the
-    consumer's label.
+  - `producer_requirement`: the requirement's `fact_type`, or its slot label `slot.<slot>`, or,
+    when it fixes neither, the label of the variant that carries the field (§6.6 "Labels", for
+    example `variant.bindings.ambient_dark`), and the consumer's label.
 
   The required decisions are listed as field labels (`field.<name>`), marked as decisions. Accepting
   opens the prefilled form, as above; nothing is created before apply.
