@@ -21,6 +21,7 @@ test('CA4-216/S3-S5: reference choices include staged producers and named object
   const rooms = {reference: 'room', choices: ['outside', 'living']};
   assert.deepEqual(referenceChoices(rooms, 'study', items, edits).choices,
     ['outside', 'living', 'study']);
+  assert.equal(referenceChoices(rooms, 'study', items, edits).values, null);
   assert.equal(referenceLabel(rooms, 'living', 'other_side', items, edits, translate, 'en'), 'Living room');
   assert.equal(referenceLabel(rooms, 'study', 'room_id', items, edits, translate, 'en'), 'Study');
   assert.equal(referenceLabel(rooms, 'outside', 'other_side', items, edits, translate, 'en'),
@@ -31,6 +32,7 @@ test('CA4-216/S3-S5: reference choices include staged producers and named object
     previous_cycle: true};
   const refs = referenceChoices({reference: 'state_producer', choices: [], choice_values: []},
     ref, items, edits);
+  assert.ok(Array.isArray(refs.values));
   assert.equal(refs.choices.length, 3);
   assert.equal(refs.selected, canonicalChoice(ref));
   assert.equal(referenceLabel({reference: 'state_producer', choice_values: []}, refs.selected,

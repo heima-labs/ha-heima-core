@@ -125,7 +125,7 @@ export function referenceChoices(field, value, items = {}, edits = []) {
     add(selected, field.choice_values ? {'/fact_type': value.fact_type,
       '/where': value.where, '/previous_cycle': value.previous_cycle} : null);
   }
-  return {choices, values, selected: selected ?? ''};
+  return {choices, values: field.choice_values ? values : null, selected: selected ?? ''};
 }
 
 export function pendingProducerMatches(kind, definition, requirement) {

@@ -54,6 +54,20 @@ function panelWith(payload) {
   return panel;
 }
 
+test('Room reference selection updates an Actuator Location', () => {
+  const panel = panelWith({where: {scope: 'room', room_id: null}});
+  panel._draft.kind = 'actuator';
+  const field = {field_path: '/where', widget: 'variant', variants: [{variant: 'room',
+    widget: 'object', match: {scope: 'room'}, default: {scope: 'room', room_id: null},
+    item_fields: [{field_path: '/room_id', widget: 'choice', reference: 'room', choices: ['soggiorno']}]}]};
+  const rendered = panel._renderSchemaField(field, panel._draft.payload, '');
+  const roomSelect = templates(rendered).find(item => item.values.includes('field.room_id') &&
+    item.strings.join('').includes('<select'));
+  assert.ok(roomSelect);
+  handler(roomSelect, '@change')({target: {value: 'soggiorno'}});
+  assert.equal(panel._draft.payload.where.room_id, 'soggiorno');
+});
+
 test('CA4-220/S3: group draft names member Actuators, including pending adds', () => {
   const panel = panelWith({entity_id: 'light.group'});
   panel._t = globalThis.HeimaPanel.prototype._t;

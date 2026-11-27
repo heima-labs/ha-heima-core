@@ -1656,7 +1656,7 @@ function pt(r, e, t = {}, i = []) {
     "/fact_type": e.fact_type,
     "/where": e.where,
     "/previous_cycle": e.previous_cycle
-  } : null), { choices: o, values: n, selected: c ?? "" };
+  } : null), { choices: o, values: r.choice_values ? n : null, selected: c ?? "" };
 }
 function ni(r, e, t) {
   let i = e.where;
@@ -2282,7 +2282,7 @@ function Ht(r, e, t, i) {
 }
 
 // frontend/src/panel.js
-var di = { en: ie, it: st }, Te = "HEIMA_BUNDLE_ID:5b2888e4657dbcf7".slice(16), Nt = {
+var di = { en: ie, it: st }, Te = "HEIMA_BUNDLE_ID:5e2bd374f955aa36".slice(16), Nt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
