@@ -9,6 +9,7 @@ from hypothesis import strategies as st
 from custom_components.heima.v3.runtime.configuration_suggestions import (
     SuggestionGeneration,
     compute_configuration_suggestions,
+    is_group_entity,
     template_prefill,
 )
 from custom_components.heima.v3.runtime.object_definition_fingerprint import (
@@ -142,6 +143,12 @@ def test_light_without_group_attribute_is_suggested():
     assert next(iter(items.values())).definition["entity_id"] == "light.group"
 
 
+def test_empty_member_list_is_not_group_membership():
+    assert not is_group_entity({"entity_id": []})
+    assert not is_group_entity({"group_entities": ()})
+    assert is_group_entity({"entity_id": ["light.one"]})
+
+
 def test_non_entity_id_attribute_is_not_group_membership():
     entity = EntitySnapshot("light.group", "light", None, None, None, None, None)
     snapshot = SuggestionHASnapshot(
@@ -158,7 +165,7 @@ def test_non_entity_id_attribute_is_not_group_membership():
     assert next(iter(items.values())).definition["entity_id"] == "light.group"
 
 
-@given(st.sets(st.sampled_from(("light.one", "light.two", "light.three")), max_size=3))
+@given(st.sets(st.sampled_from(("light.one", "light.two", "light.three")), min_size=1, max_size=3))
 def test_valid_group_membership_never_suggests_the_group(member_ids):
     entities = (
         EntitySnapshot("light.group", "light", None, None, None, None, None),
@@ -468,3 +475,43 @@ def test_area_order_does_not_change_suggestion_order(ids):
         for item in compute_configuration_suggestions(SuggestionGeneration(), snapshot)
     )
     assert keys == ("a", "b", "c")
+
+
+@pytest.mark.spec("CA4-220/S11")
+def test_motion_group_yields_no_evidence_candidate():
+    entities = tuple(
+        EntitySnapshot(entity_id, "binary_sensor", "motion", None, None, None, None)
+        for entity_id in ("binary_sensor.pir_group", "binary_sensor.pir_a", "binary_sensor.pir_b")
+    )
+    states = (
+        StateSnapshot(
+            "binary_sensor.pir_group",
+            "off",
+            {"entity_id": ["binary_sensor.pir_a", "binary_sensor.pir_b"]},
+        ),
+    )
+    snapshot = SuggestionHASnapshot((), (), (), (), entities, states, ())
+    items = _items(SuggestionGeneration(), snapshot)
+    assert {item.key.source_id for item in items.values()} == {
+        "binary_sensor.pir_a:state",
+        "binary_sensor.pir_b:state",
+    }
+
+
+@pytest.mark.spec("CA4-220/S12")
+def test_temperature_group_yields_no_environmental_candidate():
+    entities = tuple(
+        EntitySnapshot(entity_id, "sensor", "temperature", "measurement", "°C", None, None)
+        for entity_id in ("sensor.mean_temp", "sensor.temp_a", "sensor.temp_b")
+    )
+    states = (
+        StateSnapshot(
+            "sensor.mean_temp", "21.0", {"entity_id": ["sensor.temp_a", "sensor.temp_b"]}
+        ),
+    )
+    snapshot = SuggestionHASnapshot((), (), (), (), entities, states, ())
+    items = _items(SuggestionGeneration(), snapshot)
+    assert {item.key.source_id for item in items.values()} == {
+        "sensor.temp_a:state",
+        "sensor.temp_b:state",
+    }

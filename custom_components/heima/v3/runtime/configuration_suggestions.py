@@ -86,8 +86,10 @@ def is_group_entity(attributes: Mapping[str, object]) -> bool:
     """Recognize HA group membership attributes on the configuration path."""
     for key in ("entity_id", "group_entities"):
         members = attributes.get(key)
-        if isinstance(members, (tuple, list, set, frozenset)) and all(
-            isinstance(member, str) and "." in member for member in members
+        if (
+            isinstance(members, (tuple, list, set, frozenset))
+            and members
+            and all(isinstance(member, str) and "." in member for member in members)
         ):
             return True
     return False

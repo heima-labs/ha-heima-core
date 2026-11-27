@@ -2278,7 +2278,7 @@ function Ht(r, e, t, i) {
 }
 
 // frontend/src/panel.js
-var di = { en: te, it: st }, Ne = "HEIMA_BUNDLE_ID:622103938b3a15d1".slice(16), Nt = {
+var di = { en: te, it: st }, Ne = "HEIMA_BUNDLE_ID:bbe3e0742ab6c122".slice(16), Nt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -2974,7 +2974,7 @@ var di = { en: te, it: st }, Ne = "HEIMA_BUNDLE_ID:622103938b3a15d1".slice(16), 
     let t = this.hass?.states?.[e]?.attributes || {};
     for (let i of ["entity_id", "group_entities"]) {
       let n = t[i], o = n instanceof Set ? [...n] : n;
-      if (Array.isArray(o) && o.every((a) => typeof a == "string" && a.includes(".")))
+      if (Array.isArray(o) && o.length && o.every((a) => typeof a == "string" && a.includes(".")))
         return o;
     }
     return null;
@@ -3787,9 +3787,11 @@ var di = { en: te, it: st }, Ne = "HEIMA_BUNDLE_ID:622103938b3a15d1".slice(16), 
           ${(this._draft.current.used_by || []).length ? c`<ul>${this._draft.current.used_by.map((e) => c`<li>${e}</li>`)}</ul>` : c`<p>${this._t("guard_profile_unused")}</p>`}
           <p>${this._t("guard_profile_adoption_consequence")}</p></section>` : ""}
       ${this._validationUnavailable ? c`<p role="alert">${this._t("validation_unavailable")}</p>` : ""}
-      ${this._draft.kind === "actuator" && this._actuatorGroupOverlaps().length ? c`<p>${this._t("actuator_group_overlap", {
-      actuators: this._actuatorGroupOverlaps().join(", ")
-    })}</p>` : ""}
+      ${((e) => e.length ? c`<p>${this._t("actuator_group_overlap", {
+      actuators: e.join(", ")
+    })}</p>` : "")(
+      this._draft.kind === "actuator" ? this._actuatorGroupOverlaps() : []
+    )}
       ${le(this._errors, this._draft.payload, this._errorOwner()).map((e) => this._renderError(e))}
       ${this._draft.schema ? this._renderSchemaFields(this._draft.schema.fields, this._draft.payload) : this._renderFields(this._draft.payload)}
       ${this._draft.groupCreate ? this._draft.payload.canonical_descriptor_configuration.bundle.map(

@@ -877,7 +877,8 @@ class HeimaV3Panel extends LitElement {
     for (const key of ['entity_id', 'group_entities']) {
       const value = attributes[key];
       const members = value instanceof Set ? [...value] : value;
-      if (Array.isArray(members) && members.every(id => typeof id === 'string' && id.includes('.')))
+      if (Array.isArray(members) && members.length &&
+        members.every(id => typeof id === 'string' && id.includes('.')))
         return members;
     }
     return null;
@@ -1768,9 +1769,9 @@ class HeimaV3Panel extends LitElement {
             : html`<p>${this._t('guard_profile_unused')}</p>`}
           <p>${this._t('guard_profile_adoption_consequence')}</p></section>` : ''}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
-      ${this._draft.kind === 'actuator' && this._actuatorGroupOverlaps().length
-        ? html`<p>${this._t('actuator_group_overlap', {
-          actuators: this._actuatorGroupOverlaps().join(', ')})}</p>` : ''}
+      ${(overlaps => overlaps.length ? html`<p>${this._t('actuator_group_overlap', {
+        actuators: overlaps.join(', ')})}</p>` : '')(
+        this._draft.kind === 'actuator' ? this._actuatorGroupOverlaps() : [])}
       ${topErrors(this._errors, this._draft.payload, this._errorOwner()).map(error => this._renderError(error))}
       ${this._draft.schema ? this._renderSchemaFields(this._draft.schema.fields, this._draft.payload)
         : this._renderFields(this._draft.payload)}

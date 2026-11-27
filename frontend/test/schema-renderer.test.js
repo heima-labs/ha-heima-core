@@ -68,6 +68,16 @@ test('CA4-220/S3: group draft names member Actuators, including pending adds', (
     typeof value === 'string' && value.includes('Lamp one') && value.includes('Lamp two'))));
 });
 
+test('CA4-220: an empty member list is not a group', () => {
+  const panel = panelWith({entity_id: 'light.group'});
+  panel._draft.kind = 'actuator';
+  panel.hass = {states: {'light.group': {attributes: {entity_id: []}}}};
+  panel._items = {actuator: [{object_id: 'lamp_one', definition: {entity_id: 'light.one'}}]};
+  panel._edits = [];
+  assert.equal(panel._groupMembers('light.group'), null);
+  assert.deepEqual(panel._actuatorGroupOverlaps(), []);
+});
+
 test('CA4-220/S4: member draft names its group Actuator', () => {
   const panel = panelWith({entity_id: 'light.one'});
   panel._t = globalThis.HeimaPanel.prototype._t;
