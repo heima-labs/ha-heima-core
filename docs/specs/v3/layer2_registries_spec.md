@@ -1172,6 +1172,15 @@ evidence uses:
 `precipitation`). Both ids remain editable before apply; they are prefill, not a rule on
 administrator-authored Sensors.
 
+**Suggested Room (CA4-221).** As for occupancy evidence, an environmental candidate's
+`suggested_location` is the Room linked to the entity's HA area, or else to its device's area. The
+prefill sets the location to it and derives the ids from it; the location stays a
+`required_admin_decisions` item that the administrator confirms or changes. With no linked Room the
+location stays unset. `casa` is never suggested: an HA area does not tell an outdoor reading
+(above, "Discovery must never infer indoor versus outdoor placement"). A producer Sensor created
+for a consumer takes the consumer subject's Location instead, when the requirement admits it
+(Layer 8 §6.6, CA4-209).
+
 **Requirement sources (CA4-209).** A consumer's `ProducerRequirement` (Layer 8 §6.6) lists the HA
 entities that can produce it, and prefills the `Sensor` created from one:
 

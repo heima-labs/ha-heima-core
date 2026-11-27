@@ -849,6 +849,12 @@ class FormSchema:
     and is labeled `choice.<name>.<value>`.
   - A `Location`'s label is `scope.casa` for `casa`, the Room's or Zone's label for `room` and
     `zone`, and the Room labels joined by the viewer's locale list format for `rooms`.
+  - **Environmental Location (CA4-221).** In the `/where` field of a Sensor draft that comes from
+    an environmental candidate or a purpose template `layer2.environmental.<slot>` (Layer 2 §3.4),
+    including the producer step of §6.6 "Producer fields", the `casa` choice is labeled
+    `scope.casa.outdoor` ("Outdoor (whole house)"), and the field shows `scope.casa.outdoor.help`:
+    `casa` means an outdoor reading; an indoor reading belongs to its Room. Every other form keeps
+    `scope.casa`. Presentation only: staging and the prefilled ids do not change.
   - When the current value of a reference choice is not among its choices (an existing
     `previous_cycle` input, Layer 2 §5.8), the panel adds it to the offered values with its label,
     so an edit never drops it unseen; staging still validates it.
@@ -1648,6 +1654,12 @@ configuration are running?" after an update, without access to the Home Assistan
   `conflict`; a `replace` with the default `stability` returns to it.
   `objects/list` and `objects/get` report `editable_fields=("/stability",)` for it and `None`
   for an authored Sensor; the panel shows its other fields read-only.
+- Environmental Location (CA4-221): accepting the temperature suggestion of an entity in an HA
+  area linked to Room `corridoio` opens the Sensor form with Location `corridoio`, ids
+  `corridoio_temperature` and `room_signal.temperature.corridoio_temperature`, and the Location
+  still marked for confirmation; the `casa` choice reads "Outdoor (whole house)" with its help;
+  choosing it derives `outdoor_temperature`. An entity in an unlinked area gets no Location. The
+  Room form's and the guard binding's Location keep "Whole house".
 - Form presentation (CA4-198): the new-Sensor form offers the occupancy evidence template;
   choosing it filters the entity picker to `binary_sensor` with device class `motion`, `occupancy`
   or `presence`; choosing an entity fills the same values as its suggestion; admission is a visible,

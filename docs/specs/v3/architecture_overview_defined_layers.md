@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-220 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-221 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -35,7 +35,9 @@ and group fields to the Layer 8 §13 `overview` (amended) and needs no map chang
 CA4-209 adds producer requirements to Layer 8 §6.5/§6.6 (amended: guard binding variants) and
 requirement sources to Layer 2 §3.4 and needs no map change;
 CA4-220 limits Actuator suggestions to `auto` rows and non-group entities in Layer 2 §6.1 and
-adds the group overlap statement to Layer 8 §6.6 and needs no map change).
+adds the group overlap statement to Layer 8 §6.6 and needs no map change;
+CA4-221 adds the suggested Room of environmental candidates to Layer 2 §3.4 and the outdoor
+label of `casa` in environmental Sensor forms to Layer 8 §6.6 and needs no map change).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
