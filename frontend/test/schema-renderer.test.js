@@ -54,6 +54,61 @@ function panelWith(payload) {
   return panel;
 }
 
+function stagedActuatorPanel() {
+  const panel = panelWith({});
+  panel._draft = null;
+  panel._descriptors = [];
+  panel._conflicts = [];
+  panel._formSchemas = {room: {object_kind: 'room', fields: []}};
+  panel._t = globalThis.HeimaPanel.prototype._t;
+  panel.hass = {locale: {language: 'en'}, states: {}};
+  panel.requestUpdate = () => {};
+  const schema = {object_kind: 'actuator', fields: [{field_path: '/where', widget: 'variant',
+    variants: [{variant: 'room', widget: 'object', match: {scope: 'room'},
+      default: {scope: 'room', room_id: null}, item_fields: [
+        {field_path: '/room_id', widget: 'choice', reference: 'room', choices: ['living']}]}]}]};
+  const edit = {operation: 'add', object_kind: 'actuator', object_id: 'lamp',
+    payload: {where: {scope: 'room', room_id: 'living'}}};
+  panel._edits = [edit];
+  return {panel, edit, schema};
+}
+
+test('staged Actuator edit again renders its schema Location select', async () => {
+  const {panel, edit, schema} = stagedActuatorPanel();
+  panel._formSchemas.actuator = schema;
+  await panel._editStagedAdd(edit);
+  assert.equal(panel._draft.schema, schema);
+  panel._renderFields = () => { throw new Error('free-text fallback rendered'); };
+  const rendered = panel._renderInspector();
+  const markup = templates(rendered).map(item => item.strings.join('')).join(' ');
+  assert.match(markup, /<select/);
+  assert.ok(selectedOption(rendered, 'room'));
+});
+
+test('staged Actuator edit again loads missing schema and retains loaded kinds', async () => {
+  const {panel, edit, schema} = stagedActuatorPanel();
+  const roomSchema = panel._formSchemas.room;
+  const calls = [];
+  panel.hass.callWS = async request => { calls.push(request); return schema; };
+  await panel._editStagedAdd(edit);
+  assert.deepEqual(calls, [{type: 'heima/v3/forms/schema', object_kind: 'actuator'}]);
+  assert.equal(panel._formSchemas.room, roomSchema);
+  assert.equal(panel._formSchemas.actuator, schema);
+  assert.equal(panel._draft.schema, schema);
+});
+
+test('staged Reaction edit again keeps null schema', async () => {
+  const {panel} = stagedActuatorPanel();
+  const edit = {operation: 'add', object_kind: 'reaction', object_id: 'lights',
+    payload: {reaction_id: 'lights'}};
+  panel._edits = [edit];
+  const calls = [];
+  panel.hass.callWS = async request => { calls.push(request); };
+  await panel._editStagedAdd(edit);
+  assert.equal(panel._draft.schema, null);
+  assert.deepEqual(calls, []);
+});
+
 test('Room reference selection updates an Actuator Location', () => {
   const panel = panelWith({where: {scope: 'room', room_id: null}});
   panel._draft.kind = 'actuator';

@@ -5,7 +5,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-11-27
+## Verified state — 2026-11-28
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -27,6 +27,8 @@ HEAD changes.
 - GSW-1: group entities and `review_required` rows yield no entity suggestion;
   the Actuator form states live group/member overlap with active or pending
   Actuators. The switch and group purpose templates remain available.
+- FIX-REF-1 (`36b58b1d`): simple reference choices retain null
+  `choice_values`, so Actuator Location selection updates the form.
 - FIX-UNIT-1: HA `unit_of_measurement` str subclasses become plain strings at
   the snapshot and read adapters. Regression tests failed before the fix and
   passed after it; full gate: 5,958 passed, one skipped.
@@ -35,7 +37,26 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — CA4-221 environmental suggested Room and outdoor label, complete (2026-11-27)
+## Current slice — FIX-REEDIT-1 staged add schema form, complete (2026-11-28)
+
+Planning HEAD `e450c71a`; implementation base `36b58b1d`. Unrelated
+untracked files remain untouched. Spec digest: Layer 8 §6.6 and §16
+"Form presentation (CA4-198)" require forms from `forms/schema`; a closed
+vocabulary is a choice, never free text. A staged non-Reaction add reopens
+with its schema; a missing kind's schema is fetched and cached alongside
+loaded kinds. Reaction stays without a schema. The confirmed suggestion
+context is not restored. No spec question.
+
+Changed: `panel.js`, `schema-renderer.test.js`, the two generated panel
+files, and this handoff. All three Node regressions failed on the base for
+the expected omissions, then the focused file passed (40). `npm test`:
+130 passed; build passed. Full gate: 5,964 passed, one skipped; Ruff
+format/check, mypy (336 files), economy and diff check passed. Spec
+coverage did not run (no CA4 id). Mutmut did not apply (panel
+presentation, C-08). Open spec questions: none. Next: start the next
+approved slice in a new session with `v3-slice-start`. No deployment.
+
+## Previous slice — CA4-221 environmental suggested Room and outdoor label, complete (2026-11-27)
 
 Planning HEAD `e450c71a`; implementation base `52b5ae32`. Unrelated
 untracked files remain untouched. Spec digest: L2 §3.4 suggests the Room linked

@@ -1080,11 +1080,25 @@ class HeimaV3Panel extends LitElement {
     this.requestUpdate();
   }
 
-  _editStagedAdd(edit) {
+  async _editStagedAdd(edit) {
+    let schema = null;
+    if (edit.object_kind !== 'reaction') {
+      schema = this._formSchemas[edit.object_kind];
+      if (!schema) {
+        try {
+          schema = await this.hass.callWS({type: 'heima/v3/forms/schema',
+            object_kind: edit.object_kind});
+        } catch {
+          this._validationUnavailable = true;
+          return;
+        }
+        this._formSchemas = {...this._formSchemas, [edit.object_kind]: schema};
+      }
+    }
     const descriptor = this._descriptors.find(item =>
       item.reaction_descriptor_id === edit.payload?.reaction_descriptor_id) || null;
     this._draft = {kind: edit.object_kind, id: edit.object_id,
-      payload: structuredClone(edit.payload), descriptor};
+      payload: structuredClone(edit.payload), descriptor, schema};
     this._discardEdit(edit);
     this._revealDraft();
   }
