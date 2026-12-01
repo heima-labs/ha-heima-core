@@ -426,6 +426,16 @@ dataclass. L'archivio Layer-2 (`$type/$fields`, Layer 0) non cambia. Implementa 
   dello sviluppatore.
 - **Accettazione:** una settimana di funzionamento senza errori di runtime; la Reaction della cucina
   si comporta come in V2 o meglio; fatti e provenienza verificati con gli script di audit.
+- **Stato: ACCETTATO (2026-12-01, decisione dello sviluppatore).** Evidenza sulla copia del DB di
+  produzione (deploy `36b58b1d`, finestra 2026-11-27 15:23Z → 2026-12-01 09:20Z): nessun `ERROR`
+  Heima nei log HA; audit offline con integrità `ok`, 0 anomalie, 0 righe rifiutate, 0 gap, 56.440
+  fatti, 256 catene decisione→apply tutte collegate e confermate fisicamente, interruzioni tutte
+  chiuse. Cucina: 50 accensioni ammesse, 40 bloccate da `ambient_dark` (23 luce naturale ≥ 300 lx,
+  10 luci già accese, 4 recuperate dalla continuazione CA4-202, 3 latch self-lit). Eccezione nota
+  accettata: il latch self-lit di `ambient_dark` (CA4-222) resta con le soglie 180/300, senza
+  tampone; si risolve in I9b. Note non bloccanti: warning HA di deprecazione
+  `device_registry.devices`, setup dell'entry Heima ~60 s all'avvio di HA, dispatch seriale dei
+  membri di un bundle (~1 s tra le luci).
 
 ### After I7 — admin form usability (developer decision 2026-11-17, mandatory)
 
