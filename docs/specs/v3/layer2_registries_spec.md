@@ -431,6 +431,40 @@ The Room rule additionally exposes its continued share: the time its committed v
 continued (§5.3 step 3), divided by its available time. The ratios carry no threshold, alarm or
 time window of their own and change no fact, rule or decision; Layer 8 §14 shows them.
 
+#### 2.6.3 Core-generated light compensation (CA4-222)
+
+A lux reading in a Room with lights measures those lights as well as daylight, so a hysteresis over
+it can stay latched by light Heima itself switched on. The core derives, at staging, one
+compensated illuminance per such Sensor, like the room occupancy rules (§2.6.1); it changes only
+with a commit that changes its inputs. Every `fusion_id` that starts with `light_compensation.` is
+reserved, and an administrator-authored producer of `room_signal.illuminance_compensated.<sensor_id>`
+is rejected (`conflict`).
+
+- **Qualifying Sensor.** A `Sensor` at a `Location(scope="room")` of any `enclosure` whose staged
+  value contract is `numeric` with canonical unit `lx` (identified by that contract, never by its
+  fact-type name), when the same Room has at least one registered channel with
+  `channel_kind="light"` whose observable-state contract declares a `power` facet, on an Actuator
+  at that Room, whatever its `actuator_role`. A `casa` lux Sensor never qualifies. Each qualifying
+  Sensor gets its own rule: several lux Sensors in one Room see the lights differently, and a
+  consumer binds the compensated fact of the Sensor it means.
+- **Rule.** `fusion_id` `light_compensation.<sensor_id>`, `FormulaStrategy`
+  `illuminance.light_compensation.v1` (§5.3), `produces`
+  `room_signal.illuminance_compensated.<sensor_id>` at the Room, `stability=None`. Inputs in
+  canonical order: the Sensor's fact, then every qualifying light channel of the Room as a channel
+  input (§5.3 "Channel inputs") in `(actuator_id, controlled_channel)` order, then the rule's own
+  previous-cycle self input. Its serving role names the derived Layer-3 light-contribution instance
+  of the same Sensor (Layer 3 §4.1.3, §4.8); the adopted revision comes from the Layer-2 serving
+  adoption chain (Layer 3 §4.9).
+- **Editable field.** The administrator may edit only the configuration's `ceiling_lx` (§5.3), with
+  a `replace` of the generated rule (Layer 8 §6.2 "Core-generated objects", CA4-203); a commit that
+  changes the inputs keeps it. It is `None` until the initial adoption sets it (Layer 3 §4.9). The
+  seed (no compensation) and the channel set are not editable: a light the Sensor does not see is
+  learned with a contribution near zero.
+- **Fingerprint and impact.** The ordinary `FusionRule` fingerprint over derived inputs and
+  configuration. Adding or removing a qualifying light channel changes it; removing the Sensor or
+  the last light channel removes the rule and its claim, and its consumers follow Layer 0 §4.7.
+  The adopted serving revision is not part of any fingerprint (§5.3 "Serving roles").
+
 ### 2.7 Presentation names
 
 One rule governs the name of every object shown to people: `Room`, `Zone` (Layer 1 §6), `Opening`
@@ -1804,12 +1838,27 @@ FormulaResult = ContinuousFormulaResult | CategoricalFormulaResult | InheritedFo
 FormulaConfigurationCompiler = Callable[[FormulaConfigurationPayload], CompiledFormulaConfiguration]
 @dataclass(frozen=True)
 class StagedFormulaInput:                # read-only staged facts about one FusionRule input (CA4-162)
-    contract: FactValueContract
+    contract: FactValueContract | None     # None exactly for a channel input (CA4-222)
     producer_kind: Literal["sensor", "fusion", "core", "extension"]
     producer_id: str
     physical_evidence_admission: PhysicalEvidenceAdmission | None  # a Sensor's evidence profile only
     physical_evidence_vacancy: PhysicalEvidenceVacancy | None      # a Sensor's evidence profile only
     correlation_group: str | None                                   # a Sensor's evidence profile only
+    channel: "StagedChannelInput | None" = None                     # a channel input only (CA4-222)
+
+@dataclass(frozen=True)
+class StagedChannelInput:                # CA4-222: one registered channel read as a formula input
+    actuator_id: str
+    controlled_channel: str
+    channel_kind: str
+    observable_state_contract_id: str
+    facets: tuple[str, ...]              # the observable-state contract's declared facet keys
+
+@dataclass(frozen=True)
+class FormulaServingRole:                # CA4-222: the adopted Layer-3 artifact a formula reads
+    role_id: str
+    learning_kind_id: str                # core Layer-3 learning kind/profile that produces it
+    result_schema_id: str                # e.g. "environmental_response.v1"
 
 # FrozenTopologyView: the candidate Topology, frozen for staging. Closed reads only: an opening by
 # id (owner room, CompassOrientation, other_side, kind) and the view's fingerprint; no open query.
@@ -1852,6 +1901,7 @@ class RegisteredFormula:
     floor: float | None = None  # required only for confidence_mode="continuous"
     configuration_type: type | None = None  # CA4-214: frozen dataclass whose Layer 8 §6.2 JSON
                                             # image is the configuration; None: no configuration
+    serving_role: FormulaServingRole | None = None  # CA4-222: compute also receives `served`
 ```
 
 `configuration_type` describes the shape `compile_configuration` accepts, for presentation only
@@ -1859,6 +1909,31 @@ class RegisteredFormula:
 defaults are the configuration defaults. A registration whose `configuration_type` JSON image
 differs from what its compiler accepts is a core defect caught by the formula's tests, not a
 runtime path.
+
+**Channel inputs (CA4-222).** A `FactRef` to an `actuator.channel_state.<digest>` fact (Layer 0
+§5.1.1.1) is a formula input only at a position the formula's validator explicitly permits for a
+channel. That fact has no Layer-1 `FactValueContract`; staging resolves it to its registered
+`(actuator_id, controlled_channel)`, as Layer 3's `observed_actuator_channel_state` slot does
+(Layer 3 §4.8.2), and supplies `StagedFormulaInput(contract=None, producer_kind="core",
+producer_id="layer0.channel_observation", channel=StagedChannelInput(...))`. Step 2 receives `None`
+at that position, as at a self-reference. The validator checks the channel kind and that every
+facet it reads belongs to the observable-state contract. `compute` receives the channel's
+current-cycle state fact and reads only the declared facets of `observed_facets`,
+`changed_facets` and the fact's `when`; `origin` is never read as causal evidence. No other
+strategy or formula accepts a channel input, and a Layer-7 slot cannot bind one. A missing or
+changed channel is a `breaking` impact on the rule (Layer 0 §4.7).
+
+**Serving roles (CA4-222).** A formula may declare one `FormulaServingRole`. Its `FusionRule` then
+names one staged Layer-3 learning instance of that kind; staging checks its kind, result schema and
+subject, and rejects an unknown or mismatched instance. The revision the rule reads is selected by
+the Layer-2 serving adoption chain (Layer 3 §4.9); it is serving state, not configuration, and
+enters neither the definition nor the execution semantic fingerprint. Such a formula is called as
+`compute(inputs, configuration, served)`, where `served` is the adopted revision's validated
+immutable payload, or `None` when no revision is adopted or the adopted one is not currently
+eligible (withdrawn, degraded, stale, unavailable after restart, or outside its
+`operating_envelope`); with `None` the formula computes from its staged seed. Every other formula
+keeps the two-argument call. The read is an in-memory lookup of an immutable payload: it adds no
+I/O to the cycle and is not a cycle signal (Layer 3 §6.3).
 
 The **Formula Registry** is a core-owned immutable catalog, constructed once during integration
 bootstrap before any `RegistryGeneration` is staged. Core modules call `register(RegisteredFormula)`
@@ -2008,6 +2083,38 @@ minuend. Either input unavailable, stale, invalid or in the wrong unit yields `a
 value is remembered. Typical uses are the indoor-minus-outdoor temperature or humidity-ratio
 difference that a `numeric.hysteresis_condition.v1` then turns into a Reaction trigger, so a Reaction
 never computes a derived quantity inline (Layer 5 §5.1).
+
+#### Light compensation (CA4-222)
+
+The core registers `illuminance.light_compensation.v1` with `implementation_version="1"` and a
+serving role for the Layer-3 `light_contribution` profile artifact (`environmental_response.v1`,
+Layer 3 §4.8). Its inputs, in order, are exactly: one current-cycle numeric state with canonical
+unit `lx` (the reading); one or more channel inputs with `channel_kind="light"` and a `power` facet
+at the reading's Room; and last its own previous-cycle self input. Its configuration has exactly
+`source_unit` (`"lx"`) and `ceiling_lx` (`None` or a finite positive number). It declares
+`numeric(lx)` at the reading's `Location`, with `min_inputs=1` and
+`confidence_mode="inherit_input"` (the reading). `compute`:
+
+1. An unavailable, stale, invalid or wrong-unit reading yields `available=False`; no value is
+   remembered.
+2. If the reading's `when` is earlier than the latest `when` among the channel inputs whose
+   `changed_facets` include `power` or `brightness`, the reading predates the current light state:
+   the result is the self input's previous value when it is available, otherwise
+   `available=False`.
+3. The lit set is the channels whose current `power` is `true`, each with its current brightness
+   band when its contract has a `brightness` facet (bands declared by the profile). An unavailable
+   channel counts as not lit: it is left uncompensated, never guessed.
+4. The contribution is `0` when `served` is `None` or the lit set is empty. Otherwise it is the
+   estimate of the cell for exactly the lit set; else the sum over the partition of the lit set
+   into disjoint learned sets with the fewest sets (ties broken by canonical set order); else `0`.
+   A cell estimate is its `response_delta_p50` at the shortest profile horizon with an eligible
+   estimate: an `on` cell's value, or the negated value of the `off` cell of the same set. A cell
+   below `0` or above `ceiling_lx` is unusable. Summation is this formula's declared additive
+   physics for light; Layer 3 never interpolates or borrows between cells.
+5. The value is `max(0, reading - contribution)`.
+
+Before any adoption the value equals the reading, so binding the compensated fact is never worse
+than binding the reading. The hysteresis that feeds `ambient_dark` may read it (Layer 5 §3.2).
 
 #### Environmental formula configurations
 
@@ -2753,7 +2860,9 @@ command itself.
   pending-transition *tracking* that debounce requires (which candidate is pending, since when) is
   new here, not something Layer 0's `Window` type provides on its own. Exactly the dwell fields
   `Stability.to_true`/`to_false` accept a `LearnedWindow` in their place, per Layer 0 §3.2's
-  substitution rule. `Stability.unavailable_grace`, `Sensor.max_source_age` and
+  substitution rule. Its calibrated value is selected through the Layer-2 serving adoption chain
+  (Layer 3 §4.9, CA4-222) and clamped into `[minimum, maximum]`; without an eligible adopted
+  revision the dwell uses `seed`. `Stability.unavailable_grace`, `Sensor.max_source_age` and
   `Actuator.hold_duration` are explicit declared policies or promises and accept only a fixed
   `Window`.
 - **`FactSource`**: a `Sensor`-produced fact carries `kind="sensor"` — a direct single-binding read.
@@ -3308,6 +3417,20 @@ this layer.
   the declared key before the first DAG and returns the last successfully committed value without a
   formula-side disk read; a durable-batch failure while the process survives does not interrupt the
   in-memory result (§5.8).
+
+- Light compensation (CA4-222): a kitchen with lux Sensors `cucina_illuminance` and
+  `cucina_illuminance_2` and two light channels derives `light_compensation.cucina_illuminance`
+  and `light_compensation.cucina_illuminance_2`, each with both channels and its own self input; a
+  terrace (`enclosure="exterior"`) with a lux Sensor and a light derives one too; a `casa` lux
+  Sensor derives none; an administrator-authored producer of a compensated fact is `conflict`.
+  Before adoption the compensated value equals the reading. With an adopted artifact whose
+  `{luce_cucina, luce_finestra_cucina}` `on` cell is 562 lx, both lights on and a 738 lx reading
+  give 176 lx; after both go off, the 738 lx reading whose `when` predates the edge keeps the
+  previous value until a later reading (284 lx) gives 284 lx. A cell above `ceiling_lx` is
+  unusable; an unavailable channel is left uncompensated.
+- A formula that reads an `actuator.channel_state.*` fact at a position its validator does not
+  permit, or any other strategy with such an input, is rejected at staging; a light channel
+  removed from the Room is a `breaking` impact on its compensation rule (§5.3, CA4-222).
 
 ---
 
