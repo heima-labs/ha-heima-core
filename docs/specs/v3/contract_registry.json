@@ -688,7 +688,7 @@
       "id": "L0-NOTIFICATION-OUTBOX",
       "owner": "docs/specs/v3/layer0_runtime_spec.md",
       "heading": "4.5 Unified notification delivery outbox",
-      "depends_on": ["L1-HOUSE-FACT-TIME"]
+      "depends_on": ["L1-HOUSE-FACT-TIME", "L0-WRITE-POLICY", "L0-RETRY-QUEUE", "L0-CYCLE-INSTANT"]
     },
     {
       "id": "L0-RESPONSE-INGRESS",
@@ -1169,6 +1169,18 @@
       "owner": "docs/specs/v3/layer5_action_reactions_spec.md",
       "heading": "Recovery confirmation proposal",
       "depends_on": ["L0-RECOVERY-CONFIRMATION", "L0-RECOVERY-BASELINE", "L5-REACTION-AUTHORITY"]
+    },
+    {
+      "id": "L0-WRITE-POLICY",
+      "owner": "docs/specs/v3/layer0_runtime_spec.md",
+      "heading": "4.2 Write policy",
+      "depends_on": ["L0-FROZEN-HISTORY", "L0-CYCLE-INSTANT"]
+    },
+    {
+      "id": "L6-RESTART",
+      "owner": "docs/specs/v3/layer6_notification_spec.md",
+      "heading": "11. Restart and recovery",
+      "depends_on": ["L0-NOTIFICATION-OUTBOX", "L0-RUNTIME-ERROR"]
     }
   ],
   "reviewed_slices": [
@@ -3257,6 +3269,17 @@
       "backlog": "docs/v3_backlog.md",
       "review": "docs/specs/v3/reviews/CA4-222.md",
       "contracts": ["L1-SHAPE-BOUNDARY", "L2-FORMULA-REGISTRY", "L2-LIGHT-COMPENSATION-FORMULA", "L2-LIGHT-COMPENSATION", "L2-FUSION-STABILITY", "L3-ENVIRONMENTAL-OUTPUT", "L3-ENVIRONMENTAL-ANCHOR", "L3-ENVIRONMENTAL-BINDINGS", "L3-DERIVED-INSTANCES", "L3-EGRESS-ARTIFACT-ADOPTION", "L5-REACTION-GUARDS", "L8-FORM-PRESENTATION", "L0-WINDOW"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH", "V3-CLEAN-START"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-224",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-224.md",
+      "contracts": ["L0-NOTIFICATION-OUTBOX", "L0-WRITE-POLICY", "L0-RETRY-QUEUE", "L0-CYCLE-INSTANT", "L0-RUNTIME-ERROR", "L6-NOTIFICATION-KINDS", "L6-RESTART"],
       "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH", "V3-CLEAN-START"],
       "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
       "evidence": "textual_contract_and_scenario_review",

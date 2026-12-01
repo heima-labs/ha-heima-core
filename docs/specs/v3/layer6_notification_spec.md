@@ -129,10 +129,12 @@ user-visible binding delivery (§9.2), not once per owner occurrence. On an occu
    source_id=claim_owner_id)`, and an `OperationalEventValue` with the kind's severity, its
    `context_version`, its `notification_key` (§7.6) and the occurrence's closed fields mapped to
    scalar `context` entries;
-3. commits the fact and the outbox `ready` record in one transaction under
-   `(notification_kind, operation_id)` (for `reaction.follow_up`, the transition from its
-   `prepared` intent, Layer 0 §4.5.1);
-4. hands the record to the delivery scheduler (§7.1).
+3. hands the fact and the outbox `ready` record to Layer 0 as one pending pair under
+   `(notification_kind, operation_id)` and requests a cycle; the next cycle's end-of-cycle batch
+   commits them in one transaction (Layer 0 §4.5, CA4-224; for `reaction.follow_up`, the
+   transition from its `prepared` intent, Layer 0 §4.5.1);
+4. hands the committed record to the delivery scheduler (§7.1), or delivers the phase once from
+   memory when its batch fails or no manifest is active (Layer 0 §4.5, §11).
 
 An exact retry of the same operation returns the existing record; a different payload under the
 same key is rejected (Layer 0 §4.5). `context` never contains a display name, rendered text, raw HA
@@ -634,12 +636,16 @@ are routed with the new recipients.
 - `system.health`: an error still present after the restart arrives as a new `error_opened`
   (Layer 0 §10.1); the fixed tag replaces the previous message.
 
-**`system.health` without storage or configuration (CA4-109).** While `persistence_write_failing`
-holds, the `ready` transaction can fail; Layer 6 then delivers that phase once, best effort from
-memory, without a record or audit fact, and diagnoses it (Layer 0 §4.5). While
-`no_active_manifest` holds there are no configured recipients, so the phase goes to the fallback
-`persistent_notification` (§7.3). The `restored` phase uses the ordinary durable path once storage
-works again.
+**`system.health` without storage or configuration (CA4-109, CA4-224).** While
+`persistence_write_failing` holds, the batch that carries a phase's pair can fail; Layer 6 then
+delivers that phase once, best effort from memory, before any record or audit fact exists, and
+diagnoses it (Layer 0 §4.5). While `no_active_manifest` holds no cycle runs and there are no
+configured recipients, so the phase is delivered once from memory through the fallback
+`persistent_notification` (§7.3). In both cases the pair stays in the queue: the batch that later
+commits it records the audit fact, `ready` and `delivered` together, so the phase reaches the
+history in order before a later `restored` and is never delivered again. A pair that no batch
+committed before the process ends, or that overflow discards, follows Layer 0 §4.5. The same
+delivery-before-commit rule applies to every kind.
 
 ## 12. Diagnostics
 
@@ -693,7 +699,12 @@ Diagnostics never contain rendered text or person identities beyond `recipient_i
   `/heima/system/health`; `restored` replaces it on the phone through the fixed tag; a
   `causes_changed` produces its audit fact and no delivery (CA4-110). With durable
   writes failing it is still delivered once from memory and diagnosed; with no active manifest it
-  appears as a `persistent_notification` (CA4-109).
+  appears as a `persistent_notification` (CA4-109). In both cases the first committing batch
+  writes its audit fact with `ready` and `delivered`, ordered before `restored`, and the phase is
+  not delivered a second time (CA4-224).
+- Append path (CA4-224): a consent request opened by a panel command between cycles commits its
+  fact and `ready` in the next cycle's batch with a coordinator `AppendOrder` and `when` equal to
+  its `occurred_at` (raised only under Layer 0 §3.5), and is delivered after that commit.
 
 - Every delivered phase carries the Layer-8 panel address of §7.2 for its kind, built only from the
   item's ids (no name, no `entity_id`); a recovery request delivered without buttons opens

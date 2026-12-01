@@ -1100,8 +1100,9 @@ subsequent clean shutdown follows a successful batch.
 **Event facts** bypass `FactIdentityKey`, `FactChangeFingerprint`, and the latest-value index. Each
 immediately constructible event fact is appended to the in-memory buffer and ordered durable queue, even if its payload
 resembles a prior event; this preserves repeated occurrences for audit and Layer 6. The batch remains
-the ordinary event-fact durable I/O boundary. The narrow prepared follow-up-intent
-exception at a qualifying Reaction boundary is defined in §4.5; ordinary append-only
+the ordinary event-fact durable I/O boundary, also for a Layer-6 notification pair, which the
+next cycle admits and whose `ready` record commits in the same batch (§4.5, CA4-224). The
+narrow prepared follow-up-intent exception at a qualifying Reaction boundary is defined in §4.5; ordinary append-only
 event history and hold lifecycle audit add no blocking write to the reaction path.
 The Layer-5 `actuator.target_lifecycle` producer supplies its stable
 `event_id` as a narrow append-once operation key: queue retry or recovery
@@ -1387,6 +1388,27 @@ class NotificationDeliveryRecord:
   fact, which was committed with `ready`. One delivery attempt may cover several `ready` records
   (a grouped digest); each then records its own `delivered` transition.
 
+**Append path (CA4-224).** A notification phase can arise outside an evaluation cycle (a health
+transition, a governance command, an outcome known after a cycle). Layer 6 hands its validated
+audit fact and `ready` record to Layer 0 as one pending pair and requests a cycle. The next
+evaluation cycle admits the pair like any accepted event fact: the coordinator assigns the fact's
+`AppendOrder`, appends the fact to the short-term buffer and the ordered durable queue, and keeps
+its `when` unless §3.5 raises it. The end-of-cycle batch that commits the fact with its
+`CycleCommitMarker` (§4.2) also inserts the `ready` record; that batch is the one durable
+transaction of the `ready` rule above. Notification facts therefore have no second append path,
+ordering space or coverage rule. While no manifest is active no cycle runs, so a pair waits in
+the queue until the first cycle after activation. A waiting pair is one queue item (§4.6).
+
+**Delivery before commit (CA4-224).** Layer 6 delivers a `ready` record after its batch commits.
+When the batch that carries the pair fails, or the pair waits because no manifest is active,
+Layer 6 delivers the phase once from memory, best effort, with a diagnostic (Layer 6 §11). The
+pair keeps the result of that delivery. The later batch that commits the pair inserts `ready` and
+records `delivered` for an accepted delivery, so the phase is never delivered twice. A pair
+that no batch committed before the process ends is lost with the rest of the uncommitted queue
+(§4.4); the restart rule of each kind (Layer 6 §11) decides whether a new occurrence follows. A pair that
+overflow discards is declared as a loss of its event stream (§4.6); a discarded pair of a kind
+that uses `prepared` leaves its intent to the §4.5.1 recovery.
+
 `(notification_kind, operation_id)` is the unique key of the record and also the durable identity
 of its audit event fact (`fact_type=notification_kind`), so an event fact needs no separate
 reference and is appended at most once per operation. An exact retry of a transition returns the
@@ -1433,7 +1455,8 @@ notice guarantee. The per-channel notification key prevents delivery
 deduplication from merging different channels.
 
 When Layer 5 supplies the final typed occurrence, Layer 6 validates it against the prepared
-intent and builds the Layer-1 `OperationalEventValue` (no stored text, Layer 1 §3.1). One durable transaction appends the
+intent and builds the Layer-1 `OperationalEventValue` (no stored text, Layer 1 §3.1). One durable transaction,
+the end-of-cycle batch that admits the pair (§4.5, CA4-224), appends the
 event fact and changes that intent to `ready`; a failed transaction leaves it `prepared`, never
 a half-persisted event. The durable key `(fact_type="reaction.follow_up", operation_id)`
 allows one identical event on retry and rejects a different canonical payload; ordinary event
@@ -1502,7 +1525,8 @@ snapshot is published, never in the evaluation path; a lower recomputed budget a
 next overflow check and never discards an item retroactively merely because the budget changed.
 The 32 MiB floor and the 5% coefficient are operational defaults, revisable from evidence in a
 later release. The notification delivery outbox (§4.5) is a separate durable store and is not part
-of this queue.
+of this queue. Only a notification pair that waits for its batch (§4.5, CA4-224) is a queue item:
+it counts as one event item and stage 2 below discards it whole, fact and `ready` together.
 
 When accepting a new item would exceed the budget, Layer 0 frees space in this order and never
 blocks admission, a cycle or an HA command:
@@ -3299,7 +3323,8 @@ change happened in between; an exact retry of one transition reuses its whole oc
 writer that mutates Heima's durable state. Opening or configuring the connection that a durable write
 needs is part of that write. The persistence host reports each durable write's outcome: committed,
 failed, or uncertain (treated as failed). Each failure names its write kind (the owning durable path:
-accepted facts with their commit marker, a notification `ready` with its audit fact, a composed
+accepted facts with their commit marker, which include each notification `ready` with its audit
+fact (§4.5), a later notification outbox transition or `prepared` intent, a composed
 generation, continuity metadata, the recovery checkpoint) and whether its owner retains the failed
 work for a later attempt. Reads, connection setup with no durable write pending, a transaction that
 commits without mutating anything, and a refusal by a writer already closed after a failure are not
@@ -3390,6 +3415,12 @@ concrete checklist rather than re-deriving one:
   delivery keeps the audit fact; an exact transition retry is
   idempotent and a different payload under the same `(notification_kind, operation_id)` is
   rejected. Only `reaction.follow_up` uses `prepared`. A storage failure blocks no cycle (§4.5).
+- Append path (CA4-224): a notification pair produced between cycles is admitted by the next
+  cycle with a coordinator `AppendOrder` and its own `when`, and commits in that cycle's batch; a
+  `system.health` `error_opened` while no manifest is active is delivered once from memory, waits
+  in the queue, and the first batch after activation commits it with `ready` and `delivered`
+  before the `restored` phase, with no second delivery; a pair discarded by overflow is declared
+  as a loss of its event stream and leaves no `ready` record without its fact.
 - A response to a recovery confirmation through the ingress reaches the owner only with a valid HA
   user of an allowed category, a declared unexpired request and an allowed action; a forged,
   duplicate, expired or withdrawn request, an actor outside the declared categories, or an action
