@@ -580,8 +580,70 @@ Out of these blocks, with the reason:
 
 ### I8. Notifiche minime (Layer 6)
 
-Richiesta di consenso al residente, avviso di proposta da rivedere, salute di Heima. Spec e
-accettazione da scomporre all'inizio del passo.
+**Scomposizione approvata (2026-12-01, planning `cc35a440`).** Kind in I8: `system.health`
+(L0 §10.1, L6 §4.2, §11) e `reaction.consent_request` (L5 §6.0 "Household consent request notice"),
+con l'infrastruttura comune generica di Layer 6. Layer 6 oggi non ha codice; esistono già
+`ResponseIngress` (non istanziato in produzione), `CommittedStateObservers`, `RuntimeHealthTracker`
+(occorrenza oggi scartata in `HealthProjection._refresh`), le `FactTypeClaim` degli otto kind,
+l'autorità di consenso e `set_consent` dal pannello, la query `todo` con `consent_request`.
+
+Fuori da I8, con il motivo (decisione dello sviluppatore 2026-12-01):
+- `proposal.review_pending` e digest §6.3: nessun producer prima di I9 (P-13); vanno in I9.
+- `reaction.follow_up`: producer Layer 5 e attesa dell'intent `prepared` (L0 §4.5.1); va in I8b.
+- `automation.availability`, `reaction.advisory`, `reaction.action_notice`, audience `house` e
+  `HouseEndpoint`: nessun producer o descriptor registrato; entrano con i loro producer.
+- Preferenze §5.4 e `notifications/history`: un'entry mancante vale default (L6 §5.4); slice
+  successivo.
+- `recovery.confirmation_request`: il runtime L0 §7.4.1 non è cablato in produzione
+  (`compose_recovery_bootstrap` senza chiamanti); il kind L6 entra con quel cablaggio (D2).
+
+Slice (al massimo cinque punti ciascuno; prompt Codex scritto all'avvio di ogni slice):
+1. **N1 — outbox ed evento operativo** (L0 §4.5, L1 §3.1): `OperationalEventValue`; store outbox;
+   `ready` + fatto audit in una transazione; `delivered`/`retired` con retry esatto e conflitto;
+   lettura dei `ready` al recovery; write kind in `persistence_write_failing`; `ready` conservato
+   oltre la retention. Accettazione: L0 §14 bullet outbox; L6 §14 "Each Initial-V3 kind".
+   **Bloccato** dalla domanda di spec sull'`AppendOrder` del fatto audit fuori ciclo (sotto).
+2. **N2 — generazione L6 e recipient** (L6 §5.1, §5.2, §10; L8 §6.2 oggetti `layer6`):
+   `recipient` e `family_options` (house endpoint vuoti); staging §5.1 con validazione `notify.*`;
+   audience `residents`, `administrators`, `consent_authorities`; impatto vuoto; form da
+   `forms/schema`. Accettazione: L6 §14 CA4-118.
+3. **N3 — registry dei kind, adapter e template** (L6 §4, §6.1, §7.4, §7.6, §8): descriptor
+   `system.health` e `reaction.consent_request`; validazione, fatto, `notification_key`, tag;
+   controllo al bootstrap delle tabelle famiglie; template en/it entro 120/600 byte.
+4. **N4a — consegna** (L6 §7.1, §7.2, §7.3 fallback, §7.8, §11): scheduler ricostruito
+   dall'outbox; `notify.*` con tag, url, azioni, priorità; fallback `persistent_notification` senza
+   contenuto; evento `heima_notification`; riconsegna al restart.
+5. **N4b — retry, clearing, ritiro** (L6 §7.3, §7.4, §7.5): retry 30 s / 2 min / 10 min con
+   `AtJob`; fallback dopo l'ultimo retry; fallback fallito resta `ready`; `clear_notification`;
+   contatori di ritiro.
+6. **N5 — quiet hours** (L6 §6.2; L2 §3 producer casa `quiet_hours.active`): registrazione del
+   producer booleano; subscription; hold e rilascio; famiglie silenziate; esenzione CA4-77;
+   attesa del valore iniziale dopo il restart.
+7. **N6 — health** (L6 §11 CA4-109): consumer dell'occorrenza del tracker; consegna da memoria con
+   scritture fallite; fallback senza manifest; `causes_changed` solo audit. Accettazione: L6 §14
+   bullet `system.health`.
+8. **N7 — consenso end to end** (L5 §6.0, L0 §5.1.3, L6 §7.7, §9.3): `ResponseIngress` di processo
+   con porta di autenticazione HA; dichiarazione su `opened`, ritiro su `closed`, `reissued` al
+   restart; listener `mobile_app_notification_action` → ingress; `grant`/`decline` con la stessa
+   regola di autorità del comando panel.
+9. **N8 — superfici L8** (L8 §5, §5.1; L6 §12): indirizzi `/heima/todo/request/<id>` e
+   `/heima/system/health`; elementi todo con `response_request_id`; sezione admin Notifications
+   con recipient e family options; avviso audience non raggiungibile.
+10. **Deploy** (autorizzazione richiesta). Accettazione di I8: health e consenso ricevuti a casa sul
+    telefono, risposta di consenso dal telefono, nessun errore di runtime.
+
+**Domanda di spec aperta (blocca N1).** L0 §4.5 scrive il fatto audit con il record `ready` in una
+transazione propria, fuori dalla coda ordinata (§4.6: l'outbox non fa parte della coda); L0 §4.2
+assegna a ogni append un `AppendOrder(cycle_id, ordinal)` dal coordinatore di ciclo, e
+`cycle_facts_v1` ha chiave `(run_id, cycle_id, ordinal)`. Le occorrenze di I8 arrivano fuori ciclo
+(health anche senza manifest, consenso da comando). La spec non dice quale `AppendOrder` riceve il
+fatto né come entra in buffer breve, copertura e watermark. Da chiudere con una CA4 in planning.
+
+### I8b. Follow-up del residente (dopo I8, decisione 2026-12-01)
+
+`reaction.follow_up` (L5 §6.0 "Resident follow-up operational event", L0 §4.5.1, L6 §9.1): intent
+`prepared` con attesa limitata dell'ack, occorrenza e finalizzazione `interrupted_before_outcome` al
+restart. Spec e accettazione da scomporre all'inizio del passo.
 
 ### I9. Prima proposta appresa end-to-end
 
@@ -1201,6 +1263,10 @@ Questo è il prerequisito, non la prova, dell'intake HA completo.
   observer e health richiedono produttori e consumatori effettivi; non si
   possono dichiarare completi con il solo percorso Sensor (Layer 0 §§4.5,
   4.8, 5–10).
+- **Recovery confirmation (decisione 2026-12-01):** cablare in produzione il runtime L0 §7.4.1
+  (`compose_recovery_bootstrap`, ciclo di recovery, checkpoint, cutover, `RecoveryProposalOutcome`
+  di Layer 5) e, nello stesso slice, il kind Layer 6 `recovery.confirmation_request` (L6 §9.4)
+  sull'infrastruttura di I8.
 - **Risultato:** integrazione dei contratti trasversali, restart/replay e
   diagnostica; matrice di accettazione Layer 0/1 e Layer 2–6 aggiornata.
 - **Accettazione:** ogni contratto richiesto ha owner, scenario positivo e

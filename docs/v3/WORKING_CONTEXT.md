@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `96ccebb9`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `cc35a440`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -37,7 +37,21 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — FIX-REEDIT-1 staged add schema form, complete (2026-11-28)
+## Current slice — I8 decomposition, N1 blocked by a spec question (2026-12-01)
+
+Planning HEAD `cc35a440`; implementation base `65967a31` (I7 accepted).
+Production runs `36b58b1d`; `a05ea456` is not deployed. The developer
+approved the I8 decomposition N1–N8, I8b for `reaction.follow_up`, proposals
+in I9 and recovery confirmation in D2 (`DEVELOPMENT_PLAN.md` § I8, § I8b,
+§ D2). Spec digest: L0 §4.5 writes the audit fact with `ready` in one outbox
+transaction outside the ordered queue (§4.6); L0 §4.2 gives every append an
+`AppendOrder(cycle_id, ordinal)` from the cycle coordinator, and
+`cycle_facts_v1` is keyed by `(run_id, cycle_id, ordinal)`. I8 occurrences
+arrive outside a cycle. Open spec question: which `AppendOrder` the outbox
+audit fact takes and how it enters the short-term buffer, coverage and
+watermark. Next: close it with a CA4 in planning, then the N1 Codex prompt.
+
+## Previous slice — FIX-REEDIT-1 staged add schema form, complete (2026-11-28)
 
 Planning HEAD `e450c71a`; implementation base `36b58b1d`. Unrelated
 untracked files remain untouched. Spec digest: Layer 8 §6.6 and §16
