@@ -578,6 +578,21 @@ accettazione da scomporre all'inizio del passo.
 `ActuationRoutinePatternModel-v1` sui dati raccolti da I7 → proposta → revisione nel pannello →
 consenso → Reaction attiva. Spec e accettazione da scomporre all'inizio del passo.
 
+### I9b. Compensazione della luce delle lampade (CA4-222, decisione 2026-12-01)
+
+Subito dopo I9, sulle stesse fondamenta (istanze L3 derivate e catena di adozione). Spec chiusa in
+planning `cc35a440` (review `docs/specs/v3/reviews/CA4-222.md`, 24 scenari). Contenuto: profilo L3
+`light_contribution` di `EnvironmentalEpisodeLearner` con `StratifiedResponseModel` e la sua
+calibrazione; istanza derivata per Sensor lux; catena di adozione dei ruoli di servizio L2
+(`pinned`/`bounded_adaptive`, revisione fuori limite rifiutata); formula
+`illuminance.light_compensation.v1`, input canale e ruoli di servizio in L2 §5.3; derivazione core
+`light_compensation.<sensor_id>` (L2 §2.6.3); `ambient_dark` sul fatto compensato (L5 §3.2);
+precompilato CA4-209 e avviso non bloccante (L8 §6.6). Le parti L2/L5/L8 senza la parte L3 non hanno
+effetto (seed = nessuna compensazione), quindi non si anticipano. Fino ad allora la cucina usa la
+soglia di uscita manuale (770 lx). Da verificare all'inizio: lo stato dei canali è già pubblicato
+quando le Fusion si valutano nello stesso ciclo. Dopo I9b: CA4-223 (regolazione verso un setpoint di
+illuminamento, oggi `TODO` in planning), da specificare prima di qualunque codice.
+
 ### I10 e successivi
 
 Ritardo di uscita appreso, altri descriptor Initial-V3, mappa, storia e spiegazioni, facet di colore
