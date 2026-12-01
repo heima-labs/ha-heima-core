@@ -66,14 +66,14 @@ def prepare_cycle_batch_schema(connection: Connection) -> None:
 
 def _append_once_key(item: PreparedPendingFact) -> tuple[str, str] | None:
     fact_type = item.fact.fact_type
-    if fact_type == "system.health":
+    if item.notification is not None:
         value = item.fact.value
         if not isinstance(value, OperationalEventValue):
             raise ValueError("Layer-6 event needs an OperationalEventValue")
-        key = value.context.get("operation_id")
-        if not isinstance(key, str) or not key or value.notification_key != fact_type + ":" + key:
+        notification_key = item.notification.operation_id
+        if value.notification_key != fact_type + ":" + notification_key:
             raise ValueError("Layer-6 event needs its stable operation id")
-        return fact_type, key
+        return fact_type, notification_key
     if fact_type not in ("actuator.target_lifecycle", "actuator.apply_outcome"):
         return None
     value = item.fact.value
@@ -201,7 +201,7 @@ class CycleFactBatchWrite:
         new_keys = {(fact_type, operation_id) for fact_type, operation_id, _ in new_operations}
         for item in effective:
             key = _append_once_key(item)
-            if key is None or key not in new_keys or key[0] != "system.health":
+            if key is None or key not in new_keys or item.notification is None:
                 continue
             value = item.fact.value
             assert isinstance(value, OperationalEventValue)
@@ -217,14 +217,12 @@ class CycleFactBatchWrite:
                     self.marker.completed_at,
                 ),
             ).close()
-            phase = value.context["phase"]
-            if phase == "causes_changed" or (
-                item.notification is not None and item.notification.memory_delivered
-            ):
+            terminal_phase = item.notification.terminal_phase
+            if terminal_phase is not None:
                 connection.execute(
                     """UPDATE notification_outbox_v1 SET phase = ?
                        WHERE notification_kind = ? AND operation_id = ?""",
-                    ("retired" if phase == "causes_changed" else "delivered", *key),
+                    (terminal_phase, *key),
                 ).close()
         connection.executemany(
             """INSERT INTO cycle_facts_v1

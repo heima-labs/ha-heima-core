@@ -3,6 +3,7 @@
 from collections import OrderedDict
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Literal
 
 from ..contracts.fact_state import fact_identity_key
 from ..contracts.fact_types import FactEmissionKind
@@ -30,14 +31,22 @@ class PreparedPendingFact:
 class PendingNotification:
     """One notification pair's in-process delivery result travels with its fact."""
 
-    def __init__(self, operation_id: str) -> None:
+    def __init__(
+        self,
+        operation_id: str,
+        terminal_phase: Literal["delivered", "retired"] | None = None,
+    ) -> None:
         if not operation_id:
             raise ValueError("Notification pair needs an operation id")
         self.operation_id = operation_id
-        self.memory_delivered = False
+        self.terminal_phase = terminal_phase
+
+    @property
+    def memory_delivered(self) -> bool:
+        return self.terminal_phase == "delivered"
 
     def mark_memory_delivered(self) -> None:
-        self.memory_delivered = True
+        self.terminal_phase = "delivered"
 
 
 def prepare_pending_fact(

@@ -436,12 +436,6 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         """Admit staged Actuator and Sensor observations before the input barrier."""
         async with self._write_lock:
             await self._control.resolve_actors(self._hass, self._preview.registry.persons)
-            if (
-                self._health_notifications is not None
-                and self._pending_write is not None
-                and self._health_notifications.memory_delivery_active
-            ):
-                return
             await self._run_once_locked(deadline=deadline)
             if self._health_notifications is not None:
                 if self._batch_retry_failed:

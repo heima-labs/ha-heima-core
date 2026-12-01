@@ -48,7 +48,7 @@ def read_ready_outbox(connection: Connection) -> tuple[ReadyOutboxRecord, ...]:
 
 
 def read_outbox_phases(
-    connection: Connection, operation_ids: tuple[str, ...]
+    connection: Connection, notification_kind: str, operation_ids: tuple[str, ...]
 ) -> dict[str, OutboxPhase]:
     if not connection.in_transaction:
         raise RuntimeError("Outbox read requires an explicit transaction")
@@ -59,8 +59,8 @@ def read_outbox_phases(
         operation_id: phase
         for operation_id, phase in connection.execute(
             "SELECT operation_id, phase FROM notification_outbox_v1 "
-            f"WHERE notification_kind = 'system.health' AND operation_id IN ({placeholders})",
-            operation_ids,
+            f"WHERE notification_kind = ? AND operation_id IN ({placeholders})",
+            (notification_kind, *operation_ids),
         )
     }
 

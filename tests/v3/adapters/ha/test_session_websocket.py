@@ -18,7 +18,7 @@ class _ConfigEntries:
 
 
 class _Notifications:
-    def __init__(self, _hass, _host, _clock, _texts):
+    def __init__(self, _hass, _host, _clock, _texts, *, manifest_active):
         pass
 
     def on_runtime_health(self, _occurrence):

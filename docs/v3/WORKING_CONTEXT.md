@@ -37,33 +37,35 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 N1 `system.health` notification outbox (2026-12-01)
+## Current slice — I8 N1-FIX review corrections (2026-12-01)
 
-Planning HEAD `edbaa17d`; implementation base `edda7fb4`. Production runs
-`36b58b1d`; no deployment in N1. I8 was re-sliced (P-13). Spec digest:
-CA4-224 (L0 §4.5) — the next cycle admits a notification pair with a
-coordinator `AppendOrder` and commits fact and `ready` in the same batch;
-with no manifest it waits. Delivery before commit happens on a failed batch
-or without a manifest, then the batch records `ready` and `delivered`.
-`causes_changed` records `ready` and `retired` in one batch. CA4-225 (L6
-§7.4) — the `system.health` tag hashes `[]`. CA4-226 (L6 §4.3) — context
-holds `operation_id`, `transition_sequence`, `phase` and canonical JSON text
-`causes`; `detected_at` maps to `when`. L6 §7.3 — fallback uses the fixed tag
-and locale core text plus the panel link. Failed fallback stays `ready`
-until the next startup in N1. Open spec questions: none.
+Planning HEAD `edbaa17d`; implementation base `4c59c3c2`. Production runs
+`36b58b1d`; no deployment in N1-FIX. Spec digest: L0 §4.5 / CA4-224:
+notification audit fact and `ready` commit in the same batch, without waiting
+for outbox delivery; delivery before commit only after batch failure or while
+no manifest is active. Layer 0 owns storage mechanics only; Layer 6 chooses
+terminal phase and delivery path. L0 §10.1: `no_active_manifest` holds until
+a committed composed configuration is active. L6 §4.1/4.3: one closed kind
+registry with one core adapter per kind; L6 §7.5: phases outside
+`delivered_phases` are audit only. L6 §7.4 / CA4-225: the tag hashes `[]`.
+L6 §4.3 / CA4-226: context carries operation id, transition sequence,
+phase, canonical causes JSON; detected time maps to fact `when`.
 
-Changed: `contracts/operational_event.py`, `runtime/system_health_notification.py`,
-the HA notification owner and setup wiring; cycle admission, pending fact
-sidecar and persistence callback; SQLite outbox and retention guards; locale
-resources; storage, adapter and binding tests. Full gate: 5,996 passed, one
-skipped; Ruff format/check, mypy (341 files), economy and diff check passed.
-One prior full run had an intermittent unrelated active-cycle retry failure;
-its focused rerun and the final full gate passed. Spec coverage is
-informational: CA4-224/S1,S7; CA4-225/S2–S5; CA4-226/S3–S6 are outside N1.
-The focused mutation run reported 120 killed, 96 survived, 17 no tests and
-336 not checked; see `testing/i8_n1_mutmut.md` for the instrumentation limit
-and survivor triage. Next: start the next approved I8 slice in a new session
-with `v3-slice-start` after the N1 commit. No deployment.
+Changed in this fix: active-cycle early return removed; notification sidecar
+sets the terminal batch phase; kind-agnostic SQLite batch/read path; manifest
+state injected from `runtime.active_composition`; pair and delivery decisions
+moved to `runtime/notification_delivery.py`, with outbox I/O in
+`storage/notification_outbox_port.py`. Test-only production methods removed.
+Focused regressions, storage test-kind cases and startup diagnostic added.
+Final mutation selection: 251 killed, 131 survived, zero not checked on
+the selected functions; focused stats excluded the unrelated orphan restart
+test. Survivor groups and the limitation are in `testing/i8_n1_mutmut.md`.
+Final full gate: 6,006 passed, one skipped; Ruff format/check, mypy (343
+files), economy and diff check passed. Spec coverage is informational:
+CA4-224 S1/S7, CA4-225 S2–S5 and CA4-226 S3–S6 remain uncovered by the
+coverage checker. Open spec questions: none. Next: start the next approved
+slice in a new session with `v3-slice-start`. No deployment; do not start N2
+in this session.
 
 ## Previous slice — FIX-REEDIT-1 staged add schema form, complete (2026-11-28)
 

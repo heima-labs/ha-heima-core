@@ -64,6 +64,10 @@ def occurrence(phase="error_opened", causes=("no_active_manifest",)):
 
 def prepared(event=None, *, cycle=1, ordinal=1, delivery=None):
     event = occurrence() if event is None else event
+    if delivery is None:
+        delivery = PendingNotification(
+            event.operation_id, "retired" if event.phase == "causes_changed" else None
+        )
     return prepare_pending_fact(
         system_health_fact(event),
         AppendOrder(cycle, ordinal),
@@ -86,6 +90,74 @@ def rows(path):
                 )
             ),
         )
+
+
+@pytest.mark.parametrize("terminal", [None, "delivered", "retired"])
+def test_outbox_batch_uses_notification_sidecar_for_any_kind(tmp_path, terminal):
+    operation_id = "a" * 64
+    fact = build_house_fact(
+        fact_type="test.alert",
+        value=OperationalEventValue(
+            "test.alert:" + operation_id, "error", 1, {"phase": "arbitrary"}
+        ),
+        where=Location("casa"),
+        when=at(),
+        source=FactSource("system", "test.alert", correlation_id=operation_id),
+        confidence=1,
+    ).fact
+    item = prepare_pending_fact(
+        fact,
+        AppendOrder(1, 1),
+        "event",
+        notification=PendingNotification(operation_id, terminal),
+    )
+    path = tmp_path / "test-kind.sqlite"
+    db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        db.run(prepare_cycle_batch_schema)
+        db.run(batch((item,)))
+        assert rows(path)[1][0][:3] == ("test.alert", operation_id, terminal or "ready")
+        assert len(rows(path)[0]) == 1
+    finally:
+        db.close()
+
+
+def test_non_notification_event_before_pair_does_not_skip_outbox_insert(tmp_path):
+    operation_id = "a" * 64
+    ordinary = build_house_fact(
+        fact_type="test.ordinary_event",
+        value={"event_id": "ordinary"},
+        where=Location("casa"),
+        when=at(),
+        source=FactSource("system", "test.ordinary_event", correlation_id="ordinary"),
+        confidence=1,
+    ).fact
+    notification = build_house_fact(
+        fact_type="test.alert",
+        value=OperationalEventValue("test.alert:" + operation_id, "error", 1, {}),
+        where=Location("casa"),
+        when=at(),
+        source=FactSource("system", "test.alert", correlation_id=operation_id),
+        confidence=1,
+    ).fact
+    items = (
+        prepare_pending_fact(ordinary, AppendOrder(1, 1), "event"),
+        prepare_pending_fact(
+            notification,
+            AppendOrder(1, 2),
+            "event",
+            notification=PendingNotification(operation_id),
+        ),
+    )
+    path = tmp_path / "mixed.sqlite"
+    db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        db.run(prepare_cycle_batch_schema)
+        db.run(batch(items))
+        assert len(rows(path)[0]) == 2
+        assert rows(path)[1][0][:3] == ("test.alert", operation_id, "ready")
+    finally:
+        db.close()
 
 
 @pytest.mark.spec("CA4-226/S1")
@@ -164,7 +236,11 @@ def test_append_once_rejects_missing_or_mismatched_layer6_key(operation_id, noti
         confidence=1,
     ).fact
     with pytest.raises(ValueError, match="stable operation id"):
-        _append_once_key(prepare_pending_fact(fact, AppendOrder(1, 1), "event"))
+        _append_once_key(
+            prepare_pending_fact(
+                fact, AppendOrder(1, 1), "event", notification=PendingNotification("a" * 64)
+            )
+        )
 
 
 @pytest.mark.spec("CA4-224/S3")

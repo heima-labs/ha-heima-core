@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from sqlite3 import connect
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -93,6 +94,28 @@ from tests.v3.adapters.ha.test_first_start_change_set import (
 )
 from tests.v3.runtime.test_successor_change_set import _edit
 from tests.v3.support.no_bus_control import NoBusControlIngress
+
+
+@pytest.mark.asyncio
+async def test_pending_write_and_memory_delivery_do_not_lose_fusion_deadline():
+    owner = object.__new__(HAActiveCycle)
+    owner._write_lock = asyncio.Lock()
+    owner._hass = SimpleNamespace()
+    owner._control = SimpleNamespace(resolve_actors=AsyncMock())
+    owner._preview = SimpleNamespace(registry=SimpleNamespace(persons=()))
+    owner._health_notifications = SimpleNamespace(memory_delivery_active=True)
+    owner._pending_write = object()
+    owner._batch_retry_failed = False
+    observed = []
+
+    async def run_locked(*, deadline):
+        observed.append(deadline)
+
+    owner._run_once_locked = run_locked
+    owner._publish_health_diagnostics = lambda: None
+    deadline = ("fusion", FusionDeadline("dwell", 1.0, 1, "generation"))
+    await owner.run_once(deadline=deadline)
+    assert observed == [deadline]
 
 
 def _plan_layer2(active, candidate):

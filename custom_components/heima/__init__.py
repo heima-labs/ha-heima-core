@@ -108,7 +108,11 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     automation = ReactionAutomationFeed()
     hass.data["heima_automation"] = automation
     notifications = HASystemHealthNotifications(
-        hass, runtime.writer_host, runtime.cycle_clock, fallback_texts
+        hass,
+        runtime.writer_host,
+        runtime.cycle_clock,
+        fallback_texts,
+        manifest_active=lambda: runtime.active_composition is not None,
     )
     health = HealthProjection(notifications)
     hass.data["heima_health"] = health

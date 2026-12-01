@@ -1,8 +1,10 @@
 """Closed system.health kind and its audit fact adapter."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from types import MappingProxyType
+from typing import Literal
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_sources import FactSource
@@ -25,6 +27,14 @@ class NotificationKindDescriptor:
     clearing_phases: frozenset[str]
     response_owner_id: str | None
     context_versions: frozenset[int]
+    core_adapter: Callable[[RuntimeHealthOccurrence, EvidenceInstant | None], HouseFact]
+    delivery_route: Literal["fallback"]
+
+
+def _system_health_core_adapter(
+    occurrence: RuntimeHealthOccurrence, when: EvidenceInstant | None
+) -> HouseFact:
+    return system_health_fact(occurrence, when=when)
 
 
 SYSTEM_HEALTH = NotificationKindDescriptor(
@@ -38,6 +48,8 @@ SYSTEM_HEALTH = NotificationKindDescriptor(
     frozenset(),
     None,
     frozenset({1}),
+    _system_health_core_adapter,
+    "fallback",
 )
 NOTIFICATION_KINDS = MappingProxyType({SYSTEM_HEALTH.notification_kind: SYSTEM_HEALTH})
 SYSTEM_HEALTH_TAG = "heima:system.health:" + sha256(canonical_json_bytes([])).hexdigest()[:32]
