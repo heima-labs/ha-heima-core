@@ -393,15 +393,17 @@ The item tag identifies one notified item across its phases:
 
 | Kind | Item tag source |
 |---|---|
-| `reaction.advisory` | `reaction_activation_id`, `member_index`; one fixed tag per resident for an advisory digest (§6.4) |
+| `reaction.advisory` | `reaction_activation_id`, `member_index`; for an advisory digest (§6.4), the resident's `recipient_id` |
 | `recovery.confirmation_request` | `request_id` |
 | `reaction.consent_request` | `reaction_id`, `configuration_generation_id`, `authority_transition_id` |
-| `proposal.review_pending` | one fixed digest tag per audience |
-| `system.health` | one fixed tag per installation, so the phone shows only the current health |
+| `proposal.review_pending` | the digest's audience (one fixed digest tag per audience) |
+| `system.health` | no field (one fixed tag per installation), so the phone shows only the current health |
 | `automation.availability` | `automation_scope_id`, subject |
 | other kinds | the record's `notification_key` |
 
-The tag is `"heima:" + notification_kind + ":" + sha256(RFC-8785 tag source)[:32]`. A clearing
+The tag source is one JSON array of the listed fields in the listed order; a Location is its
+canonical `LocationKey` text (Layer 1), and a kind with no field has the empty array `[]`
+(CA4-225). The tag is `"heima:" + notification_kind + ":" + sha256(RFC-8785 tag source)[:32]`. A clearing
 phase (§4.1) sends `clear_notification` on the item tag to every recipient that received the
 opening phase (after a restart, to every recipient of the audience, since that record is in
 memory) and dismisses the fallback `persistent_notification`; it shows no new message. An advisory

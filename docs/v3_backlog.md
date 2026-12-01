@@ -6323,6 +6323,14 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-225 — Value hashed for a fixed Layer-6 item tag
+
+**Status:** DONE (2026-12-01; specification readiness). **Severity:** P2, the `system.health` fallback `notification_id` and phone tag could not be computed. **Origin:** I8 N1 preflight in the implementation worktree, 2026-12-01. **References:** [Layer 6 §7.3, §7.4](specs/v3/layer6_notification_spec.md), [Layer 1 §5](specs/v3/layer1_substrate_spec.md). **Review:** [CA4-225](specs/v3/reviews/CA4-225.md).
+
+**Problem.** Layer 6 §7.4 builds the tag as `sha256(RFC-8785 tag source)`, but three rows named only "one fixed tag" (`system.health` per installation, proposal digest per audience, advisory digest per resident) and no row said how several listed fields form one canonical value.
+
+**Approved resolution (2026-12-01).** Layer 6 §7.4: the tag source is one JSON array of the listed fields in the listed order; a Location is its canonical `LocationKey` text; a kind with no field uses `[]`. `system.health` has no field (`[]`); the proposal digest uses the audience; the advisory digest uses the resident's `recipient_id`. No other rule changes.
+
 #### CA4-224 — Append path of a notification audit fact produced outside a cycle
 
 **Status:** DONE (2026-12-01; specification readiness). **Severity:** P1, Layer 6 cannot be implemented: the outbox audit fact had no defined `AppendOrder`. **Origin:** I8 slice planning in the implementation worktree, 2026-12-01 (N1 blocked). **References:** [Layer 0 §3.5, §4.2, §4.5, §4.5.1, §4.6, §10.1](specs/v3/layer0_runtime_spec.md), [Layer 6 §4.3, §11, §14](specs/v3/layer6_notification_spec.md), [Layer 1 §3.1](specs/v3/layer1_substrate_spec.md). **Review:** [CA4-224](specs/v3/reviews/CA4-224.md).
