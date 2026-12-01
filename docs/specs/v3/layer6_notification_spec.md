@@ -140,6 +140,18 @@ An exact retry of the same operation returns the existing record; a different pa
 same key is rejected (Layer 0 §4.5). `context` never contains a display name, rendered text, raw HA
 state, an HA entity id or a person's identity; an `actuator_id` is a Layer-2 logical identity.
 
+**Context encoding (CA4-226).** Every occurrence field other than those mapped to `where` and
+`when` becomes context entries named after the field. A scalar field is one entry with its value.
+A facet map (`facet -> canonical JSON text`) becomes one entry per facet, `<prefix>.<facet>`,
+holding that facet's canonical JSON text; the prefix is fixed per kind: `expected` and `observed`
+for `reaction.follow_up` (Layer 1 §3.1), `proposed` for `recovery.confirmation_request`. Every
+other collection field, a tuple of closed values or of records, is one entry whose value is the
+RFC-8785 canonical JSON text of the field: a tuple is a JSON array in its contract order and a
+record is an object with its field names. For example, `system.health` stores
+`causes="[\"no_active_manifest\"]"`, and `reaction.action_notice` stores `channels` as one JSON
+array of `{actuator_id, controlled_channel, outcome}` objects. Context entries are therefore
+scalars, and the value stays within Layer 1's depth-two and 8 KiB limits.
+
 ## 5. Recipients and audiences
 
 ### 5.1 Recipient model (C1)
@@ -704,6 +716,10 @@ Diagnostics never contain rendered text or person identities beyond `recipient_i
   appears as a `persistent_notification` (CA4-109). In both cases the first committing batch
   writes its audit fact with `ready` and `delivered`, ordered before `restored`, and the phase is
   not delivered a second time (CA4-224).
+- Context encoding (CA4-226): a `system.health` fact stores `causes` as one canonical JSON-text
+  entry; an `automation.availability` fact stores `reasons` the same way; a
+  `recovery.confirmation_request` fact stores `proposed.<facet>` entries and `allowed_actions` as
+  JSON text; no context entry is a list or a mapping.
 - Append path (CA4-224): a consent request opened by a panel command between cycles commits its
   fact and `ready` in the next cycle's batch with a coordinator `AppendOrder` and `when` equal to
   its `occurred_at` (raised only under Layer 0 §3.5), and is delivered after that commit.

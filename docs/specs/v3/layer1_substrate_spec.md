@@ -381,6 +381,9 @@ context fields. Layer 6 applies Layer 5's closed facet grammar, projection and s
 rejecting unexpected, missing or noncanonical entries before the atomic event/outbox
 transaction (Layer 5 §6.0; Layer 0 §4.5). The durable intent is a `PersistedProjection`,
 never a second event fact.
+Every other Layer-6 kind follows the same context rule: a facet map becomes `<prefix>.<facet>`
+JSON-text entries and every other collection field one canonical JSON-text entry (Layer 6 §4.3,
+CA4-226).
 `automation.availability` is one approved V3 event fact type. Its sole producer is Layer 6's
 core-owned availability-event adapter. Layer 6's transient `AvailabilityEpisodeTracker` receives the
 typed suppression occurrence from its owner, reconciles the current episode against the staged

@@ -6323,6 +6323,16 @@ V2 has a `weather_safety` reaction that closes openings and retracts exterior aw
 
 **Approved resolution (2026-10-11).** New seventh Initial-V3 descriptor `safety.weather_protection` (Layer 5 §7.4): direct only, one Reaction per hazard with a Layer-2 hysteresis trigger whose exit threshold ends the hazard; explicit staged endpoints limited to `weather_exposed` Actuators; intent `secure_for_weather` declared safe-direction with a core-fixed safe target per channel kind and no required guard. A resident hold is respected with a `manual_hold_active` warning (no preemption); no automatic restore; no runtime confirmation, with a Layer-6 notice of the securing action. Matrix, consent lists and counts updated. See the [CA4-63 review](specs/v3/reviews/CA4-63.md); no V3 runtime test ran.
 
+#### CA4-226 — Context encoding of collection fields in Layer-6 event facts
+
+**Status:** DONE (2026-12-01; specification readiness). **Severity:** P1, I8 N1 stopped: `RuntimeHealthOccurrence.causes` is a tuple while Layer 6 §4.3 requires scalar context entries. **Origin:** Codex stop in I8 N1, implementation `384e560a`, 2026-12-01. **References:** [Layer 6 §4.3, §14](specs/v3/layer6_notification_spec.md), [Layer 1 §3.1, §4](specs/v3/layer1_substrate_spec.md), [Layer 0 §7.4.1, §10.1](specs/v3/layer0_runtime_spec.md), [Layer 3 §6.3.1](specs/v3/layer3_learning_spec.md), [Layer 5 §6.0](specs/v3/layer5_action_reactions_spec.md). **Review:** [CA4-226](specs/v3/reviews/CA4-226.md).
+
+**Problem.** Layer 6 §4.3 maps occurrence fields to scalar context entries, and a list inside `context` would exceed Layer 1's depth-two value limit. Only the follow-up facet maps had a rule. Census of the other collection fields: `system.health` `causes`, `automation.availability` `reasons`, `reaction.action_notice` `channels` (records), `recovery.confirmation_request` `proposed_facets` (facet map) and `allowed_actions`.
+
+**Options.** (A) Each collection is one canonical JSON-text entry; facet maps keep the follow-up `<prefix>.<facet>` expansion. (B) Key expansion: one flag per closed member, indexed keys for records. A is one generic rule with the follow-up precedent and no content-dependent keys.
+
+**Approved resolution (2026-12-01).** Option A. Layer 6 §4.3 "Context encoding": every occurrence field except those mapped to `where` and `when` becomes entries named after the field; a scalar keeps its value; a facet map becomes `<prefix>.<facet>` entries (`expected`/`observed` for `reaction.follow_up`, `proposed` for `recovery.confirmation_request`); every other collection is one entry with its RFC-8785 canonical JSON text (tuple as array in contract order, record as object). Layer 1 §3.1 refers to the rule; Layer 6 §14 adds the acceptance.
+
 #### CA4-225 — Value hashed for a fixed Layer-6 item tag
 
 **Status:** DONE (2026-12-01; specification readiness). **Severity:** P2, the `system.health` fallback `notification_id` and phone tag could not be computed. **Origin:** I8 N1 preflight in the implementation worktree, 2026-12-01. **References:** [Layer 6 §7.3, §7.4](specs/v3/layer6_notification_spec.md), [Layer 1 §5](specs/v3/layer1_substrate_spec.md). **Review:** [CA4-225](specs/v3/reviews/CA4-225.md).
