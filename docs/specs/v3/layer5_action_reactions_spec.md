@@ -344,8 +344,10 @@ explicitly names it.
 The core `ReactionGuardCapabilityRef(capability_id="ambient_dark", version="1")` (CA4-192) has
 one exact current input: a registered Layer-2 boolean state produced by a `FusionRule` whose
 strategy is `numeric.hysteresis_condition.v1` (Layer 2 §5.3) with `direction="below"`. That rule's
-numeric input is either a quantitative `Sensor` with canonical unit `lx`, indoor or outdoor, or
-the core-reserved `external.solar_elevation` Sensor (Layer 2 §3.6, canonical unit `rad`). The
+numeric input is either a quantitative `Sensor` with canonical unit `lx`, indoor or outdoor, the
+`room_signal.illuminance_compensated.<sensor_id>` of such a Sensor produced by its core-generated
+`light_compensation.<sensor_id>` rule at the same Room (Layer 2 §2.6.3, CA4-222), or the
+core-reserved `external.solar_elevation` Sensor (Layer 2 §3.6, canonical unit `rad`). The
 binding contains only that canonical `FactRef` with `previous_cycle=False`. Its `Location` is
 the Reaction subject's room, a staged `Zone` whose membership includes that room, or `casa`;
 another room's Location is rejected, because one room's light does not describe another. Staging
@@ -354,7 +356,13 @@ generation, and rejects a raw HA entity, an arbitrary boolean fact, a fact from 
 producer, or an unbound reference. The Fusion thresholds own the hysteresis; the binding adds no
 threshold. The pure evaluator reads the frozen current `DecisionSnapshot`: `True` (dark) passes,
 `False` vetoes, and an unavailable, stale or non-boolean value also vetoes as
-`action_guard_active`. Because guards are read only when a decision is admitted, light that the
+`action_guard_active`. A lux reading in the Room also measures the Room's own lights, which can
+leave the hysteresis latched at `False` after they switch off while daylight stays inside its band;
+the compensated input removes the learned contribution of the lights that are on, and before any
+adoption it equals the reading, so it is never worse (CA4-222). Both inputs stage; a hysteresis
+feeding `ambient_dark` that reads the raw fact of a Sensor with a generated compensation yields a
+non-blocking staging diagnostic proposing the compensated fact (Layer 8 §6.6). Because guards are
+read only when a decision is admitted, light that the
 Reaction itself switches on cannot revoke an admitted action, and the capability never initiates
 a command. A `False` veto does not end a `state_transition` activation: a later `True` while the
 trigger value continues completes it (§5.1 "Guard-vetoed continuation", CA4-202). An outdoor or solar-elevation input does not observe closed curtains or room
@@ -5126,8 +5134,9 @@ class PostureCheckConfiguration:
   under its other gates even when quiet hours are active. Layer-6 notification
   quiet hours do not change this action result (§3.2, §6.0).
 - `ambient_dark` (CA4-192) stages only against the boolean output of a
-  `numeric.hysteresis_condition.v1` FusionRule with `direction="below"` over an `lx` Sensor or the
-  core `external.solar_elevation` Sensor, at the subject room, a Zone containing it or `casa`.
+  `numeric.hysteresis_condition.v1` FusionRule with `direction="below"` over an `lx` Sensor, that
+  Sensor's core-generated compensated fact (CA4-222), or the core `external.solar_elevation`
+  Sensor, at the subject room, a Zone containing it or `casa`.
   A routine bundle whose guard-profile generation binds it admits on `True`
   and blocks on `False`, unavailable, stale or invalid input with
   `action_guard_active`; the same routine without the binding is unaffected.
@@ -5135,6 +5144,11 @@ class PostureCheckConfiguration:
   `direction="above"`, a non-`lx` numeric input other than solar elevation, and a binding on a
   non-room subject. The lights switched on by an admitted bundle cannot revoke
   it (§3.2, §7.0.4).
+- Self-lit latch (CA4-222): with a hysteresis entry 180 lx / exit 300 lx over the kitchen's
+  compensated fact and an adopted 562 lx contribution for both lights, the lit reading 738 lx gives
+  176 lx and the output stays `True`; after the vacancy power-off, daylight at 284 lx keeps `True`,
+  so a re-entry 15 s later is admitted. Over the raw reading the same history latches `False` and
+  vetoes the re-entry, and staging reports the non-blocking diagnostic.
 - Switch light (CA4-197): a `light_state` member on an `ha_switch_v1` channel compiles to
   `switch.turn_on`/`switch.turn_off`, stages the vacancy delay and safe direction like
   `ha_light_v1`, is selectable by presence simulation, and yields a routine candidate from an
