@@ -1,441 +1,434 @@
-# Heima V3 — piano di sviluppo per dipendenze
+# Heima V3 — development plan by dependency
 
-## Riordino 2026-10-28 — integrare prima di estendere (P-16)
+## Reordering 2026-10-28 — integrate before extending (P-16)
 
-**Questa sezione prevale sull'ordine C1→C2→C3→D1 descritto più sotto.** Le sezioni
-A–D restano il riferimento per contenuti e criteri di accettazione dei meccanismi,
-ma non per l'ordine di lavoro. Motivo: al 2026-10-28, 139 moduli V3 su 266 erano
-raggiungibili solo dai test (`scripts/v3_code_economy.py`;
-`testing/CODE_ECONOMY_CLASSIFICATION_20261028.md`). La spec Layer 8 §11 rende
-valida una generazione composta con Layer 3–6 reali ma vuoti: è lo stato di una casa
-appena configurata, non una definizione fittizia (R-14 resta valida). Quindi C2 non
-precede C3: ogni layer viene staged quando un passo ne consuma la definizione.
+**This section overrides the C1→C2→C3→D1 order described below.** Sections A–D remain the
+reference for the content and acceptance criteria of the mechanisms, but not for the order of
+work. Reason: on 2026-10-28, 139 of 266 V3 modules were reachable only from tests
+(`scripts/v3_code_economy.py`; `testing/CODE_ECONOMY_CLASSIFICATION_20261028.md`). Layer 8 §11
+makes a composed generation with real but empty Layers 3–6 valid: that is the state of a newly
+configured house, not a fictitious definition (R-14 still holds). So C2 does not precede C3: each
+layer is staged when a step consumes its definition.
 
-Regole per ogni passo:
-- un modulo nuovo entra solo con il suo consumatore di produzione (P-13);
-- si integrano prima i moduli esistenti; una loro interfaccia che non corrisponde al
-  consumatore reale si corregge, non si aggira con un adattatore;
-- indicatore: il numero di moduli raggiungibili solo dai test deve scendere; ogni
-  passo riporta il valore prima e dopo;
-- ogni passo si chiude con una prova sull'istanza HA V3 isolata (P-10), oltre a suite,
-  Ruff e mypy;
-- un comportamento non specificato si ferma con una clarification (P-06).
+Rules for every step:
+- a new module enters only with its production consumer (P-13);
+- existing modules are integrated first; an interface of theirs that does not match the real
+  consumer is corrected, not bypassed with an adapter;
+- indicator: the number of modules reachable only from tests must go down; every step reports
+  the value before and after;
+- every step closes with a test on the isolated HA V3 instance (P-10), in addition to the suite,
+  Ruff and mypy;
+- an unspecified behavior stops with a clarification (P-06).
 
-### I1. Primo avvio composto via websocket (nucleo di C3)
+### I1. First composed start via websocket (core of C3)
 
-- **Spec:** Layer 0 §4.7; Layer 8 §4, §6.2–6.4, §11, §13 (catalogo `heima/v3/`); Layer 2 §2.5.
-- **Risultato:** comandi websocket admin `heima/v3/session`, `objects/list`, `objects/get`,
-  `change_set/validate_edit`, `change_set/preview`, `change_set/apply`, con utente HA
-  autenticato e ruolo admin risolto secondo §4. Nessuna UI del pannello. Un change set
-  di oggetti Layer 2 (stanze, topologia, Sensor, Actuator) passa dagli stager reali; i
-  Layer 3–6 sono generazioni reali con insieme di definizioni vuoto, validate dai loro
-  stager e con fingerprint vero. L'anteprima produce l'impact record. L'apply verifica
-  la base e l'`impact_fingerprint`, scrive il manifest in una transazione SQLite atomica e
-  attiva al cycle boundary. Al restart il manifest viene ricaricato e il Layer 2 ricostruito.
-- **Accettazione in laboratorio:** con uno script websocket sull'HA V3 isolato, creare una
-  stanza, un Sensor di movimento (binary_sensor) e un Actuator luce, fare preview e apply,
-  riavviare HA e ottenere da `objects/get` la stessa generazione. Un apply con base vecchia
-  o fingerprint diverso non modifica nulla. Un utente non admin viene rifiutato.
-- **Fuori ambito:** UI, history/restore, suggestions, contenuti dei Layer 3–6.
+- **Spec:** Layer 0 §4.7; Layer 8 §4, §6.2–6.4, §11, §13 (`heima/v3/` catalog); Layer 2 §2.5.
+- **Result:** admin websocket commands `heima/v3/session`, `objects/list`, `objects/get`,
+  `change_set/validate_edit`, `change_set/preview`, `change_set/apply`, with an authenticated HA
+  user and the admin role resolved per §4. No panel UI. A change set of Layer 2 objects (rooms,
+  topology, Sensors, Actuators) goes through the real stagers; Layers 3–6 are real generations
+  with an empty definition set, validated by their stagers and with a real fingerprint. The
+  preview produces the impact record. Apply checks the base and the `impact_fingerprint`, writes
+  the manifest in one atomic SQLite transaction and activates at the cycle boundary. At restart
+  the manifest is reloaded and Layer 2 rebuilt.
+- **Lab acceptance:** with a websocket script on the isolated HA V3, create a room, a motion
+  Sensor (binary_sensor) and a light Actuator, preview and apply, restart HA and get the same
+  generation from `objects/get`. An apply with an old base or a different fingerprint changes
+  nothing. A non-admin user is rejected.
+- **Out of scope:** UI, history/restore, suggestions, contents of Layers 3–6.
 
-### I2. Ciclo attivo su HA (D1)
+### I2. Active cycle on HA (D1)
 
-- **Spec:** Layer 0 §§4.1, 4.4, 4.6, 5.1.1.1, 8; Layer 2 Sensor, Fusion e Actuator.
-- **Risultato:** i binding della generazione attiva alimentano il ciclo: intake HA di Sensor
-  e Actuator, clock, Fusion, persistenza durevole, contabilizzazione di gap e overflow, restart.
-- **Accettazione in laboratorio:** il movimento produce i fatti Sensor persistiti; il cambio
-  della luce produce `actuator.channel_state.*` con la provenienza CA4-166; dopo un restart
-  il gap di processo viene aperto e chiuso secondo §4.4.
+- **Spec:** Layer 0 §§4.1, 4.4, 4.6, 5.1.1.1, 8; Layer 2 Sensor, Fusion and Actuator.
+- **Result:** the bindings of the active generation feed the cycle: HA intake of Sensors and
+  Actuators, clock, Fusion, durable persistence, gap and overflow accounting, restart.
+- **Lab acceptance:** motion produces persisted Sensor facts; a light change produces
+  `actuator.channel_state.*` with the CA4-166 provenance; after a restart the process gap is
+  opened and closed per §4.4.
 
-### I3. Semantica core di occupazione (Layer 4)
+### I3. Core occupancy semantics (Layer 4)
 
-- **Spec:** Layer 4 (occupazione della stanza e `occupancy` di casa, §9.2), Layer 0 §4.7.
-- **Risultato:** la generazione Layer 4 derivata dalla configurazione I1 calcola
-  l'occupazione della stanza e della casa nel ciclo attivo.
-- **Accettazione in laboratorio:** entrare e uscire dalla stanza cambia i due fatti
-  semantici con la stabilità prevista.
+- **Spec:** Layer 4 (room occupancy and house `occupancy`, §9.2), Layer 0 §4.7.
+- **Result:** the Layer 4 generation derived from the I1 configuration computes room and house
+  occupancy in the active cycle.
+- **Lab acceptance:** entering and leaving the room changes the two semantic facts with the
+  expected stability.
 
-### I4. Prima Reaction end to end: luce per occupazione della stanza
+### I4. First Reaction end to end: light from room occupancy
 
 - **Spec:** Layer 5 §7 `routine.actuation_bundle` (direct, `admin_direct`), §3.2 guard
-  `routine.actuation_bundle.guards.v1`, percorso di stanza vuota con
-  `elapsed_if_requalified`, §4.2 comandi di governance, gate di abilitazione
-  amministrativa e consenso; Layer 0 §6 hold; Layer 8 §13 comandi `reactions/*` e
-  `consent_authority/stage`.
-- **Risultato:** due Reaction dirette sulla stanza e sullo stesso canale luce, perché
-  Layer 5 §7.0.4 ammette un solo trigger per Reaction (correzione 2026-11-01): (A) trigger
-  `state_transition` dell'occupazione da libera a occupata, membro `light_state`
-  `power=True`, immediata; (B) trigger da occupata a libera, membro `light_state`
-  `power=False`, percorso `room_vacancy_return_delay` con il seed. Entrambe con la guard
-  `occupancy`. Se la spec non basta, Codex scrive una clarification
-  invece di scegliere. Staging del Layer 5 solo per quanto serve a queste Reaction;
-  apply verso HA con conferma fisica.
-- **Accettazione in laboratorio:** si entra e la luce si accende; si esce e si spegne dopo
-  il ritardo; un comando manuale apre l'hold e Heima non lo sovrascrive; senza consenso o
-  abilitazione non succede nulla.
+  `routine.actuation_bundle.guards.v1`, empty-room path with `elapsed_if_requalified`, §4.2
+  governance commands, administrative enablement and consent gate; Layer 0 §6 hold; Layer 8 §13
+  `reactions/*` and `consent_authority/stage` commands.
+- **Result:** two direct Reactions on the room and the same light channel, because Layer 5 §7.0.4
+  admits only one trigger per Reaction (correction 2026-11-01): (A) `state_transition` trigger of
+  occupancy from vacant to occupied, `light_state` member `power=True`, immediate; (B) trigger from
+  occupied to vacant, `light_state` member `power=False`, `room_vacancy_return_delay` path with the
+  seed. Both with the `occupancy` guard. If the spec is not enough, Codex writes a clarification
+  instead of choosing. Layer 5 staging only as far as these Reactions need; apply to HA with
+  physical confirmation.
+- **Lab acceptance:** entering turns the light on; leaving turns it off after the delay; a manual
+  command opens the hold and Heima does not override it; without consent or enablement nothing
+  happens.
 
-### I4r. Refactor di `active_cycle.py` (dopo I4f, prima di I4g)
+### I4r. Refactor of `active_cycle.py` (after I4f, before I4g)
 
-- **Motivo:** `adapters/ha/active_cycle.py` (1.277 righe al 2026-10-31) e il suo test (2.015 righe)
-  concentrano logica che non dipende da HA: proprietà della coda e del batch, overflow e baseline
-  progressivi, retry dello writer, orchestrazione di Fusion e semantica, e da I4e/I4f valutazione
-  e admission. Ogni slice I4 li tocca e li rilegge; l'adapter sta diventando un god object.
-- **Risultato:** refactor senza cambi di comportamento. La logica non-HA passa in moduli
-  `runtime/` con interfacce tipizzate; `active_cycle.py` resta un adapter sottile: sottoscrizione
-  agli eventi HA, letture di stato, chiamate di servizio, scheduling sul loop HA e traduzione
-  verso i tipi runtime. Nessun nuovo meccanismo e nessun adattatore di compatibilità (P-13): i
-  moduli nuovi sono consumati dall'adapter nello stesso commit. Se un modulo `runtime/` esistente
-  copre già una responsabilità, si usa quello invece di crearne uno nuovo.
-- **Test:** i test di logica si spostano sui moduli `runtime/` senza HA; `test_active_cycle.py`
-  conserva solo i test di integrazione dell'adapter. Esenzione mutmut C-05 per rilocazione senza
-  nuove regole decisionali, dichiarata nel messaggio di commit.
-- **Accettazione:** suite completa, Ruff e mypy verdi; nessun test cancellato senza un equivalente
-  spostato; guard count e moduli raggiungibili solo dai test non salgono; `active_cycle.py` sotto
-  circa 400 righe; smoke nel laboratorio isolato (restart, movimento e luce persistiti).
-- **Estensione (2026-11-01):** I4r include anche `adapters/ha/startup.py` (791 righe: first start,
-  composizione, governance, authority), con lo stesso criterio — wiring HA nell'adapter, il resto in
-  `runtime/` — in un commit separato da quello di `active_cycle.py`. Include inoltre: rilancio della
-  `CancelledError` assorbita in `_WriterExclusive.__aexit__` dopo il settle, con test; rimozione del
-  flag `require_exclusive` (lease sempre obbligatorio, i test usano `exclusive()`).
-- Approvato dallo sviluppatore il 2026-10-31; estensione approvata il 2026-11-01.
+- **Reason:** `adapters/ha/active_cycle.py` (1,277 lines on 2026-10-31) and its test (2,015 lines)
+  concentrate logic that does not depend on HA: queue and batch ownership, progressive overflow and
+  baselines, writer retry, Fusion and semantic orchestration, and from I4e/I4f evaluation and
+  admission. Every I4 slice touches and rereads them; the adapter is becoming a god object.
+- **Result:** refactor without behavior changes. Non-HA logic moves to `runtime/` modules with
+  typed interfaces; `active_cycle.py` stays a thin adapter: HA event subscription, state reads,
+  service calls, scheduling on the HA loop and translation to runtime types. No new mechanism and
+  no compatibility adapter (P-13): the new modules are consumed by the adapter in the same commit.
+  If an existing `runtime/` module already covers a responsibility, it is used instead of creating
+  a new one.
+- **Tests:** logic tests move to the `runtime/` modules without HA; `test_active_cycle.py` keeps
+  only the adapter integration tests. Mutmut exemption C-05 for relocation without new decision
+  rules, declared in the commit message.
+- **Acceptance:** full suite, Ruff and mypy green; no test deleted without an equivalent moved;
+  guard count and test-only modules do not go up; `active_cycle.py` under about 400 lines; smoke
+  in the isolated lab (restart, persisted motion and light).
+- **Extension (2026-11-01):** I4r also includes `adapters/ha/startup.py` (791 lines: first start,
+  composition, governance, authority), with the same criterion — HA wiring in the adapter, the rest
+  in `runtime/` — in a commit separate from the `active_cycle.py` one. It also includes: re-raising
+  the `CancelledError` absorbed in `_WriterExclusive.__aexit__` after the settle, with a test;
+  removal of the `require_exclusive` flag (the lease is always mandatory, tests use `exclusive()`).
+- Approved by the developer on 2026-10-31; extension approved on 2026-11-01.
 
-### I4i. Entità Heima visibili in HA (primo slice di Layer 8 §10)
+### I4i. Heima entities visible in HA (first slice of Layer 8 §10)
 
-- **Spec:** Layer 8 §10.1–10.3 (L8-C6), §12 (traduzioni delle entità); Layer 0 §4.8
-  (committed-state observers), §10.1 (health); Layer 2 §2.7 (nomi effettivi).
-- **Risultato:** entità HA read-only derivate dalla generazione composta attiva:
-  `binary_sensor` di occupazione per ogni stanza con resolver, `binary_sensor` di occupazione
-  della casa, `sensor` di salute di Heima (`ok | degraded | error`) e `sensor` di stato per ogni
-  Reaction (diagnostico, disabilitato di default). Le entità di stato sono alimentate dai
-  committed-state observers di Layer 0 dopo il commit del ciclo (asincrone, coalescenti, nessun
-  polling, niente nel ciclo); salute e stato delle Reaction vengono da proiezioni in memoria
-  ricostruite all'avvio. Unique id dalle identità Heima; nomi dai nomi effettivi tramite
-  translation key; `unavailable` quando il fatto non è disponibile, mai un valore vecchio.
-  Entità create al commit e rimosse dal registry quando l'oggetto viene rimosso; sottoscrizioni
-  ridichiarate a ogni cambio di generazione. Fuori ambito: presenza, guest stay, planned absence,
-  activity, pending items (senza produttore), UI del pannello.
-- **Moduli nuovi:** il meccanismo dei committed-state observers (oggi non esiste) e la piattaforma
-  di entità HA, entrambi consumati dal percorso di produzione di questo passo (P-13).
-- **Accettazione in laboratorio:** entrare e uscire dalla stanza cambia le entità di occupazione
-  della stanza e della casa in HA (stato e storico); dopo un restart sono `unavailable` fino al
-  primo valore committato, poi quello corrente; rinominare la stanza in un change set rinomina
-  l'entità senza cambiarne l'unique id; rimuoverla rimuove l'entità; la salute è `ok`, ed `error`
-  senza manifest.
-- Approvato dallo sviluppatore il 2026-10-30. Non si implementa prima dell'accettazione di I4h.
+- **Spec:** Layer 8 §10.1–10.3 (L8-C6), §12 (entity translations); Layer 0 §4.8 (committed-state
+  observers), §10.1 (health); Layer 2 §2.7 (effective names).
+- **Result:** read-only HA entities derived from the active composed generation: an occupancy
+  `binary_sensor` for each room with a resolver, a house occupancy `binary_sensor`, a Heima health
+  `sensor` (`ok | degraded | error`) and a state `sensor` for each Reaction (diagnostic, disabled by
+  default). State entities are fed by the Layer 0 committed-state observers after the cycle commit
+  (asynchronous, coalescing, no polling, nothing in the cycle); health and Reaction state come from
+  in-memory projections rebuilt at startup. Unique ids from Heima identities; names from effective
+  names through translation keys; `unavailable` when the fact is not available, never an old value.
+  Entities are created at commit and removed from the registry when the object is removed;
+  subscriptions are redeclared at every generation change. Out of scope: presence, guest stay,
+  planned absence, activity, pending items (no producer), panel UI.
+- **New modules:** the committed-state observer mechanism (it does not exist today) and the HA
+  entity platform, both consumed by the production path of this step (P-13).
+- **Lab acceptance:** entering and leaving the room changes the room and house occupancy entities
+  in HA (state and history); after a restart they are `unavailable` until the first committed
+  value, then the current one; renaming the room in a change set renames the entity without
+  changing its unique id; removing it removes the entity; health is `ok`, and `error` with no
+  manifest.
+- Approved by the developer on 2026-10-30. Not implemented before I4h is accepted.
 
-### Ordine dopo I4 (P-17, approvato 2026-11-02)
+### Order after I4 (P-17, approved 2026-11-02)
 
-I4 è chiuso (I4a–I4i accettati). Vincoli: il learning richiede settimane di dati reali (warm-up
-Layer 0 §3.3); le sue proposte sono invisibili senza pannello e notifiche; l'ingresso manuale
-(CA4-171/172) è il suo prerequisito; senza pannello V3 non si installa a casa.
+I4 is closed (I4a–I4i accepted). Constraints: learning needs weeks of real data (Layer 0 §3.3
+warm-up); its proposals are invisible without the panel and notifications; manual ingress
+(CA4-171/172) is its prerequisite; without the V3 panel there is no home installation.
 
-### I5. Ingresso manuale e fisico
+### I5. Manual and physical ingress
 
-- **Spec:** Layer 0 §5.1.1 (CA4-171 prova del comando diretto, CA4-172 tabella di precedenza e
-  controllo fisico originato dal dispositivo), §5.1.1.1, §6; Layer 5 §6.1.
-- **Risultato:** listener `call_service` limitato alle entità Actuator registrate; contesto proprio per
-  ogni `ApplyCall` di Heima; classificazione di ogni cambio di `power` con le cinque regole;
-  `actuator.manual_control` con `ControlActor` corretto; autocontrollo che disattiva l'ingresso se
-  una chiamata di Heima non compare come `call_service`. Uccidere i due mutanti I2b rimandati.
-- **Accettazione in laboratorio:** estendere `tests/v3/live_ha/manual_origin_probe.py` con un
-  componente di test che simula un aggiornamento originato dal dispositivo (entro e oltre i 5 s del
-  core HA); dashboard e Assist → manuale residente; script, scena, automazione → non manuale;
-  aggiornamento del dispositivo → `physical`; conferma tardiva di un'automazione → automazione.
+- **Spec:** Layer 0 §5.1.1 (CA4-171 direct-command proof, CA4-172 precedence table and
+  device-originated physical control), §5.1.1.1, §6; Layer 5 §6.1.
+- **Result:** a `call_service` listener limited to registered Actuator entities; an own context for
+  every Heima `ApplyCall`; classification of every `power` change with the five rules;
+  `actuator.manual_control` with the correct `ControlActor`; a self-check that disables ingress if
+  a Heima call does not appear as `call_service`. Kill the two deferred I2b mutants.
+- **Lab acceptance:** extend `tests/v3/live_ha/manual_origin_probe.py` with a test component that
+  simulates a device-originated update (within and beyond the HA core's 5 s); dashboard and Assist →
+  resident manual; script, scene, automation → not manual; device update → `physical`; late
+  confirmation of an automation → automation.
 
-Slice approvate (2026-11-02; decisioni CA4-173 nel planning `96a25d69`, D-I5-1/2 in
+Approved slices (2026-11-02; CA4-173 decisions in planning `96a25d69`, D-I5-1/2 in
 `IMPLEMENTATION_DECISIONS.md`):
 
-- **I5a — contesto di Heima e autocontrollo.** Ingresso `call_service` di processo
-  (`adapters/ha/control_context_ingress.py`); ogni `ApplyCall` con il proprio `Context`;
-  autocontrollo dopo una chiamata completata e diagnostica
-  `(layer0.manual_control_ingress, call_service_not_observed)`; regola 1 → `heima`
-  (contesto di Heima o match del pending apply).
-- **I5b — classificazione a cinque regole.** Funzione pura in `runtime/`; memoria della prima
-  chiamata per contesto (120 s) e delle chiamate con target esplicito; `time_fired` contro
-  `last_changed`; `UserActor` da Person + `is_admin`, utenti `system_generated` esclusi;
-  `HoldOrigin` dall'edge; `actuator.manual_control` dalla pipeline esistente; uccidere i due
-  mutanti I2b; mutmut sul classificatore.
-- **I5c — laboratorio.** Prova descritta sotto con `lab_session`.
-- **Fuori da I5:** `actuator.correction` (Layer 5 §6.1) non ha consumatori prima del
-  learning delle correzioni (P-13); le correzioni della settimana I7 non saranno registrate.
+- **I5a — Heima context and self-check.** Process `call_service` ingress
+  (`adapters/ha/control_context_ingress.py`); every `ApplyCall` with its own `Context`; self-check
+  after a completed call and the diagnostic
+  `(layer0.manual_control_ingress, call_service_not_observed)`; rule 1 → `heima` (Heima context or
+  pending-apply match).
+- **I5b — five-rule classification.** Pure function in `runtime/`; memory of the first call per
+  context (120 s) and of calls with an explicit target; `time_fired` against `last_changed`;
+  `UserActor` from Person + `is_admin`, `system_generated` users excluded; `HoldOrigin` from the
+  edge; `actuator.manual_control` from the existing pipeline; kill the two I2b mutants; mutmut on
+  the classifier.
+- **I5c — lab.** Test described below with `lab_session`.
+- **Out of I5:** `actuator.correction` (Layer 5 §6.1) has no consumer before correction learning
+  (P-13); corrections during the I7 week will not be recorded.
 
-### I6. Pannello admin minimo (Layer 8, senza mappa)
+### I6. Minimal admin panel (Layer 8, without the map)
 
-- **Spec:** Layer 8 §4–§6 (ruoli, navigazione, change set, preview, apply), §11 (primo avvio), §12,
-  §13; Layer 5 §4.2 (promozione e consenso). Fuori ambito: mappa (§9), storia e ripristino (§7),
-  spiegazioni (§8), suggerimenti (§6.5).
-- **Risultato:** pannello HA con elenchi e moduli per stanze, sensori, luci, Fusion, Person e
-  Reaction; change set con preview, impact e apply; promozione admin e consenso del residente.
-  Consuma i comandi websocket esistenti.
-- **Accettazione in laboratorio:** configurare da pannello, senza script, la stessa casa del
-  laboratorio I4h e ottenere lo stesso comportamento.
+- **Spec:** Layer 8 §4–§6 (roles, navigation, change set, preview, apply), §11 (first start), §12,
+  §13; Layer 5 §4.2 (promotion and consent). Out of scope: map (§9), history and restore (§7),
+  explanations (§8), suggestions (§6.5).
+- **Result:** HA panel with lists and forms for rooms, sensors, lights, Fusions, Persons and
+  Reactions; change set with preview, impact and apply; admin promotion and resident consent.
+  It consumes the existing websocket commands.
+- **Lab acceptance:** configure from the panel, without scripts, the same house as the I4h lab
+  and get the same behavior.
 
-Slice approvate (2026-11-03; decisioni D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md`):
+Approved slices (2026-11-03; decisions D-I6-1..5 in `IMPLEMENTATION_DECISIONS.md`):
 
-- **I6a — scheletro del pannello.** Web component Lit compilato nel pacchetto e registrato come
-  pannello custom HA visibile a tutti; ruoli da `session` (§4); indirizzi §5.1 delle sezioni di I6;
-  stati §5.2 ridotti (backend irraggiungibile, nessuna configurazione, banner di salute
-  dall'entità `heima_v3_health`); risorse `en`/`it` (§12) con test sulle stringhe letterali;
-  struttura e componenti del mockup "Mappa Heima" (D-I6-5).
-- **I6b — elenchi e moduli.** House (stanze), Devices (sensori, luci, Fusion), People (Person),
-  Automations (`routine.actuation_bundle` e guard profile); `objects/list|get` (anche Fusion e
-  Person), `reactions/descriptors` (CA4-182) ed errori tipizzati `StagingError` (CA4-180) accanto
-  al campo (§6.2).
-- **S1 — change set successiva, Layer 2** (approvata 2026-11-04). `add`/`replace`/`remove` dopo
-  il primo avvio per Room, Sensor, Fusion, Actuator e Person (Layer 8 §6.2), riusando i decoder del
-  primo avvio, con `expected_fingerprint` ed errori tipizzati (CA4-180); test offline della
-  sequenza a passi di §11 con `commit_successor`; mutmut.
-  Divisa il 2026-11-04 (15 coppie kind/operazione, 4 già supportate):
-  - **S1a — aggiunte** (5 coppie): `add` per Room, Sensor, Fusion, Actuator e Person, con gli
-    inventari Actuator/Person della base; test offline della sequenza §11 stanze → dispositivi →
-    persone con `commit_successor`.
-  - **S1b — sostituzioni e rimozioni** (4 coppie, divisa il 2026-11-04): `replace` per Sensor,
-    Fusion e Actuator, `remove` per Actuator; `expected_fingerprint` scaduto. Un dipendente di
-    Layer 2 rifiuta il candidato (Layer 2 §2.5); un dipendente di Layer 5 resta rifiutato dal
-    restage finché IM non esiste.
-  - **S1c — Person** (2 coppie): `replace` e `remove` per Person con il rifiuto CA4-136 di una
-    Person in `HouseholdConsentAuthority` (D-S1-1), letto da `consent_authority_person_ids` nei
-    tre adapter e ricontrollato al commit.
-- **S2a — change set successiva, Layer 5: aggiunte.** Reaction e guard profile aggiunti dopo
-  l'installazione: generazione zero, `notification_only` (Layer 5 §4.2).
-- **LSa — sostituzione della composizione al confine di ciclo** (approvata 2026-11-05; divisa il
-  2026-11-05 in LSa-1/LSa-2/LSa-3 dopo la misura di 13 punti): oggi ogni
-  commit chiude il proprietario del ciclo (`cancel_all`) e ne crea uno nuovo, contro Layer 0 §4.7
-  e Layer 5 §4.2. Lo stesso proprietario cambia puntatore al confine di ciclo; i job delle
-  generazioni di Reaction ancora correnti restano, quelli delle generazioni superate o rimosse
-  sono cancellati.
-  - **LSa-1 — contenitori di Layer 0 riconfigurabili** (5 punti): `FactRetryQueue`,
+- **I6a — panel skeleton.** Lit web component compiled into the package and registered as an HA
+  custom panel visible to everyone; roles from `session` (§4); §5.1 addresses of the I6 sections;
+  reduced §5.2 states (backend unreachable, no configuration, health banner from the
+  `heima_v3_health` entity); `en`/`it` resources (§12) with tests on literal strings; structure and
+  components of the "Heima Map" mockup (D-I6-5).
+- **I6b — lists and forms.** House (rooms), Devices (sensors, lights, Fusions), People (Persons),
+  Automations (`routine.actuation_bundle` and guard profiles); `objects/list|get` (also Fusions and
+  Persons), `reactions/descriptors` (CA4-182) and typed `StagingError` errors (CA4-180) next to the
+  field (§6.2).
+- **S1 — successor change set, Layer 2** (approved 2026-11-04). `add`/`replace`/`remove` after the
+  first start for Room, Sensor, Fusion, Actuator and Person (Layer 8 §6.2), reusing the first-start
+  decoders, with `expected_fingerprint` and typed errors (CA4-180); offline test of the §11 step
+  sequence with `commit_successor`; mutmut.
+  Split on 2026-11-04 (15 kind/operation pairs, 4 already supported):
+  - **S1a — additions** (5 pairs): `add` for Room, Sensor, Fusion, Actuator and Person, with the
+    base Actuator/Person inventories; offline test of the §11 sequence rooms → devices → people
+    with `commit_successor`.
+  - **S1b — replacements and removals** (4 pairs, split on 2026-11-04): `replace` for Sensor,
+    Fusion and Actuator, `remove` for Actuator; stale `expected_fingerprint`. A Layer 2 dependent
+    rejects the candidate (Layer 2 §2.5); a Layer 5 dependent stays rejected by the restage until
+    IM exists.
+  - **S1c — Person** (2 pairs): `replace` and `remove` for Person with the CA4-136 rejection of a
+    Person in `HouseholdConsentAuthority` (D-S1-1), read from `consent_authority_person_ids` in the
+    three adapters and checked again at commit.
+- **S2a — successor change set, Layer 5: additions.** Reactions and guard profiles added after
+  installation: generation zero, `notification_only` (Layer 5 §4.2).
+- **LSa — composition replacement at the cycle boundary** (approved 2026-11-05; split on
+  2026-11-05 into LSa-1/LSa-2/LSa-3 after measuring 13 points): today every commit closes the cycle
+  owner (`cancel_all`) and creates a new one, against Layer 0 §4.7 and Layer 5 §4.2. The same owner
+  switches pointer at the cycle boundary; jobs of Reaction generations still current remain, those
+  of superseded or removed generations are cancelled.
+  - **LSa-1 — reconfigurable Layer 0 containers** (5 points): `FactRetryQueue`,
     `StateTransitionBuffer`, `EventOccurrenceBuffer`, `InProcessContinuity`,
     `DivergenceHoldManager`.
-  - **LSa-2 — sostituzione al confine di ciclo** (4 punti): confine in `_drain`, configurazione e
-    inventario, porte dei producer e delle decisioni, sottoscrizioni HA ed entità di controllo;
-    provata sul proprietario, non ancora agganciata (consumatore: LSa-3).
-  - **LSa-3 — job, ricostruzioni e aggancio** (4 punti): owner delle Fusion e scadenze,
-    coordinatore/runner e memoria del ciclo precedente, `RoutineDelayOwner` con le cancellazioni per
-    generazione e rimozione, aggancio in `on_active_composition`. L'aggancio è stato spostato da
-    LSa-2 il 2026-11-05 perché le porte vecchie sollevano `InactiveProducerGeneration`; fino a
-    LSa-3 resta temporaneamente la ricreazione del proprietario a ogni commit.
-- **LSb — cutover di Layer 2 allo swap** (Layer 2 §2.5; divisa il 2026-11-05 in LSb-1/LSb-2):
-  - **LSb-1 — conservazione** (4 punti): piano `plan_layer2_cutover` calcolato in
-    `set_pending_composition` (D-LS-4); stabilità e grace delle Fusion non impattate conservate con
-    `apply_fusion_stability_cutover` e `install_cutover_state`; memoria del ciclo precedente
-    conservata con `PreviousCycleOwner.activate` tranne le chiavi invalidate; test.
-  - **LSb-2 — scritture del cutover** (divisa il 2026-11-05 in LSb-2a/2b/2c, tutte decise):
-    - **LSb-2a — scrittura forzata e presenza iniziale** (riunita il 2026-11-05; D-LS-5):
-      riscrittura dei canali degli Actuator con fingerprint semantico cambiato, riasserendo la
-      baseline al primo ciclo dopo lo swap (Layer 0 §5.1.1.1); test delle riscritture automatiche di
-      Sensor e Fusion transitive (Layer 2 §2.5); presenza iniziale non disponibile all'avvio e allo
-      swap con la sorgente `layer2.presence_household.untracked` (Layer 2 §2.8.1, CA4-158/165),
-      registrata in horizon, `baseline_keys` e loss-stream binding; rimozione del builder; i test
-      che contano i fatti del primo ciclo vedono il fatto di presenza.
-    - **LSb-2b — fatti terminali** (dimensionata il 2026-11-06, 2 comportamenti; D-LS-6):
-      `available=False` terminale dei claim rimossi o rilocati allo swap, inclusi i canali degli
-      Actuator rimossi (CA4-186), e riconciliazione degli orfani all'avvio con una proiezione
-      dell'ultimo record durevole che non richiede il decoder del valore (Layer 0 §4.7, CA4-187).
-      Registrazioni nella stessa slice: `stream_ref` derivato dall'identità dello stream (D-LS-6);
-      `Layer2CutoverPlan` trasporta `changed_actuators` e l'adapter usa il piano come unica fonte
-      per gli Actuator cambiati e per `emit_initial_unavailable_presence` (review di `3ab6bb18`).
-    - **LSb-2c — recovery ed episodi:** snapshot di recovery degli Actuator allo swap (Layer 2 §2.5,
-      Layer 0 §7.4); episodi Casa conservati per i resolver non impattati (Layer 4 §8, §9.3).
-    - **LSb-2d — correzioni dalla review di `ad894155`/`1171b0d1`** (approvata 2026-11-06, dopo
-      S2b-1): (1) `stream_ref` senza famiglia del producer, come da D-LS-6 corretta;
-      `terminal_loss_binding` usa la stessa funzione e non mappa più `FactSource` su una famiglia;
-      test: aggiunta della prima Person tracciata con swap di `presence.household` da presenza non
-      tracciata a Fusion, e riavvio con lo stesso store. (2) Una sola fonte per i fatti terminali:
-      `Layer2CutoverPlan.terminal_unavailable_keys` calcolato una volta dagli state claim composti;
-      rimossi il campo non letto di `compare_layer2_candidates` e i parametri opzionali con
-      fallback; nessun default per `changed_actuators` e `latest_state_headers`. (3) Episodi Casa:
-      conservati per resolver con stesso id e stesso execution fingerprint, senza filtro sugli
-      input di Layer 2 (Layer 4 §8: una modifica upstream solo semantica mantiene il resolver;
-      §9.3: il baseline si azzera solo al restart o a un reload impattato).
-- **S2b — change set successiva, Layer 5: modifiche** (divisa il 2026-11-04, Layer 5 §4.2):
-  - **S2b-1 — replace e rivalidazione:** generazione di configurazione successiva sulla stessa
-    radice, ritorno in `notification_only`, job futuri cancellati, Reaction non toccate intatte.
-  - **S2b-2 — rinomina:** `display_name` nel payload, nell'archivio e nel catalogo, escluso dai
-    fingerprint, stessa generazione, unicità dei nomi effettivi (Layer 2 §2.7).
-  - **S2b-3 — rimozione:** radice conservata; autorità disabilitata, job cancellati, avvisi e
-    richieste di consenso chiusi (`authorization_disabled`), hold invalidati (`authority_revoked`),
-    fatto finale `available=False`, entità HA tolta (Layer 8 §10.2). IMb riusa questi effetti.
-    Nella stessa slice (review di `d9cdf8e8`, AGENTS.md principio 7): gli id delle Reaction
-    sostituite e rimosse sono calcolati una sola volta dalle edit di Layer 5 e trasportati nella
-    composizione; `active_cycle.py` (cancellazione job), `startup_runtime.py` (generazioni
-    successive) e `restage_routine_reactions` li leggono da lì invece di rifiltrare le edit grezze.
-- **IMa — indice d'impatto, classificazione** (approvata 2026-11-04, dopo S2b): indice delle
-  dipendenze di Layer 0 §4.7 per i consumatori di Layer 4/5, voci `breaking`/`semantic_only`,
-  record e fingerprint d'impatto, conferma; misura prima dell'avvio.
-  Nella stessa slice (review di `a27ddb71`/`05788e6a`, registrazioni): (1) le label dei
-  descriptor di Reaction sono caricate una volta nell'adapter e passate allo staging come
-  parametro; `stage_routine_reactions` non legge file (AGENTS.md principi 4-5); (2) gli id
-  sostituiti, rimossi e rinominati sono calcolati una volta in `stage_change_set_preview`;
-  niente default sui campi di `ChangeSetPreview`, niente parametro opzionale con fallback in
-  `restage_routine_reactions`, nessun rifiltro delle edit grezze (AGENTS.md principio 7); (3)
-  CA4-188: `decode_successor_change_set` rifiuta `rename` per ogni kind diverso da `reaction`
-  (oggi un `rename` di Layer 2 con payload null cade nel ramo `remove` e cancella l'oggetto);
-  test con i marker `CA4-188/S1`–`S6`.
-  (4) Review di `63dc21d2`: l'indice d'impatto delle Reaction usa le dichiarazioni già staged
-  (Layer 0 §4.7 "from those declarations"): `RoutinePlan.trigger_key`/`guard_key` e i binding dei
-  guard profile, invece di ricostruire le chiavi dal JSON di configurazione e di fissare
-  `("occupancy", casa)`; `breaking` per un canale è il fallimento della validazione di staging
-  esistente contro il candidato, non una copia delle sue regole (`where`, `hold_duration`) in
-  `reaction_consumer_impact.py` (AGENTS.md principio 7).
-- **IMb — `configuration_invalid`**: effetti di Layer 5 §4.2 su una Reaction `breaking`
-  (transizione di autorità disabilitata, job futuri cancellati, fatto di decisione non
-  disponibile), riusando gli effetti della rimozione di S2b.
-  Persistenza dello stato (review di `9770c84a`; Layer 5 §4.2 righe 1764-1774: modo derivato, non
-  memorizzato, finché un successore non valida): dopo un commit `breaking` la definizione resta
-  nell'archivio; i change set successivi, `load_routine_plans` e l'indice d'impatto la riconoscono
-  come non valida contro la composizione attiva e la saltano invece di fallire (oggi
-  `restage_routine_reactions` solleva "Stored Layer-5 Reaction cannot be restaged" e l'indice
-  solleva "Active Reaction has an undeclared fact binding"); un `replace` che valida la riattiva in
-  `notification_only`. Riusare `invalidated_dependents` del manifest dove serve, nessun nuovo
-  record. Test: commit breaking, poi un change set non correlato che applica, poi riavvio, poi
-  rivalidazione.
-- **IMb-r — correzioni dalla review di `651c1d70`** (approvata 2026-11-08, dopo I6c): (1)
-  `ComposedGenerationManifest.invalidated_dependents` elenca solo i consumatori invalidati **da
-  quel commit** (Layer 0 §4.7, riga 1655); oggi il set viene riportato in ogni manifest successivo.
-  L'insieme corrente dei `configuration_invalid` si deriva dai manifest ("from each commit's
-  invalidated dependents", Layer 8 riga 937): unione delle invalidazioni dopo che la configuration
-  generation corrente della Reaction è diventata attiva, ricostruita all'avvio dalla storia dei
-  manifest e aggiornata a ogni commit; un successore che valida la toglie (Layer 5 §4.2). Test:
-  commit breaking, commit non correlato (il suo manifest non elenca la Reaction, che resta
-  invalida), riavvio, rivalidazione. (2) Un solo punto che converte gli id `layer5:` /
-  `layer5:guard_profile:` in insiemi tipizzati, al posto dei cinque filtri per prefisso; niente
-  default `frozenset()` sui nuovi parametri `invalidated_ids` (AGENTS.md principio 7).
-  (3) Laboratorio demo del 2026-11-09: HA segnala "Detected blocking call to read_text/open inside
-  the event loop" in `reaction_resources.py:20` (label caricate in `async_setup`) e in
-  `adapters/ha/panel.py` (`register_panel`); le letture di file all'avvio passano dall'executor di
-  HA (`hass.async_add_executor_job`), una sola volta.
-  (4) Review di `e474cb10`: un `replace` di Reaction senza `display_name` ha due regole diverse;
-  la preview lo mostra come nome tolto (`successor_change_set.py`, normalizzazione a `None`),
-  lo staging conserva il nome precedente (`routine_reaction_staging.py`, fallback a
-  `definition.get("display_name")`). Il payload di `replace` è la definizione completa (Layer 8
-  §6.2): `display_name` assente vale `None` anche nello staging; test con nome di base presente.
-  (5) Un solo fingerprint di definizione per ogni kind (Layer 8 §6.2 "computed by Layer 8
-  itself"): funzione pubblica usata da `object_websocket.py` e dai decoder, al posto
-  dell'import di `_fingerprint` privato e dello SHA-256 ripetuto per i kind di Layer 5. (6)
-  `object_diff`: i `field_path` seguono l'ordine di visita (chiavi ordinate, indici numerici)
-  invece dell'ordinamento come stringhe (oggi `/bundle/10` precede `/bundle/2`); un cambio di tipo
-  tra oggetto e valore semplice riporta entrambi i lati.
-- **S3 — laboratorio della sequenza guidata.** Nell'HA isolato, via websocket: stanze → dispositivi
-  → Person e Reaction → promozione e consenso → rinomina e rimozione, ogni passo applicato.
-- **I6c — change set.** Barra delle modifiche, preview a tre blocchi con `ObjectDiff` (§6.3, CA4-181), apply con
-  `operation_id` e rebase (§6.4), avviso all'uscita con modifiche non applicate.
-- **I6d — azioni immediate e primo avvio.** Promozione, `consent_authority/stage`, consenso e revoca
-  del residente con dialogo di conferma (§6.1), richieste di consenso da `todo` (CA4-183) e revoca dalla parte automazioni di `overview` (CA4-184); primo avvio (§11) ridotto agli stessi moduli in
-  ordine stanze → dispositivi → persone → automazioni, senza mappa né suggerimenti.
-- **I6e — laboratorio.** Il developer configura dal pannello la casa di I4h con una checklist;
-  Claude verifica che la composizione salvata coincida con quella di I4h e ripete la prova di
-  comportamento di I4h.
-- **I6g — dettaglio e modifica degli oggetti** (approvata 2026-11-10, dopo I6e e prima di I6f):
-  emersa in I6e, dove l'inspector mostra solo l'id e i moduli sono solo di aggiunta. Layer 8 §6.1
-  ("Configuration edits": aggiungere, cambiare o rimuovere) e §6.2 (`replace`/`remove`/`rename`
-  con `expected_fingerprint`); D-I6-4 limita i kind, non le operazioni. Per ogni kind di I6:
-  (1) l'inspector mostra la definizione salvata in sola lettura da `objects/get`, con valori vuoti
-  e `null` visibili; (2) "Modifica" apre il modulo esistente precompilato e mette in coda un
-  `replace` con il fingerprint dell'oggetto; per le Reaction il solo nome resta `rename`
-  (CA4-188); (3) "Rimuovi" mette in coda un `remove`, con la preview che mostra gli effetti
-  (impatto IMa/IMb); (4) tutto passa dalla barra delle modifiche, dalla preview e dall'apply di
-  I6c; nessun comando nuovo. Test Node dei moduli precompilati e prova nel laboratorio: modifica di
-  `to_false` di una Fusion, rimozione di un sensore usato da una Reaction (breaking mostrato),
-  rinomina di una Reaction.
-- **I6g-r — correzioni Layer-5 dalla review di `f74307d4`** (approvata 2026-11-10):
-  (1) re-add di Reaction e guard profile rimossi come generazioni successive delle radici
-  esistenti, con Reaction `notification_only` senza autorità o consenso ereditati;
-  (2) `replace` del guard profile con una nuova generazione append-only;
-  (3) errori di validazione Layer-5 di Reaction salvate causati da modifiche del guard
-  profile associati all'edit del guard profile;
-  (4) drift check dei guard profile salvati contro la ricompilazione, salvo quelli
-  sostituiti o rimossi;
-  (5) inspector con definizione completa da `objects/get`, inclusi vuoti e `null`.
-- **I6g-r2 — correzione F1 dalla review di `ca42d080`** (approvata 2026-11-12; D-I6-6,
-  `testing/I6GR_CLAUDE_REVIEW.md`): (1) D-I6-6 per re-add e `replace`: l'id della generazione
-  successiva non dipende più dall'id del layer5 salvato; (2) regressione re-add che fallisce su
-  `ca42d080`: due cicli rimozione/ri-aggiunta con configurazione identica, indici 0, 1, 2, id
-  distinti, apply riuscito; (3) promozione dopo il primo re-add: dopo il secondo
-  `notification_only`, senza autorità né consenso; (4) `replace` X→Y→X→Y: indici contigui, id
-  distinti; (5) restart dopo re-add e dopo `replace`: il restage riproduce l'archivio salvato;
-  (6) nessun test ricalcola la formula dell'id (F2); (7) marker `CA4-191/S<k>` sui test esistenti
-  che coprono gli scenari, motivazione nel commit per quelli scoperti (F3); (8) gate completi,
-  C-08 sulle righe cambiate di staging e storage.
-- **I6f — grafica del pannello e avatar** (approvata 2026-11-08, dopo I6e; il 2026-11-14 lo sviluppatore ha spostato la parte (1) dopo CF, a sistema stabilizzato; parte (2) avatar fatta in `4f227593`/`a1556371`):
-  (1) passaggio grafico rispetto al mockup di D-I6-5: scheda automazione (stato, "perché" in
-  linguaggio semplice, riga tecnica solo admin), spaziature, gerarchia del testo, stati vuoti e di
-  errore, larghezza sotto 900 px, tema chiaro e scuro, colori dalle variabili del tema HA;
-  (2) avatar della casa nell'header (Layer 8 §5.5, CA4-189): precedenza fissa, stagione dalla data
-  locale e dall'emisfero, solo residenti (gli altri vedono `home`), `{state, season}` nel risultato
-  di `overview`, 28 WebP 256×256 da `docs/assets/heima-avatar-kit/webp/` copiati nel pacchetto del
-  frontend (esclusi `*_away_alarm*`), GIF dello stato solo senza `prefers-reduced-motion`, testo
-  alternativo `en`/`it`; test con i marker `CA4-189/S1`–`S8`. Il kit resta non tracciato al suo
-  posto. Accettazione: confronto in laboratorio sezione per sezione con il mockup, lista delle
-  differenze chiusa (dopo CF, decisione 2026-11-14).
+  - **LSa-2 — replacement at the cycle boundary** (4 points): boundary in `_drain`, configuration
+    and inventory, producer and decision ports, HA subscriptions and control entities; tested on the
+    owner, not yet hooked up (consumer: LSa-3).
+  - **LSa-3 — jobs, rebuilds and hookup** (4 points): Fusion owners and deadlines,
+    coordinator/runner and previous-cycle memory, `RoutineDelayOwner` with cancellations per
+    generation and removal, hookup in `on_active_composition`. The hookup was moved from LSa-2 on
+    2026-11-05 because old ports raise `InactiveProducerGeneration`; until LSa-3 the owner is
+    temporarily recreated at every commit.
+- **LSb — Layer 2 cutover at the swap** (Layer 2 §2.5; split on 2026-11-05 into LSb-1/LSb-2):
+  - **LSb-1 — preservation** (4 points): plan `plan_layer2_cutover` computed in
+    `set_pending_composition` (D-LS-4); stability and grace of unaffected Fusions preserved with
+    `apply_fusion_stability_cutover` and `install_cutover_state`; previous-cycle memory preserved with
+    `PreviousCycleOwner.activate` except invalidated keys; tests.
+  - **LSb-2 — cutover writes** (split on 2026-11-05 into LSb-2a/2b/2c, all decided):
+    - **LSb-2a — forced write and initial presence** (merged on 2026-11-05; D-LS-5): rewrite of the
+      channels of Actuators with a changed semantic fingerprint, reasserting the baseline at the
+      first cycle after the swap (Layer 0 §5.1.1.1); tests of the automatic rewrites of transitive
+      Sensors and Fusions (Layer 2 §2.5); initial presence unavailable at startup and at the swap
+      with the source `layer2.presence_household.untracked` (Layer 2 §2.8.1, CA4-158/165),
+      registered in horizon, `baseline_keys` and loss-stream binding; removal of the builder; tests
+      that count the facts of the first cycle see the presence fact.
+    - **LSb-2b — terminal facts** (sized on 2026-11-06, 2 behaviors; D-LS-6): terminal
+      `available=False` for claims removed or relocated at the swap, including the channels of
+      removed Actuators (CA4-186), and reconciliation of orphans at startup with a projection of the
+      last durable record that does not need the value decoder (Layer 0 §4.7, CA4-187). Records in
+      the same slice: `stream_ref` derived from the stream identity (D-LS-6); `Layer2CutoverPlan`
+      carries `changed_actuators` and the adapter uses the plan as the only source for changed
+      Actuators and for `emit_initial_unavailable_presence` (review of `3ab6bb18`).
+    - **LSb-2c — recovery and episodes:** Actuator recovery snapshot at the swap (Layer 2 §2.5,
+      Layer 0 §7.4); Casa episodes preserved for unaffected resolvers (Layer 4 §8, §9.3).
+    - **LSb-2d — fixes from the review of `ad894155`/`1171b0d1`** (approved 2026-11-06, after
+      S2b-1): (1) `stream_ref` without the producer family, as in corrected D-LS-6;
+      `terminal_loss_binding` uses the same function and no longer maps `FactSource` to a family;
+      tests: adding the first tracked Person with a swap of `presence.household` from untracked
+      presence to a Fusion, and restart with the same store. (2) One source for terminal facts:
+      `Layer2CutoverPlan.terminal_unavailable_keys` computed once from the composed state claims;
+      removed the unread field of `compare_layer2_candidates` and the optional parameters with
+      fallback; no default for `changed_actuators` and `latest_state_headers`. (3) Casa episodes:
+      preserved per resolver with the same id and the same execution fingerprint, without a filter
+      on Layer 2 inputs (Layer 4 §8: a semantic-only upstream change keeps the resolver; §9.3: the
+      baseline resets only at restart or at an affected reload).
+- **S2b — successor change set, Layer 5: changes** (split on 2026-11-04, Layer 5 §4.2):
+  - **S2b-1 — replace and revalidation:** successor configuration generation on the same root,
+    return to `notification_only`, future jobs cancelled, untouched Reactions intact.
+  - **S2b-2 — rename:** `display_name` in the payload, the archive and the catalog, excluded from
+    fingerprints, same generation, uniqueness of effective names (Layer 2 §2.7).
+  - **S2b-3 — removal:** root preserved; authority disabled, jobs cancelled, advisories and consent
+    requests closed (`authorization_disabled`), holds invalidated (`authority_revoked`), final fact
+    `available=False`, HA entity removed (Layer 8 §10.2). IMb reuses these effects. In the same
+    slice (review of `d9cdf8e8`, AGENTS.md principle 7): the ids of replaced and removed Reactions
+    are computed once from the Layer 5 edits and carried in the composition; `active_cycle.py` (job
+    cancellation), `startup_runtime.py` (successor generations) and `restage_routine_reactions`
+    read them from there instead of filtering the raw edits again.
+- **IMa — impact index, classification** (approved 2026-11-04, after S2b): the Layer 0 §4.7
+  dependency index for Layer 4/5 consumers, `breaking`/`semantic_only` entries, impact record and
+  fingerprint, confirmation; measured before starting.
+  In the same slice (review of `a27ddb71`/`05788e6a`, records): (1) the Reaction descriptor labels
+  are loaded once in the adapter and passed to staging as a parameter; `stage_routine_reactions`
+  reads no files (AGENTS.md principles 4-5); (2) replaced, removed and renamed ids are computed once
+  in `stage_change_set_preview`; no defaults on `ChangeSetPreview` fields, no optional parameter
+  with fallback in `restage_routine_reactions`, no refiltering of raw edits (AGENTS.md principle
+  7); (3) CA4-188: `decode_successor_change_set` rejects `rename` for every kind other than
+  `reaction` (today a Layer 2 `rename` with a null payload falls into the `remove` branch and
+  deletes the object); tests with markers `CA4-188/S1`–`S6`.
+  (4) Review of `63dc21d2`: the Reaction impact index uses the declarations already staged
+  (Layer 0 §4.7 "from those declarations"): `RoutinePlan.trigger_key`/`guard_key` and the guard
+  profile bindings, instead of rebuilding keys from the configuration JSON and fixing
+  `("occupancy", casa)`; `breaking` for a channel is the failure of the existing staging validation
+  against the candidate, not a copy of its rules (`where`, `hold_duration`) in
+  `reaction_consumer_impact.py` (AGENTS.md principle 7).
+- **IMb — `configuration_invalid`**: Layer 5 §4.2 effects on a `breaking` Reaction (authority
+  transition disabled, future jobs cancelled, decision fact unavailable), reusing the S2b removal
+  effects.
+  State persistence (review of `9770c84a`; Layer 5 §4.2 lines 1764-1774: derived mode, not stored,
+  until a successor validates): after a `breaking` commit the definition stays in the archive;
+  successor change sets, `load_routine_plans` and the impact index recognize it as invalid against
+  the active composition and skip it instead of failing (today `restage_routine_reactions` raises
+  "Stored Layer-5 Reaction cannot be restaged" and the index raises "Active Reaction has an
+  undeclared fact binding"); a `replace` that validates reactivates it in `notification_only`.
+  Reuse the manifest's `invalidated_dependents` where needed, no new record. Test: breaking commit,
+  then an unrelated change set that applies, then restart, then revalidation.
+- **IMb-r — fixes from the review of `651c1d70`** (approved 2026-11-08, after I6c): (1)
+  `ComposedGenerationManifest.invalidated_dependents` lists only the consumers invalidated **by
+  that commit** (Layer 0 §4.7, line 1655); today the set is carried into every later manifest.
+  The current set of `configuration_invalid` is derived from the manifests ("from each commit's
+  invalidated dependents", Layer 8 line 937): union of the invalidations after the Reaction's
+  current configuration generation became active, rebuilt at startup from the manifest history and
+  updated at every commit; a successor that validates removes it (Layer 5 §4.2). Test: breaking
+  commit, unrelated commit (its manifest does not list the Reaction, which stays invalid), restart,
+  revalidation. (2) One single point that converts `layer5:` / `layer5:guard_profile:` ids into
+  typed sets, instead of the five prefix filters; no `frozenset()` default on the new
+  `invalidated_ids` parameters (AGENTS.md principle 7).
+  (3) Demo lab of 2026-11-09: HA reports "Detected blocking call to read_text/open inside the event
+  loop" in `reaction_resources.py:20` (labels loaded in `async_setup`) and in
+  `adapters/ha/panel.py` (`register_panel`); file reads at startup go through the HA executor
+  (`hass.async_add_executor_job`), once.
+  (4) Review of `e474cb10`: a Reaction `replace` without `display_name` has two different rules;
+  the preview shows it as a removed name (`successor_change_set.py`, normalization to `None`),
+  staging keeps the previous name (`routine_reaction_staging.py`, fallback to
+  `definition.get("display_name")`). The `replace` payload is the complete definition (Layer 8
+  §6.2): a missing `display_name` is `None` in staging too; test with a base name present.
+  (5) One definition fingerprint per kind (Layer 8 §6.2 "computed by Layer 8 itself"): a public
+  function used by `object_websocket.py` and the decoders, instead of importing the private
+  `_fingerprint` and repeating SHA-256 for Layer 5 kinds. (6) `object_diff`: `field_path`s follow the
+  visit order (sorted keys, numeric indexes) instead of string sorting (today `/bundle/10` precedes
+  `/bundle/2`); a type change between an object and a simple value reports both sides.
+- **S3 — guided sequence lab.** In the isolated HA, via websocket: rooms → devices → Persons and
+  Reactions → promotion and consent → rename and removal, each step applied.
+- **I6c — change set.** Changes bar, three-block preview with `ObjectDiff` (§6.3, CA4-181), apply
+  with `operation_id` and rebase (§6.4), warning on leaving with unapplied changes.
+- **I6d — immediate actions and first start.** Promotion, `consent_authority/stage`, resident
+  consent and revocation with a confirmation dialog (§6.1), consent requests from `todo` (CA4-183)
+  and revocation from the automations part of `overview` (CA4-184); first start (§11) reduced to
+  the same forms in the order rooms → devices → people → automations, without map or suggestions.
+- **I6e — lab.** The developer configures the I4h house from the panel with a checklist; Claude
+  verifies that the saved composition matches the I4h one and repeats the I4h behavior test.
+- **I6g — object detail and editing** (approved 2026-11-10, after I6e and before I6f): found in
+  I6e, where the inspector shows only the id and the forms are add-only. Layer 8 §6.1
+  ("Configuration edits": add, change or remove) and §6.2 (`replace`/`remove`/`rename` with
+  `expected_fingerprint`); D-I6-4 limits the kinds, not the operations. For every I6 kind:
+  (1) the inspector shows the saved definition read-only from `objects/get`, with empty and `null`
+  values visible; (2) "Edit" opens the existing form prefilled and queues a `replace` with the
+  object's fingerprint; for Reactions the name alone stays `rename` (CA4-188); (3) "Remove" queues a
+  `remove`, with the preview showing the effects (IMa/IMb impact); (4) everything goes through the
+  I6c changes bar, preview and apply; no new command. Node tests of the prefilled forms and a lab
+  test: editing `to_false` of a Fusion, removing a sensor used by a Reaction (breaking shown),
+  renaming a Reaction.
+- **I6g-r — Layer-5 fixes from the review of `f74307d4`** (approved 2026-11-10):
+  (1) re-add of removed Reactions and guard profiles as successor generations of the existing
+  roots, with the Reaction `notification_only` and no inherited authority or consent;
+  (2) guard profile `replace` with a new append-only generation;
+  (3) Layer-5 validation errors of saved Reactions caused by guard profile changes attached to the
+  guard profile edit;
+  (4) drift check of saved guard profiles against recompilation, except those replaced or removed;
+  (5) inspector with the complete definition from `objects/get`, including empty and `null` values.
+- **I6g-r2 — F1 fix from the review of `ca42d080`** (approved 2026-11-12; D-I6-6,
+  `testing/I6GR_CLAUDE_REVIEW.md`): (1) D-I6-6 for re-add and `replace`: the successor generation
+  id no longer depends on the saved layer5 id; (2) re-add regression that fails on `ca42d080`: two
+  remove/re-add cycles with identical configuration, indexes 0, 1, 2, distinct ids, successful
+  apply; (3) promotion after the first re-add: after the second, `notification_only`, without
+  authority or consent; (4) `replace` X→Y→X→Y: contiguous indexes, distinct ids; (5) restart after
+  re-add and after `replace`: the restage reproduces the saved archive; (6) no test recomputes the
+  id formula (F2); (7) `CA4-191/S<k>` markers on the existing tests that cover the scenarios, with
+  the reason in the commit for the uncovered ones (F3); (8) full gates, C-08 on the changed staging
+  and storage lines.
+- **I6f — panel graphics and avatar** (approved 2026-11-08, after I6e; on 2026-11-14 the developer
+  moved part (1) after CF, once the system is stable; part (2) avatar done in
+  `4f227593`/`a1556371`):
+  (1) graphics pass against the D-I6-5 mockup: automation card (state, "why" in plain language,
+  technical line for admins only), spacing, text hierarchy, empty and error states, width under
+  900 px, light and dark theme, colors from the HA theme variables;
+  (2) house avatar in the header (Layer 8 §5.5, CA4-189): fixed precedence, season from the local
+  date and hemisphere, residents only (others see `home`), `{state, season}` in the `overview`
+  result, 28 WebP 256×256 from `docs/assets/heima-avatar-kit/webp/` copied into the frontend package
+  (excluding `*_away_alarm*`), the state GIF only without `prefers-reduced-motion`, `en`/`it` alt
+  text; tests with markers `CA4-189/S1`–`S8`. The kit stays untracked in its place. Acceptance:
+  section-by-section lab comparison with the mockup, list of differences closed (after CF, decision
+  2026-11-14).
 
-**CF — config flow minimo (prima di I7, approvato 2026-11-04).** Il config flow crea solo
-l'integrazione (Layer 8 §2 L8-C1, §11); l'avvio passa da `async_setup` (YAML) a
-`async_setup_entry`; laboratorio e script aggiornati.
+**CF — minimal config flow (before I7, approved 2026-11-04).** The config flow creates only the
+integration (Layer 8 §2 L8-C1, §11); startup moves from `async_setup` (YAML) to
+`async_setup_entry`; lab and scripts updated.
 
-**Ordine approvato (2026-11-04):** R2 → I6b-2 (moduli) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 → LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → IMb-r → I6d → I6e → I6g → I6g-r → I6g-r2 → I6f (2) avatar →
-CF → I6f (1) grafica → AD → I7 (ordine CF/I6f (1) rivisto 2026-11-14; AD inserito 2026-11-15).
+**Approved order (2026-11-04):** R2 → I6b-2 (forms) → S1a → S1b → S1c → S2a → LSa-1 → LSa-2 →
+LSa-3 → LSb → S2b-1 → LSb-2d → S2b-2 → S2b-3 → IMa → IMb → S3 → I6c → IMb-r → I6d → I6e → I6g →
+I6g-r → I6g-r2 → I6f (2) avatar → CF → I6f (1) graphics → AD → I7 (CF/I6f (1) order revised
+2026-11-14; AD inserted 2026-11-15).
 
-### AD. Guardia `ambient_dark` (CA4-192, prima di I7)
+### AD. `ambient_dark` guard (CA4-192, before I7)
 
-Approvata 2026-11-15 per la parità con la cucina V2 (`room_smart_lighting_assist`: accende solo se
-la stanza è buia). Registro chiuso delle guard capability con `occupancy` e `ambient_dark`
-(Layer 5 §3.2) al posto del binding `occupancy` fisso; validatore di staging (FusionRule
-`numeric.hysteresis_condition.v1` `below` su Sensor `lx` o `external.solar_elevation`; Location
-stanza del soggetto, Zone che la contiene o casa); valutatore all'ammissione; un binding opzionale
-presente blocca come uno richiesto; binding nel guard profile dal pannello; Sensor lux e Fusion da
-Devices (nessun preset). Accettazione: CA4-192/S1–S12 coperti, gate completi, prova nel laboratorio
-isolato. **Stato:** completata 2026-11-15 (S10 senza codice shading/`quiet_hours.v1`;
-cablaggio live dei Sensor solari aperto) — `testing/AD_AMBIENT_DARK_EVIDENCE.md`.
+Approved 2026-11-15 for parity with the V2 kitchen (`room_smart_lighting_assist`: turns on only if
+the room is dark). Closed registry of guard capabilities with `occupancy` and `ambient_dark`
+(Layer 5 §3.2) instead of the fixed `occupancy` binding; staging validator (FusionRule
+`numeric.hysteresis_condition.v1` `below` on an `lx` Sensor or `external.solar_elevation`; Location
+the subject room, a containing Zone or casa); evaluator at admission; a present optional binding
+blocks like a required one; binding in the guard profile from the panel; lux Sensor and Fusion from
+Devices (no preset). Acceptance: CA4-192/S1–S12 covered, full gates, test in the isolated lab.
+**Status:** completed 2026-11-15 (S10 without shading/`quiet_hours.v1` code; live wiring of solar
+Sensors open) — `testing/AD_AMBIENT_DARK_EVIDENCE.md`.
 
-### AD-r. Codifica dei payload e delle definizioni canoniche (CA4-193, prima di I7)
+### AD-r. Encoding of payloads and canonical definitions (CA4-193, before I7)
 
-Approvata 2026-11-15 (CA4-193 D1–D4, planning `25e6f517`). Ogni payload `add`/`replace`, la
-definizione canonica dietro `expected_fingerprint` e la definizione di `objects/get` sono la parte
-scritta dall'amministratore del dataclass proprietario dello spec, campo per campo (regola JSON
-canonica di Layer 1, tutti i campi, `null`), con `kind` snake_case sui membri di unioni di
-dataclass. L'archivio Layer-2 (`$type/$fields`, Layer 0) non cambia. Implementa Codex.
+Approved 2026-11-15 (CA4-193 D1–D4, planning `25e6f517`). Every `add`/`replace` payload, the
+canonical definition behind `expected_fingerprint` and the `objects/get` definition are the
+administrator-written part of the spec's owning dataclass, field by field (Layer 1 canonical JSON
+rule, all fields, `null`), with snake_case `kind` on members of dataclass unions. The Layer-2
+archive (`$type/$fields`, Layer 0) does not change. Codex implements.
 
-- **AD-r1 (Layer 2):** codifica/decodifica generica tra dataclass dello spec e JSON; proiezioni
-  per `room`, `opening`, `sensor`, `fusion_rule`, `actuator`, `person`; decoder del change set
-  (prima installazione e successor), definizione canonica e fingerprint, `objects/get`; form del
-  pannello (scelta del `kind` per le unioni); fixture e script del laboratorio. Accettazione:
-  CA4-193/S1–S8, S10; gate completi; prova nel laboratorio isolato (preview/apply e restart).
-- **AD-r2 (Layer 5):** `guard_profile` `{guard_profile_id, subject, bindings}` con binding
-  `{capability, canonical_binding}`; `reaction` con i campi di configurazione del descriptor in
-  `canonical_descriptor_configuration`; definizione canonica, `objects/get`, pannello, fixture,
-  laboratorio (incluso `ad_ambient_dark_acceptance.py`). Accettazione: CA4-193/S9, S11–S13, nessuna
-  regressione CA4-192; gate completi; prova nel laboratorio isolato.
+- **AD-r1 (Layer 2):** generic encoding/decoding between spec dataclasses and JSON; projections
+  for `room`, `opening`, `sensor`, `fusion_rule`, `actuator`, `person`; change-set decoders (first
+  installation and successor), canonical definition and fingerprint, `objects/get`; panel forms
+  (choice of `kind` for unions); lab fixtures and scripts. Acceptance: CA4-193/S1–S8, S10; full
+  gates; test in the isolated lab (preview/apply and restart).
+- **AD-r2 (Layer 5):** `guard_profile` `{guard_profile_id, subject, bindings}` with bindings
+  `{capability, canonical_binding}`; `reaction` with the descriptor configuration fields in
+  `canonical_descriptor_configuration`; canonical definition, `objects/get`, panel, fixtures, lab
+  (including `ad_ambient_dark_acceptance.py`). Acceptance: CA4-193/S9, S11–S13, no CA4-192
+  regression; full gates; test in the isolated lab.
 
-### I7. Installazione a casa e raccolta per il learning
+### I7. Home installation and data collection for learning
 
-- **Decisione:** sostituzione diretta di V2 (opzione C): si disinstalla V2, nessun dato V2 viene
-  migrato (Layer 3 §2, "No V2 model migration"). Le due reaction V2 della cucina
-  (`room_smart_lighting_assist` per l'accensione con lux basso, `room_vacancy_lighting_off` 120 s su
-  `light.cucina` e `light.cucina_finestra_cucina`) si ricreano come Reaction V3 dal pannello:
-  un bundle all'ingresso con binding `ambient_dark` (AD) e due Reaction di spegnimento per
-  vacanza (percorso a membro singolo, Layer 5 §7.0.4). Person V3 legate solo a utenti e Person HA
-  esistenti (2026-11-15).
-- **Script di audit (2026-11-15):** script offline in sola lettura su una copia di
-  `heima_v3.sqlite3` che decodifica i fatti con il codec esistente e riporta conteggi, continuità,
-  `FactSource` e catene decisione→apply. Mini-spec da approvare prima del codice. I diagnostics
-  scaricabili di Layer 8 §14.1 (esclusi da I7: non includono lo storico dei fatti e richiedono store
-  nuovi in ~6 layer) diventano una fase dopo I8.
-- **Risultato:** V3 in produzione a casa con la configurazione reale; Layer 3 raccoglie storia ed
-  episodi senza ancora produrre proposte. Ogni installazione a casa richiede l'autorizzazione esplicita
-  dello sviluppatore.
-- **Accettazione:** una settimana di funzionamento senza errori di runtime; la Reaction della cucina
-  si comporta come in V2 o meglio; fatti e provenienza verificati con gli script di audit.
-- **Stato: ACCETTATO (2026-12-01, decisione dello sviluppatore).** Evidenza sulla copia del DB di
-  produzione (deploy `36b58b1d`, finestra 2026-11-27 15:23Z → 2026-12-01 09:20Z): nessun `ERROR`
-  Heima nei log HA; audit offline con integrità `ok`, 0 anomalie, 0 righe rifiutate, 0 gap, 56.440
-  fatti, 256 catene decisione→apply tutte collegate e confermate fisicamente, interruzioni tutte
-  chiuse. Cucina: 50 accensioni ammesse, 40 bloccate da `ambient_dark` (23 luce naturale ≥ 300 lx,
-  10 luci già accese, 4 recuperate dalla continuazione CA4-202, 3 latch self-lit). Eccezione nota
-  accettata: il latch self-lit di `ambient_dark` (CA4-222) resta con le soglie 180/300, senza
-  tampone; si risolve in I9b. Note non bloccanti: warning HA di deprecazione
-  `device_registry.devices`, setup dell'entry Heima ~60 s all'avvio di HA, dispatch seriale dei
-  membri di un bundle (~1 s tra le luci).
+- **Decision:** direct replacement of V2 (option C): V2 is uninstalled, no V2 data is migrated
+  (Layer 3 §2, "No V2 model migration"). The two V2 kitchen reactions
+  (`room_smart_lighting_assist` for switching on at low lux, `room_vacancy_lighting_off` 120 s on
+  `light.cucina` and `light.cucina_finestra_cucina`) are recreated as V3 Reactions from the panel:
+  one entry bundle with an `ambient_dark` binding (AD) and two vacancy power-off Reactions
+  (single-member path, Layer 5 §7.0.4). V3 Persons linked only to existing HA users and Persons
+  (2026-11-15).
+- **Audit script (2026-11-15):** read-only offline script on a copy of `heima_v3.sqlite3` that
+  decodes facts with the existing codec and reports counts, continuity, `FactSource` and
+  decision→apply chains. Mini-spec to be approved before the code. The downloadable diagnostics of
+  Layer 8 §14.1 (excluded from I7: they do not include the fact history and need new stores in
+  ~6 layers) become a phase after I8.
+- **Result:** V3 in production at home with the real configuration; Layer 3 collects history and
+  episodes without producing proposals yet. Every home installation requires the developer's
+  explicit authorization.
+- **Acceptance:** one week of operation without runtime errors; the kitchen Reaction behaves as in
+  V2 or better; facts and provenance verified with the audit scripts.
+- **Status: ACCEPTED (2026-12-01, developer decision).** Evidence on the copy of the production DB
+  (deployment `36b58b1d`, window 2026-11-27 15:23Z → 2026-12-01 09:20Z): no Heima `ERROR` in the HA
+  logs; offline audit with integrity `ok`, 0 anomalies, 0 rejected rows, 0 gaps, 56,440 facts, 256
+  decision→apply chains all linked and physically confirmed, all interruptions closed. Kitchen: 50
+  admitted switch-ons, 40 blocked by `ambient_dark` (23 daylight ≥ 300 lx, 10 lights already on, 4
+  recovered by the CA4-202 continuation, 3 self-lit latches). Known exception accepted: the
+  self-lit latch of `ambient_dark` (CA4-222) stays with the 180/300 thresholds, without a buffer; it
+  is solved in I9b. Non-blocking notes: HA deprecation warning `device_registry.devices`, Heima
+  entry setup ~60 s at HA startup, serial dispatch of bundle members (~1 s between lights).
 
 ### After I7 — admin form usability (developer decision 2026-11-17, mandatory)
 
@@ -694,630 +687,539 @@ profiles exist only as staged definitions (validation, DAG, fingerprints).
   the kitchen; after a restart the entities are `unavailable` until the first committed value.
 - Spec and microtasks to be broken down at the start of the step, after a fresh spec check.
 
-### I10 e successivi
+### I10 and later
 
-Ritardo di uscita appreso, altri descriptor Initial-V3, mappa, storia e spiegazioni, facet di colore
-e luminosità della luce (con la decisione sul ripristino dopo un giro dell'interruttore). L'ordine si
-decide alla chiusura di I9.
+Learned exit delay, other Initial-V3 descriptors, map, history and explanations, light color and
+brightness facets (with the decision on restore after a switch cycle). The order is decided when I9
+closes.
 
-## Riconciliazione planning 23d3e9d — 2026-10-21
+## Planning reconciliation 23d3e9d — 2026-10-21
 
-Prima di riprendere A3, correggere due violazioni del contratto ora autorevole:
-il claim riservato `system.health` mancante e due Sensor candidati sullo
-stesso readable signal path. Ciascuna correzione è un blocco separato con
-regressione fallente, cinque tecniche, gate V3 completo e commit. Il resto
-degli impatti CA4-133–150 è classificato in
-`testing/SPEC_RECONCILIATION_20261021.md` per A4/B1/C1/C2/D2. Poi continuare
-A3, A4, B1 e C1 nell'ordine di dipendenza già definito sotto.
+Before resuming A3, fix two violations of the now authoritative contract: the missing reserved
+`system.health` claim and two candidate Sensors on the same readable signal path. Each fix is a
+separate block with a failing regression, the five techniques, the full V3 gate and a commit. The
+rest of the CA4-133–150 impacts is classified in `testing/SPEC_RECONCILIATION_20261021.md` for
+A4/B1/C1/C2/D2. Then continue A3, A4, B1 and C1 in the dependency order already defined below.
 
-## Integrazione CA4-118–126 — ordine delle dipendenze (2026-10-19)
+## CA4-118–126 integration — dependency order (2026-10-19)
 
-Queste voci sono lavoro futuro, non sottosistemi implementati in questo blocco.
-La [review delle specifiche](reviews/PEOPLE_MODEL_SPEC_REVIEW_20261019.md)
-registra le decisioni ancora necessarie; non anticiparne l'esito nel codice.
+These items are future work, not subsystems implemented in this block. The
+[spec review](reviews/PEOPLE_MODEL_SPEC_REVIEW_20261019.md) records the decisions still needed; do
+not anticipate their outcome in code.
 
-1. **Base Layer 0/1 e ingressi autenticati:** completare A1–A4 sotto, poi
-   l'assegnazione verificata di `UserActor` al confine HA, il controllo delle
-   richieste e l'adapter manuale con prova non falsificabile. I tipi di
-   provenienza e i claim staged sono allineati, ma non danno autorità.
-2. **Registry Layer 2:** comporre `Person`, Sensors di persona e la fusione
-   `presence.household` insieme alla casa `occupancy.physical`; aggiungere il
-   produttore dichiarato `household.guest_stay`/`household.planned_absence`, i
-   calendar requirement e le dichiarazioni persistenti. Chiudere prima i
-   rilievi sulla namespace evidenza e sulla prova della classificazione.
-3. **Semantica Layer 4 e apprendimento Layer 3:** risolvere in ordine
-   `occupancy`, `presence`, `occupied_without_residents`; usare le due facts di
-   contesto per censura storica ed astensione live, dopo la decisione sulla
-   differenza tra slot e subject.
-4. **Programmi Layer 5:** integrare consenso dei residenti, controllo manuale,
-   pausa dei programmi di assenza, traiettoria comfort, simulazione presenza e
-   `safety.posture_check` solo dopo le facts upstream. Risolvere il limite
-   dei 14 giorni e dei parametri di recupero prima dell'attivazione.
-5. **Delivery Layer 6 e UI Layer 8:** comporre recipients, audiences, endpoint
-   di casa e registri di testo; quindi collegare la proiezione di
-   raggiungibilità al last-resort Layer 0, i comandi di dichiarazione, le
-   entità read-only e `UserControlScope`. Verificare restart e cambio
-   generazione con la proiezione concordata.
+1. **Layer 0/1 base and authenticated ingress:** complete A1–A4 below, then the verified
+   assignment of `UserActor` at the HA boundary, request control and the manual adapter with a
+   non-forgeable proof. The provenance types and staged claims are aligned, but they grant no
+   authority.
+2. **Layer 2 registries:** compose `Person`, person Sensors and the `presence.household` fusion
+   together with the house `occupancy.physical`; add the declared producer
+   `household.guest_stay`/`household.planned_absence`, the calendar requirements and the persistent
+   declarations. First close the findings on the evidence namespace and on the classification proof.
+3. **Layer 4 semantics and Layer 3 learning:** resolve in order `occupancy`, `presence`,
+   `occupied_without_residents`; use the two context facts for historical censoring and live
+   abstention, after the decision on the difference between slot and subject.
+4. **Layer 5 programs:** integrate resident consent, manual control, pause of absence programs,
+   comfort trajectory, presence simulation and `safety.posture_check` only after the upstream
+   facts. Resolve the 14-day limit and the recovery parameters before activation.
+5. **Layer 6 delivery and Layer 8 UI:** compose recipients, audiences, house endpoints and text
+   registries; then connect the reachability projection to the Layer 0 last resort, the
+   declaration commands, the read-only entities and `UserControlScope`. Verify restart and
+   generation change with the agreed projection.
 
-Stato verificato il 2026-10-19: implementazione `feat/v3-implementation`
-(HEAD da `git log`, blocco CA4-118–126 documentato qui); specifiche autorevoli in
-`../ha-heima-component-v3-planning` a `bea1204`, working tree pulito. La
-[review preliminare](testing/V3_FULL_REVIEW_20261019.md) conserva i rilievi
-raccolti ma il suo ordine di sviluppo è superato. Le specifiche normative sono
-il registro e i contratti Layer 0–6/8 del worktree di planning; un checkpoint o
-una suite verde non sostituisce l'accettazione del contratto.
+State verified on 2026-10-19: implementation `feat/v3-implementation` (HEAD from `git log`,
+CA4-118–126 block documented here); authoritative specs in `../ha-heima-component-v3-planning` at
+`bea1204`, clean working tree. The [preliminary review](testing/V3_FULL_REVIEW_20261019.md) keeps
+the collected findings but its development order is superseded. The normative specs are the
+registry and the Layer 0–6/8 contracts of the planning worktree; a checkpoint or a green suite does
+not replace contract acceptance.
 
-## Stato reale e regole di avanzamento
+## Real state and progress rules
 
-- Esistono primitive Layer 0/1, schema SQLite e un owner di ciclo limitato a
-  batch di fact senza perdite. Sono candidati Room, Zone, Topology e Sensor.
-  Il bootstrap HA apre prudentemente un gap di processo. Non esiste un manifest
-  attivo; nessuna fonte HA alimenta ancora un ciclo completo e durevole.
-- Lo schema delle tabelle per fact, clock, perdita e baseline è preparato al
-  bootstrap, ma questo non prova che le rispettive obbligazioni siano composte
-  e scritte. L'owner corrente ammette batch di eventi preparati e marker di
-  cicli vuoti; audit indipendente e perdita non sono ancora composti.
-- La collisione tra nomi espliciti di Opening è corretta. Resta aperta la
-  verifica dei nomi effettivi composti con i fallback delle lingue distribuite.
-- Una lettura HA isolata può verificare l'adapter prima dell'attivazione, ma
-  **non** è una prova di ciclo attivo, intake completo o chiusura del gap.
-- I candidati restano distinti dalla configurazione attiva. Nessun record
-  fittizio sostituisce una definizione Layer 2–6 realmente staged e validata.
-  Chiusura del gap e completezza storica richiedono inventario completo dei
-  produttori attivi, fresh intake autentico, obbligazioni durabili e prova di
-  generazione composta attiva.
+- Layer 0/1 primitives, the SQLite schema and a cycle owner limited to lossless fact batches
+  exist. Room, Zone, Topology and Sensor are candidates. The HA bootstrap conservatively opens a
+  process gap. There is no active manifest; no HA source feeds a complete durable cycle yet.
+- The table schema for facts, clock, loss and baseline is prepared at bootstrap, but this does not
+  prove that the respective obligations are composed and written. The current owner admits batches
+  of prepared events and markers of empty cycles; independent audit and loss are not composed yet.
+- The collision between explicit Opening names is fixed. The check of composed effective names with
+  the fallbacks of the shipped languages remains open.
+- An isolated HA read can verify the adapter before activation, but it is **not** a proof of an
+  active cycle, complete intake or gap closure.
+- Candidates stay distinct from the active configuration. No fictitious record replaces a Layer
+  2–6 definition that is really staged and validated. Gap closure and historical completeness
+  require a complete inventory of active producers, authentic fresh intake, durable obligations and
+  proof of an active composed generation.
 
-Per ogni blocco comportamentale: ricostruire il requisito nel planning corrente,
-scrivere prima una regressione che fallisce per i bug, applicare le cinque
-tecniche secondo il rigore proporzionale (P-14) e le mutazioni con mutmut (C-05);
-eseguire test mirati, suite V3 completa, Ruff lint e format, mypy, `git diff
---check`, review del diff e aggiornare `WORKING_CONTEXT.md` ed evidenze.
-Completare un blocco verificato con commit DCO. Le prove live usano soltanto
-l'istanza HA V3 isolata. Niente modifiche V2, push, merge o deployment impliciti.
+For every behavioral block: rebuild the requirement from the current planning, first write a
+regression that fails for the bugs, apply the five techniques with proportional rigor (P-14) and
+mutation testing with mutmut (C-05); run targeted tests, the full V3 suite, Ruff lint and format,
+mypy, `git diff --check`, the diff review, and update `WORKING_CONTEXT.md` and the evidence.
+Complete a verified block with a DCO commit. Live tests use only the isolated HA V3 instance. No V2
+changes, and no implicit push, merge or deployment.
 
-## Fase A — completare la base Layer 0/1
+## Phase A — complete the Layer 0/1 base
 
-### A1. Owner di ammissione e inventario completo — **in corso**
+### A1. Admission owner and complete inventory — **in progress**
 
-- **Dipende da:** owner fact-only, `StateAcceptanceCoordinator`,
-  `CycleAppendAccounting`, `FactRetryQueue`, `SQLiteWriterHost`.
-- **Motivo:** oggi un COMMIT di fact/marker include eventi già preparati e
-  cicli vuoti, ma non audit indipendenti o l'intero set di produttori. Non può certificare
-  una sorgente o un ciclo completo (Layer 0 §§4.1, 4.4, 4.6; Layer 1 §3).
-- **Risultato:** un'unica ammissione coordinata assegna append order, registra
-  l'obbligazione prima della coda e conserva errori e mancati produttori come
-  impedimenti espliciti. L'inventario dei produttori è tipizzato e proviene
-  solo da una generazione validata; in sua assenza la prova resta incompleta.
-- **Accettazione:** nessun append/audit/evento ammesso è omesso; i cicli
-  realmente vuoti hanno un confine verificabile; nessun successo fact-only
-  concede `inventory_complete`, watermark o chiusura del gap.
-- **Test necessari:** matrice state/event/empty/audit e ammissione fallita;
-  confini ordine/zero/ultimo append; MC/DC della completezza; proprietà di
-  conservazione delle obbligazioni; mutanti che omettono una registrazione o
-  accettano un inventario parziale. SQLite reale per i receipt successivi.
-- **Sblocca:** A2 e la prova di ciclo completo, ancora senza intake HA.
+- **Depends on:** fact-only owner, `StateAcceptanceCoordinator`, `CycleAppendAccounting`,
+  `FactRetryQueue`, `SQLiteWriterHost`.
+- **Reason:** today a fact/marker COMMIT includes already prepared events and empty cycles, but
+  not independent audits or the whole producer set. It cannot certify a source or a complete cycle
+  (Layer 0 §§4.1, 4.4, 4.6; Layer 1 §3).
+- **Result:** one coordinated admission assigns the append order, records the obligation before
+  the queue and keeps errors and missing producers as explicit blockers. The producer inventory is
+  typed and comes only from a validated generation; without it the proof stays incomplete.
+- **Acceptance:** no admitted append/audit/event is omitted; truly empty cycles have a verifiable
+  boundary; no fact-only success grants `inventory_complete`, a watermark or gap closure.
+- **Required tests:** state/event/empty/audit and failed-admission matrix; order/zero/last-append
+  boundaries; MC/DC of completeness; obligation-preservation properties; mutants that omit a
+  record or accept a partial inventory. Real SQLite for later receipts.
+- **Unblocks:** A2 and the complete-cycle proof, still without HA intake.
 
-Primi sottoblocchi completati: il fact-only owner rifiuta un'obbligazione
-indipendente registrata prima del seal o prima del dispatch e registra un
-marker contabilizzato anche per un ciclo completato senza nuove fact;
-evidenze in `testing/A1_INDEPENDENT_OBLIGATION.md` e
-`testing/A1_EMPTY_CYCLE_MARKER.md`.
+First sub-blocks completed: the fact-only owner rejects an independent obligation recorded before
+the seal or before dispatch and records an accounted marker also for a cycle completed without new
+facts; evidence in `testing/A1_INDEPENDENT_OBLIGATION.md` and `testing/A1_EMPTY_CYCLE_MARKER.md`.
 
-Il percorso storage per eventi già preparati è ora presente e verificato in
-`testing/A1_EVENT_BATCH.md`. Resta l'ammissione autentica da un produttore
-attivo, con deduplicazione specifica della famiglia, e la scrittura delle
-obbligazioni di audit indipendenti; A1 non è concluso.
+The storage path for already prepared events is now present and verified in
+`testing/A1_EVENT_BATCH.md`. Still missing: authentic admission from an active producer, with
+family-specific deduplication, and the writing of independent audit obligations; A1 is not
+concluded.
 
-**Confine di dipendenza:** A2 usa il meccanismo A1 già verificato e continua a
-fallire chiuso per audit e produttori non dimostrati. L'accettazione finale
-dell'inventario A1 richiede C3 (generazione Layer 2–6 valida e attiva) e D1
-(fresh intake e set completo dei produttori). Gli audit di outbox e hold
-richiedono i rispettivi owner reali; non si costruiscono record segnaposto per
-anticipare questa prova. Questo non anticipa lo sviluppo dei Layer 3–6: i
-meccanismi di persistenza Layer 0/1 proseguono in A2–A4.
+**Dependency boundary:** A2 uses the already verified A1 mechanism and keeps failing closed for
+unproven audits and producers. Final acceptance of the A1 inventory requires C3 (a valid and active
+Layer 2–6 generation) and D1 (fresh intake and the complete producer set). Outbox and hold audits
+require their real owners; no placeholder records are built to anticipate this proof. This does not
+anticipate Layer 3–6 development: the Layer 0/1 persistence mechanisms continue in A2–A4.
 
-### A2. Persistenza atomica, overflow e receipt esatti
+### A2. Atomic persistence, overflow and exact receipts
 
-Primo sottoblocco completato: `QueueAttemptBatchWrite` compone SQL atomico
-da uno snapshot originale della coda per bindings, loss stream/global, fact e
-marker di ciclo, e seed di baseline. I test con writer trattenuto coprono
-perdite sorte durante un write precedente; evidenza in
-`testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`. Il secondo sottoblocco gestisce
-lease con piu cicli e sonda il ciclo precedente nella transazione che dichiara
-la perdita dopo un receipt incerto; rigetta risultati parziali o cambiati.
-Un terzo sottoblocco, `OverflowCycleOwner`, contabilizza un singolo ciclo con
-overflow precedente al dispatch: registra fact, perdita e marker, verifica la
-lease originale e riconosce la coda soltanto dopo il settlement abbinato.
-Evidenza in `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Il quarto sottoblocco
-collega due cicli fact-only quando il secondo scarta un fact del primo write
-ancora in volo: probe exact/absent, disposizione originale e settlement
-abbinato sono verificati in `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`.
-Il receipt incerto del follow-up ora usa un probe exact/absent dell'intero batch
-e riautentica la stessa lease nel settlement; prova nello stesso documento.
-Anche l'evizione parziale del vecchio batch è riconciliata: retained fact nel
-ciclo originale quando assente, probe dell'intero batch quando già durabile.
-L'overflow globale sorto durante il vecchio write è ora composito con un ID
-stabile di epoca e un probe exact/absent dell'epoca e dei cicli.
-Il probe del batch ora include il seed di baseline e la generazione globale;
-rigetta seed mancanti, invalidazioni cambiate e due seed della stessa chiave.
-Prova in `testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`.
-`OverflowCycleOwner` ora collega un seed fornito dal chiamante al riferimento
-originale trattenuto, lo omette se quel fatto viene scartato e lo committa
-atomicamente con fact, perdita e marker. L'autorità di freschezza resta al
-produttore e l'owner in-flight non compone ancora i seed.
-Un batch successivo può ora includere nella propria lease riferimenti del
-predecessore dal receipt incerto: prova atomicamente il batch precedente come
-durabile esatto e scrive solo i nuovi cicli. L'owner lo usa per ammettere
-un ulteriore gruppo mentre riconcilia.
-Il probe ora copre anche batch con soli fact/marker di ciclo, senza metadata
-di perdita o baseline, e distingue assenza, esattezza e stato parziale.
-L'owner in-flight ora compone piu cicli completati dietro il primo write, con
-marker e obblighi distinti. L'ammissione durante un follow-up incerto è
-possibile in un ulteriore gruppo di cicli, sia mentre il worker scrive sia
-dopo un receipt fallito/incerto. Il gruppo precedente viene provato esatto o
-assente prima della transazione successiva. Rimane la compattazione degli
-obblighi durante un outage lungo.
-`AccountingInventory` ora può rilasciare l'oggetto di un fact/audit scartato
-lasciando la sequenza pending; solo il callback SQL abbinato può risolvere
-un prefisso dimenticato come perdita dichiarata. Evidenza in
-`testing/A2_COMPACT_PENDING_ACCOUNTING.md`. `OverflowCycleOwner` ora collega
-le evizioni effettive a quel prefisso, trattiene solo i fact in coda e
-accorpa gli obblighi di perdita per stream; il contatore degli append non
-trattiene piu un set di ordinali. Resta da applicare la stessa disciplina
-all'owner in-flight e da limitare i boundary di ciclo nella coda.
-L'owner ora riusa lo stesso perimetro dopo un successo pulito, compresi cicli
-senza perdita e receipt ordinari incerti; un nuovo ciclo senza perdita non
-richiede che il marker precedente già riconosciuto rimanga nella coda.
-L'owner in-flight ora compatta i fact scartati prima del tentativo follow-up,
-con un obbligo di perdita per gruppo di ammissioni e un prefisso dimenticato
-legato al callback SQL. Restano le coorti gia tentate e incerte durante retry
-ripetuti, i boundary di ciclo nel budget e la baseline.
-Quando un follow-up termina con successo mentre un nuovo ciclo e gia stato
-ammesso, l'owner ora rilascia i record del gruppo confermato e conserva i
-limiti di perdita tardivi per il gruppo successivo. Il callback usa il
-prefisso dimenticato congelato al dispatch; test con worker trattenuto e
-perdita nel ciclo successivo in
-`testing/A2_COMPACT_PENDING_ACCOUNTING.md`.
-Gli audit event hanno ora una registrazione esplicita sia in
-`OverflowCycleOwner` sia nell'owner in-flight, con il medesimo receipt atomico
-del fact/loss/marker; prova
-in `testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. Nessuno di questi sottoblocchi da autorita ai produttori o
-completezza all'inventario A1.
+First sub-block completed: `QueueAttemptBatchWrite` composes atomic SQL from an original snapshot
+of the queue for bindings, stream/global loss, facts and cycle markers, and baseline seeds. Tests
+with a held writer cover losses arising during a previous write; evidence in
+`testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`. The second sub-block handles leases with several cycles
+and probes the previous cycle in the transaction that declares the loss after an uncertain
+receipt; it rejects partial or changed results. A third sub-block, `OverflowCycleOwner`, accounts
+for a single cycle with overflow before dispatch: it records facts, loss and marker, verifies the
+original lease and acknowledges the queue only after the matched settlement. Evidence in
+`testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. The fourth sub-block connects two fact-only cycles when
+the second discards a fact of the first write still in flight: exact/absent probe, original
+disposition and matched settlement are verified in `testing/A2_INFLIGHT_EVICTION_SETTLEMENT.md`.
+The uncertain receipt of the follow-up now uses an exact/absent probe of the whole batch and
+re-authenticates the same lease in the settlement; proof in the same document. Partial eviction of
+the old batch is also reconciled: a retained fact in the original cycle when absent, a probe of the
+whole batch when already durable. Global overflow arising during the old write is now composed with
+a stable epoch ID and an exact/absent probe of the epoch and the cycles.
+The batch probe now includes the baseline seed and the global generation; it rejects missing
+seeds, changed invalidations and two seeds of the same key. Proof in
+`testing/A2_QUEUE_ATTEMPT_COMPOSITION.md`.
+`OverflowCycleOwner` now links a caller-supplied seed to the original held reference, omits it if
+that fact is discarded and commits it atomically with facts, loss and marker. Freshness authority
+stays with the producer and the in-flight owner does not compose seeds yet.
+A successor batch can now include in its own lease predecessor references from the uncertain
+receipt: it atomically proves the previous batch as exactly durable and writes only the new cycles.
+The owner uses it to admit a further group while reconciling.
+The probe now also covers batches with only facts/cycle markers, without loss or baseline metadata,
+and distinguishes absence, exactness and partial state.
+The in-flight owner now composes several completed cycles behind the first write, with distinct
+markers and obligations. Admission during an uncertain follow-up is possible in a further group of
+cycles, both while the worker writes and after a failed/uncertain receipt. The previous group is
+proven exact or absent before the next transaction. Compaction of obligations during a long outage
+remains.
+`AccountingInventory` can now release the object of a discarded fact/audit while leaving the
+sequence pending; only the matched SQL callback can resolve a forgotten prefix as a declared loss.
+Evidence in `testing/A2_COMPACT_PENDING_ACCOUNTING.md`. `OverflowCycleOwner` now links the
+effective evictions to that prefix, retains only queued facts and merges loss obligations per
+stream; the append counter no longer retains a set of ordinals. The same discipline remains to be
+applied to the in-flight owner, and cycle boundaries in the queue remain to be bounded.
+The owner now reuses the same perimeter after a clean success, including cycles without loss and
+ordinary uncertain receipts; a new cycle without loss does not require the already acknowledged
+previous marker to stay in the queue.
+The in-flight owner now compacts the discarded facts before the follow-up attempt, with one loss
+obligation per admission group and a forgotten prefix tied to the SQL callback. Remaining: cohorts
+already attempted and uncertain during repeated retries, cycle boundaries in the budget and the
+baseline.
+When a follow-up ends successfully while a new cycle has already been admitted, the owner now
+releases the records of the confirmed group and keeps the late loss bounds for the next group. The
+callback uses the forgotten prefix frozen at dispatch; tests with a held worker and a loss in the
+next cycle in `testing/A2_COMPACT_PENDING_ACCOUNTING.md`.
+Audit events now have an explicit record both in `OverflowCycleOwner` and in the in-flight owner,
+with the same atomic receipt as the fact/loss/marker; proof in
+`testing/A2_OVERFLOW_CYCLE_SETTLEMENT.md`. None of these sub-blocks gives authority to producers or
+completeness to the A1 inventory.
 
-Verifica A2 del 2026-10-20: i tre owner di ciclo ora usano boundary
-canonici caricati nel budget condiviso; l'owner in-flight compone anche seed,
-perdita globale e coorti successive. Un prefisso con receipt incerto ma SQL
-esatto viene contabilizzato prima del ciclo successivo, senza trattenere una
-catena crescente di prove. L'audit dei meccanismi contro Layer 0 §§4.2,
-4.4 e 4.6 non ha trovato una difformità concreta; dettagli e limiti in
-`testing/A2_CONTRACT_AUDIT.md`. Il wiring HA/health, il reader storico e lo
-stop ordinato restano rispettivamente nei blocchi runtime A3/A4. Il finding
-di specifica `F-L0-06` resta pendente per la decisione sul watermark A3.
+A2 verification of 2026-10-20: the three cycle owners now use canonical boundaries loaded in the
+shared budget; the in-flight owner also composes seeds, global loss and successor cohorts. A prefix
+with an uncertain receipt but exact SQL is accounted for before the next cycle, without retaining a
+growing chain of proofs. The audit of the mechanisms against Layer 0 §§4.2, 4.4 and 4.6 found no
+concrete deviation; details and limits in `testing/A2_CONTRACT_AUDIT.md`. HA/health wiring, the
+historical reader and the ordered stop remain in the runtime blocks A3/A4 respectively. The spec
+finding `F-L0-06` stays pending for the A3 watermark decision.
 
-- **Dipende da:** meccanismo di admission/accounting A1 già verificato e tabelle
-  create al bootstrap; l'autorità completa dei produttori resta un gate D1.
-- **Motivo:** perdite di coda, invalidazione delle baseline, audit e continuità
-  devono restare coerenti con fact e marker anche se un write è in volo
-  (Layer 0 §§4.1, 4.4, 4.6).
-- **Risultato:** owner della transazione e dei retry compone le scritture
-  richieste, tratta perdita originale e loss metadata separatamente, conferma
-  soltanto il membership del callback SQL abbinato al COMMIT originale.
-- **Accettazione:** errore, cancellazione, overflow protetto e COMMIT incerto
-  non fanno avanzare queue ack o watermark; il replay usa gli stessi riferimenti
-  ed è idempotente; un nuovo loss non viene cancellato da un write precedente.
-- **Test necessari:** SQLite reale con writer trattenuto e failpoint
-  prima/durante/dopo COMMIT; confini budget e ordini concorrenti; MC/DC dei
-  gate receipt; proprietà di non-regressione e replay; mutanti su membership,
-  ordine e loss. Misurare il costo della mass eviction nel laboratorio senza
-  introdurre una soglia non approvata.
-- **Sblocca:** A3, shutdown verificabile e continuità durabile.
+- **Depends on:** the already verified A1 admission/accounting mechanism and the tables created at
+  bootstrap; full producer authority stays a D1 gate.
+- **Reason:** queue losses, baseline invalidation, audits and continuity must stay consistent with
+  facts and markers even while a write is in flight (Layer 0 §§4.1, 4.4, 4.6).
+- **Result:** the transaction and retry owner composes the required writes, treats the original
+  loss and the loss metadata separately, and confirms only the membership of the SQL callback
+  matched to the original COMMIT.
+- **Acceptance:** error, cancellation, protected overflow and uncertain COMMIT do not advance queue
+  ack or watermark; replay uses the same references and is idempotent; a new loss is not erased by a
+  previous write.
+- **Required tests:** real SQLite with a held writer and failpoints before/during/after COMMIT;
+  budget boundaries and concurrent orders; MC/DC of the receipt gates; non-regression and replay
+  properties; mutants on membership, order and loss. Measure the cost of mass eviction in the lab
+  without introducing an unapproved threshold.
+- **Unblocks:** A3, verifiable shutdown and durable continuity.
 
-### A3. Watermark, coverage e lettura storica Layer 0/1
+### A3. Watermark, coverage and Layer 0/1 historical read
 
-- **Dipende da:** A1–A2.
-- **Motivo:** gli SQL di processo, clock, stream e queue esistono in parte,
-  ma nessun reader compone tutte le cause di incompletezza con i record
-  trattenuti (Layer 0 §§4.1, 4.3–4.4).
-- **Risultato:** watermark da prefisso contabilizzato completo; lettura
-  storica unica per record, retention, process gap, clock gap, queue/global
-  loss, stream validity e baseline. Il dato non dimostrato rimane `unknown`.
-- **Accettazione:** nessuna query attraversa un gap dichiarando copertura
-  completa; troncamento, limiti temporali e replay sono coerenti; un ciclo
-  senza tutti i produttori non avanza il watermark.
-- **Test necessari:** tabella di combinazioni di gap e retention; limiti
-  inclusivi/esclusivi; MC/DC dei predicati completezza; proprietà di monotonia
-  e di impossibilità di "resuscitare" record invalidati; mutanti di clipping,
-  watermark e unione delle cause; SQLite su disco e riavvio.
-- **Sblocca:** una verifica storica end to end quando esisterà intake attivo.
+- **Depends on:** A1–A2.
+- **Reason:** the process, clock, stream and queue SQL partly exist, but no reader composes all
+  incompleteness causes with the retained records (Layer 0 §§4.1, 4.3–4.4).
+- **Result:** watermark from a complete accounted prefix; one historical read per record,
+  retention, process gap, clock gap, queue/global loss, stream validity and baseline. Unproven data
+  stays `unknown`.
+- **Acceptance:** no query crosses a gap while declaring complete coverage; truncation, time
+  bounds and replay are consistent; a cycle without all producers does not advance the watermark.
+- **Required tests:** table of gap and retention combinations; inclusive/exclusive bounds; MC/DC
+  of the completeness predicates; monotonicity properties and impossibility of "resurrecting"
+  invalidated records; mutants of clipping, watermark and cause union; on-disk SQLite and restart.
+- **Unblocks:** an end-to-end historical check once active intake exists.
 
-### A4. Ciclo runtime, clock, recovery e stop ordinato — **meccanismi completati**
+### A4. Runtime cycle, clock, recovery and ordered stop — **mechanisms completed**
 
-- **Dipende da:** A1–A3; il collegamento a produttori reali segue B1/C3.
-- **Motivo:** le primitive temporali e di interruzione non hanno ancora un
-  owner lifecycle che controlli intake, valutazione, drain, chiusura e stop
-  (Layer 0 §§3.5, 4.1, 4.4, 7–9).
-- **Risultato:** runner Layer 0/1 con un solo cycle instant e generazione
-  trattenuta per ciclo, `previous_cycle` e current view senza letture miste;
-  restart/clock discontinuity conservativi; stop pulito soltanto dopo drain
-  e prova di durabilità. Le funzioni dipendenti da Layer 5/6 rimangono
-  esplicitamente non accettate fino alla fase D.
-- **Accettazione:** nessun cambio di generazione a metà ciclo; nessun gap
-  chiuso da un semplice marker; crash e stop incompleto riaprono/servono
-  copertura incompleta; nessun I/O bloccante sull'event loop HA.
-- **Test necessari:** matrice start/stop/crash/restart, clock forward/back,
-  empty/busy cycle; limiti delle finestre e del drain; MC/DC di clean stop;
-  proprietà di snapshot e idempotenza; mutanti dei fence; process kill reale
-  attorno ai confini SQLite.
-- **Sblocca:** collegamento al vero adapter HA e milestone M1.
+- **Depends on:** A1–A3; the connection to real producers follows B1/C3.
+- **Reason:** the time and interruption primitives do not yet have a lifecycle owner that
+  controls intake, evaluation, drain, closure and stop (Layer 0 §§3.5, 4.1, 4.4, 7–9).
+- **Result:** a Layer 0/1 runner with one cycle instant and a generation held per cycle,
+  `previous_cycle` and current view without mixed reads; conservative restart/clock discontinuity;
+  clean stop only after drain and proof of durability. Functions that depend on Layers 5/6 stay
+  explicitly unaccepted until phase D.
+- **Acceptance:** no generation change mid-cycle; no gap closed by a mere marker; crash and
+  incomplete stop reopen/serve incomplete coverage; no blocking I/O on the HA event loop.
+- **Required tests:** start/stop/crash/restart, clock forward/back, empty/busy cycle matrix;
+  window and drain bounds; MC/DC of clean stop; snapshot and idempotence properties; fence mutants;
+  real process kill around the SQLite boundaries.
+- **Unblocks:** connection to the real HA adapter and milestone M1.
 
-Verifica dei meccanismi isolati: `testing/A4_MECHANISM_CLOSURE.md` (2026-10-23).
-Il completamento di A4 non certifica ancora M1 nel suo complesso né il wiring
-dei produttori B1/C3/D1 o le funzioni Layer 5/6 della fase D.
+Verification of the isolated mechanisms: `testing/A4_MECHANISM_CLOSURE.md` (2026-10-23). A4
+completion does not yet certify M1 as a whole, nor the wiring of the B1/C3/D1 producers or the
+Layer 5/6 functions of phase D.
 
-**Milestone M1:** meccanismi Layer 0/1 con invarianti e persistenza verificati
-in isolamento. Non equivale ancora a "funzionanti con HA reale" e non chiude
-nessun gap: manca una sorgente attiva validata.
+**Milestone M1:** Layer 0/1 mechanisms with invariants and persistence verified in isolation. It
+is not yet "working with real HA" and closes no gap: a validated active source is missing.
 
-## Fase B — attraversare il confine HA con il minimo Layer 2 necessario
+## Phase B — cross the HA boundary with the minimum Layer 2 needed
 
-### B1. Ingresso Sensor reale da HA V3 isolato
+### B1. Real Sensor ingress from the isolated HA V3
 
-Primi sottoblocchi: assessment puro delle condizioni di disponibilità Sensor
-(`testing/B1_SENSOR_ASSESSMENT.md`) e reader State/attribute/calendar in memoria
-(`testing/B1_HA_SENSOR_READER.md`). Il ponte `testing/B1_SENSOR_ADMISSION.md`
-costruisce un `HouseFact` con fonte e generazione trattenute; il probe nel lab
-HA V3 ha verificato State reale, `last_reported`, deriva unità e fact. Restano
-la sorgente calendario attiva e il collegamento alla coda/inventario D1. Il
-primo meccanismo della timeline calendario è verificato in
-`testing/B1_CALENDAR_TIMELINE.md`. La vista `active_now` congelata al confine
-Sensor è verificata in `testing/B1_CALENDAR_SENSOR_VIEW.md`. Il fetch/parse
-asincrono da `calendar.get_events` è verificato in
-`testing/B1_HA_CALENDAR_PROVIDER.md`. La schedulazione per cambio/boundary e
-il probe con un calendario reale nel lab sono verificati in
-`testing/B1_CALENDAR_REFRESH_LIFECYCLE.md`; resta il collegamento alla
-generazione valida e al ciclo attivo con inventario completo.
+First sub-blocks: pure assessment of Sensor availability conditions
+(`testing/B1_SENSOR_ASSESSMENT.md`) and in-memory State/attribute/calendar reader
+(`testing/B1_HA_SENSOR_READER.md`). The bridge `testing/B1_SENSOR_ADMISSION.md` builds a
+`HouseFact` with the held source and generation; the probe in the HA V3 lab verified real State,
+`last_reported`, unit drift and facts. Remaining: the active calendar source and the connection to
+the D1 queue/inventory. The first mechanism of the calendar timeline is verified in
+`testing/B1_CALENDAR_TIMELINE.md`. The `active_now` view frozen at the Sensor boundary is verified
+in `testing/B1_CALENDAR_SENSOR_VIEW.md`. Asynchronous fetch/parse from `calendar.get_events` is
+verified in `testing/B1_HA_CALENDAR_PROVIDER.md`. Scheduling per change/boundary and the probe with
+a real calendar in the lab are verified in `testing/B1_CALENDAR_REFRESH_LIFECYCLE.md`; the
+connection to the valid generation and to the active cycle with a complete inventory remains.
 
-- **Dipende da:** M1; candidati Sensor/Room/Zone/Topology, senza attivarli.
-- **Motivo:** Layer 0/1 non può provare fresh intake con porte di test inventate.
-  Occorre un ingresso Layer 2 autentico prima del resto dei registry (Layer 2
-  §§3.1–3.3, 4; Layer 1 §§3–4).
-- **Risultato:** adapter per HA State/attribute/calendar e interpretazione
-  Sensor in `HouseFact`/`Provenance`, con unità, età, bounds, unavailable,
-  source-shape drift e diagnostica. La prova usa oggetti HA reali nel lab.
-- **Accettazione:** dati assenti, stantii, non numerici, fuori bounds o
-  incompatibili producono l'esito prescritto; lettura corrente HA non viene
-  spacciata per misura nuova del dispositivo; candidate config non diventa
-  attiva tramite il probe.
-- **Test necessari:** tabella sorgente/shape/validità; età e bounds ±epsilon;
-  MC/DC dei gate di disponibilità; proprietà di unità/provenienza; mutanti;
-  probe e scenario live nella sola istanza HA V3 isolata.
-- **Sblocca:** il percorso dati reale verso il runner, condizionato a un
-  manifest valido; rende misurabile il gap tra M1 e M2.
+- **Depends on:** M1; Sensor/Room/Zone/Topology candidates, without activating them.
+- **Reason:** Layer 0/1 cannot prove fresh intake with invented test ports. An authentic Layer 2
+  ingress is needed before the rest of the registries (Layer 2 §§3.1–3.3, 4; Layer 1 §§3–4).
+- **Result:** adapters for HA State/attribute/calendar and Sensor interpretation into
+  `HouseFact`/`Provenance`, with unit, age, bounds, unavailable, source-shape drift and diagnostics.
+  The proof uses real HA objects in the lab.
+- **Acceptance:** absent, stale, non-numeric, out-of-bounds or incompatible data produce the
+  prescribed outcome; a current HA read is not passed off as a new device measurement; candidate
+  configuration does not become active through the probe.
+- **Required tests:** source/shape/validity table; age and bounds ±epsilon; MC/DC of the
+  availability gates; unit/provenance properties; mutants; probe and live scenario only in the
+  isolated HA V3 instance.
+- **Unblocks:** the real data path to the runner, conditional on a valid manifest; makes the gap
+  between M1 and M2 measurable.
 
-**Milestone M2 (parziale):** Layer 0/1 e Layer 2 minimo elaborano input HA
-reali nel laboratorio, ma senza manifest attivo non dichiarano ciclo attivo,
-fresh intake completo o storico completo.
+**Milestone M2 (partial):** Layer 0/1 and minimal Layer 2 process real HA input in the lab, but
+without an active manifest they do not declare an active cycle, complete fresh intake or complete
+history.
 
-## Fase C — generazione composta valida prima dell'attivazione
+## Phase C — valid composed generation before activation
 
-### C1. Completare Layer 2 RegistryGeneration
+### C1. Complete the Layer 2 RegistryGeneration
 
-La composizione di un candidato unico per registri spaziali, Person,
-contesto dichiarato, Sensor, Fusion, Actuator e set Recovery è verificata in
-`testing/C1_REGISTRY_CANDIDATE.md`. Restano fingerprint semantici e manifest,
-indice cross-layer, commit atomico e attivazione nel lifecycle. Il controllo
-delle unità dei claim Formula segue CA4-153 (`668c43d`): contratto valore
-tipizzato e validator a quattro argomenti. Il tipo e i validator numerici puri
-sono verificati; derivazione DAG e integrazione nel registro restano C1.
-I fingerprint semantici di Person e Actuator sono ora esposti nei rispettivi
-inventari immutabili (`testing/C1_PERSON_ACTUATOR_FINGERPRINTS.md`); il
-confronto degli impatti tra generazioni resta da costruire.
-Il fingerprint semantico Fusion risolto è verificato in
+The composition of one candidate for spatial registries, Persons, declared context, Sensors,
+Fusions, Actuators and the Recovery set is verified in `testing/C1_REGISTRY_CANDIDATE.md`.
+Remaining: semantic fingerprints and manifest, cross-layer index, atomic commit and activation in
+the lifecycle. The unit check of Formula claims follows CA4-153 (`668c43d`): a typed value contract
+and a four-argument validator. The type and the pure numeric validators are verified; DAG
+derivation and registry integration remain in C1.
+The semantic fingerprints of Person and Actuator are now exposed in their immutable inventories
+(`testing/C1_PERSON_ACTUATOR_FINGERPRINTS.md`); the impact comparison between generations remains
+to be built.
+The resolved Fusion semantic fingerprint is verified in
 `testing/C1_FUSION_SEMANTIC_FINGERPRINT.md`.
-Il fingerprint semantico Sensor risolto è verificato in
-`testing/C1_SENSOR_SEMANTIC_FINGERPRINT.md`. Il confronto degli impatti,
-fingerprint completi della definizione e manifest composto restano aperti
-oltre il delta locale Layer 2.
-Il delta locale Layer 2 tra candidati, con chiusura transitiva del DAG e
-indirizzi di riscrittura/terminazione, è verificato in
-`testing/C1_LAYER2_IMPACT_DELTA.md`. Restano la classificazione cross-layer,
-la conferma amministrativa, il manifest e il cutover atomico.
-Le dichiarazioni `previous_cycle` e la selezione dei reset/retention Fusion
-sono preparate da un piano puro verificato in
-`testing/C1_LAYER2_CUTOVER_PLAN.md`; l'applicazione ai proprietari runtime,
-incluso il riarmo dei timer conservati, resta da implementare.
-Il ribinding puro dello stato Fusion non impattato alla nuova generazione
-è verificato in `testing/C1_FUSION_STABILITY_REBASE.md`; il timer deve ancora
-essere riarmato dal proprietario del ciclo al cutover.
-Il riarmo elapsed con scadenza invariata, rivalutazione immediata se già
-scaduta e settlement della scadenza non rappresentabile è verificato in
-`testing/C1_FUSION_CUTOVER_REARM.md`. Resta il collegamento al cutover
-atomico della generazione composta.
-L'applicazione seriale del piano ai timer/stati Fusion, con risultati
-immutabili da installare nel nuovo owner, è verificata in
-`testing/C1_FUSION_CUTOVER_APPLY.md`; mancano il manifest durevole e il
-passaggio degli owner tra cicli.
-Il nuovo proprietario Fusion installa una sola volta lo stato retained
-preparato, prima del primo ciclo e per la generazione composta corretta;
-prova in `testing/C1_FUSION_CUTOVER_INSTALL.md`. Resta il passaggio atomico
-del proprietario al confine del ciclo.
-Il fingerprint completo della definizione Layer 2, distinto dai fingerprint
-semantici, è verificato in `testing/C1_REGISTRY_DEFINITION_FINGERPRINT.md`.
-Il record durevole Layer 2 usa esattamente quei byte e il loro SHA-256;
-staging e roundtrip SQL sono verificati in
-`testing/C1_LAYER2_DURABLE_RECORD.md`. Mancano la decodifica reversibile,
-la composizione validata con Layer 3–6 e il cutover del manifest composto.
-Il reader dello storico verifica ora anche lo SHA-256 dei byte Layer 2 al
-riavvio; prova in `testing/C1_LAYER2_READ_DIGEST.md`.
-Il reader dell'envelope Layer 2 verifica tipo, campi e fingerprint risolti e
-restituisce due sezioni canoniche immutabili; prova in
-`testing/C1_LAYER2_ARCHIVE_ENVELOPE.md`. Restano la ricostruzione tipizzata
-e lo staging contro registrazioni core e snapshot HA freschi.
-Le dichiarazioni Room/Zone/ruoli/Opening sono ora ricostruite tipizzate e
-ristadiate contro uno snapshot HA fresco; prova in
-`testing/C1_SPATIAL_ARCHIVE_DECODE.md`. Restano gli altri registri Layer 2.
-Person, sorgenti calendario del contesto dichiarato e default guest sono ora
-ricostruiti tipizzati e ristadiati contro inventari HA freschi; prova in
-`testing/C1_CONTEXT_ARCHIVE_DECODE.md`.
-Le definizioni Actuator archiviate sono ora ricostruite tipizzate e
-ristadiate contro binding core e snapshot HA correnti; il set Recovery segue
-le tre policy previste. Prova in `testing/C1_ACTUATOR_ARCHIVE_DECODE.md`.
-La ricostruzione tipizzata di Sensor e Fusion è ora implementata in
-`decode_layer2_sensor_inventory.py`, `decode_layer2_fusion.py` e
-`restage_supported_layer2_archive.py`, con test dedicati in `tests/v3/storage`.
-Restano la composizione e l'attivazione della generazione completa cross-layer.
-Il record d'impatto canonico della composizione lega base, fingerprint dei
-cinque layer e cause ordinate; prova in
-`testing/C1_COMPOSED_IMPACT_RECORD.md`. Mancano la classificazione dei
-consumer cross-layer e la conferma/attivazione del manifest.
-La guardia pura della conferma controlla base attiva, fingerprint esaminato e
-integrità del preview; prova in
-`testing/C1_IMPACT_CONFIRMATION_GUARD.md`. La guardia resta da collegare al
-comando autenticato.
-La verifica del preview e della conferma è ora eseguita nella transazione
-SQLite del manifest, con retry identico senza scritture; prova in
-`testing/C1_CONFIRMED_COMPOSED_SQL.md`. Restano autenticazione del comando,
-validazione cross-layer e swap degli owner al confine del ciclo.
-Il comando composto passa ora nel writer host condiviso e rende il risultato
-solo dopo settlement abbinato; prova in
-`testing/C1_COMPOSED_WRITER_HANDOFF.md`.
+The resolved Sensor semantic fingerprint is verified in
+`testing/C1_SENSOR_SEMANTIC_FINGERPRINT.md`. The impact comparison, complete definition
+fingerprints and the composed manifest remain open beyond the local Layer 2 delta.
+The local Layer 2 delta between candidates, with transitive DAG closure and rewrite/termination
+addresses, is verified in `testing/C1_LAYER2_IMPACT_DELTA.md`. Remaining: cross-layer
+classification, administrative confirmation, the manifest and the atomic cutover.
+The `previous_cycle` declarations and the selection of Fusion resets/retention are prepared by a
+verified pure plan in `testing/C1_LAYER2_CUTOVER_PLAN.md`; applying it to the runtime owners,
+including re-arming the preserved timers, remains to be implemented.
+The pure rebinding of unaffected Fusion state to the new generation is verified in
+`testing/C1_FUSION_STABILITY_REBASE.md`; the timer still has to be re-armed by the cycle owner at
+the cutover.
+Elapsed re-arming with an unchanged deadline, immediate re-evaluation if already expired and
+settlement of an unrepresentable deadline is verified in `testing/C1_FUSION_CUTOVER_REARM.md`. The
+connection to the atomic cutover of the composed generation remains.
+Serial application of the plan to Fusion timers/states, with immutable results to install in the
+new owner, is verified in `testing/C1_FUSION_CUTOVER_APPLY.md`; the durable manifest and the
+handover of owners between cycles are missing.
+The new Fusion owner installs the prepared retained state once, before the first cycle and for the
+correct composed generation; proof in `testing/C1_FUSION_CUTOVER_INSTALL.md`. The atomic owner
+handover at the cycle boundary remains.
+The complete Layer 2 definition fingerprint, distinct from the semantic fingerprints, is verified
+in `testing/C1_REGISTRY_DEFINITION_FINGERPRINT.md`. The durable Layer 2 record uses exactly those
+bytes and their SHA-256; staging and SQL roundtrip are verified in
+`testing/C1_LAYER2_DURABLE_RECORD.md`. Missing: reversible decoding, the validated composition with
+Layers 3–6 and the cutover of the composed manifest.
+The history reader now also verifies the SHA-256 of the Layer 2 bytes at restart; proof in
+`testing/C1_LAYER2_READ_DIGEST.md`.
+The Layer 2 envelope reader verifies type, fields and resolved fingerprints and returns two
+immutable canonical sections; proof in `testing/C1_LAYER2_ARCHIVE_ENVELOPE.md`. Remaining: typed
+reconstruction and staging against core registrations and fresh HA snapshots.
+Room/Zone/role/Opening declarations are now rebuilt typed and restaged against a fresh HA
+snapshot; proof in `testing/C1_SPATIAL_ARCHIVE_DECODE.md`. The other Layer 2 registries remain.
+Persons, calendar sources of the declared context and guest defaults are now rebuilt typed and
+restaged against fresh HA inventories; proof in `testing/C1_CONTEXT_ARCHIVE_DECODE.md`.
+Archived Actuator definitions are now rebuilt typed and restaged against core bindings and current
+HA snapshots; the Recovery set follows the three expected policies. Proof in
+`testing/C1_ACTUATOR_ARCHIVE_DECODE.md`.
+Typed reconstruction of Sensors and Fusions is now implemented in
+`decode_layer2_sensor_inventory.py`, `decode_layer2_fusion.py` and
+`restage_supported_layer2_archive.py`, with dedicated tests in `tests/v3/storage`. The composition
+and activation of the complete cross-layer generation remain.
+The canonical impact record of the composition binds the base, the fingerprints of the five layers
+and the ordered causes; proof in `testing/C1_COMPOSED_IMPACT_RECORD.md`. Missing: the
+classification of cross-layer consumers and the confirmation/activation of the manifest.
+The pure confirmation guard checks the active base, the reviewed fingerprint and the integrity of
+the preview; proof in `testing/C1_IMPACT_CONFIRMATION_GUARD.md`. The guard remains to be connected
+to the authenticated command.
+The check of the preview and the confirmation now runs in the SQLite transaction of the manifest,
+with an identical retry without writes; proof in `testing/C1_CONFIRMED_COMPOSED_SQL.md`. Remaining:
+command authentication, cross-layer validation and the swap of owners at the cycle boundary.
+The composed command now goes through the shared writer host and returns its result only after the
+matched settlement; proof in `testing/C1_COMPOSED_WRITER_HANDOFF.md`.
 
-I produttori core derivati da `Person` ora generano un Sensor di evidenza per
-persona, la Fusion `presence.household` per i soli residenti tracciati e il
-claim senza regola nel caso zero tracciati; prova in
-`testing/C1_PERSON_PRODUCERS.md`. Restano l'emissione iniziale unavailable,
-i diagnostici HA e la composizione/attivazione completa della generazione.
-Il builder del fatto iniziale unavailable e del diagnostico interno, vincolato
-alla generazione attiva, è verificato in
-`testing/C1_INITIAL_UNAVAILABLE_PRESENCE.md`; resta la chiamata una sola volta
-dal lifecycle di attivazione, con ammissione e pubblicazione del diagnostico.
-La preparazione dei comandi di dichiarazione `household/declare` e
-`household/end` è verificata in `testing/C1_DECLARATION_COMMANDS.md`;
-il loro ingresso autenticato e l'uso del writer host restano da collegare.
-Lo storage SQLite append only delle dichiarazioni, con revisione atomica,
-retry esatto per `operation_id` e lettura dopo restart, è verificato in
-`testing/C1_DECLARATION_SQLITE.md`.
-Il handoff transazionale al writer host è verificato in
-`testing/C1_DECLARATION_WRITER.md`; resta il comando websocket autenticato
-e la pubblicazione verso il valutatore del ciclo.
+The core producers derived from `Person` now generate one evidence Sensor per person, the
+`presence.household` Fusion for tracked residents only, and the claim without a rule in the
+zero-tracked case; proof in `testing/C1_PERSON_PRODUCERS.md`. Remaining: the initial unavailable
+emission, the HA diagnostics and the complete composition/activation of the generation.
+The builder of the initial unavailable fact and of the internal diagnostic, bound to the active
+generation, is verified in `testing/C1_INITIAL_UNAVAILABLE_PRESENCE.md`; the one-time call from the
+activation lifecycle, with admission and publication of the diagnostic, remains.
+The preparation of the declaration commands `household/declare` and `household/end` is verified in
+`testing/C1_DECLARATION_COMMANDS.md`; their authenticated ingress and the use of the writer host
+remain to be connected.
+Append-only SQLite storage of declarations, with an atomic revision, exact retry per
+`operation_id` and read after restart, is verified in `testing/C1_DECLARATION_SQLITE.md`.
+The transactional handoff to the writer host is verified in `testing/C1_DECLARATION_WRITER.md`;
+the authenticated websocket command and the publication to the cycle evaluator remain.
 
-Primo sottoblocco Actuator candidato: endpoint/Opening/canale e identità
-Recovery congelate in `testing/C1_ACTUATOR_CANDIDATE.md`. Fusion, registro
-core dei binding, nomi effettivi cross-registry e composizione completa
-restano aperti.
-Il candidato Fusion non-formula valida claim, riferimenti, copertura e DAG
-in `testing/C1_FUSION_DEPENDENCY_CANDIDATE.md`; Formula e valutazione reale
-restano aperti.
-Le forme di stabilità e i riepiloghi cumulativi delle latenze sono verificati
-in `testing/C1_FUSION_STABILITY_PATHS.md`; il runtime dwell/grace resta aperto.
-Il catalogo Formula bootstrap-only e il confine JSON sono verificati in
-`testing/C1_FORMULA_REGISTRY_CORE.md`; il binding Formula con permessi
-`previous_cycle` e destinazione core è verificato in
-`testing/C1_FORMULA_FUSION_BINDING.md`. Formule core ed esecuzione restano aperte.
-Il confine comune di esecuzione Formula, inclusi floor di disponibilità,
-validazione del risultato e confidence, è verificato in
-`testing/C1_FORMULA_RESULT_BOUNDARY.md`; la valutazione Fusion integrata resta aperta.
-I quattro meccanismi generici hanno ora un valutatore puro per disponibilità,
-voti e confidence in `testing/C1_GENERIC_FUSION_EVALUATION.md`; emissione,
-stabilità e valutazione Formula integrata restano aperte.
-Il percorso sorgente Fusion ha un fingerprint stabile verificato in
-`testing/C1_FUSION_ROUTE_FINGERPRINT.md`; il fatto derivato non è ancora emesso.
-Le tre funzioni confidence sono ora centralizzate in Layer 1 e usate dai
-valutatori Formula/Fusion; correzione verificata in
-`testing/L1_CENTRAL_CONFIDENCE.md`.
-Il port analyzer con route variabile e guardia di generazione attiva è
-verificato in `testing/C1_VARIABLE_ROUTE_PRODUCER.md`; il composer C1 deve
-ancora legarlo ai claim Fusion autentici.
-L'assemblaggio di un singolo fatto Fusion da valutazione, route e port
-attivo è verificato in `testing/C1_FUSION_FACT_COMPOSITION.md`; dwell/grace,
-ciclo DAG e composer generazionale restano aperti.
-Il nucleo puro dwell/grace con token e scadenze è verificato in
-`testing/C1_FUSION_STABILITY_RUNTIME.md`; l'adapter `AtJob` e il ciclo DAG
-restano aperti.
-L'adapter elapsed `AtJob` è verificato in
-`testing/C1_FUSION_DEADLINE_ATJOB.md`; il callback deve ancora essere
-connesso al ricalcolo mirato del DAG.
-L'ordine di ricalcolo mirato per ciascuna regola Fusion è congelato nello
-staging in `testing/C1_FUSION_TARGETED_DAG_ORDER.md`; il callback deve ancora
-eseguire il ciclo e pubblicare gli esiti.
-L'ammissione dei fatti analyzer con route variabile condivide indice, ordine,
-deduplicazione e diagnostica del coordinatore dei fatti di stato; prova in
-`testing/C1_VARIABLE_ROUTE_ADMISSION.md`. Resta da collegare il ciclo Fusion.
-La risoluzione degli input Fusion conserva le posizioni configurate, usa la
-memoria del ciclo precedente solo per self-memory Formula e materializza
-assenze indisponibili solo per la valutazione; prova in
-`testing/C1_FUSION_INPUT_RESOLUTION.md`. Resta il binding dei port al ciclo.
-Le viste live sono ora collegate all'indice di stato e allo snapshot sigillato
-attraverso una chiave WHAT+WHERE validata; prova in
-`testing/C1_FUSION_LIVE_INPUT_VIEWS.md`. Resta il fallback del produttore
-autentico e l'esecuzione del callback sotto lease.
-Il fallback indisponibile di un input mancante usa ora il port Sensor o Fusion
-autentico della generazione attiva senza pubblicare un fatto; prova in
-`testing/C1_FUSION_UNAVAILABLE_FALLBACK.md`. Resta l'esecuzione del DAG.
-Un passo Fusion risolve gli input live, costruisce il candidato autentico e
-calcola dwell/grace contro l'ultimo output committato senza effetti; prova in
-`testing/C1_FUSION_RULE_STEP.md`. Resta l'applicazione seriale di timer,
-ammissione e forwarding nell'ordine DAG.
-Il settlement del deadline scarta lo stato pending se un nuovo arm non è
-rappresentabile, conservando il contatore token; prova in
-`testing/C1_FUSION_DEADLINE_SETTLEMENT.md`.
-Il proprietario seriale del ciclo Fusion esegue il DAG dopo la barriera di
-intake, pubblica e inoltra ogni antenato prima dei discendenti, e verifica
-generazione/token dei callback per il ricalcolo mirato da input freschi;
-prova in `testing/C1_FUSION_CYCLE_OWNER.md`. Resta da collegare il callback
-al lease esterno e comporre la generazione C1 completa.
-Il callback elapsed dispone ora di un ponte che apre e chiude il lease
-`Layer01CycleRunner`, sigilla i fatti finali dichiarati e abortisce sugli
-errori; prova in `testing/C1_FUSION_DEADLINE_CYCLE.md`. Restano il wiring
-dell'adapter HA e il composer C1.
-La configurazione JSON della Formula core `physical_evidence.weighted_evidence`
-è compilata in un tipo immutabile con indici, pesi e soglie validati; prova
-in `testing/C1_PHYSICAL_EVIDENCE_CONFIG.md`. Restano il binding dei profili
-Sensor, la valutazione e la registrazione core.
-La valutazione pura dell'evidenza fisica riduce i gruppi correlati, scarta
-i conflitti e calcola scorciatoia immediata, soglie e confidence categorica;
-prova in `testing/C1_PHYSICAL_EVIDENCE_COMPUTE.md`. Restano binding Sensor e
-registrazione nel catalogo core.
-Lo staging delle classificazioni `Person` con ruolo e link utente verifica
-gli ID contro snapshot dei registri HA e congela le mappe del candidato;
-prova in `testing/C1_PERSON_CANDIDATE.md`. Restano i produttori core derivati
-e l'inclusione nella generazione composta.
-Le sorgenti calendario dichiarate di §2.9 e i default delle stanze ospiti
-sono candidati immutabili con riferimenti HA/Room verificati e classifier
-separati per i due fatti; prova in `testing/C1_DECLARED_CONTEXT_CANDIDATE.md`.
-Restano la vista calendario congelata di Layer 0 e i due calcoli runtime.
-Le sorgenti dichiarate generano ora un `CalendarViewRequirement` per coppia
-categoria/calendario, con orizzonte fisso di un'ora o 14 giorni; prova in
-`testing/C1_DECLARED_CALENDAR_REQUIREMENTS.md`. Restano il collegamento
-alla cache e i due calcoli runtime.
-La vista calendario congelata cattura letture attive/future dal cache dopo
-il primo refresh per entità, conserva lo stato `failed` e calcola un
-fingerprint canonico; prova in `testing/C1_FROZEN_CALENDAR_VIEW.md`. Resta
-il collegamento al ciclo composto e i due calcoli runtime.
-Il runner ora espone la vista congelata solo sotto lease attivo e dopo la
-barriera di intake già catturata; prova in
-`testing/C1_CALENDAR_VIEW_CYCLE_LEASE.md`. Restano i calcoli dei due fatti
-dichiarati e l'inclusione nel ciclo composto.
-Il calcolo puro di `household.guest_stay` unisce finestre attive e
-dichiarazioni panel, conserva l'indisponibilità del calendario salvo una
-dichiarazione attiva e filtra le Room rimosse; prova in
-`testing/C1_GUEST_STAY_EVALUATION.md`. Restano persistenza/autorizzazione
-delle dichiarazioni e l'integrazione nel ciclo composto.
-Il calcolo puro di `household.planned_absence` unisce intervalli calendario
-e dichiarazioni attive, coalescendo sovrapposizioni/adiacenze e limitando
-l'estremo finale all'orizzonte di 14 giorni; prova in
-`testing/C1_PLANNED_ABSENCE_EVALUATION.md`. Resta l'integrazione nel ciclo
-e la persistenza/autorizzazione delle dichiarazioni.
+First Actuator candidate sub-block: endpoint/Opening/channel and Recovery identity frozen in
+`testing/C1_ACTUATOR_CANDIDATE.md`. Fusions, the core binding registry, cross-registry effective
+names and the complete composition remain open.
+The non-formula Fusion candidate validates claims, references, coverage and DAG in
+`testing/C1_FUSION_DEPENDENCY_CANDIDATE.md`; Formula and real evaluation remain open.
+Stability shapes and cumulative latency summaries are verified in
+`testing/C1_FUSION_STABILITY_PATHS.md`; the dwell/grace runtime remains open.
+The bootstrap-only Formula catalog and the JSON boundary are verified in
+`testing/C1_FORMULA_REGISTRY_CORE.md`; the Formula binding with `previous_cycle` permissions and
+core destination is verified in `testing/C1_FORMULA_FUSION_BINDING.md`. Core formulas and
+execution remain open.
+The common Formula execution boundary, including availability floors, result validation and
+confidence, is verified in `testing/C1_FORMULA_RESULT_BOUNDARY.md`; integrated Fusion evaluation
+remains open.
+The four generic mechanisms now have a pure evaluator for availability, votes and confidence in
+`testing/C1_GENERIC_FUSION_EVALUATION.md`; emission, stability and integrated Formula evaluation
+remain open.
+The Fusion source route has a stable fingerprint verified in
+`testing/C1_FUSION_ROUTE_FINGERPRINT.md`; the derived fact is not emitted yet.
+The three confidence functions are now centralized in Layer 1 and used by the Formula/Fusion
+evaluators; fix verified in `testing/L1_CENTRAL_CONFIDENCE.md`.
+The analyzer port with a variable route and an active-generation guard is verified in
+`testing/C1_VARIABLE_ROUTE_PRODUCER.md`; the C1 composer still has to bind it to the authentic
+Fusion claims.
+The assembly of one Fusion fact from evaluation, route and active port is verified in
+`testing/C1_FUSION_FACT_COMPOSITION.md`; dwell/grace, the DAG cycle and the generational composer
+remain open.
+The pure dwell/grace core with tokens and deadlines is verified in
+`testing/C1_FUSION_STABILITY_RUNTIME.md`; the `AtJob` adapter and the DAG cycle remain open.
+The elapsed `AtJob` adapter is verified in `testing/C1_FUSION_DEADLINE_ATJOB.md`; the callback
+still has to be connected to the targeted DAG recomputation.
+The targeted recomputation order for each Fusion rule is frozen at staging in
+`testing/C1_FUSION_TARGETED_DAG_ORDER.md`; the callback still has to run the cycle and publish the
+outcomes.
+Admission of analyzer facts with a variable route shares index, order, deduplication and
+diagnostics with the state fact coordinator; proof in `testing/C1_VARIABLE_ROUTE_ADMISSION.md`.
+The Fusion cycle remains to be connected.
+Fusion input resolution keeps the configured positions, uses previous-cycle memory only for
+Formula self-memory and materializes unavailable absences only for evaluation; proof in
+`testing/C1_FUSION_INPUT_RESOLUTION.md`. Binding the ports to the cycle remains.
+Live views are now connected to the state index and the sealed snapshot through a validated
+WHAT+WHERE key; proof in `testing/C1_FUSION_LIVE_INPUT_VIEWS.md`. Remaining: the authentic
+producer fallback and running the callback under lease.
+The unavailable fallback of a missing input now uses the authentic Sensor or Fusion port of the
+active generation without publishing a fact; proof in `testing/C1_FUSION_UNAVAILABLE_FALLBACK.md`.
+Running the DAG remains.
+A Fusion step resolves live inputs, builds the authentic candidate and computes dwell/grace
+against the last committed output without effects; proof in `testing/C1_FUSION_RULE_STEP.md`.
+Remaining: serial application of timers, admission and forwarding in DAG order.
+Deadline settlement discards the pending state if a new arm is not representable, keeping the
+token counter; proof in `testing/C1_FUSION_DEADLINE_SETTLEMENT.md`.
+The serial Fusion cycle owner runs the DAG after the intake barrier, publishes and forwards every
+ancestor before its descendants, and verifies generation/token of callbacks for targeted
+recomputation from fresh inputs; proof in `testing/C1_FUSION_CYCLE_OWNER.md`. Remaining: connecting
+the callback to the external lease and composing the complete C1 generation.
+The elapsed callback now has a bridge that opens and closes the `Layer01CycleRunner` lease, seals
+the declared final facts and aborts on errors; proof in `testing/C1_FUSION_DEADLINE_CYCLE.md`.
+Remaining: HA adapter wiring and the C1 composer.
+The JSON configuration of the core Formula `physical_evidence.weighted_evidence` is compiled into
+an immutable type with validated indexes, weights and thresholds; proof in
+`testing/C1_PHYSICAL_EVIDENCE_CONFIG.md`. Remaining: Sensor profile binding, evaluation and core
+registration.
+The pure physical evidence evaluation reduces correlated groups, discards conflicts and computes
+the immediate shortcut, thresholds and categorical confidence; proof in
+`testing/C1_PHYSICAL_EVIDENCE_COMPUTE.md`. Remaining: Sensor binding and registration in the core
+catalog.
+Staging of `Person` classifications with role and user link checks the IDs against HA registry
+snapshots and freezes the candidate maps; proof in `testing/C1_PERSON_CANDIDATE.md`. Remaining: the
+derived core producers and inclusion in the composed generation.
+The declared calendar sources of §2.9 and the guest room defaults are immutable candidates with
+verified HA/Room references and separate classifiers for the two facts; proof in
+`testing/C1_DECLARED_CONTEXT_CANDIDATE.md`. Remaining: the frozen Layer 0 calendar view and the two
+runtime computations.
+The declared sources now generate one `CalendarViewRequirement` per category/calendar pair, with a
+fixed horizon of one hour or 14 days; proof in `testing/C1_DECLARED_CALENDAR_REQUIREMENTS.md`.
+Remaining: the connection to the cache and the two runtime computations.
+The frozen calendar view captures active/future reads from the cache after the first refresh per
+entity, keeps the `failed` state and computes a canonical fingerprint; proof in
+`testing/C1_FROZEN_CALENDAR_VIEW.md`. Remaining: the connection to the composed cycle and the two
+runtime computations.
+The runner now exposes the frozen view only under an active lease and after the already captured
+intake barrier; proof in `testing/C1_CALENDAR_VIEW_CYCLE_LEASE.md`. Remaining: the computations of
+the two declared facts and inclusion in the composed cycle.
+The pure computation of `household.guest_stay` merges active windows and panel declarations, keeps
+calendar unavailability unless a declaration is active and filters removed Rooms; proof in
+`testing/C1_GUEST_STAY_EVALUATION.md`. Remaining: persistence/authorization of declarations and
+integration in the composed cycle.
+The pure computation of `household.planned_absence` merges calendar intervals and active
+declarations, coalescing overlaps/adjacencies and limiting the final end to the 14-day horizon;
+proof in `testing/C1_PLANNED_ABSENCE_EVALUATION.md`. Remaining: integration in the cycle and
+persistence/authorization of declarations.
 
-- **Dipende da:** B1 e candidati spaziali esistenti.
-- **Motivo:** un Sensor candidate non definisce tutti i produttori; Fusion e
-  Actuator e la validazione dei nomi effettivi sono ancora assenti (Layer 1
-  §§6–7; Layer 2 §§2.3–2.7, 3–6).
-- **Risultato:** staging immutabile di Room/Zone/Topology/Sensor/Fusion/Actuator,
-  DAG, formule, unicità, riferimenti e fingerprint semantici. I nomi Opening
-  effettivi usano i renderer/locale realmente distribuiti.
-- **Accettazione:** ogni produttore e canale è enumerabile e univoco; riferimenti
-  inesistenti, cicli, collisioni explicit/fallback e claim incompatibili sono
-  rifiutati. Nulla viene attivato dal solo staging.
-- **Test necessari:** matrici di tipi e dipendenze, cardinalità e limiti dei
-  nomi, MC/DC di validazione, proprietà DAG/unicità, mutanti su collisioni e
-  fingerprint; test con casi HA rappresentativi.
-- **Sblocca:** inventario autorevole per A1/A4 e dipendenze Layer 3–6.
+- **Depends on:** B1 and existing spatial candidates.
+- **Reason:** a Sensor candidate does not define all producers; Fusions, Actuators and the
+  validation of effective names are still missing (Layer 1 §§6–7; Layer 2 §§2.3–2.7, 3–6).
+- **Result:** immutable staging of Room/Zone/Topology/Sensor/Fusion/Actuator, DAG, formulas,
+  uniqueness, references and semantic fingerprints. Effective Opening names use the renderers and
+  locales actually shipped.
+- **Acceptance:** every producer and channel is enumerable and unique; non-existent references,
+  cycles, explicit/fallback collisions and incompatible claims are rejected. Nothing is activated by
+  staging alone.
+- **Required tests:** type and dependency matrices, name cardinality and bounds, MC/DC of
+  validation, DAG/uniqueness properties, mutants on collisions and fingerprints; tests with
+  representative HA cases.
+- **Unblocks:** an authoritative inventory for A1/A4 and the Layer 3–6 dependencies.
 
-### C2. Staging reale Layer 3–6 e impatto cross-layer
+### C2. Real Layer 3–6 staging and cross-layer impact
 
-> Superata come fase separata dal riordino P-16 (2026-10-28): ogni layer viene staged quando un passo I1–I4 lo consuma. I criteri sotto restano validi per quel lavoro.
+> Superseded as a separate phase by the P-16 reordering (2026-10-28): each layer is staged when an I1–I4 step consumes it. The criteria below remain valid for that work.
 
-- **Dipende da:** C1, contratti Layer 3–6 correnti.
-- **Motivo:** la specifica Layer 0 §4.7 richiede riferimenti validati per tutti
-  i layer della composizione, non segnaposto. Le interfacce L0 per outbox,
-  hold e recovery vanno verificate contro i rispettivi consumatori.
-- **Risultato:** definizioni e validatori reali per Learning, Semantic,
-  Action/Reaction e Notification; verifica riferimenti, dipendenze e impatto
-  delle modifiche in una candidata composta.
-- **Accettazione:** nessun layer richiesto è una definizione fittizia; ogni
-  riferimento risolve e ogni incompatibilità blocca lo staging; il candidato
-  resta distinto dall'attivo e da uno stato "complete" non dimostrato.
-- **Test necessari:** matrice modifiche compatibili/breaking e riferimenti;
-  limiti di cardinalità/tempi; MC/DC dei gate d'impatto; proprietà di
-  determinismo della validazione; mutanti sui riferimenti; suite V3 completa.
-- **Sblocca:** C3.
+- **Depends on:** C1, current Layer 3–6 contracts.
+- **Reason:** the Layer 0 §4.7 spec requires validated references for all layers of the
+  composition, not placeholders. The L0 interfaces for outbox, hold and recovery must be verified
+  against their consumers.
+- **Result:** real definitions and validators for Learning, Semantic, Action/Reaction and
+  Notification; check of references, dependencies and change impact in a composed candidate.
+- **Acceptance:** no required layer is a fictitious definition; every reference resolves and every
+  incompatibility blocks staging; the candidate stays distinct from the active one and from an
+  unproven "complete" state.
+- **Required tests:** compatible/breaking change and reference matrix; cardinality/time bounds;
+  MC/DC of the impact gates; determinism properties of validation; mutants on references; full V3
+  suite.
+- **Unblocks:** C3.
 
-### C3. Commit atomico e attivazione della generazione composta
+### C3. Atomic commit and activation of the composed generation
 
-- **Dipende da:** C1–C2, A4 e controllo actor/preview/confirmation.
-- **Motivo:** lo storage del manifest da solo non garantisce validazione
-  semantica, base CAS o swap al confine del ciclo (Layer 0 §4.7; Layer 2 §2.5).
-- **Risultato:** staging, preview d'impatto, actor autenticato, conferma del
-  fingerprint, CAS della base, transazione SQLite atomica e puntatore attivo
-  scambiato al cycle boundary; restart ricostruisce tutti i layer.
-- **Accettazione:** manifest attivo contiene soltanto definizioni reali e
-  validate; un fallimento lascia precedente generazione e pointer invariati;
-  nessun ciclo legge un mix di generazioni.
-- **Test necessari:** decision table autorizzazione/CAS/impact; confini
-  effective_at; MC/DC dei gate; proprietà di atomicità e idempotenza; mutanti
-  su pointer e receipt; crash/restart SQLite e prova sull'HA V3 isolato.
-- **Sblocca:** inventario attivo certificabile e milestone M3.
+- **Depends on:** C1–C2, A4 and actor/preview/confirmation control.
+- **Reason:** manifest storage alone does not guarantee semantic validation, base CAS or swap at
+  the cycle boundary (Layer 0 §4.7; Layer 2 §2.5).
+- **Result:** staging, impact preview, authenticated actor, fingerprint confirmation, base CAS,
+  atomic SQLite transaction and active pointer swapped at the cycle boundary; restart rebuilds all
+  layers.
+- **Acceptance:** the active manifest contains only real, validated definitions; a failure leaves
+  the previous generation and pointer unchanged; no cycle reads a mix of generations.
+- **Required tests:** authorization/CAS/impact decision table; effective_at boundaries; MC/DC of
+  the gates; atomicity and idempotence properties; mutants on pointer and receipt; SQLite
+  crash/restart and a test on the isolated HA V3.
+- **Unblocks:** a certifiable active inventory and milestone M3.
 
-**Milestone M3:** prima generazione composta Layer 2–6 valida e attiva.
-Questo è il prerequisito, non la prova, dell'intake HA completo.
+**Milestone M3:** first valid and active Layer 2–6 composed generation. This is the prerequisite,
+not the proof, of complete HA intake.
 
-## Fase D — completamento end to end e chiusura dei gap
+## Phase D — end-to-end completion and gap closure
 
-### D1. Ciclo attivo HA, intake completo e storico
+### D1. HA active cycle, complete intake and history
 
-- **Dipende da:** M3, A1–A4 e B1.
-- **Motivo:** solo il manifest attivo può determinare il set completo di
-  binding e produttori di ogni ciclo (Layer 0 §§4.1, 4.4, 4.6–4.7).
-- **Risultato:** lease della generazione, fresh read di tutti i binding attivi,
-  valutazione completa, accounting di fact/audit/loss, COMMIT e historical
-  assessment. La chiusura process/global è una transizione separata.
-- **Accettazione:** fonte mancante, drift, perdita, writer incerto o produttore
-  non contabilizzato impediscono la chiusura; fresh intake valido e ogni
-  obbligazione durabile possono chiudere il gap al confine previsto. Il reader
-  racconta la stessa copertura dopo restart.
-- **Test necessari:** istanza HA V3 isolata con manifest reale, state/
-  attribute/calendar, stall del writer, overflow, cambio generazione,
-  shutdown e hard kill prima/durante/dopo COMMIT; decision table dei motivi
-  di incompletezza, boundary temporali, MC/DC, proprietà di monotonia,
-  mutanti sull'autorità di intake. Raccogliere DB e log diagnostici del lab.
-- **Sblocca:** milestone M4, Layer 0/1 funzionanti con HA reale e una
-  generazione composta valida; solo qui il gap di processo può essere chiuso
-  se tutte le prove concrete sono soddisfatte.
+- **Depends on:** M3, A1–A4 and B1.
+- **Reason:** only the active manifest can determine the complete set of bindings and producers of
+  each cycle (Layer 0 §§4.1, 4.4, 4.6–4.7).
+- **Result:** generation lease, fresh read of all active bindings, complete evaluation,
+  fact/audit/loss accounting, COMMIT and historical assessment. Process/global closure is a
+  separate transition.
+- **Acceptance:** a missing source, drift, loss, uncertain writer or unaccounted producer prevents
+  closure; valid fresh intake and every durable obligation can close the gap at the expected
+  boundary. The reader reports the same coverage after restart.
+- **Required tests:** isolated HA V3 instance with a real manifest, state/attribute/calendar,
+  writer stall, overflow, generation change, shutdown and hard kill before/during/after COMMIT;
+  decision table of incompleteness reasons, time boundaries, MC/DC, monotonicity properties,
+  mutants on intake authority. Collect the lab DB and diagnostic logs.
+- **Unblocks:** milestone M4, Layer 0/1 working with real HA and a valid composed generation; only
+  here can the process gap be closed if all concrete proofs are satisfied.
 
-### D2. Obbligazioni Layer 0 trasversali e accettazione completa
+### D2. Cross-cutting Layer 0 obligations and complete acceptance
 
-- **Dipende da:** D1 e implementazioni reali Layer 5/6.
-- **Motivo:** outbox di notifiche, hold/divergence, Recovery/Checkpoint,
-  observer e health richiedono produttori e consumatori effettivi; non si
-  possono dichiarare completi con il solo percorso Sensor (Layer 0 §§4.5,
-  4.8, 5–10).
+- **Depends on:** D1 and real Layer 5/6 implementations.
+- **Reason:** notification outbox, hold/divergence, Recovery/Checkpoint, observers and health need
+  actual producers and consumers; they cannot be declared complete with the Sensor path alone
+  (Layer 0 §§4.5, 4.8, 5–10).
 - **Recovery confirmation (decision 2026-12-01):** wire the L0 §7.4.1 runtime in production
   (`compose_recovery_bootstrap`, recovery cycle, checkpoint, cutover, Layer-5
   `RecoveryProposalOutcome`) and, in the same slice, the Layer-6 kind
   `recovery.confirmation_request` (L6 §9.4) on the I8 infrastructure.
-- **Risultato:** integrazione dei contratti trasversali, restart/replay e
-  diagnostica; matrice di accettazione Layer 0/1 e Layer 2–6 aggiornata.
-- **Accettazione:** ogni contratto richiesto ha owner, scenario positivo e
-  negativo, prova di durabilità dove prescritta; eventuali decisioni CA4
-  aperte restano esplicite e bloccano solo il comportamento dipendente.
-- **Test necessari:** cinque tecniche su ogni nuovo comportamento; suite V3,
-  Ruff, mypy, format, diff, mutazioni mirate e scenari HA/restart richiesti.
-- **Sblocca:** una dichiarazione circoscritta e verificabile di conformità V3.
+- **Result:** integration of the cross-cutting contracts, restart/replay and diagnostics; updated
+  Layer 0/1 and Layer 2–6 acceptance matrix.
+- **Acceptance:** every required contract has an owner, a positive and a negative scenario, and a
+  durability proof where prescribed; any open CA4 decisions stay explicit and block only the
+  dependent behavior.
+- **Required tests:** the five techniques on every new behavior; V3 suite, Ruff, mypy, format,
+  diff, targeted mutations and the required HA/restart scenarios.
+- **Unblocks:** a bounded and verifiable statement of V3 conformance.
 
-## Prossime azioni eseguibili
+## Next executable actions
 
-> Superata dal riordino P-16 (2026-10-28): la prossima azione è I1, vedi la sezione in testa e `WORKING_CONTEXT.md`.
+> Superseded by the P-16 reordering (2026-10-28): the next action is I1, see the section at the top and `WORKING_CONTEXT.md`.
 
-1. **A1:** definire la matrice delle obbligazioni (state, event, audit,
-   continuity, empty cycle, producer missing), poi aggiungere una regressione
-   fallente e un'estensione piccola dell'owner. Conservare `inventory_complete`
-   come prova assente finché manca la generazione validata.
-2. **A2:** comporre perdita/baseline/receipt in SQLite, con in-flight overflow e
-   replay dopo COMMIT incerto. Nessun watermark prima del prefisso completo.
-3. **A3–A4:** reader storico e lifecycle/stop/crash Layer 0/1. Solo dopo questi
-   blocchi passare a B1, l'adapter HA reale minimo.
+1. **A1:** define the obligation matrix (state, event, audit, continuity, empty cycle, producer
+   missing), then add a failing regression and a small extension of the owner. Keep
+   `inventory_complete` as an absent proof while the validated generation is missing.
+2. **A2:** compose loss/baseline/receipt in SQLite, with in-flight overflow and replay after an
+   uncertain COMMIT. No watermark before the complete prefix.
+3. **A3–A4:** historical reader and Layer 0/1 lifecycle/stop/crash. Only after these blocks move to
+   B1, the minimal real HA adapter.
 
-Ogni azione si chiude separatamente con evidenze e commit DCO. Prima di
-implementare una nuova regola, ricontrollare HEAD/status del planning e la
-dependency closure del contratto interessato.
+Each action closes separately with evidence and a DCO commit. Before implementing a new rule,
+recheck the planning HEAD/status and the dependency closure of the affected contract.
