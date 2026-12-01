@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `2d9ac6cb`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `9e76fbb0`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -37,22 +37,20 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 N1 notification outbox, not started (2026-12-01)
+## Current slice — I8 N1 `system.health` through the outbox and the fallback, not started (2026-12-01)
 
-Planning HEAD `2d9ac6cb`; implementation base `f14a7211`. Production runs
-`36b58b1d`; `a05ea456` is not deployed. The developer approved the I8
-decomposition N1–N8, I8b for `reaction.follow_up`, proposals in I9 and
-recovery confirmation in D2 (`DEVELOPMENT_PLAN.md` § I8, § I8b, § D2).
-Spec digest: CA4-224 (L0 §4.5) — a notification pair (audit fact and
-`ready`) produced outside a cycle is admitted by the next cycle with a
-coordinator `AppendOrder`, enters buffer and queue, keeps `when` unless
-§3.5 raises it, and commits in the end-of-cycle batch with the
-`CycleCommitMarker`; with no manifest it waits for the first cycle after
-activation; when the batch fails or no manifest is active Layer 6 delivers
-once from memory and the committing batch records `ready` and `delivered`;
-overflow stage 2 discards the pair whole (§4.6). Precedent in code:
-`actuator.apply_outcome` and `cycle_event_operations_v1`. Open spec
-questions: none. Next: N1 Codex prompt with `v3-codex-prompt`.
+Planning HEAD `9e76fbb0`; implementation base `72aed4d9`. Production runs
+`36b58b1d`; `a05ea456` is not deployed. I8 was re-sliced (P-13): N1 is the
+vertical `system.health` slice (`DEVELOPMENT_PLAN.md` § I8). Spec digest:
+CA4-224 (L0 §4.5) — the next cycle admits a notification pair (audit fact
+and `ready`) with a coordinator `AppendOrder` and commits it in the
+end-of-cycle batch; with no manifest it waits; delivery before commit when
+the batch fails or no manifest is active, then `ready` and `delivered` in
+the committing batch. CA4-225 (L6 §7.4) — tag source is a JSON array of
+the listed fields; `system.health` uses `[]`. L6 §7.3 — the fallback
+`persistent_notification` has `notification_id` equal to the item tag and
+only the core text plus the panel link. Open spec questions: none. Next:
+hand the N1 Codex prompt to Codex.
 
 ## Previous slice — FIX-REEDIT-1 staged add schema form, complete (2026-11-28)
 
