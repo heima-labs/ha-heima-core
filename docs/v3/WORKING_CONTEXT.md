@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `9e76fbb0`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `edbaa17d`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -37,9 +37,9 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 N1 `system.health` through the outbox and the fallback, spec gap (2026-12-01)
+## Current slice — I8 N1 `system.health` through the outbox and the fallback, ready to restart (2026-12-01)
 
-Planning HEAD `9e76fbb0`; implementation base `bd4ecd9d`. Production runs
+Planning HEAD `edbaa17d`; implementation base `384e560a`. Production runs
 `36b58b1d`; `a05ea456` is not deployed. I8 was re-sliced (P-13): N1 is the
 vertical `system.health` slice (`DEVELOPMENT_PLAN.md` § I8). Spec digest:
 CA4-224 (L0 §4.5) — the next cycle admits a notification pair (audit fact
@@ -47,14 +47,14 @@ and `ready`) with a coordinator `AppendOrder` and commits it in the
 end-of-cycle batch; with no manifest it waits; delivery before commit when
 the batch fails or no manifest is active, then `ready` and `delivered` in
 the committing batch. CA4-225 (L6 §7.4) — tag source is a JSON array of
-the listed fields; `system.health` uses `[]`. L6 §7.3 — the fallback
-`persistent_notification` has `notification_id` equal to the item tag and
-only the core text plus the panel link. Spec gap: L6 §4.3 says an occurrence's
-closed fields map to scalar `context` entries, while the required
-`RuntimeHealthOccurrence.causes` field is a tuple of cause codes (L0 §10.1).
-Should `context` store `causes` as an array, split it into fixed scalar fields,
-or use another specified scalar encoding? No code was retained and no gates ran.
-Next: resolve the context shape in the planning spec, then restart N1.
+the listed fields; `system.health` uses `[]`. CA4-226 (L6 §4.3) — every
+occurrence field except those mapped to `where`/`when` becomes context
+entries; a collection field such as `causes` is one canonical JSON-text
+entry. L6 §7.3 — the fallback `persistent_notification` has
+`notification_id` equal to the item tag and only the core text plus the
+panel link. The `384e560a` spec gap is closed by CA4-226. Open spec
+questions: none. Next: restart N1 with the original prompt and the CA4-226
+addendum.
 
 ## Previous slice — FIX-REEDIT-1 staged add schema form, complete (2026-11-28)
 
