@@ -37,9 +37,9 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 N1 `system.health` through the outbox and the fallback, not started (2026-12-01)
+## Current slice — I8 N1 `system.health` through the outbox and the fallback, spec gap (2026-12-01)
 
-Planning HEAD `9e76fbb0`; implementation base `72aed4d9`. Production runs
+Planning HEAD `9e76fbb0`; implementation base `bd4ecd9d`. Production runs
 `36b58b1d`; `a05ea456` is not deployed. I8 was re-sliced (P-13): N1 is the
 vertical `system.health` slice (`DEVELOPMENT_PLAN.md` § I8). Spec digest:
 CA4-224 (L0 §4.5) — the next cycle admits a notification pair (audit fact
@@ -49,8 +49,12 @@ the batch fails or no manifest is active, then `ready` and `delivered` in
 the committing batch. CA4-225 (L6 §7.4) — tag source is a JSON array of
 the listed fields; `system.health` uses `[]`. L6 §7.3 — the fallback
 `persistent_notification` has `notification_id` equal to the item tag and
-only the core text plus the panel link. Open spec questions: none. Next:
-hand the N1 Codex prompt to Codex.
+only the core text plus the panel link. Spec gap: L6 §4.3 says an occurrence's
+closed fields map to scalar `context` entries, while the required
+`RuntimeHealthOccurrence.causes` field is a tuple of cause codes (L0 §10.1).
+Should `context` store `causes` as an array, split it into fixed scalar fields,
+or use another specified scalar encoding? No code was retained and no gates ran.
+Next: resolve the context shape in the planning spec, then restart N1.
 
 ## Previous slice — FIX-REEDIT-1 staged add schema form, complete (2026-11-28)
 
