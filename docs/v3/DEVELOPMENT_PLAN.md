@@ -601,8 +601,8 @@ Slice (al massimo cinque punti ciascuno; prompt Codex scritto all'avvio di ogni 
 1. **N1 — outbox ed evento operativo** (L0 §4.5, L1 §3.1): `OperationalEventValue`; store outbox;
    `ready` + fatto audit in una transazione; `delivered`/`retired` con retry esatto e conflitto;
    lettura dei `ready` al recovery; write kind in `persistence_write_failing`; `ready` conservato
-   oltre la retention. Accettazione: L0 §14 bullet outbox; L6 §14 "Each Initial-V3 kind".
-   **Bloccato** dalla domanda di spec sull'`AppendOrder` del fatto audit fuori ciclo (sotto).
+   oltre la retention; ammissione della coppia al ciclo successivo e consegna prima del commit
+   (CA4-224). Accettazione: L0 §14 bullet outbox e append path; L6 §14 "Each Initial-V3 kind".
 2. **N2 — generazione L6 e recipient** (L6 §5.1, §5.2, §10; L8 §6.2 oggetti `layer6`):
    `recipient` e `family_options` (house endpoint vuoti); staging §5.1 con validazione `notify.*`;
    audience `residents`, `administrators`, `consent_authorities`; impatto vuoto; form da
@@ -632,12 +632,11 @@ Slice (al massimo cinque punti ciascuno; prompt Codex scritto all'avvio di ogni 
 10. **Deploy** (autorizzazione richiesta). Accettazione di I8: health e consenso ricevuti a casa sul
     telefono, risposta di consenso dal telefono, nessun errore di runtime.
 
-**Domanda di spec aperta (blocca N1).** L0 §4.5 scrive il fatto audit con il record `ready` in una
-transazione propria, fuori dalla coda ordinata (§4.6: l'outbox non fa parte della coda); L0 §4.2
-assegna a ogni append un `AppendOrder(cycle_id, ordinal)` dal coordinatore di ciclo, e
-`cycle_facts_v1` ha chiave `(run_id, cycle_id, ordinal)`. Le occorrenze di I8 arrivano fuori ciclo
-(health anche senza manifest, consenso da comando). La spec non dice quale `AppendOrder` riceve il
-fatto né come entra in buffer breve, copertura e watermark. Da chiudere con una CA4 in planning.
+**Domanda di spec chiusa (CA4-224, planning `2d9ac6cb`).** La coppia fatto audit + `ready`
+prodotta fuori ciclo entra nel ciclo successivo (`AppendOrder` del coordinatore, buffer, coda) e si
+scrive nel suo batch di fine ciclo; senza manifest attende il primo ciclo dopo l'attivazione; se il
+batch fallisce o manca il manifest, consegna una volta dalla memoria e poi `ready` + `delivered`
+nel batch che la scrive (L0 §4.5, L6 §11).
 
 ### I8b. Follow-up del residente (dopo I8, decisione 2026-12-01)
 
@@ -664,6 +663,34 @@ effetto (seed = nessuna compensazione), quindi non si anticipano. Fino ad allora
 soglia di uscita manuale (770 lx). Da verificare all'inizio: lo stato dei canali è già pubblicato
 quando le Fusion si valutano nello stesso ciclo. Dopo I9b: CA4-223 (regolazione verso un setpoint di
 illuminamento, oggi `TODO` in planning), da specificare prima di qualunque codice.
+
+### I9c. `presence`, `occupied_without_residents` and `activity` claims in the active cycle (decision 2026-12-01)
+
+After I9b. Today the active cycle resolves only `room_occupancy` and `casa_occupancy`
+(`semantic_occupancy_cycle.py`); `presence`, `occupied_without_residents` and the four `activity`
+profiles exist only as staged definitions (validation, DAG, fingerprints).
+
+- **Spec:** Layer 4 §9.2 (`presence`, CA4-120; `occupied_without_residents`, CA4-122), §9.3
+  (`presence.departure/return` episodes), §9.4–§9.7 (`activity` kernel and the `cooking`,
+  `sleeping`, `relax`, `working` profiles), §6 (signal gateway); Layer 8 §10 (`Household presence`
+  and `Activity` entities), §5.5 (avatar, CA4-189).
+- **Order:** `presence` → `occupied_without_residents` → `presence` episodes → `activity` kernel
+  with the direct anchors (`cooking`: `appliance.cooking_heat_source_active.*`; `sleeping`:
+  `sleep.session_active`) → HA entities → avatar. The `presence`/`occupied_without_residents`
+  order is already fixed in the CA4-118–126 sequence below.
+- **Known limit:** `relax` and `working` accept only `indirect.semantic_assist.v1` (L4 §9.6–§9.7,
+  L3 §4.4 contracts `activity.<id>.indirect.v1`). Without the L3 learners that produce these
+  signals they publish only `available=False`, as the `positive_only` mode requires; the learners
+  are not in this slice.
+- **Clarify in planning before the avatar part:** L8 §5.5 selects the avatar from a *casa-scoped*
+  `activity.sleeping|working|relax` claim with value `True`, while L4 §9.5–§9.7 defines these
+  profiles as *room-scoped* with value `active`. Open a CA4 or a clarification; do not resolve it
+  in code.
+- **Lab acceptance:** departure/return of the last resident changes `presence` and its HA entity
+  and emits the episodes; a guest in the house with no resident home gives
+  `occupied_without_residents = True`; a cooktop turned on gives an active `activity.cooking` in
+  the kitchen; after a restart the entities are `unavailable` until the first committed value.
+- Spec and microtasks to be broken down at the start of the step, after a fresh spec check.
 
 ### I10 e successivi
 
