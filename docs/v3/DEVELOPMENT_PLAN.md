@@ -592,40 +592,46 @@ Out of I8, with the reason (developer decision 2026-12-01):
 - `recovery.confirmation_request`: the L0 §7.4.1 runtime is not wired in production
   (`compose_recovery_bootstrap` has no caller); the L6 kind comes with that wiring (D2).
 
-Slices (at most five points each; the Codex prompt is written at the start of each slice):
-1. **N1 — outbox and operational event** (L0 §4.5, L1 §3.1): `OperationalEventValue`; outbox
-   store; `ready` and audit fact in one transaction; `delivered`/`retired` with exact retry and
-   conflict; recovery read of `ready` records; write kind in `persistence_write_failing`; `ready`
-   kept beyond retention; next-cycle admission of the pair and delivery before commit (CA4-224).
-   Acceptance: L0 §14 outbox and append-path bullets; L6 §14 "Each Initial-V3 kind".
+Slices (at most five points each; the Codex prompt is written at the start of each slice).
+Re-sliced on 2026-12-01 (developer decision): a layer-by-layer N1 had no production consumer
+(P-13), so N1 is the first vertical slice with `system.health` as its consumer through the
+fallback channel (no Layer-6 generation means no recipients, L6 §5.3, §7.3).
+1. **N1 — `system.health` through the outbox and the fallback** (L1 §3.1; L0 §4.5 with CA4-224;
+   L6 §4.1–4.3, §7.3, §7.4, §11): (a) `OperationalEventValue`, the kind registry with the
+   `system.health` entry and its adapter; (b) outbox store and next-cycle admission of the pair
+   (`ready` in the end-of-cycle batch, exact retry and conflict, `ready` kept beyond retention);
+   (c) delivery before commit with no manifest or a failed batch, then `ready` and `delivered` in
+   the committing batch; (d) fallback `persistent_notification` with the fixed health tag, core
+   text from en/it translation keys and the `/heima/system/health` link, `delivered`
+   transition, rebuild of `ready` records at restart; (e) `HealthProjection` hands each
+   occurrence to the adapter (`causes_changed` audit only). Lab acceptance: an HA with no Heima
+   configuration shows the health fallback; the first commit sends `restored`, which replaces it;
+   history holds `error_opened` before `restored` with no second delivery.
 2. **N2 — L6 generation and recipients** (L6 §5.1, §5.2, §10; L8 §6.2 `layer6` objects):
    `recipient` and `family_options` (no house endpoints); §5.1 staging with `notify.*`
    validation; `residents`, `administrators` and `consent_authorities` audiences; empty impact;
    forms from `forms/schema`. Acceptance: L6 §14 CA4-118.
-3. **N3 — kind registry, adapters and templates** (L6 §4, §6.1, §7.4, §7.6, §8): descriptors
-   for `system.health` and `reaction.consent_request`; validation, fact, `notification_key`, tag;
-   bootstrap check of the family tables; en/it templates within 120/600 bytes.
-4. **N4a — delivery** (L6 §7.1, §7.2, §7.3 fallback, §7.8, §11): scheduler rebuilt from the
-   outbox; `notify.*` with tag, url, actions and priority; `persistent_notification` fallback
-   without content; `heima_notification` event; redelivery after restart.
+3. **N3 — `reaction.consent_request` kind and templates** (L6 §4, §6.1, §7.4, §7.6, §8): descriptor
+   and adapter; `notification_key` and tag; bootstrap check of the family tables; en/it
+   templates within 120/600 bytes for every kind and phase in scope.
+4. **N4a — delivery to recipients** (L6 §7.1, §7.2, §7.8, §11): scheduler over the outbox;
+   `notify.*` with tag, url, actions and priority per resolved audience; `heima_notification`
+   event; redelivery after restart.
 5. **N4b — retries, clearing, retirement** (L6 §7.3, §7.4, §7.5): retries at 30 s / 2 min /
    10 min with `AtJob`; fallback after the last retry; a failed fallback stays `ready`;
    `clear_notification`; retirement counters.
 6. **N5 — quiet hours** (L6 §6.2; L2 §3 casa `quiet_hours.active` producer): registration of the
    boolean producer; subscription; hold and release; silenced families; CA4-77 exemption; wait for
    the initial value after restart.
-7. **N6 — health** (L6 §11 CA4-109): consumer of the tracker occurrence; delivery from memory with
-   failing writes; fallback with no manifest; `causes_changed` audit only. Acceptance: L6 §14
-   `system.health` bullet.
-8. **N7 — consent end to end** (L5 §6.0, L0 §5.1.3, L6 §7.7, §9.3): process `ResponseIngress`
+7. **N7 — consent end to end** (L5 §6.0, L0 §5.1.3, L6 §7.7, §9.3): process `ResponseIngress`
    with an HA authentication port; declaration on `opened`, withdrawal on `closed`, `reissued` at
    restart; `mobile_app_notification_action` listener to the ingress; `grant`/`decline` with the
    same authority rule as the panel command.
-9. **N8 — L8 surfaces** (L8 §5, §5.1; L6 §12): addresses `/heima/todo/request/<id>` and
+8. **N8 — L8 surfaces** (L8 §5, §5.1; L6 §12): addresses `/heima/todo/request/<id>` and
    `/heima/system/health`; todo items with `response_request_id`; admin Notifications section with
    recipients and family options; warning for an unreachable audience.
-10. **Deployment** (authorization required). I8 acceptance: health and consent received on the
-    phone at home, consent answered from the phone, no runtime errors.
+9. **Deployment** (authorization required). I8 acceptance: health and consent received on the
+   phone at home, consent answered from the phone, no runtime errors.
 
 **Spec question closed (CA4-224, planning `2d9ac6cb`).** A pair of audit fact and `ready` produced
 outside a cycle is admitted by the next cycle (coordinator `AppendOrder`, buffer, queue) and
