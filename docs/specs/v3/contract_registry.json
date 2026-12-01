@@ -835,6 +835,36 @@
       "depends_on": ["L2-ROOM-REGISTRY", "L2-PHYSICAL-EVIDENCE-FORMULA", "L2-FUSION-STABILITY", "L2-FORMULA-SELF-MEMORY"]
     },
     {
+      "id": "L1-SHAPE-BOUNDARY",
+      "owner": "docs/specs/v3/layer1_substrate_spec.md",
+      "heading": "2.2 Persistent assertions versus application contracts",
+      "depends_on": []
+    },
+    {
+      "id": "L2-FORMULA-REGISTRY",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "5.3 The formula registry",
+      "depends_on": ["L2-FORMULA-SELF-MEMORY", "L0-CHANNEL-STATE", "L3-EGRESS-ARTIFACT-ADOPTION"]
+    },
+    {
+      "id": "L2-LIGHT-COMPENSATION-FORMULA",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "Light compensation (CA4-222)",
+      "depends_on": ["L2-FORMULA-REGISTRY", "L2-ACTUATOR-CHANNEL", "L3-ENVIRONMENTAL-ANCHOR"]
+    },
+    {
+      "id": "L2-LIGHT-COMPENSATION",
+      "owner": "docs/specs/v3/layer2_registries_spec.md",
+      "heading": "2.6.3 Core-generated light compensation (CA4-222)",
+      "depends_on": ["L2-ROOM-REGISTRY", "L2-ACTUATOR-CHANNEL", "L2-LIGHT-COMPENSATION-FORMULA", "L3-DERIVED-INSTANCES"]
+    },
+    {
+      "id": "L3-ENVIRONMENTAL-BINDINGS",
+      "owner": "docs/specs/v3/layer3_learning_spec.md",
+      "heading": "4.8.2 Environmental input bindings",
+      "depends_on": ["L3-ENVIRONMENTAL-ANCHOR", "L1-LOCATION"]
+    },
+    {
       "id": "L2-FORMULA-SELF-MEMORY",
       "owner": "docs/specs/v3/layer2_registries_spec.md",
       "heading": "5.8 Temporal self-memory in `FormulaStrategy`",
@@ -3217,6 +3247,17 @@
       "review": "docs/specs/v3/reviews/CA4-221.md",
       "contracts": ["L2-ENVIRONMENTAL-DISCOVERY", "L8-FORM-PRESENTATION"],
       "design_constraints": ["V3-GENERIC-MECHANISMS"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-222",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-222.md",
+      "contracts": ["L1-SHAPE-BOUNDARY", "L2-FORMULA-REGISTRY", "L2-LIGHT-COMPENSATION-FORMULA", "L2-LIGHT-COMPENSATION", "L2-FUSION-STABILITY", "L3-ENVIRONMENTAL-OUTPUT", "L3-ENVIRONMENTAL-ANCHOR", "L3-ENVIRONMENTAL-BINDINGS", "L3-DERIVED-INSTANCES", "L3-EGRESS-ARTIFACT-ADOPTION", "L5-REACTION-GUARDS", "L8-FORM-PRESENTATION", "L0-WINDOW"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH", "V3-CLEAN-START"],
       "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
       "evidence": "textual_contract_and_scenario_review",
       "runtime_test": "not_run_v3_not_implemented"

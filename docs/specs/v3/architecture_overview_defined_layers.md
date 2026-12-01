@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-221 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-222 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -37,7 +37,9 @@ requirement sources to Layer 2 §3.4 and needs no map change;
 CA4-220 limits Actuator suggestions to `auto` rows and non-group entities in Layer 2 §6.1 and
 adds the group overlap statement to Layer 8 §6.6 and needs no map change;
 CA4-221 adds the suggested Room of environmental candidates to Layer 2 §3.4 and the outdoor
-label of `casa` in environmental Sensor forms to Layer 8 §6.6 and needs no map change).
+label of `casa` in environmental Sensor forms to Layer 8 §6.6 and needs no map change;
+CA4-222 adds the core-generated light compensation to the Layer 2 key types, the Layer 3 → 2
+serving boundary and the Layer-2 serving-role output of Layer 3).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -158,6 +160,7 @@ the cycle path is the preparation of a qualifying `reaction.follow_up` intent (L
 | 3 → 0 | Declared history requirements; bounded history reads | Hot-path disk reads; training on truncated required history |
 | 3 → 4 | One authorized typed `InferenceSignal` | Signal as a fact, generic event bus, direct action |
 | 3 → 5 | Typed `LearningProposalCandidate` | Approval, configuration change or command by Layer 3 |
+| 3 → 2 | An adopted artifact served to one declared Fusion serving role (CA4-222) | Fact, cycle signal, unadopted revision, configuration change by Layer 3 |
 | 5 → HA | Ordered one-endpoint `ApplyStep`s | Multi-entity command graphs, arbitrary service payloads |
 | 3/4/5 → 6 | Typed availability occurrences; staged publication declarations | Rendering, direct notification, `automation.availability` persistence |
 | 5/0 → 6 | Typed follow-up, advisory, action-notice, review, consent, recovery and health occurrences | Pre-rendered text; lower-layer append of a Layer-6 event fact |
@@ -377,7 +380,8 @@ and 8 KiB; invalid value rejects, invalid evidence is dropped with a diagnostic 
 - `Room` registry (floor, enclosure; area link is metadata) [L2-ROOM-REGISTRY]; the core-generated
   room occupancy rule over the Room's evidence Sensors [L2-ROOM-OCCUPANCY], which continues its
   value through unavailable or sub-threshold evidence; evidence Sensor health diagnostics
-  [L2-EVIDENCE-HEALTH]; presentation names
+  [L2-EVIDENCE-HEALTH]; the core-generated light compensation per lux Sensor of a Room with
+  lights, any enclosure [L2-LIGHT-COMPENSATION, L2-LIGHT-COMPENSATION-FORMULA]; presentation names
   outside fingerprints [L2-PRESENTATION-NAMES] (L2 §2.6–§2.7).
 - `Person` (resident or guest, HA user link) [L2-PERSONS]; per-person evidence and the
   `presence.household` fusion [L2-HOUSEHOLD-PRESENCE]; the core-generated casa occupancy rule over
@@ -465,6 +469,7 @@ L3-REACTION-HANDOFF, L3-EGRESS-ARTIFACT-ADOPTION]:
 | `DiagnosticFinding`, `ShadowProposalPreview` | Administrator diagnostics | Never a fact, command or notification |
 | `InferenceSignal` (`indirect.semantic_assist.v1` only) | One authorized Layer-4 resolver | Transient, expiring, positive evidence only |
 | `LearningProposalCandidate` | Layer 5 | Evidence for review; Layer 5 validates independently |
+| Adopted serving artifact (CA4-222) | One Layer-2 Fusion serving role | Immutable parameters; the rule's seed when absent or ineligible |
 | `AvailabilitySuppressionOccurrence` | Layer 6 tracker | Typed transition only |
 
 **Invariants.** Off the hot path except bounded signal serving; never trains on truncated or
