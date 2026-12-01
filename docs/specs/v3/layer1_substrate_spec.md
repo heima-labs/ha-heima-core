@@ -88,6 +88,7 @@ The following boundary avoids using one generic record for different lifecycle a
 | Sensor/fused/semantic state or durable operational occurrence | Layer 1 shape, persisted by Layer 0 | Yes | An assertion about the house or an auditable occurrence. |
 | `ResultEnvelope` / model artifact | Layer 3 result and artifact lifecycle | No | Versioned analytical output and the evidence that produced it. |
 | `InferenceSignal` | Layer 3 -> one authorized Layer 4 consumer, transient | No | Bounded current input for a `SemanticResolver`; it may be absent/expire without changing house history. |
+| Adopted serving artifact | Layer 3 artifact, adopted for one declared Layer-2 serving role (CA4-222) | No | Immutable learned parameters a `FusionRule` reads as serving data, never as a fact or a cycle signal; absent or ineligible, the rule uses its staged seed. |
 | `LearningProposalCandidate` | Layer 3 -> Layer 5, transient | No | Candidate evidence awaiting Layer-5 validation, not an approved configuration or house assertion. |
 | `ReactionProposal` | Layer 5 review workflow, persisted by its own contract | No | Review/configuration state with approval and lifecycle semantics. |
 | `HeimaEvent` | Operational delivery envelope | No | Delivery payload; its durable audit representation is the separate event `HouseFact` in §3.1. |
