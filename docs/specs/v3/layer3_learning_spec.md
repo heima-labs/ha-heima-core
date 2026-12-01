@@ -51,7 +51,9 @@ decisions.
   `LearningProposalCandidate` retain their typed Layer-3 lifecycle; they are never inserted into
   Layer 0 fact history merely because they carry evidence about the house. A later authorized `SemanticResolver`
   may resolve a signal into its own declared `HouseFact`, while Layer 5 may create its own workflow
-  record and audit events under its separate contract.
+  record and audit events under its separate contract. An adopted artifact may also be served, as
+  immutable parameters, to one declared Layer-2 serving role (§4.9, CA4-222); it stays an
+  artifact, not a fact or a signal.
 - **No V2 model migration.** V3 learners start without V2 snapshot history, models, approvals, or
   derived state. Their first usable model is built from V3 facts after their warm-up requirements are
   met.
@@ -243,7 +245,8 @@ is fixed per generation, and a commit that adds or removes one carries the ordin
 |---|---|---|
 | `RoomOccupancySurvivalModel` (§4.4.1) | each Room with an `occupancy.physical` producer | one, profile `return_delay` (variant `return_delay`) |
 | `ActuationRoutinePatternModel-v1` (§4.4.3) | each Room with an `occupancy.physical` producer and at least one Actuator channel in that Room that `routine.actuation_bundle` version `"1"` admits | two, descriptor `routine.actuation_bundle` `"1"`, `relation_profile` `routine_actuation_bundle@1`, trigger `room_occupancy@<room>: absent -> present` (variant `entry`) and `present -> absent` (variant `exit`) |
-| `EnvironmentalEpisodeLearner` (§4.8) | each Room and profile whose evidence facet's required slots resolve to one compatible producer each | one per such profile (variant = profile id); none in Initial V3, because the channel catalog has no fan or cover row (Layer 2 §6.1) |
+| `EnvironmentalEpisodeLearner` (§4.8), every profile except `light_contribution` | each Room and profile whose evidence facet's required slots resolve to one compatible producer each | one per such profile (variant = profile id); none in Initial V3, because the channel catalog has no fan or cover row (Layer 2 §6.1) |
+| `EnvironmentalEpisodeLearner`, profile `light_contribution` (§4.8, CA4-222) | each lux Sensor that qualifies for a Layer-2 light compensation (Layer 2 §2.6.3) | one per Sensor, scope key `<room_id>.<sensor_id>` (variant `light_contribution`), `lit_room_illuminance` bound to that Sensor and `observed_actuator_channel_state` to every qualifying light channel of the Room; several lux Sensors in one Room are not ambiguous, because each instance's scope names its Sensor |
 
 Every other core type has no derivation rule in Initial V3. `stay_duration` is not derived: it
 has no operational consumer. A derived instance's context bindings are the blueprint's declared
@@ -1984,9 +1987,10 @@ legal physical transition, observation slots, outcome shape and horizons, confou
 metrics, and shadow requirement; its policy facet declares the permitted Layer-5 descriptors and
 policy meaning. Layer 3 never registers, edits, or interprets the policy facet.
 `thermal_shading`, `solar_shading`, `thermal_exchange`, `air_quality_exchange`,
-`hygrometric_exchange`, `humidity_extraction`, and the
+`hygrometric_exchange`, `humidity_extraction`, `light_contribution` (CA4-222) and the
 evidence-gated `hvac_thermal_response` are Initial-V3 profiles of that one learner, not distinct
-learner kinds. The latter is registered from the start but cannot produce an operational candidate
+learner kinds. `light_contribution` has an empty policy facet: it permits no Layer-5 descriptor,
+and its only operational consumer is a Layer-2 serving role (§4.9; Layer 2 §2.6.3). The latter is registered from the start but cannot produce an operational candidate
 until its stricter profile evidence and Layer-5 staged-prerequisite gates pass. Each Initial-V3 profile
 is registered as `RelationProfileRef(profile_id=<named profile>, version="1")`.
 Layer 1 `Topology` is structural prior knowledge: it identifies rooms and their enclosure, exterior
@@ -2430,6 +2434,21 @@ downward step, a jump of more than one level) is excluded. Its outcome is the ro
 change at the calibrated horizons; each class's reference cohort is stable-state windows with the
 fan at the class's pre-state level. `terminate` is learned as diagnostic evidence only. Recording or
 estimating a level edge does not itself authorize a level policy.
+The `light_contribution` profile (CA4-222) measures how much a Room's lights add to one lux
+reading. Its anchor is an observed edge whose `changed_facets` include `power` or `brightness` on a
+`channel_kind="light"` channel of the subject Room. Edges of the Room's other light channels inside
+the profile's exclusion window join the same episode; any other relevant transition, including a
+cover or opening change, stays a confounder. Its `transition_class_id` is the direction (`on`:
+every changed channel from off to on; `off`: every changed channel from on to off; any other mix
+is excluded), the set of changed channels, and each one's brightness band when its contract has a
+`brightness` facet (bands declared by the profile; an on/off channel has one band). Its outcome
+is the lux reading's change at two horizons, nominally 1 min and 5 min, whose exact values the
+profile's frozen calibration fixes; the outcome is the state value at the horizon, so an earlier
+reading reported before the lights took effect is superseded. Its reference cohort is stable
+windows of the same Room with the same lit set and no light edge. `seasonality_mode` is `none`.
+The estimator is `StratifiedResponseModel`, so daylight drift and sensor noise enter the
+reference cohort rather than the estimate; a set never observed has no cell.
+
 Its named, typed feature bindings describe only the context at or before that transition: the selected
 profile's measurements, topology, solar/weather conditions, presence where declared, and all relevant
 observed device states. Its named outcome bindings describe measurements strictly after the anchor at
@@ -2479,7 +2498,11 @@ The initial core-owned slots are `room_temperature`, `outdoor_temperature`, `roo
 `indoor_humidity`, `outdoor_humidity`, `indoor_humidity_ratio`, `outdoor_humidity_ratio`,
 `room_illuminance`, `solar_irradiance`, `incident_solar_exposure`, `outdoor_air_quality`,
 `observed_opening_state`, `observed_cover_position`, `actual_hvac_action`, `observed_hvac_mode`,
-`observed_hvac_target`, `hvac_delivered_power`, and `observed_actuator_channel_state`. A registered family may require only the slots
+`observed_hvac_target`, `hvac_delivered_power`, `observed_actuator_channel_state`, and
+`lit_room_illuminance` (CA4-222). `lit_room_illuminance` binds one numeric `lx` Sensor at a Room
+of any `enclosure`: it describes the light where Heima's lights shine, not the thermal envelope,
+so the interior-only rule of the indoor slots above does not apply to it; a `casa` Sensor never
+binds it. A registered family may require only the slots
 its `relation_profile` permits. `observed_hvac_target` and `hvac_delivered_power` are optional
 installation capabilities, never values read from an HA attribute by a learner.
 
@@ -2837,8 +2860,8 @@ warm-up or infer a year-round behavior from one short period. New evidence can y
 artifact continuously, but it never expands a configured Reaction's authority or bypasses its current
 guard profile.
 
-Only an operational egress (`InferenceSignal` or an action-bearing Reaction)
-requires artifact adoption. A validated `DiagnosticFinding` is a bounded
+Only an operational egress (`InferenceSignal`, an action-bearing Reaction, or
+a Layer-2 serving role, CA4-222) requires artifact adoption. A validated `DiagnosticFinding` is a bounded
 administrator-only observation: its current publication/withdrawal rules in
 §6.1.1 apply without an adoption mode, proposal, or operational permission.
 If one model also has an operational egress, non-adoption suppresses that
@@ -2921,11 +2944,39 @@ bounded expiry and Layer-4 validation; an adoption transition cannot extend
 one. The transition itself is permission history, not an `InferenceSignal`,
 `HouseFact`, or notification.
 
+**Layer-2 serving roles (CA4-222).** A Layer-2 formula's serving role
+(Layer 2 §5.3 "Serving roles") is the third operational consumer. Layer 3
+owns its chain, one per exact `(fusion_id, role_id, learning_instance_id,
+definition_fingerprint)`, with the `SignalArtifactAdoptionTransition`
+fields except `signal_type`/`contract_id`, replaced by `fusion_id` and
+`role_id`, and the same commit, head, idempotency and crash rules. The
+initial adoption is an authenticated administrator decision on a
+currently eligible artifact that passed the profile's frozen calibration
+and quality gates; it selects the mode and, for a role with configuration
+bounds, commits in the same transaction the `replace` of the rule that sets
+them. A later `pinned` revision requires a new exact administrator
+decision. A `bounded_adaptive` revision may append under the closed system
+actor only when the core predicate proves an unchanged definition, result
+schema, subject, bound channel set and horizons, and every cell within the
+rule's approved bounds; cells new to the artifact over the same channel set
+are within scope. For `light_compensation` the bounds are
+`[0, ceiling_lx]`, and the initial adoption prefills `ceiling_lx` with the
+highest upper uncertainty bound among the artifact's cells, editable before
+it commits. A revision with a cell outside the bounds is not adopted: the
+current adopted revision keeps serving while it is eligible, and Layer 8
+offers a revision-specific review. It is not clamped, because a clamped
+contribution from a faulty or moved Sensor would silently serve a wrong
+value; a calibrated `LearnedWindow` dwell in a `Stability` (Layer 2 §7)
+uses the same chain and, being bounded by construction, is clamped into
+`[minimum, maximum]` instead (Layer 0 §3.2). A changed channel set or
+definition starts a new chain under ordinary administrator review.
+
 | Egress | `pinned` revision | `bounded_adaptive` revision |
 | --- | --- | --- |
 | `DiagnosticFinding` | Mode does not apply; validate and publish the current bounded finding. | Mode does not apply; same current-finding path. |
 | `InferenceSignal` | Authenticated Layer-3 administrative transition for the exact artifact and registered consumer. | Core-validated compatible Layer-3 transition for that consumer; otherwise no signal from the new revision. |
 | Action-bearing Reaction | Revision-specific Layer-5 `ReactionArtifactAdoptionProposal` and `review_proposal`. | Core-validated compatible Layer-5 adoption transition for the same generation and role; otherwise the old serving decision/fallback remains. |
+| Layer-2 serving role | Authenticated Layer-3 administrative transition for the exact artifact, rule and role. | Core-validated compatible Layer-3 transition within the rule's approved bounds; otherwise the current adopted revision or the staged seed remains. |
 
 Every operational row still checks the artifact's current eligibility at
 use time. Adoption never overrides a stale, withdrawn or incompatible
@@ -4917,6 +4968,16 @@ only by [Layer 5](layer5_action_reactions_spec.md); they are not unresolved Laye
   then through its reviewed proposal.
 - A learning result can affect an operational semantic claim only through an explicitly listed bounded live
   exception or after Layer-5 admin review.
+- `light_contribution` (CA4-222): a kitchen whose two lights are switched by one bundle 1 s
+  apart yields one `on` episode for the set of both, not two confounded episodes; a cover edge in
+  the exclusion window rejects the episode; a reading reported 0.3 s after the edge and before the
+  light took effect is superseded by the state value at the horizon; daylight rising during the
+  horizon enters the stable reference cohort. Two lux Sensors in one Room derive two instances; a
+  terrace lux Sensor binds `lit_room_illuminance`; a `casa` Sensor binds neither slot.
+- A Layer-2 serving role (CA4-222) serves nothing before its initial administrator adoption; a
+  `bounded_adaptive` revision with a new cell over the same channels is adopted by the system
+  actor; a revision with one cell above `ceiling_lx` is not adopted, the previous revision keeps
+  serving and a review is offered; an ineligible adopted revision makes the rule use its seed.
 
 ## Related documents (background only, not required reading)
 
