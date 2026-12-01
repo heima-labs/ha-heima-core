@@ -75,6 +75,7 @@ from .monotonic_timer import AsyncioMonotonicTimer
 from .sensor_admission import HASensorAdmission
 from .sensor_reader import HASensorReader
 from .startup import HAStartupRuntime
+from .system_health_notifications import HASystemHealthNotifications
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -94,10 +95,13 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         preview: ChangeSetPreview,
         *,
         control: HAControlContextIngress,
+        notifications: HASystemHealthNotifications | None = None,
     ) -> None:
         # The process-scoped ingress outlives this active-cycle owner.
         self._hass = hass
         self._control = control
+        self._health_notifications = notifications
+        self._notification_pairs = notifications
         self._actuator_entities = {
             actuator.actuator_id: actuator.entity_id
             for actuator in preview.registry.actuators.actuators
@@ -432,7 +436,16 @@ class HAActiveCycle(ActiveCycleExecutionOwner):
         """Admit staged Actuator and Sensor observations before the input barrier."""
         async with self._write_lock:
             await self._control.resolve_actors(self._hass, self._preview.registry.persons)
+            if (
+                self._health_notifications is not None
+                and self._pending_write is not None
+                and self._health_notifications.memory_delivery_active
+            ):
+                return
             await self._run_once_locked(deadline=deadline)
+            if self._health_notifications is not None:
+                if self._batch_retry_failed:
+                    self._health_notifications.deliver_uncommitted()
         self._publish_health_diagnostics()
 
     def _publish_health_diagnostics(self) -> None:

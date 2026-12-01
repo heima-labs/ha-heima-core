@@ -5,7 +5,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-11-28
+## Verified state — 2026-12-01
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -33,28 +33,37 @@ HEAD changes.
   the snapshot and read adapters. Regression tests failed before the fix and
   passed after it; full gate: 5,958 passed, one skipped.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
-  `docs/assets/heima-avatar-kit/`; they are not part of PRQ-2.
+  `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 N1 `system.health` through the outbox and the fallback, ready to restart (2026-12-01)
+## Current slice — I8 N1 `system.health` notification outbox (2026-12-01)
 
-Planning HEAD `edbaa17d`; implementation base `384e560a`. Production runs
-`36b58b1d`; `a05ea456` is not deployed. I8 was re-sliced (P-13): N1 is the
-vertical `system.health` slice (`DEVELOPMENT_PLAN.md` § I8). Spec digest:
-CA4-224 (L0 §4.5) — the next cycle admits a notification pair (audit fact
-and `ready`) with a coordinator `AppendOrder` and commits it in the
-end-of-cycle batch; with no manifest it waits; delivery before commit when
-the batch fails or no manifest is active, then `ready` and `delivered` in
-the committing batch. CA4-225 (L6 §7.4) — tag source is a JSON array of
-the listed fields; `system.health` uses `[]`. CA4-226 (L6 §4.3) — every
-occurrence field except those mapped to `where`/`when` becomes context
-entries; a collection field such as `causes` is one canonical JSON-text
-entry. L6 §7.3 — the fallback `persistent_notification` has
-`notification_id` equal to the item tag and only the core text plus the
-panel link. The `384e560a` spec gap is closed by CA4-226. Open spec
-questions: none. Next: restart N1 with the original prompt and the CA4-226
-addendum.
+Planning HEAD `edbaa17d`; implementation base `edda7fb4`. Production runs
+`36b58b1d`; no deployment in N1. I8 was re-sliced (P-13). Spec digest:
+CA4-224 (L0 §4.5) — the next cycle admits a notification pair with a
+coordinator `AppendOrder` and commits fact and `ready` in the same batch;
+with no manifest it waits. Delivery before commit happens on a failed batch
+or without a manifest, then the batch records `ready` and `delivered`.
+`causes_changed` records `ready` and `retired` in one batch. CA4-225 (L6
+§7.4) — the `system.health` tag hashes `[]`. CA4-226 (L6 §4.3) — context
+holds `operation_id`, `transition_sequence`, `phase` and canonical JSON text
+`causes`; `detected_at` maps to `when`. L6 §7.3 — fallback uses the fixed tag
+and locale core text plus the panel link. Failed fallback stays `ready`
+until the next startup in N1. Open spec questions: none.
+
+Changed: `contracts/operational_event.py`, `runtime/system_health_notification.py`,
+the HA notification owner and setup wiring; cycle admission, pending fact
+sidecar and persistence callback; SQLite outbox and retention guards; locale
+resources; storage, adapter and binding tests. Full gate: 5,996 passed, one
+skipped; Ruff format/check, mypy (341 files), economy and diff check passed.
+One prior full run had an intermittent unrelated active-cycle retry failure;
+its focused rerun and the final full gate passed. Spec coverage is
+informational: CA4-224/S1,S7; CA4-225/S2–S5; CA4-226/S3–S6 are outside N1.
+The focused mutation run reported 120 killed, 96 survived, 17 no tests and
+336 not checked; see `testing/i8_n1_mutmut.md` for the instrumentation limit
+and survivor triage. Next: start the next approved I8 slice in a new session
+with `v3-slice-start` after the N1 commit. No deployment.
 
 ## Previous slice — FIX-REEDIT-1 staged add schema form, complete (2026-11-28)
 

@@ -166,6 +166,7 @@ def build_active_cycle_configuration(
                 *hold_streams,
                 *target_streams,
                 *apply_streams,
+                EventBufferStream("system.health", Location("casa")),
                 *(
                     EventBufferStream(event.fact_type, event.where)
                     for event in casa_transition_event_declarations(
@@ -234,6 +235,12 @@ def build_active_cycle_configuration(
                 stream.where,
             )
             for stream in apply_streams
+        ),
+        LossStreamBinding(
+            _stream_ref("event", "system.health", Location("casa")),
+            "event",
+            "system.health",
+            Location("casa"),
         ),
         *(
             LossStreamBinding(

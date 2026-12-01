@@ -6,6 +6,7 @@ from sqlite3 import Connection
 from ..contracts.fact_types import validate_fact_type
 from .queued_fact_codec import FactValueDecoder
 from .retained_fact_inventory import RetainedFactRow, read_retained_facts
+from .sqlite_notification_outbox import ready_outbox_protects_row
 from .sqlite_retention_markers import EarlyPruningMarker, EarlyPruningWrite
 
 DEFAULT_COUNT_CEILING = 50_000
@@ -62,8 +63,11 @@ class EnforceCountCeilings:
                 (
                     row
                     for row in rows
-                    if row.kind == "event"
-                    or row.position != latest[(row.fact.fact_type, row.fact.where)].position
+                    if (
+                        row.kind == "event"
+                        or row.position != latest[(row.fact.fact_type, row.fact.where)].position
+                    )
+                    and not ready_outbox_protects_row(connection, row)
                 ),
                 key=lambda row: row.chronology,
             )

@@ -17,6 +17,7 @@ class PreparedPendingFact:
     fact: HouseFact
     candidate: RetryEvictionCandidate
     encoded: bytes
+    notification: "PendingNotification | None"
 
     def __init__(self) -> None:
         raise TypeError("Use prepare_pending_fact with an admitted immutable fact")
@@ -26,8 +27,25 @@ class PreparedPendingFact:
         return len(self.encoded)
 
 
+class PendingNotification:
+    """One notification pair's in-process delivery result travels with its fact."""
+
+    def __init__(self, operation_id: str) -> None:
+        if not operation_id:
+            raise ValueError("Notification pair needs an operation id")
+        self.operation_id = operation_id
+        self.memory_delivered = False
+
+    def mark_memory_delivered(self) -> None:
+        self.memory_delivered = True
+
+
 def prepare_pending_fact(
-    fact: HouseFact, order: AppendOrder, kind: FactEmissionKind
+    fact: HouseFact,
+    order: AppendOrder,
+    kind: FactEmissionKind,
+    *,
+    notification: PendingNotification | None = None,
 ) -> PreparedPendingFact:
     """Prepare bytes once; caller owns source/generation/kind admission.
 
@@ -46,6 +64,7 @@ def prepare_pending_fact(
     object.__setattr__(prepared, "fact", fact)
     object.__setattr__(prepared, "candidate", candidate)
     object.__setattr__(prepared, "encoded", encoded)
+    object.__setattr__(prepared, "notification", notification)
     return prepared
 
 

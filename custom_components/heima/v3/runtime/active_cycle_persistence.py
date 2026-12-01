@@ -11,6 +11,7 @@ from ..storage.global_closure_sequence import GlobalClosureSequence
 from ..storage.writer_host import SQLiteWriterHost
 from .fact_retry_queue import FactRetryQueue
 from .intake_evidence import CompleteIntakeEvidence
+from .notification_pair_ingress import NotificationPairIngress
 from .queue_loss import GlobalQueueLoss
 from .state_acceptance import CompletedCycleBoundary
 from .state_buffer import StateTransitionBuffer
@@ -23,6 +24,7 @@ class ActiveCyclePersistenceOwner:
     """Own one cycle's retry, overflow closure, and progressive baseline."""
 
     _writer_host: SQLiteWriterHost
+    _notification_pairs: NotificationPairIngress | None = None
     _close_interruption: Callable[[CompleteIntakeEvidence], Awaitable[None]]
     _queue: FactRetryQueue
     _accounting: AccountingInventory
@@ -154,6 +156,8 @@ class ActiveCyclePersistenceOwner:
     async def _after_committed_batch(
         self, batch: ActiveCycleQueueOwner, intake: CompleteIntakeEvidence | None
     ) -> None:
+        if self._notification_pairs is not None:
+            self._notification_pairs.on_batch_committed(batch.cycle_id)
         current_loss = self._queue.global_loss
         if current_loss is not None and current_loss is not self._baseline_loss:
             self._baseline_loss = current_loss

@@ -69,6 +69,10 @@ class ActiveCycleQueueOwner(OverflowCycleOwner):
         return frozenset(self._seeds) if self._committed else frozenset()
 
     @property
+    def cycle_id(self) -> int:
+        return self._start_cycle_id
+
+    @property
     def pending_seed_keys(self) -> frozenset[FactIdentityKey]:
         return frozenset(self._seeds)
 

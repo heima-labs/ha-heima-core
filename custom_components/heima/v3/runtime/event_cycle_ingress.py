@@ -6,7 +6,7 @@ from ..contracts.house_facts import HouseFact
 from .event_buffer import EventOccurrenceBuffer
 from .event_claim_admission import EventClaimAdmission
 from .history_view_requirement_staging import EventBufferStream
-from .pending_facts import PreparedPendingFact, prepare_pending_fact
+from .pending_facts import PendingNotification, PreparedPendingFact, prepare_pending_fact
 from .state_acceptance import StateAcceptanceCoordinator, StateCycleContext
 
 
@@ -53,7 +53,7 @@ class EventCycleIngress:
             raise RuntimeError("Event ingress is blocked after forwarding failure")
         self._coordinator.require_current_cycle(self._cycle)
 
-    def admit(self, fact: HouseFact) -> bool:
+    def admit(self, fact: HouseFact, *, notification: PendingNotification | None = None) -> bool:
         """Return False for a diagnosed undeclared claim; no order is consumed."""
         self.require_active()
         self._coordinator.require_fact_instant(self._cycle, fact.when)
@@ -68,7 +68,7 @@ class EventCycleIngress:
             stream = EventBufferStream(fact.fact_type, fact.where)
             self._buffer.effective_horizon(stream)
             order = self._coordinator.allocate_order(self._cycle, fact.when)
-            prepared = prepare_pending_fact(fact, order, "event")
+            prepared = prepare_pending_fact(fact, order, "event", notification=notification)
             self._buffer.append(prepared)
             self._deliver(prepared)
         except Exception:

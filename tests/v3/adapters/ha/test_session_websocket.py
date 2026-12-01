@@ -17,6 +17,20 @@ class _ConfigEntries:
         self.forwarded.append((entry, platforms))
 
 
+class _Notifications:
+    def __init__(self, _hass, _host, _clock, _texts):
+        pass
+
+    def on_runtime_health(self, _occurrence):
+        pass
+
+    def attach_cycle(self, _request_cycle):
+        pass
+
+    async def rebuild_ready(self):
+        pass
+
+
 class _Connection:
     def __init__(self, user):
         self.user = user
@@ -169,6 +183,7 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
             self.active_composition = None
             self.restage_mismatch = False
             self.writer_host = SimpleNamespace(listen_outcome=lambda _listener: lambda: None)
+            self.cycle_clock = None
             self.active_listener = None
 
         def listen_active_composition(self, listener):
@@ -232,8 +247,9 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     activated = []
 
     class FakeCycle:
-        def __init__(self, _hass, _runtime, preview, *, control):
+        def __init__(self, _hass, _runtime, preview, *, control, notifications):
             assert control is control_ingress
+            assert isinstance(notifications, _Notifications)
             self.preview = preview
             self.committed_states = object()
             self.pending = None
@@ -245,10 +261,14 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
         def start(self):
             started.append(self.preview)
 
+        def request_cycle(self):
+            pass
+
         async def aclose(self):
             closed.append(self)
 
     monkeypatch.setattr(heima, "HAActiveCycle", FakeCycle)
+    monkeypatch.setattr(heima, "HASystemHealthNotifications", _Notifications)
     control_ingress = _ControlIngress()
     monkeypatch.setattr(heima.HAControlContextIngress, "for_hass", lambda _hass: control_ingress)
     monkeypatch.setattr(
@@ -276,8 +296,8 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     entry = object()
     assert await heima.async_setup_entry(hass, entry)
     assert hass.config_entries.forwarded == [(entry, ("binary_sensor", "sensor"))]
-    assert len(executor_targets) == 2
-    assert executor_targets[1] is heima.reaction_descriptor_labels
+    assert len(executor_targets) == 3
+    assert executor_targets[2] is heima.reaction_descriptor_labels
     assert registered == [runtime] * 7
     assert hass.data["heima"] is runtime
     preview = object()
@@ -330,6 +350,7 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
         active_composition=None,
         restage_mismatch=False,
         writer_host=SimpleNamespace(listen_outcome=lambda _listener: lambda: None),
+        cycle_clock=None,
         aclose=lambda: None,
         listen_active_composition=lambda _listener: None,
         listen_reaction_authority=lambda _listener: lambda: None,
@@ -361,6 +382,7 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
         return None
 
     monkeypatch.setattr(heima, "register_panel", panel)
+    monkeypatch.setattr(heima, "HASystemHealthNotifications", _Notifications)
     listeners = {}
 
     async def executor(target):

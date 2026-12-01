@@ -74,6 +74,7 @@ _REQUIRED_TABLES = frozenset(
         "composed_generations_v1",
         "cycle_facts_v1",
         "cycle_event_operations_v1",
+        "notification_outbox_v1",
         "cycle_commit_markers_v1",
         "clock_gap_boundaries_v1",
         "loss_stream_bindings_v1",

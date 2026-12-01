@@ -9,9 +9,11 @@ from ..contracts.cycle_barrier import CycleInputBarrier
 from ..contracts.cycle_commit import CycleCommitMarker
 from ..contracts.house_facts import house_fact_canonical_bytes
 from ..contracts.instants import EvidenceInstant
+from ..contracts.operational_event import OperationalEventValue
 from ..contracts.payloads import freeze_persisted_projection
 from ..runtime.pending_facts import PreparedPendingFact
 from ..runtime.state_acceptance import CompletedCycleBoundary
+from .sqlite_notification_outbox import prepare_notification_outbox_schema
 
 
 def _transaction(connection: Connection) -> None:
@@ -59,10 +61,19 @@ def prepare_cycle_batch_schema(connection: Connection) -> None:
             PRIMARY KEY (fact_type, operation_id)
         ) STRICT"""
     ).close()
+    prepare_notification_outbox_schema(connection)
 
 
 def _append_once_key(item: PreparedPendingFact) -> tuple[str, str] | None:
     fact_type = item.fact.fact_type
+    if fact_type == "system.health":
+        value = item.fact.value
+        if not isinstance(value, OperationalEventValue):
+            raise ValueError("Layer-6 event needs an OperationalEventValue")
+        key = value.context.get("operation_id")
+        if not isinstance(key, str) or not key or value.notification_key != fact_type + ":" + key:
+            raise ValueError("Layer-6 event needs its stable operation id")
+        return fact_type, key
     if fact_type not in ("actuator.target_lifecycle", "actuator.apply_outcome"):
         return None
     value = item.fact.value
@@ -187,6 +198,34 @@ class CycleFactBatchWrite:
             "INSERT INTO cycle_event_operations_v1 VALUES (?, ?, ?, ?, ?)",
             ((*key, self.run_id, self.marker.cycle_id) for key in new_operations),
         ).close()
+        new_keys = {(fact_type, operation_id) for fact_type, operation_id, _ in new_operations}
+        for item in effective:
+            key = _append_once_key(item)
+            if key is None or key not in new_keys or key[0] != "system.health":
+                continue
+            value = item.fact.value
+            assert isinstance(value, OperationalEventValue)
+            connection.execute(
+                """INSERT INTO notification_outbox_v1
+                   (notification_kind, operation_id, phase, intent, notification_key,
+                    created_at, updated_at) VALUES (?, ?, 'ready', NULL, ?, ?, ?)""",
+                (
+                    key[0],
+                    key[1],
+                    value.notification_key,
+                    self.marker.completed_at,
+                    self.marker.completed_at,
+                ),
+            ).close()
+            phase = value.context["phase"]
+            if phase == "causes_changed" or (
+                item.notification is not None and item.notification.memory_delivered
+            ):
+                connection.execute(
+                    """UPDATE notification_outbox_v1 SET phase = ?
+                       WHERE notification_kind = ? AND operation_id = ?""",
+                    ("retired" if phase == "causes_changed" else "delivered", *key),
+                ).close()
         connection.executemany(
             """INSERT INTO cycle_facts_v1
                (run_id, cycle_id, ordinal, kind, fact_bytes) VALUES (?, ?, ?, ?, ?)""",

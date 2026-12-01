@@ -1,0 +1,457 @@
+"""Fallback delivery for unconfigured system.health notifications."""
+
+import asyncio
+from functools import partial
+from sqlite3 import connect
+from types import SimpleNamespace
+
+import pytest
+
+from custom_components.heima.v3.adapters.ha.system_health_notifications import (
+    HASystemHealthNotifications,
+    load_notification_fallback_texts,
+)
+from custom_components.heima.v3.contracts.cycle_commit import CycleCommitMarker
+from custom_components.heima.v3.contracts.generations import (
+    ComposedGenerationManifest,
+    LayerGenerationRef,
+)
+from custom_components.heima.v3.contracts.instants import EvidenceInstant
+from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.runtime_health import RuntimeHealthOccurrence
+from custom_components.heima.v3.contracts.timing import Window
+from custom_components.heima.v3.runtime.clock import CycleClock
+from custom_components.heima.v3.runtime.event_buffer import EventOccurrenceBuffer
+from custom_components.heima.v3.runtime.event_claim_admission import (
+    EventClaimAdmission,
+    ProducerDiagnosticLedger,
+)
+from custom_components.heima.v3.runtime.event_cycle_ingress import EventCycleIngress
+from custom_components.heima.v3.runtime.health_projection import HealthProjection
+from custom_components.heima.v3.runtime.history_view_requirement_staging import EventBufferStream
+from custom_components.heima.v3.runtime.producer_staging import (
+    EventProducerDeclaration,
+    compose_fact_producers,
+)
+from custom_components.heima.v3.runtime.state_acceptance import (
+    AppendOrder,
+    StateAcceptanceCoordinator,
+)
+from custom_components.heima.v3.runtime.state_producers import prepare_state_producer_generation
+from custom_components.heima.v3.runtime.system_health_notification import SYSTEM_HEALTH_TAG
+from custom_components.heima.v3.storage.sqlite_cycle_batch import (
+    CycleFactBatchWrite,
+    prepare_cycle_batch_schema,
+)
+from custom_components.heima.v3.storage.sqlite_transactions import SQLiteTransactionWriter
+from custom_components.heima.v3.storage.writer_host import SQLiteWriterHost
+
+NOW = EvidenceInstant("2026-12-01T10:00:00.000000+00:00")
+
+
+class Services:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.calls: list[tuple[str, str, dict[str, str]]] = []
+        self.fail = fail
+
+    async def async_call(self, domain, service, data, **kwargs):
+        assert kwargs == {"blocking": True, "return_response": False}
+        self.calls.append((domain, service, data))
+        if self.fail:
+            raise RuntimeError("fallback unavailable")
+
+
+def owner(locale="en", *, fail=False):
+    services = Services(fail=fail)
+    hass = SimpleNamespace(config=SimpleNamespace(language=locale), services=services)
+    # A missing manifest never reaches the writer or clock.
+    return HASystemHealthNotifications(
+        hass, None, None, load_notification_fallback_texts()
+    ), services
+
+
+def occurrence(operation_id="a" * 64, phase="error_opened", sequence=1):
+    return RuntimeHealthOccurrence(operation_id, sequence, phase, ("no_active_manifest",), NOW)
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-224/S3")
+@pytest.mark.spec("CA4-225/S1")
+@pytest.mark.parametrize("locale", ["en", "it", "missing"])
+async def test_no_manifest_delivers_once_with_only_core_text_and_link(locale):
+    notifications, services = owner(locale)
+    notifications.on_runtime_health(occurrence())
+    notifications.on_runtime_health(occurrence())
+    await notifications.finish_memory_deliveries()
+    assert len(services.calls) == 1
+    domain, service, data = services.calls[0]
+    assert (domain, service) == ("persistent_notification", "create")
+    assert set(data) == {"notification_id", "message"}
+    assert data["notification_id"] == SYSTEM_HEALTH_TAG
+    expected = load_notification_fallback_texts().get(
+        locale, load_notification_fallback_texts()["en"]
+    )
+    assert data["message"] == (expected + "\n\n[/heima/system/health](/heima/system/health)")
+    assert "no_active_manifest" not in data["message"]
+    assert notifications.diagnostics["system.health.deliveries_from_memory"] == 1
+    assert notifications.diagnostics.get("system.health.records_delivered", 0) == 0
+
+
+@pytest.mark.asyncio
+async def test_restored_replaces_error_at_the_same_notification_id():
+    notifications, services = owner()
+    notifications.on_runtime_health(occurrence())
+    await notifications.finish_memory_deliveries()
+    notifications.on_runtime_health(occurrence("b" * 64, "restored", 2))
+    await notifications.finish_memory_deliveries()
+    assert len(services.calls) == 2
+    assert {call[2]["notification_id"] for call in services.calls} == {SYSTEM_HEALTH_TAG}
+
+
+@pytest.mark.asyncio
+async def test_failed_fallback_remains_unattempted_until_next_startup():
+    notifications, services = owner(fail=True)
+    notifications.on_runtime_health(occurrence())
+    await notifications.finish_memory_deliveries()
+    notifications.deliver_uncommitted()
+    await notifications.finish_memory_deliveries()
+    assert len(services.calls) == 1
+    assert notifications.diagnostics["system.health.failed_fallbacks"] == 1
+
+
+@pytest.mark.asyncio
+async def test_causes_changed_is_audit_only_even_before_activation():
+    notifications, services = owner()
+    notifications.on_runtime_health(occurrence(phase="causes_changed"))
+    await notifications.finish_memory_deliveries()
+    assert services.calls == []
+    assert not notifications.memory_delivery_active
+
+
+@pytest.mark.asyncio
+async def test_conflicting_occurrence_is_rejected_without_second_delivery():
+    notifications, services = owner()
+    notifications.on_runtime_health(occurrence())
+    with pytest.raises(ValueError, match="conflicting content"):
+        notifications.on_runtime_health(occurrence(phase="restored"))
+    await notifications.finish_memory_deliveries()
+    assert len(services.calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-224/S4")
+async def test_process_end_before_activation_emits_new_error_on_restart():
+    first, first_services = owner()
+    first_projection = HealthProjection(first)
+    first_projection.rebuild(manifest_active=False)
+    await first.finish_memory_deliveries()
+    second, second_services = owner()
+    second_projection = HealthProjection(second)
+    second_projection.rebuild(manifest_active=False)
+    await second.finish_memory_deliveries()
+    assert first_projection.runtime.last_occurrence.operation_id != (
+        second_projection.runtime.last_occurrence.operation_id
+    )
+    assert len(first_services.calls) == len(second_services.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_invalid_occurrence_produces_one_diagnostic_and_no_pair(caplog):
+    notifications, services = owner()
+    invalid = object.__new__(RuntimeHealthOccurrence)
+    object.__setattr__(invalid, "operation_id", "a" * 64)
+    object.__setattr__(invalid, "transition_sequence", 1)
+    object.__setattr__(invalid, "phase", "invalid")
+    object.__setattr__(invalid, "causes", ("no_active_manifest",))
+    object.__setattr__(invalid, "detected_at", NOW)
+    notifications.on_runtime_health(invalid)
+    await notifications.finish_memory_deliveries()
+    assert services.calls == []
+    assert caplog.text.count("invalid system.health occurrence") == 1
+    assert notifications.diagnostics["system.health.invalid"] == 1
+
+
+def _admission_port():
+    stream = EventBufferStream("system.health", Location("casa"))
+    composition = compose_fact_producers(
+        type_claims=(),
+        state_claims=(),
+        event_declarations=(
+            EventProducerDeclaration("system.health", Location("casa"), "layer6.system_health"),
+        ),
+        room_ids=frozenset(),
+        zone_ids=frozenset(),
+    )
+    manifest = ComposedGenerationManifest(
+        "g1",
+        None,
+        tuple(
+            LayerGenerationRef(layer, layer, layer + "-fp")
+            for layer in ("layer2", "layer3", "layer4", "layer5", "layer6")
+        ),
+        "impact",
+        (),
+        "system",
+        NOW,
+    )
+    generation = prepare_state_producer_generation(manifest, composition, ())
+    coordinator = StateAcceptanceCoordinator(
+        lambda: generation, lambda _: None, last_cycle_when=NOW
+    )
+    instant = EvidenceInstant("2026-12-01T10:00:02.000000+00:00")
+    cycle = coordinator.begin_cycle(instant, "origin")
+    delivered = []
+    port = EventCycleIngress(
+        cycle=cycle,
+        coordinator=coordinator,
+        claims=EventClaimAdmission(composition, ProducerDiagnosticLedger()),
+        buffer=EventOccurrenceBuffer({stream: Window(900)}),
+        producer_id="layer6.system_health",
+        deliver=delivered.append,
+    )
+    return coordinator, cycle, port, delivered
+
+
+@pytest.mark.spec("CA4-224/S8")
+@pytest.mark.spec("CA4-224/S9")
+def test_pending_pairs_keep_admission_order_and_raise_old_instant():
+    notifications, _ = owner()
+    notifications.attach_cycle(lambda: None)
+    older = EvidenceInstant("2026-12-01T09:59:59.000000+00:00")
+    later = EvidenceInstant("2026-12-01T10:00:02.000000+00:00")
+    notifications.on_runtime_health(
+        RuntimeHealthOccurrence("a" * 64, 1, "error_opened", ("no_active_manifest",), older)
+    )
+    notifications.on_runtime_health(
+        RuntimeHealthOccurrence(
+            "c" * 64,
+            3,
+            "error_opened",
+            ("no_active_manifest",),
+            EvidenceInstant("2026-12-01T10:00:03.000000+00:00"),
+        )
+    )
+    notifications.on_runtime_health(
+        RuntimeHealthOccurrence("b" * 64, 2, "restored", ("no_active_manifest",), later)
+    )
+    coordinator, cycle, port, delivered = _admission_port()
+    notifications.admit_pending(cycle, coordinator, port)
+    notifications.admit_pending(cycle, coordinator, port)
+    assert [item.candidate.order for item in delivered] == [AppendOrder(1, 1), AppendOrder(1, 2)]
+    assert [item.fact.when for item in delivered] == [
+        EvidenceInstant("2026-12-01T10:00:00.000001+00:00"),
+        later,
+    ]
+    assert notifications.diagnostics["system.health.facts_appended"] == 2
+
+
+@pytest.mark.asyncio
+async def test_memory_delivery_finishes_before_pair_admission_without_blocking_cycle():
+    class PausingServices(Services):
+        def __init__(self):
+            super().__init__()
+            self.started = asyncio.Event()
+            self.release = asyncio.Event()
+
+        async def async_call(self, domain, service, data, **kwargs):
+            self.started.set()
+            await self.release.wait()
+            await super().async_call(domain, service, data, **kwargs)
+
+    services = PausingServices()
+    hass = SimpleNamespace(config=SimpleNamespace(language="en"), services=services)
+    notifications = HASystemHealthNotifications(
+        hass, None, None, load_notification_fallback_texts()
+    )
+    notifications.on_runtime_health(occurrence())
+    requests = []
+    notifications.attach_cycle(lambda: requests.append("cycle"))
+    coordinator, cycle, port, delivered = _admission_port()
+    notifications.admit_pending(cycle, coordinator, port)
+    assert delivered == []
+    await services.started.wait()
+    assert notifications.memory_delivery_active
+    services.release.set()
+    await notifications.finish_memory_deliveries()
+    notifications.admit_pending(cycle, coordinator, port)
+    assert len(delivered) == 1
+    assert delivered[0].notification.memory_delivered
+    assert requests == ["cycle", "cycle"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-224/S10")
+async def test_restart_rebuilds_ready_record_and_delivers_same_tag(tmp_path):
+    path = tmp_path / "health.sqlite"
+
+    def prepare():
+        db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+        db.run(prepare_cycle_batch_schema)
+        db.run(
+            lambda connection: connection.execute(
+                """INSERT INTO notification_outbox_v1 VALUES
+                   ('system.health', ?, 'ready', NULL, ?, ?, ?)""",
+                ("a" * 64, "system.health:" + "a" * 64, NOW, NOW),
+            ).close()
+        )
+        db.close()
+
+    await asyncio.to_thread(prepare)
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    services = Services()
+    hass = SimpleNamespace(config=SimpleNamespace(language="en"), services=services)
+    notifications = HASystemHealthNotifications(
+        hass, host, CycleClock(None), load_notification_fallback_texts()
+    )
+    try:
+        await notifications.rebuild_ready()
+        assert len(services.calls) == 1
+        assert services.calls[0][2]["notification_id"] == SYSTEM_HEALTH_TAG
+        with connect(path) as connection:
+            assert connection.execute("SELECT phase FROM notification_outbox_v1").fetchone() == (
+                "delivered",
+            )
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-224/S2")
+async def test_committed_ready_pair_delivers_and_transitions(tmp_path):
+    path = tmp_path / "committed.sqlite"
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    services = Services()
+    hass = SimpleNamespace(config=SimpleNamespace(language="en"), services=services)
+    notifications = HASystemHealthNotifications(
+        hass, host, CycleClock(None), load_notification_fallback_texts()
+    )
+    notifications.attach_cycle(lambda: None)
+    notifications.on_runtime_health(occurrence())
+    coordinator, cycle, port, delivered = _admission_port()
+    notifications.admit_pending(cycle, coordinator, port)
+
+    def commit():
+        db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+        db.run(prepare_cycle_batch_schema)
+        db.run(CycleFactBatchWrite("run-1", CycleCommitMarker(1, cycle.when), tuple(delivered)))
+        db.close()
+
+    try:
+        await asyncio.to_thread(commit)
+        await notifications.after_batch_committed(cycle.cycle_id)
+        assert len(services.calls) == 1
+        assert services.calls[0][2]["notification_id"] == SYSTEM_HEALTH_TAG
+        assert notifications.diagnostics["system.health.records_delivered"] == 1
+        with connect(path) as connection:
+            assert connection.execute("SELECT phase FROM notification_outbox_v1").fetchone() == (
+                "delivered",
+            )
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_failed_fallback_stays_ready_until_restart(tmp_path):
+    path = tmp_path / "failed-fallback.sqlite"
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    services = Services(fail=True)
+    hass = SimpleNamespace(config=SimpleNamespace(language="en"), services=services)
+    notifications = HASystemHealthNotifications(
+        hass, host, CycleClock(None), load_notification_fallback_texts()
+    )
+    notifications.attach_cycle(lambda: None)
+    notifications.on_runtime_health(occurrence())
+    coordinator, cycle, port, delivered = _admission_port()
+    notifications.admit_pending(cycle, coordinator, port)
+
+    def commit():
+        db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+        db.run(prepare_cycle_batch_schema)
+        db.run(CycleFactBatchWrite("run-1", CycleCommitMarker(1, cycle.when), tuple(delivered)))
+        db.close()
+
+    try:
+        await asyncio.to_thread(commit)
+        await notifications.after_batch_committed(cycle.cycle_id)
+        notifications.deliver_uncommitted()
+        await notifications.finish_memory_deliveries()
+        assert len(services.calls) == 1
+        assert notifications.diagnostics["system.health.failed_fallbacks"] == 1
+        with connect(path) as connection:
+            assert connection.execute("SELECT phase FROM notification_outbox_v1").fetchone() == (
+                "ready",
+            )
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-224/S5")
+async def test_failed_batch_memory_delivery_is_not_repeated_after_retry(tmp_path):
+    path = tmp_path / "retry.sqlite"
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    services = Services()
+    hass = SimpleNamespace(config=SimpleNamespace(language="en"), services=services)
+    notifications = HASystemHealthNotifications(
+        hass, host, CycleClock(None), load_notification_fallback_texts()
+    )
+    notifications.attach_cycle(lambda: None)
+    notifications.on_runtime_health(occurrence())
+    coordinator, cycle, port, delivered = _admission_port()
+    notifications.admit_pending(cycle, coordinator, port)
+    notifications.deliver_uncommitted()
+    await notifications.finish_memory_deliveries()
+    assert len(services.calls) == 1
+    assert delivered[0].notification.memory_delivered
+
+    def commit():
+        db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+        db.run(prepare_cycle_batch_schema)
+        db.run(CycleFactBatchWrite("run-1", CycleCommitMarker(1, cycle.when), tuple(delivered)))
+        db.close()
+
+    try:
+        await asyncio.to_thread(commit)
+        await notifications.after_batch_committed(cycle.cycle_id)
+        assert len(services.calls) == 1
+        assert notifications.diagnostics["system.health.records_delivered"] == 1
+        with connect(path) as connection:
+            assert connection.execute("SELECT phase FROM notification_outbox_v1").fetchone() == (
+                "delivered",
+            )
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("CA4-224/S3")
+async def test_no_manifest_delivery_commits_with_first_ordered_pair_batch(tmp_path):
+    notifications, services = owner()
+    notifications.on_runtime_health(occurrence())
+    await notifications.finish_memory_deliveries()
+    notifications.attach_cycle(lambda: None)
+    restored_at = EvidenceInstant("2026-12-01T10:00:01.000000+00:00")
+    notifications.on_runtime_health(
+        RuntimeHealthOccurrence("b" * 64, 2, "restored", ("no_active_manifest",), restored_at)
+    )
+    coordinator, cycle, port, delivered = _admission_port()
+    notifications.admit_pending(cycle, coordinator, port)
+    assert [item.candidate.order for item in delivered] == [AppendOrder(1, 1), AppendOrder(1, 2)]
+
+    path = tmp_path / "first-cycle.sqlite"
+
+    def commit():
+        db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+        db.run(prepare_cycle_batch_schema)
+        db.run(CycleFactBatchWrite("run-1", CycleCommitMarker(1, cycle.when), tuple(delivered)))
+        db.close()
+
+    await asyncio.to_thread(commit)
+    with connect(path) as connection:
+        assert connection.execute(
+            "SELECT phase FROM notification_outbox_v1 ORDER BY operation_id"
+        ).fetchall() == [("delivered",), ("ready",)]
+        assert connection.execute(
+            "SELECT ordinal FROM cycle_facts_v1 ORDER BY ordinal"
+        ).fetchall() == [(1,), (2,)]
+    assert len(services.calls) == 1

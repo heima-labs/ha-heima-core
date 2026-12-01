@@ -561,6 +561,18 @@ class ActiveCycleExecutionOwner(ActiveCyclePersistenceOwner, ABC):
         lease, batch, authority_view, baseline_target = await self._begin_cycle(deadline)
         try:
             emit_target, emit_hold, apply_ingress = self._bind_cycle_events(lease, batch)
+            if self._notification_pairs is not None:
+                notification_ingress = batch.bind_event_ingress(
+                    cycle=lease.state,
+                    coordinator=self._coordinator,
+                    claims=self._event_claims,
+                    buffer=self._event_buffer,
+                    continuity=self._continuity,
+                    producer_id="layer6.system_health",
+                )
+                self._notification_pairs.admit_pending(
+                    lease.state, self._coordinator, notification_ingress
+                )
             ctx = _CycleContext(
                 lease,
                 batch,

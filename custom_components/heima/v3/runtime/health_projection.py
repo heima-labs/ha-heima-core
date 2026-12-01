@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from ..contracts.instants import EvidenceInstant
+from ..contracts.runtime_health import RuntimeHealthConsumer
 from .persistence_health import DurableWriteOutcome, PersistenceHealth
 from .runtime_health import RuntimeHealthTracker
 
@@ -12,7 +13,7 @@ from .runtime_health import RuntimeHealthTracker
 class HealthProjection:
     """Rebuild once at start, then react only to typed owner changes."""
 
-    def __init__(self) -> None:
+    def __init__(self, consumer: RuntimeHealthConsumer | None = None) -> None:
         self.persistence = PersistenceHealth(())
         self.runtime = RuntimeHealthTracker(uuid4().hex)
         self.state: str | None = None
@@ -20,6 +21,7 @@ class HealthProjection:
         self._restage_mismatch = False
         self._degradations: set[str] = set()
         self._listeners: set[Callable[[], None]] = set()
+        self._consumer = consumer
 
     def listen(self, listener: Callable[[], None]) -> Callable[[], None]:
         self._listeners.add(listener)
@@ -60,12 +62,14 @@ class HealthProjection:
         self._refresh()
 
     def _refresh(self) -> None:
-        self.runtime.observe(
+        occurrence = self.runtime.observe(
             no_active_manifest=not self._manifest_active,
             persistence_write_failing=self.persistence.write_failing,
             stored_composition_restage_mismatch=self._restage_mismatch,
             detected_at=EvidenceInstant(datetime.now(UTC).isoformat(timespec="microseconds")),
         )
+        if occurrence is not None and self._consumer is not None:
+            self._consumer.on_runtime_health(occurrence)
         state = "error" if self.runtime.causes else "degraded" if self._degradations else "ok"
         if state == self.state:
             return

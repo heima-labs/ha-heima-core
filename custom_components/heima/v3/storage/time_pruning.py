@@ -7,6 +7,7 @@ from ..contracts.instants import EvidenceInstant, parse_instant
 from .queued_fact_codec import FactValueDecoder
 from .retained_fact_inventory import read_retained_facts
 from .retention_time_floors import effective_retention_floor
+from .sqlite_notification_outbox import ready_outbox_protects_row
 from .sqlite_retention_time_floors import AdvanceTimePruningFloor, RetentionTypeWindow
 
 
@@ -58,6 +59,8 @@ class PruneExpiredFacts:
             victims = []
             for row in rows:
                 if row.fact.when >= cutoff:
+                    continue
+                if ready_outbox_protects_row(connection, row):
                     continue
                 if (
                     row.kind == "state"

@@ -49,8 +49,8 @@ NOW = EvidenceInstant("2026-10-26T10:00:00.000000+00:00")
 DONE = EvidenceInstant("2026-10-26T10:00:00.000001+00:00")
 CASA = Location("casa")
 ROOM = Location("room", room_id="living")
-STREAM = EventBufferStream("system.health", CASA)
-OWNER = "layer6.system_health"
+STREAM = EventBufferStream("actuator.manual_control", CASA)
+OWNER = "layer0.manual_control_ingress"
 
 
 def _setup(path):
@@ -61,7 +61,7 @@ def _setup(path):
     composition = compose_fact_producers(
         type_claims=(),
         state_claims=(),
-        event_declarations=(EventProducerDeclaration("system.health", CASA, OWNER),),
+        event_declarations=(EventProducerDeclaration(STREAM.fact_type, CASA, OWNER),),
         room_ids=frozenset({"living"}),
         zone_ids=frozenset(),
     )
@@ -81,7 +81,7 @@ def _setup(path):
     coordinator = StateAcceptanceCoordinator(lambda: generation, lambda _: None)
     cycle = coordinator.begin_cycle(NOW, "origin")
     queue = FactRetryQueue(
-        (LossStreamBinding("event.health", "event", "system.health", CASA),),
+        (LossStreamBinding("event.manual", "event", STREAM.fact_type, CASA),),
         capacity_bytes=GLOBAL_LOSS_RESERVE_BYTES + 100_000,
     )
     inventory = AccountingInventory()
@@ -102,11 +102,11 @@ def _setup(path):
 
 def _fact(*, where=CASA):
     return build_house_fact(
-        fact_type="system.health",
+        fact_type=STREAM.fact_type,
         value={"code": "ok"},
         where=where,
         when=NOW,
-        source=FactSource("system", "layer6.system_health", correlation_id="origin"),
+        source=FactSource("system", OWNER, correlation_id="origin"),
         confidence=1,
     ).fact
 

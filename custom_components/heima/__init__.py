@@ -11,9 +11,9 @@ from typing import Protocol, cast
 from .v3.adapters.ha.active_cycle import HAActiveCycle
 from .v3.adapters.ha.apply_websocket import register_apply_websocket
 from .v3.adapters.ha.binding_reader import HAStateRegistry
+from .v3.adapters.ha.build_info import BuildIdentity, load_build_identity
 from .v3.adapters.ha.change_set_websocket import register_validate_edit_websocket
 from .v3.adapters.ha.control_context_ingress import HAControlContextIngress
-from .v3.adapters.ha.build_info import BuildIdentity, load_build_identity
 from .v3.adapters.ha.house_avatar_feed import HouseAvatarFeed
 from .v3.adapters.ha.info_websocket import register_info_websocket
 from .v3.adapters.ha.object_websocket import register_object_websocket
@@ -29,6 +29,10 @@ from .v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from .v3.adapters.ha.restart_composition import restage_first_start_composition
 from .v3.adapters.ha.session_websocket import register_session_websocket
 from .v3.adapters.ha.startup import start_ha_runtime
+from .v3.adapters.ha.system_health_notifications import (
+    HASystemHealthNotifications,
+    load_notification_fallback_texts,
+)
 from .v3.runtime.health_projection import HealthProjection
 
 _LOGGER = logging.getLogger(__name__)
@@ -78,6 +82,9 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
         return False
     avatar = HouseAvatarFeed()
     try:
+        fallback_texts = cast(
+            "dict[str, str]", await hass.async_add_executor_job(load_notification_fallback_texts)
+        )
         await hass.async_add_executor_job(reaction_descriptor_labels)
         register_session_websocket(hass, runtime, identity)
         register_info_websocket(hass, runtime, identity)
@@ -100,9 +107,13 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     hass.data["heima_occupancy"] = occupancy
     automation = ReactionAutomationFeed()
     hass.data["heima_automation"] = automation
-    health = HealthProjection()
+    notifications = HASystemHealthNotifications(
+        hass, runtime.writer_host, runtime.cycle_clock, fallback_texts
+    )
+    health = HealthProjection(notifications)
     hass.data["heima_health"] = health
     unsubscribe_outcome = runtime.writer_host.listen_outcome(health.record_write_outcome)
+    await notifications.rebuild_ready()
     if runtime.stored_composition is None:
         health.rebuild(manifest_active=False)
 
@@ -138,8 +149,11 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
             try:
                 health.activate_manifest(restage_mismatch=runtime.restage_mismatch)
                 if active_cycle is None:
-                    owner = HAActiveCycle(hass, runtime, preview, control=control)
+                    owner = HAActiveCycle(
+                        hass, runtime, preview, control=control, notifications=notifications
+                    )
                     active_cycle = owner
+                    notifications.attach_cycle(owner.request_cycle)
                     occupancy.activate(preview, owner.committed_states, avatar.declarations())
                     owner.start()
                 else:
