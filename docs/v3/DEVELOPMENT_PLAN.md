@@ -578,91 +578,93 @@ Out of these blocks, with the reason:
   Fact retention keeps at least 14 days per `fact_type` (L0 §4.3), so I9 learns from the history
   of the last 14 days at its start.
 
-### I8. Notifiche minime (Layer 6)
+### I8. Minimal notifications (Layer 6)
 
-**Scomposizione approvata (2026-12-01, planning `cc35a440`).** Kind in I8: `system.health`
-(L0 §10.1, L6 §4.2, §11) e `reaction.consent_request` (L5 §6.0 "Household consent request notice"),
-con l'infrastruttura comune generica di Layer 6. Layer 6 oggi non ha codice; esistono già
-`ResponseIngress` (non istanziato in produzione), `CommittedStateObservers`, `RuntimeHealthTracker`
-(occorrenza oggi scartata in `HealthProjection._refresh`), le `FactTypeClaim` degli otto kind,
-l'autorità di consenso e `set_consent` dal pannello, la query `todo` con `consent_request`.
+**Approved decomposition (2026-12-01, planning `cc35a440`).** I8 kinds: `system.health`
+(L0 §10.1, L6 §4.2, §11) and `reaction.consent_request` (L5 §6.0 "Household consent request
+notice"), with the generic shared Layer-6 infrastructure. Layer 6 has no code today. Already
+present: `ResponseIngress` (not instantiated in production), `CommittedStateObservers`,
+`RuntimeHealthTracker` (its occurrence is discarded in `HealthProjection._refresh` today), the
+`FactTypeClaim`s of the eight kinds, the consent authority and the panel `set_consent`, and the
+`todo` query with `consent_request`.
 
-Fuori da I8, con il motivo (decisione dello sviluppatore 2026-12-01):
-- `proposal.review_pending` e digest §6.3: nessun producer prima di I9 (P-13); vanno in I9.
-- `reaction.follow_up`: producer Layer 5 e attesa dell'intent `prepared` (L0 §4.5.1); va in I8b.
-- `automation.availability`, `reaction.advisory`, `reaction.action_notice`, audience `house` e
-  `HouseEndpoint`: nessun producer o descriptor registrato; entrano con i loro producer.
-- Preferenze §5.4 e `notifications/history`: un'entry mancante vale default (L6 §5.4); slice
-  successivo.
-- `recovery.confirmation_request`: il runtime L0 §7.4.1 non è cablato in produzione
-  (`compose_recovery_bootstrap` senza chiamanti); il kind L6 entra con quel cablaggio (D2).
+Out of I8, with the reason (developer decision 2026-12-01):
+- `proposal.review_pending` and the §6.3 digest: no producer before I9 (P-13); they go to I9.
+- `reaction.follow_up`: Layer-5 producer and the wait for the `prepared` intent (L0 §4.5.1);
+  it goes to I8b.
+- `automation.availability`, `reaction.advisory`, `reaction.action_notice`, the `house` audience
+  and `HouseEndpoint`: no producer or registered descriptor; they come with their producers.
+- Preferences §5.4 and `notifications/history`: a missing entry means default (L6 §5.4); a later
+  slice.
+- `recovery.confirmation_request`: the L0 §7.4.1 runtime is not wired in production
+  (`compose_recovery_bootstrap` has no caller); the L6 kind comes with that wiring (D2).
 
-Slice (al massimo cinque punti ciascuno; prompt Codex scritto all'avvio di ogni slice):
-1. **N1 — outbox ed evento operativo** (L0 §4.5, L1 §3.1): `OperationalEventValue`; store outbox;
-   `ready` + fatto audit in una transazione; `delivered`/`retired` con retry esatto e conflitto;
-   lettura dei `ready` al recovery; write kind in `persistence_write_failing`; `ready` conservato
-   oltre la retention; ammissione della coppia al ciclo successivo e consegna prima del commit
-   (CA4-224). Accettazione: L0 §14 bullet outbox e append path; L6 §14 "Each Initial-V3 kind".
-2. **N2 — generazione L6 e recipient** (L6 §5.1, §5.2, §10; L8 §6.2 oggetti `layer6`):
-   `recipient` e `family_options` (house endpoint vuoti); staging §5.1 con validazione `notify.*`;
-   audience `residents`, `administrators`, `consent_authorities`; impatto vuoto; form da
-   `forms/schema`. Accettazione: L6 §14 CA4-118.
-3. **N3 — registry dei kind, adapter e template** (L6 §4, §6.1, §7.4, §7.6, §8): descriptor
-   `system.health` e `reaction.consent_request`; validazione, fatto, `notification_key`, tag;
-   controllo al bootstrap delle tabelle famiglie; template en/it entro 120/600 byte.
-4. **N4a — consegna** (L6 §7.1, §7.2, §7.3 fallback, §7.8, §11): scheduler ricostruito
-   dall'outbox; `notify.*` con tag, url, azioni, priorità; fallback `persistent_notification` senza
-   contenuto; evento `heima_notification`; riconsegna al restart.
-5. **N4b — retry, clearing, ritiro** (L6 §7.3, §7.4, §7.5): retry 30 s / 2 min / 10 min con
-   `AtJob`; fallback dopo l'ultimo retry; fallback fallito resta `ready`; `clear_notification`;
-   contatori di ritiro.
-6. **N5 — quiet hours** (L6 §6.2; L2 §3 producer casa `quiet_hours.active`): registrazione del
-   producer booleano; subscription; hold e rilascio; famiglie silenziate; esenzione CA4-77;
-   attesa del valore iniziale dopo il restart.
-7. **N6 — health** (L6 §11 CA4-109): consumer dell'occorrenza del tracker; consegna da memoria con
-   scritture fallite; fallback senza manifest; `causes_changed` solo audit. Accettazione: L6 §14
-   bullet `system.health`.
-8. **N7 — consenso end to end** (L5 §6.0, L0 §5.1.3, L6 §7.7, §9.3): `ResponseIngress` di processo
-   con porta di autenticazione HA; dichiarazione su `opened`, ritiro su `closed`, `reissued` al
-   restart; listener `mobile_app_notification_action` → ingress; `grant`/`decline` con la stessa
-   regola di autorità del comando panel.
-9. **N8 — superfici L8** (L8 §5, §5.1; L6 §12): indirizzi `/heima/todo/request/<id>` e
-   `/heima/system/health`; elementi todo con `response_request_id`; sezione admin Notifications
-   con recipient e family options; avviso audience non raggiungibile.
-10. **Deploy** (autorizzazione richiesta). Accettazione di I8: health e consenso ricevuti a casa sul
-    telefono, risposta di consenso dal telefono, nessun errore di runtime.
+Slices (at most five points each; the Codex prompt is written at the start of each slice):
+1. **N1 — outbox and operational event** (L0 §4.5, L1 §3.1): `OperationalEventValue`; outbox
+   store; `ready` and audit fact in one transaction; `delivered`/`retired` with exact retry and
+   conflict; recovery read of `ready` records; write kind in `persistence_write_failing`; `ready`
+   kept beyond retention; next-cycle admission of the pair and delivery before commit (CA4-224).
+   Acceptance: L0 §14 outbox and append-path bullets; L6 §14 "Each Initial-V3 kind".
+2. **N2 — L6 generation and recipients** (L6 §5.1, §5.2, §10; L8 §6.2 `layer6` objects):
+   `recipient` and `family_options` (no house endpoints); §5.1 staging with `notify.*`
+   validation; `residents`, `administrators` and `consent_authorities` audiences; empty impact;
+   forms from `forms/schema`. Acceptance: L6 §14 CA4-118.
+3. **N3 — kind registry, adapters and templates** (L6 §4, §6.1, §7.4, §7.6, §8): descriptors
+   for `system.health` and `reaction.consent_request`; validation, fact, `notification_key`, tag;
+   bootstrap check of the family tables; en/it templates within 120/600 bytes.
+4. **N4a — delivery** (L6 §7.1, §7.2, §7.3 fallback, §7.8, §11): scheduler rebuilt from the
+   outbox; `notify.*` with tag, url, actions and priority; `persistent_notification` fallback
+   without content; `heima_notification` event; redelivery after restart.
+5. **N4b — retries, clearing, retirement** (L6 §7.3, §7.4, §7.5): retries at 30 s / 2 min /
+   10 min with `AtJob`; fallback after the last retry; a failed fallback stays `ready`;
+   `clear_notification`; retirement counters.
+6. **N5 — quiet hours** (L6 §6.2; L2 §3 casa `quiet_hours.active` producer): registration of the
+   boolean producer; subscription; hold and release; silenced families; CA4-77 exemption; wait for
+   the initial value after restart.
+7. **N6 — health** (L6 §11 CA4-109): consumer of the tracker occurrence; delivery from memory with
+   failing writes; fallback with no manifest; `causes_changed` audit only. Acceptance: L6 §14
+   `system.health` bullet.
+8. **N7 — consent end to end** (L5 §6.0, L0 §5.1.3, L6 §7.7, §9.3): process `ResponseIngress`
+   with an HA authentication port; declaration on `opened`, withdrawal on `closed`, `reissued` at
+   restart; `mobile_app_notification_action` listener to the ingress; `grant`/`decline` with the
+   same authority rule as the panel command.
+9. **N8 — L8 surfaces** (L8 §5, §5.1; L6 §12): addresses `/heima/todo/request/<id>` and
+   `/heima/system/health`; todo items with `response_request_id`; admin Notifications section with
+   recipients and family options; warning for an unreachable audience.
+10. **Deployment** (authorization required). I8 acceptance: health and consent received on the
+    phone at home, consent answered from the phone, no runtime errors.
 
-**Domanda di spec chiusa (CA4-224, planning `2d9ac6cb`).** La coppia fatto audit + `ready`
-prodotta fuori ciclo entra nel ciclo successivo (`AppendOrder` del coordinatore, buffer, coda) e si
-scrive nel suo batch di fine ciclo; senza manifest attende il primo ciclo dopo l'attivazione; se il
-batch fallisce o manca il manifest, consegna una volta dalla memoria e poi `ready` + `delivered`
-nel batch che la scrive (L0 §4.5, L6 §11).
+**Spec question closed (CA4-224, planning `2d9ac6cb`).** A pair of audit fact and `ready` produced
+outside a cycle is admitted by the next cycle (coordinator `AppendOrder`, buffer, queue) and
+commits in its end-of-cycle batch; with no manifest it waits for the first cycle after
+activation; when the batch fails or no manifest is active, it is delivered once from memory and
+the committing batch records `ready` and `delivered` (L0 §4.5, L6 §11).
 
-### I8b. Follow-up del residente (dopo I8, decisione 2026-12-01)
+### I8b. Resident follow-up (after I8, decision 2026-12-01)
 
-`reaction.follow_up` (L5 §6.0 "Resident follow-up operational event", L0 §4.5.1, L6 §9.1): intent
-`prepared` con attesa limitata dell'ack, occorrenza e finalizzazione `interrupted_before_outcome` al
-restart. Spec e accettazione da scomporre all'inizio del passo.
+`reaction.follow_up` (L5 §6.0 "Resident follow-up operational event", L0 §4.5.1, L6 §9.1):
+`prepared` intent with a bounded acknowledgement wait, occurrence, and `interrupted_before_outcome`
+finalization at restart. Spec and acceptance to be broken down at the start of the step.
 
-### I9. Prima proposta appresa end-to-end
+### I9. First learned proposal end to end
 
-`ActuationRoutinePatternModel-v1` sui dati raccolti da I7 → proposta → revisione nel pannello →
-consenso → Reaction attiva. Spec e accettazione da scomporre all'inizio del passo.
+`ActuationRoutinePatternModel-v1` on the data collected since I7 → proposal → review in the
+panel → consent → active Reaction. Spec and acceptance to be broken down at the start of the step.
 
-### I9b. Compensazione della luce delle lampade (CA4-222, decisione 2026-12-01)
+### I9b. Light compensation for the room's lamps (CA4-222, decision 2026-12-01)
 
-Subito dopo I9, sulle stesse fondamenta (istanze L3 derivate e catena di adozione). Spec chiusa in
-planning `cc35a440` (review `docs/specs/v3/reviews/CA4-222.md`, 24 scenari). Contenuto: profilo L3
-`light_contribution` di `EnvironmentalEpisodeLearner` con `StratifiedResponseModel` e la sua
-calibrazione; istanza derivata per Sensor lux; catena di adozione dei ruoli di servizio L2
-(`pinned`/`bounded_adaptive`, revisione fuori limite rifiutata); formula
-`illuminance.light_compensation.v1`, input canale e ruoli di servizio in L2 §5.3; derivazione core
-`light_compensation.<sensor_id>` (L2 §2.6.3); `ambient_dark` sul fatto compensato (L5 §3.2);
-precompilato CA4-209 e avviso non bloccante (L8 §6.6). Le parti L2/L5/L8 senza la parte L3 non hanno
-effetto (seed = nessuna compensazione), quindi non si anticipano. Fino ad allora la cucina usa la
-soglia di uscita manuale (770 lx). Da verificare all'inizio: lo stato dei canali è già pubblicato
-quando le Fusion si valutano nello stesso ciclo. Dopo I9b: CA4-223 (regolazione verso un setpoint di
-illuminamento, oggi `TODO` in planning), da specificare prima di qualunque codice.
+Right after I9, on the same foundations (derived L3 instances and the adoption chain). Spec closed
+in planning `cc35a440` (review `docs/specs/v3/reviews/CA4-222.md`, 24 scenarios). Content: the L3
+`light_contribution` profile of `EnvironmentalEpisodeLearner` with `StratifiedResponseModel` and
+its calibration; the derived instance per lux Sensor; the adoption chain of L2 serving roles
+(`pinned`/`bounded_adaptive`, an out-of-bound revision is rejected); the
+`illuminance.light_compensation.v1` formula, channel inputs and serving roles in L2 §5.3; the core
+derivation `light_compensation.<sensor_id>` (L2 §2.6.3); `ambient_dark` on the compensated fact
+(L5 §3.2); the CA4-209 prefill and the non-blocking warning (L8 §6.6). The L2/L5/L8 parts have no
+effect without the L3 part (seed = no compensation), so they are not done earlier. Until then the
+kitchen uses the manual exit threshold (770 lx). To verify at the start: whether channel state is
+already published when Fusions are evaluated in the same cycle. After I9b: CA4-223 (control toward
+an illuminance setpoint, `TODO` in planning today), to be specified before any code.
 
 ### I9c. `presence`, `occupied_without_residents` and `activity` claims in the active cycle (decision 2026-12-01)
 
@@ -1290,10 +1292,10 @@ Questo è il prerequisito, non la prova, dell'intake HA completo.
   observer e health richiedono produttori e consumatori effettivi; non si
   possono dichiarare completi con il solo percorso Sensor (Layer 0 §§4.5,
   4.8, 5–10).
-- **Recovery confirmation (decisione 2026-12-01):** cablare in produzione il runtime L0 §7.4.1
-  (`compose_recovery_bootstrap`, ciclo di recovery, checkpoint, cutover, `RecoveryProposalOutcome`
-  di Layer 5) e, nello stesso slice, il kind Layer 6 `recovery.confirmation_request` (L6 §9.4)
-  sull'infrastruttura di I8.
+- **Recovery confirmation (decision 2026-12-01):** wire the L0 §7.4.1 runtime in production
+  (`compose_recovery_bootstrap`, recovery cycle, checkpoint, cutover, Layer-5
+  `RecoveryProposalOutcome`) and, in the same slice, the Layer-6 kind
+  `recovery.confirmation_request` (L6 §9.4) on the I8 infrastructure.
 - **Risultato:** integrazione dei contratti trasversali, restart/replay e
   diagnostica; matrice di accettazione Layer 0/1 e Layer 2–6 aggiornata.
 - **Accettazione:** ogni contratto richiesto ha owner, scenario positivo e
