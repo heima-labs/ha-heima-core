@@ -123,7 +123,7 @@ Sections are organized by the user's question, not by layer.
 | Understanding | admin | How does Heima understand the situation? | Semantic resolver definitions: occupancy, presence, activity (Layer 4) |
 | People | admin | Who lives here? | Persons: HA persons classified `resident` or `guest` and their HA user link (Layer 2 §2.8); consent authority (Layer 5 §7.1.1); calendar sources and keywords for guest stays and planned absences, default guest rooms (Layer 2 §2.9) |
 | Automations | admin | What does Heima do, and why? | Reactions (state, decisions, history), proposals, artifact adoption (Layer 5) |
-| Learning | admin | What is it learning? | Learning definitions and family enablement, artifacts, findings, lifecycle stages (shadow, proposal eligibility, rollback, disable), live-signal promotion and adoption (Layer 3) |
+| Learning | admin | What is it learning? | Learning definitions and family enablement, artifacts, findings, lifecycle stages (shadow, proposal eligibility, rollback, disable), live-signal promotion and adoption, Layer-2 serving adoption (Layer 3, CA4-222) |
 | Extensions | admin | What does each extension add, and is it working? | Registered extensions; their instances (parameters, input slots, claims, analyzer bindings); runtime state, cost, produced facts and their consumers; missing requirements (Layer 7, §5.4) |
 | Notifications | admin | Who receives what? | Recipients, house endpoints (device accounts such as the guest-room tablet), family options, each recipient's preferences, notification history, the warning when every recipient of an audience and family is `off` (Layer 6) |
 | System | admin | Is Heima healthy? | Health, diagnostics, holds (read-only), recovery, history (§7), build and runtime info (§14.2) |
@@ -321,7 +321,9 @@ the translated state and season in the core resources (§12), e.g. "Heima: away 
 - **Immediate actions** are governance or answer commands that are not configuration mutations:
   promotion, disablement, consent grant or revoke, consent-authority changes, proposal review,
   artifact adoption mode, Layer-3 lifecycle stage changes (Layer 3 §4.7), live-signal promotion and
-  signal-artifact adoption (Layer 3 §4.9),
+  signal-artifact adoption (Layer 3 §4.9), Layer-2 serving adoption and its mode (Layer 3 §4.9,
+  CA4-222; like a proposal acceptance, the initial adoption commits the rule's approved bounds with
+  it),
   answers to requests, finding acknowledgement, house-map layout saves (§9.9: presentation only,
   so no consequence dialog).
   They take effect at once after a confirmation dialog that states their consequence, and never
@@ -828,6 +830,21 @@ class FormSchema:
     never prefilled (Layer 2 §3.4). Its output claim is chosen in the field. This supersedes the
     CA4-192 decision D4 "no panel preset": the field creates what its requirement needs, for any
     requirement with a `fusion`.
+  - Light compensation (CA4-222). For an `ambient_dark` binding, when the candidate generation
+    derives a light compensation for the chosen lux Sensor (Layer 2 §2.6.3), the input step
+    preselects its `room_signal.illuminance_compensated.<sensor_id>`; the raw reading stays
+    selectable. The hysteresis `add` is prefilled with `Stability(to_false=Window(seconds=120))`,
+    editable: a reading measured before the lights went off but reported after leaves `False`
+    pending until a fresh reading cancels it (Layer 2 §5.2). An existing hysteresis feeding
+    `ambient_dark` over the raw fact of a Sensor with a generated compensation shows a
+    non-blocking staging warning on the rule and on the guard profile, with an action that opens
+    the rule's `replace` with the compensated input.
+  - Serving adoption (CA4-222). When the light-contribution artifact of a compensation rule first
+    passes its gates, the Learning page and the Overview items to do show one request per rule, for
+    example "Cucina, `cucina_illuminance`: compensate the lights (finestra +529 lx, cucina +33 lx)",
+    with the learned cells, the mode choice and `ceiling_lx` prefilled with the highest upper
+    uncertainty bound, editable. A later revision rejected by the bounds shows a revision-specific
+    review; one within them is applied by the system and listed in history.
 - **Labels (CA4-216).** Every label is derived from the schema; the panel holds no list of values.
   `name` below is the last segment of the field's pointer; the item at `""` takes its parent's
   name.
@@ -1470,6 +1487,7 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 | `todo` | query | resident | pending-items projection for the resident's audiences; consent requests per CA4-183 |
 | `requests/answer` | command | admin, resident (the owner's admitted actors and own checks apply: a non-resident administrator only where the owner admits `admin`, Layer 0 §5.1.3) | Layer 0 response ingress |
 | `reactions/promote`, `reactions/disable`, `reactions/set_adoption_mode` | command | admin | Layer 5 §4.2 |
+| `learning/adopt_serving_artifact`, `learning/set_serving_adoption_mode` | command | admin | Layer 3 §4.9 "Layer-2 serving roles" (CA4-222): initial adoption with mode and bounds, later `pinned` revision, mode change |
 | `learning/promote_signal`, `learning/adopt_signal_artifact`, `learning/set_signal_adoption_mode` | command | admin | Layer 3 §4.9 (initial `live_signal_eligible` promotion, `adopt_pinned_signal_artifact`, `set_signal_artifact_adoption_mode`) |
 | `learning/set_lifecycle_stage` | command | admin | Layer 3 §4.7 (`set_learning_lifecycle_stage`: enter shadow, promote to `proposal_eligible`, rollback, disable) |
 | `reactions/set_consent` | command | resident with consent authority | Layer 5 §4.2 |
@@ -1881,7 +1899,8 @@ configuration are running?" after an update, without access to the Home Assistan
   choosing it adds a casa `quiet_hours.active` Sensor mapping on to `True` and off to `False`, chosen
   in the binding at once. An `ambient_dark` binding in a kitchen guard profile creates, in one flow,
   the kitchen lux Sensor (or reuses it) and a `below` hysteresis Fusion whose entry and exit
-  thresholds stay empty and mandatory. A `thermal_bounds` binding lists the room's temperature
+  thresholds stay empty and mandatory; when the kitchen has registered lights, its input is the
+  preselected compensated fact and its `to_false` is prefilled with 120 s (CA4-222). A `thermal_bounds` binding lists the room's temperature
   sensors and `climate.termostato`'s `current_temperature`. No helper and no weather attribute
   appears among the Devices suggestions; a `producer_requirement` suggestion appears only for a
   consumer of the open change set whose input has no producer.
