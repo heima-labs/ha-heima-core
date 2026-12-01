@@ -26,3 +26,25 @@ ready-commit race, and ordinary-event-before-notification insert gained
 regressions during triage. The surviving mutations are recorded here as a
 coverage limit, not a claim of equivalence or a passed mutation threshold.
 No numerical threshold is approved by `DEVELOPMENT_POLICY.md`.
+
+## I8 N1-FIX2: commit while fallback is in flight
+
+The new ordering-B test pauses the memory fallback, commits `ready`, runs
+`after_batch_committed` before release, and requires one fallback call, a
+`delivered` outbox row, and one delivered record. The wait for
+`after_batch_committed` is bounded so a second fallback call fails the test.
+
+With the same focused stats selection (active-cycle deadline regression,
+notification adapter tests, notification outbox storage tests), mutmut results
+for the two selected functions changed as follows:
+
+| Function | Before killed | Before survived | After killed | After survived |
+|---|---:|---:|---:|---:|
+| `NotificationDelivery._deliver` | 13 | 12 | 15 | 10 |
+| `NotificationDelivery.after_batch_committed` | 47 | 17 | 49 | 15 |
+
+Both named race mutants are killed: `_deliver` mutant 2 changes
+`pair.attempted = True` to `False`; `after_batch_committed` mutant 22 changes
+`pair.committed = True` to `False`. Both survived before this test. No
+production code changed. The other survivors are outside this slice's
+ordering-B check.

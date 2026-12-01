@@ -37,35 +37,26 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 N1-FIX review corrections (2026-12-01)
+## Current slice — I8 N1-FIX2 ready-commit race test, complete (2026-12-02)
 
-Planning HEAD `edbaa17d`; implementation base `4c59c3c2`. Production runs
-`36b58b1d`; no deployment in N1-FIX. Spec digest: L0 §4.5 / CA4-224:
-notification audit fact and `ready` commit in the same batch, without waiting
-for outbox delivery; delivery before commit only after batch failure or while
-no manifest is active. Layer 0 owns storage mechanics only; Layer 6 chooses
-terminal phase and delivery path. L0 §10.1: `no_active_manifest` holds until
-a committed composed configuration is active. L6 §4.1/4.3: one closed kind
-registry with one core adapter per kind; L6 §7.5: phases outside
-`delivered_phases` are audit only. L6 §7.4 / CA4-225: the tag hashes `[]`.
-L6 §4.3 / CA4-226: context carries operation id, transition sequence,
-phase, canonical causes JSON; detected time maps to fact `when`.
+Planning HEAD `edbaa17d`; implementation base `6c03eebc`. Production
+logic is unchanged; no deployment. Spec digest: L0 §4.5 / CA4-224:
+when the pair batch fails, Layer 6 may deliver once from memory; a later
+batch inserts `ready`, and an accepted delivery transitions it to
+`delivered`. An exact retry returns the existing transition record.
+L6 §4.3 / CA4-226: the context carries operation id, transition sequence,
+phase, canonical causes JSON, and detected time as fact `when`.
 
-Changed in this fix: active-cycle early return removed; notification sidecar
-sets the terminal batch phase; kind-agnostic SQLite batch/read path; manifest
-state injected from `runtime.active_composition`; pair and delivery decisions
-moved to `runtime/notification_delivery.py`, with outbox I/O in
-`storage/notification_outbox_port.py`. Test-only production methods removed.
-Focused regressions, storage test-kind cases and startup diagnostic added.
-Final mutation selection: 251 killed, 131 survived, zero not checked on
-the selected functions; focused stats excluded the unrelated orphan restart
-test. Survivor groups and the limitation are in `testing/i8_n1_mutmut.md`.
-Final full gate: 6,006 passed, one skipped; Ruff format/check, mypy (343
-files), economy and diff check passed. Spec coverage is informational:
-CA4-224 S1/S7, CA4-225 S2–S5 and CA4-226 S3–S6 remain uncovered by the
-coverage checker. Open spec questions: none. Next: start the next approved
-slice in a new session with `v3-slice-start`. No deployment; do not start N2
-in this session.
+Added the ordering-B test in `test_system_health_notifications.py`: commit
+`ready` and run `after_batch_committed` while the memory fallback is paused,
+then require one fallback call, `delivered`, and one delivered record. Shared
+`PausingServices` moved to module scope. Focused pair: 2 passed. Full gate:
+6,007 passed, one skipped; Ruff format/check, mypy (343 files), economy and
+diff check passed. Spec coverage informational: CA4-224 S1/S7, CA4-225
+S2–S5, CA4-226 S3–S6 uncovered. C-08 focused mutmut killed both named
+mutants; function counts and survivors are in `testing/i8_n1_mutmut.md`.
+Open spec questions: none. Next: start the next approved slice in a new
+session with `v3-slice-start`. Do not start N2 in this session.
 
 ## Previous slice — FIX-REEDIT-1 staged add schema form, complete (2026-11-28)
 

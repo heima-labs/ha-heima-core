@@ -77,6 +77,18 @@ class Services:
             raise RuntimeError("fallback unavailable")
 
 
+class PausingServices(Services):
+    def __init__(self):
+        super().__init__()
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def async_call(self, domain, service, data, **kwargs):
+        self.started.set()
+        await self.release.wait()
+        await super().async_call(domain, service, data, **kwargs)
+
+
 def owner(locale="en", *, fail=False, active=False):
     services = Services(fail=fail)
     hass = SimpleNamespace(config=SimpleNamespace(language=locale), services=services)
@@ -594,17 +606,6 @@ async def test_failed_batch_memory_delivery_is_not_repeated_after_retry(tmp_path
 
 @pytest.mark.asyncio
 async def test_memory_delivery_finishing_after_ready_commit_transitions_once(tmp_path):
-    class PausingServices(Services):
-        def __init__(self):
-            super().__init__()
-            self.started = asyncio.Event()
-            self.release = asyncio.Event()
-
-        async def async_call(self, domain, service, data, **kwargs):
-            self.started.set()
-            await self.release.wait()
-            await super().async_call(domain, service, data, **kwargs)
-
     path = tmp_path / "ready-race.sqlite"
     host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
     services = PausingServices()
@@ -646,6 +647,57 @@ async def test_memory_delivery_finishing_after_ready_commit_transitions_once(tmp
                 "delivered",
             )
     finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_ready_commit_finishing_while_memory_delivery_inflight_transitions_once(tmp_path):
+    path = tmp_path / "ready-race-commit-first.sqlite"
+    host = SQLiteWriterHost(partial(SQLiteTransactionWriter, path, busy_timeout_ms=0))
+    services = PausingServices()
+    hass = SimpleNamespace(config=SimpleNamespace(language="en"), services=services)
+    notifications = HASystemHealthNotifications(
+        hass,
+        host,
+        CycleClock(None),
+        load_notification_fallback_texts(),
+        manifest_active=lambda: True,
+        schedule=track_task,
+    )
+    notifications.attach_cycle(lambda: None)
+    notifications.on_runtime_health(occurrence())
+    coordinator, cycle, port, delivered = _admission_port()
+    notifications.admit_pending(cycle, coordinator, port)
+    notifications.deliver_uncommitted()
+    await services.started.wait()
+
+    def commit():
+        db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+        db.run(prepare_cycle_batch_schema)
+        db.run(CycleFactBatchWrite("run-1", CycleCommitMarker(1, cycle.when), tuple(delivered)))
+        db.close()
+
+    try:
+        await asyncio.to_thread(commit)
+        with connect(path) as connection:
+            assert connection.execute("SELECT phase FROM notification_outbox_v1").fetchone() == (
+                "ready",
+            )
+        await asyncio.wait_for(
+            asyncio.create_task(notifications.after_batch_committed(cycle.cycle_id)),
+            timeout=2,
+        )
+        services.release.set()
+        await finish_tasks()
+        assert len(services.calls) == 1
+        assert notifications.diagnostics["system.health.records_delivered"] == 1
+        with connect(path) as connection:
+            assert connection.execute("SELECT phase FROM notification_outbox_v1").fetchone() == (
+                "delivered",
+            )
+    finally:
+        services.release.set()
+        await finish_tasks()
         await host.aclose()
 
 
