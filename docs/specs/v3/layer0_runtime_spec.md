@@ -372,7 +372,8 @@ calibration clamps only a valid computed candidate within an already valid range
 No calibration formula (e.g. percentile-of-past-durations) is specified here, and Layer 0 makes no
 policy choice. A semantic resolver never calibrates one, because it reads no history (Layer 4 §3);
 learned timing is calibrated on the Layer-3 slow path and selected by Layer 5's bounded learned-delay
-path (Layer 3 §4.4, Layer 5 §6.0, CA4-13).
+path (Layer 3 §4.4, Layer 5 §6.0, CA4-13), or, in a Layer-2 `Stability` dwell, by the Layer-2
+serving adoption chain (Layer 3 §4.9, Layer 2 §7, CA4-222).
 
 ### 3.3 `WarmupGate`
 
