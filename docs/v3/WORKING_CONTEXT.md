@@ -50,28 +50,21 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 N4a, complete (2026-12-02)
+## Current slice — I8 MUTMUT-BASELINE, complete (2026-12-02)
 
-Base `58d869ec`; planning `04f751d1`. `system.health` delivery now resolves
-active Layer-6 administrators at call time, calls every `notify.*` endpoint,
-renders English/Italian templates from its audit fact, sends a closed
-`heima_notification` event, and uses the per-item tag/address for notify and
-fallback. A recipient without an accepted endpoint leaves the record `ready`.
-Restart rebuild follows restage and reads the retained audit fact; unreadable
-facts stay `ready` with a diagnostic. The N3 pair key is unchanged.
-Changed: notification runtime, HA adapter, outbox port/read, startup, locale
-resources and adjacent tests. Focused notification/setup tests: 50 passed.
-Full gate: 6,068 passed, one skipped; format/check, mypy, economy and diff
-check passed. CA4-224 S1 (consent, N3) and S7 (follow-up, I8b) remain uncovered;
-CA4-227 fully covered. Scoped mutmut: delivery/rendering 193 killed, 45
-survived; audit read and item metadata 34 killed, 21 survived. Triage in
-`testing/i8_n4a_mutmut.md`. No spec gap. Next: start N4b in a new session.
-Spec digest: L6 §5.2–5.3 resolves administrators at delivery and falls back
-when none has an endpoint. §7.2 calls every endpoint with title, message, tag,
-address and family priority; §7.3 delivers only when every recipient is reached.
-§7.8 emits one closed event per accepted delivery. §8.1 renders from the audit
-fact and falls back to English; §11 rebuilds ready records. L0 §4.5 retains
-ready facts and permits one memory delivery before commit.
+Base `bc9d022c`; planning `04f751d1`. The active-cycle recovery test compares
+durable seeds with in-memory keys by full fact and location identity, and
+requires four keys from staged claims. Normal run: 4 seeds, one passed;
+temporary 200 ms delay: 8 seeds, one passed. Temporary code removed. `also_copy`
+includes the five missing integration and frontend paths. Mutmut baseline
+stats completed without collection failure; the requested mutant was killed.
+Full gate: 6,068 passed, one skipped; Ruff format/check, mypy, economy and diff
+check passed. No production change, spec gap or open question. Mutmut scoring
+does not apply under C-08. Next: start the next approved slice in a new session.
+Spec digest: L0 §4.6 permits progressive re-seeding over successive cycles;
+each owning producer can supply a fresh current-state assertion, and a key
+recovers only when baseline and validity metadata are durably acknowledged
+together.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

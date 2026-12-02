@@ -27,7 +27,7 @@ from custom_components.heima.v3.contracts.fact_sources import FactSource
 from custom_components.heima.v3.contracts.fact_state import state_identity_key
 from custom_components.heima.v3.contracts.house_facts import build_house_fact
 from custom_components.heima.v3.contracts.instants import EvidenceInstant, format_instant
-from custom_components.heima.v3.contracts.location import Location
+from custom_components.heima.v3.contracts.location import Location, location_from_key_json
 from custom_components.heima.v3.contracts.recovery_view import (
     RecoveryFacetBaseline,
     RecoveryTargetSnapshot,
@@ -2548,12 +2548,31 @@ async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path
             await owner.run_once()
         with connect(path) as connection:
             rows = connection.execute(
-                "SELECT fact_type FROM state_baseline_seeds_v1 ORDER BY fact_type"
+                "SELECT fact_type, where_key FROM state_baseline_seeds_v1"
             ).fetchall()
-        assert len(rows) == 4
-        assert ("occupancy.direct.motion",) in rows
-        assert ("presence.household",) in rows
-        assert len(owner._seeded_keys) == 4
+        durable_keys = {
+            state_identity_key(fact_type, location_from_key_json(where_key))
+            for fact_type, where_key in rows
+        }
+        assert durable_keys == owner._seeded_keys
+        claims = runtime.active_composition.producers.composition.state_claims
+        required_types = {
+            next(
+                claim.fact_type
+                for claim in claims
+                if claim.fact_type.startswith("actuator.channel_state.")
+            ),
+            "occupancy.direct.motion",
+            "occupancy.evidence.motion.motion",
+            "presence.household",
+        }
+        required_keys = {
+            state_identity_key(claim.fact_type, claim.where)
+            for claim in claims
+            if claim.fact_type in required_types
+        }
+        assert {key.fact_type for key in required_keys} == required_types
+        assert required_keys <= durable_keys
     finally:
         await owner.aclose()
         await runtime.aclose()
