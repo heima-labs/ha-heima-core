@@ -607,6 +607,18 @@ fallback channel (no Layer-6 generation means no recipients, L6 §5.3, §7.3).
    occurrence to the adapter (`causes_changed` audit only). Lab acceptance: an HA with no Heima
    configuration shows the health fallback; the first commit sends `restored`, which replaces it;
    history holds `error_opened` before `restored` with no second delivery.
+   Done: `4c59c3c2`, review fixes `6c03eebc` and `011bb1ab`. Carry-over from the N1 review
+   (2026-12-02), each owned by the slice that first needs it:
+   - N3: `NotificationDelivery` keys pairs by `operation_id` only and names `SYSTEM_HEALTH` in
+     admission and after-commit reads; key pairs by `(notification_kind, operation_id)` and take
+     the kind from the pair. The HA `_fallback` ignores its `kind` and `operation_id` and uses
+     the fixed `system.health` tag and `/heima/system/health` address; the tag (L6 §7.4) and the
+     panel address (L6 §7.2) come from Layer 6 per item. Record the descriptor field
+     `core_adapter` (L6 §4.3 "one core adapter per kind", not an L6 §4.1 field) in
+     `IMPLEMENTATION_DECISIONS.md`.
+   - N4a: remove the descriptor field `delivery_route`. The fallback is chosen by recipient
+     resolution and retries (L6 §7.3), not by kind; `_deliver_record` must not skip a record
+     silently.
 2. **N2 — L6 generation and recipients** (L6 §5.1, §5.2, §10; L8 §6.2 `layer6` objects):
    `recipient` and `family_options` (no house endpoints); §5.1 staging with `notify.*`
    validation; `residents`, `administrators` and `consent_authorities` audiences; empty impact;
