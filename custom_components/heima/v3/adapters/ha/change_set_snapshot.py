@@ -94,7 +94,6 @@ async def snapshot_registry_ha_with_persons(
     sensors: tuple[SensorDefinition, ...],
     actuators: tuple[ActuatorDefinition, ...],
     persons: tuple[Person, ...],
-    allow_missing_persons: bool = False,
 ) -> RegistryHASnapshot:
     """Read HA's Person/entity registries and authenticated user ids once."""
     base = snapshot_registry_ha(hass, sensors=sensors, actuators=actuators)
@@ -103,8 +102,6 @@ async def snapshot_registry_ha_with_persons(
     person_hass = cast(_HassWithPersons, hass)
     collections = person_hass.data.get("person")
     if collections is None:
-        if allow_missing_persons:
-            return base
         raise StagingFailure("unknown_reference", None, "HA Person registry is unavailable").bind(
             "layer2", "person", persons[0].ha_person_id
         )
@@ -121,9 +118,7 @@ async def snapshot_registry_ha_with_persons(
         if entry.domain == "person" and entry.platform == "person"
     }
     for person in persons:
-        if (
-            person.ha_person_id not in items or person.ha_person_id not in entities
-        ) and not allow_missing_persons:
+        if person.ha_person_id not in items or person.ha_person_id not in entities:
             raise StagingFailure(
                 "unknown_reference",
                 "/ha_person_id",
@@ -136,7 +131,6 @@ async def snapshot_registry_ha_with_persons(
             len(cast(list[str], items[person.ha_person_id]["device_trackers"])),
         )
         for person in persons
-        if person.ha_person_id in items and person.ha_person_id in entities
     )
     users = await person_hass.auth.async_get_users()
     return RegistryHASnapshot(

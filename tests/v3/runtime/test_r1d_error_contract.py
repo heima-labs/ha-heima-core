@@ -22,6 +22,7 @@ from custom_components.heima.v3.runtime.successor_change_set import (
 )
 from tests.v3.live_ha.i3_prepare_composition import change_set as lab_change_set
 from tests.v3.runtime.test_successor_change_set import _base, _edit
+from tests.v3.support.person_hass import _person_hass
 
 _R1_KINDS = ("room", "sensor", "actuator", "person")
 _SNAPSHOT = RegistryHASnapshot(
@@ -223,33 +224,6 @@ def test_successor_edit_with_extra_field_is_bound_to_it():
         None,
         ("layer2", "room", "living"),
     )
-
-
-def _person_hass(*, items=(), entities=(), data=True, platform="person"):
-    class Collection:
-        def async_items(self):
-            return list(items)
-
-    registry = SimpleNamespace(
-        async_get=lambda _hass: SimpleNamespace(
-            entities={
-                f"person.{unique_id}": SimpleNamespace(
-                    domain="person",
-                    platform=platform,
-                    unique_id=unique_id,
-                    entity_id=f"person.{unique_id}",
-                )
-                for unique_id in entities
-            }
-        )
-    )
-    area = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
-    hass = SimpleNamespace(
-        states=SimpleNamespace(get=lambda _entity_id: None),
-        data={"person": (Collection(), Collection(), object())} if data else {},
-        auth=SimpleNamespace(async_get_users=None),
-    )
-    return hass, lambda name: registry if name.endswith("entity_registry") else area
 
 
 @pytest.mark.asyncio

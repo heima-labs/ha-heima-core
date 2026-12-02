@@ -41,6 +41,7 @@ from custom_components.heima.v3.runtime.change_set_staging import (
 )
 from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
 from custom_components.heima.v3.runtime.health_projection import HealthProjection
+from custom_components.heima.v3.runtime.layer6_recipient_staging import recipient_definitions
 from custom_components.heima.v3.runtime.persistence_health import DurableWriteOutcome
 from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
@@ -230,6 +231,40 @@ async def _seed_stored_composition(path, records):
         )(connection)
         connection.commit()
     return manifest
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_upgrades_legacy_empty_layer6_archive(tmp_path, monkeypatch):
+    preview = _stage_routine(_routine_change_set())
+    legacy = {"layer": "layer6", "definitions": []}
+    digest = sha256(canonical_json_bytes(legacy)).hexdigest()
+    records = (
+        *preview.records[:4],
+        stage_layer_record(LayerGenerationRef("layer6", "layer6-" + digest, digest), legacy),
+    )
+    path = tmp_path / "heima.sqlite3"
+    seeded = await _seed_stored_composition(path, records)
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+    restarted = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(
+            SimpleNamespace(states=_states()), restarted
+        )
+        active = restarted.active_composition
+        assert active is not None
+        manifest = active.producers.manifest
+        assert manifest.actor_ref == "system"
+        assert manifest.previous_composed_generation_id == seeded.composed_generation_id
+        assert manifest.invalidated_dependents == ()
+        assert active.records[4] == preview.records[4]
+        assert recipient_definitions(active.records[4]) == ()
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM composed_generations_v1"
+            ).fetchone() == (2,)
+    finally:
+        await restarted.aclose()
 
 
 @pytest.mark.asyncio
