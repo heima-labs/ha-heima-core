@@ -43,10 +43,10 @@ from custom_components.heima.v3.runtime.routine_decision import (
     StateTransitionInput,
     load_routine_plans,
 )
-from tests.v3.adapters.ha.test_first_start_change_set import (
-    _change_set,
-    _routine_change_set,
-    _states,
+from tests.v3.support.first_start_builders import (
+    make_change_set,
+    routine_change_set,
+    sample_states,
     stage_first_start_change_set,
 )
 from tests.v3.support.no_bus_control import NoBusControlIngress, call_service_event
@@ -179,8 +179,8 @@ def test_notification_only_continuation_retires_without_admission(monkeypatch):
 
 def test_two_eligible_reactions_on_one_channel_are_both_blocked(monkeypatch):
     """The entry and due vacancy claims cannot select a winner by iteration order."""
-    change_set = _routine_change_set(power=True)
-    registry = stage_first_start_change_set(change_set, area_names={}, states=_states())
+    change_set = routine_change_set(power=True)
+    registry = stage_first_start_change_set(change_set, area_names={}, states=sample_states())
     preview = stage_change_set_preview(
         registry,
         layer5_edits=decode_change_set(change_set).layer5_edits,
@@ -257,7 +257,7 @@ async def test_entry_and_vacancy_reactions_share_channel_without_cycle_failure(
 ):
     path = tmp_path / "two-reactions.sqlite3"
     runtime = await start_ha_runtime(path)
-    change_set = _routine_change_set(power=True)
+    change_set = routine_change_set(power=True)
     entry = next(x for x in change_set["edits"] if x["object_kind"] == "reaction")
     vacancy = deepcopy(entry)
     vacancy["object_id"] = "vacancy_off"
@@ -276,7 +276,7 @@ async def test_entry_and_vacancy_reactions_share_channel_without_cycle_failure(
     )
     change_set["edits"].append(vacancy)
     change_set["edits"].sort(key=lambda x: (x["owner_layer"], x["object_kind"], x["object_id"]))
-    states = _states()
+    states = sample_states()
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
     registry = stage_first_start_change_set(change_set, area_names={}, states=states)
@@ -364,8 +364,8 @@ async def test_entry_and_vacancy_reactions_share_channel_without_cycle_failure(
 
 @pytest.mark.parametrize("missing", ["window", "permission", "single_member"])
 def test_delay_permission_requires_all_three_staged_conditions(missing):
-    change_set = _routine_change_set(maximum=60)
-    registry = stage_first_start_change_set(change_set, area_names={}, states=_states())
+    change_set = routine_change_set(maximum=60)
+    registry = stage_first_start_change_set(change_set, area_names={}, states=sample_states())
     preview = stage_change_set_preview(
         registry,
         layer5_edits=decode_change_set(change_set).layer5_edits,
@@ -404,10 +404,10 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
 ):
     path = tmp_path / "vacancy.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
-    change_set = _routine_change_set(maximum=60)
+    change_set = routine_change_set(maximum=60)
     if permission_case in ("guardless", "hold_then_release"):
         profile = next(
             item for item in change_set["edits"] if item["object_kind"] == "guard_profile"
@@ -545,10 +545,10 @@ async def test_vacancy_due_rechecks_permission_before_power_off(
 async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, monkeypatch):
     path = tmp_path / "shared-writer.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -625,10 +625,10 @@ async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, mon
 async def test_routine_decision_uses_room_transition_and_casa_guard(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
-    change_set = _routine_change_set(power=True)
+    change_set = routine_change_set(power=True)
     registry = stage_first_start_change_set(change_set, area_names={}, states=states)
     preview = stage_change_set_preview(
         registry,
@@ -674,10 +674,10 @@ async def test_routine_decision_uses_room_transition_and_casa_guard(tmp_path):
 async def test_consented_entry_calls_light_once_and_later_divergence_holds(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
-    change_set = _routine_change_set(power=True)
+    change_set = routine_change_set(power=True)
     registry = stage_first_start_change_set(change_set, area_names={}, states=states)
     preview = stage_change_set_preview(
         registry,
@@ -813,11 +813,11 @@ async def test_entry_fences_consent_observation_and_stale_authority(
 ):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("light.lamp").state = light_state
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
-    change_set = _routine_change_set(power=True)
+    change_set = routine_change_set(power=True)
     preview = stage_change_set_preview(
         stage_first_start_change_set(change_set, area_names={}, states=states),
         layer5_edits=decode_change_set(change_set).layer5_edits,
@@ -898,10 +898,10 @@ async def test_service_completion_without_physical_match_times_out_then_late_mat
     monkeypatch.setattr(active_cycle_execution, "LIGHT_CONFIRMATION_WINDOW", Window(0.05))
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
-    change_set = _routine_change_set(power=True)
+    change_set = routine_change_set(power=True)
     preview = stage_change_set_preview(
         stage_first_start_change_set(change_set, area_names={}, states=states),
         layer5_edits=decode_change_set(change_set).layer5_edits,
@@ -1006,9 +1006,9 @@ async def test_service_completion_without_physical_match_times_out_then_late_mat
 async def test_confirmed_light_divergence_holds_then_expires_without_manual_claim(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    change_set = _change_set()
+    change_set = make_change_set()
     actuator_edit = next(item for item in change_set["edits"] if item["object_kind"] == "actuator")
     actuator_edit["payload"]["hold_duration"] = {"seconds": 0.05}
     preview = stage_change_set_preview(
@@ -1072,10 +1072,10 @@ async def test_confirmed_light_divergence_holds_then_expires_without_manual_clai
 async def test_vacancy_restart_requalifies_with_full_location_sql_fact(tmp_path):
     path = tmp_path / "vacancy-restart.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
-    change_set = _routine_change_set(maximum=60)
+    change_set = routine_change_set(maximum=60)
     registry = stage_first_start_change_set(change_set, area_names={}, states=states)
     preview = stage_change_set_preview(
         registry,
@@ -1158,10 +1158,10 @@ async def test_vacancy_restart_requalifies_with_full_location_sql_fact(tmp_path)
 @pytest.mark.asyncio
 async def test_authority_retires_armed_vacancy_delay_on_next_cycle(tmp_path):
     runtime = await start_ha_runtime(tmp_path / "vacancy-revoke.sqlite3")
-    states = _states()
+    states = sample_states()
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
-    change_set = _routine_change_set(maximum=60)
+    change_set = routine_change_set(maximum=60)
     preview = stage_change_set_preview(
         stage_first_start_change_set(change_set, area_names={}, states=states),
         layer5_edits=decode_change_set(change_set).layer5_edits,
@@ -1220,10 +1220,10 @@ async def test_authority_retires_pending_apply_and_ignores_late_deadline(tmp_pat
     monkeypatch.setattr(active_cycle_execution, "LIGHT_CONFIRMATION_WINDOW", Window(10))
     path = tmp_path / "apply-revoke.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
-    change_set = _routine_change_set(power=True)
+    change_set = routine_change_set(power=True)
     preview = stage_change_set_preview(
         stage_first_start_change_set(change_set, area_names={}, states=states),
         layer5_edits=decode_change_set(change_set).layer5_edits,
@@ -1306,9 +1306,9 @@ async def test_authority_retires_pending_apply_and_ignores_late_deadline(tmp_pat
 async def test_restart_drops_live_hold_and_first_light_observation_is_only_baseline(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    change_set = _change_set()
+    change_set = make_change_set()
     actuator = next(item for item in change_set["edits"] if item["object_kind"] == "actuator")
     actuator["payload"]["hold_duration"] = {"seconds": 30}
     preview = stage_change_set_preview(
@@ -1377,10 +1377,10 @@ async def test_heima_confirmation_is_heima_origin_and_self_check_failure_is_diag
     """Layer 0 §5.1.1 rule 1 (Heima context or pending match); CA4-173 diagnostic."""
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
-    change_set = _routine_change_set(power=True)
+    change_set = routine_change_set(power=True)
     preview = stage_change_set_preview(
         stage_first_start_change_set(change_set, area_names={}, states=states),
         layer5_edits=decode_change_set(change_set).layer5_edits,

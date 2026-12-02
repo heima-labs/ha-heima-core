@@ -26,7 +26,7 @@ from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
-from tests.v3.adapters.ha.test_first_start_change_set import _physical_room_and_casa_change_set
+from tests.v3.support.first_start_builders import physical_room_and_casa_change_set
 from tests.v3.support.person_hass import person_hass
 
 
@@ -351,7 +351,7 @@ async def test_later_unrelated_change_rejects_missing_person(tmp_path, monkeypat
     try:
         sensor_edit = next(
             item
-            for item in _physical_room_and_casa_change_set()["edits"]
+            for item in physical_room_and_casa_change_set()["edits"]
             if item["object_kind"] == "sensor" and item["object_id"] == "casa_motion"
         )
         with pytest.raises(StagingFailure) as failure:

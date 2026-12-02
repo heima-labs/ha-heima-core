@@ -40,12 +40,12 @@ from custom_components.heima.v3.runtime.routine_decision import (
     load_routine_plans,
 )
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
-from tests.v3.adapters.ha.test_first_start_change_set import (
-    _edit,
-    _routine_change_set,
-    _states,
-)
 from tests.v3.support import registry_solar_candidate as solar
+from tests.v3.support.first_start_builders import (
+    make_edit,
+    routine_change_set,
+    sample_states,
+)
 from tests.v3.support.no_bus_control import NoBusControlIngress
 from tests.v3.support.occupancy_builders import (
     hysteresis_edit as _hysteresis,
@@ -70,7 +70,7 @@ def _dark_binding(fusion_id, where):
 
 def _dark_change_set(binding=None, *, extra=(), power=True, maximum=None):
     """Routine on `living` plus a living lux Sensor and its `below` hysteresis."""
-    change_set = _routine_change_set(power=power, maximum=maximum)
+    change_set = routine_change_set(power=power, maximum=maximum)
     change_set["edits"].extend(
         (
             _sensor("living_lux", LIVING),
@@ -93,7 +93,7 @@ def _dark_change_set(binding=None, *, extra=(), power=True, maximum=None):
 
 
 def _kitchen_edits():
-    room = _edit(
+    room = make_edit(
         "room",
         "kitchen",
         {
@@ -112,7 +112,7 @@ def _kitchen_edits():
 
 
 def _lux_states(**lux):
-    states = _states()
+    states = sample_states()
     items = {
         entity: states.get(entity)
         for entity in (
@@ -136,7 +136,7 @@ def _lux_states(**lux):
 
 
 def _stage(change_set):
-    from tests.v3.adapters.ha.test_first_start_change_set import (
+    from tests.v3.support.first_start_builders import (
         stage_first_start_change_set,
         stage_first_start_preview,
     )
@@ -169,7 +169,7 @@ async def test_dark_room_entry_admits_daylight_blocks_and_own_light_does_not_rev
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
     change_set = _dark_change_set()
-    from tests.v3.adapters.ha.test_first_start_change_set import (
+    from tests.v3.support.first_start_builders import (
         stage_first_start_change_set,
         stage_first_start_preview,
     )
@@ -300,7 +300,7 @@ async def test_daylight_entry_continues_once_at_dusk_with_same_activation(tmp_pa
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
     change_set = _dark_change_set()
-    from tests.v3.adapters.ha.test_first_start_change_set import (
+    from tests.v3.support.first_start_builders import (
         stage_first_start_change_set,
         stage_first_start_preview,
     )
@@ -549,7 +549,7 @@ def test_non_lx_input_is_rejected():
     items["sensor.living_angle"] = SimpleNamespace(
         state="5", attributes={"unit_of_measurement": "deg"}
     )
-    from tests.v3.adapters.ha.test_first_start_change_set import (
+    from tests.v3.support.first_start_builders import (
         stage_first_start_change_set,
         stage_first_start_preview,
     )

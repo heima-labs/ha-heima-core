@@ -36,12 +36,12 @@ from custom_components.heima.v3.runtime.suggestion_snapshot import (
     SuggestionHASnapshot,
 )
 from custom_components.heima.v3.runtime.zone_staging import Zone
-from tests.v3.adapters.ha.test_first_start_change_set import (
-    _change_set,
-    _routine_change_set,
-    _stage_routine,
+from tests.v3.support.first_start_builders import (
+    make_change_set,
+    routine_change_set,
     stage_first_start_change_set,
     stage_first_start_preview,
+    stage_routine,
 )
 
 
@@ -60,7 +60,7 @@ def test_zone_list_exposes_display_name_for_reference_choices():
 @pytest.mark.spec("CA4-193/S11")
 @pytest.mark.spec("CA4-193/S12")
 def test_active_routine_and_guard_profile_are_queryable(monkeypatch):
-    active = _stage_routine(_routine_change_set())
+    active = stage_routine(routine_change_set())
     commands, hass = _commands(monkeypatch, active_composition=active)
     admin = _Connection()
     commands["heima/v3/objects/list"](hass, admin, {"id": 20, "object_kind": "reaction"})
@@ -115,7 +115,7 @@ def test_active_routine_and_guard_profile_are_queryable(monkeypatch):
 
 @pytest.mark.spec("CA4-207/S5")
 def test_guard_profile_query_lists_current_reactions_in_sorted_order(monkeypatch):
-    active = _stage_routine(_routine_change_set())
+    active = stage_routine(routine_change_set())
     archive = json.loads(active.records[3].definition_bytes)
     second_reaction = dict(archive["definitions"][0])
     second_reaction["reaction_id"] = "alpha_lights"
@@ -144,7 +144,7 @@ def test_guard_profile_query_lists_current_reactions_in_sorted_order(monkeypatch
 
 @pytest.mark.spec("CA4-207/S8")
 def test_guard_profile_query_has_empty_used_by_without_current_reactions(monkeypatch):
-    active = _stage_routine(_routine_change_set())
+    active = stage_routine(routine_change_set())
     archive = json.loads(active.records[3].definition_bytes)
     archive["definitions"] = []
     active = SimpleNamespace(
@@ -761,7 +761,7 @@ def test_list_drops_sibling_dismissal_when_entity_matches_catalog(monkeypatch):
 
 @pytest.mark.spec("CA4-197/S8")
 def test_active_suggestions_use_registered_actuator_endpoints(monkeypatch):
-    active = _stage_routine(_routine_change_set())
+    active = stage_routine(routine_change_set())
     snapshot = SuggestionHASnapshot(
         (),
         (),
@@ -809,7 +809,7 @@ def test_active_object_queries_read_staged_room_and_manifest_id(monkeypatch):
     change_set = {
         "base_composed_generation_id": None,
         "edits": [
-            edit for edit in _change_set()["edits"] if edit["object_kind"] in ("room", "sensor")
+            edit for edit in make_change_set()["edits"] if edit["object_kind"] in ("room", "sensor")
         ],
     }
     registry = stage_first_start_change_set(

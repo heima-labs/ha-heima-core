@@ -2,18 +2,13 @@
 
 import copy
 import json
-from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 
-from custom_components.heima.v3.adapters.ha import change_set_snapshot
-from custom_components.heima.v3.adapters.ha.reaction_resources import (
-    reaction_descriptor_labels,
-)
+from custom_components.heima.v3.adapters.ha.reaction_resources import reaction_descriptor_labels
 from custom_components.heima.v3.contracts.generations import LayerGenerationRef
 from custom_components.heima.v3.contracts.timing import Window
 from custom_components.heima.v3.runtime.actuator_observation_edge import (
@@ -22,13 +17,7 @@ from custom_components.heima.v3.runtime.actuator_observation_edge import (
 from custom_components.heima.v3.runtime.actuator_staging import (
     INITIAL_CORE_CHANNEL_BINDINGS,
 )
-from custom_components.heima.v3.runtime.change_set_preview import (
-    stage_change_set_preview as _stage_first_start_preview,
-)
-from custom_components.heima.v3.runtime.change_set_staging import (
-    decode_change_set,
-    stage_change_set,
-)
+from custom_components.heima.v3.runtime.change_set_staging import decode_change_set
 from custom_components.heima.v3.runtime.light_state_translation import (
     compiled_light_variant,
     light_safe_direction,
@@ -43,6 +32,16 @@ from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.storage.read_composed_generation import (
     StoredLayerDefinition,
 )
+from tests.v3.support.first_start_builders import (
+    make_change_set,
+    physical_room_and_casa_change_set,
+    physical_room_change_set,
+    routine_change_set,
+    sample_states,
+    stage_first_start_change_set,
+    stage_first_start_preview,
+    stage_routine,
+)
 
 _HOME_COMPILED_MEMBER_KEYS = {
     "delay_permission_id",
@@ -54,189 +53,10 @@ _HOME_COMPILED_MEMBER_KEYS = {
 }
 
 
-def stage_first_start_preview(*args, **kwargs):
-    return _stage_first_start_preview(*args, labels=reaction_descriptor_labels(), **kwargs)
-
-
-def stage_first_start_change_set(change_set, *, area_names, states):
-    decoded = decode_change_set(change_set)
-    area_registry = SimpleNamespace(
-        async_get=lambda _hass: SimpleNamespace(
-            areas={key: SimpleNamespace(name=name) for key, name in area_names.items()}
-        )
-    )
-    with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
-        snapshot = change_set_snapshot.snapshot_registry_ha(
-            SimpleNamespace(states=states),
-            sensors=decoded.definitions.sensors,
-            actuators=decoded.definitions.actuators,
-        )
-    return stage_change_set(decoded, snapshot)
-
-
-def _edit(kind, object_id, payload):
-    return {
-        "owner_layer": "layer2",
-        "object_kind": kind,
-        "object_id": object_id,
-        "operation": "add",
-        "expected_fingerprint": None,
-        "payload": payload,
-    }
-
-
-def _change_set():
-    return {
-        "base_composed_generation_id": None,
-        "edits": [
-            _edit(
-                "actuator",
-                "lamp",
-                {
-                    "actuator_id": "lamp",
-                    "entity_id": "light.lamp",
-                    "where": {
-                        "scope": "room",
-                        "room_id": "living",
-                        "zone_id": None,
-                        "room_ids": None,
-                    },
-                    "opening_id": None,
-                    "is_external": None,
-                    "display_name": None,
-                    "actuator_role": None,
-                    "channels": [
-                        {
-                            "controlled_channel": "on_off",
-                            "channel_kind": "light",
-                            "observable_state_contract_id": "light_state_v1",
-                            "actuation_adapter_id": "ha_light_v1",
-                            "hold_scope": "channel",
-                        }
-                    ],
-                    "device_id": None,
-                    "hold_duration": None,
-                    "power_recovery_policy": "never",
-                },
-            ),
-            _edit(
-                "opening",
-                "window",
-                {
-                    "opening_id": "window",
-                    "room_id": "living",
-                    "type": "window",
-                    "orientation": "east",
-                    "other_side": "outside",
-                    "display_name": None,
-                },
-            ),
-            _edit(
-                "room",
-                "living",
-                {
-                    "room_id": "living",
-                    "ha_area_id": None,
-                    "display_name": "Living",
-                    "floor": 0,
-                    "enclosure": "interior",
-                },
-            ),
-            _edit(
-                "sensor",
-                "motion",
-                {
-                    "sensor_id": "motion",
-                    "binding": {
-                        "kind": "state_read_binding",
-                        "entity_id": "binary_sensor.motion",
-                        "source": "state",
-                    },
-                    "where": {
-                        "scope": "room",
-                        "room_id": "living",
-                        "zone_id": None,
-                        "room_ids": None,
-                    },
-                    "fact_type": "occupancy.evidence.motion.motion",
-                    "interpretation": {
-                        "kind": "mapping_interpretation",
-                        "mapping": {"on": True, "off": False},
-                        "default": False,
-                    },
-                    "device_id": None,
-                    "related_opening_id": None,
-                    "unit": None,
-                    "unit_contract": None,
-                    "max_source_age": None,
-                    "numeric_bounds": None,
-                    "expected_device_class": None,
-                    "expected_state_class": None,
-                    "reliability": 1.0,
-                    "physical_evidence_admission": "immediate",
-                    "physical_evidence_vacancy": "required",
-                    "correlation_group": "pir-living",
-                    "recovery_observation": "observed",
-                    "display_name": None,
-                },
-            ),
-        ],
-    }
-
-
-def _physical_room_change_set():
-    return _change_set()
-
-
-def _physical_room_and_casa_change_set():
-    change_set = _physical_room_change_set()
-    casa_sensor = _edit(
-        "sensor",
-        "casa_motion",
-        {
-            "sensor_id": "casa_motion",
-            "binding": {
-                "kind": "state_read_binding",
-                "entity_id": "binary_sensor.casa_motion",
-                "source": "state",
-            },
-            "where": {
-                "scope": "casa",
-                "room_id": None,
-                "zone_id": None,
-                "room_ids": None,
-            },
-            "fact_type": "occupancy.evidence.motion.casa_motion",
-            "interpretation": {
-                "kind": "mapping_interpretation",
-                "mapping": {"on": True, "off": False},
-                "default": False,
-            },
-            "device_id": None,
-            "related_opening_id": None,
-            "unit": None,
-            "unit_contract": None,
-            "max_source_age": None,
-            "numeric_bounds": None,
-            "expected_device_class": None,
-            "expected_state_class": None,
-            "reliability": 1.0,
-            "physical_evidence_admission": "immediate",
-            "physical_evidence_vacancy": "required",
-            "correlation_group": "pir-casa",
-            "recovery_observation": "observed",
-            "display_name": None,
-        },
-    )
-    change_set["edits"].append(casa_sensor)
-    change_set["edits"].sort(key=lambda item: (item["object_kind"], item["object_id"]))
-    return change_set
-
-
 def test_room_and_casa_have_independent_semantic_claims():
     preview = stage_first_start_preview(
         stage_first_start_change_set(
-            _physical_room_and_casa_change_set(), area_names={}, states=_states()
+            physical_room_and_casa_change_set(), area_names={}, states=sample_states()
         )
     )
     assert {(claim.fact_type, claim.where.scope) for claim in preview.semantic.state_claims} == {
@@ -251,7 +71,7 @@ def test_room_and_casa_have_independent_semantic_claims():
 
 def test_physical_room_fusion_stages_exact_semantic_claim():
     candidate = stage_first_start_change_set(
-        _physical_room_change_set(), area_names={}, states=_states()
+        physical_room_change_set(), area_names={}, states=sample_states()
     )
     preview = stage_first_start_preview(candidate)
     claims = {(claim.fact_type, claim.where.scope) for claim in preview.semantic.state_claims}
@@ -263,30 +83,16 @@ def test_physical_room_fusion_stages_exact_semantic_claim():
 
 
 def test_physical_room_fusion_rejects_missing_sensor_input():
-    change_set = _physical_room_change_set()
+    change_set = physical_room_change_set()
     change_set["edits"] = [item for item in change_set["edits"] if item["object_kind"] != "sensor"]
-    candidate = stage_first_start_change_set(change_set, area_names={}, states=_states())
+    candidate = stage_first_start_change_set(change_set, area_names={}, states=sample_states())
     assert "room_occupancy.living" not in candidate.fusions.by_id
 
 
-def _states():
-    lamp = SimpleNamespace(
-        state="off",
-        attributes={"friendly_name": "Lamp"},
-        last_changed=datetime(2026, 1, 1, tzinfo=UTC),
-    )
-    motion = SimpleNamespace(state="off", attributes={})
-    items = {
-        "light.lamp": lamp,
-        "binary_sensor.motion": motion,
-        "binary_sensor.casa_motion": SimpleNamespace(state="off", attributes={}),
-        "sensor.illuminance": SimpleNamespace(state="10", attributes={"unit_of_measurement": "lx"}),
-    }
-    return SimpleNamespace(get=items.get)
-
-
 def test_full_first_start_set_stages_room_motion_and_light_together():
-    candidate = stage_first_start_change_set(_change_set(), area_names={}, states=_states())
+    candidate = stage_first_start_change_set(
+        make_change_set(), area_names={}, states=sample_states()
+    )
     assert candidate.rooms.room_ids == frozenset({"living"})
     assert candidate.topology.by_opening_id["window"].room_id == "living"
     assert candidate.sensors.by_id["motion"].fact_type == "occupancy.evidence.motion.motion"
@@ -301,7 +107,7 @@ def test_initial_core_catalog_has_light_and_switch_rows_and_legacy_binding_rejec
     )
     assert INITIAL_CORE_CHANNEL_BINDINGS[0].ha_domains == frozenset({"light"})
     assert INITIAL_CORE_CHANNEL_BINDINGS[1].ha_domains == frozenset({"switch"})
-    old = _change_set()
+    old = make_change_set()
     old_channel = old["edits"][0]["payload"]["channels"][0]
     old_channel.update(
         channel_kind="binary",
@@ -309,22 +115,24 @@ def test_initial_core_catalog_has_light_and_switch_rows_and_legacy_binding_rejec
         actuation_adapter_id="ha_binary_v1",
     )
     with pytest.raises(ValueError, match="compatible core binding"):
-        stage_first_start_change_set(old, area_names={}, states=_states())
+        stage_first_start_change_set(old, area_names={}, states=sample_states())
 
 
 def test_missing_light_and_stale_first_start_base_reject():
-    change_set = _change_set()
+    change_set = make_change_set()
     with pytest.raises(ValueError, match="absent from staging snapshot"):
         stage_first_start_change_set(
             change_set, area_names={}, states=SimpleNamespace(get=lambda _id: None)
         )
     change_set["base_composed_generation_id"] = "old"
     with pytest.raises(ValueError, match="base must be null"):
-        stage_first_start_change_set(change_set, area_names={}, states=_states())
+        stage_first_start_change_set(change_set, area_names={}, states=sample_states())
 
 
 def test_complete_preview_stages_five_layers_and_exact_producer_claims():
-    registry = stage_first_start_change_set(_change_set(), area_names={}, states=_states())
+    registry = stage_first_start_change_set(
+        make_change_set(), area_names={}, states=sample_states()
+    )
     preview = stage_first_start_preview(registry)
     assert tuple(record.ref.layer for record in preview.records) == (
         "layer2",
@@ -339,123 +147,9 @@ def test_complete_preview_stages_five_layers_and_exact_producer_claims():
     assert len(preview.producers.composition.state_claims) == 9
 
 
-def _routine_change_set(*, member_count=1, power=False, maximum=None):
-    change_set = _physical_room_and_casa_change_set()
-    actuator = next(item for item in change_set["edits"] if item["object_id"] == "lamp")
-    actuator["payload"]["hold_duration"] = {"seconds": 1800}
-    subject = {"scope": "room", "room_id": "living", "zone_id": None, "room_ids": None}
-    change_set["edits"].extend(
-        (
-            {
-                **_edit(
-                    "guard_profile",
-                    "living_occupancy",
-                    {
-                        "subject": subject,
-                        "bindings": [
-                            {
-                                "capability_id": "occupancy",
-                                "version": "1",
-                                "fact_type": "occupancy",
-                                "where": {
-                                    "scope": "casa",
-                                    "room_id": None,
-                                    "zone_id": None,
-                                    "room_ids": None,
-                                },
-                            }
-                        ],
-                    },
-                ),
-                "owner_layer": "layer5",
-            },
-            {
-                **_edit(
-                    "reaction",
-                    "living_lights",
-                    {
-                        "reaction_descriptor_id": "routine.actuation_bundle",
-                        "reaction_descriptor_version": "1",
-                        "subject": subject,
-                        "trigger": {
-                            "kind": "state_transition",
-                            "fact_type": "occupancy",
-                            "where": subject,
-                            "from_value": "present" if maximum is not None else "absent",
-                            "to_value": "absent" if maximum is not None else "present",
-                        },
-                        "canonical_envelope": {
-                            "axes": [],
-                            "supported_cells": [
-                                {"axis_values": [], "support": None, "calibrated": None}
-                            ],
-                        },
-                        "bundle": [
-                            {
-                                "actuator_id": "lamp",
-                                "controlled_channel": "on_off",
-                                "action_intent": "light_state",
-                                "parameters": {"power": power},
-                            }
-                            for _ in range(member_count)
-                        ],
-                        "guard_profile_id": "living_occupancy",
-                        "timing_path_id": "room_vacancy_return_delay"
-                        if maximum is not None
-                        else None,
-                        "maximum_delay_seconds": maximum,
-                        **(
-                            {"minimum_delay_seconds": 60, "seed_delay_seconds": 60}
-                            if maximum is not None
-                            else {}
-                        ),
-                    },
-                ),
-                "owner_layer": "layer5",
-            },
-        )
-    )
-    change_set["edits"].sort(
-        key=lambda item: (item["owner_layer"], item["object_kind"], item["object_id"])
-    )
-    for edit in change_set["edits"]:
-        if edit["object_kind"] == "guard_profile":
-            profile = edit["payload"]
-            edit["payload"] = {
-                "guard_profile_id": edit["object_id"],
-                "subject": profile["subject"],
-                "bindings": [
-                    {
-                        "capability": {key: binding[key] for key in ("capability_id", "version")},
-                        "canonical_binding": {key: binding[key] for key in ("fact_type", "where")},
-                    }
-                    for binding in profile["bindings"]
-                ],
-            }
-        elif edit["object_kind"] == "reaction":
-            config = edit["payload"]
-            edit["payload"] = {
-                "reaction_id": edit["object_id"],
-                "reaction_descriptor_id": config.pop("reaction_descriptor_id"),
-                "reaction_descriptor_version": config.pop("reaction_descriptor_version"),
-                "relation_profile": None,
-                "subject": config.pop("subject"),
-                "canonical_descriptor_configuration": config,
-                "display_name": None,
-                "group_label": None,
-            }
-    return change_set
-
-
-def _stage_routine(change_set):
-    decoded = decode_change_set(change_set)
-    registry = stage_first_start_change_set(change_set, area_names={}, states=_states())
-    return stage_first_start_preview(registry, layer5_edits=decoded.layer5_edits)
-
-
 @pytest.mark.spec("CA4-193/S11")
 def test_guard_profile_flat_binding_is_rejected_at_its_definition_path():
-    request = _routine_change_set()
+    request = routine_change_set()
     edit = _routine_edit(request, "guard_profile")
     edit["payload"]["bindings"][0] = {
         "capability_id": "occupancy",
@@ -464,7 +158,7 @@ def test_guard_profile_flat_binding_is_rejected_at_its_definition_path():
         "where": {"scope": "casa", "room_id": None, "zone_id": None, "room_ids": None},
     }
     _assert_staging_failure(
-        lambda: _stage_routine(request),
+        lambda: stage_routine(request),
         "required",
         "/bindings/0/canonical_binding",
         {},
@@ -483,11 +177,11 @@ def test_guard_profile_flat_binding_is_rejected_at_its_definition_path():
     ],
 )
 def test_layer5_definition_rejects_staging_assigned_fields(kind, field):
-    request = _routine_change_set()
+    request = routine_change_set()
     edit = _routine_edit(request, kind)
     edit["payload"][field] = "not administrator-authored"
     _assert_staging_failure(
-        lambda: _stage_routine(request),
+        lambda: stage_routine(request),
         "invalid_value",
         "/" + field,
         {},
@@ -496,18 +190,18 @@ def test_layer5_definition_rejects_staging_assigned_fields(kind, field):
 
 
 def test_routine_bundle_eight_members_stages_and_nine_rejects():
-    preview = _stage_routine(_routine_change_set(member_count=8))
+    preview = stage_routine(routine_change_set(member_count=8))
     assert preview.records[3].ref.layer == "layer5"
     assert (
         preview.records[3].ref.definition_fingerprint
         != stage_first_start_preview(preview.registry).records[3].ref.definition_fingerprint
     )
     with pytest.raises(ValueError, match="one and eight"):
-        _stage_routine(_routine_change_set(member_count=9))
+        stage_routine(routine_change_set(member_count=9))
 
 
 def test_routine_light_translation_and_delay_permission_are_exact():
-    preview = _stage_routine(_routine_change_set(maximum=3600))
+    preview = stage_routine(routine_change_set(maximum=3600))
     definition = json.loads(preview.records[3].definition_bytes)["definitions"][0]
     member = definition["compiled_bundle"][0]
     assert set(member) == _HOME_COMPILED_MEMBER_KEYS
@@ -534,9 +228,9 @@ def test_routine_light_translation_and_delay_permission_are_exact():
         == stored.definition_bytes
     )
     with pytest.raises(ValueError, match="core permission"):
-        _stage_routine(_routine_change_set(maximum=3601))
+        stage_routine(routine_change_set(maximum=3601))
     with pytest.raises(ValueError, match="power off"):
-        _stage_routine(_routine_change_set(power=True, maximum=1200))
+        stage_routine(routine_change_set(power=True, maximum=1200))
 
 
 @pytest.mark.spec("CA4-197/S3")
@@ -547,7 +241,7 @@ def test_pre_adapter_routine_archive_restages_unchanged():
     stored = StoredLayerDefinition(
         LayerGenerationRef("layer5", f"layer5-{digest}", digest), encoded
     )
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     member = json.loads(encoded)["definitions"][0]["compiled_bundle"][0]
     assert set(member) == _HOME_COMPILED_MEMBER_KEYS
     restaged = restage_routine_reactions(
@@ -575,30 +269,30 @@ def test_pre_adapter_routine_archive_restages_unchanged():
     ],
 )
 def test_vacancy_delay_rejects_invalid_window(field, value, message):
-    change_set = _routine_change_set(maximum=60)
+    change_set = routine_change_set(maximum=60)
     reaction = next(item for item in change_set["edits"] if item["object_kind"] == "reaction")
     reaction["payload"]["canonical_descriptor_configuration"][field] = value
     with pytest.raises(ValueError, match=message):
-        _stage_routine(change_set)
+        stage_routine(change_set)
 
 
 def test_routine_rejects_wrong_target_and_adapter():
-    target = _routine_change_set()
+    target = routine_change_set()
     reaction = next(item for item in target["edits"] if item["object_kind"] == "reaction")
     reaction["payload"]["canonical_descriptor_configuration"]["bundle"][0]["parameters"] = {
         "brightness": 0.5
     }
     with pytest.raises(ValueError, match="Light target"):
-        _stage_routine(target)
-    adapter = _routine_change_set()
+        stage_routine(target)
+    adapter = routine_change_set()
     actuator = next(item for item in adapter["edits"] if item["object_id"] == "lamp")
     actuator["payload"]["channels"][0]["actuation_adapter_id"] = "other"
     with pytest.raises(ValueError, match="compatible core binding"):
-        _stage_routine(adapter)
+        stage_routine(adapter)
 
 
 def _isolated_routine(*, maximum=None, member_count=1):
-    request = _routine_change_set(maximum=maximum, member_count=member_count)
+    request = routine_change_set(maximum=maximum, member_count=member_count)
     for edit in request["edits"]:
         if edit["object_kind"] in ("guard_profile", "reaction"):
             edit["payload"] = copy.deepcopy(edit["payload"])
@@ -1038,7 +732,7 @@ def test_r2b_routine_error_contract(kind, maximum, pointer, value, code, path, p
     edit = _routine_edit(request, kind)
     _replace_pointer(edit["payload"], pointer, value)
     _assert_staging_failure(
-        lambda: _stage_routine(request),
+        lambda: stage_routine(request),
         code,
         path,
         params,
@@ -1060,7 +754,7 @@ def test_r2b_whole_payload_controls(kind, value, code):
     edit = _routine_edit(request, kind)
     edit["payload"] = value
     _assert_staging_failure(
-        lambda: _stage_routine(request),
+        lambda: stage_routine(request),
         code,
         "/bindings"
         if value == {} and kind == "guard_profile"
@@ -1077,7 +771,7 @@ def test_r2b_member_index_pointer():
     edit = _routine_edit(request, "reaction")
     edit["payload"]["canonical_descriptor_configuration"]["bundle"][1]["actuator_id"] = "missing"
     _assert_staging_failure(
-        lambda: _stage_routine(request),
+        lambda: stage_routine(request),
         "unknown_reference",
         "/bundle/1/actuator_id",
         {"reference_kind": "actuator"},
@@ -1112,7 +806,7 @@ def test_r2b_delayed_configuration_conditions_are_independent(pointer, value, co
     edit = _routine_edit(request, "reaction")
     _replace_pointer(edit["payload"], pointer, value)
     _assert_staging_failure(
-        lambda: _stage_routine(request),
+        lambda: stage_routine(request),
         code,
         path,
         {},
@@ -1136,7 +830,7 @@ def test_r2b_millisecond_controls(minimum, seed, maximum, path):
     config["seed_delay_seconds"] = seed
     config["maximum_delay_seconds"] = maximum
     _assert_staging_failure(
-        lambda: _stage_routine(request),
+        lambda: stage_routine(request),
         "invalid_value",
         path,
         {},
@@ -1149,7 +843,7 @@ def _stage_routine_without_claim(request, where_key):
         stage_routine_reactions,
     )
 
-    preview = _stage_routine(request)
+    preview = stage_routine(request)
     semantic = copy.copy(preview.semantic)
     object.__setattr__(
         semantic,
@@ -1217,7 +911,7 @@ def test_r2b_candidate_dependent_controls(case, kind, code, path, params):
     else:
         _routine_edit(request, "actuator")["payload"]["hold_duration"] = None
     _assert_staging_failure(
-        lambda: (action or _stage_routine)(request),
+        lambda: (action or stage_routine)(request),
         code,
         path,
         params,
@@ -1249,7 +943,7 @@ def test_every_r2b_payload_mutation_fails_typed_and_bound():
                     _replace_pointer(edit["payload"], pointer, value)
                     tried += 1
                     try:
-                        _stage_routine(request)
+                        stage_routine(request)
                     except StagingFailure as failure:
                         assert (
                             failure.owner_layer,
@@ -1335,7 +1029,7 @@ def test_r2b_restaged_archive_failure_has_no_edit_reference(case, code, params):
         StoredLayerDefinition,
     )
 
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     archived = json.loads(preview.records[3].definition_bytes)
     if case == "invalid_json":
         data = b"invalid json"
@@ -1391,7 +1085,7 @@ def test_r2b_restaged_archive_failure_has_no_edit_reference(case, code, params):
 
 
 def _switch_request(*, power=False, maximum=None):
-    request = _routine_change_set(power=power, maximum=maximum)
+    request = routine_change_set(power=power, maximum=maximum)
     actuator = next(item for item in request["edits"] if item["object_id"] == "lamp")
     actuator["payload"]["entity_id"] = "switch.lamp"
     actuator["payload"]["channels"][0]["actuation_adapter_id"] = "ha_switch_v1"
@@ -1400,7 +1094,7 @@ def _switch_request(*, power=False, maximum=None):
 
 def _stage_switch(request):
     decoded = decode_change_set(request)
-    old_states = _states()
+    old_states = sample_states()
     lamp = old_states.get("light.lamp")
     states = SimpleNamespace(
         get=lambda entity_id: lamp if entity_id == "switch.lamp" else old_states.get(entity_id)
@@ -1464,7 +1158,7 @@ def test_compiled_power_off_variant_requires_complete_target(adapter, field, val
     preview = (
         _stage_switch(_switch_request())
         if adapter == "switch"
-        else _stage_routine(_routine_change_set())
+        else stage_routine(routine_change_set())
     )
     compiled = json.loads(preview.records[3].definition_bytes)["definitions"][0]["compiled_bundle"][
         0

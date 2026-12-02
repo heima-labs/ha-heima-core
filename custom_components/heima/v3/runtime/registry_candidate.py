@@ -158,12 +158,6 @@ def stage_registry_candidate(
         stored_sources.get(person.ha_person_id, live_sources.get(person.ha_person_id))
         for person in definitions.persons
     )
-    if any(source is None for source in selected_sources_or_none):
-        raise StagingFailure(
-            "unknown_reference",
-            "/ha_person_id",
-            "Classified Person is absent from the source snapshot",
-        )
     selected_sources = tuple(source for source in selected_sources_or_none if source is not None)
     person_producers = derive_person_producers(
         persons, selected_sources, generated_stability=definitions.generated_stability

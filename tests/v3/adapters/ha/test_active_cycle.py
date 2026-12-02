@@ -85,14 +85,14 @@ from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
     prepare_recovery_target_checkpoint,
 )
 from custom_components.heima.v3.storage.writer_host import TransactionResult
-from tests.v3.adapters.ha.test_first_start_change_set import (
-    _change_set,
-    _physical_room_and_casa_change_set,
-    _physical_room_change_set,
-    _states,
+from tests.v3.runtime.test_successor_change_set import _edit
+from tests.v3.support.first_start_builders import (
+    make_change_set,
+    physical_room_and_casa_change_set,
+    physical_room_change_set,
+    sample_states,
     stage_first_start_change_set,
 )
-from tests.v3.runtime.test_successor_change_set import _edit
 from tests.v3.support.no_bus_control import NoBusControlIngress
 
 
@@ -130,7 +130,7 @@ def _plan_layer2(active, candidate):
 async def _commit_added_sensor(runtime):
     active = runtime.active_composition
     base = active.producers.manifest.composed_generation_id
-    sensor = next(edit for edit in _change_set()["edits"] if edit["object_kind"] == "sensor")
+    sensor = next(edit for edit in make_change_set()["edits"] if edit["object_kind"] == "sensor")
     payload = dict(sensor["payload"])
     payload.update(
         sensor_id="new_motion",
@@ -168,9 +168,9 @@ async def _commit_added_sensor(runtime):
 async def test_successor_commit_discards_incompatible_durable_recovery_target(tmp_path):
     path = tmp_path / "recovery-swap.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     try:
@@ -232,7 +232,7 @@ async def test_successor_commit_discards_incompatible_durable_recovery_target(tm
 
 
 def _replacement_preview(active, kind, changes):
-    original = _change_set()
+    original = make_change_set()
     object_id = "motion" if kind == "sensor" else "lamp"
     previous = getattr(active.registry, "sensors" if kind == "sensor" else "actuators").by_id[
         object_id
@@ -268,7 +268,7 @@ def _recorded_facts(path):
 
 def test_every_active_loss_stream_ref_uses_its_exact_stream_identity():
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=_states()),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=sample_states()),
         labels=reaction_descriptor_labels(),
     )
     bindings = build_active_cycle_configuration(preview).bindings
@@ -312,10 +312,10 @@ def test_terminal_binding_accepts_an_unregistered_fact_type():
 async def test_first_tracked_person_keeps_presence_stream_ref_across_swap_and_restart(tmp_path):
     path = tmp_path / "presence-producer-swap.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -454,10 +454,10 @@ async def _commit_terminal_successor(runtime, edits, operation_id):
 async def test_removed_sensor_and_actuator_channels_write_one_predecessor_terminal(tmp_path):
     path = tmp_path / "terminals.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -521,10 +521,10 @@ async def test_removed_sensor_and_actuator_channels_write_one_predecessor_termin
 async def test_relocated_sensor_uses_new_stream_and_terminals_old_address(tmp_path):
     path = tmp_path / "relocation.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -543,7 +543,9 @@ async def test_relocated_sensor_uses_new_stream_and_terminals_old_address(tmp_pa
     try:
         await owner.run_once()
         original = next(
-            item["payload"] for item in _change_set()["edits"] if item["object_kind"] == "sensor"
+            item["payload"]
+            for item in make_change_set()["edits"]
+            if item["object_kind"] == "sensor"
         )
         successor = await _commit_terminal_successor(
             runtime,
@@ -600,10 +602,12 @@ async def test_relocated_sensor_uses_new_stream_and_terminals_old_address(tmp_pa
 @pytest.mark.spec("CA4-186/S4")
 def test_removed_state_resolver_claim_uses_predecessor_source():
     old = stage_change_set_preview(
-        stage_first_start_change_set(_physical_room_change_set(), area_names={}, states=_states()),
+        stage_first_start_change_set(
+            physical_room_change_set(), area_names={}, states=sample_states()
+        ),
         labels=reaction_descriptor_labels(),
     )
-    without_evidence = _change_set()
+    without_evidence = make_change_set()
     source = next(edit for edit in without_evidence["edits"] if edit["object_kind"] == "sensor")
     source["payload"].update(
         fact_type="lab.motion",
@@ -612,7 +616,7 @@ def test_removed_state_resolver_claim_uses_predecessor_source():
         correlation_group=None,
     )
     new = stage_change_set_preview(
-        stage_first_start_change_set(without_evidence, area_names={}, states=_states()),
+        stage_first_start_change_set(without_evidence, area_names={}, states=sample_states()),
         labels=reaction_descriptor_labels(),
     )
     resolver = next(claim for claim in old.semantic.state_claims if claim.where.scope == "room")
@@ -663,9 +667,9 @@ def test_removed_state_resolver_claim_uses_predecessor_source():
 async def test_removed_fusion_terminal_keeps_last_route_and_predecessor_fingerprint(tmp_path):
     path = tmp_path / "fusion-terminal.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    decoded = decode_change_set(_change_set())
+    decoded = decode_change_set(make_change_set())
     where = Location("room", room_id="living")
     rule = FusionRule(
         "terminal_fusion",
@@ -731,10 +735,10 @@ async def test_removed_fusion_terminal_keeps_last_route_and_predecessor_fingerpr
 async def test_restart_reconciles_available_orphan_once(tmp_path):
     path = tmp_path / "bootstrap-orphan.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -765,13 +769,24 @@ async def test_restart_reconciles_available_orphan_once(tmp_path):
     restarted = await start_ha_runtime(path)
     try:
         orphan_key = state_identity_key(sensor.fact_type, sensor.where)
+        active_keys = {
+            state_identity_key(claim.fact_type, claim.where)
+            for claim in successor.producers.composition.state_claims
+        }
+        expected_orphans = {
+            header.key
+            for header in restarted.latest_state_headers
+            if header.available and header.key not in active_keys
+        }
+        assert orphan_key in expected_orphans
         assert any(
             header.key == orphan_key and header.available
             for header in restarted.latest_state_headers
         )
         new_owner = HAActiveCycle(hass, restarted, successor, control=NoBusControlIngress())
         try:
-            assert [item.key for item in new_owner._pending_terminals] == [orphan_key]
+            assert {item.key for item in new_owner._pending_terminals} == expected_orphans
+            assert len(new_owner._pending_terminals) == len(expected_orphans)
             await new_owner.run_once(
                 deadline=(
                     "unused",
@@ -821,10 +836,10 @@ async def test_restart_reconciles_available_orphan_once(tmp_path):
 async def test_bootstrap_terminals_code_invalidated_resolver_without_value_decoder(tmp_path):
     path = tmp_path / "invalidated-resolver.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -901,14 +916,14 @@ def test_previous_keys_include_fusion_self_memory():
 @pytest.mark.asyncio
 async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monkeypatch, caplog):
     runtime = await start_ha_runtime(tmp_path / "swap.sqlite3")
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     new_state = SimpleNamespace(state="off", attributes={}, last_reported=datetime.now(UTC))
     old_get = states.get
     states.get = lambda entity_id: (
         new_state if entity_id == "binary_sensor.new_motion" else old_get(entity_id)
     )
-    decoded = decode_change_set(_change_set())
+    decoded = decode_change_set(make_change_set())
     where = Location("room", room_id="living")
     rule = FusionRule(
         "swap_fusion",
@@ -1128,9 +1143,9 @@ async def test_composition_swap_keeps_owner_and_admits_new_sensor(tmp_path, monk
 async def test_swap_force_writes_sensor_and_transitive_fusion_once(tmp_path, monkeypatch):
     path = tmp_path / "force-fusion.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    decoded = decode_change_set(_change_set())
+    decoded = decode_change_set(make_change_set())
     where = Location("room", room_id="living")
     rule = FusionRule(
         "swap_fusion",
@@ -1208,10 +1223,10 @@ async def test_swap_force_writes_sensor_and_transitive_fusion_once(tmp_path, mon
 async def test_swap_reasserts_changed_actuator_channel_once(tmp_path, edge_at_swap):
     path = tmp_path / "force-channel.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -1259,10 +1274,10 @@ async def test_swap_reasserts_changed_actuator_channel_once(tmp_path, edge_at_sw
 async def test_untracked_presence_writes_at_activation_and_restart(tmp_path, caplog):
     path = tmp_path / "presence.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -1316,9 +1331,9 @@ async def test_untracked_presence_writes_at_activation_and_restart(tmp_path, cap
 @pytest.mark.asyncio
 async def test_queued_deadline_popped_before_swap_is_not_delivered(tmp_path, monkeypatch):
     runtime = await start_ha_runtime(tmp_path / "popped-deadline.sqlite3")
-    states = _states()
+    states = sample_states()
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -1371,12 +1386,12 @@ async def test_queued_deadline_popped_before_swap_is_not_delivered(tmp_path, mon
 @pytest.mark.asyncio
 async def test_composition_swap_rebuilds_casa_episode_owner(tmp_path):
     runtime = await start_ha_runtime(tmp_path / "casa-swap.sqlite3")
-    states = _states()
+    states = sample_states()
     for entity_id in ("binary_sensor.motion", "binary_sensor.casa_motion"):
         states.get(entity_id).last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
         stage_first_start_change_set(
-            _physical_room_and_casa_change_set(), area_names={}, states=states
+            physical_room_and_casa_change_set(), area_names={}, states=states
         ),
         labels=reaction_descriptor_labels(),
     )
@@ -1444,10 +1459,10 @@ async def test_composition_swap_rebuilds_casa_episode_owner(tmp_path):
 @pytest.mark.asyncio
 async def test_successor_commit_and_swap_wait_for_cycle_boundary(tmp_path, monkeypatch):
     runtime = await start_ha_runtime(tmp_path / "boundary.sqlite3")
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     first = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -1527,10 +1542,10 @@ async def test_active_owner_publishes_diagnostics_after_loop_turn():
 async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, monkeypatch):
     path = tmp_path / "shared-writer.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -1607,7 +1622,7 @@ async def test_active_cycle_waits_for_governance_writer_settlement(tmp_path, mon
 async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     room_motion = states.get("binary_sensor.motion")
     casa_motion = states.get("binary_sensor.casa_motion")
     for motion in (room_motion, casa_motion):
@@ -1615,7 +1630,7 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
         motion.last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
         stage_first_start_change_set(
-            _physical_room_and_casa_change_set(), area_names={}, states=states
+            physical_room_and_casa_change_set(), area_names={}, states=states
         ),
         labels=reaction_descriptor_labels(),
     )
@@ -1717,12 +1732,12 @@ async def test_casa_occupancy_is_independent_of_room_physical_state(tmp_path):
 async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     motion = states.get("binary_sensor.motion")
     motion.state = "on"
     motion.last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_physical_room_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(physical_room_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -1802,7 +1817,7 @@ async def test_room_occupancy_follows_physical_fusion_in_durable_cycles(tmp_path
 
 
 def _kitchen_change_set():
-    change_set = _physical_room_change_set()
+    change_set = physical_room_change_set()
     motion = next(edit for edit in change_set["edits"] if edit["object_id"] == "motion")
     motion["payload"]["physical_evidence_vacancy"] = "sufficient"
     camera = json.loads(json.dumps(motion))
@@ -1844,7 +1859,7 @@ def _room_facts(path, fact_type):
 async def test_kitchen_room_survives_camera_disagreement_and_loss_in_durable_cycles(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     items = {
         "binary_sensor.motion": states.get("binary_sensor.motion"),
         "binary_sensor.camera": SimpleNamespace(state="off", attributes={}),
@@ -1914,10 +1929,10 @@ async def test_kitchen_room_survives_camera_disagreement_and_loss_in_durable_cyc
 async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -1977,9 +1992,9 @@ async def test_active_motion_is_written_once_per_change_with_staged_source(tmp_p
 async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    decoded = decode_change_set(_change_set())
+    decoded = decode_change_set(make_change_set())
     where = Location("room", room_id="living")
     rule = FusionRule(
         "motion_copy",
@@ -2069,9 +2084,9 @@ async def test_staged_fusion_runs_after_sensor_in_same_durable_cycle(tmp_path, m
 async def test_fusion_elapsed_deadline_recomputes_without_ha_read(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    decoded = decode_change_set(_change_set())
+    decoded = decode_change_set(make_change_set())
     where = Location("room", room_id="living")
     rule = FusionRule(
         "motion_dwell",
@@ -2126,10 +2141,10 @@ async def test_fusion_elapsed_deadline_recomputes_without_ha_read(tmp_path, monk
 async def test_light_channel_edges_are_persisted_with_ca4_166_provenance(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -2199,9 +2214,9 @@ async def test_observation_only_actuator_without_channel_does_not_need_manual_st
 ):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    edits = _change_set()
+    edits = make_change_set()
     next(edit for edit in edits["edits"] if edit["object_kind"] == "actuator")["payload"][
         "channels"
     ] = []
@@ -2243,11 +2258,11 @@ async def test_unreadable_channel_is_counted_and_does_not_hold_process_gap_open(
 ):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     states.get("light.lamp").state = "unavailable"
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -2285,9 +2300,9 @@ async def test_unreadable_channel_is_counted_and_does_not_hold_process_gap_open(
 @pytest.mark.asyncio
 async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp_path):
     path = tmp_path / "heima.sqlite3"
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    candidate = stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    candidate = stage_first_start_change_set(make_change_set(), area_names={}, states=states)
     runtime = await start_ha_runtime(path)
     preview = stage_change_set_preview(candidate, labels=reaction_descriptor_labels())
     await runtime.commit_first_start(
@@ -2345,11 +2360,11 @@ async def test_restart_opens_new_gap_and_closes_only_after_new_active_intake(tmp
 async def test_global_queue_overflow_is_durable_and_cannot_close_process_gap(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     wall = datetime.now(UTC)
     states.get("binary_sensor.motion").last_reported = wall
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -2418,10 +2433,10 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
 ):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -2467,7 +2482,7 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
     try:
         assert len(restarted.current_baseline_identity_keys) == 2
         assert restarted.stored_composition is not None
-        candidate = stage_first_start_change_set(_change_set(), area_names={}, states=states)
+        candidate = stage_first_start_change_set(make_change_set(), area_names={}, states=states)
         restored = stage_change_set_preview(
             candidate,
             manifest=restarted.stored_composition.manifest,
@@ -2489,9 +2504,9 @@ async def test_global_recovery_seeds_sensor_and_channel_over_successive_cycles(
 async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    decoded = decode_change_set(_change_set())
+    decoded = decode_change_set(make_change_set())
     where = Location("room", room_id="living")
     rule = FusionRule(
         "motion_copy",
@@ -2537,10 +2552,10 @@ async def test_global_recovery_reasserts_stable_fusion_after_its_inputs(tmp_path
 async def test_recovery_baseline_waits_for_space_without_new_queue_loss(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -2593,9 +2608,9 @@ async def test_recovery_baseline_waits_for_space_without_new_queue_loss(tmp_path
 @pytest.mark.asyncio
 async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
     path = tmp_path / "heima.sqlite3"
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
-    candidate = stage_first_start_change_set(_change_set(), area_names={}, states=states)
+    candidate = stage_first_start_change_set(make_change_set(), area_names={}, states=states)
     runtime = await start_ha_runtime(path)
     preview = stage_change_set_preview(candidate, labels=reaction_descriptor_labels())
     await runtime.commit_first_start(
@@ -2657,10 +2672,10 @@ async def test_open_global_overflow_closes_after_fresh_restart_intake(tmp_path):
 async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -2730,10 +2745,10 @@ async def test_two_global_overflows_in_one_run_use_successive_durable_epochs(tmp
 async def test_failed_active_batch_retries_same_queue_before_new_intake(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -2809,10 +2824,10 @@ async def test_failed_active_batch_retries_same_queue_before_new_intake(tmp_path
 async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -2879,10 +2894,10 @@ async def test_failed_global_closure_retries_exact_epoch_before_next_cycle(tmp_p
 async def test_interrupted_global_close_settles_and_blocks_reentry(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -2932,10 +2947,10 @@ async def test_interrupted_global_close_settles_and_blocks_reentry(tmp_path, mon
 async def test_active_sensor_diagnostic_reaches_ha_log(tmp_path, monkeypatch, caplog):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -2964,10 +2979,10 @@ async def test_active_sensor_diagnostic_reaches_ha_log(tmp_path, monkeypatch, ca
 async def test_failed_ha_read_aborts_cycle_and_blocks_reentry(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -3000,10 +3015,10 @@ async def test_failed_ha_read_aborts_cycle_and_blocks_reentry(tmp_path, monkeypa
 async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -3051,10 +3066,10 @@ async def test_ha_listener_tracks_only_staged_sensor_and_unsubscribes(tmp_path, 
 async def test_closed_cycle_cannot_write_again(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -3080,10 +3095,10 @@ async def test_closed_cycle_cannot_write_again(tmp_path):
 async def test_clock_gap_boundaries_are_durable_before_changed_cycle_batch(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -3128,10 +3143,10 @@ async def test_clock_gap_boundaries_are_durable_before_changed_cycle_batch(tmp_p
 async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -3218,10 +3233,10 @@ async def test_failed_clock_boundary_retries_before_original_batch(tmp_path, mon
 async def test_active_periodic_clock_advances_accounted_watermark(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -3258,10 +3273,10 @@ async def test_active_periodic_clock_advances_accounted_watermark(tmp_path, monk
 async def test_periodic_watermark_inventory_uses_owner_generation(tmp_path):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -3300,10 +3315,10 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
 ):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -3345,10 +3360,10 @@ async def test_interrupted_writer_wait_settles_durable_batch_and_blocks_reentry(
 async def test_interrupted_clock_boundary_settles_before_blocking(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(
@@ -3409,10 +3424,10 @@ async def test_replacement_owner_inherits_closed_process_interruption(tmp_path):
     """A configuration swap replaces the owner, not the process: its gap stays closed."""
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
-    states = _states()
+    states = sample_states()
     states.get("binary_sensor.motion").last_reported = datetime.now(UTC)
     preview = stage_change_set_preview(
-        stage_first_start_change_set(_change_set(), area_names={}, states=states),
+        stage_first_start_change_set(make_change_set(), area_names={}, states=states),
         labels=reaction_descriptor_labels(),
     )
     await runtime.commit_first_start(

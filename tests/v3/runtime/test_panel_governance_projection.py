@@ -15,7 +15,7 @@ from custom_components.heima.v3.runtime.reaction_authority import (
     decide_reaction_authority,
 )
 from custom_components.heima.v3.runtime.startup_runtime import PanelGovernanceSnapshot
-from tests.v3.adapters.ha.test_first_start_change_set import _routine_change_set, _stage_routine
+from tests.v3.support.first_start_builders import routine_change_set, stage_routine
 
 HOME_AVATAR = {"state": "home", "season": "winter"}
 
@@ -35,7 +35,7 @@ def _snapshot(
     two=False,
     display_name="Living lights",
 ):
-    base = _stage_routine(_routine_change_set())
+    base = stage_routine(routine_change_set())
     archive = json.loads(base.records[3].definition_bytes)
     first = archive["definitions"][0]
     first["display_name"] = display_name

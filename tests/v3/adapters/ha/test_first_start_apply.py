@@ -75,16 +75,16 @@ from custom_components.heima.v3.storage.sqlite_reaction_governance import (
     append_initial_reactions,
     read_reaction_authority,
 )
-from tests.v3.adapters.ha import test_first_start_change_set as change_set_tests
-from tests.v3.adapters.ha.test_first_start_change_set import (
-    _change_set,
-    _physical_room_and_casa_change_set,
-    _physical_room_change_set,
-    _routine_change_set,
-    _stage_routine,
-    _states,
+from tests.v3.support import first_start_builders as change_set_tests
+from tests.v3.support.first_start_builders import (
+    make_change_set,
+    physical_room_and_casa_change_set,
+    physical_room_change_set,
+    routine_change_set,
+    sample_states,
     stage_first_start_change_set,
     stage_first_start_preview,
+    stage_routine,
 )
 from tests.v3.support.no_bus_control import NoBusControlIngress
 
@@ -93,7 +93,7 @@ from tests.v3.support.no_bus_control import NoBusControlIngress
 @pytest.mark.spec("CA4-200/S1")
 async def test_direct_routine_preview_commit_and_restart_are_identical(tmp_path, monkeypatch):
     path = tmp_path / "heima.sqlite3"
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     runtime = await start_ha_runtime(path)
     try:
         manifest = await runtime.commit_first_start(
@@ -115,7 +115,7 @@ async def test_direct_routine_preview_commit_and_restart_are_identical(tmp_path,
         area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
         monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), restarted
+            SimpleNamespace(states=sample_states()), restarted
         )
         assert restarted.active_composition is not None
         assert restarted.active_composition.producers.manifest == manifest
@@ -153,7 +153,7 @@ async def test_old_authored_room_rule_bootstraps_as_system_upgrade(tmp_path, mon
     restarted = await start_ha_runtime(path)
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), restarted
+            SimpleNamespace(states=sample_states()), restarted
         )
         active = restarted.active_composition
         assert active is not None
@@ -197,7 +197,7 @@ async def test_old_authored_room_rule_bootstraps_as_system_upgrade(tmp_path, mon
     again = await start_ha_runtime(path)
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), again
+            SimpleNamespace(states=sample_states()), again
         )
         assert again.active_composition is not None
         assert again.active_composition.producers.manifest.composed_generation_id == system_id
@@ -234,22 +234,67 @@ async def _seed_stored_composition(path, records):
 
 
 @pytest.mark.asyncio
-async def test_bootstrap_upgrades_legacy_empty_layer6_archive(tmp_path, monkeypatch):
-    preview = _stage_routine(_routine_change_set())
+async def test_bootstrap_upgrades_legacy_layer2_sources_and_empty_layer6_archive(
+    tmp_path, monkeypatch
+):
+    request = routine_change_set()
+    request["edits"].append(
+        {
+            "owner_layer": "layer2",
+            "object_kind": "person",
+            "object_id": "resident",
+            "operation": "add",
+            "expected_fingerprint": None,
+            "payload": {
+                "ha_person_id": "resident",
+                "household_role": "resident",
+                "ha_user_id": "user",
+            },
+        }
+    )
+    request["edits"].sort(
+        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
+    )
+    decoded = decode_change_set(request)
+    snapshot = RegistryHASnapshot(
+        {},
+        (HAPersonSource("resident", "person.resident", 1),),
+        frozenset({"user"}),
+        frozenset(),
+        {"light.lamp": "Lamp"},
+        {"sensor.illuminance": "lx"},
+    )
+    preview = stage_first_start_preview(
+        stage_change_set(decoded, snapshot), layer5_edits=decoded.layer5_edits
+    )
+    legacy_layer2 = json.loads(preview.records[0].definition_bytes)
+    legacy_layer2["definitions"]["$fields"].pop("person_sources")
+    layer2_digest = sha256(canonical_json_bytes(legacy_layer2)).hexdigest()
     legacy = {"layer": "layer6", "definitions": []}
     digest = sha256(canonical_json_bytes(legacy)).hexdigest()
     records = (
-        *preview.records[:4],
+        stage_layer_record(
+            LayerGenerationRef("layer2", "layer2-" + layer2_digest, layer2_digest),
+            legacy_layer2,
+        ),
+        *preview.records[1:4],
         stage_layer_record(LayerGenerationRef("layer6", "layer6-" + digest, digest), legacy),
     )
     path = tmp_path / "heima.sqlite3"
     seeded = await _seed_stored_composition(path, records)
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
     monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+
+    async def snapshot_with_person(*args, **kwargs):
+        return snapshot
+
+    monkeypatch.setattr(
+        restart_composition, "snapshot_registry_ha_with_persons", snapshot_with_person
+    )
     restarted = await start_ha_runtime(path)
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), restarted
+            SimpleNamespace(states=sample_states()), restarted
         )
         active = restarted.active_composition
         assert active is not None
@@ -268,9 +313,43 @@ async def test_bootstrap_upgrades_legacy_empty_layer6_archive(tmp_path, monkeypa
 
 
 @pytest.mark.asyncio
+async def test_bootstrap_upgrades_only_legacy_empty_layer6_archive(tmp_path, monkeypatch):
+    preview = stage_routine(routine_change_set())
+    legacy = {"layer": "layer6", "definitions": []}
+    digest = sha256(canonical_json_bytes(legacy)).hexdigest()
+    records = (
+        *preview.records[:4],
+        stage_layer_record(LayerGenerationRef("layer6", "layer6-" + digest, digest), legacy),
+    )
+    path = tmp_path / "heima.sqlite3"
+    seeded = await _seed_stored_composition(path, records)
+    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
+    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
+    restarted = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(
+            SimpleNamespace(states=sample_states()), restarted
+        )
+        active = restarted.active_composition
+        assert active is not None
+        manifest = active.producers.manifest
+        assert manifest.actor_ref == "system"
+        assert manifest.previous_composed_generation_id == seeded.composed_generation_id
+        assert manifest.invalidated_dependents == ()
+        assert active.records[0] == records[0]
+        assert active.records[4] == preview.records[4]
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM composed_generations_v1"
+            ).fetchone() == (2,)
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
 @pytest.mark.spec("CA4-200/S2")
 async def test_bootstrap_excludes_restage_mismatch_without_write(tmp_path, monkeypatch, caplog):
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     path = tmp_path / "heima.sqlite3"
     await _seed_stored_composition(path, preview.records)
     with connect(path) as connection:
@@ -290,7 +369,7 @@ async def test_bootstrap_excludes_restage_mismatch_without_write(tmp_path, monke
     restarted = await start_ha_runtime(path)
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), restarted
+            SimpleNamespace(states=sample_states()), restarted
         )
         active = restarted.active_composition
         assert active is not None
@@ -329,7 +408,7 @@ async def test_bootstrap_excludes_restage_mismatch_without_write(tmp_path, monke
 @pytest.mark.asyncio
 @pytest.mark.spec("CA4-200/S3")
 async def test_restage_mismatch_clears_on_later_restart(tmp_path, monkeypatch):
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     path = tmp_path / "heima.sqlite3"
     manifest = await _seed_stored_composition(path, preview.records)
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
@@ -346,7 +425,7 @@ async def test_restage_mismatch_clears_on_later_restart(tmp_path, monkeypatch):
         first = await start_ha_runtime(path)
         try:
             await restart_composition.restage_first_start_composition(
-                SimpleNamespace(states=_states()), first
+                SimpleNamespace(states=sample_states()), first
             )
             assert first.restage_mismatch
         finally:
@@ -354,7 +433,7 @@ async def test_restage_mismatch_clears_on_later_restart(tmp_path, monkeypatch):
     second = await start_ha_runtime(path)
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), second
+            SimpleNamespace(states=sample_states()), second
         )
         assert not second.restage_mismatch
         health = HealthProjection()
@@ -376,7 +455,7 @@ async def test_restage_mismatch_clears_on_later_restart(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.spec("CA4-200/S4")
 async def test_restage_mismatch_rejects_successor_before_write(tmp_path, monkeypatch):
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     path = tmp_path / "heima.sqlite3"
     manifest = await _seed_stored_composition(path, preview.records)
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
@@ -390,7 +469,7 @@ async def test_restage_mismatch_rejects_successor_before_write(tmp_path, monkeyp
     restarted = await start_ha_runtime(path)
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), restarted
+            SimpleNamespace(states=sample_states()), restarted
         )
         assert restarted.active_composition is not None
         with pytest.raises(ValueError, match="restage mismatch"):
@@ -415,7 +494,7 @@ async def test_restage_mismatch_rejects_successor_before_write(tmp_path, monkeyp
 @pytest.mark.asyncio
 @pytest.mark.spec("CA4-200/S5")
 async def test_excluded_delayed_reaction_schedules_and_calls_nothing(tmp_path, monkeypatch):
-    preview = _stage_routine(_routine_change_set(maximum=120))
+    preview = stage_routine(routine_change_set(maximum=120))
     path = tmp_path / "heima.sqlite3"
     await _seed_stored_composition(path, preview.records)
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
@@ -434,7 +513,7 @@ async def test_excluded_delayed_reaction_schedules_and_calls_nothing(tmp_path, m
         calls.append((args, kwargs))
 
     try:
-        states = _states()
+        states = sample_states()
         motion = states.get("binary_sensor.motion")
         motion.state = "on"
         motion.last_reported = datetime.now(UTC)
@@ -471,7 +550,7 @@ async def test_excluded_delayed_reaction_schedules_and_calls_nothing(tmp_path, m
 @pytest.mark.asyncio
 @pytest.mark.spec("CA4-200/S7")
 async def test_new_descriptor_version_breaks_stored_reaction(tmp_path, monkeypatch, caplog):
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     path = tmp_path / "heima.sqlite3"
     await _seed_stored_composition(path, preview.records)
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
@@ -489,7 +568,7 @@ async def test_new_descriptor_version_breaks_stored_reaction(tmp_path, monkeypat
     restarted = await start_ha_runtime(path)
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), restarted
+            SimpleNamespace(states=sample_states()), restarted
         )
         active = restarted.active_composition
         assert active is not None
@@ -509,7 +588,7 @@ async def test_new_descriptor_version_breaks_stored_reaction(tmp_path, monkeypat
 @pytest.mark.asyncio
 @pytest.mark.spec("CA4-200/S8")
 async def test_mismatch_keeps_rejected_sensor_invalidation_in_memory(tmp_path, monkeypatch):
-    request = _routine_change_set()
+    request = routine_change_set()
     motion = next(edit for edit in request["edits"] if edit["object_id"] == "motion")
     spare = json.loads(json.dumps(motion))
     spare["object_id"] = "spare"
@@ -521,7 +600,7 @@ async def test_mismatch_keeps_rejected_sensor_invalidation_in_memory(tmp_path, m
     request["edits"].sort(
         key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
     )
-    original_states = _states()
+    original_states = sample_states()
     spare_state = SimpleNamespace(state="off", attributes={})
 
     def states_with_spare():
@@ -533,8 +612,8 @@ async def test_mismatch_keeps_rejected_sensor_invalidation_in_memory(tmp_path, m
             )
         )
 
-    monkeypatch.setattr(change_set_tests, "_states", states_with_spare)
-    preview = _stage_routine(request)
+    monkeypatch.setattr(change_set_tests, "sample_states", states_with_spare)
+    preview = stage_routine(request)
     path = tmp_path / "heima.sqlite3"
     await _seed_stored_composition(path, preview.records)
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
@@ -577,7 +656,7 @@ async def test_mismatch_keeps_rejected_sensor_invalidation_in_memory(tmp_path, m
 
 
 def _two_reaction_preview():
-    request = _routine_change_set()
+    request = routine_change_set()
     original = next(edit for edit in request["edits"] if edit["object_kind"] == "reaction")
     second = json.loads(json.dumps(original))
     second["object_id"] = "second_lights"
@@ -587,7 +666,7 @@ def _two_reaction_preview():
     request["edits"].sort(
         key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
     )
-    return _stage_routine(request)
+    return stage_routine(request)
 
 
 @pytest.mark.asyncio
@@ -618,7 +697,7 @@ async def test_rejected_reaction_and_later_mismatch_both_excluded(tmp_path, monk
     restarted = await start_ha_runtime(path)
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), restarted
+            SimpleNamespace(states=sample_states()), restarted
         )
         active = restarted.active_composition
         assert active is not None
@@ -640,7 +719,7 @@ async def test_rejected_reaction_and_later_mismatch_both_excluded(tmp_path, monk
 
 @pytest.mark.spec("CA4-200/S2")
 def test_changed_profile_generation_is_not_restage_mismatch(monkeypatch):
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     stored = StoredLayerDefinition(preview.records[3].ref, preview.records[3].definition_bytes)
     stage_reaction = bootstrap_reaction_restage.stage_routine_reactions
 
@@ -665,7 +744,7 @@ def test_changed_profile_generation_is_not_restage_mismatch(monkeypatch):
 
 @pytest.mark.spec("CA4-200/S3")
 def test_stored_generation_and_absent_display_name_recompile_exactly():
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     archive = json.loads(preview.records[3].definition_bytes)
     definition = archive["definitions"][0]
     definition["configuration_generation_id"] = "stored-generation"
@@ -730,7 +809,7 @@ def test_first_reaction_skip_does_not_hide_later_mismatch(monkeypatch, first_sta
 async def test_mismatch_and_failed_writes_hold_both_causes_without_manifest_attempt(
     tmp_path, monkeypatch
 ):
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     path = tmp_path / "heima.sqlite3"
     await _seed_stored_composition(path, preview.records)
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
@@ -754,7 +833,7 @@ async def test_mismatch_and_failed_writes_hold_both_causes_without_manifest_atte
     health.record_write_outcome(DurableWriteOutcome("facts", "failed", True))
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), restarted
+            SimpleNamespace(states=sample_states()), restarted
         )
         health.rebuild(manifest_active=True, restage_mismatch=restarted.restage_mismatch)
         assert health.runtime.causes == (
@@ -772,7 +851,7 @@ async def test_mismatch_and_failed_writes_hold_both_causes_without_manifest_atte
 
 @pytest.mark.asyncio
 async def test_generated_household_presence_replaced_by_untracked_core(tmp_path, monkeypatch):
-    request = _routine_change_set()
+    request = routine_change_set()
     request["edits"].append(
         {
             "owner_layer": "layer2",
@@ -857,7 +936,7 @@ async def test_generated_household_presence_replaced_by_untracked_core(tmp_path,
     restarted = await start_ha_runtime(path)
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), restarted
+            SimpleNamespace(states=sample_states()), restarted
         )
         active = restarted.active_composition
         assert active is not None
@@ -876,7 +955,7 @@ async def test_generated_household_presence_replaced_by_untracked_core(tmp_path,
 @pytest.mark.asyncio
 @pytest.mark.spec("CA4-200/S9")
 async def test_core_generated_producer_change_writes_system_manifest(tmp_path, monkeypatch):
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     archive = json.loads(preview.records[0].definition_bytes)
     archive["resolved_execution"]["fusions"]["room_occupancy.living"] = "0" * 64
     encoded = canonical_json_bytes(archive)
@@ -892,7 +971,7 @@ async def test_core_generated_producer_change_writes_system_manifest(tmp_path, m
     restarted = await start_ha_runtime(path)
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), restarted
+            SimpleNamespace(states=sample_states()), restarted
         )
         active = restarted.active_composition
         assert active is not None
@@ -912,7 +991,7 @@ async def test_core_generated_producer_change_writes_system_manifest(tmp_path, m
 async def test_layer4_archive_bytes_change_with_same_reference_get_new_generation(
     tmp_path, monkeypatch
 ):
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     archive = json.loads(preview.records[2].definition_bytes)
     archive["resolved_definitions"][0]["execution_fingerprint"] = "0" * 64
     archive["archive_digest"] = sha256(
@@ -930,7 +1009,7 @@ async def test_layer4_archive_bytes_change_with_same_reference_get_new_generatio
     restarted = await start_ha_runtime(path)
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), restarted
+            SimpleNamespace(states=sample_states()), restarted
         )
         active = restarted.active_composition
         assert active is not None
@@ -948,7 +1027,7 @@ async def test_layer4_archive_bytes_change_with_same_reference_get_new_generatio
 async def test_rejected_sensor_invalidates_reaction_without_producer(
     tmp_path, monkeypatch, caplog, write_failures
 ):
-    records = _stage_routine(_routine_change_set()).records
+    records = stage_routine(routine_change_set()).records
     path = tmp_path / "heima.sqlite3"
     await _seed_stored_composition(path, records)
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
@@ -985,11 +1064,11 @@ async def test_rejected_sensor_invalidates_reaction_without_producer(
         if write_failures == 2:
             with pytest.raises(RuntimeError, match="bootstrap composed generation commit failed"):
                 await restart_composition.restage_first_start_composition(
-                    SimpleNamespace(states=_states()), restarted
+                    SimpleNamespace(states=sample_states()), restarted
                 )
         else:
             await restart_composition.restage_first_start_composition(
-                SimpleNamespace(states=_states()), restarted
+                SimpleNamespace(states=sample_states()), restarted
             )
         active = restarted.active_composition
         assert active is not None
@@ -1031,7 +1110,7 @@ async def test_rejected_sensor_invalidates_reaction_without_producer(
         again = await start_ha_runtime(path)
         try:
             await restart_composition.restage_first_start_composition(
-                SimpleNamespace(states=_states()), again
+                SimpleNamespace(states=sample_states()), again
             )
             assert "layer5:living_lights" in again.current_invalidated
             assert again.active_composition is not None
@@ -1052,7 +1131,7 @@ async def test_rejected_sensor_invalidates_reaction_without_producer(
 async def test_bootstrap_only_drops_bound_layer2_object(
     tmp_path, monkeypatch, layer, kind, object_id
 ):
-    preview = _stage_routine(_routine_change_set())
+    preview = stage_routine(routine_change_set())
     path = tmp_path / "heima.sqlite3"
     await _seed_stored_composition(path, preview.records)
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
@@ -1070,7 +1149,7 @@ async def test_bootstrap_only_drops_bound_layer2_object(
     try:
         with pytest.raises(StagingFailure) as captured:
             await restart_composition.restage_first_start_composition(
-                SimpleNamespace(states=_states()), restarted
+                SimpleNamespace(states=sample_states()), restarted
             )
         assert captured.value is failure
         assert restarted.active_composition is None
@@ -1122,7 +1201,7 @@ async def test_opt_in_home_copy_restarts_offline(tmp_path, monkeypatch):
     runtime = await start_ha_runtime(path)
     try:
         await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=_states()), runtime
+            SimpleNamespace(states=sample_states()), runtime
         )
         active = runtime.active_composition
         assert active is not None
@@ -1303,7 +1382,7 @@ async def test_cancelled_apply_installs_completed_commit_before_rethrow(tmp_path
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "change_set",
-    (_change_set, _physical_room_change_set, _physical_room_and_casa_change_set),
+    (make_change_set, physical_room_change_set, physical_room_and_casa_change_set),
 )
 async def test_restart_restages_manifest_before_exposing_active_generation(
     tmp_path, monkeypatch, change_set
@@ -1311,7 +1390,7 @@ async def test_restart_restages_manifest_before_exposing_active_generation(
     path = tmp_path / "heima.sqlite3"
     runtime = await start_ha_runtime(path)
     preview = stage_first_start_preview(
-        stage_first_start_change_set(change_set(), area_names={}, states=_states())
+        stage_first_start_change_set(change_set(), area_names={}, states=sample_states())
     )
     try:
         manifest = await runtime.commit_first_start(
@@ -1329,7 +1408,7 @@ async def test_restart_restages_manifest_before_exposing_active_generation(
         assert restarted.active_composition is None
         area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
         monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
-        hass = SimpleNamespace(states=_states())
+        hass = SimpleNamespace(states=sample_states())
         await restart_composition.restage_first_start_composition(hass, restarted)
         assert restarted.active_composition is not None
         assert restarted.active_composition.producers.manifest == manifest

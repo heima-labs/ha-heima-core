@@ -40,30 +40,32 @@ HEAD changes.
   isolated HA lab add passed.
 - I8 P-RESTART: committed Person sources survive HA drift; bootstrap warns.
   Legacy archives migrate or invalidate an absent Person on code upgrade.
+- I8 P-RESTART-FIX: removed the unreachable source guard, shared first-start
+  builders, separated the empty Layer-6 archive case, and made CA4-187 orphan
+  restart assertions independent of elapsed time.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 P-RESTART, complete (2026-12-02)
+## Current slice — I8 P-RESTART-FIX, complete (2026-12-02)
 
-Base `ebaa4f39`; planning `04f751d1`. Layer-2 archives store ordered
-`person_sources`; successor staging retains unchanged sources. Bootstrap uses
-stored sources without HA Person/user validity checks and warns for drift.
-Legacy archives migrate or invalidate an absent Person.
-CA4-227 S8/S9 now stage successor change sets. The HA fixture is `person_hass`.
-Spec digest: L2 §2.8 stores `ha_person_id`, role and `ha_user_id` until a Person
-commit; HA registry absence rejects only change-set staging. L2 §2.8.1 derives
-tracked residents from stored Person sources until a Person commit. L2 §3.2
-absent HA binding gives `available=False`, `confidence=None`. L0 §4.7 writes a
-system manifest for a code-upgrade generation change, including legacy source
-migration or invalidation. L6 §5.1/CA4-227 S6–S9 keeps recipients of a bootstrap
-invalidated Person but rejects them on later unchanged successor edits.
-Full gate: 6,045 passed, one skipped; Ruff format/check, mypy, economy,
-diff check and CA4-227 coverage passed. Mutmut selected run: 687 killed,
-277 survived (48 message-only); two changed-line survivors were killed
-manually by new assertions. Limits and test evidence: `testing/I8_P_RESTART_EVIDENCE.md`.
-No open spec question. Next: start the next approved slice in a new session.
+Base `936e03d7`; planning `04f751d1`. Removed the unreachable Person-source
+guard in `registry_candidate.py`. Moved the first-start builders to
+`tests/v3/support/first_start_builders.py` and updated their importers. Split
+the Layer-6-only archive upgrade assertion from the legacy case. CA4-187
+restart test now expects every available orphan absent from active claims;
+the removed Sensor still has one terminal fact with its original source.
+Spec digest: CODE_RULES P-13/C-04 and DEVELOPMENT_POLICY C-08 remove unreachable
+code and place cross-module builders in support. L0 §4.7 terminates each
+available unclaimed latest state once, preserving its FactSource. L2 §2.8
+stores Person sources; L6 §5.1 preserves recipient archives on bootstrap.
+Focused CA4-187 test: 1 passed normally and 1 passed with a temporary 200 ms
+delay after the first cycle; the delay was removed. Focused bootstrap tests:
+2 passed. Full gate: 6,046 passed, one skipped; Ruff format/check, mypy,
+economy, diff check and CA4-187/CA4-227 coverage passed. Mutmut does not
+apply under C-08. No open spec question. Next: start the next approved slice
+in a new session.
 
 ## Previous slice — I8 N1 lab acceptance, complete (2026-12-02)
 

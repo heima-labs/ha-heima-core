@@ -33,7 +33,7 @@ from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
-from tests.v3.adapters.ha.test_first_start_change_set import _physical_room_and_casa_change_set
+from tests.v3.support.first_start_builders import physical_room_and_casa_change_set
 from tests.v3.support.person_hass import person_hass
 
 
@@ -408,7 +408,7 @@ def test_successor_sensor_edit_keeps_person_source_until_person_replace():
     )
     sensor_edit = next(
         edit
-        for edit in _physical_room_and_casa_change_set()["edits"]
+        for edit in physical_room_and_casa_change_set()["edits"]
         if edit["object_kind"] == "sensor" and edit["object_id"] == "casa_motion"
     )
     base = active.producers.manifest.composed_generation_id
