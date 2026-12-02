@@ -627,8 +627,10 @@ fallback channel (no Layer-6 generation means no recipients, L6 §5.3, §7.3).
    Decisions (developer, 2026-12-02): audience resolution (§5.2) moves to N4a and
    `family_options` to N5 (P-13: no consumer before them); `publication` (§9.2) stays out of
    the generation until its availability producer lands; a mobile-app notify service is a
-   `notify` service whose name starts with `mobile_app_`. Acceptance: the §5.1 staging table,
-   restart, lab add of a recipient.
+   `notify` service whose name starts with `mobile_app_`; HA references follow CA4-227
+   (`70a6ca52`); the admin Notifications panel section with the recipient form is the consumer.
+   Acceptance: the §5.1 staging table, CA4-227 S1–S9 (staging and restart parts), restart, lab
+   add of a recipient.
 3. **N3 — `reaction.consent_request` kind and templates** (L6 §4, §6.1, §7.4, §7.6, §8): descriptor
    and adapter; `notification_key` and tag; bootstrap check of the family tables; en/it
    templates within 120/600 bytes for every kind and phase in scope.
@@ -648,8 +650,9 @@ fallback channel (no Layer-6 generation means no recipients, L6 §5.3, §7.3).
    restart; `mobile_app_notification_action` listener to the ingress; `grant`/`decline` with the
    same authority rule as the panel command.
 8. **N8 — L8 surfaces** (L8 §5, §5.1; L6 §12): addresses `/heima/todo/request/<id>` and
-   `/heima/system/health`; todo items with `response_request_id`; admin Notifications section with
-   recipients and family options; warning for an unreachable audience.
+   `/heima/system/health`; todo items with `response_request_id`; warning for an unreachable
+   audience. The admin Notifications section with recipients is N2 (its P-13 consumer); family
+   options join it in N5.
 9. **Deployment** (authorization required). I8 acceptance: health and consent received on the
    phone at home, consent answered from the phone, no runtime errors.
 
