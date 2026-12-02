@@ -24,6 +24,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
     FactRef,
     FusionRule,
 )
+from custom_components.heima.v3.runtime.layer6_recipient_staging import stage_layer6_recipients
 from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.successor_change_set import (
     decode_successor_change_set,
@@ -295,6 +296,65 @@ def test_form_schema_is_admin_only_and_works_before_first_start(monkeypatch):
     commands["heima/v3/forms/schema"](hass, admin, {"id": 62, "object_kind": "room"})
     assert admin.results[0][1]["object_kind"] == "room"
     assert admin.results[0][1]["fields"]
+
+
+def test_recipient_schema_and_object_queries(monkeypatch):
+    generation, record, _ = stage_layer6_recipients(
+        frozenset(),
+        edits=(
+            {
+                "object_id": "installer",
+                "operation": "add",
+                "payload": {
+                    "recipient_id": "installer",
+                    "ha_person_id": None,
+                    "endpoints": [],
+                    "administrator": True,
+                },
+            },
+        ),
+    )
+    active = SimpleNamespace(
+        layer6=generation,
+        records=(None, None, None, None, record),
+        producers=SimpleNamespace(manifest=SimpleNamespace(composed_generation_id="g1")),
+        registry=SimpleNamespace(
+            rooms=SimpleNamespace(by_id={}),
+            zones=SimpleNamespace(by_id={}),
+            topology=SimpleNamespace(by_opening_id={}),
+            sensors=SimpleNamespace(sensors=()),
+            fusions=SimpleNamespace(rules=()),
+            producers=SimpleNamespace(state_claims=()),
+        ),
+    )
+    commands, _ = _commands(monkeypatch, active_composition=active)
+    services = SimpleNamespace(
+        async_services_for_domain=lambda domain: {"mobile_app_phone": object(), "email": object()}
+    )
+    hass = SimpleNamespace(services=services)
+    admin = _Connection()
+    commands["heima/v3/forms/schema"](hass, admin, {"id": 71, "object_kind": "recipient"})
+    fields = {item["field_path"]: item for item in admin.results[-1][1]["fields"]}
+    assert fields["/ha_person_id"]["widget"] == "ha_picker"
+    assert fields["/ha_person_id"]["picker"]["registry"] == "person"
+    endpoint = next(
+        item for item in fields["/endpoints"]["item_fields"] if item["field_path"] == "/service"
+    )
+    assert endpoint["widget"] == "choice"
+    assert endpoint["choices"] == ["notify.email", "notify.mobile_app_phone"]
+    commands["heima/v3/objects/list"](hass, admin, {"id": 72, "object_kind": "recipient"})
+    listed = admin.results[-1][1]["objects"]
+    assert len(listed) == 1
+    assert listed[0]["definition"] == {
+        "recipient_id": "installer",
+        "ha_person_id": None,
+        "endpoints": [],
+        "administrator": True,
+    }
+    commands["heima/v3/objects/get"](
+        hass, admin, {"id": 73, "object_kind": "recipient", "object_id": "installer"}
+    )
+    assert admin.results[-1][1]["object"] == listed[0]
 
 
 @pytest.mark.spec("CA4-215/S1")

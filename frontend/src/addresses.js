@@ -5,6 +5,7 @@ const types = Object.freeze({
   devices: {sensor: true, actuator: true, fusion_rule: true},
   people: {person: true, consent_authority: false},
   automations: {reaction: true, proposal: true, guard_profile: true},
+  notifications: {recipient: true},
   system: {info: false},
 });
 

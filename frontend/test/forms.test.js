@@ -77,11 +77,12 @@ const descriptor = {
 test('all approved lab kinds have complete form starters and correct owners', () => {
   const kinds = [...new Set(Object.values(formKinds).flat())];
   assert.deepEqual(kinds, ['room', 'zone', 'sensor', 'actuator', 'fusion_rule', 'person',
-    'guard_profile', 'reaction']);
+    'guard_profile', 'reaction', 'recipient']);
   for (const kind of kinds) {
     const payload = newPayload(kind, descriptor);
     assert.ok(payload && typeof payload === 'object', kind);
-    assert.equal(ownerLayer(kind), ['guard_profile', 'reaction'].includes(kind) ? 'layer5' : 'layer2');
+    assert.equal(ownerLayer(kind), kind === 'recipient' ? 'layer6'
+      : ['guard_profile', 'reaction'].includes(kind) ? 'layer5' : 'layer2');
   }
   assert.equal(newPayload('reaction'), null);
   assert.deepEqual(setPayloadField(newPayload('zone'), '/room_ids/0', 'living').room_ids, ['living']);

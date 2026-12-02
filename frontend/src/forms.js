@@ -3,11 +3,13 @@ export const formKinds = Object.freeze({
   devices: ['sensor', 'actuator', 'fusion_rule'],
   people: ['person'],
   automations: ['guard_profile', 'reaction', 'sensor', 'fusion_rule'],
+  notifications: ['recipient'],
 });
 
 const identityField = Object.freeze({
   room: 'room_id', zone: 'zone_id', sensor: 'sensor_id', actuator: 'actuator_id',
   fusion_rule: 'fusion_id', person: 'ha_person_id',
+  recipient: 'recipient_id',
 });
 
 // Optional text fields: clearing the input restores null, never an empty string.
@@ -23,7 +25,8 @@ export const numericNullableFields = Object.freeze(['to_true', 'to_false',
   'threshold', 'min_available', 'min_available_weight', 'upper_bound']);
 
 export function ownerLayer(kind) {
-  return kind === 'reaction' || kind === 'guard_profile' ? 'layer5' : 'layer2';
+  return kind === 'recipient' ? 'layer6'
+    : kind === 'reaction' || kind === 'guard_profile' ? 'layer5' : 'layer2';
 }
 
 export const HYSTERESIS = 'numeric.hysteresis_condition.v1';
@@ -249,6 +252,7 @@ export function newPayload(kind, descriptor, variant = null) {
       produces: 'occupancy.physical', where: room, stability: null,
     };
     case 'person': return {ha_person_id: '', household_role: 'resident', ha_user_id: null};
+    case 'recipient': return {recipient_id: '', ha_person_id: null, endpoints: [], administrator: false};
     case 'guard_profile': return {guard_profile_id: '', subject: room, bindings: [
       {capability: {capability_id: 'occupancy', version: '1'},
         canonical_binding: {fact_type: 'occupancy', where: {scope: 'casa', room_id: null,
@@ -317,7 +321,7 @@ export function unwrap(value) {
 }
 
 export function savedPayload(kind, definition) {
-  if (ownerLayer(kind) === 'layer2' || kind === 'reaction' || kind === 'guard_profile') return unwrap(definition);
+  if (ownerLayer(kind) === 'layer2' || kind === 'reaction' || kind === 'guard_profile' || kind === 'recipient') return unwrap(definition);
   const fields = definition?.$fields || definition;
   const row = unwrap(fields);
   if (kind === 'room' || kind === 'person') return row;

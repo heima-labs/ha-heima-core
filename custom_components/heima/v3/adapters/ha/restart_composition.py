@@ -40,7 +40,11 @@ async def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime
     persons = decode_layer2_context_definitions(archive).persons
     snapshot = (
         await snapshot_registry_ha_with_persons(
-            hass, sensors=sensors, actuators=actuators, persons=persons
+            hass,
+            sensors=sensors,
+            actuators=actuators,
+            persons=persons,
+            allow_missing_persons=True,
         )
         if persons
         else snapshot_registry_ha(hass, sensors=sensors, actuators=actuators)

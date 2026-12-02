@@ -32,6 +32,7 @@ from .layer2_fusion_registrations import layer2_fusion_registrations
 from .layer2_sensor_registrations import layer2_sensor_registrations
 from .layer5_definition_json import decode_layer5_definition
 from .layer5_invalidations import layer5_invalidations
+from .layer6_recipient_staging import Layer6Generation, stage_layer6_recipients
 from .producer_staging import StaticStateClaim
 from .reaction_consumer_impact import compare_reaction_consumer_impacts
 from .reaction_decision_claims import reaction_decision_claims
@@ -62,10 +63,13 @@ class ChangeSetPreview:
     registry: RegistryCandidate
     semantic: StagedSemanticStaticCandidate
     records: tuple[StagedLayerRecord, ...]
+    layer6: Layer6Generation
     impact: ComposedImpactRecord
     producers: PreparedStateProducerGeneration
     labels: Mapping[str, Mapping[str, str]]
     layer5_edits: tuple[dict[str, object], ...]
+    layer6_edits: tuple[dict[str, object], ...]
+    notify_services: frozenset[str]
     replaced_reaction_ids: frozenset[str]
     replaced_guard_profile_ids: frozenset[str]
     readded_reaction_ids: frozenset[str]
@@ -127,7 +131,11 @@ def stage_change_set_preview(
     manifest: ComposedGenerationManifest | None = None,
     stored_impact: ComposedImpactRecord | None = None,
     layer5_edits: tuple[dict[str, object], ...] = (),
+    layer6_edits: tuple[dict[str, object], ...] = (),
+    notify_services: frozenset[str] = frozenset(),
     stored_layer5: StoredLayerDefinition | None = None,
+    stored_layer6: StoredLayerDefinition | None = None,
+    bootstrap_layer6: bool = False,
     base_composed_generation_id: str | None = None,
     current_invalidated: frozenset[str] | None = None,
     retained_roots: RetainedReactionRoots | None = None,
@@ -260,7 +268,13 @@ def stage_change_set_preview(
             readded_reaction_ids,
             roots.reactions,
         ).record
-    layer6 = stage_empty_layer_generation("layer6")
+    layer6_generation, layer6, _ = stage_layer6_recipients(
+        frozenset(registry.persons.by_person_id),
+        stored=stored_layer6 or (active.records[4] if active is not None else None),
+        edits=layer6_edits,
+        notify_services=notify_services,
+        bootstrap=bootstrap_layer6,
+    )
     records = (layer2, layer3, layer4, layer5, layer6)
     refs = tuple(record.ref for record in records)
     base = (
@@ -332,10 +346,13 @@ def stage_change_set_preview(
         registry,
         semantic,
         records,
+        layer6_generation,
         impact,
         producers,
         labels,
         layer5_edits,
+        layer6_edits,
+        notify_services,
         replaced_reaction_ids,
         replaced_guard_profile_ids,
         readded_reaction_ids,

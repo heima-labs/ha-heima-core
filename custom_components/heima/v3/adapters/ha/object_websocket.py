@@ -20,6 +20,7 @@ from ...runtime.layer2_definition_json import encode_layer2_definition
 from ...runtime.layer5_definition_json import encode_layer5_definition
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
+from .change_set_snapshot import _HassWithServices, snapshot_notify_services
 from .startup import HAStartupRuntime
 from .suggestion_dismissal_store import SuggestionDismissalStore
 from .suggestion_snapshot import snapshot_suggestion_ha
@@ -92,6 +93,19 @@ def _suggestion_key(value: object) -> SuggestionKey | None:
 
 
 def _objects(active: ChangeSetPreview, kind: str) -> list[dict[str, object]]:
+    if kind == "recipient":
+        from dataclasses import asdict
+
+        return [
+            {
+                "object_kind": kind,
+                "object_id": item.recipient_id,
+                "definition": plain(asdict(item)),
+                "fingerprint": object_definition_fingerprint(kind, item),
+                "editable_fields": None,
+            }
+            for item in active.layer6.recipients
+        ]
     if kind in ("reaction", "guard_profile"):
         archive = json.loads(active.records[3].definition_bytes)
         key = "definitions" if kind == "reaction" else "guard_profiles"
@@ -276,6 +290,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             "guard_profile",
             "declared_context_source",
             "guest_stay_defaults",
+            "recipient",
         }:
             connection.send_error(message["id"], "invalid_format", "Unknown form kind")
             return
@@ -287,7 +302,17 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                 "Committed configuration has not been restaged",
             )
             return
-        refs = SchemaReferences()
+        services = (
+            tuple(
+                sorted(
+                    "notify." + name
+                    for name in snapshot_notify_services(cast(_HassWithServices, _hass))
+                )
+            )
+            if kind == "recipient"
+            else ()
+        )
+        refs = SchemaReferences(notify_services=services)
         if active is not None:
             registry = active.registry
             refs = SchemaReferences(
@@ -311,6 +336,7 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                     for rule in registry.fusions.rules
                     if isinstance(rule.strategy, FormulaStrategy)
                 ),
+                notify_services=services,
             )
         connection.send_result(message["id"], plain(asdict(form_schema(kind, refs))))
 

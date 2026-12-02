@@ -354,7 +354,7 @@ class HeimaV3Panel extends LitElement {
         show_dismissed: this._showDismissed});
       const descriptors = this._address.section === 'automations'
         ? (await this.hass.callWS({type: 'heima/v3/reactions/descriptors'})).descriptors : [];
-      const persons = this._address.section === 'people'
+      const persons = ['people', 'notifications'].includes(this._address.section)
         ? await this.hass.callWS({type: 'person/list'}) : null;
       const users = this._address.section === 'people'
         ? await this.hass.callWS({type: 'config/auth/list'}).catch(() => []) : [];

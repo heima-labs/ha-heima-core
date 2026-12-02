@@ -1,6 +1,7 @@
 """Small supported post-install Layer-2 edits against an exact active base."""
 
 import json
+from dataclasses import asdict
 from typing import cast
 
 from ..storage.decode_layer2_actuator import decode_layer2_actuator_definitions
@@ -24,6 +25,7 @@ from .core_formula_bootstrap import build_initial_core_unit_registry
 from .fusion_staging import Stability, generated_stability_default, is_core_generated_fusion_id
 from .layer2_definition_json import encode_layer2_definition
 from .layer5_definition_json import encode_layer5_definition
+from .layer6_recipient_staging import decode_recipient, recipient_definitions
 from .object_definition_fingerprint import object_definition_fingerprint
 from .object_diff import object_diff
 from .person_staging import Person
@@ -115,6 +117,11 @@ def decode_successor_change_set(
     keys: list[tuple[str, str, str]] = []
     changes: list[dict[str, object]] = []
     layer5_edits: list[dict[str, object]] = []
+    layer6_edits: list[dict[str, object]] = []
+    recipients_by_id = {
+        item.recipient_id: item
+        for item in recipient_definitions(cast(StoredLayerDefinition, active.records[4]))
+    }
     for raw in edits:
         if type(raw) is not dict or raw.keys() != {
             "owner_layer",
@@ -136,6 +143,8 @@ def decode_successor_change_set(
         layer5_add = layer == "layer5" and kind in ("reaction", "guard_profile")
         if type(object_id) is not str or not (
             layer5_add
+            or layer == "layer6"
+            and kind == "recipient"
             or layer == "layer2"
             and kind
             in (
@@ -158,6 +167,52 @@ def decode_successor_change_set(
                 "unsupported", "/operation", "Only a Reaction supports rename"
             ).bind_edit(raw)
         keys.append((layer, kind, object_id))
+        if layer == "layer6":
+            if operation not in ("add", "replace", "remove"):
+                raise StagingFailure(
+                    "unsupported", "/operation", "Unsupported recipient operation"
+                ).bind_edit(raw)
+            previous_recipient = recipients_by_id.get(object_id)
+            if operation == "add":
+                if raw["expected_fingerprint"] is not None:
+                    raise StagingFailure(
+                        "invalid_value", "/expected_fingerprint", "Add has no fingerprint"
+                    ).bind_edit(raw)
+                if previous_recipient is not None:
+                    raise StagingFailure(
+                        "duplicate", "/recipient_id", "Recipient already exists"
+                    ).bind_edit(raw)
+            else:
+                if previous_recipient is None:
+                    raise StagingFailure(
+                        "unknown_reference", "/object_id", "Recipient is absent"
+                    ).bind_edit(raw)
+                if raw["expected_fingerprint"] != object_definition_fingerprint(
+                    "recipient", previous_recipient
+                ):
+                    raise StagingFailure(
+                        "conflict", "/expected_fingerprint", "Recipient definition is stale"
+                    ).bind_edit(raw)
+            if operation == "remove":
+                if raw["payload"] is not None:
+                    raise StagingFailure(
+                        "invalid_value", "/payload", "Remove has no payload"
+                    ).bind_edit(raw)
+                replacement_recipient = None
+            else:
+                replacement_recipient = decode_recipient(raw["payload"], object_id)
+            layer6_edits.append(raw)
+            changes.append(
+                object_diff(
+                    layer,
+                    kind,
+                    object_id,
+                    operation,
+                    {} if previous_recipient is None else asdict(previous_recipient),
+                    {} if replacement_recipient is None else asdict(replacement_recipient),
+                )
+            )
+            continue
         if (
             layer == "layer2"
             and kind == "fusion_rule"
@@ -362,7 +417,11 @@ def decode_successor_change_set(
             if index >= len(canonical_keys) or key != canonical_keys[index]
         )
         raise StagingFailure(
-            "duplicate", None, "Successor edits need canonical unique order"
+            "duplicate",
+            "/recipient_id"
+            if keys[offending][0:2] == ("layer6", "recipient") and keys.count(keys[offending]) > 1
+            else None,
+            "Successor edits need canonical unique order",
         ).bind_edit(edits[offending])
     definitions = RegistryDefinitions(
         tuple(rooms_by_id.values()),
@@ -383,4 +442,5 @@ def decode_successor_change_set(
         definitions,
         tuple(changes),
         tuple(layer5_edits),
+        tuple(layer6_edits),
     )

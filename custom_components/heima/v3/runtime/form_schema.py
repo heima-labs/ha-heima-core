@@ -25,6 +25,7 @@ from .formula_registry import RegisteredFormula
 from .fusion_staging import FactRef, FormulaStrategy, FusionRule, WeightedQuorumStrategy
 from .layer2_definition_json import _KINDS, _kind
 from .layer2_suggestion_prefill import _ENVIRONMENTAL_SLOTS
+from .layer6_recipient_staging import NotificationRecipient
 from .room_staging import Room
 from .topology_staging import Opening
 from .zone_staging import Zone, ZoneRoleBinding
@@ -117,6 +118,7 @@ class SchemaReferences:
     fact_refs: tuple[FactRef, ...] = ()
     formulas: tuple[RegisteredFormula, ...] | None = None
     fusion_producers: tuple[tuple[FusionRule, FactValueContract], ...] = ()
+    notify_services: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -550,6 +552,15 @@ def _field(
             advanced=advanced,
             required_decision=required,
         )
+    if name == "service" and path == "/service":
+        return FieldPresentation(
+            path,
+            "choice",
+            refs.notify_services,
+            default=default,
+            advanced=advanced,
+            required_decision=required,
+        )
     if name == "capability_id" and annotation is str:
         return FieldPresentation(
             path,
@@ -768,6 +779,7 @@ def form_schema(kind: str, refs: SchemaReferences | None = None) -> FormSchema:
         "zone": Zone,
         "zone_role_binding": ZoneRoleBinding,
         "guard_profile": _GuardProfile,
+        "recipient": NotificationRecipient,
         "declared_context_source": DeclaredContextCalendarSource,
         "guest_stay_defaults": GuestStayDefaults,
     }

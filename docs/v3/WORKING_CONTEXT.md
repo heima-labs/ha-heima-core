@@ -34,13 +34,32 @@ HEAD changes.
   passed after it; full gate: 5,958 passed, one skipped.
 - I8 N1 (`4c59c3c2`, fixes `6c03eebc`, `011bb1ab`): `system.health` reaches
   administrators through the outbox and the fallback `persistent_notification`;
-  lab acceptance passed on 2026-12-02 (see Current slice).
+  lab acceptance passed on 2026-12-02 (see previous slice).
+- I8 N2: recipient-only Layer-6 generation, change-set edits, HA notify choices,
+  object API and admin Notifications panel. CA4-227 staging/restart rules pass;
+  isolated HA lab add passed.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 N1 lab acceptance, complete (2026-12-02)
+## Current slice — I8 N2 Layer-6 recipients, complete (2026-12-02)
+
+Base `829ced15`; planning `70a6ca52`. Added recipient generation and staging,
+change-set/restart wiring, HA notify snapshots, object API, form and panel.
+Legacy empty Layer-6 archives upgrade at bootstrap. No V2 files changed.
+Spec digest: L6 §5.1/CA4-227 validates all recipient identity, Person and endpoint
+shape rules on every change set; only added/replaced recipients receive HA service
+and mobile-app checks. Bootstrap keeps a recipient with an invalidated Person and
+logs a warning. L6 §10: canonical recipient order, empty impact, atomic composed
+swap. L8 §6.2/§6.6: recipient forms use choices for notify services. L0 §4.7:
+bootstrap rebuilds all layers and records an upgraded manifest on invalidation.
+Tests: 6,034 passed, one skipped in `v3_gates.sh CA4-227`; panel 132 passed,
+build passed; isolated lab add passed and restored config. Mutmut: five selected
+mode-decision mutants killed, no survivors. Delivery parts of S5–S7 remain N4a;
+no open spec question. Next: I8 N3 in a new session with `v3-slice-start`.
+
+## Previous slice — I8 N1 lab acceptance, complete (2026-12-02)
 
 Planning HEAD `edbaa17d`; implementation `9721b3b8` (production code equal to
 `011bb1ab`). Isolated HA lab (port 18823), fresh database through

@@ -46,6 +46,7 @@ class DecodedChangeSet:
     definitions: RegistryDefinitions
     changes: tuple[dict[str, object], ...]
     layer5_edits: tuple[dict[str, object], ...] = ()
+    layer6_edits: tuple[dict[str, object], ...] = ()
 
 
 def fingerprint_change_set(change_set: object) -> str:
@@ -136,14 +137,18 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
     keys: list[tuple[str, str, str]] = []
     changes: list[dict[str, object]] = []
     layer5_edits: list[dict[str, object]] = []
+    layer6_edits: list[dict[str, object]] = []
     for raw_edit in raw_edits:
         try:
             edit = _record(raw_edit, _EDIT_FIELDS, "Edit")
-            if edit["owner_layer"] not in ("layer2", "layer5") or edit["operation"] != "add":
+            if (
+                edit["owner_layer"] not in ("layer2", "layer5", "layer6")
+                or edit["operation"] != "add"
+            ):
                 raise StagingFailure(
                     "unsupported",
                     None,
-                    "First-install change set accepts Layer-2 or Layer-5 additions",
+                    "First-install change set accepts supported additions",
                 )
             if edit["expected_fingerprint"] is not None:
                 raise StagingFailure("invalid_value", None, "An add has no expected fingerprint")
@@ -151,7 +156,14 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
             object_id = _string(edit["object_id"], "Object id")
             layer = _string(edit["owner_layer"], "Owner layer")
             keys.append((layer, kind, object_id))
-            if layer == "layer5":
+            if layer == "layer6":
+                if kind != "recipient":
+                    raise StagingFailure("unsupported", "/object_kind", "Unsupported Layer-6 kind")
+                from .layer6_recipient_staging import decode_recipient
+
+                decode_recipient(edit["payload"], object_id)
+                layer6_edits.append(edit)
+            elif layer == "layer5":
                 if kind not in ("reaction", "guard_profile"):
                     raise StagingFailure(
                         "unsupported",
@@ -232,6 +244,8 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
             ),
             0,
         )
+        if keys[offending][0:2] == ("layer6", "recipient") and keys.count(keys[offending]) > 1:
+            order_failure.field_path = "/recipient_id"
         raise order_failure.bind_edit(raw_edits[offending])
     digest = fingerprint_change_set(envelope)
     definitions = RegistryDefinitions(
@@ -246,7 +260,9 @@ def decode_change_set(change_set: object, *, target_edit: object | None = None) 
         (),
         GuestStayDefaults(()),
     )
-    return DecodedChangeSet(f"layer2-{digest}", definitions, tuple(changes), tuple(layer5_edits))
+    return DecodedChangeSet(
+        f"layer2-{digest}", definitions, tuple(changes), tuple(layer5_edits), tuple(layer6_edits)
+    )
 
 
 def stage_change_set(decoded: DecodedChangeSet, snapshot: RegistryHASnapshot) -> RegistryCandidate:

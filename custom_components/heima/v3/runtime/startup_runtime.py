@@ -286,6 +286,8 @@ class StartupRuntimeCore:
                     stored_layer5=cast(StoredLayerDefinition, active.records[3]),
                     active=active,
                     layer5_edits=preview.layer5_edits,
+                    layer6_edits=preview.layer6_edits,
+                    notify_services=preview.notify_services,
                     labels=preview.labels,
                     retained_roots=preview.retained_roots,
                 )
@@ -540,6 +542,8 @@ class StartupRuntimeCore:
                     preview.registry,
                     manifest=manifest,
                     layer5_edits=preview.layer5_edits,
+                    layer6_edits=preview.layer6_edits,
+                    notify_services=preview.notify_services,
                     labels=preview.labels,
                 )
                 operation = ConfirmedComposedGenerationWrite(

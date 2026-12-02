@@ -24,6 +24,7 @@ from .change_set_preview import (
 )
 from .composed_impact import ComposedImpactEntry
 from .core_formula_bootstrap import build_core_formula_registry
+from .layer6_recipient_staging import recipient_definitions
 from .numeric_interpretation import CoreUnitConversionRegistry
 from .registry_candidate import RegistryCandidate, RegistryHASnapshot
 from .semantic_static_candidate import stage_semantic_static_candidate
@@ -82,7 +83,7 @@ async def restage_bootstrap_composition(
             unit_registry=unit_registry,
             formulas=build_core_formula_registry(),
         )
-    for index in (1, 4):
+    for index in (1,):
         restage_empty_layer_generation(stored.layers[index])
     semantic = stage_semantic_static_candidate(
         registry,
@@ -129,6 +130,8 @@ async def restage_bootstrap_composition(
         registry,
         base_composed_generation_id=stored.manifest.composed_generation_id,
         stored_layer5=reaction_restage.layer5,
+        stored_layer6=stored.layers[4],
+        bootstrap_layer6=True,
         labels=labels,
         current_invalidated=runtime.current_invalidated,
         bootstrap_impact_entries=impacts,
@@ -152,17 +155,29 @@ async def restage_bootstrap_composition(
             registry,
             base_composed_generation_id=stored.manifest.composed_generation_id,
             stored_layer5=reaction_restage.layer5,
+            stored_layer6=stored.layers[4],
+            bootstrap_layer6=True,
             labels=labels,
             current_invalidated=runtime.current_invalidated,
             bootstrap_impact_entries=impacts,
             bootstrap_layer4_generation_id=layer4_generation_id,
         )
+    for recipient in recipient_definitions(stored.layers[4]):
+        if (
+            recipient.ha_person_id is not None
+            and recipient.ha_person_id not in registry.persons.by_person_id
+        ):
+            _LOGGER.warning(
+                "Bootstrap kept layer6 recipient %s: unknown_reference", recipient.recipient_id
+            )
     if unchanged:
         installed = stage_change_set_preview(
             registry,
             manifest=stored.manifest,
             stored_impact=stored.impact,
             stored_layer5=reaction_restage.layer5,
+            stored_layer6=stored.layers[4],
+            bootstrap_layer6=True,
             labels=labels,
             current_invalidated=runtime.current_invalidated,
         )
@@ -202,6 +217,8 @@ async def restage_bootstrap_composition(
         registry,
         manifest=manifest,
         stored_layer5=reaction_restage.layer5,
+        stored_layer6=stored.layers[4],
+        bootstrap_layer6=True,
         labels=labels,
         current_invalidated=runtime.current_invalidated,
         bootstrap_impact_entries=impacts,

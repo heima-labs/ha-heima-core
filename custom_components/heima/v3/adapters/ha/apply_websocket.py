@@ -14,6 +14,8 @@ from ...runtime.successor_change_set import decode_successor_change_set
 from ...storage.read_composed_generation import StoredLayerDefinition
 from .binding_reader import HAStateRegistry
 from .change_set_snapshot import (
+    _HassWithServices,
+    snapshot_notify_services,
     snapshot_registry_ha,
     snapshot_registry_ha_with_persons,
 )
@@ -102,7 +104,15 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
             registry = stage_change_set(decoded, snapshot)
             preview = (
                 stage_change_set_preview(
-                    registry, layer5_edits=decoded.layer5_edits, labels=reaction_descriptor_labels()
+                    registry,
+                    layer5_edits=decoded.layer5_edits,
+                    layer6_edits=decoded.layer6_edits,
+                    notify_services=(
+                        snapshot_notify_services(cast(_HassWithServices, hass))
+                        if decoded.layer6_edits
+                        else frozenset()
+                    ),
+                    labels=reaction_descriptor_labels(),
                 )
                 if active is None
                 else stage_change_set_preview(
@@ -110,6 +120,12 @@ def register_apply_websocket(hass: _Hass, runtime: HAStartupRuntime) -> None:
                     stored_layer5=cast(StoredLayerDefinition, active.records[3]),
                     active=active,
                     layer5_edits=decoded.layer5_edits,
+                    layer6_edits=decoded.layer6_edits,
+                    notify_services=(
+                        snapshot_notify_services(cast(_HassWithServices, hass))
+                        if decoded.layer6_edits
+                        else frozenset()
+                    ),
                     retained_roots=await runtime.retained_reaction_roots(),
                     base_composed_generation_id=active.producers.manifest.composed_generation_id,
                     labels=reaction_descriptor_labels(),
