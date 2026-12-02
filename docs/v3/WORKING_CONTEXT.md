@@ -61,8 +61,10 @@ Spec digest: CODE_RULES C-04 keeps shared test builders in `tests/v3/support/`
 with public names. L0 §4.7 terminates each available unclaimed latest state
 once, preserving its FactSource. `read_latest_state_headers` orders by `when`.
 Focused bootstrap tests: 3 passed. Focused CA4-187 test: 1 passed normally
-and 1 passed with a temporary 200 ms delay after the first cycle;
-`expected_orphans` had size 1 in both runs. Temporary code removed.
+and 1 passed with a temporary 200 ms delay after the first `owner.run_once()`;
+`expected_orphans` had size 1 without the delay and size 3 with it (room
+`occupancy`, `occupancy.physical`, motion evidence; review re-run at `47603999`,
+correcting the commit message). Temporary code removed.
 Full gate: 6,045 passed, one skipped; Ruff format/check, mypy, economy,
 diff check and CA4-187 coverage passed. Mutmut does not apply under C-08.
 No open spec question. Next: start the next approved slice in a new session.
