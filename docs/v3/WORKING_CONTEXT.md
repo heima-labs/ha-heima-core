@@ -5,7 +5,7 @@ Current state only. Planning is read only at `../ha-heima-component-v3-planning`
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-01
+## Verified state — 2026-12-02
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -32,12 +32,37 @@ HEAD changes.
 - FIX-UNIT-1: HA `unit_of_measurement` str subclasses become plain strings at
   the snapshot and read adapters. Regression tests failed before the fix and
   passed after it; full gate: 5,958 passed, one skipped.
+- I8 N1 (`4c59c3c2`, fixes `6c03eebc`, `011bb1ab`): `system.health` reaches
+  administrators through the outbox and the fallback `persistent_notification`;
+  lab acceptance passed on 2026-12-02 (see Current slice).
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 N1-FIX2 ready-commit race test, complete (2026-12-02)
+## Current slice — I8 N1 lab acceptance, complete (2026-12-02)
+
+Planning HEAD `edbaa17d`; implementation `9721b3b8` (production code equal to
+`011bb1ab`). Isolated HA lab (port 18823), fresh database through
+`lab_session`, first start with the `i3_prepare_composition` change set. No
+deployment to production. Results:
+- No manifest: one `persistent_notification`, id
+  `heima:system.health:4f53cda18c2baa0c0354bb5f9a3ecbe5`, core text plus the
+  `/heima/system/health` link, no title; one delivery from memory in the log.
+- First-start apply: `restored` replaced it (same id, new `created_at`, 20 ms
+  after detection); no second delivery from memory, so it followed the commit.
+- After restart: `cycle_facts_v1` holds `error_opened` (ordinal 1) then
+  `restored` (ordinal 2) in cycle 1; both outbox records are `delivered` with
+  the correct `notification_key`; no new occurrence or fallback; no Heima
+  exception.
+- Not exercised live: restart redelivery of a `ready` record (CA4-224/S10),
+  covered by unit tests only. Host-side SQLite reads while HA ran returned no
+  rows (WAL across the Docker Desktop mount, not verified); the post-restart
+  read is the evidence.
+Next: I8 N2 (L6 generation and recipients) in a new session with
+`v3-slice-start`. N1 carry-over is listed in `DEVELOPMENT_PLAN.md` § I8.
+
+## Previous slice — I8 N1-FIX2 ready-commit race test, complete (2026-12-02)
 
 Planning HEAD `edbaa17d`; implementation base `6c03eebc`. Production
 logic is unchanged; no deployment. Spec digest: L0 §4.5 / CA4-224:
@@ -55,8 +80,7 @@ then require one fallback call, `delivered`, and one delivered record. Shared
 diff check passed. Spec coverage informational: CA4-224 S1/S7, CA4-225
 S2–S5, CA4-226 S3–S6 uncovered. C-08 focused mutmut killed both named
 mutants; function counts and survivors are in `testing/i8_n1_mutmut.md`.
-Open spec questions: none. Next: start the next approved slice in a new
-session with `v3-slice-start`. Do not start N2 in this session.
+Open spec questions: none.
 
 ## Previous slice — FIX-REEDIT-1 staged add schema form, complete (2026-11-28)
 

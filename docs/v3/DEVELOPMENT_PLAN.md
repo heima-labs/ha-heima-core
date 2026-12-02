@@ -607,7 +607,8 @@ fallback channel (no Layer-6 generation means no recipients, L6 §5.3, §7.3).
    occurrence to the adapter (`causes_changed` audit only). Lab acceptance: an HA with no Heima
    configuration shows the health fallback; the first commit sends `restored`, which replaces it;
    history holds `error_opened` before `restored` with no second delivery.
-   Done: `4c59c3c2`, review fixes `6c03eebc` and `011bb1ab`. Carry-over from the N1 review
+   Done: `4c59c3c2`, review fixes `6c03eebc` and `011bb1ab`; lab acceptance passed
+   2026-12-02 (`WORKING_CONTEXT.md`). Carry-over from the N1 review
    (2026-12-02), each owned by the slice that first needs it:
    - N3: `NotificationDelivery` keys pairs by `operation_id` only and names `SYSTEM_HEALTH` in
      admission and after-commit reads; key pairs by `(notification_kind, operation_id)` and take
