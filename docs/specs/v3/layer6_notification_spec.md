@@ -186,6 +186,20 @@ recipient, an unknown `notify.*` service and `supports_actions=True` on a servic
 mobile-app notify service. The HA user of a recipient, used for self-service (§5.4) and the panel
 principal (Layer 8 §4), is its Person's stored `ha_user_id`.
 
+**HA references (CA4-227).** The HA service-registry checks (an unknown `notify.*` service,
+`supports_actions=True` on a service that is not a mobile-app notify service) apply only to the
+endpoints of recipients added or replaced in the change set being staged; unchanged stored
+endpoints are not checked again. A mobile-app notify service is a `notify` service whose name starts
+with `mobile_app_`. Bootstrap does not check stored recipients against HA's service registry,
+because HA may register a `notify` service after Heima starts. An endpoint whose service is absent
+at delivery is a failed endpoint call (§7.3), like a Sensor bound to a missing entity (Layer 2
+§3.2). The other rules above are checked on every recipient of the candidate at every change-set
+staging. A stored recipient whose `ha_person_id` no longer names an active `Person` after a
+bootstrap restage (Layer 0 §4.7) stays in the generation with a diagnostic: it belongs to no
+household audience and to `administrators` only if `administrator=True`; an audience left with no
+reachable recipient uses the fallback (§5.3). Every later change set that keeps it unchanged is
+rejected until the administrator edits or removes that recipient.
+
 ### 5.2 Audience resolution
 
 - `residents` is derived: the recipients whose Person is a `resident`.
@@ -645,6 +659,8 @@ are routed with the new recipients.
 - Digest windows restart from the current open set; the 4-hour spacing is not persisted, so a
   restart may send one extra digest.
 - The availability tracker starts empty (Layer 3 §6.3.1).
+- Recipients are restaged without HA service-registry checks; a recipient whose Person is no
+  longer active stays with a diagnostic (§5.1 "HA references", CA4-227).
 - Recipient preferences (§5.4) are loaded before the scheduler is rebuilt; a corrupt or unreadable
   store means default preferences for everyone and a diagnostic, never a blocked delivery.
 - `system.health`: an error still present after the restart arrives as a new `error_opened`
@@ -671,6 +687,7 @@ Layer 6 contributes to the existing diagnostics surface:
 - fallback deliveries and failed fallbacks;
 - held items by family and digest state (window open, next allowed digest);
 - audiences with no reachable recipient;
+- recipients whose `ha_person_id` names no active `Person` (CA4-227);
 - per recipient: personal family levels, disabled endpoints, exclusions by family, and the
   ignored-disabled-set diagnostic (§5.4); per audience and family, whether every recipient is
   `off`, shown to administrators as a warning in Layer 8's Notifications section;
@@ -736,6 +753,12 @@ Diagnostics never contain rendered text or person identities beyond `recipient_i
   renders every kind, phase and `context_version` in every shipped locale within the length
   bounds, and finds no user-facing literal string outside translation resources.
 - An installation with no recipients delivers a follow-up warning through `persistent_notification`.
+- HA references (CA4-227): a change set that adds a recipient with an unknown `notify.*` service, or
+  with `supports_actions=True` on a service not named `mobile_app_*`, is rejected; a change set that
+  edits only a Sensor is accepted although a stored endpoint's service no longer exists; a restart
+  before HA registers a `notify` service keeps the recipient; a restart that invalidates a
+  recipient's Person keeps the recipient with a diagnostic, still reaches it as an administrator if
+  `administrator=True`, and rejects the next change set until that recipient is edited or removed.
 - A recipient with two endpoints, one failing, is reached through the other; all endpoints failing
   through every retry produces the fallback; a failed fallback stays `ready`.
 - An actionable phase is sent with buttons only to `supports_actions` endpoints; through the fallback

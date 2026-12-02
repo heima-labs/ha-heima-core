@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-226 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-227 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -44,7 +44,7 @@ CA4-224 adds the next-cycle append path and delivery before commit of notificati
 Layer 0 outbox summary;
 CA4-225 defines the item tag source in Layer 6 §7.4 and needs no map change;
 CA4-226 defines the context encoding of collection fields in Layer 6 §4.3 and needs no map
-change).
+change; CA4-227 fixes when Layer 6 §5.1 checks recipient HA references and needs no map change).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
