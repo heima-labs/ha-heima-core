@@ -21,8 +21,8 @@ from custom_components.heima.v3.runtime.successor_change_set import (
     decode_successor_change_set,
 )
 from tests.v3.live_ha.i3_prepare_composition import change_set as lab_change_set
-from tests.v3.runtime.test_successor_change_set import _base, _edit
 from tests.v3.support.person_hass import person_hass
+from tests.v3.support.successor_builders import successor_base, successor_edit
 
 _R1_KINDS = ("room", "sensor", "actuator", "person")
 _SNAPSHOT = RegistryHASnapshot(
@@ -113,12 +113,12 @@ def test_every_r1_payload_mutation_fails_typed_and_bound():
 
 
 def _successor(edits=None):
-    base, original = _base()
+    base, original = successor_base()
     room = base.registry.rooms.by_id["living"]
     payload = next(item["payload"] for item in original["edits"] if item["object_kind"] == "room")
     request = {
         "base_composed_generation_id": base.producers.manifest.composed_generation_id,
-        "edits": edits or [_edit("room", "living", room, "replace", payload)],
+        "edits": edits or [successor_edit("room", "living", room, "replace", payload)],
     }
     return base, room, payload, request
 
@@ -206,7 +206,7 @@ def test_successor_order_failure_names_the_offending_edit():
         ("layer2", "room", "living"),
     )
     sensor = base.registry.sensors.by_id["motion"]
-    removal = _edit("sensor", "motion", sensor, "remove", None)
+    removal = successor_edit("sensor", "motion", sensor, "remove", None)
     _failure(
         lambda: decode_successor_change_set({**request, "edits": [removal, edit]}, base),
         "duplicate",

@@ -839,9 +839,9 @@ def test_active_object_queries_read_staged_room_and_manifest_id(monkeypatch):
 
 @pytest.mark.spec("CA4-203/S12")
 def test_generated_fusion_query_exposes_stability_edit_pointer(monkeypatch):
-    from tests.v3.runtime.test_successor_change_set import _base
+    from tests.v3.support.successor_builders import successor_base
 
-    active, _ = _base()
+    active, _ = successor_base()
     commands, hass = _commands(monkeypatch, active_composition=active)
     admin = _Connection()
     commands["heima/v3/objects/get"](

@@ -43,29 +43,29 @@ HEAD changes.
 - I8 P-RESTART-FIX: removed the unreachable source guard, shared first-start
   builders, separated the empty Layer-6 archive case, and made CA4-187 orphan
   restart assertions independent of elapsed time.
+- I8 P-RESTART-FIX-2: shared successor builders, removed the redundant bootstrap
+  test, and checked every expected CA4-187 orphan terminal on restart.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 P-RESTART-FIX, complete (2026-12-02)
+## Current slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 
-Base `936e03d7`; planning `04f751d1`. Removed the unreachable Person-source
-guard in `registry_candidate.py`. Moved the first-start builders to
-`tests/v3/support/first_start_builders.py` and updated their importers. Split
-the Layer-6-only archive upgrade assertion from the legacy case. CA4-187
-restart test now expects every available orphan absent from active claims;
-the removed Sensor still has one terminal fact with its original source.
-Spec digest: CODE_RULES P-13/C-04 and DEVELOPMENT_POLICY C-08 remove unreachable
-code and place cross-module builders in support. L0 §4.7 terminates each
-available unclaimed latest state once, preserving its FactSource. L2 §2.8
-stores Person sources; L6 §5.1 preserves recipient archives on bootstrap.
-Focused CA4-187 test: 1 passed normally and 1 passed with a temporary 200 ms
-delay after the first cycle; the delay was removed. Focused bootstrap tests:
-2 passed. Full gate: 6,046 passed, one skipped; Ruff format/check, mypy,
-economy, diff check and CA4-187/CA4-227 coverage passed. Mutmut does not
-apply under C-08. No open spec question. Next: start the next approved slice
-in a new session.
+Base `f18bcc32`; planning `04f751d1`. Deleted the redundant bootstrap test,
+restored the Layer-6-only name and empty-recipient assertion. Moved five
+successor builders to `tests/v3/support/successor_builders.py` and updated
+five importers. CA4-187 checks each orphan terminal, latest state and source,
+then confirms no second-restart fact. No production change.
+Spec digest: CODE_RULES C-04 keeps shared test builders in `tests/v3/support/`
+with public names. L0 §4.7 terminates each available unclaimed latest state
+once, preserving its FactSource. `read_latest_state_headers` orders by `when`.
+Focused bootstrap tests: 3 passed. Focused CA4-187 test: 1 passed normally
+and 1 passed with a temporary 200 ms delay after the first cycle;
+`expected_orphans` had size 1 in both runs. Temporary code removed.
+Full gate: 6,045 passed, one skipped; Ruff format/check, mypy, economy,
+diff check and CA4-187 coverage passed. Mutmut does not apply under C-08.
+No open spec question. Next: start the next approved slice in a new session.
 
 ## Previous slice — I8 N1 lab acceptance, complete (2026-12-02)
 

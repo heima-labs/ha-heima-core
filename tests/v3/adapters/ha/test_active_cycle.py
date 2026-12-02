@@ -73,6 +73,7 @@ from custom_components.heima.v3.runtime.timing_clock import ClockSample
 from custom_components.heima.v3.storage.active_cycle_queue_owner import (
     ActiveCycleQueueOwner,
 )
+from custom_components.heima.v3.storage.read_latest_state_headers import read_latest_state_headers
 from custom_components.heima.v3.storage.sqlite_clock_gaps import ClockGapBoundaryWrite
 from custom_components.heima.v3.storage.sqlite_global_queue_closure import (
     GlobalEpochClosureWrite,
@@ -85,7 +86,6 @@ from custom_components.heima.v3.storage.sqlite_recovery_checkpoint import (
     prepare_recovery_target_checkpoint,
 )
 from custom_components.heima.v3.storage.writer_host import TransactionResult
-from tests.v3.runtime.test_successor_change_set import _edit
 from tests.v3.support.first_start_builders import (
     make_change_set,
     physical_room_and_casa_change_set,
@@ -94,6 +94,7 @@ from tests.v3.support.first_start_builders import (
     stage_first_start_change_set,
 )
 from tests.v3.support.no_bus_control import NoBusControlIngress
+from tests.v3.support.successor_builders import successor_edit
 
 
 @pytest.mark.asyncio
@@ -243,7 +244,7 @@ def _replacement_preview(active, kind, changes):
     payload.update(changes)
     request = {
         "base_composed_generation_id": active.producers.manifest.composed_generation_id,
-        "edits": [_edit(kind, object_id, previous, "replace", payload)],
+        "edits": [successor_edit(kind, object_id, previous, "replace", payload)],
     }
     decoded = decode_successor_change_set(request, active)
     return stage_change_set_preview(
@@ -476,8 +477,8 @@ async def test_removed_sensor_and_actuator_channels_write_one_predecessor_termin
         successor = await _commit_terminal_successor(
             runtime,
             [
-                _edit("actuator", "lamp", actuator, "remove", None),
-                _edit("sensor", "motion", sensor, "remove", None),
+                successor_edit("actuator", "lamp", actuator, "remove", None),
+                successor_edit("sensor", "motion", sensor, "remove", None),
             ],
             "terminal-remove",
         )
@@ -550,7 +551,7 @@ async def test_relocated_sensor_uses_new_stream_and_terminals_old_address(tmp_pa
         successor = await _commit_terminal_successor(
             runtime,
             [
-                _edit(
+                successor_edit(
                     "sensor",
                     "motion",
                     first.registry.sensors.by_id["motion"],
@@ -707,7 +708,7 @@ async def test_removed_fusion_terminal_keeps_last_route_and_predecessor_fingerpr
         assert prior.fact.how.source.route_fingerprint is not None
         successor = await _commit_terminal_successor(
             runtime,
-            [_edit("fusion_rule", rule.fusion_id, rule, "remove", None)],
+            [successor_edit("fusion_rule", rule.fusion_id, rule, "remove", None)],
             "fusion-terminal-remove",
         )
         plan = _plan_layer2(first.registry, successor.registry)
@@ -755,17 +756,12 @@ async def test_restart_reconciles_available_orphan_once(tmp_path):
         sensor = first.registry.sensors.by_id["motion"]
         successor = await _commit_terminal_successor(
             runtime,
-            [_edit("sensor", "motion", sensor, "remove", None)],
+            [successor_edit("sensor", "motion", sensor, "remove", None)],
             "orphan-remove",
         )
     finally:
         await owner.aclose()
         await runtime.aclose()
-    original = next(
-        fact
-        for _, fact in _recorded_facts(path)
-        if fact["fact_type"] == "occupancy.evidence.motion.motion"
-    )
     restarted = await start_ha_runtime(path)
     try:
         orphan_key = state_identity_key(sensor.fact_type, sensor.where)
@@ -783,6 +779,26 @@ async def test_restart_reconciles_available_orphan_once(tmp_path):
             header.key == orphan_key and header.available
             for header in restarted.latest_state_headers
         )
+        old_headers = {
+            header.key: header
+            for header in restarted.latest_state_headers
+            if header.key in expected_orphans
+        }
+
+        def orphan_counts():
+            facts = _recorded_facts(path)
+            return {
+                key: sum(
+                    fact["fact_type"] == key.fact_type
+                    and fact["where"]["scope"] == key.where.scope
+                    and fact["where"]["room_id"] == key.where.room_id
+                    and fact["where"]["zone_id"] == key.where.zone_id
+                    for _, fact in facts
+                )
+                for key in expected_orphans
+            }
+
+        before_counts = orphan_counts()
         new_owner = HAActiveCycle(hass, restarted, successor, control=NoBusControlIngress())
         try:
             assert {item.key for item in new_owner._pending_terminals} == expected_orphans
@@ -798,20 +814,17 @@ async def test_restart_reconciles_available_orphan_once(tmp_path):
                     ),
                 )
             )
-            facts = [
-                fact for _, fact in _recorded_facts(path) if fact["fact_type"] == sensor.fact_type
-            ]
-            assert len(facts) == 2
-            assert facts[-1]["how"]["available"] is False
-            assert {
-                key: value
-                for key, value in facts[-1]["how"]["source"].items()
-                if key != "correlation_id"
-            } == {
-                key: value
-                for key, value in original["how"]["source"].items()
-                if key != "correlation_id"
-            }
+            after_counts = orphan_counts()
+            with connect(path) as connection:
+                latest_headers = {
+                    header.key: header for header in read_latest_state_headers(connection)
+                }
+            for key in expected_orphans:
+                assert after_counts[key] == before_counts[key] + 1
+                new = latest_headers[key]
+                old = old_headers[key]
+                assert new.available is False
+                assert replace(new.source, correlation_id=old.source.correlation_id) == old.source
         finally:
             await new_owner.aclose()
     finally:
@@ -822,9 +835,7 @@ async def test_restart_reconciles_available_orphan_once(tmp_path):
         try:
             assert final_owner._pending_terminals == ()
             await final_owner.run_once()
-            assert (
-                sum(fact["fact_type"] == sensor.fact_type for _, fact in _recorded_facts(path)) == 2
-            )
+            assert orphan_counts() == after_counts
         finally:
             await final_owner.aclose()
     finally:

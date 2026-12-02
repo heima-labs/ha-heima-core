@@ -234,86 +234,7 @@ async def _seed_stored_composition(path, records):
 
 
 @pytest.mark.asyncio
-async def test_bootstrap_upgrades_legacy_layer2_sources_and_empty_layer6_archive(
-    tmp_path, monkeypatch
-):
-    request = routine_change_set()
-    request["edits"].append(
-        {
-            "owner_layer": "layer2",
-            "object_kind": "person",
-            "object_id": "resident",
-            "operation": "add",
-            "expected_fingerprint": None,
-            "payload": {
-                "ha_person_id": "resident",
-                "household_role": "resident",
-                "ha_user_id": "user",
-            },
-        }
-    )
-    request["edits"].sort(
-        key=lambda edit: (edit["owner_layer"], edit["object_kind"], edit["object_id"])
-    )
-    decoded = decode_change_set(request)
-    snapshot = RegistryHASnapshot(
-        {},
-        (HAPersonSource("resident", "person.resident", 1),),
-        frozenset({"user"}),
-        frozenset(),
-        {"light.lamp": "Lamp"},
-        {"sensor.illuminance": "lx"},
-    )
-    preview = stage_first_start_preview(
-        stage_change_set(decoded, snapshot), layer5_edits=decoded.layer5_edits
-    )
-    legacy_layer2 = json.loads(preview.records[0].definition_bytes)
-    legacy_layer2["definitions"]["$fields"].pop("person_sources")
-    layer2_digest = sha256(canonical_json_bytes(legacy_layer2)).hexdigest()
-    legacy = {"layer": "layer6", "definitions": []}
-    digest = sha256(canonical_json_bytes(legacy)).hexdigest()
-    records = (
-        stage_layer_record(
-            LayerGenerationRef("layer2", "layer2-" + layer2_digest, layer2_digest),
-            legacy_layer2,
-        ),
-        *preview.records[1:4],
-        stage_layer_record(LayerGenerationRef("layer6", "layer6-" + digest, digest), legacy),
-    )
-    path = tmp_path / "heima.sqlite3"
-    seeded = await _seed_stored_composition(path, records)
-    area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
-    monkeypatch.setattr(change_set_snapshot, "import_module", lambda _name: area_registry)
-
-    async def snapshot_with_person(*args, **kwargs):
-        return snapshot
-
-    monkeypatch.setattr(
-        restart_composition, "snapshot_registry_ha_with_persons", snapshot_with_person
-    )
-    restarted = await start_ha_runtime(path)
-    try:
-        await restart_composition.restage_first_start_composition(
-            SimpleNamespace(states=sample_states()), restarted
-        )
-        active = restarted.active_composition
-        assert active is not None
-        manifest = active.producers.manifest
-        assert manifest.actor_ref == "system"
-        assert manifest.previous_composed_generation_id == seeded.composed_generation_id
-        assert manifest.invalidated_dependents == ()
-        assert active.records[4] == preview.records[4]
-        assert recipient_definitions(active.records[4]) == ()
-        with connect(path) as connection:
-            assert connection.execute(
-                "SELECT COUNT(*) FROM composed_generations_v1"
-            ).fetchone() == (2,)
-    finally:
-        await restarted.aclose()
-
-
-@pytest.mark.asyncio
-async def test_bootstrap_upgrades_only_legacy_empty_layer6_archive(tmp_path, monkeypatch):
+async def test_bootstrap_upgrades_legacy_empty_layer6_archive(tmp_path, monkeypatch):
     preview = stage_routine(routine_change_set())
     legacy = {"layer": "layer6", "definitions": []}
     digest = sha256(canonical_json_bytes(legacy)).hexdigest()
@@ -338,6 +259,7 @@ async def test_bootstrap_upgrades_only_legacy_empty_layer6_archive(tmp_path, mon
         assert manifest.invalidated_dependents == ()
         assert active.records[0] == records[0]
         assert active.records[4] == preview.records[4]
+        assert recipient_definitions(active.records[4]) == ()
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT COUNT(*) FROM composed_generations_v1"

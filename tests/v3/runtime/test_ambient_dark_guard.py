@@ -897,9 +897,9 @@ async def test_admin_added_dark_binding_creates_notification_only_generation(tmp
             "expected_fingerprint": object_definition_fingerprint("guard_profile", profile),
             "payload": payload,
         }
-        from tests.v3.runtime.test_successor_change_set import _layer5_replace_reaction
+        from tests.v3.support.successor_builders import layer5_replace_reaction
 
-        adopt = _layer5_replace_reaction(active, "living_lights")
+        adopt = layer5_replace_reaction(active, "living_lights")
         candidate = _successor_preview(
             active,
             edit,
