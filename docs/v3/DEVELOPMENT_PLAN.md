@@ -678,6 +678,13 @@ and the L6 §6.1 family tables (used only by kinds outside I8) move to I8b with
    `mobile_app_notification_action` listener to the ingress; `grant`/`decline` with the same
    authority rule as the panel command; `clear_notification` on `closed`; retirement of a closed
    or superseded opening (§7.5) with counters.
+   Carry-over from the N4a review (`2ff8b843`, 2026-12-02): the HA adapter hard-codes the
+   `administrators` filter in `_deliver` and `family="attention"`, `audiences=["administrators"]`
+   in `_fire_event`, duplicating the descriptor's `audiences` and `default_family` (one
+   authoritative source, `CODE_RULES.md`); take them from the descriptor per kind. Replace the
+   `if kind == ...: ... raise ValueError("Unknown notification kind")` chains in
+   `notification_item_tag` and `notification_item_address` (unreachable branch, P-13) with a
+   per-kind derivation from the registry.
 6. **N5 — quiet hours and family options** (L6 §6.2, §10; L8 §6.2 `family_options`; L2 §3 casa
    `quiet_hours.active` producer). Before N5: a CA4 on the `family_options` payload and object id
    (unspecified in L6/L8). Scope: registration of the boolean producer; subscription; hold and release; silenced families; CA4-77 exemption; wait for
