@@ -644,6 +644,13 @@ fallback channel (no Layer-6 generation means no recipients, L6 §5.3, §7.3).
      evidence Sensor reads `available=False` (L2 §3.2), and bootstrap writes no manifest. Today
      `person_producers.py` re-derives tracked status from live HA tracker counts at every restage
      (pre-existing deviation from §2.8.1).
+     Decisions (developer, 2026-12-02): an absent `ha_user_id` or a changed HA user link at restart
+     is drift with a diagnostic, never an invalidation (L2 §2.8); change sets take live sources only
+     for added or replaced Persons and keep stored sources for the others (L2 §2.8.1). A legacy
+     Layer-2 archive (Persons without stored sources) is a Layer 0 §4.7 code upgrade: sources are
+     read from HA once; a Person whose HA person is absent at that migration is invalidated under
+     the system actor (option (a); option (b), keeping the Person without an evidence Sensor, would
+     need a new CA4).
 3. **N3 — `reaction.consent_request` kind and templates** (L6 §4, §6.1, §7.4, §7.6, §8): descriptor
    and adapter; `notification_key` and tag; bootstrap check of the family tables; en/it
    templates within 120/600 bytes for every kind and phase in scope.
