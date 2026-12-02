@@ -730,8 +730,10 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
    configuration (Layer 0 §4.7 code upgrade and legacy-archive migration already exist).
    Open developer decision; until it is taken, B0 does not ship.
 6. **Onboarding with many HA entities.** Device and configuration suggestions (Layer 8 §6.5)
-   are too many for a first-time administrator even in a small home. Open design discussion
-   (2026-12-02); its outcome may need a CA4 before B0 ships.
+   are too many for a first-time administrator even in a small home. CA4-229 (planning
+   `c0b43331`, open): approved direction goal first (devices suggested from the goal chosen for a
+   room), with per-room grouping for the other devices; normative text and scenarios pending.
+   B0 ships only after CA4-229 is specified and implemented.
 
 Acceptance: a tester installs Heima from HACS on a clean HA, configures one room with a light
 from the suggestions following the guide, sees health notifications on the phone, and downloads
