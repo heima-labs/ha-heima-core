@@ -620,21 +620,28 @@ fallback channel (no Layer-6 generation means no recipients, L6 §5.3, §7.3).
    - N4a: remove the descriptor field `delivery_route`. The fallback is chosen by recipient
      resolution and retries (L6 §7.3), not by kind; `_deliver_record` must not skip a record
      silently.
-2. **N2 — L6 generation and recipients** (L6 §5.1, §5.2, §10; L8 §6.2 `layer6` objects):
-   `recipient` and `family_options` (no house endpoints); §5.1 staging with `notify.*`
-   validation; `residents`, `administrators` and `consent_authorities` audiences; empty impact;
-   forms from `forms/schema`. Acceptance: L6 §14 CA4-118.
+2. **N2 — L6 generation with recipients** (L6 §5.1, §10; L8 §6.2 `layer6` `recipient`):
+   `recipient` object kind in the change set (list/get, generic `forms/schema`, preview/apply);
+   a real Layer-6 generation with recipients only, persisted and rebuilt at restart; every
+   §5.1 staging rule, with `notify` services from the HA change-set snapshot; empty impact.
+   Decisions (developer, 2026-12-02): audience resolution (§5.2) moves to N4a and
+   `family_options` to N5 (P-13: no consumer before them); `publication` (§9.2) stays out of
+   the generation until its availability producer lands; a mobile-app notify service is a
+   `notify` service whose name starts with `mobile_app_`. Acceptance: the §5.1 staging table,
+   restart, lab add of a recipient.
 3. **N3 — `reaction.consent_request` kind and templates** (L6 §4, §6.1, §7.4, §7.6, §8): descriptor
    and adapter; `notification_key` and tag; bootstrap check of the family tables; en/it
    templates within 120/600 bytes for every kind and phase in scope.
-4. **N4a — delivery to recipients** (L6 §7.1, §7.2, §7.8, §11): scheduler over the outbox;
+4. **N4a — delivery to recipients** (L6 §5.2, §5.3, §7.1, §7.2, §7.8, §11): audience resolution
+   (`residents`, `administrators`, `consent_authorities`) at delivery time; scheduler over the outbox;
    `notify.*` with tag, url, actions and priority per resolved audience; `heima_notification`
    event; redelivery after restart.
 5. **N4b — retries, clearing, retirement** (L6 §7.3, §7.4, §7.5): retries at 30 s / 2 min /
    10 min with `AtJob`; fallback after the last retry; a failed fallback stays `ready`;
    `clear_notification`; retirement counters.
-6. **N5 — quiet hours** (L6 §6.2; L2 §3 casa `quiet_hours.active` producer): registration of the
-   boolean producer; subscription; hold and release; silenced families; CA4-77 exemption; wait for
+6. **N5 — quiet hours and family options** (L6 §6.2, §10; L8 §6.2 `family_options`; L2 §3 casa
+   `quiet_hours.active` producer). Before N5: a CA4 on the `family_options` payload and object id
+   (unspecified in L6/L8). Scope: registration of the boolean producer; subscription; hold and release; silenced families; CA4-77 exemption; wait for
    the initial value after restart.
 7. **N7 — consent end to end** (L5 §6.0, L0 §5.1.3, L6 §7.7, §9.3): process `ResponseIngress`
    with an HA authentication port; declaration on `opened`, withdrawal on `closed`, `reissued` at
