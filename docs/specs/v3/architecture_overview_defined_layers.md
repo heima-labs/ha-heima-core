@@ -4,7 +4,7 @@
 authoritative Layer 0–8 specification and names the section it comes from. Where this map and a
 specification differ, the specification wins and this map is wrong.
 
-**Reconciled through:** CA4-228 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
+**Reconciled through:** CA4-229 (planning `cc8e63d7` + CA4-185; CA4-178–185 are field-level
 Layer 8/Layer 0 §4.7 details or process rules and need no map change; CA4-186 adds the terminal
 fact's source to §6.5; CA4-187 adds bootstrap orphan reconciliation there; CA4-188 is a field-level
 Layer 8 §6.2 change-set operation and needs no map change; CA4-189 is a Layer 8 presentation rule
@@ -45,7 +45,9 @@ Layer 0 outbox summary;
 CA4-225 defines the item tag source in Layer 6 §7.4 and needs no map change;
 CA4-226 defines the context encoding of collection fields in Layer 6 §4.3 and needs no map
 change; CA4-227 fixes when Layer 6 §5.1 checks recipient HA references and needs no map change;
-CA4-228 adds the superseded-phase retirement to Layer 6 §7.5 and needs no map change).
+CA4-228 adds the superseded-phase retirement to Layer 6 §7.5 and needs no map change;
+CA4-229 adds goal-first onboarding (goals with derived device needs, per-Room grouping of
+device suggestions) to the Layer 8 first start).
 
 **Maintenance:** a change that closes a CA4 issue updates this map in the same commit (or
 confirms it needs no change) and raises the line above. `scripts/check_v3_specs.py` fails when
@@ -636,8 +638,9 @@ advanced fields and the Layer 2 prefill rules as purpose templates [L8-FORM-PRES
 [L8-HISTORY-RESTORE]; "Why?" explanations from durable records [L8-EXPLANATIONS] (L8 §7–§8).
 Native house map with control scope and Lovelace card [L8-HOUSE-MAP, L8-CONTROL-SCOPE,
 L8-MAP-CARD] (L8 §9). Read-only published HA entities fed by observers and owner projections
-[L8-PUBLISHED-ENTITIES, L8-PROJECTIONS] (L8 §10). Guided first start; `en` and `it`
-[L8-LANGUAGES] (L8 §11–§12). Typed websocket backend [L8-BACKEND]; downloadable diagnostics
+[L8-PUBLISHED-ENTITIES, L8-PROJECTIONS] (L8 §10). Guided first start, goal first: a goal per
+Room, the devices it needs derived from the descriptor and translation registries, the other
+device suggestions grouped per Room [L8-FIRST-START]; `en` and `it` [L8-LANGUAGES] (L8 §11–§12). Typed websocket backend [L8-BACKEND]; downloadable diagnostics
 [L8-DIAGNOSTICS-EXPORT]; build and runtime info with restart-required and outdated-panel checks
 [L8-BUILD-INFO] (L8 §13–§14).
 

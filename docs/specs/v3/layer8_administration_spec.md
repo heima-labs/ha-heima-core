@@ -575,7 +575,67 @@ class SuggestionKey:
 - **Multiple selection** is offered for rooms from areas, whose only decisions are floor and
   enclosure, and for Actuator suggestions of one Room and one catalog row (CA4-197), whose shared
   decisions (the Room, `hold_duration`) are given once for all selected
-  entities; each still becomes its own `add` edit. Each Sensor needs its own semantic decisions.
+  entities; each still becomes its own `add` edit. For Sensors (CA4-229), a decision that Layer 2
+  makes per reading stays per item, and only the location is shared:
+  - `discovery_entity` suggestions of `auto_compatible` candidates with one suggested Room: the
+    location is one required decision for all selected items, prefilled with that Room and still
+    marked (Layer 2 §3.4); each item's ids are derived from it as for a single acceptance;
+  - occupancy evidence suggestions with one suggested Room: one form with one row per selected
+    entity; the Room is given once; each row has its `<kind>` (prefilled), its
+    `physical_evidence_admission` (empty and mandatory) and its `physical_evidence_vacancy`
+    (filled with `required`), which are per-reading choices (Layer 2 §2.4);
+  - a mixed selection shows one section per kind above; `device_sibling` suggestions, whose prefill
+    holds only the binding and `device_id`, are never selectable together and open one at a time.
+
+  Each selected item becomes its own `add` edit, validated and previewed like any other.
+- **Goal device needs (CA4-229).** A *goal* is a registered Reaction descriptor whose
+  `authoring_modes` contain `admin_direct` (§13 `reactions/descriptors`), chosen for one Room as
+  its subject. What the goal needs is derived from registered contracts only: no descriptor
+  declares a device list (Layer 1 §7, CA4-132) and the panel holds none. The needs are:
+  - **Channel need.** Each `legal_action_intents` entry that the core translation table indexes
+    (Layer 5 §6.0) needs an Actuator channel of a catalog row whose `channel_kind` and
+    `actuation_adapter_id` the table pairs with that intent (Layer 2 §6.1). It is met by an Actuator
+    at the Room, active or pending `add`, with such a channel. It is offered as the Room's
+    `actuator_entity` suggestions of those rows and, for a `review_required` row, as that row's
+    purpose template (§6.6) when an eligible entity linked to the Room (by its HA area, or else its
+    device's area) matches the row's endpoint predicate and backs no Actuator.
+  - **Generated-producer need.** An input whose fact a core-generated rule produces is met through
+    that rule's inputs. A trigger or input on `occupancy.physical` at the Room (for example
+    `room_occupancy: absent -> present`, Layer 5 §7.0.4) needs an occupancy evidence Sensor at the
+    Room (Layer 2 §2.6.1) and is offered as the Room's occupancy evidence suggestions and template.
+    The casa `occupancy` guard (Layer 5 §3.2) is met by any Room's producer (Layer 2 §2.8.2) and
+    adds no need of its own.
+  - **Producer need.** Every other input is a `state_producer` field of the goal's Reaction form or
+    of its guard profile and keeps its `ProducerRequirement` (§6.6 "Producer fields"), for example
+    the `ambient_dark` binding the administrator adds to the guard profile.
+
+  An intent is realizable in a Room when its channel need is met or offered there, or when it is an
+  `advisory_intents` entry (Layer 5 §3.2). A goal is offered for a Room when the descriptor's
+  `subject_validator` admits the Room as subject and at least one of its `legal_action_intents` is
+  realizable there. A descriptor whose intents the table does not index and none of which is
+  advisory is offered nowhere: with the Initial-V3 catalog, `environment.air_extraction` and
+  `safety.weather_protection` are not offered. A new catalog row or translation entry makes such a
+  goal available with no Layer 8 change. Choosing a goal opens the Reaction form of that descriptor
+  with the Room as subject; its member fields are `actuator_channel` fields (§6.6), so the goal, its
+  devices and its Reaction are edits of one change set with one preview and one apply (CA4-198 S9,
+  CA4-209). A need that is still unmet in the change set is a staging error of the Reaction and is
+  shown next to its field. The goals are listed by `goals/list` (§13) in descriptor id order, in the
+  first-start goals step (§11) and when the administrator adds a Reaction for a Room in the
+  Automations section.
+- **Presentation by Room (CA4-229).** Devices groups the `discovery_entity`, `actuator_entity` and
+  `device_sibling` suggestions by Room: the Room linked to the entity's HA area, or else to its
+  device's area, as the Layer 2 prefill rules derive it (Layer 2 §3.4, §6.1); a suggestion with no
+  such Room is in one group "No room". In each group:
+  - first, as cards, the suggestions that offer a need of a goal staged for that Room in the open
+    change set;
+  - then one closed row "Other devices in this room" with the count of its other suggestions that
+    are not dismissed. Opening it lists their cards, with multiple selection (above) and "Dismiss
+    all".
+
+  With no goal staged for a Room, none of its suggestions is open. The grouping changes only the
+  presentation: every suggestion keeps its key, card summary, acceptance and dismissal. A
+  `device_sibling` suggestion is also listed on its device (above). The same grouping applies on the
+  Devices page after the first start.
 - **Dismissing** records the `SuggestionKey` as Layer-8 view state: installation-wide, stored with
   HA's storage helper, never part of the composed generation. (Finding acknowledgement is different:
   it changes only the acknowledging administrator's view, Layer 3 §6.1.1.)
@@ -583,7 +643,9 @@ class SuggestionKey:
   A suggestion that the configuration now satisfies (the area is linked, the entity is registered)
   disappears without being dismissed. A `producer_requirement` suggestion cannot be dismissed
   (CA4-209): it restates a blocking staging error of the open change set, which dismissal would not
-  remove; it disappears when the error does.
+  remove; it disappears when the error does. "Dismiss all" on a closed Room group (CA4-229)
+  dismisses each suggestion of the group as one `SuggestionKey`; there is no group key, so a
+  suggestion that appears later in that Room is counted and listed.
 - **Card summary (CA4-217).** Before it is accepted or dismissed, each suggestion card states
   what accepting proposes, from the suggestion's own prefill and the §6.6 "Labels" rules; the panel
   derives nothing else. The title is the object kind and the prefilled `display_name`; without one,
@@ -601,9 +663,10 @@ class SuggestionKey:
 
   The required decisions are listed as field labels (`field.<name>`), marked as decisions. Accepting
   opens the prefilled form, as above; nothing is created before apply.
-- **First start (§11)** draws on the same suggestions for its rooms, topology and devices steps.
+- **First start (§11)** draws on the same suggestions for its rooms, topology, goals and devices
+  steps.
 - Automations are not suggested here: suggested automations remain Layer 5 proposals (Automations
-  section) and the first-start descriptor list (§11).
+  section) and the goals offered for a Room (above, CA4-229).
 
 ### 6.6 Form presentation (CA4-198)
 
@@ -640,9 +703,10 @@ class FieldPresentation:
     required_decision: bool               # no default; the administrator must choose
     length: int | None = None             # list only: exact item count (a fixed tuple, CA4-213)
     variants: tuple["VariantPresentation", ...] | None = None  # variant only, owner order
-    reference: Literal["room", "zone", "opening", "state_producer"] | None = None
+    reference: Literal["room", "zone", "opening", "state_producer", "actuator_channel"] | None = None
                                           # choice only: the choices name Heima objects of this
-                                          # kind (CA4-216); None: a closed vocabulary
+                                          # kind (CA4-216; actuator_channel CA4-229); None: a
+                                          # closed vocabulary
     requirement: "ProducerRequirement | None" = None  # state_producer only (CA4-209)
 
 @dataclass(frozen=True)
@@ -705,7 +769,8 @@ class FormSchema:
   `power_recovery_policy`, `hold_scope`, `enclosure`, `household_role`, `Location.scope`); a closed
   core registry (channel catalog rows, Layer 2 §6.1; registered formulas, Layer 2 §5.3;
   semantic resolver kinds, Layer 4 §4.1); and a reference to a Heima object (`room_id`, `zone_id`,
-  `opening_id`, a `FactRef` producer), whose choices are the active generation's ids, to which the
+  `opening_id`, a `FactRef` producer, a Reaction member's Actuator channel), whose choices are
+  the active generation's ids, to which the
   panel adds the ids of its own change set's pending `add` edits of the kind its `reference` names
   (CA4-216). A channel is chosen as one catalog
   row: choosing it sets `channel_kind`, `observable_state_contract_id` and `actuation_adapter_id`
@@ -845,6 +910,27 @@ class FormSchema:
     with the learned cells, the mode choice and `ceiling_lx` prefilled with the highest upper
     uncertainty bound, editable. A later revision rejected by the bounds shows a revision-specific
     review; one within them is applied by the system and listed in history.
+- **Actuator channel fields (CA4-229).** A Reaction member's `{actuator_id, controlled_channel}` is
+  one `choice` field with `reference="actuator_channel"`. Its choices are the channels of Actuators,
+  active or pending `add`, whose `where` lies in the Reaction subject (its Room, a Room of its Zone,
+  or any Room for `casa`) and whose catalog row the core translation table pairs with the member's
+  `action_intent` (Layer 5 §6.0); a channel of any other row is not offered. An advice member that
+  names only an opening uses the `opening` reference instead (Layer 5 §3.2 "Member delivery"). A
+  value is the pair, labeled by the Actuator's label and, when the Actuator has more than one
+  channel, the channel's `controlled_channel`. Next to the choices the field offers
+  "Create from an HA entity", as a producer field does: it lists the `actuator_entity` suggestions of
+  those rows in the subject's Rooms (by default only eligible entities, §6.5, with "show all") and the
+  purpose templates of their `review_required` rows; choosing one opens the Actuator add form with
+  the prefill of that suggestion or template, and the new channel is chosen in the field at once,
+  as any pending `add` (CA4-198 S9). Staging remains the authority: a member that the descriptor's
+  `member_validator` rejects is reported next to the field.
+- **Generated-producer fields (CA4-229).** A `state_producer` field (a trigger or an input) whose
+  fact is `occupancy.physical` at a Room is met by that Room's core-generated rule (Layer 2
+  §2.6.1), which no administrator authors. Its "Create from an HA entity" therefore lists that Room's
+  occupancy evidence suggestions and offers the occupancy evidence template, and the creation is
+  the evidence Sensor `add`. As soon as the change set holds an evidence Sensor at the Room, the
+  claim `occupancy.physical` at that Room is a choice of the field, because staging generates its
+  rule from the candidate generation, and it is chosen at once.
 - **Labels (CA4-216).** Every label is derived from the schema; the panel holds no list of values.
   `name` below is the last segment of the field's pointer; the item at `""` takes its parent's
   name.
@@ -1369,16 +1455,28 @@ requests, current diagnostics), so nothing is persisted and nothing polls.
 ## 11. First start (L8-C8)
 
 The config flow creates the integration only. On first opening, the panel runs a guided procedure:
-rooms → topology → map check → devices → people and notifications → suggested automations, using
-the configuration suggestions of §6.5 in the rooms, topology and devices steps. Suggested
-automations are only the descriptors whose staged prerequisites are met by what is configured; each
-opens an ordinary direct-staging form, and nothing is created without apply. Each step is an
-ordinary change set with its preview. Applied steps stay applied; on return the procedure derives
-its progress from what is configured, so only the unapplied edits of the current step can be lost.
+rooms → topology → map check → goals → other devices → people and notifications, using the
+configuration suggestions of §6.5 in the rooms, topology, goals and devices steps (CA4-229). The
+administrator first says what Heima should do, then sees only the devices that this needs:
+
+- **Goals.** For each Room, the step lists the goals offered for it (§6.5 "Goal device needs").
+  Choosing one opens its direct Reaction form with the Room as subject. The goal's needs are shown
+  above the form as the suggestion cards that offer them (`goals/list`, §13), and each member and
+  trigger field, and each guard-profile binding, offers its "Create from an HA entity" (§6.6). The
+  devices, their Fusion rules and the Reaction are edits of one change set with one preview and
+  one apply; nothing is created without apply. The administrator may stage several goals for
+  several Rooms before applying, or skip the step.
+- **Other devices.** Every other device suggestion is listed by Room, closed, with its count, its
+  multiple selection and "Dismiss all" (§6.5 "Presentation by Room"); nothing in it is required.
+
+Each step is an ordinary change set with its preview. Applied steps stay applied; on return the
+procedure derives its progress from what is configured, so only the unapplied edits of the current step can be lost.
+The goals step is passed once a Reaction is configured; before that, "Skip" moves to the next step
+for the current visit only.
 No step asks for an occupancy rule or an occupancy resolver: the core generates each Room's rule
 from its evidence Sensors (Layer 2 §2.6.1, CA4-196), the casa rule from Rooms, casa Sensors and People
 (Layer 2 §2.8.2, CA4-194), and their `room_occupancy`/`casa_occupancy` resolvers (Layer 4 §9.1).
-Devices lists each generated rule read-only, with its derived inputs, and only its `stability`
+The Devices page lists each generated rule read-only, with its derived inputs, and only its `stability`
 editable; a Room whose evidence Sensors cannot confirm occupancy shows that diagnostic there.
 Understanding lists the generated resolvers read-only, with only a room resolver's optional indirect
 binding editable. No step asks for a learning definition either: the core derives the Initial-V3
@@ -1495,7 +1593,8 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
 | `reactions/descriptors` | query | admin | Layer 5 registered descriptors with an `admin_direct` authoring mode (CA4-182) |
 | `proposals/review` | command | admin | Layer 5 §4.2 |
 | `findings/acknowledge` | command | admin | Layer-8 view state |
-| `suggestions/list` | query | admin | §6.5, computed from the active generation and HA registries |
+| `suggestions/list` | query | admin | §6.5, computed from the active generation and HA registries; each device suggestion carries its group `room_id` or `None` (CA4-229) |
+| `goals/list` | query | admin | §6.5 the goals offered for one `room_id` over the active generation and an optional `change_set`, with their needs (CA4-229) |
 | `forms/schema` | query | admin | §6.6 `FormSchema` for one `object_kind`, from the owning layers' contracts and core registries and the active generation's ids |
 | `forms/template_prefill` | query | admin | §6.6 the prefill of one purpose template for one HA entity, or `template_not_applicable` (CA4-215) |
 | `suggestions/dismiss`, `suggestions/restore` | command | admin | Layer-8 view state (§6.5) |
@@ -1509,6 +1608,21 @@ Message catalog (websocket type prefix `heima/v3/`); "admin" and "resident" are 
   `permitted_direct_envelope`, `legal_action_intents`, `delay_timer_paths` and
   `max_actuation_members` (Layer 5 §3 `RegisteredReactionDescriptor`). Admin-direct forms are built from it; the panel holds no
   copy of a descriptor.
+- **Goals (CA4-229).** `goals/list` (`room_id`, optional `change_set`) returns, in
+  `reaction_descriptor_id` order, each goal offered for that Room by the §6.5 "Goal device needs"
+  rule, over the active generation plus the change set's pending `add` edits: its
+  `reaction_descriptor_id`, `version` and label key, and its channel needs. It also returns, for
+  each pending `add` of a Reaction in the change set whose subject is that Room, the needs of its
+  current fields: one channel need per member intent and one generated-producer need per trigger or
+  input on a core-generated fact. A need is
+  `{kind: "channel" | "generated_producer", met, suggestion_keys, template_ids}`, with
+  `actuation_adapter_ids` for a channel need and the produced `FactRef` for a generated-producer
+  need; `met` is true when an active object or pending `add` meets it, and `suggestion_keys` and
+  `template_ids` name the §6.5 suggestions and §6.6 purpose templates that offer it. Producer needs
+  are not listed: they are the `ProducerRequirement`s of the form's fields and, when unmet, the
+  change set's `producer_requirement` suggestions. A `room_id` that names
+  no Room, active or pending `add`, returns the ordinary "not found" result, as `objects/get` does.
+  The query is computed on demand and stores nothing.
 - **Consent requests in `todo` (CA4-183).** For a resident whose Person is in
   `HouseholdConsentAuthority` (Layer 5 §7.1.1), `todo` lists each current Reaction whose
   authority projection is `authorized_awaiting_household_consent` as
@@ -1638,9 +1752,10 @@ configuration are running?" after an update, without access to the Home Assistan
    outside Heima's backend (§9).
 3. **History actor names:** see §7 as revised by CA4-125 (names only for resident viewers; roles
    otherwise).
-4. **Suggested automations at first start** list only descriptors whose staged prerequisites are
-   met by what is configured; each opens an ordinary direct-staging form, and nothing is created
-   without the administrator's apply (§11).
+4. **Goals at first start** (CA4-229, replacing "descriptors whose staged prerequisites are met"):
+   after the map check the administrator chooses goals per Room, offered by the §6.5 "Goal device
+   needs" rule; each opens an ordinary direct-staging form, its devices and the Reaction form one
+   change set, and nothing is created without the administrator's apply (§11).
 5. **Non-fact entities** are fed by owner-produced typed changes into in-memory projections
    (§10.3); the owners name Layer 8 as a consumer (CA4-82).
 
@@ -1663,6 +1778,23 @@ configuration are running?" after an update, without access to the Home Assistan
   rejected with `validation_failed`; later choosing another profile creates a successor
   configuration generation in `notification_only`; editing any other field of that Reaction is
   rejected.
+- Goal-first onboarding (CA4-229): with Room `cucina` applied, two `light` entities and one
+  `motion` `binary_sensor` in its HA area, a `sensor` illuminance and a `sensor` temperature in the
+  same area, `goals/list` for `cucina` offers `routine.actuation_bundle` with one unmet channel need
+  whose `suggestion_keys` are the two light suggestions, and does not offer
+  `environment.air_extraction` or `safety.weather_protection`. Before any goal is staged the
+  Devices view shows no open card for `cucina`, only "Other devices in this room" with count 5.
+  Choosing the goal and creating a light from the member field, an evidence Sensor from the trigger
+  field (admission chosen) and the lux Sensor and hysteresis from the guard profile's
+  `ambient_dark` binding yields one change set whose preview lists the Actuator, Sensor, Fusion
+  rule, guard profile and Reaction `add`s; apply
+  commits them together. Then the cards of the staged goal's needs are gone (the entities are
+  registered), and the closed group counts the remaining suggestions. In another Room, selecting a
+  temperature and a humidity suggestion together asks the location once and creates two `add`s;
+  selecting two motion entities shows one row each with an empty mandatory admission; a
+  `device_sibling` is not selectable with them.
+  "Dismiss all" on the group dismisses each key, and a light added to the area later appears in
+  the group's count. `goals/list` for a Room id that does not exist returns "not found".
 - Learning (CA4-199): after the Rooms, occupancy Sensors and lights of the first start are applied,
   Learning lists the derived survival and routine instances of each Room without any form;
   disabling one and changing an exposed parameter are accepted; editing its scope, bindings or

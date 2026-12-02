@@ -1018,13 +1018,19 @@
       "id": "L8-FORM-PRESENTATION",
       "owner": "docs/specs/v3/layer8_administration_spec.md",
       "heading": "6.6 Form presentation (CA4-198)",
-      "depends_on": ["L8-CHANGE-SET", "L8-SUGGESTIONS", "L8-LANGUAGES", "L2-ACTUATOR-CHANNEL"]
+      "depends_on": ["L8-CHANGE-SET", "L8-SUGGESTIONS", "L8-LANGUAGES", "L2-ACTUATOR-CHANNEL", "L5-DESCRIPTOR-PLAN", "L2-ROOM-OCCUPANCY"]
+    },
+    {
+      "id": "L8-FIRST-START",
+      "owner": "docs/specs/v3/layer8_administration_spec.md",
+      "heading": "11. First start (L8-C8)",
+      "depends_on": ["L8-SUGGESTIONS", "L8-FORM-PRESENTATION", "L8-CHANGE-SET", "L8-HOUSE-MAP"]
     },
     {
       "id": "L8-SUGGESTIONS",
       "owner": "docs/specs/v3/layer8_administration_spec.md",
       "heading": "6.5 Configuration suggestions (CA4-107)",
-      "depends_on": ["L8-CHANGE-SET", "L2-ROOM-REGISTRY", "L1-TOPOLOGY", "L1-ZONE-ROLES", "L2-ACTUATOR-CHANNEL"]
+      "depends_on": ["L8-CHANGE-SET", "L2-ROOM-REGISTRY", "L1-TOPOLOGY", "L1-ZONE-ROLES", "L2-ACTUATOR-CHANNEL", "L5-DESCRIPTOR-PLAN", "L2-ROOM-OCCUPANCY", "L2-ENVIRONMENTAL-DISCOVERY"]
     },
     {
       "id": "L8-HOUSE-MAP",
@@ -3324,6 +3330,17 @@
       "backlog": "docs/v3_backlog.md",
       "review": "docs/specs/v3/reviews/CA4-228.md",
       "contracts": ["L6-DELIVERY", "L6-RESTART", "L0-NOTIFICATION-OUTBOX"],
+      "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
+      "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
+      "evidence": "textual_contract_and_scenario_review",
+      "runtime_test": "not_run_v3_not_implemented"
+    },
+    {
+      "issue": "CA4-229",
+      "status": "specification_reviewed",
+      "backlog": "docs/v3_backlog.md",
+      "review": "docs/specs/v3/reviews/CA4-229.md",
+      "contracts": ["L8-SUGGESTIONS", "L8-FORM-PRESENTATION", "L8-FIRST-START", "L8-BACKEND"],
       "design_constraints": ["V3-GENERIC-MECHANISMS", "V3-ONE-ACTION-PATH"],
       "orientation": ["docs/specs/v3/architecture_overview_defined_layers.md"],
       "evidence": "textual_contract_and_scenario_review",
