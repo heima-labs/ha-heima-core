@@ -411,7 +411,8 @@ Markdown link. The content is read only in the role-filtered panel; a viewer wit
 nothing there. An actionable phase delivered only through the fallback carries no buttons; it remains
 answerable from the Layer-8 surface through the same ingress (C2). The record becomes `delivered`
 once every resolved recipient was reached or the fallback accepted. A failed fallback keeps the
-record `ready` and is retried every 30 minutes; diagnostics expose it.
+record `ready` and is retried every 30 minutes; diagnostics expose it. A record whose item has a
+later delivered phase stops its retries and retires undelivered (§7.5, CA4-228).
 
 ### 7.4 Item tags and clearing
 
@@ -449,6 +450,17 @@ A `ready` record retires undelivered only when:
 - its family is silent during quiet hours and the phase is informative (§6.2);
 - it is a pre-restart advisory without a closing phase (Layer 5 §6.0);
 - it is a consent opening superseded by a `reissued` phase of the same request (§9.3);
+- a later phase of the same item was delivered, cause `superseded_by_later_phase` (CA4-228). The
+  same item is the same per-item tag source of §7.4; a digest tag (§6.3, §6.4) covers several items
+  and never supersedes a record. A phase is delivered when its record becomes `delivered`, or when
+  its phase was accepted from memory before its record exists (Layer 0 §4.5). A record is earlier
+  when its audit fact precedes the delivered phase's fact in history order (Layer 0 §4.0); a pair
+  not yet committed follows every committed record. Its pending retry (§7.3) is cancelled, so an
+  older phase never replaces a newer one on the phone; a retry callback already handed over checks
+  that its record is still `ready` and not superseded before calling any endpoint. If the
+  retirement transition fails, the retry stays cancelled and the record stays `ready` with a
+  diagnostic; after a restart the records are delivered in commit order, so the later phase
+  still replaces the earlier one;
 - every resolved recipient is excluded by their own preferences (§5.4), cause
   `recipient_preferences`. When only some recipients are excluded, the record is delivered to the
   others; each exclusion is counted per recipient.
@@ -761,6 +773,10 @@ Diagnostics never contain rendered text or person identities beyond `recipient_i
   `administrator=True`, and rejects the next change set until that recipient is edited or removed.
 - A recipient with two endpoints, one failing, is reached through the other; all endpoints failing
   through every retry produces the fallback; a failed fallback stays `ready`.
+- Superseded phases (CA4-228): a `system.health` `error_opened` still in retry retires undelivered
+  with `superseded_by_later_phase` when `restored` is delivered, from its record or from memory, and
+  its retry never calls an endpoint afterwards; records of different items, and digest tags, are
+  never superseded.
 - An actionable phase is sent with buttons only to `supports_actions` endpoints; through the fallback
   it has none. A button press reaches Layer 0's ingress with the request id, action and HA user,
   and Layer 6 neither validates nor decides it.
