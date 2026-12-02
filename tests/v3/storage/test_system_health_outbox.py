@@ -38,7 +38,10 @@ from custom_components.heima.v3.storage.sqlite_cycle_batch import (
     _append_once_key,
     prepare_cycle_batch_schema,
 )
-from custom_components.heima.v3.storage.sqlite_notification_outbox import TransitionOutboxRecord
+from custom_components.heima.v3.storage.sqlite_notification_outbox import (
+    TransitionOutboxRecord,
+    read_ready_outbox,
+)
 from custom_components.heima.v3.storage.sqlite_queue_loss import (
     LossBindingWrite,
     prepare_queue_loss_schema,
@@ -211,6 +214,66 @@ def test_ready_and_fact_commit_once_and_conflict_is_rejected(tmp_path):
         assert len(rows(path)[0]) == len(rows(path)[1]) == 1
         with pytest.raises(ValueError, match="conflicting content"):
             db.run(batch((prepared(occurrence("restored"), cycle=3),), cycle=3, completed=3))
+    finally:
+        db.close()
+
+
+def test_scoped_outbox_read_uses_committing_cycle_and_commit_marker(tmp_path):
+    path = tmp_path / "scoped.sqlite"
+    db = SQLiteTransactionWriter(path, busy_timeout_ms=0)
+    try:
+        db.run(prepare_cycle_batch_schema)
+        ordinary = build_house_fact(
+            fact_type="test.ordinary_event",
+            value={"event_id": "ordinary"},
+            where=Location("casa"),
+            when=at(),
+            source=FactSource("system", "test.ordinary_event", correlation_id="ordinary"),
+            confidence=1,
+        ).fact
+        db.run(
+            batch(
+                (
+                    prepare_pending_fact(ordinary, AppendOrder(1, 1), "event"),
+                    prepared(ordinal=2),
+                )
+            )
+        )
+        other = RuntimeHealthOccurrence("b" * 64, 2, "restored", ("no_active_manifest",), at(2))
+        db.run(batch((prepared(other, cycle=2),), cycle=2, completed=2))
+        third = RuntimeHealthOccurrence("c" * 64, 3, "error_opened", ("no_active_manifest",), at(3))
+        db.run(batch((prepared(third, cycle=3),), cycle=3, completed=3))
+        db.run(
+            lambda connection: TransitionOutboxRecord(
+                "system.health", "b" * 64, "delivered", at(3)
+            )(connection)
+        )
+        with connect(path) as connection:
+            connection.execute("BEGIN")
+            records = read_ready_outbox(connection, "system.health", ("a" * 64,), False)
+            assert len(records) == 1
+            assert records[0].fact == system_health_fact(occurrence())
+            assert records[0].order == (at(), 1, 2)
+            assert read_ready_outbox(connection, "system.health", ("b" * 64,), False) == ()
+            assert [
+                row.operation_id
+                for row in read_ready_outbox(
+                    connection, "system.health", ("a" * 64, "c" * 64), False
+                )
+            ] == ["a" * 64, "c" * 64]
+            assert [row.operation_id for row in read_ready_outbox(connection)] == [
+                "a" * 64,
+                "b" * 64,
+                "c" * 64,
+            ]
+            connection.rollback()
+            connection.execute(
+                "DELETE FROM cycle_commit_markers_v1 WHERE run_id = ? AND cycle_id = ?",
+                ("run-1", 1),
+            )
+            connection.commit()
+            connection.execute("BEGIN")
+            assert read_ready_outbox(connection, "system.health", ("a" * 64,), False) == ()
     finally:
         db.close()
 

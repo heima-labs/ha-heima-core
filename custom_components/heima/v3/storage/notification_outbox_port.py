@@ -36,11 +36,21 @@ class NotificationOutboxPort:
             assert completion.value is not None
             return completion.value
 
-    async def read_ready(self) -> tuple[ReadyOutboxRecord, ...]:
+    async def read_ready(
+        self,
+        notification_kind: str | None = None,
+        operation_ids: tuple[str, ...] | None = None,
+        include_delivered: bool = True,
+    ) -> tuple[ReadyOutboxRecord, ...]:
         async with self._host.exclusive():
             attempt = self._host.dispatch(
                 "notification_read",
-                lambda connection: TransactionResult(read_ready_outbox(connection), False),
+                lambda connection: TransactionResult(
+                    read_ready_outbox(
+                        connection, notification_kind, operation_ids, include_delivered
+                    ),
+                    False,
+                ),
                 write_pending=False,
                 retry_failed=True,
             )

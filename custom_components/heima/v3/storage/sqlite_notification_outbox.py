@@ -40,7 +40,12 @@ class ReadyOutboxRecord:
     phase: Literal["ready", "delivered"]
 
 
-def read_ready_outbox(connection: Connection) -> tuple[ReadyOutboxRecord, ...]:
+def read_ready_outbox(
+    connection: Connection,
+    notification_kind: str | None = None,
+    operation_ids: tuple[str, ...] | None = None,
+    include_delivered: bool = True,
+) -> tuple[ReadyOutboxRecord, ...]:
     if not connection.in_transaction:
         raise RuntimeError("Outbox read requires an explicit transaction")
     if (
@@ -50,19 +55,33 @@ def read_ready_outbox(connection: Connection) -> tuple[ReadyOutboxRecord, ...]:
         is None
     ):
         return ()
+    if operation_ids == ():
+        return ()
+    filters = ["o.phase IN ('ready', 'delivered')" if include_delivered else "o.phase = 'ready'"]
+    parameters: list[str] = []
+    if notification_kind is not None:
+        filters.append("o.notification_kind = ?")
+        parameters.append(notification_kind)
+    if operation_ids is not None:
+        filters.append(f"o.operation_id IN ({','.join('?' for _ in operation_ids)})")
+        parameters.extend(operation_ids)
+    filters.append("(f.run_id IS NULL OR m.run_id IS NOT NULL)")
     rows = connection.execute(
-        """SELECT o.notification_kind, o.operation_id, f.fact_bytes,
+        f"""SELECT o.notification_kind, o.operation_id, f.fact_bytes,
                   f.cycle_id, f.ordinal, o.phase
            FROM notification_outbox_v1 AS o
-           LEFT JOIN cycle_facts_v1 AS f ON f.kind = 'event'
+           LEFT JOIN cycle_event_operations_v1 AS e
+             ON e.fact_type = o.notification_kind AND e.operation_id = o.operation_id
+           LEFT JOIN cycle_facts_v1 AS f
+             ON f.run_id = e.run_id AND f.cycle_id = e.cycle_id AND f.kind = 'event'
              AND CASE WHEN json_valid(f.fact_bytes)
                THEN json_extract(f.fact_bytes, '$.fact.fact_type') = o.notification_kind
                 AND json_extract(f.fact_bytes, '$.fact.value.context.operation_id') = o.operation_id
                ELSE 0 END
            LEFT JOIN cycle_commit_markers_v1 AS m
              ON m.run_id = f.run_id AND m.cycle_id = f.cycle_id
-           WHERE o.phase IN ('ready', 'delivered')
-             AND (f.run_id IS NULL OR m.run_id IS NOT NULL)"""
+           WHERE {" AND ".join(filters)}""",
+        parameters,
     ).fetchall()
     records = []
     for kind, operation_id, fact_bytes, cycle_id, ordinal, phase in rows:

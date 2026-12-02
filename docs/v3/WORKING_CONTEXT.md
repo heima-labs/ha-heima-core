@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `3e5d4763`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `c0beecbf`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -54,29 +54,27 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 N4b, complete (2026-12-02)
+## Current slice — I8 N4b-FIX, complete (2026-12-02)
 
-Base `af1733a3`; planning `3e5d4763` (CA4-228). Changed notification delivery,
-HA adapter and stop handler, outbox port/read, notification and HA stop tests,
-decisions and reconciliation docs, and mutation evidence. Focused notification,
-outbox and HA session tests: 84 passed before the final order-boundary test;
-the new test passed normally and killed the targeted order mutation. Final
-full gate: 6,083 passed, one skipped; Ruff format/check, mypy (344 files),
-economy and diff check passed. CA4-224 uncovered S1/S7 and CA4-228 uncovered
-S2/S3/S6/S9 concern kinds outside N4b. Scoped mutmut: 850 killed, 201
-survived (101 message-only), 3 no tests, 20 timeout; full baseline flaked in
-unrelated active-cycle tests; see evidence file. Untracked `audit.json`,
-`audit_home.json` and avatar assets are unrelated. No open spec question.
-Next: start the next approved slice in a new session.
-Spec digest: L6 §7.3 retries failed endpoints after 30 s, 2 min and 10 min;
-fallback after the last retry or empty audience, then failed fallback every
-30 min. L6 §5.2 resolves recipients at each attempt. L6 §7.5/CA4-228 retires
-an earlier ready phase when a later same-item phase is delivered, cancelling
-its job even if retirement fails; order is fact `when`, then `(cycle_id,
-ordinal)` (L0 §4.0), with an uncommitted pair after committed facts. L0 §4.5
-permits one memory attempt before commit; a failed memory delivery does not
-block committed ready delivery. L0 §3.1 requires owner state checks after
-AtJob cancellation races.
+Base `3a7e038e`; planning `c0beecbf` (new CA4-229 planning commits do
+not change this slice). No pair means no after-commit outbox reads. Pair and
+retirement reads now filter ready rows; the storage read locates audit facts
+through `cycle_event_operations_v1` and the committing cycle. Retry state is
+removed when delivery is accepted, a record is retired or superseded, or the
+owner closes. Changed notification delivery, HA read closure, outbox port and
+SQLite read, plus their two test files. Full gate: 6,088 passed, one skipped;
+Ruff format/check, mypy (344 files), economy and diff check passed. CA4-224
+uncovered S1/S7 and CA4-228 uncovered S2/S3/S6/S9 concern kinds or producers
+outside this slice. Scoped mutmut on 61 changed-line mutants: 53 killed,
+8 equivalent survivors (three omitted `dict.pop` defaults with present keys,
+five SQL case changes). No open spec question. Untracked audit and avatar
+assets are unrelated. Next: start the next approved slice in a new session.
+Spec digest: L6 §7.1 rebuilds scheduler from the outbox at process start.
+L6 §7.5/CA4-228 retires an earlier ready same-item phase, with an uncommitted
+pair after all committed records; cancellation persists even if retirement
+fails. L0 §4.0 orders facts by `when`, then `(cycle_id, ordinal)`. A handed
+over callback checks `state.ready` before any endpoint call. L6 §7.4 item
+tags begin with `heima:` plus notification kind.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

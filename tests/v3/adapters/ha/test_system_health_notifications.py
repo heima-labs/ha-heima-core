@@ -406,6 +406,10 @@ async def test_restart_rebuilds_ready_record_and_delivers_same_tag(
                         "INSERT INTO cycle_commit_markers_v1 VALUES (?, ?, ?)",
                         ("run-1", 1, NOW),
                     ),
+                    connection.execute(
+                        "INSERT INTO cycle_event_operations_v1 VALUES (?, ?, ?, ?, ?)",
+                        ("system.health", "a" * 64, b"audit", "run-1", 1),
+                    ),
                 )
             )
         db.close()
@@ -509,7 +513,19 @@ async def test_committed_ready_pair_delivers_and_transitions(tmp_path):
 
     try:
         await asyncio.to_thread(commit)
+        reads = []
+        original_read = notifications._delivery._read_ready
+
+        async def scoped_read(kind, operation_ids, include_delivered):
+            reads.append((kind, operation_ids, include_delivered))
+            return await original_read(kind, operation_ids, include_delivered)
+
+        notifications._delivery._read_ready = scoped_read
         await notifications.after_batch_committed(cycle.cycle_id)
+        assert reads == [
+            ("system.health", ("a" * 64,), False),
+            ("system.health", None, False),
+        ]
         assert len(services.calls) == 1
         assert services.calls[0][2]["notification_id"] == SYSTEM_HEALTH_TAG
         assert notifications.diagnostics["system.health.records_delivered"] == 1
@@ -912,6 +928,7 @@ async def test_failed_endpoint_retries_at_core_delays_then_falls_back(tmp_path):
         assert notifications.diagnostics["system.health.retries_armed"] == 3
         assert notifications.diagnostics["system.health.retry_attempts"] == 3
         assert notifications.diagnostics["system.health.failed_deliveries"] == 3
+        assert notifications._delivery._retries == {}
         with connect(path) as connection:
             assert connection.execute("SELECT phase FROM notification_outbox_v1").fetchone() == (
                 "delivered",
@@ -939,6 +956,7 @@ async def test_retry_calls_only_unreached_recipient(tmp_path):
             ("notify", "missing"),
         ]
         assert [event[1]["channel"] for event in events] == ["notify"]
+        assert notifications._delivery._retries == {}
         with connect(path) as connection:
             assert connection.execute("SELECT phase FROM notification_outbox_v1").fetchone() == (
                 "delivered",
@@ -958,6 +976,7 @@ async def test_notification_close_cancels_pending_job(tmp_path):
         assert any(not handle.cancelled for handle in timer.pending)
         callback = next(handle.callback for handle in timer.pending if not handle.cancelled)
         notifications.close()
+        assert notifications._delivery._retries == {}
         assert all(handle.cancelled for handle in timer.pending)
         callback()
         await finish_tasks()
@@ -1188,6 +1207,7 @@ async def test_restored_retires_earlier_retry_and_raced_callback_calls_nothing(t
         recipients.clear()
         await _commit_restored(notifications, path)
         assert pending.cancelled
+        assert ("system.health", "a" * 64) not in notifications._delivery._retries
         callback()
         await finish_tasks()
         await timer.advance(30)
@@ -1224,19 +1244,20 @@ async def test_handed_retry_is_rejected_before_retirement_read_finishes(tmp_path
     release = asyncio.Event()
     reads = 0
 
-    async def paused_read():
+    async def paused_read(kind, operation_ids, include_delivered):
         nonlocal reads
         reads += 1
         if reads == 2:
             started.set()
             await release.wait()
-        return await original_read()
+        return await original_read(kind, operation_ids, include_delivered)
 
     notifications._delivery._read_ready = paused_read
     recipients.clear()
     task = asyncio.create_task(_commit_restored(notifications, path))
     try:
-        await started.wait()
+        await asyncio.wait_for(started.wait(), 1)
+        assert ("system.health", "a" * 64) not in notifications._delivery._retries
         callback()
         await finish_tasks()
         assert [(domain, service) for domain, service, _ in services.calls] == [
@@ -1369,6 +1390,7 @@ async def test_memory_restored_cancels_retry_even_when_retirement_write_fails(tm
         assert len(services.calls) == 2
         assert [event[1]["phase"] for event in events] == ["restored"]
         assert notifications.diagnostics["system.health.failed_retirements"] == 1
+        assert ("system.health", "a" * 64) not in notifications._delivery._retries
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT phase FROM notification_outbox_v1 WHERE operation_id = ?", ("a" * 64,)
@@ -1410,7 +1432,7 @@ async def test_rebuild_retires_every_earlier_ready_phase_of_delivered_item():
     delivery = NotificationDelivery(
         manifest_active=lambda: True,
         deliver=deliver,
-        read_ready=lambda: asyncio.sleep(0, result=(first, second, later)),
+        read_ready=lambda _kind, _ids, _delivered: asyncio.sleep(0, result=(first, second, later)),
         read_phases=lambda _kind, _ids: asyncio.sleep(0, result={}),
         transition=transition,
         current_instant=lambda: NOW,
@@ -1423,6 +1445,81 @@ async def test_rebuild_retires_every_earlier_ready_phase_of_delivered_item():
     ]
     assert delivered == []
     assert delivery.diagnostics["system.health.records_retired.superseded_by_later_phase"] == 2
+
+
+@pytest.mark.asyncio
+async def test_batch_without_pair_skips_outbox_reads():
+    reads = []
+
+    async def read_ready(kind, operation_ids, include_delivered):
+        reads.append("ready")
+        return ()
+
+    async def read_phases(kind, operation_ids):
+        reads.append("phases")
+        return {}
+
+    delivery = NotificationDelivery(
+        manifest_active=lambda: True,
+        deliver=lambda *args: asyncio.sleep(0, result=DeliveryAttempt("notify", frozenset())),
+        read_ready=read_ready,
+        read_phases=read_phases,
+        transition=lambda *args: asyncio.sleep(0, result=True),
+        current_instant=lambda: NOW,
+        schedule=track_task,
+    )
+    await delivery.after_batch_committed(1)
+    assert reads == []
+
+
+@pytest.mark.asyncio
+async def test_retirement_reads_only_ready_records_of_delivered_kind():
+    reads = []
+
+    async def read_ready(kind, operation_ids, include_delivered):
+        reads.append((kind, operation_ids, include_delivered))
+        return ()
+
+    delivery = NotificationDelivery(
+        manifest_active=lambda: True,
+        deliver=lambda *args: asyncio.sleep(0, result=DeliveryAttempt("notify", frozenset())),
+        read_ready=read_ready,
+        read_phases=lambda *args: asyncio.sleep(0, result={}),
+        transition=lambda *args: asyncio.sleep(0, result=True),
+        current_instant=lambda: NOW,
+        schedule=track_task,
+    )
+    await delivery._retire_earlier("system.health", "a" * 64, (NOW, 1, 1))
+    assert reads == [("system.health", None, False)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transition_fails", [False, True])
+async def test_retirement_removes_existing_retry_state_even_when_write_fails(transition_fails):
+    record = ReadyNotification(
+        "system.health", "a" * 64, system_health_fact(occurrence()), (NOW, 1, 1)
+    )
+
+    async def transition(*args):
+        if transition_fails:
+            raise RuntimeError("write failed")
+        return True
+
+    delivery = NotificationDelivery(
+        manifest_active=lambda: True,
+        deliver=lambda *args: asyncio.sleep(0, result=DeliveryAttempt(None, frozenset())),
+        read_ready=lambda *args: asyncio.sleep(0, result=()),
+        read_phases=lambda *args: asyncio.sleep(0, result={}),
+        transition=transition,
+        current_instant=lambda: NOW,
+        schedule=track_task,
+    )
+    await delivery._deliver_record(record)
+    state = delivery._retries[("system.health", "a" * 64)]
+    await delivery._retire_record(record)
+    assert state.ready is False
+    assert delivery._retries == {}
+    assert delivery.diagnostics.get("system.health.failed_retirements", 0) == int(transition_fails)
 
 
 @pytest.mark.asyncio
@@ -1445,7 +1542,7 @@ async def test_delivered_middle_phase_retires_only_earlier_ready_phase():
     delivery = NotificationDelivery(
         manifest_active=lambda: True,
         deliver=lambda *args: asyncio.sleep(0, result=DeliveryAttempt("notify", frozenset())),
-        read_ready=lambda: asyncio.sleep(0, result=(earlier, later)),
+        read_ready=lambda _kind, _ids, _delivered: asyncio.sleep(0, result=(earlier, later)),
         read_phases=lambda _kind, _ids: asyncio.sleep(0, result={}),
         transition=transition,
         current_instant=lambda: NOW,
@@ -1648,7 +1745,7 @@ async def test_delivery_callback_exception_keeps_record_ready_with_diagnostic():
         transitions.append(args)
         return True
 
-    async def read_ready():
+    async def read_ready(_kind, _ids, _delivered):
         return ()
 
     async def read_phases(_kind, _operation_ids):

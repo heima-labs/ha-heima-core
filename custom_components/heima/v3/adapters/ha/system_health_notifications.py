@@ -98,10 +98,12 @@ class HASystemHealthNotifications:
         )
         outbox = NotificationOutboxPort(host) if host is not None else None
 
-        async def read_ready() -> tuple[ReadyNotification, ...]:
+        async def read_ready(
+            kind: str | None, operation_ids: tuple[str, ...] | None, include_delivered: bool
+        ) -> tuple[ReadyNotification, ...]:
             if outbox is None:
                 return ()
-            records = await outbox.read_ready()
+            records = await outbox.read_ready(kind, operation_ids, include_delivered)
             return tuple(
                 ReadyNotification(
                     row.notification_kind, row.operation_id, row.fact, row.order, row.phase

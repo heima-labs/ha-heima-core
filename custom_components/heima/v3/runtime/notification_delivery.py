@@ -67,7 +67,9 @@ class NotificationDelivery:
         *,
         manifest_active: Callable[[], bool],
         deliver: Callable[[HouseFact, str, str, frozenset[str], bool], Awaitable[DeliveryAttempt]],
-        read_ready: Callable[[], Awaitable[tuple[ReadyNotification, ...]]],
+        read_ready: Callable[
+            [str | None, tuple[str, ...] | None, bool], Awaitable[tuple[ReadyNotification, ...]]
+        ],
         read_phases: Callable[[str, tuple[str, ...]], Awaitable[Mapping[str, str]]],
         transition: Callable[
             [str, str, Literal["delivered", "retired"], EvidenceInstant], Awaitable[bool]
@@ -99,6 +101,7 @@ class NotificationDelivery:
     def close(self) -> None:
         for state in self._retries.values():
             state.ready = False
+        self._retries.clear()
 
     def attach_cycle(self, request_cycle: Callable[[], None]) -> None:
         self._request_cycle = request_cycle
@@ -169,7 +172,7 @@ class NotificationDelivery:
 
     async def rebuild_ready(self) -> None:
         try:
-            records = await self._read_ready()
+            records = await self._read_ready(None, None, True)
         except Exception:
             _LOGGER.exception("Heima V3 notification outbox rebuild failed")
             return
@@ -201,6 +204,8 @@ class NotificationDelivery:
             for operation_id, pair in self._pairs.items()
             if pair.admitted_cycle_id == cycle_id
         )
+        if not operation_ids:
+            return
         try:
             phases = await self._read_phases(SYSTEM_HEALTH.notification_kind, operation_ids)
         except Exception:
@@ -208,7 +213,10 @@ class NotificationDelivery:
             return
         try:
             ready = {
-                row.operation_id: row for row in await self._read_ready() if row.phase == "ready"
+                row.operation_id: row
+                for row in await self._read_ready(
+                    SYSTEM_HEALTH.notification_kind, operation_ids, False
+                )
             }
         except Exception:
             _LOGGER.exception("Heima V3 notification outbox ready read failed")
@@ -270,6 +278,7 @@ class NotificationDelivery:
             return
         if attempt.channel in ("notify", "persistent_notification"):
             state.ready = False
+            self._retries.pop((kind, operation_id), None)
             await self._accept_delivery(kind, operation_id, None, record.order, attempt.channel)
             return
         if attempt.channel == "failed_fallback":
@@ -379,7 +388,7 @@ class NotificationDelivery:
     ) -> None:
         self._cancel_superseded_retries(kind, operation_id, order)
         try:
-            records = await self._read_ready()
+            records = await self._read_ready(kind, None, False)
         except Exception:
             _LOGGER.exception("Heima V3 notification retirement read failed")
             return
@@ -401,7 +410,7 @@ class NotificationDelivery:
         self, kind: str, operation_id: str, order: tuple[str, int, int] | None
     ) -> None:
         tag = notification_item_tag(kind)
-        for key, state in self._retries.items():
+        for key, state in tuple(self._retries.items()):
             if key == (kind, operation_id):
                 continue
             if notification_item_tag(key[0]) != tag:
@@ -409,6 +418,7 @@ class NotificationDelivery:
             if order is not None and state.record.order >= order:
                 continue
             state.ready = False
+            self._retries.pop(key, None)
             self._cancel_retry(*key)
 
     async def _retire_record(self, record: ReadyNotification) -> None:
@@ -416,6 +426,7 @@ class NotificationDelivery:
         state = self._retries.get(key)
         if state is not None:
             state.ready = False
+            self._retries.pop(key, None)
         self._cancel_retry(*key)
         try:
             changed = await self._transition(*key, "retired", self._current_instant())
