@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `04f751d1`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `3e5d4763`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -45,26 +45,38 @@ HEAD changes.
   restart assertions independent of elapsed time.
 - I8 P-RESTART-FIX-2: shared successor builders, removed the redundant bootstrap
   test, and checked every expected CA4-187 orphan terminal on restart.
+- I8 N4b: failed notify calls retry at 30 s, 2 min and 10 min; fallback
+  follows the last retry, and failed fallback retries every 30 min. Per-attempt
+  recipients and reached ids, persisted-order retirement, memory commit and HA
+  stop cancellation are implemented. Evidence: `testing/I8_N4B_MUTATION_LIMITS.md`.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 MUTMUT-BASELINE, complete (2026-12-02)
+## Current slice — I8 N4b, complete (2026-12-02)
 
-Base `bc9d022c`; planning `04f751d1`. The active-cycle recovery test compares
-durable seeds with in-memory keys by full fact and location identity, and
-requires four keys from staged claims. Normal run: 4 seeds, one passed;
-temporary 200 ms delay: 8 seeds, one passed. Temporary code removed. `also_copy`
-includes the five missing integration and frontend paths. Mutmut baseline
-stats completed without collection failure; the requested mutant was killed.
-Full gate: 6,068 passed, one skipped; Ruff format/check, mypy, economy and diff
-check passed. No production change, spec gap or open question. Mutmut scoring
-does not apply under C-08. Next: start the next approved slice in a new session.
-Spec digest: L0 §4.6 permits progressive re-seeding over successive cycles;
-each owning producer can supply a fresh current-state assertion, and a key
-recovers only when baseline and validity metadata are durably acknowledged
-together.
+Base `af1733a3`; planning `3e5d4763` (CA4-228). Changed notification delivery,
+HA adapter and stop handler, outbox port/read, notification and HA stop tests,
+decisions and reconciliation docs, and mutation evidence. Focused notification,
+outbox and HA session tests: 84 passed before the final order-boundary test;
+the new test passed normally and killed the targeted order mutation. Final
+full gate: 6,083 passed, one skipped; Ruff format/check, mypy (344 files),
+economy and diff check passed. CA4-224 uncovered S1/S7 and CA4-228 uncovered
+S2/S3/S6/S9 concern kinds outside N4b. Scoped mutmut: 850 killed, 201
+survived (101 message-only), 3 no tests, 20 timeout; full baseline flaked in
+unrelated active-cycle tests; see evidence file. Untracked `audit.json`,
+`audit_home.json` and avatar assets are unrelated. No open spec question.
+Next: start the next approved slice in a new session.
+Spec digest: L6 §7.3 retries failed endpoints after 30 s, 2 min and 10 min;
+fallback after the last retry or empty audience, then failed fallback every
+30 min. L6 §5.2 resolves recipients at each attempt. L6 §7.5/CA4-228 retires
+an earlier ready phase when a later same-item phase is delivered, cancelling
+its job even if retirement fails; order is fact `when`, then `(cycle_id,
+ordinal)` (L0 §4.0), with an uncommitted pair after committed facts. L0 §4.5
+permits one memory attempt before commit; a failed memory delivery does not
+block committed ready delivery. L0 §3.1 requires owner state checks after
+AtJob cancellation races.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

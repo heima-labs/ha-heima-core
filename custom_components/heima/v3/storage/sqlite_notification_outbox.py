@@ -35,54 +35,61 @@ def prepare_notification_outbox_schema(connection: Connection) -> None:
 class ReadyOutboxRecord:
     notification_kind: str
     operation_id: str
+    fact: HouseFact | None
+    order: tuple[str, int, int]
+    phase: Literal["ready", "delivered"]
 
 
 def read_ready_outbox(connection: Connection) -> tuple[ReadyOutboxRecord, ...]:
     if not connection.in_transaction:
         raise RuntimeError("Outbox read requires an explicit transaction")
-    return tuple(
-        ReadyOutboxRecord(kind, operation_id)
-        for kind, operation_id in connection.execute(
-            """SELECT notification_kind, operation_id
-               FROM notification_outbox_v1 WHERE phase = 'ready' ORDER BY created_at, operation_id"""
-        )
-    )
-
-
-def read_notification_fact(
-    connection: Connection, notification_kind: str, operation_id: str
-) -> HouseFact | None:
-    """Find the committed audit fact that protects this ready outbox row."""
-    if not connection.in_transaction:
-        raise RuntimeError("Notification fact read requires an explicit transaction")
-    rows = connection.execute(
-        """SELECT f.fact_bytes FROM cycle_facts_v1 AS f
-           JOIN cycle_commit_markers_v1 AS m
-             ON m.run_id = f.run_id AND m.cycle_id = f.cycle_id
-           WHERE f.kind = 'event'
-             AND json_extract(f.fact_bytes, '$.fact.fact_type') = ?
-             AND json_extract(f.fact_bytes, '$.fact.value.context.operation_id') = ?""",
-        (notification_kind, operation_id),
-    ).fetchall()
-    if not rows:
-        return None
-    if len(rows) != 1:
-        raise ValueError("Notification audit fact is not unique")
-
-    def decode_value(fact_type: str, value: object) -> object:
-        if fact_type != notification_kind or not isinstance(value, dict):
-            raise ValueError("Notification audit fact has the wrong value")
-        return OperationalEventValue(**value)
-
-    fact = decode_queued_fact(rows[0][0], value_decoder=decode_value).fact
-    value = fact.value
     if (
-        fact.fact_type != notification_kind
-        or not isinstance(value, OperationalEventValue)
-        or value.context["operation_id"] != operation_id
+        connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notification_outbox_v1'"
+        ).fetchone()
+        is None
     ):
-        raise ValueError("Notification audit fact changed identity")
-    return fact
+        return ()
+    rows = connection.execute(
+        """SELECT o.notification_kind, o.operation_id, f.fact_bytes,
+                  f.cycle_id, f.ordinal, o.phase
+           FROM notification_outbox_v1 AS o
+           LEFT JOIN cycle_facts_v1 AS f ON f.kind = 'event'
+             AND CASE WHEN json_valid(f.fact_bytes)
+               THEN json_extract(f.fact_bytes, '$.fact.fact_type') = o.notification_kind
+                AND json_extract(f.fact_bytes, '$.fact.value.context.operation_id') = o.operation_id
+               ELSE 0 END
+           LEFT JOIN cycle_commit_markers_v1 AS m
+             ON m.run_id = f.run_id AND m.cycle_id = f.cycle_id
+           WHERE o.phase IN ('ready', 'delivered')
+             AND (f.run_id IS NULL OR m.run_id IS NOT NULL)"""
+    ).fetchall()
+    records = []
+    for kind, operation_id, fact_bytes, cycle_id, ordinal, phase in rows:
+
+        def decode_value(fact_type: str, value: object) -> object:
+            if fact_type != kind or not isinstance(value, dict):
+                raise ValueError("Notification audit fact has the wrong value")
+            return OperationalEventValue(**value)
+
+        try:
+            fact = (
+                decode_queued_fact(fact_bytes, value_decoder=decode_value).fact
+                if fact_bytes is not None
+                else None
+            )
+        except TypeError, ValueError:
+            fact = None
+        records.append(
+            ReadyOutboxRecord(
+                kind,
+                operation_id,
+                fact,
+                (fact.when, cycle_id, ordinal) if fact is not None else ("9999", 0, 0),
+                phase,
+            )
+        )
+    return tuple(sorted(records, key=lambda record: record.order))
 
 
 def read_outbox_phases(

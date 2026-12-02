@@ -222,6 +222,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
     async def stop(_event: object) -> None:
         nonlocal stopping
         stopping = True
+        notifications.close()
         if active_cycle is not None:
             await active_cycle.aclose()
         occupancy.clear()

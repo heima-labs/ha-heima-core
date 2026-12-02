@@ -32,12 +32,31 @@ class _Pair:
     attempted: bool = False
     inflight: bool = False
     committed: bool = False
+    transition_counted: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class ReadyNotification:
     notification_kind: str
     operation_id: str
+    fact: HouseFact | None
+    order: tuple[str, int, int]
+    phase: Literal["ready", "delivered"] = "ready"
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryAttempt:
+    channel: str | None
+    reached: frozenset[str]
+
+
+@dataclass(slots=True)
+class _RetryState:
+    record: ReadyNotification
+    reached: frozenset[str] = frozenset()
+    failures: int = 0
+    fallback_only: bool = False
+    ready: bool = True
 
 
 class NotificationDelivery:
@@ -47,24 +66,27 @@ class NotificationDelivery:
         self,
         *,
         manifest_active: Callable[[], bool],
-        deliver: Callable[[HouseFact, str, str], Awaitable[str | None]],
+        deliver: Callable[[HouseFact, str, str, frozenset[str], bool], Awaitable[DeliveryAttempt]],
         read_ready: Callable[[], Awaitable[tuple[ReadyNotification, ...]]],
-        read_fact: Callable[[str, str], Awaitable[HouseFact | None]],
         read_phases: Callable[[str, tuple[str, ...]], Awaitable[Mapping[str, str]]],
         transition: Callable[
             [str, str, Literal["delivered", "retired"], EvidenceInstant], Awaitable[bool]
         ],
         current_instant: Callable[[], EvidenceInstant],
         schedule: Callable[[Awaitable[None]], None],
+        arm_retry: Callable[[str, str, int, Callable[[], None]], bool] | None = None,
+        cancel_retry: Callable[[str, str], None] | None = None,
     ) -> None:
         self._manifest_active = manifest_active
         self._deliver_item = deliver
         self._read_ready = read_ready
-        self._read_fact = read_fact
         self._read_phases = read_phases
         self._transition = transition
         self._current_instant = current_instant
         self._schedule = schedule
+        self._arm_retry = arm_retry
+        self._cancel_retry = cancel_retry or (lambda _kind, _operation_id: None)
+        self._retries: dict[tuple[str, str], _RetryState] = {}
         self._pairs: OrderedDict[str, _Pair] = OrderedDict()
         self._seen: dict[str, bytes] = {}
         self._request_cycle: Callable[[], None] | None = None
@@ -73,6 +95,10 @@ class NotificationDelivery:
     @property
     def diagnostics(self) -> Mapping[str, int]:
         return dict(self._counters)
+
+    def close(self) -> None:
+        for state in self._retries.values():
+            state.ready = False
 
     def attach_cycle(self, request_cycle: Callable[[], None]) -> None:
         self._request_cycle = request_cycle
@@ -104,7 +130,7 @@ class NotificationDelivery:
         self._pairs[occurrence.operation_id] = pair
         if not self._manifest_active() and terminal is None:
             pair.inflight = True
-            self._schedule(self._deliver(pair, from_memory=True))
+            self._schedule(self._deliver_memory(pair))
         elif self._request_cycle is not None:
             self._request_cycle()
 
@@ -139,7 +165,7 @@ class NotificationDelivery:
                 and pair.delivery.terminal_phase is None
             ):
                 pair.inflight = True
-                self._schedule(self._deliver(pair, from_memory=True))
+                self._schedule(self._deliver_memory(pair))
 
     async def rebuild_ready(self) -> None:
         try:
@@ -153,6 +179,18 @@ class NotificationDelivery:
                 _LOGGER.warning(
                     "Heima V3 ready notification has unregistered kind %s", record.notification_kind
                 )
+                continue
+            if record.phase == "delivered":
+                continue
+            if any(
+                later.phase == "delivered"
+                and later.notification_kind in NOTIFICATION_KINDS
+                and notification_item_tag(later.notification_kind)
+                == notification_item_tag(record.notification_kind)
+                and later.order > record.order
+                for later in records
+            ):
+                await self._retire_record(record)
                 continue
             await self._deliver_record(record)
 
@@ -168,12 +206,21 @@ class NotificationDelivery:
         except Exception:
             _LOGGER.exception("Heima V3 notification outbox read failed")
             return
+        try:
+            ready = {
+                row.operation_id: row for row in await self._read_ready() if row.phase == "ready"
+            }
+        except Exception:
+            _LOGGER.exception("Heima V3 notification outbox ready read failed")
+            return
         for operation_id, pair in tuple(self._pairs.items()):
             if pair.admitted_cycle_id != cycle_id:
                 continue
             phase = phases.get(operation_id)
             if phase == "ready":
                 pair.committed = True
+                if pair.inflight:
+                    continue
                 if pair.delivery.memory_delivered:
                     try:
                         if await self._transition(
@@ -187,76 +234,195 @@ class NotificationDelivery:
                         _LOGGER.exception("Heima V3 system.health delivery transition failed")
                     del self._pairs[operation_id]
                     continue
-                await self._deliver(pair, from_memory=False)
+                record = ready.get(operation_id)
+                if record is not None:
+                    await self._deliver_record(record)
                 del self._pairs[operation_id]
             elif phase is not None:
                 if phase == "retired":
                     self._counters["system.health.records_retired.audit_only"] += 1
-                elif phase == "delivered":
+                elif phase == "delivered" and not pair.transition_counted:
                     self._counters["system.health.records_delivered"] += 1
                 del self._pairs[operation_id]
             else:
                 del self._pairs[operation_id]
 
     async def _deliver_record(self, record: ReadyNotification) -> None:
-        try:
-            fact = await self._read_fact(record.notification_kind, record.operation_id)
-        except Exception:
-            _LOGGER.exception("Heima V3 notification audit fact read failed")
+        if record.fact is None:
             self._counters[f"{record.notification_kind}.missing_fact"] += 1
-            return
-        if fact is None:
             _LOGGER.warning(
                 "Heima V3 ready notification has no audit fact: %s", record.operation_id
             )
-            self._counters[f"{record.notification_kind}.missing_fact"] += 1
             return
-        await self._deliver_fact(fact, record.notification_kind, record.operation_id, None)
+        key = (record.notification_kind, record.operation_id)
+        state = self._retries.setdefault(key, _RetryState(record))
+        await self._attempt_record(state)
 
-    async def _deliver(self, pair: _Pair, *, from_memory: bool) -> None:
+    async def _attempt_record(self, state: _RetryState) -> None:
+        if not state.ready:
+            return
+        record = state.record
+        assert record.fact is not None
+        kind, operation_id = record.notification_kind, record.operation_id
+        attempt = await self._call_delivery(record.fact, kind, state.reached, state.fallback_only)
+        state.reached = attempt.reached
+        if not state.ready:
+            return
+        if attempt.channel in ("notify", "persistent_notification"):
+            state.ready = False
+            await self._accept_delivery(kind, operation_id, None, record.order, attempt.channel)
+            return
+        if attempt.channel == "failed_fallback":
+            state.fallback_only = True
+            delay = 1800
+            self._counters[f"{kind}.failed_fallbacks"] += 1
+        elif state.failures < 3:
+            delay = (30, 120, 600)[state.failures]
+            state.failures += 1
+            self._counters[f"{kind}.failed_deliveries"] += 1
+        else:
+            state.fallback_only = True
+            self._counters[f"{kind}.fallbacks_after_last_retry"] += 1
+            await self._attempt_record(state)
+            return
+        if self._arm_retry is None:
+            return
+
+        def callback() -> None:
+            if not state.ready:
+                return
+            self._counters[f"{kind}.retry_attempts"] += 1
+            if state.fallback_only:
+                self._counters[f"{kind}.fallback_retries"] += 1
+            self._schedule(self._attempt_record(state))
+
+        if self._arm_retry(kind, operation_id, delay, callback):
+            self._counters[f"{kind}.retries_armed"] += 1
+        else:
+            self._counters[f"{kind}.unrepresentable_dues"] += 1
+
+    async def _deliver_memory(self, pair: _Pair) -> None:
         if pair.attempted:
             return
         pair.attempted = True
         pair.inflight = True
-        if from_memory:
-            self._counters["system.health.deliveries_from_memory"] += 1
-            _LOGGER.warning("Heima V3 system.health delivery before fact commit")
+        self._counters["system.health.deliveries_from_memory"] += 1
+        _LOGGER.warning("Heima V3 system.health delivery before fact commit")
         try:
             await self._deliver_fact(
                 SYSTEM_HEALTH.core_adapter(pair.occurrence, None),
                 SYSTEM_HEALTH.notification_kind,
                 pair.occurrence.operation_id,
-                pair if from_memory else None,
+                pair,
             )
         finally:
             pair.inflight = False
-            if from_memory and self._request_cycle is not None:
+            if pair.committed and pair.admitted_cycle_id is not None:
+                await self.after_batch_committed(pair.admitted_cycle_id)
+            if self._request_cycle is not None:
                 self._request_cycle()
 
     async def _deliver_fact(
         self, fact: HouseFact, kind: str, operation_id: str, pair: _Pair | None
     ) -> None:
-        try:
-            channel = await self._deliver_item(
-                fact, notification_item_tag(kind), notification_item_address(kind)
-            )
-        except Exception:
-            channel = None
-            _LOGGER.exception("Heima V3 notification delivery failed")
-        if channel is None:
+        attempt = await self._call_delivery(fact, kind, frozenset(), False)
+        if attempt.channel is None:
             self._counters[f"{kind}.failed_deliveries"] += 1
             return
-        if channel == "failed_fallback":
+        if attempt.channel == "failed_fallback":
             self._counters[f"{kind}.failed_fallbacks"] += 1
             return
+        await self._accept_delivery(kind, operation_id, pair, None, attempt.channel)
+
+    async def _call_delivery(
+        self, fact: HouseFact, kind: str, reached: frozenset[str], fallback_only: bool
+    ) -> DeliveryAttempt:
+        try:
+            return await self._deliver_item(
+                fact,
+                notification_item_tag(kind),
+                notification_item_address(kind),
+                reached,
+                fallback_only,
+            )
+        except Exception:
+            _LOGGER.exception("Heima V3 notification delivery failed")
+            return DeliveryAttempt(None, reached)
+
+    async def _accept_delivery(
+        self,
+        kind: str,
+        operation_id: str,
+        pair: _Pair | None,
+        order: tuple[str, int, int] | None,
+        channel: str,
+    ) -> None:
         self._counters[
             f"{kind}.{'fallback_deliveries' if channel == 'persistent_notification' else 'notify_deliveries'}"
         ] += 1
-        if pair is not None and not pair.committed:
+        if pair is not None:
             pair.delivery.mark_memory_delivered()
+        if pair is not None and not pair.committed:
+            await self._retire_earlier(kind, operation_id, None)
             return
         try:
             if await self._transition(kind, operation_id, "delivered", self._current_instant()):
                 self._counters[f"{kind}.records_delivered"] += 1
+                if pair is not None:
+                    pair.transition_counted = True
+                await self._retire_earlier(kind, operation_id, order)
         except Exception:
             _LOGGER.exception("Heima V3 system.health delivery transition failed")
+
+    async def _retire_earlier(
+        self, kind: str, operation_id: str, order: tuple[str, int, int] | None
+    ) -> None:
+        self._cancel_superseded_retries(kind, operation_id, order)
+        try:
+            records = await self._read_ready()
+        except Exception:
+            _LOGGER.exception("Heima V3 notification retirement read failed")
+            return
+        tag = notification_item_tag(kind)
+        for record in records:
+            if record.phase != "ready":
+                continue
+            if record.notification_kind not in NOTIFICATION_KINDS:
+                continue
+            if (record.notification_kind, record.operation_id) == (kind, operation_id):
+                continue
+            if notification_item_tag(record.notification_kind) != tag:
+                continue
+            if order is not None and record.order >= order:
+                continue
+            await self._retire_record(record)
+
+    def _cancel_superseded_retries(
+        self, kind: str, operation_id: str, order: tuple[str, int, int] | None
+    ) -> None:
+        tag = notification_item_tag(kind)
+        for key, state in self._retries.items():
+            if key == (kind, operation_id):
+                continue
+            if notification_item_tag(key[0]) != tag:
+                continue
+            if order is not None and state.record.order >= order:
+                continue
+            state.ready = False
+            self._cancel_retry(*key)
+
+    async def _retire_record(self, record: ReadyNotification) -> None:
+        key = (record.notification_kind, record.operation_id)
+        state = self._retries.get(key)
+        if state is not None:
+            state.ready = False
+        self._cancel_retry(*key)
+        try:
+            changed = await self._transition(*key, "retired", self._current_instant())
+            if changed:
+                self._counters[
+                    f"{record.notification_kind}.records_retired.superseded_by_later_phase"
+                ] += 1
+        except Exception:
+            self._counters[f"{record.notification_kind}.failed_retirements"] += 1
+            _LOGGER.exception("Heima V3 superseded notification retirement failed")

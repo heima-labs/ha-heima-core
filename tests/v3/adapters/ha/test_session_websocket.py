@@ -21,7 +21,10 @@ class _Notifications:
     def __init__(
         self, _hass, _host, _clock, _texts, *, manifest_active, active_recipients, templates
     ):
-        pass
+        self.closed = False
+
+    def close(self):
+        self.closed = True
 
     def on_runtime_health(self, _occurrence):
         pass
@@ -270,7 +273,14 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
             closed.append(self)
 
     monkeypatch.setattr(heima, "HAActiveCycle", FakeCycle)
-    monkeypatch.setattr(heima, "HASystemHealthNotifications", _Notifications)
+    notification_owners = []
+
+    class TrackedNotifications(_Notifications):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            notification_owners.append(self)
+
+    monkeypatch.setattr(heima, "HASystemHealthNotifications", TrackedNotifications)
     control_ingress = _ControlIngress()
     monkeypatch.setattr(heima.HAControlContextIngress, "for_hass", lambda _hass: control_ingress)
     monkeypatch.setattr(
@@ -286,9 +296,12 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
         executor_targets.append(target)
         return target()
 
+    bus_callbacks = {}
     hass = SimpleNamespace(
         config=SimpleNamespace(path=lambda name: str(tmp_path / name)),
-        bus=SimpleNamespace(async_listen_once=lambda event, callback: None),
+        bus=SimpleNamespace(
+            async_listen_once=lambda event, callback: bus_callbacks.setdefault(event, callback)
+        ),
         data={},
         states=SimpleNamespace(get=lambda _entity_id: None),
         loop=SimpleNamespace(call_soon_threadsafe=scheduled.append),
@@ -330,6 +343,8 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     assert hass.data["heima"] is runtime
     assert not runtime.closed
     assert hass.data["heima_health"] is not None
+    await bus_callbacks["stop"](object())
+    assert notification_owners[0].closed
 
     def fail(_hass, _runtime, _identity):
         raise RuntimeError("registration failed")

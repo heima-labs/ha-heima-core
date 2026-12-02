@@ -7,18 +7,27 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any, Literal
 
+from ...contracts.deadlines import Unrepresentable, derive_instant
 from ...contracts.house_facts import HouseFact
 from ...contracts.instants import EvidenceInstant
 from ...contracts.operational_event import OperationalEventValue
+from ...contracts.timing import AtJob, Window
 from ...runtime.layer6_recipient_staging import NotificationRecipient
-from ...runtime.notification_delivery import NotificationDelivery, ReadyNotification
+from ...runtime.notification_delivery import (
+    DeliveryAttempt,
+    NotificationDelivery,
+    ReadyNotification,
+)
+from ...runtime.timing import AtJobScheduler, MonotonicTimer
 from ...storage.notification_outbox_port import NotificationOutboxPort
 from ...storage.writer_host import SQLiteWriterHost
 from .clock_source import SystemClockSource
+from .monotonic_timer import AsyncioMonotonicTimer
 
 _RESOURCE_DIR = Path(__file__).resolve().parents[2] / "resources"
 _CORE_KEY = "notification.fallback.administrators"
 _LOGGER = logging.getLogger(__name__)
+_OWNER = "layer6.notification_delivery"
 
 
 def load_notification_fallback_texts() -> Mapping[str, str]:
@@ -78,27 +87,31 @@ class HASystemHealthNotifications:
         schedule: Callable[[Awaitable[None]], None] | None = None,
         active_recipients: Callable[[], tuple[NotificationRecipient, ...]] = tuple,
         templates: Mapping[str, Mapping[str, str]] | None = None,
+        timer: MonotonicTimer | None = None,
     ) -> None:
         self._hass = hass
         self._texts = texts
         self._active_recipients = active_recipients
         self._templates = templates or {}
+        self._scheduler: AtJobScheduler | None = (
+            AtJobScheduler(timer) if timer is not None else None
+        )
         outbox = NotificationOutboxPort(host) if host is not None else None
 
         async def read_ready() -> tuple[ReadyNotification, ...]:
-            assert outbox is not None
+            if outbox is None:
+                return ()
             records = await outbox.read_ready()
             return tuple(
-                ReadyNotification(row.notification_kind, row.operation_id) for row in records
+                ReadyNotification(
+                    row.notification_kind, row.operation_id, row.fact, row.order, row.phase
+                )
+                for row in records
             )
 
         async def read_phases(kind: str, operation_ids: tuple[str, ...]) -> Mapping[str, str]:
             assert outbox is not None
             return await outbox.read_phases(kind, operation_ids)
-
-        async def read_fact(kind: str, operation_id: str) -> HouseFact | None:
-            assert outbox is not None
-            return await outbox.read_fact(kind, operation_id)
 
         async def transition(
             kind: str,
@@ -112,6 +125,26 @@ class HASystemHealthNotifications:
         def current_instant() -> EvidenceInstant:
             return clock.read_execution(SystemClockSource().sample().wall).cycle_instant
 
+        def arm_retry(
+            kind: str, operation_id: str, seconds: int, callback: Callable[[], None]
+        ) -> bool:
+            if self._scheduler is None:
+                self._scheduler = AtJobScheduler(
+                    AsyncioMonotonicTimer(getattr(hass, "loop", None) or asyncio.get_running_loop())
+                )
+            reading = clock.read_execution(SystemClockSource().sample().wall)
+            due = derive_instant(reading.cycle_instant, Window(seconds))
+            if isinstance(due, Unrepresentable):
+                _LOGGER.warning("Heima V3 notification retry due is unrepresentable")
+                return False
+            job = AtJob(f"{kind}:{operation_id}", _OWNER, due, "retry", "elapsed")
+            self._scheduler.register(job, reading, lambda _job: callback())
+            return True
+
+        def cancel_retry(kind: str, operation_id: str) -> None:
+            if self._scheduler is not None:
+                self._scheduler.cancel(_OWNER, f"{kind}:{operation_id}")
+
         def schedule_on_loop(work: Awaitable[None]) -> None:
             asyncio.ensure_future(work)
 
@@ -119,12 +152,18 @@ class HASystemHealthNotifications:
             manifest_active=manifest_active,
             deliver=self._deliver,
             read_ready=read_ready,
-            read_fact=read_fact,
             read_phases=read_phases,
             transition=transition,
             current_instant=current_instant,
             schedule=schedule or schedule_on_loop,
+            arm_retry=arm_retry,
+            cancel_retry=cancel_retry,
         )
+
+    def close(self) -> None:
+        self._delivery.close()
+        if self._scheduler is not None:
+            self._scheduler.cancel_all()
 
     @property
     def diagnostics(self) -> Mapping[str, int]:
@@ -151,24 +190,33 @@ class HASystemHealthNotifications:
     async def after_batch_committed(self, cycle_id: int) -> None:
         await self._delivery.after_batch_committed(cycle_id)
 
-    async def _deliver(self, fact: HouseFact, tag: str, address: str) -> str | None:
+    async def _deliver(
+        self,
+        fact: HouseFact,
+        tag: str,
+        address: str,
+        reached: frozenset[str],
+        fallback_only: bool,
+    ) -> DeliveryAttempt:
         recipients = tuple(
             recipient
             for recipient in self._active_recipients()
             if recipient.administrator and recipient.endpoints
         )
-        if not recipients:
+        if not recipients or fallback_only:
             accepted = await self._fallback(tag, address)
             if accepted:
                 self._fire_event(fact, "persistent_notification")
-                return "persistent_notification"
-            return "failed_fallback"
+                return DeliveryAttempt("persistent_notification", reached)
+            return DeliveryAttempt("failed_fallback", reached)
 
         locale = getattr(self._hass.config, "language", "en")
         title, message = render_system_health(fact, locale, self._templates)
-        all_reached = True
+        newly_reached = set(reached)
         for recipient in recipients:
-            reached = False
+            if recipient.recipient_id in newly_reached:
+                continue
+            endpoint_reached = False
             for endpoint in recipient.endpoints:
                 service = endpoint.service.removeprefix("notify.")
                 data = {"tag": tag, "url": address}
@@ -182,14 +230,15 @@ class HASystemHealthNotifications:
                         blocking=True,
                         return_response=False,
                     )
-                    reached = True
+                    endpoint_reached = True
                 except Exception:
                     _LOGGER.warning("Heima V3 notify endpoint failed: %s", endpoint.service)
-            all_reached &= reached
-        if not all_reached:
-            return None
+            if endpoint_reached:
+                newly_reached.add(recipient.recipient_id)
+        if any(recipient.recipient_id not in newly_reached for recipient in recipients):
+            return DeliveryAttempt(None, frozenset(newly_reached))
         self._fire_event(fact, "notify")
-        return "notify"
+        return DeliveryAttempt("notify", frozenset(newly_reached))
 
     def _fire_event(self, fact: HouseFact, channel: str) -> None:
         value = fact.value
