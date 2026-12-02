@@ -703,6 +703,40 @@ commits in its end-of-cycle batch; with no manifest it waits for the first cycle
 activation; when the batch fails or no manifest is active, it is delivered once from memory and
 the committing batch records `ready` and `delivered` (L0 §4.5, L6 §11).
 
+### B0. Closed beta 0 (parallel to I8, developer decision 2026-12-02)
+
+Goal: time to market. Distribute the current scope to selected testers in other homes, without
+waiting for learning (I9). Scope delivered to testers: installation from Integrations, admin
+panel with HA configuration suggestions, room and casa occupancy, light Reactions with
+`ambient_dark` and exit delay, manual-command handling, panel consent, `system.health` to
+administrators (N4a, N4b). N3, N5 and N8 reach testers as beta updates. Target: mid-December
+2026, after N4b and its home validation. Each item gets a spec check at its slice start; an
+item that changes a contract needs a CA4 first.
+
+Gaps found on 2026-12-02 (implementation `af1733a3`):
+1. **Packaging.** No `hacs.json`; `manifest.json` has version `3.0.0-dev`, empty `codeowners`
+   and a `documentation` URL on a personal repository; `README.md` still says the checkout is
+   not an installable integration. Add HACS packaging, a release and versioning procedure for
+   beta builds, and a V3 README.
+2. **Remote support.** No HA diagnostics platform (`diagnostics.py`): a tester cannot download a
+   state snapshot. Add a config-entry diagnostics download built from existing diagnostics,
+   without rendered text or person identities beyond the ids the specs allow.
+3. **User guide.** `docs/guides` holds V2 guides only. Write a V3 guide: install, first
+   configuration with suggestions, rooms and lights, consent, health notifications, known limits.
+4. **Feedback and privacy.** A feedback channel for testers and a privacy note (Heima keeps the
+   house history locally).
+5. **Configuration compatibility across beta builds.** `CLAUDE.md` says "No backward
+   compatibility: sole user". With testers, every update must keep their committed
+   configuration (Layer 0 §4.7 code upgrade and legacy-archive migration already exist).
+   Open developer decision; until it is taken, B0 does not ship.
+6. **Onboarding with many HA entities.** Device and configuration suggestions (Layer 8 §6.5)
+   are too many for a first-time administrator even in a small home. Open design discussion
+   (2026-12-02); its outcome may need a CA4 before B0 ships.
+
+Acceptance: a tester installs Heima from HACS on a clean HA, configures one room with a light
+from the suggestions following the guide, sees health notifications on the phone, and downloads
+diagnostics; an update to a later beta build keeps the configuration.
+
 ### I8b. Resident follow-up (after I8, decision 2026-12-01)
 
 `reaction.follow_up` (L5 §6.0 "Resident follow-up operational event", L0 §4.5.1, L6 §9.1):
