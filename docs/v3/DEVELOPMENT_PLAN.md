@@ -719,8 +719,9 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
    not an installable integration. Add HACS packaging, a release and versioning procedure for
    beta builds, and a V3 README.
 2. **Remote support.** No HA diagnostics platform (`diagnostics.py`): a tester cannot download a
-   state snapshot. Add a config-entry diagnostics download built from existing diagnostics,
-   without rendered text or person identities beyond the ids the specs allow.
+   state snapshot. Already specified: Layer 8 §14.1 "Downloadable diagnostics" (CA4-115), with the
+   System "Download" button and HA's standard "Download diagnostics"; an implementation slice, no
+   new CA4.
 3. **User guide.** `docs/guides` holds V2 guides only. Write a V3 guide: install, first
    configuration with suggestions, rooms and lights, consent, health notifications, known limits.
 4. **Feedback and privacy.** A feedback channel for testers and a privacy note (Heima keeps the
