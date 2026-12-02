@@ -50,7 +50,30 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
+## Current slice — I8 N4a, complete (2026-12-02)
+
+Base `58d869ec`; planning `04f751d1`. `system.health` delivery now resolves
+active Layer-6 administrators at call time, calls every `notify.*` endpoint,
+renders English/Italian templates from its audit fact, sends a closed
+`heima_notification` event, and uses the per-item tag/address for notify and
+fallback. A recipient without an accepted endpoint leaves the record `ready`.
+Restart rebuild follows restage and reads the retained audit fact; unreadable
+facts stay `ready` with a diagnostic. The N3 pair key is unchanged.
+Changed: notification runtime, HA adapter, outbox port/read, startup, locale
+resources and adjacent tests. Focused notification/setup tests: 50 passed.
+Full gate: 6,068 passed, one skipped; format/check, mypy, economy and diff
+check passed. CA4-224 S1 (consent, N3) and S7 (follow-up, I8b) remain uncovered;
+CA4-227 fully covered. Scoped mutmut: delivery/rendering 193 killed, 45
+survived; audit read and item metadata 34 killed, 21 survived. Triage in
+`testing/i8_n4a_mutmut.md`. No spec gap. Next: start N4b in a new session.
+Spec digest: L6 §5.2–5.3 resolves administrators at delivery and falls back
+when none has an endpoint. §7.2 calls every endpoint with title, message, tag,
+address and family priority; §7.3 delivers only when every recipient is reached.
+§7.8 emits one closed event per accepted delivery. §8.1 renders from the audit
+fact and falls back to English; §11 rebuilds ready records. L0 §4.5 retains
+ready facts and permits one memory delivery before commit.
+
+## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 
 Base `f18bcc32`; planning `04f751d1`. Deleted the redundant bootstrap test,
 restored the Layer-6-only name and empty-recipient assertion. Moved five
@@ -151,50 +174,6 @@ S2, S7 and S8 are Node tests and not read by the checker. `npm test`: 126
 passed; build passed. Mutmut did not apply (prefill wiring and presentation,
 C-08). Open spec questions: none. Next: start the next approved slice in a new
 session with `v3-slice-start`. No deployment.
-
-## Previous slice — FIX-UNIT-1 HA unit normalization, complete (2026-11-27)
-
-Planning HEAD `96ccebb9`; implementation base `d02f04d7`. Unrelated
-untracked files remain untouched. Approved bug fix outside DEVELOPMENT_PLAN.md;
-no CA4 id.
-
-Spec digest: Layer 2 §3.3 requires applicable HA `unit_of_measurement`
-equal to the quantitative Sensor's `source_unit` at staging and each valid
-read. Missing or changed live unit makes the reading unavailable and raises
-`source_unit_drift`. HA objects stay in adapters; runtime receives plain
-domain values. The HA adapter converts str subclasses to plain str and
-preserves existing handling of non-str values.
-
-Changed: `sensor_unit_snapshot.py`, `sensor_reader.py`, and their adapter tests.
-Both regressions failed on `d02f04d7` for the expected reasons. Focused tests:
-17 passed. Full gate: 5,958 passed, one skipped; Ruff format/check, mypy
-(336 files), economy and diff check passed. Spec coverage did not run (no CA4
-id). Mutmut did not apply (adapter boundary, C-08). The normal state-read path
-is tested; the existing test helpers do not build the reserved solar pair
-path. Open spec questions: none. Next: start the next approved slice in a new
-session with `v3-slice-start`. No deployment.
-
-## Previous slice — FIX-ENV-1 environmental Location prefill, complete (2026-11-27)
-
-Planning HEAD `96ccebb9`; implementation base `3264b676`. Unrelated
-untracked files remain untouched.
-
-Spec digest: L2 §3.4 CA4-208 requires only `/where` for an environmental
-candidate with no chosen Location; `sensor_id` and `fact_type` stay null until a
-Room or casa is chosen. At a Room the ids are `<room_id>_<slot>` and
-`room_signal.<slot>.<sensor_id>`; at casa they are `outdoor_<slot>` and
-`external.<slot>.<sensor_id>`, with `_2`, `_3` suffixes when taken. Both ids
-remain editable. L8 §6.5/§6.6 derives ids after Location changes against
-pending adds. An administrator edit stops re-derivation of the edited field.
-Occupancy and device-sibling prefills are unchanged.
-
-Changed: environmental decision tuple, one panel payload update path for legacy
-and schema form setters, Python S5 and Node CA4-208 regressions, generated panel
-bundle. Regression tests failed before the fix and passed after it. Full gate:
-5,956 passed, one skipped; Ruff, mypy (336 files), economy, diff and spec
-coverage passed. `npm test`: 123 passed; build passed. Mutmut did not apply
-(decision tuple and panel wiring, C-08). Open spec questions: none. Next: start
-the next approved slice in a new session with `v3-slice-start`. No deployment.
 
 ## Relevant decisions and limits
 

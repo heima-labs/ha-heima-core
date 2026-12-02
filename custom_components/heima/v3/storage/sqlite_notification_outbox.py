@@ -5,8 +5,10 @@ from dataclasses import dataclass
 from sqlite3 import Connection
 from typing import Literal
 
+from ..contracts.house_facts import HouseFact
 from ..contracts.instants import EvidenceInstant, parse_instant
 from ..contracts.operational_event import OperationalEventValue
+from .queued_fact_codec import decode_queued_fact
 from .retained_fact_inventory import RetainedFactRow
 
 type OutboxPhase = Literal["prepared", "ready", "delivered", "retired"]
@@ -45,6 +47,42 @@ def read_ready_outbox(connection: Connection) -> tuple[ReadyOutboxRecord, ...]:
                FROM notification_outbox_v1 WHERE phase = 'ready' ORDER BY created_at, operation_id"""
         )
     )
+
+
+def read_notification_fact(
+    connection: Connection, notification_kind: str, operation_id: str
+) -> HouseFact | None:
+    """Find the committed audit fact that protects this ready outbox row."""
+    if not connection.in_transaction:
+        raise RuntimeError("Notification fact read requires an explicit transaction")
+    rows = connection.execute(
+        """SELECT f.fact_bytes FROM cycle_facts_v1 AS f
+           JOIN cycle_commit_markers_v1 AS m
+             ON m.run_id = f.run_id AND m.cycle_id = f.cycle_id
+           WHERE f.kind = 'event'
+             AND json_extract(f.fact_bytes, '$.fact.fact_type') = ?
+             AND json_extract(f.fact_bytes, '$.fact.value.context.operation_id') = ?""",
+        (notification_kind, operation_id),
+    ).fetchall()
+    if not rows:
+        return None
+    if len(rows) != 1:
+        raise ValueError("Notification audit fact is not unique")
+
+    def decode_value(fact_type: str, value: object) -> object:
+        if fact_type != notification_kind or not isinstance(value, dict):
+            raise ValueError("Notification audit fact has the wrong value")
+        return OperationalEventValue(**value)
+
+    fact = decode_queued_fact(rows[0][0], value_decoder=decode_value).fact
+    value = fact.value
+    if (
+        fact.fact_type != notification_kind
+        or not isinstance(value, OperationalEventValue)
+        or value.context["operation_id"] != operation_id
+    ):
+        raise ValueError("Notification audit fact changed identity")
+    return fact
 
 
 def read_outbox_phases(

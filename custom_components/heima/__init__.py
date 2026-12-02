@@ -32,6 +32,7 @@ from .v3.adapters.ha.startup import start_ha_runtime
 from .v3.adapters.ha.system_health_notifications import (
     HASystemHealthNotifications,
     load_notification_fallback_texts,
+    load_notification_templates,
 )
 from .v3.runtime.health_projection import HealthProjection
 
@@ -85,6 +86,10 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
         fallback_texts = cast(
             "dict[str, str]", await hass.async_add_executor_job(load_notification_fallback_texts)
         )
+        notification_templates = cast(
+            "dict[str, dict[str, str]]",
+            await hass.async_add_executor_job(load_notification_templates),
+        )
         await hass.async_add_executor_job(reaction_descriptor_labels)
         register_session_websocket(hass, runtime, identity)
         register_info_websocket(hass, runtime, identity)
@@ -113,12 +118,18 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
         runtime.cycle_clock,
         fallback_texts,
         manifest_active=lambda: runtime.active_composition is not None,
+        active_recipients=lambda: (
+            runtime.active_composition.layer6.recipients
+            if runtime.active_composition is not None
+            else ()
+        ),
+        templates=notification_templates,
     )
     health = HealthProjection(notifications)
     hass.data["heima_health"] = health
     unsubscribe_outcome = runtime.writer_host.listen_outcome(health.record_write_outcome)
-    await notifications.rebuild_ready()
     if runtime.stored_composition is None:
+        await notifications.rebuild_ready()
         health.rebuild(manifest_active=False)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -191,6 +202,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
                     manifest_active=runtime.active_composition is not None,
                     restage_mismatch=runtime.restage_mismatch,
                 )
+                await notifications.rebuild_ready()
         else:
 
             async def restage_when_started(_event: object) -> None:
@@ -203,6 +215,7 @@ async def async_setup_entry(hass: _Hass, entry: object) -> bool:
                         manifest_active=runtime.active_composition is not None,
                         restage_mismatch=runtime.restage_mismatch,
                     )
+                    await notifications.rebuild_ready()
 
             hass.bus.async_listen_once(started_event, restage_when_started)
 

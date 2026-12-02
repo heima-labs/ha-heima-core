@@ -4,7 +4,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from types import MappingProxyType
-from typing import Literal
 
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.fact_sources import FactSource
@@ -28,7 +27,6 @@ class NotificationKindDescriptor:
     response_owner_id: str | None
     context_versions: frozenset[int]
     core_adapter: Callable[[RuntimeHealthOccurrence, EvidenceInstant | None], HouseFact]
-    delivery_route: Literal["fallback"]
 
 
 def _system_health_core_adapter(
@@ -49,10 +47,23 @@ SYSTEM_HEALTH = NotificationKindDescriptor(
     None,
     frozenset({1}),
     _system_health_core_adapter,
-    "fallback",
 )
 NOTIFICATION_KINDS = MappingProxyType({SYSTEM_HEALTH.notification_kind: SYSTEM_HEALTH})
-SYSTEM_HEALTH_TAG = "heima:system.health:" + sha256(canonical_json_bytes([])).hexdigest()[:32]
+
+
+def notification_item_address(kind: str) -> str:
+    if kind == SYSTEM_HEALTH.notification_kind:
+        return "/heima/system/health"
+    raise ValueError(f"Unknown notification kind {kind}")
+
+
+def notification_item_tag(kind: str) -> str:
+    if kind == SYSTEM_HEALTH.notification_kind:
+        return "heima:system.health:" + sha256(canonical_json_bytes([])).hexdigest()[:32]
+    raise ValueError(f"Unknown notification kind {kind}")
+
+
+SYSTEM_HEALTH_TAG = notification_item_tag(SYSTEM_HEALTH.notification_kind)
 
 
 def system_health_fact(

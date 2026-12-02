@@ -18,7 +18,9 @@ class _ConfigEntries:
 
 
 class _Notifications:
-    def __init__(self, _hass, _host, _clock, _texts, *, manifest_active):
+    def __init__(
+        self, _hass, _host, _clock, _texts, *, manifest_active, active_recipients, templates
+    ):
         pass
 
     def on_runtime_health(self, _occurrence):
@@ -296,8 +298,9 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
     entry = object()
     assert await heima.async_setup_entry(hass, entry)
     assert hass.config_entries.forwarded == [(entry, ("binary_sensor", "sensor"))]
-    assert len(executor_targets) == 3
-    assert executor_targets[2] is heima.reaction_descriptor_labels
+    assert len(executor_targets) == 4
+    assert executor_targets[2] is heima.load_notification_templates
+    assert executor_targets[3] is heima.reaction_descriptor_labels
     assert registered == [runtime] * 7
     assert hass.data["heima"] is runtime
     preview = object()
@@ -339,7 +342,11 @@ async def test_ha_setup_registers_session_and_closes_failed_registration(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_path):
+@pytest.mark.parametrize("restage_fails", [False, True])
+@pytest.mark.parametrize("is_running", [False, True])
+async def test_stored_composition_restages_after_ha_started(
+    monkeypatch, tmp_path, restage_fails, is_running
+):
     const = ModuleType("homeassistant.const")
     const.EVENT_HOMEASSISTANT_STOP = "stop"
     const.EVENT_HOMEASSISTANT_STARTED = "started"
@@ -361,9 +368,17 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
 
     monkeypatch.setattr(heima, "start_ha_runtime", start)
     restaged = []
+    steps = []
 
     async def restage(_hass, owner):
         restaged.append(owner)
+        steps.append("restage")
+        if restage_fails:
+            raise RuntimeError("restage failed")
+
+    class TrackedNotifications(_Notifications):
+        async def rebuild_ready(self):
+            steps.append("rebuild")
 
     monkeypatch.setattr(heima, "restage_first_start_composition", restage)
     for name in (
@@ -382,7 +397,7 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
         return None
 
     monkeypatch.setattr(heima, "register_panel", panel)
-    monkeypatch.setattr(heima, "HASystemHealthNotifications", _Notifications)
+    monkeypatch.setattr(heima, "HASystemHealthNotifications", TrackedNotifications)
     listeners = {}
 
     async def executor(target):
@@ -395,12 +410,15 @@ async def test_stored_composition_restages_after_ha_started(monkeypatch, tmp_pat
         ),
         data={},
         states=SimpleNamespace(get=lambda _entity_id: None),
-        is_running=False,
+        is_running=is_running,
         async_add_executor_job=executor,
         config_entries=_ConfigEntries(),
     )
     monkeypatch.setattr(heima.HAControlContextIngress, "for_hass", lambda _hass: _ControlIngress())
     assert await heima.async_setup_entry(hass, object())
-    assert restaged == []
-    await listeners["started"](None)
+    if not is_running:
+        assert restaged == []
+        assert steps == []
+        await listeners["started"](None)
     assert restaged == [runtime]
+    assert steps == ["restage", "rebuild"]

@@ -7,12 +7,18 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ..contracts.canonical_json import canonical_json_bytes
+from ..contracts.house_facts import HouseFact
 from ..contracts.instants import EvidenceInstant
 from ..contracts.runtime_health import RuntimeHealthOccurrence
 from .event_cycle_ingress import EventCycleIngress
 from .pending_facts import PendingNotification
 from .state_acceptance import StateAcceptanceCoordinator, StateCycleContext
-from .system_health_notification import NOTIFICATION_KINDS, SYSTEM_HEALTH
+from .system_health_notification import (
+    NOTIFICATION_KINDS,
+    SYSTEM_HEALTH,
+    notification_item_address,
+    notification_item_tag,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -41,8 +47,9 @@ class NotificationDelivery:
         self,
         *,
         manifest_active: Callable[[], bool],
-        fallback: Callable[[str, str], Awaitable[bool]],
+        deliver: Callable[[HouseFact, str, str], Awaitable[str | None]],
         read_ready: Callable[[], Awaitable[tuple[ReadyNotification, ...]]],
+        read_fact: Callable[[str, str], Awaitable[HouseFact | None]],
         read_phases: Callable[[str, tuple[str, ...]], Awaitable[Mapping[str, str]]],
         transition: Callable[
             [str, str, Literal["delivered", "retired"], EvidenceInstant], Awaitable[bool]
@@ -51,8 +58,9 @@ class NotificationDelivery:
         schedule: Callable[[Awaitable[None]], None],
     ) -> None:
         self._manifest_active = manifest_active
-        self._fallback = fallback
+        self._deliver_item = deliver
         self._read_ready = read_ready
+        self._read_fact = read_fact
         self._read_phases = read_phases
         self._transition = transition
         self._current_instant = current_instant
@@ -191,9 +199,19 @@ class NotificationDelivery:
                 del self._pairs[operation_id]
 
     async def _deliver_record(self, record: ReadyNotification) -> None:
-        descriptor = NOTIFICATION_KINDS[record.notification_kind]
-        if descriptor.delivery_route == "fallback":
-            await self._deliver_fallback(record.notification_kind, record.operation_id, None)
+        try:
+            fact = await self._read_fact(record.notification_kind, record.operation_id)
+        except Exception:
+            _LOGGER.exception("Heima V3 notification audit fact read failed")
+            self._counters[f"{record.notification_kind}.missing_fact"] += 1
+            return
+        if fact is None:
+            _LOGGER.warning(
+                "Heima V3 ready notification has no audit fact: %s", record.operation_id
+            )
+            self._counters[f"{record.notification_kind}.missing_fact"] += 1
+            return
+        await self._deliver_fact(fact, record.notification_kind, record.operation_id, None)
 
     async def _deliver(self, pair: _Pair, *, from_memory: bool) -> None:
         if pair.attempted:
@@ -202,9 +220,10 @@ class NotificationDelivery:
         pair.inflight = True
         if from_memory:
             self._counters["system.health.deliveries_from_memory"] += 1
-            _LOGGER.warning("Heima V3 system.health fallback delivery before fact commit")
+            _LOGGER.warning("Heima V3 system.health delivery before fact commit")
         try:
-            await self._deliver_fallback(
+            await self._deliver_fact(
+                SYSTEM_HEALTH.core_adapter(pair.occurrence, None),
                 SYSTEM_HEALTH.notification_kind,
                 pair.occurrence.operation_id,
                 pair if from_memory else None,
@@ -214,16 +233,25 @@ class NotificationDelivery:
             if from_memory and self._request_cycle is not None:
                 self._request_cycle()
 
-    async def _deliver_fallback(self, kind: str, operation_id: str, pair: _Pair | None) -> None:
+    async def _deliver_fact(
+        self, fact: HouseFact, kind: str, operation_id: str, pair: _Pair | None
+    ) -> None:
         try:
-            delivered = await self._fallback(kind, operation_id)
+            channel = await self._deliver_item(
+                fact, notification_item_tag(kind), notification_item_address(kind)
+            )
         except Exception:
-            delivered = False
-            _LOGGER.exception("Heima V3 system.health fallback failed")
-        if not delivered:
+            channel = None
+            _LOGGER.exception("Heima V3 notification delivery failed")
+        if channel is None:
+            self._counters[f"{kind}.failed_deliveries"] += 1
+            return
+        if channel == "failed_fallback":
             self._counters[f"{kind}.failed_fallbacks"] += 1
             return
-        self._counters[f"{kind}.fallback_deliveries"] += 1
+        self._counters[
+            f"{kind}.{'fallback_deliveries' if channel == 'persistent_notification' else 'notify_deliveries'}"
+        ] += 1
         if pair is not None and not pair.committed:
             pair.delivery.mark_memory_delivered()
             return
