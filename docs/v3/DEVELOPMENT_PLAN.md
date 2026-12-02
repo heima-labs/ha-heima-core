@@ -631,6 +631,19 @@ fallback channel (no Layer-6 generation means no recipients, L6 §5.3, §7.3).
    (`70a6ca52`); the admin Notifications panel section with the recipient form is the consumer.
    Acceptance: the §5.1 staging table, CA4-227 S1–S9 (staging and restart parts), restart, lab
    add of a recipient.
+   Done: `71e8bffb`. Review (2026-12-02): `allow_missing_persons` at restart turned an absent HA
+   Person registry or person into a Layer-2 Person invalidation with a system manifest, against
+   L2 §2.8 ("the stored values stay in force until an administrator commits a change").
+   - **N2-FIX:** remove `allow_missing_persons` (restore the pre-N2 restart behavior); rebuild the
+     CA4-227 S6–S8 adapter test on a Layer 0 §4.7 bootstrap invalidation; add a restart test from a
+     stored composition whose only difference is the pre-N2 empty Layer-6 archive. Planning
+     `04f751d1` corrects the S6 premise.
+   - **P-RESTART (Layer 2, before the I8 deployment):** L2 §2.8 and §2.8.1 at restart. Persist the
+     Person-derived producer inputs (person entity, tracked status) with the `Person` commit; a
+     Person whose HA person is absent at restart stays in force with a drift diagnostic, its
+     evidence Sensor reads `available=False` (L2 §3.2), and bootstrap writes no manifest. Today
+     `person_producers.py` re-derives tracked status from live HA tracker counts at every restage
+     (pre-existing deviation from §2.8.1).
 3. **N3 — `reaction.consent_request` kind and templates** (L6 §4, §6.1, §7.4, §7.6, §8): descriptor
    and adapter; `notification_key` and tag; bootstrap check of the family tables; en/it
    templates within 120/600 bytes for every kind and phase in scope.
@@ -653,7 +666,7 @@ fallback channel (no Layer-6 generation means no recipients, L6 §5.3, §7.3).
    `/heima/system/health`; todo items with `response_request_id`; warning for an unreachable
    audience. The admin Notifications section with recipients is N2 (its P-13 consumer); family
    options join it in N5.
-9. **Deployment** (authorization required). I8 acceptance: health and consent received on the
+9. **Deployment** (authorization required; after P-RESTART). I8 acceptance: health and consent received on the
    phone at home, consent answered from the phone, no runtime errors.
 
 **Spec question closed (CA4-224, planning `2d9ac6cb`).** A pair of audit fact and `ready` produced
