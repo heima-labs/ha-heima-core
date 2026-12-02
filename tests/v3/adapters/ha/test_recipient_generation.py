@@ -2,18 +2,25 @@
 
 import json
 from dataclasses import asdict
+from datetime import UTC, datetime
+from hashlib import sha256
 from sqlite3 import connect
 from types import SimpleNamespace
 
 import pytest
 
 from custom_components.heima.v3.adapters.ha import change_set_snapshot, restart_composition
+from custom_components.heima.v3.adapters.ha.sensor_reader import HASensorReader
 from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.contracts.canonical_json import canonical_json_bytes
+from custom_components.heima.v3.contracts.generations import LayerGenerationRef
+from custom_components.heima.v3.contracts.instants import format_instant
 from custom_components.heima.v3.runtime.change_set_preview import stage_change_set_preview
 from custom_components.heima.v3.runtime.change_set_staging import (
     decode_change_set,
     stage_change_set,
 )
+from custom_components.heima.v3.runtime.composed_impact import stage_composed_impact
 from custom_components.heima.v3.runtime.layer6_recipient_staging import (
     NotificationEndpoint,
     NotificationRecipient,
@@ -26,7 +33,8 @@ from custom_components.heima.v3.runtime.person_producers import HAPersonSource
 from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
-from tests.v3.support.person_hass import _person_hass
+from tests.v3.adapters.ha.test_first_start_change_set import _physical_room_and_casa_change_set
+from tests.v3.support.person_hass import person_hass
 
 
 def _edit(value, operation="add", expected=None):
@@ -58,6 +66,39 @@ def _candidate(change_set, active=None):
         if active is None
         else active.producers.manifest.composed_generation_id,
     )
+
+
+def _remove_archived_person_sources(path):
+    with connect(path) as connection:
+        (encoded,) = connection.execute(
+            "SELECT definition_bytes FROM layer_generations_v1 WHERE layer = 'layer2'"
+        ).fetchone()
+        definition = json.loads(encoded)
+        definition["definitions"]["$fields"].pop("person_sources", None)
+        legacy_bytes = canonical_json_bytes(definition)
+        legacy_digest = sha256(legacy_bytes).hexdigest()
+        connection.execute(
+            "UPDATE layer_generations_v1 SET definition_bytes = ?, definition_fingerprint = ? WHERE layer = 'layer2'",
+            (legacy_bytes, legacy_digest),
+        )
+        (manifest_bytes,) = connection.execute(
+            "SELECT manifest_bytes FROM composed_generations_v1 ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        manifest = json.loads(manifest_bytes)
+        manifest["layers"][0]["definition_fingerprint"] = legacy_digest
+        impact = stage_composed_impact(
+            None, tuple(LayerGenerationRef(**ref) for ref in manifest["layers"]), ()
+        )
+        manifest["impact_fingerprint"] = impact.fingerprint
+        connection.execute(
+            "UPDATE composed_generations_v1 SET manifest_bytes = ? WHERE sequence = (SELECT MAX(sequence) FROM composed_generations_v1)",
+            (canonical_json_bytes(manifest),),
+        )
+        connection.execute(
+            "UPDATE composed_impacts_v1 SET impact_bytes = ?",
+            (canonical_json_bytes(impact),),
+        )
+    return legacy_bytes
 
 
 @pytest.mark.asyncio
@@ -133,13 +174,24 @@ async def test_first_install_replace_remove_and_restart(tmp_path, monkeypatch):
         assert restarted.active_composition is not None
         assert restarted.active_composition.records[4].ref == final_ref
         assert recipient_definitions(restarted.active_composition.records[4]) == ()
+        assert (
+            restarted.active_composition.records[0].definition_bytes
+            == preview.records[0].definition_bytes
+        )
+        assert (
+            "person_sources"
+            not in json.loads(preview.records[0].definition_bytes)["definitions"]["$fields"]
+        )
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM composed_generations_v1"
+            ).fetchone() == (3,)
     finally:
         await restarted.aclose()
 
 
 @pytest.mark.asyncio
-async def test_restart_with_absent_stored_person_raises_before_p_restart(tmp_path, monkeypatch):
-    """Before P-RESTART, an absent stored HA Person fails without a manifest."""
+async def test_restart_with_absent_stored_person_keeps_source(tmp_path, monkeypatch, caplog):
     person_edit = {
         "owner_layer": "layer2",
         "object_kind": "person",
@@ -165,19 +217,22 @@ async def test_restart_with_absent_stored_person_raises_before_p_restart(tmp_pat
         )
     finally:
         await runtime.aclose()
-    hass, imported = _person_hass(items=[], entities=[])
+    hass, imported = person_hass(items=[], entities=[])
     monkeypatch.setattr(change_set_snapshot, "import_module", imported)
     restarted = await start_ha_runtime(path)
     try:
-        with pytest.raises(StagingFailure) as caught:
-            await restart_composition.restage_first_start_composition(hass, restarted)
-        failure = caught.value
-        assert (failure.code, failure.field_path) == ("unknown_reference", "/ha_person_id")
-        assert (failure.owner_layer, failure.object_kind, failure.object_id) == (
-            "layer2",
-            "person",
-            "p1",
+        await restart_composition.restage_first_start_composition(hass, restarted)
+        registry = restarted.active_composition.registry
+        assert "p1" in registry.persons.by_person_id
+        assert caplog.text.count("Heima V3 Person diagnostics: ha_person_absent p1") == 1
+        assert "ha_user_absent p1" not in caplog.text
+        evidence = next(
+            sensor
+            for sensor in registry.person_producers.sensors
+            if sensor.fact_type.endswith(".p1")
         )
+        assessed = HASensorReader(hass.states).assess(evidence, format_instant(datetime.now(UTC)))
+        assert (assessed.available, assessed.confidence) == (False, None)
         with connect(path) as connection:
             assert connection.execute(
                 "SELECT COUNT(*) FROM composed_generations_v1"
@@ -186,10 +241,242 @@ async def test_restart_with_absent_stored_person_raises_before_p_restart(tmp_pat
         await restarted.aclose()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("linked_user", "users", "trackers", "diagnostic"),
+    [
+        ("u1", (), ("tracker.one",), "ha_user_absent"),
+        ("u2", ("u1", "u2"), ("tracker.one",), "ha_user_link_changed"),
+        (None, ("u1",), ("tracker.one",), "ha_user_link_changed"),
+        ("u1", ("u1",), (), None),
+    ],
+)
+async def test_restart_keeps_committed_person_source_on_ha_drift(
+    tmp_path, monkeypatch, caplog, linked_user, users, trackers, diagnostic
+):
+    request = {
+        "base_composed_generation_id": None,
+        "edits": [
+            {
+                "owner_layer": "layer2",
+                "object_kind": "person",
+                "object_id": "p1",
+                "operation": "add",
+                "expected_fingerprint": None,
+                "payload": {"ha_person_id": "p1", "household_role": "resident", "ha_user_id": "u1"},
+            }
+        ],
+    }
+    decoded = decode_change_set(request)
+    snapshot = RegistryHASnapshot(
+        {}, (HAPersonSource("p1", "person.p1", 1),), frozenset({"u1"}), frozenset(), {}
+    )
+    preview = stage_change_set_preview(stage_change_set(decoded, snapshot), labels={})
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        await runtime.commit_first_start(
+            preview,
+            actor_ref="admin",
+            operation_id="stored-person",
+            change_set_fingerprint="stored-person",
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+        original_rule = runtime.active_composition.registry.person_producers.household_rule
+    finally:
+        await runtime.aclose()
+    hass, imported = person_hass(
+        items=[{"id": "p1", "user_id": linked_user, "device_trackers": list(trackers)}],
+        entities=["p1"],
+        users=users,
+    )
+    monkeypatch.setattr(change_set_snapshot, "import_module", imported)
+    restarted = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(hass, restarted)
+        active = restarted.active_composition
+        assert active is not None
+        assert active.registry.persons.by_person_id["p1"].ha_user_id == "u1"
+        assert active.registry.person_producers.household_rule == original_rule
+        if diagnostic is not None:
+            assert caplog.text.count(f"Heima V3 Person diagnostics: {diagnostic} p1") == 1
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM composed_generations_v1"
+            ).fetchone() == (1,)
+    finally:
+        await restarted.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("person_present", [True, False])
+async def test_legacy_person_archive_upgrades_or_invalidates(
+    tmp_path, monkeypatch, caplog, person_present
+):
+    person_edit = {
+        "owner_layer": "layer2",
+        "object_kind": "person",
+        "object_id": "p1",
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": {"ha_person_id": "p1", "household_role": "resident", "ha_user_id": "u1"},
+    }
+    decoded = decode_change_set({"base_composed_generation_id": None, "edits": [person_edit]})
+    preview = stage_change_set_preview(
+        stage_change_set(
+            decoded,
+            RegistryHASnapshot(
+                {}, (HAPersonSource("p1", "person.p1", 1),), frozenset({"u1"}), frozenset(), {}
+            ),
+        ),
+        labels={},
+    )
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        await runtime.commit_first_start(
+            preview,
+            actor_ref="admin",
+            operation_id="legacy-person",
+            change_set_fingerprint="legacy-person",
+            reviewed_fingerprint=preview.impact.fingerprint,
+        )
+    finally:
+        await runtime.aclose()
+    _remove_archived_person_sources(path)
+    hass, imported = person_hass(
+        items=[{"id": "p1", "user_id": "u2", "device_trackers": ["tracker.one"]}]
+        if person_present
+        else [],
+        entities=["p1"] if person_present else [],
+    )
+    monkeypatch.setattr(change_set_snapshot, "import_module", imported)
+    restarted = await start_ha_runtime(path)
+    try:
+        await restart_composition.restage_first_start_composition(hass, restarted)
+        active = restarted.active_composition
+        assert active is not None
+        assert active.producers.manifest.actor_ref == "system"
+        if person_present:
+            assert active.producers.manifest.invalidated_dependents == ()
+            assert active.registry.persons.by_person_id["p1"].ha_user_id == "u1"
+            assert caplog.text.count("ha_user_link_changed p1") == 1
+            assert caplog.text.count("ha_user_absent p1") == 1
+            assert (
+                len(
+                    json.loads(active.records[0].definition_bytes)["definitions"]["$fields"][
+                        "person_sources"
+                    ]
+                )
+                == 1
+            )
+        else:
+            assert "layer2:person:p1" in active.producers.manifest.invalidated_dependents
+            assert "Bootstrap invalidated layer2 person p1" in caplog.text
+            assert "p1" not in active.registry.persons.by_person_id
+        with connect(path) as connection:
+            assert connection.execute(
+                "SELECT COUNT(*) FROM composed_generations_v1"
+            ).fetchone() == (2,)
+    finally:
+        await restarted.aclose()
+
+
 def test_first_install_without_recipient_has_real_empty_layer6():
     preview = _candidate({"base_composed_generation_id": None, "edits": []})
     assert recipient_definitions(preview.records[4]) == ()
     assert json.loads(preview.records[4].definition_bytes) == {"layer": "layer6", "recipients": []}
+
+
+def test_successor_sensor_edit_keeps_person_source_until_person_replace():
+    person_edit = {
+        "owner_layer": "layer2",
+        "object_kind": "person",
+        "object_id": "p1",
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": {"ha_person_id": "p1", "household_role": "resident", "ha_user_id": None},
+    }
+    first = decode_change_set({"base_composed_generation_id": None, "edits": [person_edit]})
+    stored_source = HAPersonSource("p1", "person.p1", 1)
+    live_source = HAPersonSource("p1", "person.p1", 0)
+    active = stage_change_set_preview(
+        stage_change_set(
+            first, RegistryHASnapshot({}, (stored_source,), frozenset(), frozenset(), {})
+        ),
+        labels={},
+    )
+    sensor_edit = next(
+        edit
+        for edit in _physical_room_and_casa_change_set()["edits"]
+        if edit["object_kind"] == "sensor" and edit["object_id"] == "casa_motion"
+    )
+    base = active.producers.manifest.composed_generation_id
+    sensor_successor = decode_successor_change_set(
+        {"base_composed_generation_id": base, "edits": [sensor_edit]}, active
+    )
+    staged_sensor = stage_change_set(
+        sensor_successor,
+        RegistryHASnapshot({}, (live_source,), frozenset(), frozenset(), {}),
+    )
+    assert staged_sensor.person_producers.household_rule is not None
+    assert (
+        json.loads(staged_sensor.definition_bytes)["definitions"]["$fields"]["person_sources"][0][
+            "$fields"
+        ]["device_tracker_count"]
+        == 1
+    )
+    replacement = {
+        **person_edit,
+        "operation": "replace",
+        "expected_fingerprint": object_definition_fingerprint(
+            "person", active.registry.persons.by_person_id["p1"]
+        ),
+    }
+    person_successor = decode_successor_change_set(
+        {"base_composed_generation_id": base, "edits": [replacement]}, active
+    )
+    staged_person = stage_change_set(
+        person_successor,
+        RegistryHASnapshot({}, (live_source,), frozenset(), frozenset(), {}),
+    )
+    assert staged_person.person_producers.household_rule is None
+    assert (
+        json.loads(staged_person.definition_bytes)["definitions"]["$fields"]["person_sources"][0][
+            "$fields"
+        ]["device_tracker_count"]
+        == 0
+    )
+
+
+def test_change_set_still_rejects_missing_ha_user():
+    decoded = decode_change_set(
+        {
+            "base_composed_generation_id": None,
+            "edits": [
+                {
+                    "owner_layer": "layer2",
+                    "object_kind": "person",
+                    "object_id": "p1",
+                    "operation": "add",
+                    "expected_fingerprint": None,
+                    "payload": {
+                        "ha_person_id": "p1",
+                        "household_role": "resident",
+                        "ha_user_id": "u1",
+                    },
+                }
+            ],
+        }
+    )
+    with pytest.raises(StagingFailure) as failure:
+        stage_change_set(
+            decoded,
+            RegistryHASnapshot(
+                {}, (HAPersonSource("p1", "person.p1", 1),), frozenset(), frozenset(), {}
+            ),
+        )
+    assert (failure.value.code, failure.value.field_path) == ("unknown_reference", "/ha_user_id")
 
 
 @pytest.mark.asyncio
@@ -285,7 +572,7 @@ async def test_bootstrap_keeps_recipient_of_invalidated_person(
         original = runtime.active_composition.producers.manifest.composed_generation_id
     finally:
         await runtime.aclose()
-    hass, imported = _person_hass(items=[{"id": "p1", "device_trackers": []}], entities=["p1"])
+    hass, imported = person_hass(items=[{"id": "p1", "device_trackers": []}], entities=["p1"])
     monkeypatch.setattr(change_set_snapshot, "import_module", imported)
     stage_layer2 = restart_composition.stage_supported_layer2_archive
     first = True

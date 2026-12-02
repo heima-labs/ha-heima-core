@@ -830,8 +830,15 @@ async def test_generated_household_presence_replaced_by_untracked_core(tmp_path,
             ]
         )
     ).hexdigest()
+    legacy_layer2 = json.loads(preview.records[0].definition_bytes)
+    legacy_layer2["definitions"]["$fields"].pop("person_sources")
+    legacy_digest = sha256(canonical_json_bytes(legacy_layer2)).hexdigest()
     records = (
-        *preview.records[:2],
+        stage_layer_record(
+            LayerGenerationRef("layer2", "layer2-" + legacy_digest, legacy_digest),
+            legacy_layer2,
+        ),
+        preview.records[1],
         stage_layer_record(
             LayerGenerationRef("layer4", "layer4-" + layer4_fingerprint, layer4_fingerprint),
             layer4,

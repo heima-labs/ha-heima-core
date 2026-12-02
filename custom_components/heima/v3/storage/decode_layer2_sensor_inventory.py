@@ -54,7 +54,8 @@ def decode_layer2_sensor_inventory(
             "declared_context_sources",
             "guest_stay_defaults",
         }
-        | ({"generated_stability"} if "generated_stability" in definition_fields else set()),
+        | ({"generated_stability"} if "generated_stability" in definition_fields else set())
+        | ({"person_sources"} if "person_sources" in definition_fields else set()),
     )
     raw_sensors = row["sensors"]
     if type(raw_sensors) is not list:
@@ -121,7 +122,8 @@ def archived_state_source_units(archive: Layer2DefinitionArchive) -> Mapping[str
         root,
         RegistryDefinitions,
         set(RegistryDefinitions.__dataclass_fields__)
-        - (set() if "generated_stability" in definition_fields else {"generated_stability"}),
+        - (set() if "generated_stability" in definition_fields else {"generated_stability"})
+        - (set() if "person_sources" in definition_fields else {"person_sources"}),
     )
     units: dict[str, str] = {}
     for item in cast(list[object], row["sensors"]):

@@ -8,6 +8,7 @@ from ..runtime.declared_context_staging import (
     DeclaredContextFactType,
     GuestStayDefaults,
 )
+from ..runtime.person_producers import HAPersonSource
 from ..runtime.person_staging import Person
 from ..runtime.registry_candidate import RegistryDefinitions
 from .layer2_definition_archive import Layer2DefinitionArchive
@@ -17,6 +18,7 @@ from .read_composed_generation import _decode
 @dataclass(frozen=True, slots=True)
 class DecodedContextDefinitions:
     persons: tuple[Person, ...]
+    person_sources: tuple[HAPersonSource, ...]
     calendar_sources: tuple[DeclaredContextCalendarSource, ...]
     guest_stay_defaults: GuestStayDefaults
 
@@ -71,6 +73,25 @@ def decode_layer2_context_definitions(
             ),
         )
     )
+    person_sources = tuple(
+        HAPersonSource(
+            cast(str, row["ha_person_id"]),
+            cast(str, row["entity_id"]),
+            cast(int, row["device_tracker_count"]),
+        )
+        for item in inventories.get("person_sources", ())
+        for row in (
+            _record(
+                item,
+                f"{HAPersonSource.__module__}.{HAPersonSource.__qualname__}",
+                frozenset({"ha_person_id", "entity_id", "device_tracker_count"}),
+            ),
+        )
+    )
+    if "person_sources" in inventories and tuple(
+        source.ha_person_id for source in person_sources
+    ) != tuple(person.ha_person_id for person in persons):
+        raise ValueError("Context archive Person sources must match Person order")
     sources = tuple(
         DeclaredContextCalendarSource(
             fact_type=cast(DeclaredContextFactType, row["fact_type"]),
@@ -94,4 +115,4 @@ def decode_layer2_context_definitions(
         frozenset({"guest_room_ids"}),
     )
     defaults = GuestStayDefaults(_strings(default_fields["guest_room_ids"]))
-    return DecodedContextDefinitions(persons, sources, defaults)
+    return DecodedContextDefinitions(persons, person_sources, sources, defaults)

@@ -9,6 +9,7 @@ from hashlib import sha256
 from ..contracts.canonical_json import canonical_json_bytes
 from ..contracts.generations import ComposedGenerationManifest, LayerGenerationRef
 from ..contracts.instants import format_instant
+from ..storage.decode_layer2_context import decode_layer2_context_definitions
 from ..storage.drop_layer2_archive_object import drop_layer2_archive_object
 from ..storage.empty_layer_generation import restage_empty_layer_generation
 from ..storage.layer2_definition_archive import Layer2DefinitionArchive
@@ -45,6 +46,18 @@ async def restage_bootstrap_composition(
 ) -> None:
     """Stage the stored image and publish a verified or system-upgraded image."""
     rejected: list[tuple[str, str, str]] = []
+    live_person_ids = frozenset(source.ha_person_id for source in snapshot.person_sources)
+    for person in decode_layer2_context_definitions(archive).persons:
+        person_id = person.ha_person_id
+        if person_id not in live_person_ids:
+            _LOGGER.warning("Heima V3 Person diagnostics: ha_person_absent %s", person_id)
+        if (
+            person_id in snapshot.person_user_links
+            and snapshot.person_user_links[person_id] != person.ha_user_id
+        ):
+            _LOGGER.warning("Heima V3 Person diagnostics: ha_user_link_changed %s", person_id)
+        if person.ha_user_id is not None and person.ha_user_id not in snapshot.user_ids:
+            _LOGGER.warning("Heima V3 Person diagnostics: ha_user_absent %s", person_id)
     working_archive = archive
     while True:
         try:

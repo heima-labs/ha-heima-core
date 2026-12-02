@@ -22,7 +22,7 @@ from custom_components.heima.v3.runtime.successor_change_set import (
 )
 from tests.v3.live_ha.i3_prepare_composition import change_set as lab_change_set
 from tests.v3.runtime.test_successor_change_set import _base, _edit
-from tests.v3.support.person_hass import _person_hass
+from tests.v3.support.person_hass import person_hass
 
 _R1_KINDS = ("room", "sensor", "actuator", "person")
 _SNAPSHOT = RegistryHASnapshot(
@@ -244,7 +244,7 @@ def test_successor_edit_with_extra_field_is_bound_to_it():
     ],
 )
 async def test_person_snapshot_failures_are_bound_to_the_person(monkeypatch, hass_kwargs, path):
-    hass, imported = _person_hass(**hass_kwargs)
+    hass, imported = person_hass(**hass_kwargs)
     monkeypatch.setattr(change_set_snapshot, "import_module", imported)
     with pytest.raises(StagingFailure) as caught:
         await change_set_snapshot.snapshot_registry_ha_with_persons(
@@ -261,7 +261,7 @@ async def test_person_snapshot_failures_are_bound_to_the_person(monkeypatch, has
 
 @pytest.mark.asyncio
 async def test_person_snapshot_keeps_the_base_snapshot_fields(monkeypatch):
-    hass, imported = _person_hass(items=[{"id": "p1", "device_trackers": []}], entities=["p1"])
+    hass, imported = person_hass(items=[{"id": "p1", "device_trackers": []}], entities=["p1"])
 
     async def users():
         return [SimpleNamespace(id="u1")]

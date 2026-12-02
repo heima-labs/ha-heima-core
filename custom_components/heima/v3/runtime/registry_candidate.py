@@ -72,6 +72,7 @@ class RegistryDefinitions:
     declared_context_sources: tuple[DeclaredContextCalendarSource, ...]
     guest_stay_defaults: GuestStayDefaults
     generated_stability: Mapping[str, Stability] = dataclass_field(default_factory=dict)
+    person_sources: tuple[HAPersonSource, ...] = ()
 
 
 _SOLAR_FACT_TYPES = frozenset({"external.solar_elevation", "external.solar_azimuth"})
@@ -86,6 +87,7 @@ class RegistryHASnapshot:
     actuator_entity_names: Mapping[str, str]
     sensor_state_units: Mapping[str, str] = dataclass_field(default_factory=dict)
     solar_observer_location_fingerprint: str | None = None
+    person_user_links: Mapping[str, str | None] = dataclass_field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -120,6 +122,7 @@ def stage_registry_candidate(
     core_channel_bindings: tuple[CoreChannelBinding, ...],
     formulas: CoreFormulaRegistry | None = None,
     core_unit_registry: CoreUnitConversionRegistry | None = None,
+    bootstrap: bool = False,
 ) -> RegistryCandidate:
     """Resolve one candidate without installing pointers, running HA I/O or persisting."""
     if not generation_id:
@@ -139,9 +142,31 @@ def stage_registry_candidate(
         definitions.persons,
         ha_person_ids=frozenset(source.ha_person_id for source in snapshot.person_sources),
         ha_user_ids=snapshot.user_ids,
+        bootstrap=bootstrap,
     )
+    stored_sources = {source.ha_person_id: source for source in definitions.person_sources}
+    live_sources = {source.ha_person_id: source for source in snapshot.person_sources}
+    if bootstrap and not definitions.person_sources and definitions.persons:
+        for person in definitions.persons:
+            if person.ha_person_id not in live_sources:
+                raise StagingFailure(
+                    "unknown_reference",
+                    "/ha_person_id",
+                    "Classified Person is absent from HA Person/entity registry",
+                ).bind("layer2", "person", person.ha_person_id)
+    selected_sources_or_none = tuple(
+        stored_sources.get(person.ha_person_id, live_sources.get(person.ha_person_id))
+        for person in definitions.persons
+    )
+    if any(source is None for source in selected_sources_or_none):
+        raise StagingFailure(
+            "unknown_reference",
+            "/ha_person_id",
+            "Classified Person is absent from the source snapshot",
+        )
+    selected_sources = tuple(source for source in selected_sources_or_none if source is not None)
     person_producers = derive_person_producers(
-        persons, snapshot.person_sources, generated_stability=definitions.generated_stability
+        persons, selected_sources, generated_stability=definitions.generated_stability
     )
     declared = stage_declared_context(
         definitions.declared_context_sources,
@@ -262,7 +287,12 @@ def stage_registry_candidate(
         key: value for key, value in definitions.generated_stability.items() if key in generated_ids
     }
     encoded, fingerprint = canonical_registry_definition(
-        replace(definitions, generated_stability=retained_stability), candidate
+        replace(
+            definitions,
+            generated_stability=retained_stability,
+            person_sources=selected_sources,
+        ),
+        candidate,
     )
     object.__setattr__(candidate, "definition_bytes", encoded)
     object.__setattr__(candidate, "definition_fingerprint", fingerprint)

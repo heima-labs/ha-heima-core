@@ -44,6 +44,7 @@ async def restage_first_start_composition(hass: _Hass, runtime: HAStartupRuntime
             sensors=sensors,
             actuators=actuators,
             persons=persons,
+            allow_missing=True,
         )
         if persons
         else snapshot_registry_ha(hass, sensors=sensors, actuators=actuators)

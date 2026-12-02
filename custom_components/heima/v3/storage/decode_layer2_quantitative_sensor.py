@@ -180,7 +180,8 @@ def decode_layer2_quantitative_sensors(
             "declared_context_sources",
             "guest_stay_defaults",
         }
-        | ({"generated_stability"} if "generated_stability" in definition_fields else set()),
+        | ({"generated_stability"} if "generated_stability" in definition_fields else set())
+        | ({"person_sources"} if "person_sources" in definition_fields else set()),
     )
     if type(row["sensors"]) is not list:
         raise ValueError("Quantitative Sensor archive has an invalid inventory")

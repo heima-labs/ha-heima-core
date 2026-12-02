@@ -435,6 +435,18 @@ def decode_successor_change_set(
         context.calendar_sources,
         context.guest_stay_defaults,
         generated_stability,
+        tuple(
+            source
+            for source in context.person_sources
+            if source.ha_person_id in persons_by_id
+            and not any(
+                edit["owner_layer"] == "layer2"
+                and edit["object_kind"] == "person"
+                and edit["object_id"] == source.ha_person_id
+                and edit["operation"] in ("add", "replace")
+                for edit in edits
+            )
+        ),
     )
     digest = fingerprint_change_set(change_set)
     return DecodedChangeSet(

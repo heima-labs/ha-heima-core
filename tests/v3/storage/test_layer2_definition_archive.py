@@ -12,6 +12,8 @@ from custom_components.heima.v3.contracts.canonical_json import canonical_json_b
 from custom_components.heima.v3.contracts.location import Location
 from custom_components.heima.v3.runtime.declared_context_staging import GuestStayDefaults
 from custom_components.heima.v3.runtime.mapping_interpretation import stage_mapping_interpretation
+from custom_components.heima.v3.runtime.person_producers import HAPersonSource
+from custom_components.heima.v3.runtime.person_staging import Person
 from custom_components.heima.v3.runtime.read_binding_inventory import (
     StagedSensorRead,
     StateReadBinding,
@@ -80,6 +82,32 @@ def test_valid_archive_returns_canonical_immutable_sections():
         "layer2.casa_occupancy.no_input",
     }
     assert archive.definitions_bytes != archive.resolved_execution_bytes
+
+
+def test_person_source_archive_field_is_optional_and_unknown_fields_reject():
+    empty = _stored()
+    assert "person_sources" not in json.loads(empty.definition_bytes)["definitions"]["$fields"]
+    read_layer2_definition_archive(empty)
+    candidate = stage_registry_candidate(
+        "layer2-person",
+        RegistryDefinitions(
+            (), (), (), (), (Person("p1", "resident", None),), (), (), (), (), GuestStayDefaults(())
+        ),
+        RegistryHASnapshot(
+            {}, (HAPersonSource("p1", "person.p1", 1),), frozenset(), frozenset(), {}
+        ),
+        core_channel_bindings=(),
+    )
+    stored = stage_layer2_registry_record(candidate)
+    read_layer2_definition_archive(StoredLayerDefinition(stored.ref, stored.definition_bytes))
+    assert len(json.loads(stored.definition_bytes)["definitions"]["$fields"]["person_sources"]) == 1
+    with pytest.raises(ValueError, match="unknown definition field set"):
+        read_layer2_definition_archive(
+            _changed(
+                StoredLayerDefinition(stored.ref, stored.definition_bytes),
+                lambda value: value["definitions"]["$fields"].update({"unexpected": []}),
+            )
+        )
 
 
 def test_nonempty_sensor_definition_retains_resolved_fingerprint_map():

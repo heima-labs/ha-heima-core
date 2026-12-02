@@ -40,4 +40,10 @@ def drop_layer2_archive_object(
     if len(retained) != len(objects) - 1:
         raise ValueError("Rejected archived object has no unique declaration")
     fields[inventory] = retained
+    if kind == "person" and "person_sources" in fields:
+        fields["person_sources"] = [
+            item
+            for item in cast(list[dict[str, object]], fields["person_sources"])
+            if cast(dict[str, object], item["$fields"])["ha_person_id"] != object_id
+        ]
     return replace(archive, definitions_bytes=canonical_json_bytes(root))

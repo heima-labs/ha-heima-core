@@ -89,6 +89,8 @@ def canonical_registry_definition(
     definition_projection = cast(dict[str, dict[str, object]], _project(definitions, set()))
     if not definitions.generated_stability:
         definition_projection["$fields"].pop("generated_stability")
+    if not definitions.persons:
+        definition_projection["$fields"].pop("person_sources")
     projection = {
         "definitions": definition_projection,
         "resolved_execution": {

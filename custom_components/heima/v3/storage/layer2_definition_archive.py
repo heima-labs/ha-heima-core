@@ -55,9 +55,9 @@ def read_layer2_definition_archive(stored: StoredLayerDefinition) -> Layer2Defin
     if wrapper["$type"] != _DEFINITION_TAG:
         raise ValueError("Layer-2 archive has an unknown definition type")
     fields = wrapper["$fields"]
-    if type(fields) is not dict or fields.keys() not in (
-        _DEFINITION_FIELDS,
-        _DEFINITION_FIELDS | {"generated_stability"},
+    if type(fields) is not dict or not (
+        _DEFINITION_FIELDS <= fields.keys()
+        and fields.keys() <= _DEFINITION_FIELDS | {"generated_stability", "person_sources"}
     ):
         raise ValueError("Layer-2 archive has an unknown definition field set")
     declared = cast(dict[str, object], fields)
@@ -68,6 +68,8 @@ def read_layer2_definition_archive(stored: StoredLayerDefinition) -> Layer2Defin
     for key in _DEFINITION_FIELDS - {"guest_stay_defaults"}:
         if type(declared[key]) is not list:
             raise ValueError("Layer-2 archive definition inventory must be an array")
+    if "person_sources" in declared and not isinstance(declared["person_sources"], list):
+        raise ValueError("Layer-2 archive Person source inventory must be an array")
     if type(declared["guest_stay_defaults"]) is not dict:
         raise ValueError("Layer-2 archive guest defaults need a tagged record")
     execution = root["resolved_execution"]

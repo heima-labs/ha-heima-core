@@ -38,32 +38,32 @@ HEAD changes.
 - I8 N2: recipient-only Layer-6 generation, change-set edits, HA notify choices,
   object API and admin Notifications panel. CA4-227 staging/restart rules pass;
   isolated HA lab add passed.
-- I8 N2-FIX: absent HA Person raises `StagingFailure` at restart; code-upgrade
-  invalidation keeps the recipient; legacy empty Layer-6 archives still upgrade.
+- I8 P-RESTART: committed Person sources survive HA drift; bootstrap warns.
+  Legacy archives migrate or invalidate an absent Person on code upgrade.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 N2-FIX, complete (2026-12-02)
+## Current slice — I8 P-RESTART, complete (2026-12-02)
 
-Base `0d256bc5`; planning `04f751d1`. Removed `allow_missing_persons`
-from the HA Person snapshot and restart caller. Moved the Person HA test fixture
-to `tests/v3/support/`; rebuilt CA4-227 S6/S7 with one code-upgrade Layer-2
-restage failure, and added absent-Person and legacy empty Layer-6 archive
-restart tests. No V2 files changed.
-Spec digest: L2 §2.8 keeps committed Person values in force after HA deletion
-until an administrator commits a change; HA absence validation applies at
-change-set staging. L0 §4.7 invalidates a committed object and writes a system
-manifest only on code-upgrade invalidation. L6 §5.1/CA4-227 keeps a recipient
-whose Person was invalidated by that bootstrap restage, with a warning; later
-unchanged change sets reject it. The pre-N2 empty Layer-6 archive is stored and
-upgrades to the current empty recipient archive at restart.
-The absent-Person regression failed on `71e8bffb` as expected. Focused: 4 passed.
-`bash scripts/v3_gates.sh CA4-227`: 6,036 passed, one skipped; Ruff
-format/check, mypy, economy, diff check and spec coverage passed.
-Mutmut did not apply (C-08: branch removal and tests). No open spec question.
-Next: start the next approved slice in a new session with `v3-slice-start`.
+Base `ebaa4f39`; planning `04f751d1`. Layer-2 archives store ordered
+`person_sources`; successor staging retains unchanged sources. Bootstrap uses
+stored sources without HA Person/user validity checks and warns for drift.
+Legacy archives migrate or invalidate an absent Person.
+CA4-227 S8/S9 now stage successor change sets. The HA fixture is `person_hass`.
+Spec digest: L2 §2.8 stores `ha_person_id`, role and `ha_user_id` until a Person
+commit; HA registry absence rejects only change-set staging. L2 §2.8.1 derives
+tracked residents from stored Person sources until a Person commit. L2 §3.2
+absent HA binding gives `available=False`, `confidence=None`. L0 §4.7 writes a
+system manifest for a code-upgrade generation change, including legacy source
+migration or invalidation. L6 §5.1/CA4-227 S6–S9 keeps recipients of a bootstrap
+invalidated Person but rejects them on later unchanged successor edits.
+Full gate: 6,045 passed, one skipped; Ruff format/check, mypy, economy,
+diff check and CA4-227 coverage passed. Mutmut selected run: 687 killed,
+277 survived (48 message-only); two changed-line survivors were killed
+manually by new assertions. Limits and test evidence: `testing/I8_P_RESTART_EVIDENCE.md`.
+No open spec question. Next: start the next approved slice in a new session.
 
 ## Previous slice — I8 N1 lab acceptance, complete (2026-12-02)
 

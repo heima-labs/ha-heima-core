@@ -1,0 +1,9 @@
+# I8 P-RESTART evidence
+
+- The absent stored Person regression now installs the committed Person and source, warns once, assesses the missing HA evidence binding as unavailable with null confidence, and leaves one composed manifest. The prior test on `ebaa4f39` asserted a restart failure for this case.
+- The absent user, changed/unlinked HA link, and tracker count drift cases retain the committed Person, presence rule, and manifest count. On `ebaa4f39`, the user and tracker drift paths restaged from HA, and there were no link drift warnings.
+- A successor Sensor edit retains the archived source. A Person replacement uses the live source. Legacy Person archives migrate when the HA Person exists, including user drift; an absent HA Person is invalidated by the Layer-2 drop loop.
+- CA4-227 S8/S9 tests now stage successor change sets from active compositions, after bootstrap Person invalidation for S8 and Person removal for S9.
+- The full V3 gate passed: 6,045 tests, one skipped; Ruff format/check, mypy, economy, diff check, and CA4-227 spec coverage passed.
+- Mutmut's default all-test baseline failed in its isolated tree at unrelated `test_restart_reconciles_available_orphan_once` before checking a mutant. The completed run selected six relevant test files and `stage_registry_candidate`, `stage_persons`, and `restage_bootstrap_composition`: 687 killed, 277 survived. Of the survivors, 48 changed only messages. The remaining survivors are pre-existing logic, typed staging-error variants excluded by C-08, or the two changed-line mutants below.
+- Changed-line survivors `registry_candidate` mutant 1 (defaulting to bootstrap validation) and `bootstrap_composition` mutant 24 (warning for null stored user) were each killed manually by the added assertions. All other non-error mutations on changed decision lines were killed in the selected run.

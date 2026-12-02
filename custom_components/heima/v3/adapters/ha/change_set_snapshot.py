@@ -94,6 +94,7 @@ async def snapshot_registry_ha_with_persons(
     sensors: tuple[SensorDefinition, ...],
     actuators: tuple[ActuatorDefinition, ...],
     persons: tuple[Person, ...],
+    allow_missing: bool = False,
 ) -> RegistryHASnapshot:
     """Read HA's Person/entity registries and authenticated user ids once."""
     base = snapshot_registry_ha(hass, sensors=sensors, actuators=actuators)
@@ -101,13 +102,13 @@ async def snapshot_registry_ha_with_persons(
         return base
     person_hass = cast(_HassWithPersons, hass)
     collections = person_hass.data.get("person")
-    if collections is None:
+    if collections is None and not allow_missing:
         raise StagingFailure("unknown_reference", None, "HA Person registry is unavailable").bind(
             "layer2", "person", persons[0].ha_person_id
         )
     items = {
         cast(str, item["id"]): item
-        for collection in _person_collections(collections)
+        for collection in (_person_collections(collections) if collections is not None else ())
         for item in collection.async_items()
     }
     entity_registry = import_module("homeassistant.helpers.entity_registry")
@@ -118,7 +119,9 @@ async def snapshot_registry_ha_with_persons(
         if entry.domain == "person" and entry.platform == "person"
     }
     for person in persons:
-        if person.ha_person_id not in items or person.ha_person_id not in entities:
+        if not allow_missing and (
+            person.ha_person_id not in items or person.ha_person_id not in entities
+        ):
             raise StagingFailure(
                 "unknown_reference",
                 "/ha_person_id",
@@ -131,6 +134,7 @@ async def snapshot_registry_ha_with_persons(
             len(cast(list[str], items[person.ha_person_id]["device_trackers"])),
         )
         for person in persons
+        if person.ha_person_id in items and person.ha_person_id in entities
     )
     users = await person_hass.auth.async_get_users()
     return RegistryHASnapshot(
@@ -141,4 +145,9 @@ async def snapshot_registry_ha_with_persons(
         base.actuator_entity_names,
         base.sensor_state_units,
         base.solar_observer_location_fingerprint,
+        {
+            person.ha_person_id: cast(str | None, items[person.ha_person_id].get("user_id"))
+            for person in persons
+            if person.ha_person_id in items
+        },
     )

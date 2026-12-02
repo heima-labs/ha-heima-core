@@ -51,6 +51,7 @@ def stage_persons(
     *,
     ha_person_ids: frozenset[str],
     ha_user_ids: frozenset[str],
+    bootstrap: bool = False,
 ) -> StagedPersonInventory:
     """Freeze classifications; HA registry ids only prove present references."""
     for person_id in ha_person_ids:
@@ -65,7 +66,7 @@ def stage_persons(
             person.__post_init__()
         except StagingFailure as failure:
             raise failure.bind("layer2", "person", person.ha_person_id) from failure
-        if person.ha_person_id not in ha_person_ids:
+        if not bootstrap and person.ha_person_id not in ha_person_ids:
             raise StagingFailure(
                 "unknown_reference",
                 "/ha_person_id",
@@ -77,7 +78,7 @@ def stage_persons(
                 "duplicate", "/ha_person_id", "Duplicate HA person classification"
             ).bind("layer2", "person", person.ha_person_id)
         if person.ha_user_id is not None:
-            if person.ha_user_id not in ha_user_ids:
+            if not bootstrap and person.ha_user_id not in ha_user_ids:
                 raise StagingFailure(
                     "unknown_reference",
                     "/ha_user_id",

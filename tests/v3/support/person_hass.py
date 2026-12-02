@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 
-def _person_hass(*, items=(), entities=(), data=True, platform="person", users=()):
+def person_hass(*, items=(), entities=(), data=True, platform="person", users=()):
     class Collection:
         def async_items(self):
             return list(items)

@@ -7,13 +7,27 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from custom_components.heima.v3.runtime.change_set_staging import decode_change_set
+from custom_components.heima.v3.adapters.ha import change_set_snapshot, restart_composition
+from custom_components.heima.v3.adapters.ha.startup import start_ha_runtime
+from custom_components.heima.v3.runtime.change_set_preview import stage_change_set_preview
+from custom_components.heima.v3.runtime.change_set_staging import (
+    decode_change_set,
+    stage_change_set,
+)
 from custom_components.heima.v3.runtime.layer6_recipient_staging import (
     NotificationEndpoint,
     NotificationRecipient,
     stage_layer6_recipients,
 )
+from custom_components.heima.v3.runtime.object_definition_fingerprint import (
+    object_definition_fingerprint,
+)
+from custom_components.heima.v3.runtime.person_producers import HAPersonSource
+from custom_components.heima.v3.runtime.registry_candidate import RegistryHASnapshot
 from custom_components.heima.v3.runtime.staging_error import StagingFailure
+from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
+from tests.v3.adapters.ha.test_first_start_change_set import _physical_room_and_casa_change_set
+from tests.v3.support.person_hass import person_hass
 
 
 def recipient(recipient_id="r1", person="p1", endpoints=None, administrator=False):
@@ -60,6 +74,91 @@ def assert_error(failure, code, path, params, object_id):
         "code": code,
         "params": params,
     }
+
+
+async def _active_with_recipient(tmp_path, monkeypatch, *, invalidate):
+    person_edit = {
+        "owner_layer": "layer2",
+        "object_kind": "person",
+        "object_id": "p1",
+        "operation": "add",
+        "expected_fingerprint": None,
+        "payload": {"ha_person_id": "p1", "household_role": "resident", "ha_user_id": None},
+    }
+    request = {
+        "base_composed_generation_id": None,
+        "edits": [person_edit, edit(recipient(endpoints=()))],
+    }
+    decoded = decode_change_set(request)
+    first = stage_change_set_preview(
+        stage_change_set(
+            decoded,
+            RegistryHASnapshot(
+                {}, (HAPersonSource("p1", "person.p1", 0),), frozenset(), frozenset(), {}
+            ),
+        ),
+        layer6_edits=decoded.layer6_edits,
+        labels={},
+    )
+    path = tmp_path / "heima.sqlite3"
+    runtime = await start_ha_runtime(path)
+    try:
+        await runtime.commit_first_start(
+            first,
+            actor_ref="admin",
+            operation_id="person-recipient",
+            change_set_fingerprint="person-recipient",
+            reviewed_fingerprint=first.impact.fingerprint,
+        )
+    finally:
+        await runtime.aclose()
+    hass, imported = person_hass(
+        items=[{"id": "p1", "user_id": None, "device_trackers": []}], entities=["p1"]
+    )
+    monkeypatch.setattr(change_set_snapshot, "import_module", imported)
+    if invalidate:
+        original = restart_composition.stage_supported_layer2_archive
+        first_call = True
+
+        def reject_once(*args, **kwargs):
+            nonlocal first_call
+            if first_call:
+                first_call = False
+                raise StagingFailure("unsupported", None, "Test code upgrade").bind(
+                    "layer2", "person", "p1"
+                )
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(restart_composition, "stage_supported_layer2_archive", reject_once)
+    restarted = await start_ha_runtime(path)
+    await restart_composition.restage_first_start_composition(hass, restarted)
+    return restarted.active_composition, restarted
+
+
+def _stage_successor(active, edited):
+    request = {
+        "base_composed_generation_id": active.producers.manifest.composed_generation_id,
+        "edits": [edited],
+    }
+    decoded = decode_successor_change_set(request, active)
+    registry = stage_change_set(
+        decoded,
+        RegistryHASnapshot(
+            {},
+            (HAPersonSource("p1", "person.p1", 0),) if decoded.definitions.persons else (),
+            frozenset(),
+            frozenset(),
+            {},
+        ),
+    )
+    return stage_change_set_preview(
+        registry,
+        active=active,
+        stored_layer5=active.records[3],
+        stored_layer6=active.records[4],
+        base_composed_generation_id=request["base_composed_generation_id"],
+        labels={},
+    )
 
 
 @pytest.mark.parametrize(
@@ -246,18 +345,41 @@ def test_bootstrap_keeps_recipient_after_person_invalidation(administrator):
 
 
 @pytest.mark.spec("CA4-227/S8")
-def test_later_unrelated_change_rejects_missing_person():
-    _, record, _ = stage(edit(recipient()))
-    with pytest.raises(StagingFailure) as failure:
-        stage(stored=record, persons=frozenset())
+@pytest.mark.asyncio
+async def test_later_unrelated_change_rejects_missing_person(tmp_path, monkeypatch):
+    active, runtime = await _active_with_recipient(tmp_path, monkeypatch, invalidate=True)
+    try:
+        sensor_edit = next(
+            item
+            for item in _physical_room_and_casa_change_set()["edits"]
+            if item["object_kind"] == "sensor" and item["object_id"] == "casa_motion"
+        )
+        with pytest.raises(StagingFailure) as failure:
+            _stage_successor(active, sensor_edit)
+    finally:
+        await runtime.aclose()
     assert_error(failure, "unknown_reference", "/ha_person_id", {"reference_kind": "person"}, "r1")
 
 
 @pytest.mark.spec("CA4-227/S9")
-def test_removing_referenced_person_rejects_unchanged_recipient():
-    _, record, _ = stage(edit(recipient()))
-    with pytest.raises(StagingFailure) as failure:
-        stage(stored=record, persons=frozenset())
+@pytest.mark.asyncio
+async def test_removing_referenced_person_rejects_unchanged_recipient(tmp_path, monkeypatch):
+    active, runtime = await _active_with_recipient(tmp_path, monkeypatch, invalidate=False)
+    try:
+        removal = {
+            "owner_layer": "layer2",
+            "object_kind": "person",
+            "object_id": "p1",
+            "operation": "remove",
+            "expected_fingerprint": object_definition_fingerprint(
+                "person", active.registry.persons.by_person_id["p1"]
+            ),
+            "payload": None,
+        }
+        with pytest.raises(StagingFailure) as failure:
+            _stage_successor(active, removal)
+    finally:
+        await runtime.aclose()
     assert_error(failure, "unknown_reference", "/ha_person_id", {"reference_kind": "person"}, "r1")
 
 
