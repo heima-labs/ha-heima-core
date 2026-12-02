@@ -610,16 +610,16 @@ fallback channel (no Layer-6 generation means no recipients, L6 §5.3, §7.3).
    Done: `4c59c3c2`, review fixes `6c03eebc` and `011bb1ab`; lab acceptance passed
    2026-12-02 (`WORKING_CONTEXT.md`). Carry-over from the N1 review
    (2026-12-02), each owned by the slice that first needs it:
-   - N3: `NotificationDelivery` keys pairs by `operation_id` only and names `SYSTEM_HEALTH` in
-     admission and after-commit reads; key pairs by `(notification_kind, operation_id)` and take
-     the kind from the pair. The HA `_fallback` ignores its `kind` and `operation_id` and uses
-     the fixed `system.health` tag and `/heima/system/health` address; the tag (L6 §7.4) and the
-     panel address (L6 §7.2) come from Layer 6 per item. Record the descriptor field
-     `core_adapter` (L6 §4.3 "one core adapter per kind", not an L6 §4.1 field) in
-     `IMPLEMENTATION_DECISIONS.md`.
-   - N4a: remove the descriptor field `delivery_route`. The fallback is chosen by recipient
-     resolution and retries (L6 §7.3), not by kind; `_deliver_record` must not skip a record
-     silently.
+   - N4a: the HA `_fallback` ignores its `kind` and `operation_id` and uses the fixed
+     `system.health` tag and `/heima/system/health` address; the tag (L6 §7.4) and the panel
+     address (L6 §7.2) come from Layer 6 per item (`notify.*` needs them too). Record the
+     descriptor field `core_adapter` (L6 §4.3 "one core adapter per kind", not an L6 §4.1 field)
+     in `IMPLEMENTATION_DECISIONS.md`. Remove the descriptor field `delivery_route`. The fallback
+     is chosen by recipient resolution and retries (L6 §7.3), not by kind; `_deliver_record` must
+     not skip a record silently.
+   - N3 (consent): `NotificationDelivery` keys pairs by `operation_id` only and names
+     `SYSTEM_HEALTH` in admission and after-commit reads; key pairs by
+     `(notification_kind, operation_id)` and take the kind from the pair.
 2. **N2 — L6 generation with recipients** (L6 §5.1, §10; L8 §6.2 `layer6` `recipient`):
    `recipient` object kind in the change set (list/get, generic `forms/schema`, preview/apply);
    a real Layer-6 generation with recipients only, persisted and rebuilt at restart; every
@@ -651,24 +651,38 @@ fallback channel (no Layer-6 generation means no recipients, L6 §5.3, §7.3).
      read from HA once; a Person whose HA person is absent at that migration is invalidated under
      the system actor (option (a); option (b), keeping the Person without an evidence Sensor, would
      need a new CA4).
-3. **N3 — `reaction.consent_request` kind and templates** (L6 §4, §6.1, §7.4, §7.6, §8): descriptor
-   and adapter; `notification_key` and tag; bootstrap check of the family tables; en/it
-   templates within 120/600 bytes for every kind and phase in scope.
-4. **N4a — delivery to recipients** (L6 §5.2, §5.3, §7.1, §7.2, §7.8, §11): audience resolution
-   (`residents`, `administrators`, `consent_authorities`) at delivery time; scheduler over the outbox;
-   `notify.*` with tag, url, actions and priority per resolved audience; `heima_notification`
-   event; redelivery after restart.
-5. **N4b — retries, clearing, retirement** (L6 §7.3, §7.4, §7.5): retries at 30 s / 2 min /
-   10 min with `AtJob`; fallback after the last retry; a failed fallback stays `ready`;
-   `clear_notification`; retirement counters.
+Re-sliced on 2026-12-02 (developer decision, P-13). The old N3 (consent kind and templates) had
+no producer before N7: `ConsentRequestOccurrence` `opened`/`reissued` needs a `response_request_id`
+declared to `ResponseIngress` (L5 §6.0, L0 §5.1.3), `ResponseIngress` needs the HA authentication
+port at construction, and only `receive()` uses that port; `runtime.response_ingress` is
+test-only reachable today. N4a/N4b now come first with `system.health` (`administrators`) as
+their consumer; N3 and N7 merge into one consent slice. Audience `residents` (no I8 kind uses it)
+and the L6 §6.1 family tables (used only by kinds outside I8) move to I8b with
+`reaction.follow_up`.
+3. **N4a — delivery to administrators** (L6 §5.2, §5.3, §7.1, §7.2, §7.8, §11; consumer
+   `system.health`): `administrators` resolution at delivery time against the active Layer-6
+   generation; scheduler over the outbox; `notify.*` with tag, url and priority; fallback when the
+   audience has no reachable recipient; delivery before commit from memory to the resolved
+   recipients; `heima_notification` event; redelivery after restart; the N1 carry-over above.
+4. **N4b — retries and fallback** (L6 §7.3; consumer `system.health`): retries at 30 s / 2 min /
+   10 min with `AtJob`; fallback after the last retry; a failed fallback stays `ready` and is
+   retried every 30 minutes; diagnostics.
+5. **N3 — consent end to end** (L5 §6.0, L0 §5.1.3, L6 §4, §5.2, §7.2, §7.4–§7.7, §8, §9.3, §11;
+   old N3 + N7), in commits of at most five points each, broken down at the slice start:
+   `reaction.consent_request` descriptor, adapter, `notification_key`, tag and en/it templates
+   within 120/600 bytes; pair key `(notification_kind, operation_id)` (carry-over); Layer-5
+   producer (`opened` on promotion to `authorized_awaiting_household_consent`, `closed` on grant,
+   decline, disable or successor generation, `reissued` at restart); `ResponseIngress` with the HA
+   authentication port, declaration on `opened`, withdrawal on `closed`; `consent_authorities`
+   resolution; `data.actions` on endpoints with `supports_actions`;
+   `mobile_app_notification_action` listener to the ingress; `grant`/`decline` with the same
+   authority rule as the panel command; `clear_notification` on `closed`; retirement of a closed
+   or superseded opening (§7.5) with counters.
 6. **N5 — quiet hours and family options** (L6 §6.2, §10; L8 §6.2 `family_options`; L2 §3 casa
    `quiet_hours.active` producer). Before N5: a CA4 on the `family_options` payload and object id
    (unspecified in L6/L8). Scope: registration of the boolean producer; subscription; hold and release; silenced families; CA4-77 exemption; wait for
    the initial value after restart.
-7. **N7 — consent end to end** (L5 §6.0, L0 §5.1.3, L6 §7.7, §9.3): process `ResponseIngress`
-   with an HA authentication port; declaration on `opened`, withdrawal on `closed`, `reissued` at
-   restart; `mobile_app_notification_action` listener to the ingress; `grant`/`decline` with the
-   same authority rule as the panel command.
+7. *(N7 merged into N3, 2026-12-02.)*
 8. **N8 — L8 surfaces** (L8 §5, §5.1; L6 §12): addresses `/heima/todo/request/<id>` and
    `/heima/system/health`; todo items with `response_request_id`; warning for an unreachable
    audience. The admin Notifications section with recipients is N2 (its P-13 consumer); family
@@ -687,6 +701,8 @@ the committing batch records `ready` and `delivered` (L0 §4.5, L6 §11).
 `reaction.follow_up` (L5 §6.0 "Resident follow-up operational event", L0 §4.5.1, L6 §9.1):
 `prepared` intent with a bounded acknowledgement wait, occurrence, and `interrupted_before_outcome`
 finalization at restart. Spec and acceptance to be broken down at the start of the step.
+Also from I8 (re-slice 2026-12-02): `residents` audience resolution (L6 §5.2) and the L6 §6.1
+family tables with their bootstrap check, whose first consumer is this kind.
 
 ### I9. First learned proposal end to end
 
