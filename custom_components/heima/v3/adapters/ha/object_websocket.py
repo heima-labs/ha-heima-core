@@ -7,6 +7,7 @@ from importlib import import_module
 from typing import Protocol, TypedDict, cast
 
 from ...runtime.change_set_preview import ChangeSetPreview
+from ...runtime.change_set_staging import decode_change_set
 from ...runtime.configuration_suggestions import (
     SuggestionGeneration,
     SuggestionKey,
@@ -16,10 +17,13 @@ from ...runtime.configuration_suggestions import (
 )
 from ...runtime.form_schema import SchemaReferences, form_schema, plain
 from ...runtime.fusion_staging import FactRef, FormulaStrategy
+from ...runtime.goal_device_needs import derive_goal_device_needs
 from ...runtime.layer2_definition_json import encode_layer2_definition
 from ...runtime.layer5_definition_json import encode_layer5_definition
 from ...runtime.object_definition_fingerprint import object_definition_fingerprint
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
+from ...runtime.staging_error import StagingFailure, StaleChangeSetBase
+from ...runtime.successor_change_set import decode_successor_change_set
 from .change_set_snapshot import _HassWithServices, snapshot_notify_services
 from .startup import HAStartupRuntime
 from .suggestion_dismissal_store import SuggestionDismissalStore
@@ -276,6 +280,79 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
             },
         )
 
+    async def list_goals(
+        _hass: object, connection: _Connection, message: dict[str, object]
+    ) -> None:
+        active = runtime.active_composition
+        message_id = cast(int, message["id"])
+        if runtime.stored_composition is not None and active is None:
+            connection.send_error(
+                message_id, "not_ready", "Committed configuration has not been restaged"
+            )
+            return
+        try:
+            if "change_set" in message:
+                decoded = (
+                    decode_change_set(message["change_set"])
+                    if active is None
+                    else decode_successor_change_set(
+                        message["change_set"],
+                        active,
+                        consent_authority_person_ids=await runtime.consent_authority_person_ids(),
+                    )
+                )
+                definitions = decoded.definitions
+                generation = SuggestionGeneration(
+                    definitions.rooms,
+                    definitions.zones,
+                    definitions.persons,
+                    definitions.sensors,
+                    definitions.actuators,
+                )
+                layer5_edits = decoded.layer5_edits
+            else:
+                registry = None if active is None else active.registry
+                generation = (
+                    SuggestionGeneration()
+                    if registry is None
+                    else SuggestionGeneration(
+                        registry.rooms.rooms,
+                        registry.zones.zones,
+                        registry.persons.persons,
+                        registry.sensors.sensors,
+                        registry.actuators.actuators,
+                    )
+                )
+                layer5_edits = ()
+        except StaleChangeSetBase as stale:
+            connection.send_error(message_id, "conflict", str(stale))
+            return
+        except StagingFailure as failure:
+            if failure.owner_layer is None:
+                connection.send_error(
+                    message_id, "invalid_format", "Candidate has no edit reference"
+                )
+            else:
+                connection.send_result(message_id, {"errors": [failure.as_error().as_dict()]})
+            return
+        snapshot = snapshot_suggestion_ha(_hass)
+        suggestions = compute_configuration_suggestions(generation, snapshot)
+        goals, staged = derive_goal_device_needs(
+            generation, layer5_edits, suggestions, snapshot, cast(str, message["room_id"])
+        )
+        connection.send_result(
+            message_id,
+            {
+                "composed_generation_id": (
+                    None if active is None else active.producers.manifest.composed_generation_id
+                ),
+                "room_id": message["room_id"],
+                "goals": goals,
+                "staged_reactions": staged,
+                "errors": [],
+            },
+        )
+
     def get_form_schema(_hass: object, connection: _Connection, message: _ListMessage) -> None:
         kind = message["object_kind"]
         if kind not in {
@@ -468,6 +545,16 @@ def register_object_websocket(hass: object, runtime: HAStartupRuntime) -> None:
                 voluptuous.Optional("show_dismissed", default=False): bool,
             }
         )(websocket_api.require_admin(websocket_api.async_response(list_suggestions))),
+    )
+    websocket_api.async_register_command(
+        hass,
+        websocket_api.websocket_command(
+            {
+                "type": "heima/v3/goals/list",
+                "room_id": str,
+                voluptuous.Optional("change_set"): dict,
+            }
+        )(websocket_api.require_admin(websocket_api.async_response(list_goals))),
     )
     for command, handler in (
         ("dismiss", dismiss_suggestion),

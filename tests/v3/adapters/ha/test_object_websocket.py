@@ -26,6 +26,7 @@ from custom_components.heima.v3.runtime.fusion_staging import (
 )
 from custom_components.heima.v3.runtime.layer6_recipient_staging import stage_layer6_recipients
 from custom_components.heima.v3.runtime.person_staging import Person
+from custom_components.heima.v3.runtime.staging_error import StagingFailure, StaleChangeSetBase
 from custom_components.heima.v3.runtime.successor_change_set import (
     decode_successor_change_set,
 )
@@ -256,6 +257,9 @@ def _commands(monkeypatch, stored_composition=None, active_composition=None, sto
     api = _WebsocketAPI()
     persistent_store = store or _MemoryStore()
 
+    async def consent_authority_person_ids():
+        return ()
+
     def import_module(name):
         if name == "homeassistant.components.websocket_api":
             return api
@@ -270,7 +274,9 @@ def _commands(monkeypatch, stored_composition=None, active_composition=None, sto
     object_websocket.register_object_websocket(
         hass,
         SimpleNamespace(
-            stored_composition=stored_composition, active_composition=active_composition
+            stored_composition=stored_composition,
+            active_composition=active_composition,
+            consent_authority_person_ids=consent_authority_person_ids,
         ),
     )
     assert set(api.commands) == {
@@ -280,6 +286,7 @@ def _commands(monkeypatch, stored_composition=None, active_composition=None, sto
         "heima/v3/forms/schema",
         "heima/v3/forms/template_prefill",
         "heima/v3/suggestions/list",
+        "heima/v3/goals/list",
         "heima/v3/suggestions/dismiss",
         "heima/v3/suggestions/restore",
     }
@@ -780,6 +787,145 @@ def test_active_suggestions_use_registered_actuator_endpoints(monkeypatch):
     asyncio.run(commands["heima/v3/suggestions/list"](hass, admin, {"id": 1}))
     keys = [item["key"]["source_id"] for item in admin.results[0][1]["suggestions"]]
     assert keys == ["light.other:ha_light_v1"]
+
+
+@pytest.mark.spec("CA4-229/S18")
+def test_goals_query_accepts_pending_room_and_returns_not_found(monkeypatch):
+    change_set = make_change_set()
+    room_edit = next(edit for edit in change_set["edits"] if edit["object_kind"] == "room")
+    room_edit["payload"]["ha_area_id"] = "kitchen"
+    snapshot = SuggestionHASnapshot(
+        (AreaSnapshot("kitchen", "Kitchen", None, frozenset()),),
+        (),
+        (),
+        (),
+        (EntitySnapshot("light.other", "light", None, None, None, None, "kitchen"),),
+        (),
+        (),
+    )
+    monkeypatch.setattr(object_websocket, "snapshot_suggestion_ha", lambda _hass: snapshot)
+    commands, hass = _commands(monkeypatch)
+    admin = _Connection()
+    asyncio.run(
+        commands["heima/v3/goals/list"](
+            hass, admin, {"id": 1, "room_id": "living", "change_set": change_set}
+        )
+    )
+    result = admin.results[0][1]
+    assert result["room_id"] == "living"
+    assert result["goals"][0]["needs"][0]["suggestion_keys"] == [
+        {"source": "actuator_entity", "source_id": "light.other:ha_light_v1"}
+    ]
+    assert result["errors"] == []
+    asyncio.run(
+        commands["heima/v3/goals/list"](
+            hass, admin, {"id": 2, "room_id": "unknown", "change_set": change_set}
+        )
+    )
+    assert admin.results[1][1]["goals"] is None
+    assert admin.results[1][1]["staged_reactions"] == []
+
+
+def test_goals_query_admin_readiness_and_decode_errors(monkeypatch):
+    commands, hass = _commands(monkeypatch, stored_composition=object())
+    denied = _Connection(admin=False)
+    commands["heima/v3/goals/list"](hass, denied, {"id": 1, "room_id": "x"})
+    assert denied.errors[0][1] == "unauthorized"
+    admin = _Connection()
+    asyncio.run(commands["heima/v3/goals/list"](hass, admin, {"id": 2, "room_id": "x"}))
+    assert admin.errors[0][1] == "not_ready"
+    commands, hass = _commands(monkeypatch)
+    admin = _Connection()
+    asyncio.run(
+        commands["heima/v3/goals/list"](hass, admin, {"id": 3, "room_id": "x", "change_set": {}})
+    )
+    assert admin.errors[0][1] == "invalid_format"
+    monkeypatch.setattr(
+        object_websocket,
+        "snapshot_suggestion_ha",
+        lambda _hass: SuggestionHASnapshot((), (), (), (), (), (), ()),
+    )
+    asyncio.run(commands["heima/v3/goals/list"](hass, admin, {"id": 4, "room_id": "x"}))
+    assert admin.results[0][1] == {
+        "composed_generation_id": None,
+        "room_id": "x",
+        "goals": None,
+        "staged_reactions": [],
+        "errors": [],
+    }
+
+
+def test_goals_query_reports_stale_base_and_bound_decode_failure(monkeypatch):
+    commands, hass = _commands(monkeypatch)
+    admin = _Connection()
+
+    def stale(_change_set):
+        raise StaleChangeSetBase()
+
+    monkeypatch.setattr(object_websocket, "decode_change_set", stale)
+    asyncio.run(
+        commands["heima/v3/goals/list"](
+            hass, admin, {"id": 1, "room_id": "living", "change_set": {}}
+        )
+    )
+    assert admin.errors[0][1] == "conflict"
+
+    def bound(_change_set):
+        raise StagingFailure("required", "/payload", "Missing field").bind(
+            "layer2", "room", "living"
+        )
+
+    monkeypatch.setattr(object_websocket, "decode_change_set", bound)
+    asyncio.run(
+        commands["heima/v3/goals/list"](
+            hass, admin, {"id": 2, "room_id": "living", "change_set": {}}
+        )
+    )
+    assert admin.results[0][1]["errors"][0] == {
+        "owner_layer": "layer2",
+        "object_kind": "room",
+        "object_id": "living",
+        "code": "required",
+        "field_path": "/payload",
+        "params": {},
+    }
+
+
+def test_device_suggestions_include_group_room(monkeypatch):
+    change_set = make_change_set()
+    room_edit = next(edit for edit in change_set["edits"] if edit["object_kind"] == "room")
+    room_edit["payload"]["ha_area_id"] = "kitchen"
+    decoded = object_websocket.decode_change_set(change_set)
+    generation = object_websocket.SuggestionGeneration(
+        decoded.definitions.rooms,
+        decoded.definitions.zones,
+        decoded.definitions.persons,
+        decoded.definitions.sensors,
+        decoded.definitions.actuators,
+    )
+    snapshot = SuggestionHASnapshot(
+        (
+            AreaSnapshot("kitchen", "Kitchen", None, frozenset()),
+            AreaSnapshot("other", "Other", None, frozenset()),
+        ),
+        (),
+        (),
+        (),
+        (EntitySnapshot("light.other", "light", None, None, None, None, "kitchen"),),
+        (),
+        (),
+    )
+    suggestions = object_websocket.compute_configuration_suggestions(generation, snapshot)
+    assert (
+        next(item for item in suggestions if item.key.source == "actuator_entity").as_dict()[
+            "room_id"
+        ]
+        == "living"
+    )
+    assert (
+        next(item for item in suggestions if item.key.source == "ha_area").as_dict()["room_id"]
+        is None
+    )
 
 
 def test_non_admin_rejects_before_runtime_and_unknown_kind_rejects(monkeypatch):

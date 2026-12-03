@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `c0beecbf`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `218f888c`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -49,32 +49,34 @@ HEAD changes.
   follows the last retry, and failed fallback retries every 30 min. Per-attempt
   recipients and reached ids, persisted-order retirement, memory commit and HA
   stop cancellation are implemented. Evidence: `testing/I8_N4B_MUTATION_LIMITS.md`.
+- ONB-1: CA4-229 backend goal needs, `goals/list` and suggestion Room groups;
+  S2, S14 and S18 covered. Evidence: `testing/ONB1_MUTATION_EVIDENCE.md`.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — I8 N4b-FIX, complete (2026-12-02)
+## Current slice — ONB-1, complete (2026-12-03)
 
-Base `3a7e038e`; planning `c0beecbf` (new CA4-229 planning commits do
-not change this slice). No pair means no after-commit outbox reads. Pair and
-retirement reads now filter ready rows; the storage read locates audit facts
-through `cycle_event_operations_v1` and the committing cycle. Retry state is
-removed when delivery is accepted, a record is retired or superseded, or the
-owner closes. Changed notification delivery, HA read closure, outbox port and
-SQLite read, plus their two test files. Full gate: 6,088 passed, one skipped;
-Ruff format/check, mypy (344 files), economy and diff check passed. CA4-224
-uncovered S1/S7 and CA4-228 uncovered S2/S3/S6/S9 concern kinds or producers
-outside this slice. Scoped mutmut on 61 changed-line mutants: 53 killed,
-8 equivalent survivors (three omitted `dict.pop` defaults with present keys,
-five SQL case changes). No open spec question. Untracked audit and avatar
-assets are unrelated. Next: start the next approved slice in a new session.
-Spec digest: L6 §7.1 rebuilds scheduler from the outbox at process start.
-L6 §7.5/CA4-228 retires an earlier ready same-item phase, with an uncommitted
-pair after all committed records; cancellation persists even if retirement
-fails. L0 §4.0 orders facts by `when`, then `(cycle_id, ordinal)`. A handed
-over callback checks `state.ready` before any endpoint call. L6 §7.4 item
-tags begin with `heima:` plus notification kind.
+Base `a9d5c935`; planning `218f888c` (one planning commit since
+`c0beecbf`, documentation only). Implemented the four CA4-229 backend
+points: translation pairs, pure goal needs, admin `goals/list`, and device
+suggestion `room_id`. Changed their runtime and HA adapter files, two test
+files, reconciliation and this context. Focused tests: 53 passed. Full gate:
+6,105 passed, one skipped; Ruff format/check, mypy (345 files), economy and
+diff check passed. CA4-229 S2, S14 and S18 covered; other scenarios remain
+for ONB-2, ONB-3 or the lab. Scoped mutmut generated 282 mutants: 227 killed;
+43 of 55 initial survivors killed by stronger tests, two removed with an
+unneeded edit-shape fallback, ten equivalent (see evidence). No open spec
+question. Untracked audit and avatar assets are unrelated. Next: start the
+next approved slice in a new session.
+Spec digest: L8 §6.5/§13 derives goal needs from registered descriptors,
+translation pairs, catalog rows and Room evidence; `goals/list` uses active
+plus pending adds. L8 §6.5 groups device suggestions by entity HA area, else
+device area. L2 §2.6.1 requires Room evidence for generated
+`occupancy.physical`; L4 §9.1 has one same-Room input. Routine's trigger
+`occupancy` reads that generated fact. `review_required` rows offer a purpose
+template for eligible unbound endpoints, including HA groups.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

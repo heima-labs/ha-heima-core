@@ -61,6 +61,7 @@ class ConfigurationSuggestion:
     question: str | None = None
     grouping_key: str | None = None
     suggested_location: dict[str, object] | None = None
+    room_id: str | None = None
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -75,6 +76,7 @@ class ConfigurationSuggestion:
             "question": self.question,
             "grouping_key": self.grouping_key,
             "suggested_location": self.suggested_location,
+            "room_id": self.room_id,
         }
 
 
@@ -148,6 +150,7 @@ def template_prefill(
                 "room_ids": None,
             }
         ),
+        room_id=room_id,
     )
 
 
@@ -324,6 +327,7 @@ def compute_configuration_suggestions(
                         "room_ids": None,
                     }
                 ),
+                room_id=room_id,
             )
         )
     return tuple(sorted(result, key=lambda item: (item.key.source, item.key.source_id)))

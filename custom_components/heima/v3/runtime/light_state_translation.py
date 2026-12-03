@@ -38,6 +38,13 @@ _POWER_OFF_ENTRIES = {
 }
 
 
+def core_translation_pairs(action_intent: str) -> frozenset[tuple[str, str]]:
+    """Return the channel and adapter pairs indexed by a core action intent."""
+    if action_intent == LIGHT_STATE_ACTION_INTENT:
+        return frozenset(("light", adapter_id) for adapter_id in _POWER_OFF_ENTRIES)
+    return frozenset()
+
+
 def _power_off_target(
     target_contract_id: str,
     targeted_facets: tuple[str, ...],
@@ -89,11 +96,7 @@ def translate_light_state(
     power: bool,
 ) -> LightStateTranslation:
     """Compile one semantic intent without accepting a caller-supplied HA command."""
-    if (
-        action_intent != LIGHT_STATE_ACTION_INTENT
-        or channel_kind != "light"
-        or actuation_adapter_id not in _POWER_OFF_ENTRIES
-    ):
+    if (channel_kind, actuation_adapter_id) not in core_translation_pairs(action_intent):
         raise StagingFailure(
             "unsupported",
             None,
