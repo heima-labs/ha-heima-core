@@ -743,6 +743,21 @@ Acceptance: a tester installs Heima from HACS on a clean HA, configures one room
 from the suggestions following the guide, sees health notifications on the phone, and downloads
 diagnostics; an update to a later beta build keeps the configuration.
 
+**Order and schedule (developer decision 2026-12-03).** B0 goes before the rest of I8: ONB comes
+before N3. Codex works one slice at a time in this worktree.
+- Week of 3–7 December: the developer decides item 5 (B-a), then Claude writes its process rule
+  and updates `CLAUDE.md`; Claude reviews N4b (`3a7e038e`, `6314fe6e`); deployment of I8 up to
+  N4b at home and lab check of N2, P-RESTART, N4a and N4b (authorization required); Codex ONB-1
+  (backend: goal device needs, `goals/list`, group `room_id`), then ONB-2 (forms:
+  `actuator_channel`, generated-producer fields, Sensor multiple selection).
+- Week of 8–12 December: Codex ONB-3 (panel: goals step, per-Room groups), then item 2
+  (diagnostics), then item 1 (packaging, after item 5); Claude reviews the slices, runs the
+  code-economy review before the release, and writes items 3 and 4.
+- 14–17 December: acceptance above on a clean HA, deployment of B0 at home, release to testers.
+- After the release the I8 order resumes: N3 (beta update), the `family_options` CA4, N5, N8,
+  I8 deployment and acceptance, then I8b and I9. The Codex prompt of each slice is written at its
+  start against the current HEAD; N3 is broken down into commits at its start (I8 item 5).
+
 ### I8b. Resident follow-up (after I8, decision 2026-12-01)
 
 `reaction.follow_up` (L5 §6.0 "Resident follow-up operational event", L0 §4.5.1, L6 §9.1):
