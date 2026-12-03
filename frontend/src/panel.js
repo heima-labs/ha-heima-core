@@ -268,8 +268,7 @@ class HeimaV3Panel extends LitElement {
 
   _skipGoals() {
     this._goalsSkipped = true;
-    this._setupStep = 'devices';
-    this._navigate('devices');
+    return this._loadSetupProgress();
   }
 
   async _loadGoals() {
@@ -764,10 +763,10 @@ class HeimaV3Panel extends LitElement {
         ${other.map(item => this._renderDeviceSuggestionCard(item, selectable(item)))}
         <button ?disabled=${!(actuatorBatch || sensorBatch)} @click=${() => actuatorBatch
           ? this._startSuggestionBatch(selected) : this._startSensorBatch(selected)}
-          >${this._t('accept_group', {count: selected.length})}</button></details>`
+          >${this._t('accept_group', {count: selected.length})}</button>
+        <button @click=${() => this._dismissAllSuggestions(other)}
+          >${this._t('dismiss_all')}</button></details>`
         : other.map(item => this._renderDeviceSuggestionCard(item))}
-      <button @click=${() => this._dismissAllSuggestions(group.items)}
-        >${this._t('dismiss_all')}</button>
     </article>`;
   }
 
@@ -1153,7 +1152,9 @@ class HeimaV3Panel extends LitElement {
     return offers.length ? html`<section class="suggestions"><h3>${this._t('goal_needs')}</h3>
       ${offers.map(item => html`<div class="suggestion"><strong>${this._suggestionTitle(item)}</strong>
         <p>${this._suggestionSummary(item)}</p><button
-        @click=${() => this._chooseGoalNeedSuggestion(item)}>${this._t('accept_suggestion')}</button>
+        ?disabled=${this._isSuggestionStaged(item)}
+        @click=${() => this._chooseGoalNeedSuggestion(item)}>${this._t(this._isSuggestionStaged(item)
+          ? 'suggestion_staged' : 'accept_suggestion')}</button>
       </div>`)}</section>` : '';
   }
 

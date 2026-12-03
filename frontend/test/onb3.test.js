@@ -15,6 +15,13 @@ function markup(value) {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 }
 
+function templateValues(value, prefix) {
+  if (Array.isArray(value)) return value.flatMap(item => templateValues(item, prefix));
+  if (!value?.strings || !value?.values) return [];
+  return value.values.flatMap((item, i) => [
+    ...(value.strings[i].includes(prefix) ? [item] : []), ...templateValues(item, prefix)]);
+}
+
 function panel(section = 'devices') {
   const instance = Object.create(globalThis.HeimaPanel.prototype);
   instance.hass = {locale: {language: 'en'}, callWS: async () => ({errors: []})};
@@ -85,18 +92,30 @@ test('CA4-229/S12: sibling has no checkbox and appears on registered device', ()
   assert.doesNotMatch(markup(instance._renderSuggestions('devices')), /aria-label=Select suggestion/);
 });
 
-test('CA4-229/S13: Dismiss all sends each key with a distinct operation id', async () => {
+test('CA4-229/S13: Room Dismiss all targets only other cards inside details', async () => {
   const instance = panel();
+  const [open, first, second] = ['light.open', 'light.one', 'light.two'].map(id => suggestion(id));
+  instance._suggestions = [open, first, second];
+  instance._edits = [{object_kind: 'reaction', operation: 'add', object_id: 'routine',
+    payload: {subject: {scope: 'room', room_id: 'cucina'}}}];
+  instance._goalsByRoom = {cucina: {staged_reactions: [{reaction_id: 'routine', needs: [{
+    suggestion_keys: [open.key]}]}]}};
   const calls = [];
   instance.hass.callWS = async request => { calls.push(request); return {}; };
   let reloads = 0;
   instance._loadObjects = async () => { reloads += 1; };
-  await instance._dismissAllSuggestions([suggestion('light.one'), suggestion('light.two')]);
+  const view = instance._renderSuggestions('devices');
+  assert.match(markup(view), /<details>[\s\S]*Dismiss all[\s\S]*<\/details>/);
+  const [dismissAll] = templateValues(view, '@click=').filter(value =>
+    typeof value === 'function' && value.toString().includes('_dismissAllSuggestions'));
+  assert.ok(dismissAll);
+  await dismissAll();
   assert.deepEqual(calls.map(call => call.key.source_id), ['light.one', 'light.two']);
   assert.equal(new Set(calls.map(call => call.operation_id)).size, 2);
   assert.equal(reloads, 1);
-  instance._suggestions = [suggestion('light.new')];
-  assert.match(markup(instance._renderSuggestions('devices')), /Other devices in this room \(1\)/);
+  const device = {...suggestion('sensor.sibling', 'device_sibling'), device_id: 'device-1'};
+  assert.doesNotMatch(markup(instance._renderDeviceSuggestionGroup(
+    {key: 'device:device-1', items: [device]})), /Dismiss all/);
 });
 
 test('CA4-229/S15: no-room sensor has no batch checkbox or open card', () => {
@@ -110,15 +129,47 @@ test('CA4-229/S15: no-room sensor has no batch checkbox or open card', () => {
   assert.equal((view.match(/aria-label=Select suggestion/g) || []).length, 1);
 });
 
-test('CA4-229/S17: Skip is per panel visit', () => {
+test('CA4-229/S17: Skip derives next step from configured objects for this visit', async () => {
   const instance = panel('automations');
-  instance._setupStep = 'automations';
+  const objects = {room: [{object_id: 'cucina'}], sensor: [], actuator: [],
+    fusion_rule: [], person: [], reaction: []};
+  instance.hass.callWS = async request => ({objects: objects[request.object_kind]});
   instance._setupActive = true;
-  instance._skipGoals();
+  instance._goalsSkipped = false;
+  instance._navigate = section => { instance._address.section = section; };
+  await instance._loadSetupProgress();
+  assert.equal(instance._setupStep, 'automations');
+  await instance._skipGoals();
   assert.equal(instance._setupStep, 'devices');
   assert.equal(instance._goalsSkipped, true);
-  const next = panel('automations');
-  assert.equal(next._goalsSkipped, undefined);
+  assert.equal(instance._address.section, 'devices');
+  instance._goalsSkipped = false;
+  await instance._loadSetupProgress();
+  assert.equal(instance._setupStep, 'automations');
+  const withSensor = panel('automations');
+  objects.sensor = [{object_id: 'temperature'}];
+  withSensor.hass.callWS = async request => ({objects: objects[request.object_kind]});
+  withSensor._goalsSkipped = false;
+  withSensor._setupActive = true;
+  withSensor._navigate = section => { withSensor._address.section = section; };
+  await withSensor._loadSetupProgress();
+  assert.equal(withSensor._setupStep, 'automations');
+  await withSensor._skipGoals();
+  assert.equal(withSensor._setupStep, 'people');
+  assert.equal(withSensor._address.section, 'people');
+});
+
+test('CA4-229/S1: staged goal need shows disabled staged button', () => {
+  const instance = panel('automations');
+  const item = suggestion('light.one');
+  instance._draft = {kind: 'reaction', payload: {subject: {scope: 'room', room_id: 'cucina'}}};
+  instance._draftNeeds = [{suggestion_keys: [item.key]}];
+  instance._suggestions = [item];
+  instance._edits = [{object_kind: 'actuator', object_id: item.definition.actuator_id,
+    payload: item.definition}];
+  const view = instance._renderGoalNeedCards();
+  assert.ok(markup(view).includes(instance._t('suggestion_staged')));
+  assert.deepEqual(templateValues(view, '?disabled='), [true]);
 });
 
 test('CA4-229/S1: goal choice sets Room subject before the second needs query', async () => {

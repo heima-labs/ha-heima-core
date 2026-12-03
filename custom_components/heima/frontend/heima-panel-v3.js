@@ -2424,7 +2424,7 @@ function Jt(n, e, t, i) {
 }
 
 // frontend/src/panel.js
-var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:dcde7631ec415f68".slice(16), Zt = {
+var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:40c2dee0a02466f7".slice(16), Zt = {
   en: {
     yes_no_default: "Boolean",
     text_default: "Text",
@@ -2571,7 +2571,7 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:dcde7631ec415f68".slice(16), 
     this._setupStep && (this._setupActive = !0, this._navigate(this._setupStep));
   }
   _skipGoals() {
-    this._goalsSkipped = !0, this._setupStep = "devices", this._navigate("devices");
+    return this._goalsSkipped = !0, this._loadSetupProgress();
   }
   async _loadGoals() {
     if (!this.hass || !this._session?.roles?.includes("administrator") || !["automations", "devices"].includes(this._address.section) || this._baseGeneration === void 0) return;
@@ -2984,9 +2984,9 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:dcde7631ec415f68".slice(16), 
     )}</summary>
         ${c.map((h) => this._renderDeviceSuggestionCard(h, a(h)))}
         <button ?disabled=${!(u || d)} @click=${() => u ? this._startSuggestionBatch(_) : this._startSensorBatch(_)}
-          >${this._t("accept_group", { count: _.length })}</button></details>` : c.map((h) => this._renderDeviceSuggestionCard(h))}
-      <button @click=${() => this._dismissAllSuggestions(e.items)}
-        >${this._t("dismiss_all")}</button>
+          >${this._t("accept_group", { count: _.length })}</button>
+        <button @click=${() => this._dismissAllSuggestions(c)}
+          >${this._t("dismiss_all")}</button></details>` : c.map((h) => this._renderDeviceSuggestionCard(h))}
     </article>`;
   }
   _answerSuggestionQuestion(e) {
@@ -3319,7 +3319,8 @@ var $i = { en: se, it: pt }, Ke = "HEIMA_BUNDLE_ID:dcde7631ec415f68".slice(16), 
     return t.length ? l`<section class="suggestions"><h3>${this._t("goal_needs")}</h3>
       ${t.map((i) => l`<div class="suggestion"><strong>${this._suggestionTitle(i)}</strong>
         <p>${this._suggestionSummary(i)}</p><button
-        @click=${() => this._chooseGoalNeedSuggestion(i)}>${this._t("accept_suggestion")}</button>
+        ?disabled=${this._isSuggestionStaged(i)}
+        @click=${() => this._chooseGoalNeedSuggestion(i)}>${this._t(this._isSuggestionStaged(i) ? "suggestion_staged" : "accept_suggestion")}</button>
       </div>`)}</section>` : "";
   }
   _chooseDeviceTemplate(e, t = null) {

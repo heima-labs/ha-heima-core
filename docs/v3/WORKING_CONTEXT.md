@@ -76,21 +76,22 @@ HEAD changes.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — ONB-3, complete (2026-12-03)
+## Current slice — ONB-3-fix, complete (2026-12-03)
 
-Base `7e4e1601`; planning `a55be2fb`. Changed setup, panel, suggestions,
-en/it locales, Node and Python tests, bundle, build record and CA4 handoff.
-`npm test`: 177 passed; `npm run build`: passed. Full gate: 6,115 passed,
-one skipped; Ruff format/check, mypy (345 files), economy and diff check
-passed. CA4 coverage is informational; Node scenarios are not counted.
-Mutmut does not apply: no production Python lines (C-08). No open spec
+Base `d4fa1475`; planning `a55be2fb`. Changed `panel.js`, `onb3.test.js`,
+bundle and build record. Room/no-room "Dismiss all" is inside Other devices
+and targets only non-dismissed other keys; device groups have none. Skip
+derives the next step from configured objects. Staged need cards are disabled.
+Focused Node: 11 passed; `npm test`: 178 passed; `npm run build`: passed.
+Full gate: 6,115 passed, one skipped; Ruff, mypy (345 files), economy and
+diff check passed. CA4 coverage informational; Node scenarios not counted.
+Mutmut inapplicable under C-08: no production Python lines. No open spec
 question. Unrelated untracked audit and avatar assets untouched. Next:
-review ONB-3 in a new session with `v3-slice-start`; no deployment.
-Spec digest: L8 §11 puts goals after house; a Reaction passes the step,
-while Skip lasts one visit. L8 §6.5/§13 lists Room goals in order and stages
-their Reaction needs; device suggestions group by `room_id`, with null in
-"No room" and per-key dismissal. Sensor batch needs a Room; sibling items
-are never batch selected. Registered devices cross-list the same key.
+review ONB-3-fix in a new session with `v3-slice-start`; no deployment.
+Spec digest: L8 §6.5 Room group's closed Other list owns "Dismiss all";
+each listed suggestion keeps its own key. L8 §11 Skip lasts one visit and
+progress follows configured objects. Staged need offers stay visible but
+cannot be accepted again. Device cross-listing keeps the same key.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 
