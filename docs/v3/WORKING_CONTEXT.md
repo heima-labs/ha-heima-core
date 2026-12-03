@@ -58,30 +58,33 @@ HEAD changes.
   panel offers subject/intent-filtered Actuator channels and creation flows
   for member Actuators and trigger evidence Sensors. CA4-231 S1–S7 and
   CA4-229 S3/S4/S8 have Python or Node tests; lab rendering remains pending.
+- ONB-2a-fix: device return is bound to the draft opened by the flow; offers
+  read the current Reaction, unrelated navigation and drafts clear the flow,
+  member show-all uses every paired picker, and need text waits for the current
+  reply. Node regressions cover the confirmed defects.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — ONB-2a, complete (2026-12-03)
+## Current slice — ONB-2a-fix, complete (2026-12-03)
 
-Base `0a534468`; planning `a55be2fb`. Changed descriptor projection, panel
-forms and rendering, en/it locales, websocket and Node tests, built bundle,
-reconciliation and this context. Focused Python: 45 passed; Node: 148 passed;
-bundle built. Full gate: 6,114 passed, one skipped; Ruff format/check, mypy
-(345 files), economy and diff check passed. CA4-231 S1 is marked in pytest;
-S2–S7 and CA4-229 S3/S4/S8 are Node tests (coverage checker informational).
-Scoped mutmut: 22 killed; eight survivors change existing projection keys
-outside this slice's lines. Lab rendering remains pending. No open spec
-question. Untracked audit and avatar assets are unrelated. Next: ONB-2b in a
-new session with `v3-slice-start`; no deployment.
-Spec digest: L8 §13 derives `member_channel_pairs` from the core translation
-table. L8 §6.6 filters member channels by Reaction subject and intent, using
-active definitions plus pending add/replace minus remove; saved values stay
-shown. Member creation returns to the Reaction and chooses the first matching
-new channel. A Room trigger's generated-producer need comes from `goals/list`
-with the pending Reaction edit; a staged occupancy evidence Sensor refreshes
-that need. Staging remains authority; the panel filter is presentation only.
+Base `cf3a4b20`; planning `a55be2fb`. Changed `frontend/src/forms.js`,
+`frontend/src/panel.js`, their Node tests, and rebuilt bundle and build record.
+Regression tests failed on the base for D1–D3; `npm test`: 155 passed;
+`npm run build`: passed. Full gate: 6,114 passed, one skipped; Ruff
+format/check, mypy (345 files), economy and diff check passed. CA4 coverage
+is informational because panel scenarios are Node tests. Mutmut does not
+apply: no Python line changes (C-08). No open spec question. Lab rendering
+remains pending. Unrelated untracked audit and avatar assets remain untouched.
+Next: ONB-2b in a new session with `v3-slice-start`; no deployment.
+Spec digest: L8 §6.6 offers member channels from subject Rooms and intent
+pairs. Creation opens a marked Actuator draft and chooses its first matching
+new channel; only that draft returns to its Reaction. Show-all uses every
+paired channel template's picker, while default template buttons require a
+question. A Room generated-producer field creates an evidence Sensor add;
+its `where` follows the Reaction subject only in that flow. Staging remains
+authority; panel filtering is presentation only.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

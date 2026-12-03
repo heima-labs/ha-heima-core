@@ -186,8 +186,21 @@ export function memberChannelOffers(member, subject, descriptor, suggestions, te
     suggestions: suggestions.filter(item => item.key?.source === 'actuator_entity' &&
       rooms.has(item.room_id) && allowed(item.template_id) &&
       !suggestionStaged(item, edits)),
-    templates: (templates || []).filter(template => allowed(template.template_id) && template.question),
+    templates: memberPickerTemplates(member, descriptor, templates).filter(template => template.question),
   };
+}
+
+export function memberPickerTemplates(member, descriptor, templates) {
+  const adapters = new Set((descriptor?.member_channel_pairs?.[member.action_intent] || [])
+    .map(pair => pair.actuation_adapter_id));
+  return (templates || []).filter(template => template.template_id?.startsWith('layer2.channel.') &&
+    adapters.has(template.template_id.slice('layer2.channel.'.length)));
+}
+
+export function memberPickerTemplateFor(member, descriptor, templates, entityId, deviceClass) {
+  return memberPickerTemplates(member, descriptor, templates).find(({picker = {}}) =>
+    (!picker.domains?.length || picker.domains.includes(entityId.split('.')[0])) &&
+    (!picker.device_classes?.length || picker.device_classes.includes(deviceClass)));
 }
 
 export function firstMemberChannel(payload, pairs) {

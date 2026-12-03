@@ -104,6 +104,7 @@ test('CA4-229/S3: draft need query includes pending Reaction and ignores stale r
   release({goals: [], errors: [], staged_reactions: [{reaction_id: '', needs: [
     {kind: 'generated_producer', met: true}]}]});
   await pending;
+  await panel._loadDraftNeed();
   assert.equal(panel._draftNeed, null);
 });
 
@@ -148,6 +149,8 @@ test('CA4-229/S3: evidence template prefill uses the trigger Room', async () => 
     {template_id: 'layer2.occupancy_evidence', picker: {domains: ['binary_sensor']}}]};
   panel._deviceFlow = {consumer, kind: 'sensor', path: '/canonical_descriptor_configuration/trigger'};
   panel._startDraft('sensor');
+  panel._draft.deviceFlow = true;
+  panel._deviceFlow = {consumer, kind: 'sensor', path: '/canonical_descriptor_configuration/trigger'};
   panel._chooseTemplate('layer2.occupancy_evidence');
   panel.hass = {callWS: async () => ({object_kind: 'sensor', template_id: 'layer2.occupancy_evidence',
     definition: {sensor_id: 'studio_motion', fact_type: 'occupancy.evidence.motion.studio_motion',
@@ -156,6 +159,129 @@ test('CA4-229/S3: evidence template prefill uses the trigger Room', async () => 
   assert.equal(panel._draft.payload.where.room_id, 'cucina');
   assert.equal(panel._draft.payload.sensor_id, 'cucina_motion');
   assert.deepEqual(panel._draft.requiredDecisions, []);
+});
+
+const devicePath = '/canonical_descriptor_configuration/bundle/0';
+const devicePairs = [{channel_kind: 'light', actuation_adapter_id: 'ha_light_v1'}];
+function devicePanel() {
+  const panel = panelWith({reaction_id: 'reaction', display_name: 'Before',
+    subject: {scope: 'room', room_id: 'cucina'},
+    canonical_descriptor_configuration: {bundle: [{actuator_id: '', controlled_channel: '',
+      action_intent: 'light_state'}]}});
+  panel._draft.kind = 'reaction';
+  panel._draft.descriptor = {member_channel_pairs: {light_state: devicePairs}};
+  panel._formSchemas.actuator = {object_kind: 'actuator', fields: []};
+  panel._baseGeneration = 'generation';
+  panel._validateSerial = 0;
+  panel._needSerial = 0;
+  panel.requestUpdate = () => {};
+  panel._revealDraft = () => {};
+  panel.hass = {callWS: async request => request.type === 'config/entity_registry/list' ? []
+    : {errors: []}};
+  return panel;
+}
+
+test('ONB-2a-fix: device return keeps edits made after offers opened', async () => {
+  const panel = devicePanel();
+  await panel._startDeviceFlow(devicePath, 'actuator', devicePairs);
+  panel._setDraftPayload('/display_name', {...panel._draft.payload, display_name: 'After'});
+  panel._chooseDeviceSuggestion({object_kind: 'actuator',
+    key: {source: 'actuator_entity', source_id: 'light.new'},
+    definition: {actuator_id: 'new', channels: [{channel_kind: 'light',
+      actuation_adapter_id: 'ha_light_v1', controlled_channel: 'power'}]}});
+  panel._draft.confirmedDecisions = ['/hold_duration'];
+  await panel._stageDraft();
+  assert.equal(panel._draft.payload.display_name, 'After');
+  assert.equal(panel._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, 'new');
+});
+
+test('ONB-2a-fix: unrelated Actuator draft never returns to Reaction', async () => {
+  const panel = devicePanel();
+  panel._deviceFlow = {path: devicePath, kind: 'actuator', pairs: devicePairs, showAll: false};
+  panel._finishDeviceFlow = () => { throw Error('unrelated device returned'); };
+  panel._startDraft('actuator');
+  panel._draft.payload = {actuator_id: 'other', channels: []};
+  await panel._stageDraft();
+  assert.equal(panel._draft, null);
+  assert.equal(panel._deviceFlow, null);
+});
+
+test('ONB-2a-fix: navigation clears offers', () => {
+  const panel = devicePanel();
+  panel._deviceFlow = {path: devicePath, kind: 'actuator'};
+  globalThis.window.history = {pushState: () => {}};
+  panel._navigate('devices');
+  assert.equal(panel._deviceFlow, null);
+});
+
+test('ONB-2a-fix: standalone Sensor prefill retains its Location', async () => {
+  const panel = devicePanel();
+  panel._formSchemas.sensor = {object_kind: 'sensor', fields: []};
+  panel._deviceFlow = {consumer: panel._draft, kind: 'sensor', path: '/trigger'};
+  panel._startDraft('sensor');
+  panel._chooseTemplate('layer2.occupancy_evidence');
+  panel.hass.callWS = async () => ({definition: {sensor_id: 'studio_motion',
+    where: {scope: 'room', room_id: 'studio'}}, required_decisions: ['/where']});
+  await panel._prefillTemplateEntity('binary_sensor.motion');
+  assert.equal(panel._draft.payload.where.room_id, 'studio');
+});
+
+test('ONB-2a-fix: show all matches light and switch rows for a paired member', () => {
+  const panel = devicePanel();
+  panel._draft.descriptor.member_channel_pairs.light_state.push(
+    {channel_kind: 'light', actuation_adapter_id: 'ha_switch_v1'});
+  panel._formSchemas.actuator.templates = [
+    {template_id: 'layer2.channel.ha_light_v1', picker: {domains: ['light']}},
+    {template_id: 'layer2.channel.ha_switch_v1', question: 'switch.question',
+      picker: {domains: ['switch']}},
+  ];
+  panel._deviceFlow = {path: devicePath, kind: 'actuator', showAll: true};
+  panel._deviceEntities = [{entity_id: 'light.lamp'}, {entity_id: 'switch.relay'}];
+  panel._suggestions = [];
+  assert.equal(panel._deviceTemplateFor(panel._deviceEntities[0]).template_id,
+    'layer2.channel.ha_light_v1');
+  assert.equal(panel._deviceTemplateFor(panel._deviceEntities[1]).template_id,
+    'layer2.channel.ha_switch_v1');
+  assert.deepEqual(panel._deviceTemplates().map(item => item.template_id),
+    ['layer2.channel.ha_switch_v1']);
+  const rendered = panel._renderDeviceOffers();
+  assert.ok(templates(rendered).some(item => item.values.includes('light.lamp')));
+  assert.ok(templates(rendered).some(item => item.values.includes('switch.relay')));
+});
+
+test('ONB-2a-fix: Cancel closes offers draft and restores device consumer', () => {
+  const panel = devicePanel();
+  const consumer = panel._draft;
+  panel._deviceFlow = {path: devicePath, kind: 'actuator', pairs: devicePairs, showAll: false};
+  panel._validationUnavailable = true;
+  panel._validateSerial = 7;
+  panel._cancelDraft();
+  assert.equal(panel._draft, null);
+  assert.equal(panel._deviceFlow, null);
+  assert.equal(panel._validationUnavailable, false);
+  assert.equal(panel._validateSerial, 8);
+  panel._deviceFlow = {consumer, path: devicePath, kind: 'actuator', pairs: devicePairs};
+  panel._draft = {kind: 'actuator', deviceFlow: true, payload: {actuator_id: 'new'}};
+  panel._cancelDraft();
+  assert.equal(panel._draft, consumer);
+  assert.equal(panel._deviceFlow, null);
+});
+
+test('ONB-2a-fix: draft need stays visible until current reply', async () => {
+  const panel = devicePanel();
+  const oldNeed = {kind: 'generated_producer', met: false};
+  panel._draftNeed = oldNeed;
+  let release;
+  panel.hass.callWS = () => new Promise(resolve => { release = resolve; });
+  const pending = panel._loadDraftNeed();
+  assert.equal(panel._draftNeed, oldNeed);
+  release({errors: [], goals: [], staged_reactions: []});
+  await pending;
+  assert.equal(panel._draftNeed, null);
+  panel._draft = {kind: 'actuator', payload: {actuator_id: 'other'}};
+  panel._draftNeed = oldNeed;
+  await panel._loadDraftNeed();
+  assert.equal(panel._draftNeed, null);
 });
 
 function stagedActuatorPanel() {

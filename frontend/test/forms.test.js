@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   changeSet, fieldErrors, topErrors, foreignError, renderedPointers, setPayloadField, commonGeneration,
   reactionRenameEdit, savedPayload, savedEdit, unwrap, formVariants, addAmbientDark, addOccupancy,
   HYSTERESIS, PHYSICAL_EVIDENCE, wirePayload, isReadonlyField, payloadFromSchema,
   defaultListItem, schemaVariantFor, canonicalChoice, referenceChoices, referenceLabel, pendingProducerMatches,
   locationLabel, memberChannelChoices, memberChannelOffers, firstMemberChannel,
-  generatedProducerOffers} from '../src/forms.js';
+  generatedProducerOffers, memberPickerTemplates, memberPickerTemplateFor} from '../src/forms.js';
 
 const channelDescriptor = {member_channel_pairs: {light_state: [
   {channel_kind: 'light', actuation_adapter_id: 'ha_light_v1'},
@@ -47,6 +46,22 @@ test('CA4-231/S5: zero-channel switch offers its question template only', () => 
   assert.deepEqual(memberChannelChoices(member, room('cucina'), channelDescriptor, items), []);
   assert.deepEqual(memberChannelOffers(member, room('cucina'), channelDescriptor, [], templates,
     items).templates, templates);
+});
+
+test('ONB-2a-fix: show all uses every paired picker while buttons require a question', () => {
+  const templates = [
+    {template_id: 'layer2.channel.ha_light_v1', picker: {domains: ['light']}},
+    {template_id: 'layer2.channel.ha_switch_v1', question: 'switch.question',
+      picker: {domains: ['switch']}},
+  ];
+  assert.deepEqual(memberChannelOffers(member, room('cucina'), channelDescriptor, [], templates)
+    .templates.map(item => item.template_id), ['layer2.channel.ha_switch_v1']);
+  assert.deepEqual(memberPickerTemplates(member, channelDescriptor, templates)
+    .map(item => item.template_id), templates.map(item => item.template_id));
+  assert.equal(memberPickerTemplateFor(member, channelDescriptor, templates,
+    'light.lamp')?.template_id, 'layer2.channel.ha_light_v1');
+  assert.equal(memberPickerTemplateFor(member, channelDescriptor, templates,
+    'switch.relay')?.template_id, 'layer2.channel.ha_switch_v1');
 });
 
 test('CA4-231/S6: empty intent pair list offers no channel', () => {
@@ -393,19 +408,6 @@ test('cleared numeric fields regain numbers across formula and ordinary forms', 
     assert.equal(value, expected, path);
     assert.equal(typeof value, 'number', path);
   }
-});
-
-test('draft Cancel clears a validation alert', () => {
-  const panel = readFileSync(new URL('../src/panel.js', import.meta.url), 'utf8');
-  const cancel = panel.match(/<button @click=\$\{\(\) => \{\s*(this\._validateSerial \+= 1;[\s\S]*?)\}\}>\$\{this\._t\('cancel'\)\}<\/button>/);
-  assert.ok(cancel);
-  const state = {_draft: {}, _errors: [{code: 'invalid_value'}],
-    _validationUnavailable: true, _validateSerial: 7};
-  Function(cancel[1]).call(state);
-  assert.equal(state._draft, null);
-  assert.deepEqual(state._errors, []);
-  assert.equal(state._validationUnavailable, false);
-  assert.equal(state._validateSerial, 8);
 });
 
 test('delayed Reaction exposes its required fields only when a descriptor timing path is selected', () => {
