@@ -517,6 +517,5 @@
   "sensor_batch_title": "Add selected sensors",
   "sensor_batch.environmental": "Environmental sensors",
   "sensor_batch.evidence": "Occupancy evidence sensors",
-  "sensor_batch.kind": "Evidence kind",
-  "sensor_batch_missing": "Choose and confirm every required sensor decision."
+  "sensor_batch.kind": "Evidence kind"
 }

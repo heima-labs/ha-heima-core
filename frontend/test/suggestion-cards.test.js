@@ -21,6 +21,33 @@ function templateValues(value, found = []) {
   return found;
 }
 
+function templates(value, found = []) {
+  if (Array.isArray(value)) value.forEach(item => templates(item, found));
+  else if (value?.strings && value?.values) {
+    found.push(value);
+    value.values.forEach(item => templates(item, found));
+  }
+  return found;
+}
+
+function evidenceBatch() {
+  const where = {scope: 'room', room_id: 'cucina'};
+  const {panel} = card('discovery_entity', {}, {kind: 'sensor', section: 'devices'});
+  const suggestions = ['one', 'two'].map(id => ({key: {source: 'discovery_entity', source_id: id},
+    object_kind: 'sensor', template_id: 'layer2.occupancy_evidence', suggested_location: where,
+    required_decisions: ['/where', '/fact_type', '/physical_evidence_admission'],
+    definition: {sensor_id: `cucina_motion_${id}`, fact_type: 'occupancy.evidence.motion.placeholder',
+      correlation_group: 'sensor:placeholder', where, binding: {entity_id: `binary_sensor.${id}`}}}));
+  panel._formSchemas = {sensor: {fields: [
+    {field_path: '/physical_evidence_admission', widget: 'choice', choices: ['immediate', 'corroborating']},
+    {field_path: '/physical_evidence_vacancy', widget: 'choice', choices: ['required', 'sufficient']},
+  ]}};
+  panel._revealDraft = () => {};
+  panel._baseGeneration = 'generation';
+  panel._startSensorBatch(suggestions);
+  return panel;
+}
+
 function card(source, definition, options = {}) {
   const panel = Object.create(globalThis.HeimaPanel.prototype);
   panel._items = {room: [
@@ -135,4 +162,94 @@ test('ONB-2b CA4-229/S12: mixed Sensor batch has two sections and sibling has no
   assert.deepEqual(panel._draft.sensorBatch.map(section => section.kind), ['environmental', 'evidence']);
   assert.match(textOf(panel._renderSensorBatch()), /Environmental sensors/);
   assert.match(textOf(panel._renderSensorBatch()), /Occupancy evidence sensors/);
+});
+
+test('ONB-2b-fix CA4-229/S11: edited kind derives the row id and empty kind is required', async () => {
+  const panel = evidenceBatch();
+  const section = panel._draft.sensorBatch[0];
+  section.confirmed = true;
+  section.rows[0].confirmed = ['/fact_type'];
+  section.rows.forEach(row => { row.payload.physical_evidence_admission = 'immediate'; });
+  panel._setSensorBatchKind(0, 1, '');
+  let calls = 0;
+  panel.hass.callWS = async () => { calls += 1; return {errors: []}; };
+  await panel._stageSensorBatch();
+  assert.equal(calls, 0);
+  assert.deepEqual(panel._errors.map(error => [error.object_id, error.field_path, error.code]),
+    [['cucina_motion_2', '/fact_type', 'required']]);
+  panel._setSensorBatchKind(0, 1, 'presence');
+  await panel._stageSensorBatch();
+  assert.deepEqual(panel._edits.map(edit => [edit.object_id, edit.payload.fact_type]), [
+    ['cucina_motion', 'occupancy.evidence.motion.cucina_motion'],
+    ['cucina_presence', 'occupancy.evidence.presence.cucina_presence'],
+  ]);
+});
+
+test('ONB-2b-fix CA4-229/S11: row vacancy staging error sits at row two field', async () => {
+  const panel = evidenceBatch();
+  const section = panel._draft.sensorBatch[0];
+  section.confirmed = true;
+  section.rows.forEach(row => {
+    row.confirmed = ['/fact_type'];
+    row.payload.physical_evidence_admission = 'immediate';
+  });
+  panel.hass.callWS = async ({edit}) => ({errors: edit.object_id === 'cucina_motion_2'
+    ? [{object_kind: 'sensor', object_id: edit.object_id,
+      field_path: '/physical_evidence_vacancy', code: 'required', params: {}}] : []});
+  await panel._stageSensorBatch();
+  assert.equal(panel._edits.length, 0);
+  const rows = templates(panel._renderSensorBatch()).filter(item => item.strings.join('').includes('sensor-batch-row'));
+  assert.equal(rows.length, 2);
+  const vacancyLabels = rows.map(row => templates(row).find(item =>
+    item.strings.join('').includes('<label>') &&
+    item.values.includes(panel._t('field.physical_evidence_vacancy'))));
+  assert.doesNotMatch(textOf(vacancyLabels[0]), /This value is required/);
+  assert.match(textOf(vacancyLabels[1]), /This value is required/);
+  const errorSlot = vacancyLabels[1].values.findIndex(value =>
+    textOf(value).includes('This value is required'));
+  assert.match(vacancyLabels[1].strings[errorSlot], /<\/select>$/);
+  assert.match(vacancyLabels[1].strings[errorSlot + 1], /^<\/label>/);
+  assert.equal(templates(rows[1]).filter(item => item.strings.join('').includes('field-error')).length, 1);
+});
+
+test('ONB-2b-fix CA4-229/S11: null-path staging error sits at row top', async () => {
+  const panel = evidenceBatch();
+  const section = panel._draft.sensorBatch[0];
+  section.confirmed = true;
+  section.rows.forEach(row => {
+    row.confirmed = ['/fact_type'];
+    row.payload.physical_evidence_admission = 'immediate';
+  });
+  panel.hass.callWS = async ({edit}) => ({errors: edit.object_id === 'cucina_motion_2'
+    ? [{object_kind: 'sensor', object_id: edit.object_id, field_path: null,
+      code: 'required', params: {}}] : []});
+  await panel._stageSensorBatch();
+  const rows = templates(panel._renderSensorBatch()).filter(item => item.strings.join('').includes('sensor-batch-row'));
+  assert.equal(rows.length, 2);
+  assert.doesNotMatch(textOf(rows[0]), /This value is required/);
+  assert.match(textOf(rows[1]), /This value is required/);
+});
+
+test('ONB-2b-fix CA4-229/S11: changed section Room meets its decision', async () => {
+  const panel = evidenceBatch();
+  panel._setSensorBatchWhere(0, {scope: 'room', room_id: 'soggiorno'});
+  panel._draft.sensorBatch[0].rows.forEach(row => {
+    row.confirmed = ['/fact_type'];
+    row.payload.physical_evidence_admission = 'immediate';
+  });
+  panel.hass.callWS = async () => ({errors: []});
+  await panel._stageSensorBatch();
+  assert.deepEqual(panel._edits.map(edit => edit.object_id), ['soggiorno_motion', 'soggiorno_motion_2']);
+});
+
+test('ONB-2b-fix CA4-229/S11: batch choices follow Sensor schema', () => {
+  const panel = evidenceBatch();
+  panel._formSchemas.sensor.fields[0].choices = ['corroborating'];
+  panel._formSchemas.sensor.fields[1].choices = ['sufficient'];
+  const values = templates(panel._renderSensorBatch()).filter(item =>
+    item.strings.join('').includes('<option value=')).map(item => item.values[0]);
+  assert.ok(values.includes('corroborating'));
+  assert.ok(values.includes('sufficient'));
+  assert.equal(values.includes('immediate'), false);
+  assert.equal(values.includes('required'), false);
 });

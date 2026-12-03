@@ -65,28 +65,30 @@ HEAD changes.
 - ONB-2b: Sensor Room groups offer environmental and evidence multiple selection;
   producer choices use pending remove/replace composition; generated-producer
   needs are bound to the Reaction draft id and Room. Node regressions cover all.
+- ONB-2b-fix: evidence batch kind is editable; ids follow each row's kind and
+  Room, missing decisions and staging errors render by row and field, and
+  admission/vacancy choices come from the Sensor schema.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — ONB-2b, complete (2026-12-03)
+## Current slice — ONB-2b-fix, complete (2026-12-03)
 
-Base `82e50b66`; planning `a55be2fb`. Scope: Sensor multiple selection,
-candidate producer choices, Reaction draft need binding, locales and bundle.
-Changed `frontend/src/{suggestions,forms,panel}.js`, Node tests, en/it locales,
-bundle and build record. `npm test`: 162 passed; `npm run build`: passed.
-Full gate: 6,114 passed, one skipped; Ruff format/check, mypy (345 files),
-economy and diff check passed. CA4 coverage is informational because panel
-scenarios are Node tests. Mutmut does not apply: no Python lines (C-08).
-No open spec question. Unrelated untracked audit and avatar assets untouched.
-Next: ONB-3 in a new session with `v3-slice-start`; no deployment.
-Spec digest: L8 §6.5 Sensor bulk selection shares location per kind; evidence
-admission stays empty per row, vacancy defaults to `required`, and each
-selected Sensor becomes an `add`. L8 §6.6 producer choices use candidate
-composition: remove excludes, replace offers its new claim only. A generated
-producer need belongs to a Reaction id and subject Room. Staging validates
-each edit in order and commits the local edit list only after all pass.
+Base `dbeaa2e9`; planning `a55be2fb`. Scope: evidence kind, batch decisions,
+row and field staging errors, schema choices, and rebuilt bundle. Changed
+`frontend/src/{suggestions,panel}.js`, Node tests, en/it locales, bundle,
+build record and CA4 handoff. Five new Node regressions failed on the base;
+`npm test`: 167 passed; `npm run build`: passed. Full gate: 6,114 passed,
+one skipped; Ruff format/check, mypy (345 files), economy and diff check
+passed. CA4 coverage is informational for Node scenarios. Mutmut does not
+apply: no Python lines (C-08). No open spec question. Unrelated untracked
+audit and avatar assets untouched. Next: ONB-3 in a new session with
+`v3-slice-start`; no deployment.
+Spec digest: L8 §6.5 shares location per Sensor kind; evidence kind is per
+row, admission empty, vacancy `required`. L2 §3.4 derives evidence ids and
+fact types from Room and kind, suffixing taken ids. L8 §6.2 displays staging
+errors at their field or the object's top; staged edits remain atomic.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

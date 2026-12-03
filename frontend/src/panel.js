@@ -706,7 +706,8 @@ class HeimaV3Panel extends LitElement {
             payload.physical_evidence_admission = null;
             payload.physical_evidence_vacancy = 'required';
           }
-          return {suggestion, payload, confirmed: []};
+          return {suggestion, payload, kind: kind === 'evidence'
+            ? suggestion.definition.fact_type?.split('.')[2] || '' : null, confirmed: []};
         })};
     }).filter(Boolean);
     this._draft = {kind: 'sensor', sensorBatch: sections, payload: {},
@@ -719,7 +720,13 @@ class HeimaV3Panel extends LitElement {
   _setSensorBatchWhere(index, where) {
     const sections = structuredClone(this._draft.sensorBatch);
     sections[index].where = where;
-    sections[index].confirmed = false;
+    this._draft = {...this._draft, sensorBatch: sections};
+    this._errors = [];
+  }
+
+  _setSensorBatchKind(sectionIndex, rowIndex, kind) {
+    const sections = structuredClone(this._draft.sensorBatch);
+    sections[sectionIndex].rows[rowIndex].kind = kind;
     this._draft = {...this._draft, sensorBatch: sections};
     this._errors = [];
   }
@@ -734,21 +741,42 @@ class HeimaV3Panel extends LitElement {
   async _stageSensorBatch() {
     ++this._validateSerial;
     const sections = this._draft.sensorBatch;
-    const missing = sections.find(section => !(section.where?.scope === 'room'
-      ? section.where.room_id : section.kind === 'environmental' && section.where?.scope === 'casa') ||
-      !section.confirmed ||
-      section.rows.some(row => section.kind === 'evidence' &&
-        (!row.payload.physical_evidence_admission ||
-          (row.suggestion.required_decisions || []).some(path =>
-            path !== '/where' && path !== '/physical_evidence_admission' &&
-            !row.confirmed.includes(path)))));
-    if (missing) {
-      this._errors = [{object_kind: 'sensor', object_id: '', field_path: '/where',
-        code: 'required', params: {}}];
+    const edits = sensorBatchEdits(sections, this._takenSuggestionIds('sensor'));
+    const missing = [];
+    let editIndex = 0;
+    const required = (objectId, fieldPath) => missing.push({object_kind: 'sensor',
+      object_id: objectId, field_path: fieldPath, code: 'required', params: {}});
+    for (const section of sections) {
+      const sectionEdits = edits.slice(editIndex, editIndex + section.rows.length);
+      editIndex += section.rows.length;
+      const whereValid = section.where?.scope === 'room' ? Boolean(section.where.room_id)
+        : section.kind === 'environmental' && section.where?.scope === 'casa';
+      if (!whereValid || (!section.confirmed && JSON.stringify(section.where) ===
+        JSON.stringify(section.rows[0].suggestion.suggested_location))) {
+        required(sectionEdits[0].object_id, '/where');
+      }
+      section.rows.forEach((row, rowIndex) => {
+        if (section.kind !== 'evidence') return;
+        const objectId = sectionEdits[rowIndex].object_id;
+        if (!row.kind.trim()) required(objectId, '/fact_type');
+        if (!row.payload.physical_evidence_admission) required(objectId,
+          '/physical_evidence_admission');
+        for (const path of row.suggestion.required_decisions || []) {
+          if (path === '/where' || path === '/physical_evidence_admission' ||
+            (path === '/fact_type' && !row.kind.trim())) continue;
+          const changed = path === '/fact_type'
+            ? row.kind !== row.suggestion.definition.fact_type?.split('.')[2]
+            : JSON.stringify(this._decisionValue(row.payload, path)) !==
+              JSON.stringify(this._decisionValue(row.suggestion.definition, path));
+          if (!changed && !row.confirmed.includes(path)) required(objectId, path);
+        }
+      });
+    }
+    if (missing.length) {
+      this._errors = missing;
       return;
     }
     try {
-      const edits = sensorBatchEdits(sections, this._takenSuggestionIds('sensor'));
       let next = this._edits;
       for (const edit of edits) {
         next = putEdit(next, edit);
@@ -1899,8 +1927,21 @@ class HeimaV3Panel extends LitElement {
     const rooms = candidateObjects('room', this._items, this._edits);
     const sections = this._draft.sensorBatch;
     const whereField = this._formSchemas.sensor?.fields?.find(field => field.field_path === '/where');
+    const admissionChoices = this._formSchemas.sensor?.fields?.find(field =>
+      field.field_path === '/physical_evidence_admission')?.choices || [];
+    const vacancyChoices = this._formSchemas.sensor?.fields?.find(field =>
+      field.field_path === '/physical_evidence_vacancy')?.choices || [];
+    const edits = sensorBatchEdits(sections, this._takenSuggestionIds('sensor'));
+    let editIndex = 0;
+    const errorAt = (ids, path) => this._errors.filter(error =>
+      ids.includes(error.object_id) && error.field_path === path)
+      .map(error => html`<span class="field-error" role="alert">${this._errorText(error)}</span>`);
     return html`<h2>${this._t('sensor_batch_title')}</h2>
-      ${sections.map((section, sectionIndex) => html`<section class="sensor-batch-section">
+      ${sections.map((section, sectionIndex) => {
+        const sectionEdits = edits.slice(editIndex, editIndex + section.rows.length);
+        editIndex += section.rows.length;
+        const sectionIds = sectionEdits.map(edit => edit.object_id);
+        return html`<section class="sensor-batch-section">
         <h3>${this._t(`sensor_batch.${section.kind}`)}</h3>
         ${whereField?.widget === 'variant' ? html`<label>${this._t('field.where')}
           <select .value=${section.where?.scope || ''}
@@ -1910,7 +1951,7 @@ class HeimaV3Panel extends LitElement {
               (section.kind === 'environmental' && item.variant === 'casa')).map(item => html`<option value=${item.variant}
               ?selected=${section.where?.scope === item.variant}>${this._t(item.variant === 'casa' &&
                 section.kind === 'environmental' ? 'scope.casa.outdoor' : `variant.where.${item.variant}`)}</option>`)}
-          </select></label>` : ''}
+          </select>${section.where?.scope === 'room' ? '' : errorAt(sectionIds, '/where')}</label>` : ''}
         ${section.where?.scope === 'room' ? html`
         <label>${this._t('field.where')} · ${this._t('required_field')}
           <select .value=${section.where?.room_id || ''} required
@@ -1918,20 +1959,30 @@ class HeimaV3Panel extends LitElement {
               {...section.where, scope: 'room', room_id: event.target.value})}>
             <option value=""></option>${rooms.map(room => html`<option value=${room.id}
               ?selected=${room.id === section.where?.room_id}>${room.definition?.display_name || room.id}</option>`)}
-          </select></label>` : ''}
+          </select>${errorAt(sectionIds, '/where')}</label>` : ''}
         <label class="suggestion-decision"><input type="checkbox" required
           .checked=${section.confirmed} @change=${event => {
             const updated = structuredClone(this._draft.sensorBatch);
             updated[sectionIndex].confirmed = event.target.checked;
             this._draft = {...this._draft, sensorBatch: updated};
           }}>${this._t('confirm_decision', {field: this._t('field.where')})}</label>
-        ${section.rows.map((row, rowIndex) => html`<div class="sensor-batch-row">
+        ${section.rows.map((row, rowIndex) => {
+          const rowId = sectionEdits[rowIndex].object_id;
+          const rowErrors = this._errors.filter(error => error.object_id === rowId &&
+            !['/where', '/fact_type',
+              '/physical_evidence_admission', '/physical_evidence_vacancy'].includes(error.field_path));
+          return html`<div class="sensor-batch-row">
           <strong>${this._suggestionTitle(row.suggestion)}</strong>
+          ${rowErrors.map(error => html`<p role="alert">${this._errorText(error)}</p>`)}
           ${section.kind === 'evidence' ? html`
             <label>${this._t('sensor_batch.kind')}
-              <input .value=${row.payload.fact_type?.split('.')[2] || ''} readonly></label>
+              <input type="text" .value=${row.kind} required
+                @input=${event => this._setSensorBatchKind(sectionIndex, rowIndex, event.target.value)}>
+              ${errorAt([rowId], '/fact_type')}</label>
             ${(row.suggestion.required_decisions || []).filter(path =>
-              path !== '/where' && path !== '/physical_evidence_admission').map(path => html`
+              path !== '/where' && path !== '/physical_evidence_admission' &&
+              !(path === '/fact_type' && row.kind !== row.suggestion.definition.fact_type?.split('.')[2]))
+              .map(path => html`
               <label class="suggestion-decision"><input type="checkbox" required
                 .checked=${row.confirmed.includes(path)} @change=${event => {
                   const updated = structuredClone(this._draft.sensorBatch);
@@ -1944,19 +1995,20 @@ class HeimaV3Panel extends LitElement {
               <select .value=${row.payload.physical_evidence_admission || ''} required
                 @change=${event => this._setSensorBatchRow(sectionIndex, rowIndex,
                   'physical_evidence_admission', event.target.value || null)}>
-                <option value=""></option><option value="immediate">${this._t('choice.physical_evidence_admission.immediate')}</option>
-                <option value="corroborating">${this._t('choice.physical_evidence_admission.corroborating')}</option>
-              </select></label>
+                <option value=""></option>${admissionChoices.map(choice => html`<option value=${choice}
+                  ?selected=${choice === row.payload.physical_evidence_admission}
+                  >${this._t(`choice.physical_evidence_admission.${choice}`)}</option>`)}
+              </select>${errorAt([rowId], '/physical_evidence_admission')}</label>
             <label>${this._t('field.physical_evidence_vacancy')}
               <select .value=${row.payload.physical_evidence_vacancy}
                 @change=${event => this._setSensorBatchRow(sectionIndex, rowIndex,
                   'physical_evidence_vacancy', event.target.value)}>
-                <option value="required">${this._t('vacancy.required')}</option>
-                <option value="sufficient">${this._t('vacancy.sufficient')}</option>
-              </select></label>` : ''}
-        </div>`)}
-      </section>`)}
-      ${this._errors.length ? html`<p role="alert">${this._t('sensor_batch_missing')}</p>` : ''}
+                ${vacancyChoices.map(choice => html`<option value=${choice}
+                  ?selected=${choice === row.payload.physical_evidence_vacancy}
+                  >${this._t(`choice.physical_evidence_vacancy.${choice}`)}</option>`)}
+              </select>${errorAt([rowId], '/physical_evidence_vacancy')}</label>` : ''}
+        </div>`;})}
+      </section>`;})}
       ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
       <button class="primary" @click=${() => this._stageSensorBatch()}>${this._t('stage_edit')}</button>
       <button @click=${() => this._cancelDraft()}>${this._t('cancel')}</button>`;
