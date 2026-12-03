@@ -80,7 +80,7 @@ def successor_edit(kind, object_id, previous, operation, payload):
     }
 
 
-def stage_decoded_change_set(decoded, *, with_person=False):
+def stage_decoded_change_set(decoded, *, with_person=False, person_source=None):
     area_registry = SimpleNamespace(async_get=lambda _hass: SimpleNamespace(areas={}))
     with patch.object(change_set_snapshot, "import_module", return_value=area_registry):
         snapshot = change_set_snapshot.snapshot_registry_ha(
@@ -91,7 +91,7 @@ def stage_decoded_change_set(decoded, *, with_person=False):
     if with_person:
         snapshot = replace(
             snapshot,
-            person_sources=(HAPersonSource("p", "person.p", 0),),
+            person_sources=(person_source or HAPersonSource("p", "person.p", 0),),
             user_ids=frozenset({"u"}),
         )
     return stage_change_set(decoded, snapshot)

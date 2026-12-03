@@ -1,7 +1,7 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `a55be2fb`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `bc0f3971`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
@@ -71,26 +71,22 @@ HEAD changes.
 - ONB-3: goals are the second setup step, with per-visit Skip; Room goals open
   Reaction drafts and their device needs. Device suggestions group by Room,
   retain registered-device cross-listing and batch rules, and dismiss by key.
-- DIAG-1: the HA platform and admin websocket share a three-section diagnostics
-  builder and the §14.2 versions builder; no deployment before DIAG-2 redaction.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — DIAG-1, complete (2026-12-03)
+## Current slice — DIAG-2, complete (2026-12-03)
 
-Base `5352906b`; planning `a55be2fb`. Changed `__init__.py`, two `diagnostics.py`
-modules, `info_websocket.py`, `health_projection.py`, diagnostics/setup tests,
-and `testing/DIAG1_MUTATION_EVIDENCE.md`. Full gate: 6,125 passed, one skipped;
-Ruff, mypy (346 files), economy and diff check passed. CA4-115 has no scenario IDs.
-Mutation: diagnostics 147 killed/7 equivalent; versions 88 killed/0 survived.
-No open spec question; unrelated audit/avatar files untouched. Next: DIAG-2
-redaction in a new session; no deployment before it. Spec digest: L8 §14.1
-schema `heima_diagnostics_v1`, UTC `generated_at`, 24h/7d window, per-section
-class-only `section_error`, admin slow path in health error/no manifest; L8 §14.2
-versions shared with Info. DIAG-1 omits redaction, cap, windowed sections and
-recovery state. L8 §16 CA4-115 has no scenario IDs.
+Base `d94bfca4`; planning `bc0f3971`. Changed the two diagnostics modules,
+`info_websocket.py`, recipient builders/tests and CA4 reconciliation. Full gate:
+6,130 passed, one skipped; Ruff, mypy, economy, diff and CA4-232 coverage passed.
+Mutation: 167 killed, one equivalent `cast` annotation.
+No open spec question; unrelated audit/avatar files untouched. Next: DIAG-3
+in a new session; no deployment. Spec digest: L8 §14.1 exports the active id,
+manifest and full configuration; stable per-file tokens replace Person ids and
+references, HA user ids and notify targets. CA4-232 follows the Person source
+for `person.<token>`; other entity ids stay. L8 §16 covers the download.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

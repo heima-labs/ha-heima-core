@@ -6,7 +6,7 @@ from importlib import import_module
 from typing import Protocol, TypedDict
 
 from ...contracts.generations import ComposedGenerationManifest
-from ...runtime.change_set_preview import CORE_OCCUPANCY_VERSIONS
+from ...runtime.change_set_preview import CORE_OCCUPANCY_VERSIONS, ChangeSetPreview
 from ...runtime.core_formula_bootstrap import build_core_formula_registry
 from ...runtime.reaction_descriptors import REGISTERED_REACTION_DESCRIPTORS
 from .build_info import BuildIdentity
@@ -28,7 +28,7 @@ class _Message(TypedDict):
     id: int
 
 
-def _process_start() -> datetime | None:
+def process_start() -> datetime | None:
     try:
         psutil = import_module("psutil")
         return datetime.fromtimestamp(psutil.Process().create_time(), UTC)
@@ -61,7 +61,11 @@ def _versions() -> dict[str, object]:
 
 
 async def build_versions(
-    hass: object, runtime: HAStartupRuntime, identity: BuildIdentity, started: datetime | None
+    hass: object,
+    runtime: HAStartupRuntime,
+    identity: BuildIdentity,
+    started: datetime | None,
+    active: ChangeSetPreview | None,
 ) -> dict[str, object]:
     """Build the shared Info and diagnostics versions section."""
     now = datetime.now(UTC)
@@ -77,7 +81,6 @@ async def build_versions(
         last_system, schemas = None, {}
         errors["last_system_commit"] = "history_unreadable"
         errors["persisted_schemas"] = "schema_unreadable"
-    active = runtime.active_composition
     manifest = None if active is None else active.producers.manifest
     core_version = identity.core_version
     if core_version is None:
@@ -106,7 +109,7 @@ def register_info_websocket(
 ) -> None:
     """Register Info without depending on active health or a restaged manifest."""
     api = import_module("homeassistant.components.websocket_api")
-    started = _process_start()
+    started = process_start()
 
     async def info(_hass: object, connection: _Connection, message: _Message) -> None:
         user = connection.user
@@ -115,7 +118,11 @@ def register_info_websocket(
             return
         connection.send_result(
             message["id"],
-            {"versions": await build_versions(hass, runtime, identity, started)},
+            {
+                "versions": await build_versions(
+                    hass, runtime, identity, started, runtime.active_composition
+                )
+            },
         )
 
     api.async_register_command(

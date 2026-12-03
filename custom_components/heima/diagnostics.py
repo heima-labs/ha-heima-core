@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from typing import Protocol, cast
 
+from . import DOMAIN
 from .v3.adapters.ha.build_info import BuildIdentity
 from .v3.adapters.ha.diagnostics import build_diagnostics
 from .v3.adapters.ha.startup import HAStartupRuntime
@@ -20,6 +21,6 @@ async def async_get_config_entry_diagnostics(hass: _Hass, entry: object) -> dict
     data = hass.data
     return await build_diagnostics(
         hass,
-        cast(HAStartupRuntime, data["heima"]),
+        cast(HAStartupRuntime, data[DOMAIN]),
         cast(BuildIdentity, data["heima_build_identity"]),
     )

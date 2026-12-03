@@ -35,6 +35,7 @@ from custom_components.heima.v3.runtime.staging_error import StagingFailure
 from custom_components.heima.v3.runtime.successor_change_set import decode_successor_change_set
 from tests.v3.support.first_start_builders import physical_room_and_casa_change_set
 from tests.v3.support.person_hass import person_hass
+from tests.v3.support.recipient_builders import recipient_candidate as _candidate
 
 
 def _edit(value, operation="add", expected=None):
@@ -46,26 +47,6 @@ def _edit(value, operation="add", expected=None):
         "expected_fingerprint": expected,
         "payload": None if operation == "remove" else json.loads(json.dumps(asdict(value))),
     }
-
-
-def _candidate(change_set, active=None):
-    decoded = (
-        decode_change_set(change_set)
-        if active is None
-        else decode_successor_change_set(change_set, active)
-    )
-    registry = stage_change_set(decoded, RegistryHASnapshot({}, (), frozenset(), frozenset(), {}))
-    return stage_change_set_preview(
-        registry,
-        active=active,
-        layer5_edits=decoded.layer5_edits,
-        layer6_edits=decoded.layer6_edits,
-        notify_services=frozenset({"mobile_app_phone"}),
-        labels={},
-        base_composed_generation_id=None
-        if active is None
-        else active.producers.manifest.composed_generation_id,
-    )
 
 
 def _remove_archived_person_sources(path):
