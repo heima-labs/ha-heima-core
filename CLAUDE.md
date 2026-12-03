@@ -45,7 +45,13 @@ test names, and any persistent project artifact in English.
 Do not merge if `ci_local.sh` fails.
 
 ## Code rules
-- No backward compatibility: sole user of the project.
+- No V2 compatibility: V3 starts clean (no V2 import or migration).
+- Beta compatibility (developer decision 2026-12-03): from closed beta 0 on, a V3 build keeps the
+  committed configuration, history and stored state written by any earlier released beta build.
+  An update never asks to reconfigure. A change to a stored format (manifest, layer archives,
+  SQLite schemas, HA storage helpers) ships with its migration through the Layer 0 §4.7
+  code-upgrade path and a test that loads data written by the previous released build. A change
+  that cannot migrate needs an explicit developer decision before code and a CHANGELOG note.
 - No ML libraries in built-ins. Pure Python + statistics stdlib. The core stays dependency-free.
 - All tests must be green after every change.
 - Current test count: 1594. Do not break existing tests without an explicit reason.
