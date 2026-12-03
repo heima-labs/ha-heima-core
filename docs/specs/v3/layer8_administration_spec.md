@@ -1717,7 +1717,9 @@ developer or a script.
   Every identifier that denotes a person — a Layer-6 `recipient_id`, a Layer-2 `ha_person_id`,
   including its occurrence as a suffix in a fact type such as `occupancy.evidence.person.<id>` and
   in any reference — takes the same stable pseudonym as that person, since such ids are usually
-  names. Other Heima ids and HA `entity_id`s stay, because debugging needs them; inside Heima every
+  names. The `entity_id` of the HA person entity that a Layer-2 Person reads also denotes that
+  person and takes its pseudonym, keeping its domain (`person.<token>`) (CA4-232). Other Heima ids
+  and HA `entity_id`s stay, because debugging needs them; inside Heima every
   identifier keeps its configured value. Sources already redacted by
   their owners (Layer 0 `FactSource`/`ApplyStepSource`, Layer 5 redacted snapshots) are copied as
   they are.
@@ -1974,7 +1976,8 @@ configuration are running?" after an update, without access to the Home Assistan
 - Downloadable diagnostics (CA4-115): the System download and HA's "Download diagnostics" produce
   the same sections for the same window; a recipient's phone number and a person's name appear only
   as pseudonyms, the same value with the same token throughout the file; `recipient_id="stefano"`
-  and an `ha_person_id` in a fact-type suffix take that person's token, while `entity_id`s stay;
+  and an `ha_person_id` in a fact-type suffix take that person's token, and so does that Person's
+  HA person `entity_id` (`person.<token>`, CA4-232), while other `entity_id`s stay;
   with health `error` and no active manifest the file is still produced, with the runtime error
   section filled; a section whose builder raises reports `section_error` and the others are
   complete; a 7-day window over a busy house stays within 5 MB with `truncated` markers; a resident
