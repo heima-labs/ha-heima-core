@@ -722,6 +722,27 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
    state snapshot. Already specified: Layer 8 §14.1 "Downloadable diagnostics" (CA4-115), with the
    System "Download" button and HA's standard "Download diagnostics"; an implementation slice, no
    new CA4.
+   Slices (developer decision 2026-12-03, planning `a55be2fb`, implementation `99c43353`). B0
+   ships a subset of the §14.1 sections: only sections whose owners exist in the code. The other
+   sections are added later as new keys within `heima_diagnostics_v1` (§14.1 "Stability").
+   - **DIAG-1 — builder and entry points.** HA `diagnostics.py` and the admin-only
+     `heima/v3/diagnostics` query with `window` (`24h` default, `7d`) call one builder.
+     `schema`, `generated_at`, per-section `section_error`. Sections: `versions` (the §14.2
+     builder), active generation with manifest and full configuration, health projection.
+     Works without a manifest. Recovery state waits for a live owner:
+     `compose_recovery_bootstrap` has only test callers at `99c43353`. The 5 MB cap moves to
+     DIAG-3, the first slice with windowed sections; §14.1 does not define a section's "share"
+     (question for the developer at DIAG-3).
+   - **DIAG-2 — redaction.** Stable in-file pseudonyms (§14.1 "Redaction"), including
+     `recipient_id` and `ha_person_id` as fact-type suffixes; owner-redacted sources copied as
+     they are.
+   - **DIAG-3 — Layer 0 §10 and windowed sections.** Only owners that exist; inventory of
+     sources at slice start.
+   - **DIAG-4 — panel.** System "Download" button with the 24 h / 7 d choice.
+   - After B0: map layout (§9.2), Layer 8 counters, learning and extension sections, System
+     rendering (§14).
+   Map check (CA4-114, Layer 8 §11) is out of B0 (developer decision 2026-12-03): it needs the
+   house map (§9), which stays in I10 and later.
 3. **User guide.** `docs/guides` holds V2 guides only. Write a V3 guide: install, first
    configuration with suggestions, rooms and lights, consent, health notifications, known limits.
 4. **Feedback and privacy.** A feedback channel for testers and a privacy note (Heima keeps the
