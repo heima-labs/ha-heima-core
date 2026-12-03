@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {actuatorBatchEdits, rederiveSuggestionId, requiredDecision, suggestionGroups, suggestionStaged,
+import {actuatorBatchEdits, sensorBatchEdits, rederiveSuggestionId, requiredDecision, suggestionGroups, suggestionStaged,
   suggestionSection, suggestionPayload} from '../src/suggestions.js';
 import {setPayloadField} from '../src/forms.js';
 import {rebaseEdits} from '../src/change-set.js';
@@ -12,6 +12,32 @@ function actuator(sourceId, actuatorId, adapter, question = null) {
     required_decisions: ['/where', ...(question ? ['/channels'] : [])], question,
     grouping_key: `living:${adapter}`, suggested_location: {room_id: 'living'}};
 }
+
+test('ONB-2b CA4-229/S10/S11: shared Room derives distinct environmental and evidence ids', () => {
+  const where = {scope: 'room', room_id: 'studio'};
+  const environmental = ['temperature', 'relative_humidity'].map(slot => ({
+    object_kind: 'sensor', template_id: `layer2.environmental.${slot}`,
+    definition: {sensor_id: null, fact_type: null, where, binding: {entity_id: `sensor.${slot}`}},
+  }));
+  const motion = ['one', 'two'].map(id => ({object_kind: 'sensor',
+    template_id: 'layer2.occupancy_evidence', definition: {
+      sensor_id: null, fact_type: `occupancy.evidence.motion.placeholder`,
+      correlation_group: 'sensor:placeholder', where, binding: {entity_id: `binary_sensor.${id}`}},
+  }));
+  const sections = [{kind: 'environmental', where, rows: environmental.map(suggestion => ({
+    suggestion, payload: suggestion.definition}))},
+  {kind: 'evidence', where, rows: motion.map(suggestion => ({suggestion,
+    payload: {...suggestion.definition, physical_evidence_admission: 'immediate',
+      physical_evidence_vacancy: 'required'}}))}];
+  const edits = sensorBatchEdits(sections);
+  assert.deepEqual(edits.map(edit => edit.object_id), ['studio_temperature',
+    'studio_relative_humidity', 'studio_motion', 'studio_motion_2']);
+  assert.ok(edits.every(edit => edit.operation === 'add' && edit.payload.where.room_id === 'studio'));
+  assert.equal(edits[3].payload.correlation_group, 'sensor:studio_motion_2');
+  sections[0].where = {scope: 'room', room_id: 'cucina'};
+  assert.deepEqual(sensorBatchEdits(sections).slice(0, 2).map(edit => edit.object_id),
+    ['cucina_temperature', 'cucina_relative_humidity']);
+});
 
 test('CA4-197/S11: bulk actuators keep each suggested id and share Room, row and hold once', () => {
   const suggestions = ['light.one', 'light.two', 'light.three'].map((entity, index) =>

@@ -99,8 +99,24 @@ export function canonicalChoice(value) {
 }
 
 export function referenceChoices(field, value, items = {}, edits = []) {
-  const choices = [...(field.choices || [])];
-  const values = [...(field.choice_values || [])];
+  const removedClaims = new Set();
+  if (field.reference === 'state_producer') {
+    for (const edit of edits.filter(item => ['remove', 'replace'].includes(item.operation) &&
+      ['sensor', 'fusion_rule'].includes(item.object_kind))) {
+      const active = (items[edit.object_kind] || []).find(item => item.object_id === edit.object_id);
+      const definition = active?.definition;
+      if (!definition) continue;
+      const factType = edit.object_kind === 'sensor' ? definition.fact_type : definition.produces;
+      removedClaims.add(canonicalChoice(field.choice_values
+        ? {fact_type: factType, where: definition.where} : factType));
+    }
+  }
+  const kept = (field.choices || []).map((choice, index) => ({choice,
+    fields: field.choice_values?.[index]})).filter(({choice, fields}) => !removedClaims.has(
+    canonicalChoice(field.choice_values
+      ? {fact_type: fields?.['/fact_type'], where: fields?.['/where']} : choice)));
+  const choices = kept.map(item => item.choice);
+  const values = kept.map(item => item.fields);
   const add = (choice, fields = null) => {
     if (!choices.includes(choice)) {
       choices.push(choice);
@@ -108,7 +124,7 @@ export function referenceChoices(field, value, items = {}, edits = []) {
     }
   };
   if (field.reference === 'state_producer') {
-    for (const edit of edits.filter(item => item.operation === 'add' &&
+    for (const edit of edits.filter(item => ['add', 'replace'].includes(item.operation) &&
       ['sensor', 'fusion_rule'].includes(item.object_kind))) {
       const definition = edit.payload || {};
       if (field.requirement && !pendingProducerMatches(edit.object_kind, definition, field.requirement)) continue;

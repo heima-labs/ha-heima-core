@@ -62,29 +62,31 @@ HEAD changes.
   read the current Reaction, unrelated navigation and drafts clear the flow,
   member show-all uses every paired picker, and need text waits for the current
   reply. Node regressions cover the confirmed defects.
+- ONB-2b: Sensor Room groups offer environmental and evidence multiple selection;
+  producer choices use pending remove/replace composition; generated-producer
+  needs are bound to the Reaction draft id and Room. Node regressions cover all.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — ONB-2a-fix, complete (2026-12-03)
+## Current slice — ONB-2b, complete (2026-12-03)
 
-Base `cf3a4b20`; planning `a55be2fb`. Changed `frontend/src/forms.js`,
-`frontend/src/panel.js`, their Node tests, and rebuilt bundle and build record.
-Regression tests failed on the base for D1–D3; `npm test`: 155 passed;
-`npm run build`: passed. Full gate: 6,114 passed, one skipped; Ruff
-format/check, mypy (345 files), economy and diff check passed. CA4 coverage
-is informational because panel scenarios are Node tests. Mutmut does not
-apply: no Python line changes (C-08). No open spec question. Lab rendering
-remains pending. Unrelated untracked audit and avatar assets remain untouched.
-Next: ONB-2b in a new session with `v3-slice-start`; no deployment.
-Spec digest: L8 §6.6 offers member channels from subject Rooms and intent
-pairs. Creation opens a marked Actuator draft and chooses its first matching
-new channel; only that draft returns to its Reaction. Show-all uses every
-paired channel template's picker, while default template buttons require a
-question. A Room generated-producer field creates an evidence Sensor add;
-its `where` follows the Reaction subject only in that flow. Staging remains
-authority; panel filtering is presentation only.
+Base `82e50b66`; planning `a55be2fb`. Scope: Sensor multiple selection,
+candidate producer choices, Reaction draft need binding, locales and bundle.
+Changed `frontend/src/{suggestions,forms,panel}.js`, Node tests, en/it locales,
+bundle and build record. `npm test`: 162 passed; `npm run build`: passed.
+Full gate: 6,114 passed, one skipped; Ruff format/check, mypy (345 files),
+economy and diff check passed. CA4 coverage is informational because panel
+scenarios are Node tests. Mutmut does not apply: no Python lines (C-08).
+No open spec question. Unrelated untracked audit and avatar assets untouched.
+Next: ONB-3 in a new session with `v3-slice-start`; no deployment.
+Spec digest: L8 §6.5 Sensor bulk selection shares location per kind; evidence
+admission stays empty per row, vacancy defaults to `required`, and each
+selected Sensor becomes an `add`. L8 §6.6 producer choices use candidate
+composition: remove excludes, replace offers its new claim only. A generated
+producer need belongs to a Reaction id and subject Room. Staging validates
+each edit in order and commits the local edit list only after all pass.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 

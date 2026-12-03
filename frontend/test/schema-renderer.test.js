@@ -108,6 +108,38 @@ test('CA4-229/S3: draft need query includes pending Reaction and ignores stale r
   assert.equal(panel._draftNeed, null);
 });
 
+test('ONB-2b held need stays bound when another Reaction draft opens', async () => {
+  const panel = panelWith({reaction_id: 'a', subject: {scope: 'room', room_id: 'studio'}});
+  panel._draft.kind = 'reaction';
+  panel._baseGeneration = 'generation';
+  panel._needSerial = 0;
+  panel.hass = {callWS: async () => ({goals: [], errors: [], staged_reactions: [
+    {reaction_id: 'a', needs: [{kind: 'generated_producer', met: false}]}]})};
+  await panel._loadDraftNeed();
+  panel._cancelDraft();
+  panel._draft = {kind: 'reaction', payload: {reaction_id: 'b',
+    subject: {scope: 'room', room_id: 'cucina'}}};
+  assert.equal(panel._renderTriggerNeed(), '');
+});
+
+test('ONB-2b current need reply survives draft object replacement', async () => {
+  const panel = panelWith({reaction_id: 'a', subject: {scope: 'room', room_id: 'studio'}});
+  panel._draft.kind = 'reaction';
+  panel._baseGeneration = 'generation';
+  panel._needSerial = 0;
+  let release;
+  panel.hass = {callWS: () => new Promise(resolve => { release = resolve; })};
+  const pending = panel._loadDraftNeed();
+  panel._draft = {...panel._draft};
+  release({goals: [], errors: [], staged_reactions: [{reaction_id: 'a', needs: [
+    {kind: 'generated_producer', met: false}]}]});
+  await pending;
+  assert.equal(panel._draftNeed.met, false);
+  panel._draft = {...panel._draft, payload: {...panel._draft.payload,
+    subject: {scope: 'room', room_id: 'cucina'}}};
+  assert.equal(panel._renderTriggerNeed(), '');
+});
+
 test('CA4-229/S4/S8: staged Actuator restores member with matching first channel', () => {
   const payload = {subject: {scope: 'room', room_id: 'cucina'},
     canonical_descriptor_configuration: {bundle: [{actuator_id: '', controlled_channel: 'on_off',
@@ -271,6 +303,8 @@ test('ONB-2a-fix: draft need stays visible until current reply', async () => {
   const panel = devicePanel();
   const oldNeed = {kind: 'generated_producer', met: false};
   panel._draftNeed = oldNeed;
+  panel._draftNeedBinding = {reaction_id: panel._draft.payload.reaction_id,
+    room_id: panel._draft.payload.subject.room_id};
   let release;
   panel.hass.callWS = () => new Promise(resolve => { release = resolve; });
   const pending = panel._loadDraftNeed();
@@ -1056,6 +1090,15 @@ test('CA4-209/S4: guard producer field shows a pending Fusion, not its Sensor', 
     item.strings[index].includes('<option value=')));
   assert.ok(options.includes('kitchen.dark'));
   assert.ok(!options.includes('kitchen.lux'));
+});
+
+test('ONB-2b CA4-230/S7: removed producer still offers HA creation', () => {
+  const panel = producerPanel();
+  panel._edits = [{operation: 'remove', object_kind: 'sensor', object_id: 'kitchen_lux'}];
+  const rendered = panel._renderSchemaScalar({field_path: '/fact_type', widget: 'choice',
+    reference: 'state_producer', choices: ['kitchen.lux'], requirement: ambientRequirement}, '',
+  ambientPath, 'fact_type', true, false);
+  assert.ok(templates(rendered).some(item => item.values.includes('create_from_ha_entity')));
 });
 
 test('new schema list items use item defaults and composite row choices', () => {

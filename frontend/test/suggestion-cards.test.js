@@ -12,6 +12,15 @@ function textOf(value) {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 }
 
+function templateValues(value, found = []) {
+  if (Array.isArray(value)) value.forEach(item => templateValues(item, found));
+  else if (value?.strings && value?.values) {
+    found.push(...value.values);
+    value.values.forEach(item => templateValues(item, found));
+  }
+  return found;
+}
+
 function card(source, definition, options = {}) {
   const panel = Object.create(globalThis.HeimaPanel.prototype);
   panel._items = {room: [
@@ -72,4 +81,58 @@ test('CA4-217/S8-S9: person card names linked user and accept opens draft', () =
   panel._startSuggestion(panel._suggestions[0]);
   assert.equal(panel._draft.payload.ha_user_id, 'user1');
   assert.equal(panel._draft.current.definition.display_name, 'Stefano');
+});
+
+test('ONB-2b CA4-229/S11: Sensor batch requires each admission and stages atomically', async () => {
+  const where = {scope: 'room', room_id: 'cucina'};
+  const {panel} = card('discovery_entity', {}, {kind: 'sensor', section: 'devices'});
+  panel._suggestions = ['one', 'two'].map(id => ({key: {source: 'discovery_entity', source_id: id},
+    object_kind: 'sensor', template_id: 'layer2.occupancy_evidence', suggested_location: where,
+    required_decisions: ['/where', '/fact_type', '/physical_evidence_admission'],
+    definition: {sensor_id: `cucina_motion_${id}`, fact_type: 'occupancy.evidence.motion.placeholder',
+      correlation_group: 'sensor:placeholder', where, binding: {entity_id: `binary_sensor.${id}`}}}));
+  panel._formSchemas = {sensor: {}};
+  panel._revealDraft = () => {};
+  panel._baseGeneration = 'generation';
+  panel._startSensorBatch(panel._suggestions);
+  const section = panel._draft.sensorBatch[0];
+  assert.equal(section.rows.length, 2);
+  assert.ok(section.rows.every(row => row.payload.physical_evidence_admission === null &&
+    row.payload.physical_evidence_vacancy === 'required'));
+  let calls = 0;
+  panel.hass.callWS = async () => { calls += 1; return {errors: []}; };
+  await panel._stageSensorBatch();
+  assert.equal(calls, 0);
+  section.confirmed = true;
+  section.rows.forEach(row => { row.confirmed = ['/fact_type']; });
+  section.rows[0].payload.physical_evidence_admission = 'immediate';
+  await panel._stageSensorBatch();
+  assert.equal(calls, 0);
+  section.rows[1].payload.physical_evidence_admission = 'corroborating';
+  await panel._stageSensorBatch();
+  assert.equal(calls, 2);
+  assert.deepEqual(panel._edits.map(edit => edit.object_id), ['cucina_motion', 'cucina_motion_2']);
+});
+
+test('ONB-2b CA4-229/S12: mixed Sensor batch has two sections and sibling has no checkbox', () => {
+  const where = {scope: 'room', room_id: 'cucina'};
+  const {panel} = card('discovery_entity', {}, {kind: 'sensor', section: 'devices'});
+  panel._suggestions = [
+    {key: {source: 'discovery_entity', source_id: 'temperature'}, object_kind: 'sensor',
+      template_id: 'layer2.environmental.temperature', suggested_location: where,
+      definition: {sensor_id: 'cucina_temperature', fact_type: 'room_signal.temperature.cucina_temperature', where}},
+    {key: {source: 'discovery_entity', source_id: 'motion'}, object_kind: 'sensor',
+      template_id: 'layer2.occupancy_evidence', suggested_location: where,
+      definition: {sensor_id: 'cucina_motion', fact_type: 'occupancy.evidence.motion.cucina_motion', where}},
+    {key: {source: 'device_sibling', source_id: 'sibling'}, object_kind: 'sensor',
+      suggested_location: where, definition: {sensor_id: 'sibling', where}},
+  ];
+  panel._formSchemas = {sensor: {}};
+  panel._revealDraft = () => {};
+  const rendered = panel._renderSuggestions('devices');
+  assert.equal(templateValues(rendered).filter(value => value === panel._t('select_suggestion')).length, 2);
+  panel._startSensorBatch(panel._suggestions.slice(0, 2));
+  assert.deepEqual(panel._draft.sensorBatch.map(section => section.kind), ['environmental', 'evidence']);
+  assert.match(textOf(panel._renderSensorBatch()), /Environmental sensors/);
+  assert.match(textOf(panel._renderSensorBatch()), /Occupancy evidence sensors/);
 });

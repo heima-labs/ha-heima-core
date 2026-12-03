@@ -100,3 +100,13 @@ export function actuatorBatchEdits(suggestions, sharedPayload, takenIds = new Se
       operation: 'add', expected_fingerprint: null, payload};
   });
 }
+
+export function sensorBatchEdits(sections, takenIds = new Set()) {
+  const taken = new Set(takenIds);
+  return sections.flatMap(section => section.rows.map(row => {
+    const payload = rederiveSuggestionId(row.suggestion,
+      {...structuredClone(row.payload), where: structuredClone(section.where)}, taken);
+    return {owner_layer: 'layer2', object_kind: 'sensor', object_id: payload.sensor_id,
+      operation: 'add', expected_fingerprint: null, payload};
+  }));
+}

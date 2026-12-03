@@ -513,5 +513,10 @@
   "variant.where.rooms": "Stanze",
   "variant.where.rooms.help": "Colloca questa definizione in un insieme di stanze.",
   "variant.where.zone": "Zona",
-  "variant.where.zone.help": "Colloca questa definizione in una zona."
+  "variant.where.zone.help": "Colloca questa definizione in una zona.",
+  "sensor_batch_title": "Aggiungi i sensori selezionati",
+  "sensor_batch.environmental": "Sensori ambientali",
+  "sensor_batch.evidence": "Sensori di evidenza di occupazione",
+  "sensor_batch.kind": "Tipo di evidenza",
+  "sensor_batch_missing": "Scegli e conferma ogni decisione obbligatoria per i sensori."
 }

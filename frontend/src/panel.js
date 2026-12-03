@@ -4,7 +4,7 @@ import it from '../locales/it.json' with {type: 'json'};
 import {parseAddress, addressFor, sections} from './addresses.js';
 import {panelState, healthBanner, healthEntityState} from './state.js';
 import {formKinds, addAmbientDark, addOccupancy, newPayload, payloadFromSchema, defaultListItem,
-  schemaVariantFor, referenceChoices, referenceLabel, locationLabel, makeEdit, objectIdFor, putEdit, changeSet,
+  schemaVariantFor, referenceChoices, referenceLabel, locationLabel, candidateObjects, makeEdit, objectIdFor, putEdit, changeSet,
   fieldErrors, topErrors, foreignError, setPayloadField, numericNullableFields, commonGeneration,
   isReadonlyField,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
@@ -15,6 +15,7 @@ import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
 import {requiredDispositions, immediateCommand, canPromote, canDisable, canRevoke, modeTone} from './governance.js';
 import {setupStep, setupSections} from './setup.js';
 import {suggestionGroups, suggestionPayload, suggestionStaged, requiredDecision, actuatorBatchEdits,
+  sensorBatchEdits,
   rederiveSuggestionId} from './suggestions.js';
 import {avatarImages, avatarAlt} from './avatar.js';
 import {reactionGroupEntries, groupRenameEdits, groupCreateEdits, addMemberDraft,
@@ -611,7 +612,11 @@ class HeimaV3Panel extends LitElement {
           : group.key.startsWith('actuator:') ? html`<h4>${this._t('suggested_actuator_group', {
             room: group.items[0].suggested_location?.room_id || ''})}</h4>` : ''}
         ${group.items.map(suggestion => html`<div class="suggestion">
-          ${((group.key === 'rooms:areas' || group.key.startsWith('actuator:'))
+          ${((group.key === 'rooms:areas' || group.key.startsWith('actuator:') ||
+            (group.key.startsWith('room:') && group.key.endsWith(':sensor') &&
+              suggestion.key.source === 'discovery_entity' &&
+              (suggestion.template_id === 'layer2.occupancy_evidence' ||
+                suggestion.template_id?.startsWith('layer2.environmental.'))))
             ? html`<input type="checkbox" ?disabled=${this._isSuggestionStaged(suggestion)}
               .checked=${this._suggestionSelection.includes(
               `${suggestion.key.source}\0${suggestion.key.source_id}`)}
@@ -630,12 +635,17 @@ class HeimaV3Panel extends LitElement {
               ? 'suggestion_staged' : 'accept_suggestion')}</button><button @click=${() => this._dismissSuggestion(suggestion)}>
             ${this._t('dismiss_suggestion')}</button>`}
         </div>`)}
-        ${group.items.length > 1 && (group.key.startsWith('actuator:') || group.key === 'rooms:areas') ? (() => {
+        ${group.items.length > 1 && (group.key.startsWith('actuator:') || group.key === 'rooms:areas' ||
+          (group.key.startsWith('room:') && group.key.endsWith(':sensor'))) ? (() => {
           const selected = group.items.filter(item => !this._isSuggestionStaged(item) &&
+            (group.key.endsWith(':sensor') ? item.key.source === 'discovery_entity' &&
+              (item.template_id === 'layer2.occupancy_evidence' ||
+                item.template_id?.startsWith('layer2.environmental.')) : true) &&
             this._suggestionSelection.includes(`${item.key.source}\0${item.key.source_id}`));
           return html`<button ?disabled=${selected.length < 2}
             @click=${() => group.key.startsWith('actuator:')
-              ? this._startSuggestionBatch(selected) : this._startSuggestionQueue(selected)}>
+              ? this._startSuggestionBatch(selected) : group.key.endsWith(':sensor')
+                ? this._startSensorBatch(selected) : this._startSuggestionQueue(selected)}>
             ${this._t('accept_group', {count: selected.length})}</button>`;
         })() : ''}
       </article>`) : html`<p class="hint">${this._t('no_suggestions')}</p>`}</section>`;
@@ -681,6 +691,79 @@ class HeimaV3Panel extends LitElement {
     const first = suggestions[0];
     this._startSuggestion(first);
     if (this._draft) this._draft = {...this._draft, suggestionBatch: suggestions};
+  }
+
+  _startSensorBatch(suggestions) {
+    const sections = ['environmental', 'evidence'].map(kind => {
+      const selected = suggestions.filter(item => kind === 'environmental'
+        ? item.template_id?.startsWith('layer2.environmental.')
+        : item.template_id === 'layer2.occupancy_evidence');
+      if (!selected.length) return null;
+      return {kind, where: structuredClone(selected[0].suggested_location), confirmed: false,
+        rows: selected.map(suggestion => {
+          const payload = suggestionPayload(suggestion);
+          if (kind === 'evidence') {
+            payload.physical_evidence_admission = null;
+            payload.physical_evidence_vacancy = 'required';
+          }
+          return {suggestion, payload, confirmed: []};
+        })};
+    }).filter(Boolean);
+    this._draft = {kind: 'sensor', sensorBatch: sections, payload: {},
+      schema: this._formSchemas.sensor};
+    this._errors = [];
+    this._validationUnavailable = false;
+    this._revealDraft();
+  }
+
+  _setSensorBatchWhere(index, where) {
+    const sections = structuredClone(this._draft.sensorBatch);
+    sections[index].where = where;
+    sections[index].confirmed = false;
+    this._draft = {...this._draft, sensorBatch: sections};
+    this._errors = [];
+  }
+
+  _setSensorBatchRow(sectionIndex, rowIndex, field, value) {
+    const sections = structuredClone(this._draft.sensorBatch);
+    sections[sectionIndex].rows[rowIndex].payload[field] = value;
+    this._draft = {...this._draft, sensorBatch: sections};
+    this._errors = [];
+  }
+
+  async _stageSensorBatch() {
+    ++this._validateSerial;
+    const sections = this._draft.sensorBatch;
+    const missing = sections.find(section => !(section.where?.scope === 'room'
+      ? section.where.room_id : section.kind === 'environmental' && section.where?.scope === 'casa') ||
+      !section.confirmed ||
+      section.rows.some(row => section.kind === 'evidence' &&
+        (!row.payload.physical_evidence_admission ||
+          (row.suggestion.required_decisions || []).some(path =>
+            path !== '/where' && path !== '/physical_evidence_admission' &&
+            !row.confirmed.includes(path)))));
+    if (missing) {
+      this._errors = [{object_kind: 'sensor', object_id: '', field_path: '/where',
+        code: 'required', params: {}}];
+      return;
+    }
+    try {
+      const edits = sensorBatchEdits(sections, this._takenSuggestionIds('sensor'));
+      let next = this._edits;
+      for (const edit of edits) {
+        next = putEdit(next, edit);
+        const response = await this.hass.callWS({type: 'heima/v3/change_set/validate_edit', edit,
+          change_set: changeSet(this._baseGeneration, next)});
+        if (response.errors.length) { this._errors = response.errors; return; }
+      }
+      this._edits = next;
+      this._preview = null;
+      this._operationId = null;
+      this._changeError = null;
+      this._draft = null;
+      this._errors = [];
+      this._validationUnavailable = false;
+    } catch { this._validationUnavailable = true; }
   }
 
   async _stageSuggestionBatch() {
@@ -812,20 +895,31 @@ class HeimaV3Panel extends LitElement {
     const serial = ++this._needSerial;
     if (draft?.kind !== 'reaction' || draft.current || draft.payload.subject?.scope !== 'room') {
       this._draftNeed = null;
+      this._draftNeedBinding = null;
       return;
     }
     const payload = draft.payload;
+    const binding = {reaction_id: payload.reaction_id, room_id: payload.subject.room_id};
+    if (!this._needMatchesDraft(this._draftNeedBinding)) this._draftNeed = null;
+    this._draftNeedBinding = binding;
     const edit = makeEdit('reaction', payload.reaction_id, payload);
     try {
       const response = await this.hass.callWS({type: 'heima/v3/goals/list',
         room_id: payload.subject.room_id,
         change_set: changeSet(this._baseGeneration, putEdit(this._edits, edit))});
-      if (serial !== this._needSerial || this._draft !== draft) return;
+      if (serial !== this._needSerial || !this._needMatchesDraft(binding)) return;
       if (response.errors?.length || response.goals == null) { this._draftNeed = null; return; }
       this._draftNeed = response.staged_reactions?.find(item =>
         item.reaction_id === payload.reaction_id)?.needs?.find(item =>
           item.kind === 'generated_producer') || null;
-    } catch { if (serial === this._needSerial) this._draftNeed = null; }
+    } catch { if (serial === this._needSerial && this._needMatchesDraft(binding)) this._draftNeed = null; }
+  }
+
+  _needMatchesDraft(binding) {
+    return binding && this._draft?.kind === 'reaction' && !this._draft.current &&
+      this._draft.payload.reaction_id === binding.reaction_id &&
+      this._draft.payload.subject?.scope === 'room' &&
+      this._draft.payload.subject.room_id === binding.room_id;
   }
 
   async _ensureDeviceSchema(kind) {
@@ -848,7 +942,8 @@ class HeimaV3Panel extends LitElement {
 
   _deviceTemplates() {
     if (!this._deviceFlow) return [];
-    if (this._deviceFlow.kind === 'sensor') return generatedProducerOffers(this._draftNeed,
+    if (this._deviceFlow.kind === 'sensor') return generatedProducerOffers(
+      this._needMatchesDraft(this._draftNeedBinding) ? this._draftNeed : null,
       this._suggestions, this._formSchemas.sensor?.templates).templates;
     const {path} = this._deviceFlow;
     const member = path.slice(1).split('/').reduce((value, part) => value?.[part], this._draft.payload);
@@ -916,6 +1011,9 @@ class HeimaV3Panel extends LitElement {
 
   _cancelDraft() {
     this._validateSerial += 1;
+    this._draftNeed = null;
+    this._draftNeedBinding = null;
+    ++this._needSerial;
     if (this._producerFlow) { this._cancelProducerFlow(); return; }
     if (this._draft?.deviceFlow === true && this._deviceFlow) {
       this._cancelDeviceFlow();
@@ -929,6 +1027,7 @@ class HeimaV3Panel extends LitElement {
 
   async _stageDraft() {
     ++this._validateSerial;
+    if (this._draft.sensorBatch) return this._stageSensorBatch();
     if (this._draft.suggestionBatch) return this._stageSuggestionBatch();
     if (this._draft.groupCreate) return this._stageGroupCreate();
     const missingDecision = this._missingSuggestionDecision();
@@ -1729,7 +1828,8 @@ class HeimaV3Panel extends LitElement {
     const flow = this._deviceFlow;
     if (!flow || flow.consumer || this._draft?.kind !== 'reaction') return '';
     const templates = this._deviceTemplates();
-    const offers = flow.kind === 'sensor' ? generatedProducerOffers(this._draftNeed,
+    const offers = flow.kind === 'sensor' ? generatedProducerOffers(
+      this._needMatchesDraft(this._draftNeedBinding) ? this._draftNeed : null,
       this._suggestions, this._formSchemas.sensor?.templates).suggestions : (() => {
       const member = flow.path.slice(1).split('/').reduce((value, part) => value?.[part],
         this._draft.payload);
@@ -1785,13 +1885,81 @@ class HeimaV3Panel extends LitElement {
 
   _renderTriggerNeed() {
     if (this._draft?.kind !== 'reaction' || this._draft.current ||
-      this._draft.payload.subject?.scope !== 'room' || !this._draftNeed) return '';
+      this._draft.payload.subject?.scope !== 'room' || !this._draftNeed ||
+      (this._draftNeedBinding && !this._needMatchesDraft(this._draftNeedBinding))) return '';
     const need = this._draftNeed;
     const path = '/canonical_descriptor_configuration/trigger';
     return html`<p>${this._t(need.met ? 'generated_producer_met' : 'generated_producer_unmet')}</p>
       ${!need.met ? html`<button @click=${() => this._startDeviceFlow(path, 'sensor')}
         >${this._t('create_from_ha_entity')}</button>` : ''}
       ${this._deviceFlow?.path === path ? this._renderDeviceOffers() : ''}`;
+  }
+
+  _renderSensorBatch() {
+    const rooms = candidateObjects('room', this._items, this._edits);
+    const sections = this._draft.sensorBatch;
+    const whereField = this._formSchemas.sensor?.fields?.find(field => field.field_path === '/where');
+    return html`<h2>${this._t('sensor_batch_title')}</h2>
+      ${sections.map((section, sectionIndex) => html`<section class="sensor-batch-section">
+        <h3>${this._t(`sensor_batch.${section.kind}`)}</h3>
+        ${whereField?.widget === 'variant' ? html`<label>${this._t('field.where')}
+          <select .value=${section.where?.scope || ''}
+            @change=${event => this._setSensorBatchWhere(sectionIndex,
+              structuredClone(whereField.variants.find(item => item.variant === event.target.value)?.default || null))}>
+            ${(whereField.variants || []).filter(item => item.variant === 'room' ||
+              (section.kind === 'environmental' && item.variant === 'casa')).map(item => html`<option value=${item.variant}
+              ?selected=${section.where?.scope === item.variant}>${this._t(item.variant === 'casa' &&
+                section.kind === 'environmental' ? 'scope.casa.outdoor' : `variant.where.${item.variant}`)}</option>`)}
+          </select></label>` : ''}
+        ${section.where?.scope === 'room' ? html`
+        <label>${this._t('field.where')} · ${this._t('required_field')}
+          <select .value=${section.where?.room_id || ''} required
+            @change=${event => this._setSensorBatchWhere(sectionIndex,
+              {...section.where, scope: 'room', room_id: event.target.value})}>
+            <option value=""></option>${rooms.map(room => html`<option value=${room.id}
+              ?selected=${room.id === section.where?.room_id}>${room.definition?.display_name || room.id}</option>`)}
+          </select></label>` : ''}
+        <label class="suggestion-decision"><input type="checkbox" required
+          .checked=${section.confirmed} @change=${event => {
+            const updated = structuredClone(this._draft.sensorBatch);
+            updated[sectionIndex].confirmed = event.target.checked;
+            this._draft = {...this._draft, sensorBatch: updated};
+          }}>${this._t('confirm_decision', {field: this._t('field.where')})}</label>
+        ${section.rows.map((row, rowIndex) => html`<div class="sensor-batch-row">
+          <strong>${this._suggestionTitle(row.suggestion)}</strong>
+          ${section.kind === 'evidence' ? html`
+            <label>${this._t('sensor_batch.kind')}
+              <input .value=${row.payload.fact_type?.split('.')[2] || ''} readonly></label>
+            ${(row.suggestion.required_decisions || []).filter(path =>
+              path !== '/where' && path !== '/physical_evidence_admission').map(path => html`
+              <label class="suggestion-decision"><input type="checkbox" required
+                .checked=${row.confirmed.includes(path)} @change=${event => {
+                  const updated = structuredClone(this._draft.sensorBatch);
+                  const confirmed = new Set(updated[sectionIndex].rows[rowIndex].confirmed);
+                  if (event.target.checked) confirmed.add(path); else confirmed.delete(path);
+                  updated[sectionIndex].rows[rowIndex].confirmed = [...confirmed];
+                  this._draft = {...this._draft, sensorBatch: updated};
+                }}>${this._t('confirm_decision', {field: this._t(`field.${path.split('/').at(-1)}`)})}</label>`)}
+            <label>${this._t('field.physical_evidence_admission')} · ${this._t('required_field')}
+              <select .value=${row.payload.physical_evidence_admission || ''} required
+                @change=${event => this._setSensorBatchRow(sectionIndex, rowIndex,
+                  'physical_evidence_admission', event.target.value || null)}>
+                <option value=""></option><option value="immediate">${this._t('choice.physical_evidence_admission.immediate')}</option>
+                <option value="corroborating">${this._t('choice.physical_evidence_admission.corroborating')}</option>
+              </select></label>
+            <label>${this._t('field.physical_evidence_vacancy')}
+              <select .value=${row.payload.physical_evidence_vacancy}
+                @change=${event => this._setSensorBatchRow(sectionIndex, rowIndex,
+                  'physical_evidence_vacancy', event.target.value)}>
+                <option value="required">${this._t('vacancy.required')}</option>
+                <option value="sufficient">${this._t('vacancy.sufficient')}</option>
+              </select></label>` : ''}
+        </div>`)}
+      </section>`)}
+      ${this._errors.length ? html`<p role="alert">${this._t('sensor_batch_missing')}</p>` : ''}
+      ${this._validationUnavailable ? html`<p role="alert">${this._t('validation_unavailable')}</p>` : ''}
+      <button class="primary" @click=${() => this._stageSensorBatch()}>${this._t('stage_edit')}</button>
+      <button @click=${() => this._cancelDraft()}>${this._t('cancel')}</button>`;
   }
 
   _renderField(key, value, path, groupDescriptor = null, blank = false) {
@@ -1966,6 +2134,7 @@ class HeimaV3Panel extends LitElement {
         @change=${event => { this._producerFlow = {...this._producerFlow,
           showAll: event.target.checked}; }}>${this._t('producer_show_all')}</label>
       <button @click=${() => this._cancelProducerFlow()}>${this._t('cancel')}</button>`;
+    if (this._draft?.sensorBatch) return this._renderSensorBatch();
     if (this._draft) return html`<h2>${this._draft.current ? this._t('edit_object',
       {kind: this._t(`kind.${this._draft.kind}`)}) : this._t('new_object',
       {kind: this._t(`kind.${this._draft.kind}`)})}</h2>

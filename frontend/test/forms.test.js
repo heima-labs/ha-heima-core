@@ -172,6 +172,24 @@ test('CA4-209/S4: ambient dark pending choices require below hysteresis at a leg
   ];
   assert.deepEqual(referenceChoices(field, '', {}, edits).choices, ['kitchen.dark']);
 });
+
+test('ONB-2b CA4-230/S7: pending producer removal and replacement change offered claims', () => {
+  const oldWhere = {scope: 'room', room_id: 'studio'};
+  const newWhere = {scope: 'room', room_id: 'cucina'};
+  const items = {sensor: [{object_id: 'temperature', definition: {fact_type: 'room.temperature', where: oldWhere}}]};
+  const field = {reference: 'state_producer', choices: ['room.temperature'],
+    choice_values: [{'/fact_type': 'room.temperature', '/where': oldWhere,
+      '/previous_cycle': false}]};
+  assert.deepEqual(referenceChoices(field, null, items, [
+    {operation: 'remove', object_kind: 'sensor', object_id: 'temperature'},
+  ]).choices, []);
+  const replaced = referenceChoices(field, null, items, [
+    {operation: 'replace', object_kind: 'sensor', object_id: 'temperature',
+      payload: {fact_type: 'room.temperature', where: newWhere}},
+  ]);
+  assert.equal(replaced.choices.length, 1);
+  assert.deepEqual(replaced.values[0]['/where'], newWhere);
+});
 import en from '../locales/en.json' with {type: 'json'};
 import it from '../locales/it.json' with {type: 'json'};
 

@@ -513,5 +513,10 @@
   "variant.where.rooms": "Rooms",
   "variant.where.rooms.help": "Locate this definition in a set of rooms.",
   "variant.where.zone": "Zone",
-  "variant.where.zone.help": "Locate this definition in one zone."
+  "variant.where.zone.help": "Locate this definition in one zone.",
+  "sensor_batch_title": "Add selected sensors",
+  "sensor_batch.environmental": "Environmental sensors",
+  "sensor_batch.evidence": "Occupancy evidence sensors",
+  "sensor_batch.kind": "Evidence kind",
+  "sensor_batch_missing": "Choose and confirm every required sensor decision."
 }
