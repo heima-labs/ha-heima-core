@@ -6,7 +6,101 @@ import {formKinds, newPayload, ownerLayer, makeEdit, objectIdFor, putEdit,
   reactionRenameEdit, savedPayload, savedEdit, unwrap, formVariants, addAmbientDark, addOccupancy,
   HYSTERESIS, PHYSICAL_EVIDENCE, wirePayload, isReadonlyField, payloadFromSchema,
   defaultListItem, schemaVariantFor, canonicalChoice, referenceChoices, referenceLabel, pendingProducerMatches,
-  locationLabel} from '../src/forms.js';
+  locationLabel, memberChannelChoices, memberChannelOffers, firstMemberChannel,
+  generatedProducerOffers} from '../src/forms.js';
+
+const channelDescriptor = {member_channel_pairs: {light_state: [
+  {channel_kind: 'light', actuation_adapter_id: 'ha_light_v1'},
+  {channel_kind: 'light', actuation_adapter_id: 'ha_switch_v1'}],
+  activate_extraction: []}};
+const member = {actuator_id: '', controlled_channel: '', action_intent: 'light_state'};
+const room = id => ({scope: 'room', room_id: id});
+const actuator = (id, place, channels = [{channel_kind: 'light',
+  actuation_adapter_id: 'ha_light_v1', controlled_channel: 'on_off'}]) =>
+  ({object_id: id, definition: {where: room(place), display_name: `Lamp ${id}`, channels}});
+
+test('CA4-231/S2: Room member offers only same-Room translated channels', () => {
+  const items = {actuator: [actuator('lamp_cucina', 'cucina'), actuator('lamp_studio', 'studio')]};
+  assert.deepEqual(memberChannelChoices(member, room('cucina'), channelDescriptor, items)
+    .map(item => item.actuator_id), ['lamp_cucina']);
+});
+
+test('CA4-231/S3: pending Actuator add is a channel choice', () => {
+  const edits = [{object_kind: 'actuator', object_id: 'new', operation: 'add',
+    payload: actuator('new', 'cucina').definition}];
+  assert.equal(memberChannelChoices(member, room('cucina'), channelDescriptor, {}, edits)[0].actuator_id,
+    'new');
+});
+
+test('CA4-231/S4: pending remove and replace use the candidate definition', () => {
+  const items = {actuator: [actuator('lamp_cucina', 'cucina')]};
+  assert.deepEqual(memberChannelChoices(member, room('cucina'), channelDescriptor, items,
+    [{object_kind: 'actuator', object_id: 'lamp_cucina', operation: 'remove'}]), []);
+  assert.deepEqual(memberChannelChoices(member, room('cucina'), channelDescriptor, items,
+    [{object_kind: 'actuator', object_id: 'lamp_cucina', operation: 'replace',
+      payload: actuator('lamp_cucina', 'studio').definition}]), []);
+});
+
+test('CA4-231/S5: zero-channel switch offers its question template only', () => {
+  const items = {actuator: [actuator('switch', 'cucina', [])]};
+  const templates = [{template_id: 'layer2.channel.ha_switch_v1', question: 'switch.question'}];
+  assert.deepEqual(memberChannelChoices(member, room('cucina'), channelDescriptor, items), []);
+  assert.deepEqual(memberChannelOffers(member, room('cucina'), channelDescriptor, [], templates,
+    items).templates, templates);
+});
+
+test('CA4-231/S6: empty intent pair list offers no channel', () => {
+  const intent = {...member, action_intent: 'activate_extraction'};
+  assert.deepEqual(memberChannelChoices(intent, room('cucina'), channelDescriptor,
+    {actuator: [actuator('lamp', 'cucina')]}), []);
+});
+
+test('CA4-231/S7: stored out-of-filter member remains selected', () => {
+  const saved = {...member, actuator_id: 'lamp_studio', controlled_channel: 'on_off'};
+  assert.equal(memberChannelChoices(saved, room('cucina'), channelDescriptor,
+    {actuator: [actuator('lamp_studio', 'studio')]}).at(-1).actuator_id, 'lamp_studio');
+});
+
+test('CA4-229/S4: Room offers two Actuator suggestions and chooses a new light channel', () => {
+  const suggestions = ['one', 'two'].map(id => ({key: {source: 'actuator_entity', source_id: id},
+    object_kind: 'actuator', room_id: 'cucina', template_id: 'layer2.channel.ha_light_v1',
+    definition: {actuator_id: id, entity_id: `light.${id}`}}));
+  const offers = memberChannelOffers(member, room('cucina'), channelDescriptor, suggestions, [], {});
+  assert.equal(offers.suggestions.length, 2);
+  assert.deepEqual(firstMemberChannel({actuator_id: 'new', channels: [{channel_kind: 'light',
+    actuation_adapter_id: 'ha_light_v1', controlled_channel: 'on_off'}]},
+  channelDescriptor.member_channel_pairs.light_state),
+  {actuator_id: 'new', controlled_channel: 'on_off'});
+});
+
+test('CA4-229/S8: zero-channel new Actuator leaves member unchanged', () => {
+  assert.equal(firstMemberChannel({actuator_id: 'switch', channels: []},
+    channelDescriptor.member_channel_pairs.light_state), null);
+});
+
+test('CA4-229/S3: generated-producer offers use need keys and stop when met', () => {
+  const suggestion = {key: {source: 'discovery_entity', source_id: 'motion.one'}};
+  const template = {template_id: 'layer2.occupancy_evidence'};
+  const need = {met: false, suggestion_keys: [suggestion.key, {source: 'missing', source_id: 'x'}],
+    template_ids: [template.template_id]};
+  assert.deepEqual(generatedProducerOffers(need, [suggestion], [template]),
+    {suggestions: [suggestion], templates: [template]});
+  assert.deepEqual(generatedProducerOffers({...need, met: true}, [suggestion], [template]),
+    {suggestions: [], templates: []});
+});
+
+test('CA4-231 labels and Zone and casa subjects follow channel scope', () => {
+  const channels = [{channel_kind: 'light', actuation_adapter_id: 'ha_light_v1',
+    controlled_channel: 'left'}, {channel_kind: 'light', actuation_adapter_id: 'ha_light_v1',
+    controlled_channel: 'right'}];
+  const items = {actuator: [actuator('one', 'cucina'), actuator('two', 'studio', channels)],
+    zone: [{object_id: 'home', definition: {room_ids: ['studio']}}]};
+  assert.equal(memberChannelChoices(member, room('cucina'), channelDescriptor, items)[0].label,
+    'Lamp one');
+  assert.deepEqual(memberChannelChoices(member, {scope: 'zone', zone_id: 'home'},
+    channelDescriptor, items).map(item => item.label), ['Lamp two · left', 'Lamp two · right']);
+  assert.equal(memberChannelChoices(member, {scope: 'casa'}, channelDescriptor, items).length, 3);
+});
 
 test('CA4-216/S3-S5: reference choices include staged producers and named objects', () => {
   const items = {room: [{object_id: 'living', definition: {display_name: 'Living room'}}]};

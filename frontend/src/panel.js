@@ -8,6 +8,8 @@ import {formKinds, addAmbientDark, addOccupancy, newPayload, payloadFromSchema, 
   fieldErrors, topErrors, foreignError, setPayloadField, numericNullableFields, commonGeneration,
   isReadonlyField,
   reactionRenameEdit, savedPayload, savedEdit, unwrap} from './forms.js';
+import {memberChannelChoices, memberChannelOffers, firstMemberChannel,
+  generatedProducerOffers} from './forms.js';
 import {hasUnappliedChanges, previewReady, reviewedFingerprint, rebaseEdits,
   discardEdit, retryOperationId, adoptableReactionIds} from './change-set.js';
 import {requiredDispositions, immediateCommand, canPromote, canDisable, canRevoke, modeTone} from './governance.js';
@@ -51,6 +53,8 @@ class HeimaV3Panel extends LitElement {
     _openGroupKey: {state: true},
     _draft: {state: true},
     _producerFlow: {state: true},
+    _deviceFlow: {state: true},
+    _draftNeed: {state: true},
     _producerEntities: {state: true},
     _errors: {state: true},
     _dataError: {state: true},
@@ -99,6 +103,10 @@ class HeimaV3Panel extends LitElement {
     this._openGroupKey = null;
     this._draft = null;
     this._producerFlow = null;
+    this._deviceFlow = null;
+    this._draftNeed = null;
+    this._needSerial = 0;
+    this._deviceEntities = [];
     this._producerEntities = [];
     this._errors = [];
     this._dataError = false;
@@ -345,7 +353,7 @@ class HeimaV3Panel extends LitElement {
     this._dataError = false;
     this._loadingData = true;
     try {
-      const listedKinds = [...new Set([...kinds, 'room', 'zone', 'opening', 'sensor', 'fusion_rule'])];
+      const listedKinds = [...new Set([...kinds, 'room', 'zone', 'opening', 'sensor', 'fusion_rule', 'actuator'])];
       const responses = await Promise.all(listedKinds.map(object_kind =>
         this.hass.callWS({type: 'heima/v3/objects/list', object_kind})));
       const schemas = await Promise.all(kinds.filter(kind => kind !== 'reaction').map(object_kind =>
@@ -395,6 +403,7 @@ class HeimaV3Panel extends LitElement {
     this._errors = [];
     this._validationUnavailable = false;
     this._revealDraft();
+    this._loadDraftNeed();
   }
 
   _startGroupMember(group) {
@@ -409,6 +418,7 @@ class HeimaV3Panel extends LitElement {
     this._errors = [];
     this._validationUnavailable = false;
     this._revealDraft();
+    this._loadDraftNeed();
   }
 
   _setGroupMode(enabled) {
@@ -498,13 +508,18 @@ class HeimaV3Panel extends LitElement {
           payload = rederiveSuggestionId(prefill, payload, this._takenSuggestionIds('sensor'));
         }
       }
+      if (this._deviceFlow?.kind === 'sensor') {
+        payload.where = structuredClone(this._deviceFlow.consumer.payload.subject);
+        payload = rederiveSuggestionId(prefill, payload, this._takenSuggestionIds('sensor'));
+      }
       const decisions = prefill.required_decisions || [];
       const producerDecisions = this._producerFlow?.step === 'sensor'
         ? this._producerFlow.requirement.location_kinds.includes(
           this._producerFlow.consumer.payload.subject?.scope)
           ? decisions.filter(path => path !== '/where')
           : [...new Set([...decisions, '/where'])]
-        : decisions;
+        : this._deviceFlow?.kind === 'sensor' ? decisions.filter(path => path !== '/where')
+          : decisions;
       this._draft = {...this._draft, payload, suggestion: prefill,
         decisionBaseline: structuredClone(payload),
         requiredDecisions: draft.kind === 'actuator'
@@ -768,6 +783,7 @@ class HeimaV3Panel extends LitElement {
 
   async _validateDraft() {
     const draft = this._draft;
+    this._loadDraftNeed();
     if (draft?.groupCreate) { this._errors = []; return; }
     const objectId = draft && objectIdFor(draft.kind, draft.payload, draft.id);
     if (!objectId) { this._errors = []; return; }
@@ -783,6 +799,96 @@ class HeimaV3Panel extends LitElement {
     } catch {
       if (serial === this._validateSerial) this._validationUnavailable = true;
     }
+  }
+
+  async _loadDraftNeed() {
+    const draft = this._draft;
+    const serial = ++this._needSerial;
+    this._draftNeed = null;
+    if (draft?.kind !== 'reaction' || draft.current || draft.payload.subject?.scope !== 'room') return;
+    const payload = draft.payload;
+    const edit = makeEdit('reaction', payload.reaction_id, payload);
+    try {
+      const response = await this.hass.callWS({type: 'heima/v3/goals/list',
+        room_id: payload.subject.room_id,
+        change_set: changeSet(this._baseGeneration, putEdit(this._edits, edit))});
+      if (serial !== this._needSerial || this._draft !== draft || response.errors?.length ||
+        response.goals == null) return;
+      this._draftNeed = response.staged_reactions?.find(item =>
+        item.reaction_id === payload.reaction_id)?.needs?.find(item =>
+          item.kind === 'generated_producer') || null;
+    } catch { if (serial === this._needSerial) this._draftNeed = null; }
+  }
+
+  async _ensureDeviceSchema(kind) {
+    if (this._formSchemas[kind]) return true;
+    try {
+      const schema = await this.hass.callWS({type: 'heima/v3/forms/schema', object_kind: kind});
+      this._formSchemas = {...this._formSchemas, [kind]: schema};
+      return true;
+    } catch { this._validationUnavailable = true; return false; }
+  }
+
+  async _startDeviceFlow(path, kind, pairs = []) {
+    if (!await this._ensureDeviceSchema(kind)) return;
+    this._deviceFlow = {consumer: this._draft, path, kind, pairs, showAll: false};
+    try {
+      this._deviceEntities = await this.hass.callWS({type: 'config/entity_registry/list'});
+    } catch { this._deviceEntities = []; }
+    this.requestUpdate();
+  }
+
+  _deviceTemplates() {
+    if (!this._deviceFlow) return [];
+    if (this._deviceFlow.kind === 'sensor') return generatedProducerOffers(this._draftNeed,
+      this._suggestions, this._formSchemas.sensor?.templates).templates;
+    const {consumer, path} = this._deviceFlow;
+    const member = path.slice(1).split('/').reduce((value, part) => value?.[part], consumer.payload);
+    return memberChannelOffers(member, consumer.payload.subject, consumer.descriptor,
+      this._suggestions, this._formSchemas.actuator?.templates,
+      this._items, this._edits).templates;
+  }
+
+  _deviceTemplateFor(row) {
+    const state = this.hass?.states?.[row.entity_id];
+    const deviceClass = row.device_class || state?.attributes?.device_class;
+    return this._deviceTemplates().find(({picker = {}}) =>
+      (!picker.domains?.length || picker.domains.includes(row.entity_id.split('.')[0])) &&
+      (!picker.device_classes?.length || picker.device_classes.includes(deviceClass)));
+  }
+
+  _chooseDeviceSuggestion(suggestion) {
+    this._startSuggestion(suggestion);
+  }
+
+  _chooseDeviceTemplate(templateId, entityId = null) {
+    this._startDraft(this._deviceFlow.kind);
+    this._chooseTemplate(templateId);
+    if (entityId) this._prefillTemplateEntity(entityId);
+  }
+
+  _finishDeviceFlow(payload) {
+    const flow = this._deviceFlow;
+    let consumerPayload = flow.consumer.payload;
+    if (flow.kind === 'actuator') {
+      const choice = firstMemberChannel(payload, flow.pairs);
+      if (choice) {
+        consumerPayload = setPayloadField(consumerPayload, `${flow.path}/actuator_id`, choice.actuator_id);
+        consumerPayload = setPayloadField(consumerPayload, `${flow.path}/controlled_channel`,
+          choice.controlled_channel);
+      }
+    }
+    this._deviceFlow = null;
+    this._draft = {...flow.consumer, payload: consumerPayload};
+    this._errors = [];
+    this._validateDraft();
+  }
+
+  _cancelDeviceFlow() {
+    this._draft = this._deviceFlow.consumer;
+    this._deviceFlow = null;
+    this._errors = [];
+    this._validateDraft();
   }
 
   async _stageDraft() {
@@ -820,6 +926,10 @@ class HeimaV3Panel extends LitElement {
       this._operationId = null;
       this._changeError = null;
       this._validationUnavailable = false;
+      if (this._deviceFlow && kind === this._deviceFlow.kind) {
+        this._finishDeviceFlow(payload);
+        return;
+      }
       if (this._producerFlow?.step === 'sensor') {
         this._startFusionProducer({fact_type: payload.fact_type, where: payload.where,
           unit: payload.unit});
@@ -1101,6 +1211,7 @@ class HeimaV3Panel extends LitElement {
       payload: structuredClone(edit.payload), descriptor, schema};
     this._discardEdit(edit);
     this._revealDraft();
+    this._loadDraftNeed();
   }
 
   async _previewChanges() {
@@ -1574,7 +1685,80 @@ class HeimaV3Panel extends LitElement {
         ? this._t('staging_error.range_bounds', error.params) : ''}</span>`;
   }
 
+  _renderDeviceOffers() {
+    const flow = this._deviceFlow;
+    if (!flow || this._draft !== flow.consumer) return '';
+    const templates = this._deviceTemplates();
+    const offers = flow.kind === 'sensor' ? generatedProducerOffers(this._draftNeed,
+      this._suggestions, this._formSchemas.sensor?.templates).suggestions : (() => {
+      const member = flow.path.slice(1).split('/').reduce((value, part) => value?.[part],
+        flow.consumer.payload);
+      return memberChannelOffers(member, flow.consumer.payload.subject, flow.consumer.descriptor,
+        this._suggestions, this._formSchemas.actuator?.templates,
+        this._items, this._edits).suggestions;
+    })();
+    const rows = flow.showAll ? this._deviceEntities.filter(row => this._deviceTemplateFor(row)) : [];
+    return html`<div class="device-offers">
+      ${offers.map(item => html`<button @click=${() => this._chooseDeviceSuggestion(item)}
+        >${item.definition.display_name || item.key.source_id}</button>`)}
+      ${templates.map(item => html`<button @click=${() => this._chooseDeviceTemplate(item.template_id)}
+        >${this._t(`template.${item.template_id}`)}</button>`)}
+      <label><input type="checkbox" .checked=${flow.showAll}
+        @change=${event => { this._deviceFlow = {...flow, showAll: event.target.checked}; }}
+        >${this._t('producer_show_all')}</label>
+      ${flow.showAll ? html`<select @change=${event => {
+        const row = this._deviceEntities.find(item => item.entity_id === event.target.value);
+        const template = row && this._deviceTemplateFor(row);
+        if (template) this._chooseDeviceTemplate(template.template_id, row.entity_id);
+      }}><option value=""></option>${rows.map(row => html`<option value=${row.entity_id}
+        >${row.name || row.entity_id}</option>`)}</select>` : ''}
+      <button @click=${() => { this._deviceFlow = null; }}>${this._t('cancel')}</button>
+    </div>`;
+  }
+
+  _renderMemberChannel(path) {
+    const parts = path.split('/');
+    const memberPath = parts.slice(0, -1).join('/');
+    const member = parts.slice(1, -1).reduce((value, part) => value?.[part], this._draft.payload);
+    const choices = memberChannelChoices(member, this._draft.payload.subject,
+      this._draft.descriptor, this._items, this._edits);
+    const selected = choices.findIndex(item => item.actuator_id === member.actuator_id &&
+      item.controlled_channel === member.controlled_channel);
+    const readonly = isReadonlyField(path, this._draft?.current?.object_kind,
+      this._draft?.current?.editable_fields);
+    return html`<label>${this._t('field.actuator_channel')}<select .value=${String(selected)}
+      ?disabled=${readonly} @change=${event => {
+        const choice = choices[Number(event.target.value)];
+        if (!choice) return;
+        let payload = setPayloadField(this._draft.payload, `${memberPath}/actuator_id`, choice.actuator_id);
+        payload = setPayloadField(payload, `${memberPath}/controlled_channel`, choice.controlled_channel);
+        this._setDraftPayload(memberPath, payload);
+      }}><option value="-1"></option>${choices.map((choice, index) => html`
+        <option value=${String(index)}>${choice.label}</option>`)}</select>
+      ${this._renderErrors(path)}${this._renderErrors(`${memberPath}/controlled_channel`)}
+      ${this._renderErrors(memberPath)}</label>
+      ${!readonly ? html`<button @click=${() => this._startDeviceFlow(memberPath, 'actuator',
+        this._draft.descriptor?.member_channel_pairs?.[member.action_intent] || [])}
+        >${this._t('create_from_ha_entity')}</button>` : ''}
+      ${this._deviceFlow?.path === memberPath ? this._renderDeviceOffers() : ''}`;
+  }
+
+  _renderTriggerNeed() {
+    if (this._draft?.kind !== 'reaction' || this._draft.current ||
+      this._draft.payload.subject?.scope !== 'room' || !this._draftNeed) return '';
+    const need = this._draftNeed;
+    const path = '/canonical_descriptor_configuration/trigger';
+    return html`<p>${this._t(need.met ? 'generated_producer_met' : 'generated_producer_unmet')}</p>
+      ${!need.met ? html`<button @click=${() => this._startDeviceFlow(path, 'sensor')}
+        >${this._t('create_from_ha_entity')}</button>` : ''}
+      ${this._deviceFlow?.path === path ? this._renderDeviceOffers() : ''}`;
+  }
+
   _renderField(key, value, path, groupDescriptor = null, blank = false) {
+    if (this._draft?.kind === 'reaction' && /^\/canonical_descriptor_configuration\/bundle\/\d+\/actuator_id$/.test(path))
+      return this._renderMemberChannel(path);
+    if (this._draft?.kind === 'reaction' && /^\/canonical_descriptor_configuration\/bundle\/\d+\/controlled_channel$/.test(path))
+      return '';
     const originalValue = value;
     if (blank) value = null;
     const groupMode = !this._draft && this._openGroupKey !== null;
@@ -1623,7 +1807,8 @@ class HeimaV3Panel extends LitElement {
       <p>${this._t('descriptor_provided')}</p>${this._renderErrors(path)}</fieldset>`;
     if (value !== null && typeof value === 'object') return html`<fieldset>
       <legend>${this._t(`field.${key}`)}</legend>${this._renderErrors(path)}
-      ${this._renderFields(value, path)}</fieldset>`;
+      ${this._renderFields(value, path)}
+      ${path === '/canonical_descriptor_configuration/trigger' ? this._renderTriggerNeed() : ''}</fieldset>`;
     return html`<label>${fieldLabel}
       ${readonly
         ? html`<input .value=${value === null ? '' : String(value)} readonly>`
@@ -1825,6 +2010,7 @@ class HeimaV3Panel extends LitElement {
       <button @click=${() => {
         this._validateSerial += 1;
         if (this._producerFlow) { this._cancelProducerFlow(); return; }
+        if (this._deviceFlow) { this._cancelDeviceFlow(); return; }
         this._draft = null;
         this._errors = [];
         this._validationUnavailable = false;

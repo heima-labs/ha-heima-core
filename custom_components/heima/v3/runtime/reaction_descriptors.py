@@ -3,7 +3,11 @@
 from copy import deepcopy
 from dataclasses import dataclass
 
-from .light_state_translation import LIGHT_STATE_ACTION_INTENT, ROOM_VACANCY_RETURN_DELAY
+from .light_state_translation import (
+    LIGHT_STATE_ACTION_INTENT,
+    ROOM_VACANCY_RETURN_DELAY,
+    core_translation_pairs,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +32,13 @@ class RegisteredReactionDescriptor:
             "direct_guard_contract": self.direct_guard_contract,
             "permitted_direct_envelope": deepcopy(self.permitted_direct_envelope),
             "legal_action_intents": list(self.legal_action_intents),
+            "member_channel_pairs": {
+                intent: [
+                    {"channel_kind": channel_kind, "actuation_adapter_id": adapter_id}
+                    for channel_kind, adapter_id in sorted(core_translation_pairs(intent))
+                ]
+                for intent in self.legal_action_intents
+            },
             "delay_timer_paths": {
                 key: list(value) for key, value in self.delay_timer_paths.items()
             },

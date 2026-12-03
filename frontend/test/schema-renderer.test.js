@@ -54,6 +54,110 @@ function panelWith(payload) {
   return panel;
 }
 
+test('CA4-231/S2: Reaction member renders one paired channel choice', () => {
+  const panel = panelWith({subject: {scope: 'room', room_id: 'cucina'},
+    canonical_descriptor_configuration: {bundle: [{actuator_id: '', controlled_channel: '',
+      action_intent: 'light_state'}]}});
+  panel._draft.kind = 'reaction';
+  panel._draft.descriptor = {member_channel_pairs: {light_state: [
+    {channel_kind: 'light', actuation_adapter_id: 'ha_light_v1'}]}};
+  panel._items.actuator = [{object_id: 'lamp', definition: {where: {scope: 'room', room_id: 'cucina'},
+    display_name: 'Kitchen lamp', channels: [{channel_kind: 'light',
+      actuation_adapter_id: 'ha_light_v1', controlled_channel: 'on_off'}]}}];
+  const rendered = panel._renderField('actuator_id', '',
+    '/canonical_descriptor_configuration/bundle/0/actuator_id');
+  assert.ok(templates(rendered).some(item => item.values.includes('Kitchen lamp')));
+  assert.ok(!templates(rendered).some(item => item.values.includes('on_off')));
+  assert.equal(panel._renderField('controlled_channel', 'on_off',
+    '/canonical_descriptor_configuration/bundle/0/controlled_channel'), '');
+});
+
+test('CA4-229/S3: trigger need shows Sensor creation only while unmet', () => {
+  const panel = panelWith({subject: {scope: 'room', room_id: 'cucina'}});
+  panel._draft.kind = 'reaction';
+  panel._draftNeed = {kind: 'generated_producer', met: false};
+  assert.ok(templates(panel._renderTriggerNeed()).some(item => item.values.includes('create_from_ha_entity')));
+  panel._draftNeed.met = true;
+  assert.ok(!templates(panel._renderTriggerNeed()).some(item => item.values.includes('create_from_ha_entity')));
+});
+
+test('CA4-229/S3: draft need query includes pending Reaction and ignores stale replies', async () => {
+  const panel = panelWith({reaction_id: '', subject: {scope: 'room', room_id: 'cucina'},
+    canonical_descriptor_configuration: {trigger: {fact_type: 'occupancy'}}});
+  panel._draft.kind = 'reaction';
+  panel._baseGeneration = 'generation';
+  panel._needSerial = 0;
+  const requests = [];
+  panel.hass = {callWS: async request => {
+    requests.push(request);
+    return {goals: [], errors: [], staged_reactions: [{reaction_id: '', needs: [
+      {kind: 'generated_producer', met: false}]}]};
+  }};
+  await panel._loadDraftNeed();
+  assert.equal(requests[0].room_id, 'cucina');
+  assert.equal(requests[0].change_set.edits[0].object_id, '');
+  assert.equal(panel._draftNeed.met, false);
+  let release;
+  panel.hass.callWS = () => new Promise(resolve => { release = resolve; });
+  const pending = panel._loadDraftNeed();
+  panel._draft = null;
+  release({goals: [], errors: [], staged_reactions: [{reaction_id: '', needs: [
+    {kind: 'generated_producer', met: true}]}]});
+  await pending;
+  assert.equal(panel._draftNeed, null);
+});
+
+test('CA4-229/S4/S8: staged Actuator restores member with matching first channel', () => {
+  const payload = {subject: {scope: 'room', room_id: 'cucina'},
+    canonical_descriptor_configuration: {bundle: [{actuator_id: '', controlled_channel: 'on_off',
+      action_intent: 'light_state'}]}};
+  const panel = panelWith(payload);
+  panel._draft.kind = 'actuator';
+  panel._deviceFlow = {consumer: {kind: 'reaction', payload},
+    kind: 'actuator', path: '/canonical_descriptor_configuration/bundle/0',
+    pairs: [{channel_kind: 'light', actuation_adapter_id: 'ha_light_v1'}]};
+  panel._finishDeviceFlow({actuator_id: 'new', channels: [{channel_kind: 'light',
+    actuation_adapter_id: 'ha_light_v1', controlled_channel: 'power'}]});
+  assert.deepEqual(panel._draft.payload.canonical_descriptor_configuration.bundle[0],
+    {actuator_id: 'new', controlled_channel: 'power', action_intent: 'light_state'});
+  panel._deviceFlow = {consumer: panel._draft, kind: 'actuator',
+    path: '/canonical_descriptor_configuration/bundle/0', pairs: [
+      {channel_kind: 'light', actuation_adapter_id: 'ha_light_v1'}]};
+  panel._finishDeviceFlow({actuator_id: 'empty', channels: []});
+  assert.equal(panel._draft.payload.canonical_descriptor_configuration.bundle[0].actuator_id, 'new');
+});
+
+test('CA4-229/S3: staged evidence Sensor restores the Reaction draft', () => {
+  const payload = {subject: {scope: 'room', room_id: 'cucina'},
+    canonical_descriptor_configuration: {trigger: {fact_type: 'occupancy',
+      where: {scope: 'room', room_id: 'cucina'}}}};
+  const panel = panelWith(payload);
+  let refreshed = false;
+  panel._validateDraft = () => { refreshed = true; };
+  panel._deviceFlow = {consumer: {kind: 'reaction', payload}, kind: 'sensor',
+    path: '/canonical_descriptor_configuration/trigger'};
+  panel._finishDeviceFlow({sensor_id: 'motion'});
+  assert.deepEqual(panel._draft.payload, payload);
+  assert.equal(refreshed, true);
+});
+
+test('CA4-229/S3: evidence template prefill uses the trigger Room', async () => {
+  const consumer = {kind: 'reaction', payload: {subject: {scope: 'room', room_id: 'cucina'}}};
+  const panel = panelWith({});
+  panel._formSchemas.sensor = {object_kind: 'sensor', fields: [], templates: [
+    {template_id: 'layer2.occupancy_evidence', picker: {domains: ['binary_sensor']}}]};
+  panel._deviceFlow = {consumer, kind: 'sensor', path: '/canonical_descriptor_configuration/trigger'};
+  panel._startDraft('sensor');
+  panel._chooseTemplate('layer2.occupancy_evidence');
+  panel.hass = {callWS: async () => ({object_kind: 'sensor', template_id: 'layer2.occupancy_evidence',
+    definition: {sensor_id: 'studio_motion', fact_type: 'occupancy.evidence.motion.studio_motion',
+      where: {scope: 'room', room_id: 'studio'}}, required_decisions: ['/where']})};
+  await panel._prefillTemplateEntity('binary_sensor.motion');
+  assert.equal(panel._draft.payload.where.room_id, 'cucina');
+  assert.equal(panel._draft.payload.sensor_id, 'cucina_motion');
+  assert.deepEqual(panel._draft.requiredDecisions, []);
+});
+
 function stagedActuatorPanel() {
   const panel = panelWith({});
   panel._draft = null;

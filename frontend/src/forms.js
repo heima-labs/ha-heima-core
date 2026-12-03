@@ -1,3 +1,5 @@
+import {suggestionStaged} from './suggestions.js';
+
 export const formKinds = Object.freeze({
   house: ['room', 'zone'],
   devices: ['sensor', 'actuator', 'fusion_rule'],
@@ -129,6 +131,80 @@ export function referenceChoices(field, value, items = {}, edits = []) {
       '/where': value.where, '/previous_cycle': value.previous_cycle} : null);
   }
   return {choices, values: field.choice_values ? values : null, selected: selected ?? ''};
+}
+
+export function candidateObjects(kind, items = {}, edits = []) {
+  const candidates = new Map((items[kind] || []).map(item => [item.object_id,
+    {id: item.object_id, definition: item.definition}]));
+  for (const edit of edits.filter(item => item.object_kind === kind)) {
+    if (edit.operation === 'remove') candidates.delete(edit.object_id);
+    else if (edit.operation === 'add' || edit.operation === 'replace')
+      candidates.set(edit.object_id, {id: edit.object_id, definition: edit.payload});
+  }
+  return [...candidates.values()];
+}
+
+export function subjectRoomIds(subject, items = {}, edits = []) {
+  if (subject?.scope === 'room') return [subject.room_id];
+  if (subject?.scope === 'zone') return candidateObjects('zone', items, edits)
+    .find(item => item.id === subject.zone_id)?.definition?.room_ids || [];
+  if (subject?.scope === 'casa') return candidateObjects('room', items, edits).map(item => item.id);
+  return [];
+}
+
+export function memberChannelChoices(member, subject, descriptor, items = {}, edits = []) {
+  const pairs = descriptor?.member_channel_pairs?.[member.action_intent] || [];
+  const rooms = new Set(subjectRoomIds(subject, items, edits));
+  const choices = candidateObjects('actuator', items, edits).flatMap(item => {
+    if (item.definition?.where?.scope !== 'room' ||
+      (subject?.scope !== 'casa' && !rooms.has(item.definition.where.room_id))) return [];
+    const channels = item.definition.channels || [];
+    return channels.filter(channel => pairs.some(pair =>
+      pair.channel_kind === channel.channel_kind &&
+      pair.actuation_adapter_id === channel.actuation_adapter_id)).map(channel => ({
+      actuator_id: item.id, controlled_channel: channel.controlled_channel,
+      label: `${item.definition.display_name || item.id}${channels.length > 1
+        ? ` · ${channel.controlled_channel}` : ''}`,
+    }));
+  });
+  if (member.actuator_id && !choices.some(choice => choice.actuator_id === member.actuator_id &&
+    choice.controlled_channel === member.controlled_channel)) choices.push({
+    actuator_id: member.actuator_id, controlled_channel: member.controlled_channel,
+    label: `${member.actuator_id} · ${member.controlled_channel}`,
+  });
+  return choices;
+}
+
+export function memberChannelOffers(member, subject, descriptor, suggestions, templates,
+  items = {}, edits = []) {
+  const pairs = descriptor?.member_channel_pairs?.[member.action_intent] || [];
+  const adapters = new Set(pairs.map(pair => pair.actuation_adapter_id));
+  const rooms = new Set(subjectRoomIds(subject, items, edits));
+  const allowed = templateId => templateId?.startsWith('layer2.channel.') &&
+    adapters.has(templateId.slice('layer2.channel.'.length));
+  return {
+    suggestions: suggestions.filter(item => item.key?.source === 'actuator_entity' &&
+      rooms.has(item.room_id) && allowed(item.template_id) &&
+      !suggestionStaged(item, edits)),
+    templates: (templates || []).filter(template => allowed(template.template_id) && template.question),
+  };
+}
+
+export function firstMemberChannel(payload, pairs) {
+  const channel = (payload.channels || []).find(item => pairs.some(pair =>
+    pair.channel_kind === item.channel_kind &&
+    pair.actuation_adapter_id === item.actuation_adapter_id));
+  return channel ? {actuator_id: payload.actuator_id,
+    controlled_channel: channel.controlled_channel} : null;
+}
+
+export function generatedProducerOffers(need, suggestions, templates) {
+  if (!need || need.met) return {suggestions: [], templates: []};
+  return {
+    suggestions: (need.suggestion_keys || []).map(key => suggestions.find(item =>
+      item.key?.source === key.source && item.key?.source_id === key.source_id)).filter(Boolean),
+    templates: (templates || []).filter(item => (need.template_ids || []).includes(item.template_id)),
+  };
 }
 
 export function pendingProducerMatches(kind, definition, requirement) {

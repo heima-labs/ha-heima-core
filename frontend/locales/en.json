@@ -1,6 +1,9 @@
 {
   "panel_title": "Heima",
   "create_from_ha_entity": "Create from an HA entity",
+  "field.actuator_channel": "Actuator channel",
+  "generated_producer_met": "Occupancy producer ready",
+  "generated_producer_unmet": "Occupancy producer needed",
   "producer_choose_input": "Choose an input Sensor",
   "producer_show_all": "Show all entities",
   "actuator_group_overlap": "This Actuator and the following Actuators command the same endpoints: {actuators}.",

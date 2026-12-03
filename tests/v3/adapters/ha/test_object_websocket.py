@@ -1093,6 +1093,7 @@ def test_generated_fusion_query_exposes_stability_edit_pointer(monkeypatch):
     assert all(item["editable_fields"] is None for item in admin.results[1][1]["objects"])
 
 
+@pytest.mark.spec("CA4-231/S1")
 def test_fusion_person_and_registered_descriptor_queries(monkeypatch):
     living = Location("room", room_id="living")
     fusion = FusionRule(
@@ -1127,6 +1128,12 @@ def test_fusion_person_and_registered_descriptor_queries(monkeypatch):
     assert descriptors[0]["version"] == "1"
     assert descriptors[0]["max_actuation_members"] == 8
     assert descriptors[0]["legal_action_intents"] == ["light_state"]
+    assert descriptors[0]["member_channel_pairs"] == {
+        "light_state": [
+            {"channel_kind": "light", "actuation_adapter_id": "ha_light_v1"},
+            {"channel_kind": "light", "actuation_adapter_id": "ha_switch_v1"},
+        ]
+    }
     json.dumps(descriptors)
     descriptors[0]["permitted_direct_envelope"]["axes"].append("tampered")
     commands["heima/v3/reactions/descriptors"](hass, admin, {"id": 34})

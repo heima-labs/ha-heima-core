@@ -1,6 +1,9 @@
 {
   "panel_title": "Heima",
   "create_from_ha_entity": "Crea da un'entità HA",
+  "field.actuator_channel": "Canale attuatore",
+  "generated_producer_met": "Produttore di occupazione pronto",
+  "generated_producer_unmet": "Produttore di occupazione necessario",
   "producer_choose_input": "Scegli un Sensore di ingresso",
   "producer_show_all": "Mostra tutte le entità",
   "actuator_group_overlap": "Questo Attuatore e i seguenti Attuatori comandano gli stessi dispositivi: {actuators}.",

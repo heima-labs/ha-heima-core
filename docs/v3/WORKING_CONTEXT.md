@@ -1,11 +1,11 @@
 # V3 implementation working context
 
 Current state only. Planning is read only at `../ha-heima-component-v3-planning`,
-`feat/v3-planning` HEAD `85b77aad`. Read the map, decisions and code/policy rules
+`feat/v3-planning` HEAD `a55be2fb`. Read the map, decisions and code/policy rules
 once per phase or when changed; read `CA4_RECONCILIATION.md` only after planning
 HEAD changes.
 
-## Verified state — 2026-12-02
+## Verified state — 2026-12-03
 
 - Branch `feat/v3-implementation`. V3 is a clean implementation worktree,
   separate from V2 runtime and the planning specification worktree.
@@ -54,32 +54,34 @@ HEAD changes.
 - ONB-1a: CA4-230 pending Reaction fields are read without query errors;
   candidate-composition remove and replace behavior is covered by S4–S6.
   Evidence: `testing/ONB1A_MUTATION_EVIDENCE.md`.
+- ONB-2a: Reaction descriptors expose table-derived member channel pairs; the
+  panel offers subject/intent-filtered Actuator channels and creation flows
+  for member Actuators and trigger evidence Sensors. CA4-231 S1–S7 and
+  CA4-229 S3/S4/S8 have Python or Node tests; lab rendering remains pending.
 - Preserve unrelated untracked `audit.json`, `audit_home.json` and
   `docs/assets/heima-avatar-kit/`; they are not part of I8 N1.
 - Automatic DCO commits after a verified block are approved. Push, merge and
   deployment require separate authorization. No deployment occurred in D2.
 
-## Current slice — ONB-1a, complete (2026-12-03)
+## Current slice — ONB-2a, complete (2026-12-03)
 
-Base `06017895`; planning `85b77aad`. CA4-230 S1–S3 regression tests failed
-on the base for the expected pending-field exceptions; S4–S6 passed on the
-base as candidate-composition coverage. Tolerant pending-Reaction field reads
-are implemented; focused runtime and websocket tests: 62 passed. Changed
-`runtime/goal_device_needs.py`, two test files, reconciliation, mutation
-evidence and this context. Full gate: 6,114 passed, one skipped; Ruff
-format/check, mypy (345 files), economy and diff check passed. CA4-230 S1–S6
-covered, S7 remains in ONB-2. Scoped mutmut: 139/144 killed on the first
-completed run; two behavioral survivors killed by a new test, two redundant
-branches removed, one `cast` equivalent (see evidence). No open spec question.
-Untracked audit and avatar assets are unrelated. Next: start ONB-2 in a new
-session with `v3-slice-start`.
-Spec digest: L8 §6.2 "Active or pending `add`" means the active generation
-with the change set's edits applied: `add` counts, `replace` counts only with
-its new definition, `remove` excludes. L8 §13 "Goals" reads only pending
-Reaction subject, member intent and trigger/input fact fields needed for needs;
-absent, null or wrong-type fields yield no need and no query error. Subject
-must name the queried Room. Staging errors belong to `validate_edit` and
-preview. CA4-230 S7 remains in ONB-2.
+Base `0a534468`; planning `a55be2fb`. Changed descriptor projection, panel
+forms and rendering, en/it locales, websocket and Node tests, built bundle,
+reconciliation and this context. Focused Python: 45 passed; Node: 148 passed;
+bundle built. Full gate: 6,114 passed, one skipped; Ruff format/check, mypy
+(345 files), economy and diff check passed. CA4-231 S1 is marked in pytest;
+S2–S7 and CA4-229 S3/S4/S8 are Node tests (coverage checker informational).
+Scoped mutmut: 22 killed; eight survivors change existing projection keys
+outside this slice's lines. Lab rendering remains pending. No open spec
+question. Untracked audit and avatar assets are unrelated. Next: ONB-2b in a
+new session with `v3-slice-start`; no deployment.
+Spec digest: L8 §13 derives `member_channel_pairs` from the core translation
+table. L8 §6.6 filters member channels by Reaction subject and intent, using
+active definitions plus pending add/replace minus remove; saved values stay
+shown. Member creation returns to the Reaction and chooses the first matching
+new channel. A Room trigger's generated-producer need comes from `goals/list`
+with the pending Reaction edit; a staged occupancy evidence Sensor refreshes
+that need. Staging remains authority; the panel filter is presentation only.
 
 ## Previous slice — I8 P-RESTART-FIX-2, complete (2026-12-02)
 
