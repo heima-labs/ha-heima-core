@@ -735,7 +735,9 @@ Gaps found on 2026-12-02 (implementation `af1733a3`):
      (question for the developer at DIAG-3).
    - **DIAG-2 — redaction.** Stable in-file pseudonyms (§14.1 "Redaction"), including
      `recipient_id` and `ha_person_id` as fact-type suffixes; owner-redacted sources copied as
-     they are.
+     they are. Also from the DIAG-1 review (`d94bfca4`): the configuration section is the
+     committed definition of every layer, not the `objects/list` projection. Developer decision
+     2026-12-03: the entity_id of a Person's HA person entity takes that person's pseudonym.
    - **DIAG-3 — Layer 0 §10 and windowed sections.** Only owners that exist; inventory of
      sources at slice start.
    - **DIAG-4 — panel.** System "Download" button with the 24 h / 7 d choice.
